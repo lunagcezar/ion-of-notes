@@ -1,0 +1,62 @@
+# Upload and clipboard security review
+
+Status: review complete; implementation blocked on the dependency decision below.
+
+This review covers the Custom emoji and Upload tab in the page-icon/emoji
+picker: local image files, the listed image formats and `Ctrl+V` paste of an
+image or an image link.
+
+## Threat model
+
+| Threat | Why it matters | Required control |
+| --- | --- | --- |
+| SVG script / external entity | SVG is XML; scripts, `file:` references, external images and XXE can execute or exfiltrate | Do not render untrusted SVG directly. Sanitize and rasterize, or reject SVG until a vetted rasterizer is available |
+| Decoder exploit | A malformed image can exploit a native decoder | Keep `image`/decoder crates current; decode in-process with size caps; re-encode to a known format |
+| Decompression bomb | A tiny file can expand to huge dimensions | Cap encoded bytes, decoded dimensions and allocation; reject before allocation |
+| SSRF through a pasted URL | A URL can target loopback, link-local or private services | Allow only `https`; no redirects; resolve and reject private/loopback/link-local; timeout and byte cap; never proxy server-side without the webhook SSRF policy |
+| Path traversal / outside workspace | A local path can point anywhere or a name can escape storage | Store under a generated workspace id, never the original path; canonicalize and verify the destination |
+| Clipboard surprise | Clipboard content may be huge, a URL, or a non-image | Distinguish text vs image; cap length; require an explicit Save; never auto-fetch on focus |
+| Storage exhaustion | Repeated uploads can fill disk | Per-workspace quota and per-file cap; purge unused custom emoji |
+| HTML/browser UI | The same workspace is served at `/app` | Never inject the filename or URL into HTML; serve images as bytes with a safe content type and `Content-Disposition` |
+
+## Current dependency gate
+
+- `image` currently enables **PNG only**. JPEG, GIF, WebP and AVIF need
+  features; AVIF pulls a large encoder stack.
+- SVG needs a rasterizer (`resvg`/`usvg`) plus a sanitizer pass. This is a new
+  dependency and a security-sensitive code path.
+- The browser UI has no image upload endpoint; adding one needs the same
+  validation on the server, not only in the desktop client.
+- `egui` has no default image loader; local files need `egui_extras` or a manual
+  texture loader.
+
+Decision needed: which formats are enabled in the first increment, and whether
+SVG is accepted after rasterization or rejected. Recommendation:
+
+1. Start with **PNG, JPEG, WebP and GIF** through the `image` crate, with the
+   caps above and a manual texture loader.
+2. Keep **SVG/SVGZ rejected** until a sanitizer+rasterizer is reviewed.
+3. Keep **URL paste disabled** until the SSRF controls are implemented and
+   tested; local file paths are enough for the first increment.
+4. Store custom emoji per workspace with generated names and a quota.
+
+## Test plan (when unblocked)
+
+- Extension allowlist plus magic-byte sniffing; mismatches rejected.
+- Oversized file, oversized dimensions and decompression bomb rejected without
+  allocating the full image.
+- SVG with `<script>`, external `href` or an entity is rejected (or rasterized
+  without scripts).
+- Pasted `file:`, `javascript:`, `data:`, loopback/http/private URLs rejected;
+  `https` with a redirect to a private address rejected.
+- Ctrl+V text and image paths both land in the same validated Save flow.
+- Custom emoji persists through JSON/SQLite restart and is workspace-scoped.
+- No file is left behind on failure; quota and purge work.
+- Browser `/app` upload uses the same validator.
+
+## Why no production code yet
+
+The backlog explicitly asked to verify safety before implementation. The
+dependency/format decision above is a product and supply-chain choice; shipping
+a partial decoder path without the caps, SVG policy and server-side validation
+would be less safe than leaving the tab as the current explicit placeholder.

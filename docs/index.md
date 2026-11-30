@@ -151,6 +151,7 @@ flowchart TD
 | `docs/wiki-findings.md` | maintainers, reviewers | DeepWiki source/commit, page map, adopted findings and stale-claim reconciliation |
 | `docs/requirements.md` | everyone | Functional and non-functional requirements, requirement → spec map |
 | `docs/backlog.md` | maintainers, agents | Ordered work that is planned but not started; each item becomes a spec |
+| `docs/upload-security.md` | maintainers, reviewers | Custom emoji/upload/paste threat model and dependency gate |
 | `docs/data-model.md` | contributors, agents | Entities, fields, relationships, invariants, persistence shape |
 | `docs/api-contract.md` | client/server contributors | Current loopback API, decided `/api/v1` target, DTOs, status codes |
 | `docs/api-observations.md` | clean-room researchers | UI/public evidence inventory and unknown server behavior |

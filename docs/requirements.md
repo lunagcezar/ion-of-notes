@@ -451,6 +451,9 @@ capabilities) is implemented; the rest are planned.
   active section while scrolling, remembers recent choices and uses CLDR
   descriptions in the current locale; Icons stay English (implemented in
   `spec-168`).
+- FR-135: Custom emoji and image upload/paste use a validated, size-capped,
+  SSRF-safe path with an explicit SVG policy (blocked in `spec-169` pending the
+  decoder/SVG dependency decision; review in `docs/upload-security.md`).
 
 ## 2. Non-functional requirements
 
@@ -652,6 +655,7 @@ capabilities) is implemented; the rest are planned.
 | FR-132 (implemented)          | `spec-166-library-peek-modes.md` |
 | FR-133 (implemented)          | `spec-167-library-context-menu.md` |
 | FR-134 (implemented)          | `spec-168-emoji-categories-and-localization.md` |
+| FR-135 (blocked)              | `spec-169-custom-emoji-upload.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

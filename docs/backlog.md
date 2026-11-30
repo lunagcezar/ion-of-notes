@@ -64,7 +64,8 @@ The menu must use the existing command/client seams and be keyboard reachable.
 
 Status: categories, headings, active tabs, recent, localized descriptions and
 the Custom entry point are implemented in `spec-168`. The upload/custom image
-pipeline below is the remaining part.
+pipeline is `spec-169`, blocked on the decoder/SVG/SSRF dependency decision
+reviewed in `docs/upload-security.md`.
 
 Source: the person's 2026-11-30 request and the attached picker screenshots.
 This is the next picker feature after spec-164.

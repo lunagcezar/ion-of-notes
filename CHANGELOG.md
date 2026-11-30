@@ -263,6 +263,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Blocked - spec-169 custom emoji upload and paste
+
+- Completed the security review in `docs/upload-security.md`: decoder caps, SVG script/XXE policy, SSRF rules for pasted links, workspace storage, quotas and browser-side validation.
+- Implementation is blocked on the image-decoder/SVG dependency decision; no untrusted bytes are decoded or rendered yet.
+
 ### Added - spec-168 emoji categories and localization
 
 - The Emoji tab now has Recent, People, Animals & Nature, Food & Drink, Activity, Travel & Places, Objects, Symbols, Flags and Custom sections with sticky labels and a Material category bar.
