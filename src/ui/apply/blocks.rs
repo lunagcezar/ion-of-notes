@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use super::super::app::NotionApp;
 use super::super::block_selection::{
-    clear_text_format, mark_text_equation, set_text_color, set_text_link, toggle_block_format,
-    toggle_block_reaction, toggle_text_format,
+    clear_text_format, mark_text_equation, set_text_color, set_text_link, toggle_block_reaction,
+    toggle_text_format,
 };
 use super::super::commands::{BlockToolbarPanel, Command};
 impl NotionApp {
@@ -136,10 +136,30 @@ impl NotionApp {
                     page.blocks
                         .insert(at, Block::new(new_id.clone(), BlockKind::Paragraph, ""));
                     self.focus_block = Some(new_id);
+                    self.focus_block_at_end = false;
                 }
                 self.sync_crdt_structure();
             }
-            Command::ClearBlockFocus => self.focus_block = None,
+            Command::BackspaceEmptyBlock(block_id) => {
+                let mut target = None;
+                if let Some(page) = self.current_page_mut()
+                    && let Some(index) = page.blocks.iter().position(|b| b.id == block_id)
+                    && let Some((focus_index, at_end)) =
+                        crate::ui::block_ops::backspace_target(page.blocks.len(), index)
+                {
+                    target = Some((page.blocks[focus_index].id.clone(), at_end));
+                    page.blocks.remove(index);
+                }
+                if let Some((id, at_end)) = target {
+                    self.focus_block = Some(id);
+                    self.focus_block_at_end = at_end;
+                }
+                self.sync_crdt_structure();
+            }
+            Command::ClearBlockFocus => {
+                self.focus_block = None;
+                self.focus_block_at_end = false;
+            }
             Command::DeleteBlock(block_id) => {
                 if let Some(page) = self.current_page_mut() {
                     page.blocks.retain(|b| b.id != block_id);
@@ -213,16 +233,6 @@ impl NotionApp {
                 self.block_toolbar_panel = None;
                 self.inline_selection = None;
                 self.sync_crdt_structure();
-            }
-            Command::ToggleSelectedBlocksFormat(format) => {
-                let selection: HashSet<String> = self.page_selection.iter().cloned().collect();
-                if let Some(page) = self.current_page_mut() {
-                    for block in &mut page.blocks {
-                        if selection.contains(&block.id) {
-                            toggle_block_format(block, format);
-                        }
-                    }
-                }
             }
             Command::DuplicateBlockSelection => {
                 let selection: HashSet<String> = self.page_selection.iter().cloned().collect();

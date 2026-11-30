@@ -50,6 +50,23 @@ pub fn split_index(len: usize, source: usize) -> Option<usize> {
     (source < len).then_some(source + 1)
 }
 
+/// Where the caret goes after deleting the empty block at `index`.
+///
+/// Returns the original index of the block to focus and whether the caret
+/// belongs at its end. A deleted middle/last block focuses the previous block
+/// at its end; the first block focuses the following block at its start. A
+/// page with a single block is never emptied by Backspace (spec-163).
+pub fn backspace_target(count: usize, index: usize) -> Option<(usize, bool)> {
+    if count <= 1 || index >= count {
+        return None;
+    }
+    if index > 0 {
+        Some((index - 1, true))
+    } else {
+        Some((1, false))
+    }
+}
+
 /// True when a block with `top`/`height` is outside the viewport plus overscan.
 /// Used by the block height cache to skip unchanged offscreen blocks
 /// (spec-110).

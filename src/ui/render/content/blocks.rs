@@ -285,6 +285,16 @@ pub(super) fn render_block(
         }
         if view.focus_block.as_deref() == Some(block.id.as_str()) {
             ui.memory_mut(|memory| memory.request_focus(edit_id));
+            if view.focus_block_at_end {
+                let mut state = egui::TextEdit::load_state(ui.ctx(), edit_id).unwrap_or_default();
+                let end = block.text.chars().count();
+                state
+                    .cursor
+                    .set_char_range(Some(egui::text::CCursorRange::one(
+                        egui::text::CCursor::new(end),
+                    )));
+                egui::TextEdit::store_state(ui.ctx(), edit_id, state);
+            }
             commands.push(Command::ClearBlockFocus);
         }
         let runs = rich_runs(block);
@@ -437,9 +447,10 @@ pub(super) fn render_block(
             }
             if output.response.dragged()
                 && ui.input(|i| i.pointer.primary_down())
-                && ui
-                    .input(|i| i.pointer.interact_pos())
-                    .is_some_and(|p| !output.response.rect.contains(p))
+                && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| {
+                    p.y < output.response.rect.top() - BLOCK_DRAG_OVER
+                        || p.y > output.response.rect.bottom() + BLOCK_DRAG_OVER
+                })
             {
                 pending_commands
                     .borrow_mut()
@@ -794,7 +805,7 @@ pub(super) fn render_block(
     }
 
     if delete_empty {
-        commands.push(Command::DeleteBlock(block.id.clone()));
+        commands.push(Command::BackspaceEmptyBlock(block.id.clone()));
     }
     BlockSelectionState {
         page_rect: selection_rect,

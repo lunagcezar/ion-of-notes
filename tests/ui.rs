@@ -11,13 +11,13 @@ use ion_of_notes::server::{
 };
 use ion_of_notes::ui::{
     BlockFormat, EMOJI, ICONS, InlineAction, SelectAllStage, UndoCapture, UndoEntry,
-    app_bar_left_width, block_has_format, block_outside_viewport, catalog_matches,
-    clear_text_format, common_kind, drop_index, estimate_block_height, frame_may_mutate,
-    index_cursors, inline_action, inline_comment_input, inline_threads, mark_text_equation,
-    page_icon_letter, search_page_matches, select_all_stage, selection_rects, set_text_color,
-    set_text_link, split_index, text_color, text_has_format, text_has_link, text_is_equation,
-    toggle_block_format, toggle_block_reaction, toggle_text_format, turn_into_kinds,
-    visible_tree_rows, warmup_batch,
+    app_bar_left_width, backspace_target, block_has_format, block_outside_viewport,
+    catalog_matches, clear_text_format, common_kind, drop_index, emoji_variants,
+    estimate_block_height, frame_may_mutate, index_cursors, inline_action, inline_comment_input,
+    inline_threads, mark_text_equation, page_icon_letter, search_page_matches, select_all_stage,
+    selection_rects, set_text_color, set_text_link, split_index, text_color, text_has_format,
+    text_has_link, text_is_equation, toggle_block_format, toggle_block_reaction,
+    toggle_text_format, turn_into_kinds, visible_tree_rows, warmup_batch,
 };
 use ion_of_notes::ui::{
     CommitPlan, Palette, PendingEdits, SearchCache, block_menu_options, execute_plan,
@@ -590,6 +590,82 @@ fn block_drop_and_split_indices_cover_the_edges() {
     assert_eq!(split_index(3, 0), Some(1));
     assert_eq!(split_index(3, 2), Some(3));
     assert_eq!(split_index(0, 0), None);
+}
+
+#[test]
+fn backspace_on_an_empty_block_targets_a_neighbour() {
+    // Deleting a middle or last block focuses the previous block at its end.
+    assert_eq!(backspace_target(3, 2), Some((1, true)));
+    assert_eq!(backspace_target(3, 1), Some((0, true)));
+    // Deleting the first block focuses the following block at its start.
+    assert_eq!(backspace_target(3, 0), Some((1, false)));
+    // A page with one block keeps that block; unknown ids are ignored.
+    assert_eq!(backspace_target(1, 0), None);
+    assert_eq!(backspace_target(3, 99), None);
+}
+
+#[test]
+fn emoji_grid_offers_gender_and_skin_tone_variants() {
+    let variants = emoji_variants();
+    assert!(
+        variants.len() >= 250,
+        "expected the generated variant set, got {}",
+        variants.len()
+    );
+    let find = |glyph: &str| {
+        variants
+            .iter()
+            .find(|(candidate, _)| candidate == glyph)
+            .map(|(_, name)| name.clone())
+    };
+    assert!(find("👨🏻").is_some_and(|name| name.contains("man light skin tone")));
+    assert!(find("👩🏿").is_some_and(|name| name.contains("woman dark skin tone")));
+    assert!(find("🏃‍♀️").is_some_and(|name| name.contains("woman running")));
+    assert!(find("🧜‍♂️").is_some_and(|name| name.contains("merman")));
+    assert!(
+        variants
+            .iter()
+            .all(|(glyph, name)| !glyph.is_empty() && !name.is_empty())
+    );
+}
+
+#[test]
+fn picker_filter_field_fills_and_centers_its_container() {
+    let page_icon = include_str!("../src/ui/page_icon.rs");
+    let start = page_icon
+        .find("hint_text(hint)")
+        .expect("the picker filter field exists");
+    let field = &page_icon[start..];
+    let field = &field[..field
+        .find("if field.changed()")
+        .expect("the filter response follows the field")];
+    assert!(
+        field.contains(".min_size(rect.size())"),
+        "the filter must fill the fixed-height container"
+    );
+    assert!(
+        field.contains(".align(egui::Align2::LEFT_CENTER)"),
+        "the filter hint/text must be vertically centered"
+    );
+}
+
+#[test]
+fn inline_styles_are_not_applied_to_whole_blocks() {
+    let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
+    assert!(
+        !toolbar.contains("ToggleSelectedBlocksFormat"),
+        "the toolbar must not bold/italic whole blocks"
+    );
+    let text_target = toolbar
+        .find("if let Target::Text(block, text) = &target")
+        .expect("inline format controls belong to a text selection");
+    let format_loop = toolbar
+        .find("for (format, is_active) in formats.iter().zip(&active)")
+        .expect("inline format loop");
+    assert!(
+        format_loop > text_target,
+        "inline format controls must render inside the text-selection branch"
+    );
 }
 
 #[test]

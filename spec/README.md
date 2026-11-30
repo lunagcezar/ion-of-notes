@@ -200,6 +200,7 @@ Status vocabulary:
 | [160](spec-160-ui-magic-numbers.md) | Centralize remaining UI layout numbers | implemented | Picker/dialog/avatar/toolbar/library/database tokens |
 | [161](spec-161-sidebar-invite-gap.md) | Sidebar invite card gap and labels | implemented | 8 px switcher gap, non-selectable card text |
 | [162](spec-162-stable-toolbar-anchor.md) | Stable floating-toolbar anchor | implemented | Anchor follows the text, not the toolbar rect |
+| [163](spec-163-inline-vs-block-formatting-and-emoji-variants.md) | Inline styles, empty-block Backspace, emoji variants | implemented | Text-only styles, caret hand-off, centered filter, gender/skin tones |
 
 ## 3. Work status
 

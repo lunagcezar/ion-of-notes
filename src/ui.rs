@@ -38,7 +38,9 @@ mod view;
 mod widgets;
 
 pub use app::NotionApp;
-pub use block_ops::{block_outside_viewport, drop_index, estimate_block_height, split_index};
+pub use block_ops::{
+    backspace_target, block_outside_viewport, drop_index, estimate_block_height, split_index,
+};
 pub use block_selection::{
     BlockFormat, InlineAction, SelectAllStage, block_has_format, clear_text_format, common_kind,
     inline_action, mark_text_equation, reaction_counts, select_all_stage, set_text_color,
@@ -50,6 +52,7 @@ pub use comments::{InlineCommentView, InlineThreadView, inline_comment_input, in
 pub use crdt::CrdtSession;
 pub use dialogs::search_window::page_matches as search_page_matches;
 pub use edit_queue::{CommitPlan, PendingEdits, execute_plan, plan_for};
+pub use emoji_picker::emoji_variants;
 pub use format::{format_number, format_timestamp};
 pub use icon_catalog::{EMOJI, ICONS, catalog_matches, warmup_batch};
 pub use icons::page_icon_letter;

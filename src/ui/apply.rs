@@ -182,6 +182,7 @@ impl NotionApp {
             drag_to: self.drag_to.clone(),
             drag_before: self.drag_before,
             focus_block: self.focus_block.clone(),
+            focus_block_at_end: self.focus_block_at_end,
             page_selection: self.page_selection.clone(),
             block_selecting: self.block_selecting,
             block_toolbar_panel: self.block_toolbar_panel,

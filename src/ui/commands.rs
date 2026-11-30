@@ -198,6 +198,9 @@ pub(super) enum Command {
     CancelBlockDrag,
     SplitBlock(String),
     ClearBlockFocus,
+    /// Delete an empty block and place the caret at the end of the previous
+    /// block (spec-163).
+    BackspaceEmptyBlock(String),
     /// Page-level text selection across blocks (Ctrl+A, Ctrl+C, drag).
     SelectAllBlocks,
     CopyBlockSelection,
@@ -205,7 +208,7 @@ pub(super) enum Command {
     ClearBlockSelection,
     /// Selection toolbar actions that apply to every selected block.
     SetSelectedBlocksKind(BlockKind),
-    ToggleSelectedBlocksFormat(BlockFormat),
+
     DuplicateBlockSelection,
     DeleteBlockSelection,
     ToggleBlockToolbarPanel(BlockToolbarPanel),
@@ -452,7 +455,6 @@ impl Command {
                 | Command::DuplicateBlockSelection
                 | Command::SetBlockKind(_, _)
                 | Command::SetSelectedBlocksKind(_)
-                | Command::ToggleSelectedBlocksFormat(_)
                 | Command::ToggleBlockTextFormat { .. }
                 | Command::SetBlockTextColor { .. }
                 | Command::SetSelectedBlocksTextColor(_)
@@ -468,6 +470,7 @@ impl Command {
                 | Command::AppendBlock
                 | Command::AddBlock { .. }
                 | Command::SplitBlock(_)
+                | Command::BackspaceEmptyBlock(_)
                 | Command::DropBlock
                 | Command::ToggleTodo(_)
                 | Command::CycleStatus(_)
@@ -504,12 +507,12 @@ impl Command {
                 | Command::AppendBlock
                 | Command::AddBlock { .. }
                 | Command::SplitBlock(_)
+                | Command::BackspaceEmptyBlock(_)
                 | Command::StartBlockDrag(_)
                 | Command::HoverBlockDrag { .. }
                 | Command::DropBlock
                 | Command::DeleteBlock(_)
                 | Command::SetSelectedBlocksKind(_)
-                | Command::ToggleSelectedBlocksFormat(_)
                 | Command::DuplicateBlockSelection
                 | Command::DeleteBlockSelection
                 | Command::ToggleBlockTextFormat { .. }
@@ -592,13 +595,13 @@ impl Command {
             | Command::DropBlock
             | Command::CancelBlockDrag
             | Command::SplitBlock(_)
+            | Command::BackspaceEmptyBlock(_)
             | Command::ClearBlockFocus
             | Command::SelectAllBlocks
             | Command::CopyBlockSelection
             | Command::ExtendBlockSelection(_)
             | Command::ClearBlockSelection
             | Command::SetSelectedBlocksKind(_)
-            | Command::ToggleSelectedBlocksFormat(_)
             | Command::DuplicateBlockSelection
             | Command::DeleteBlockSelection
             | Command::ToggleBlockToolbarPanel(_)

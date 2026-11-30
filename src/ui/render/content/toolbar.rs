@@ -20,8 +20,8 @@ use crate::ui::constants::{
 };
 
 use super::super::super::block_selection::{
-    BlockFormat, block_has_format, text_color as range_color, text_has_format, text_has_link,
-    text_is_equation, turn_into_kinds,
+    BlockFormat, text_color as range_color, text_has_format, text_has_link, text_is_equation,
+    turn_into_kinds,
 };
 use super::super::super::commands::{BlockToolbarPanel, Command};
 use super::super::super::emoji_picker::emoji_grid;
@@ -86,31 +86,38 @@ pub(super) fn render_block_toolbar(
         .iter()
         .filter(|block| view.page_selection.iter().any(|id| id == &block.id))
         .collect();
-    let target = if !selected.is_empty() {
-        Target::Blocks(selected)
+    // A live text selection always wins over a page-level block selection, so
+    // an inline style click can never fall back to "format the whole block".
+    // The persisted inline selection is only a fallback when no block rows are
+    // selected, which keeps Ctrl+A-again block actions working (spec-163).
+    let text = if let Some(text) = text_selection.cloned() {
+        Some(text)
+    } else if selected.is_empty() {
+        view.inline_selection
+            .as_ref()
+            .and_then(|(block, start, end)| {
+                blocks
+                    .iter()
+                    .find(|candidate| &candidate.id == block)
+                    .map(|_| TextSelection {
+                        block: block.clone(),
+                        start: *start,
+                        end: *end,
+                        rect: anchor,
+                    })
+            })
     } else {
-        let text = text_selection.cloned().or_else(|| {
-            view.inline_selection
-                .as_ref()
-                .and_then(|(block, start, end)| {
-                    blocks
-                        .iter()
-                        .find(|candidate| &candidate.id == block)
-                        .map(|_| TextSelection {
-                            block: block.clone(),
-                            start: *start,
-                            end: *end,
-                            rect: anchor,
-                        })
-                })
-        });
-        let Some(text) = text else {
-            return;
-        };
+        None
+    };
+    let target = if let Some(text) = text {
         let Some(block) = blocks.iter().find(|block| block.id == text.block) else {
             return;
         };
         Target::Text(block, text)
+    } else if !selected.is_empty() {
+        Target::Blocks(selected)
+    } else {
+        return;
     };
 
     let common = match &target {
@@ -130,13 +137,17 @@ pub(super) fn render_block_toolbar(
         BlockFormat::Strikethrough,
         BlockFormat::Code,
     ];
-    let active: Vec<bool> = formats
-        .iter()
-        .map(|format| match &target {
-            Target::Blocks(blocks) => blocks.iter().all(|block| block_has_format(block, *format)),
-            Target::Text(block, text) => text_has_format(block, text.start, text.end, *format),
-        })
-        .collect();
+    // Inline styles belong to the selected characters only. A page-level block
+    // selection has no character range, so those buttons are not offered at
+    // all; heading/list hierarchy is changed through the type menu instead
+    // (spec-163).
+    let active: Vec<bool> = match &target {
+        Target::Text(block, text) => formats
+            .iter()
+            .map(|format| text_has_format(block, text.start, text.end, *format))
+            .collect(),
+        Target::Blocks(_) => Vec::new(),
+    };
 
     let screen = ctx.viewport_rect();
     let prefer_below = matches!(target, Target::Text(_, _));
@@ -179,28 +190,23 @@ pub(super) fn render_block_toolbar(
                         if color_button(ui, &target.color(), palette).clicked() {
                             open_text_panel(&target, BlockToolbarPanel::Color, commands);
                         }
-                        divider(ui, palette);
-                        for (format, is_active) in formats.iter().zip(&active) {
-                            if format_button(ui, *format, *is_active, palette)
-                                .on_hover_text(format.name())
-                                .clicked()
-                            {
-                                match &target {
-                                    Target::Blocks(_) => {
-                                        commands.push(Command::ToggleSelectedBlocksFormat(*format))
-                                    }
-                                    Target::Text(block, text) => {
-                                        commands.push(Command::ToggleBlockTextFormat {
-                                            block: block.id.clone(),
-                                            start: text.start,
-                                            end: text.end,
-                                            format: *format,
-                                        });
-                                    }
+                        if let Target::Text(block, text) = &target {
+                            divider(ui, palette);
+                            for (format, is_active) in formats.iter().zip(&active) {
+                                if format_button(ui, *format, *is_active, palette)
+                                    .on_hover_text(format.name())
+                                    .clicked()
+                                {
+                                    commands.push(Command::ToggleBlockTextFormat {
+                                        block: block.id.clone(),
+                                        start: text.start,
+                                        end: text.end,
+                                        format: *format,
+                                    });
                                 }
                             }
+                            divider(ui, palette);
                         }
-                        divider(ui, palette);
                         if icon_button(ui, SELECTION_BUTTON_SIZE, palette, draw_link)
                             .on_hover_text(if target.has_link() {
                                 "Edit link"

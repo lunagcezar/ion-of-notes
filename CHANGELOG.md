@@ -263,6 +263,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-163 inline styles, empty-block Backspace and emoji variants
+
+- Inline bold/italic/underline/strikethrough/code now apply only to selected characters; the block-selection toolbar no longer offers whole-block styles and `ToggleSelectedBlocksFormat` was removed. Heading/list hierarchy still changes the whole block through the type menu.
+- Backspace on an empty block deletes it and moves the caret to the end of the previous block; the first block focuses the next block at its start, and a single-block page is unchanged.
+- The icon/emoji filter field fills its container and centers the hint and text vertically.
+- The emoji grid now appends curated woman/man ZWJ variants and the five skin tones for people and hand glyphs, searchable by name.
+
 ### Fixed - spec-162 stable floating-toolbar anchor
 
 - The toolbar no longer uses its own previous rectangle as its anchor; it follows the caret/selection rect stored as `block_text_anchor`.

@@ -257,6 +257,7 @@ pub struct NotionApp {
     pub(super) drag_to: Option<String>,
     pub(super) drag_before: bool,
     pub(super) focus_block: Option<String>,
+    pub(super) focus_block_at_end: bool,
     pub(super) page_selection: Vec<String>,
     pub(super) block_selecting: bool,
     /// One open selection-toolbar panel (spec-158).
@@ -760,6 +761,7 @@ impl NotionApp {
             drag_to: None,
             drag_before: false,
             focus_block: None,
+            focus_block_at_end: false,
             page_selection,
             block_selecting: false,
             block_toolbar_panel: if demo == "selection" || demo == "selection-text" {

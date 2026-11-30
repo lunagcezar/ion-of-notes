@@ -159,7 +159,9 @@ Do not add a constant for:
 - Do not use `horizontal_centered` for a full-height row: it allocates the
   whole available height and makes the strip taller than intended.
 - Placeholder text is centered on the input box center, not on a guessed
-  baseline.
+  baseline. A single-line `TextEdit` placed into a fixed-height rect needs
+  `min_size(rect.size())` plus `Align2::LEFT_CENTER`; otherwise the widget
+  keeps its intrinsic height and hugs the top of the container.
 
 ### 3.2 Horizontal insets
 
@@ -213,10 +215,13 @@ right padding explicitly with `ui.add_space(...)`.
 
 ### 3.6 Block selection toolbar
 
-- The toolbar is one row inside a `POPOVER_RADIUS` frame: a type control,
-  format buttons, a divider, then action icons. It uses
-  `SELECTION_TOOLBAR_HEIGHT`, `SELECTION_BUTTON_SIZE`, `SELECTION_TYPE_WIDTH`
-  and `SELECTION_TOOLBAR_GAP`.
+- The toolbar is one row inside a `POPOVER_RADIUS` frame. A text selection
+  shows a type control, inline format buttons, a divider, then action icons; a
+  page-level block selection shows the type control and actions but no inline
+  format buttons, because bold/italic and friends belong to selected
+  characters while heading/list hierarchy belongs to the whole block
+  (spec-163). It uses `SELECTION_TOOLBAR_HEIGHT`, `SELECTION_BUTTON_SIZE`,
+  `SELECTION_TYPE_WIDTH` and `SELECTION_TOOLBAR_GAP`.
 - Text selections place it under the selected text; page-level selections
   place it beside the selected rows. Both variants flip to the other side when
   the estimated `SELECTION_TOOLBAR_WIDTH` would leave the viewport.

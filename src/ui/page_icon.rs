@@ -218,6 +218,9 @@ pub(super) fn render_icon_picker(
                         .frame(egui::Frame::NONE)
                         .font(FontId::proportional(metrics::FONT_ROW))
                         .hint_text(hint)
+                        .margin(Margin::symmetric(metrics::SPACE_8 as i8, 0))
+                        .min_size(rect.size())
+                        .align(egui::Align2::LEFT_CENTER)
                         .text_color(palette.text),
                 );
                 if field.changed() {

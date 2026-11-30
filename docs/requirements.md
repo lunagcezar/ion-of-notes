@@ -428,6 +428,11 @@ capabilities) is implemented; the rest are planned.
 - FR-128: The floating selection toolbar stays anchored to the selected text
   after the editor loses focus, so consecutive toolbar clicks keep working
   (implemented in `spec-162`).
+- FR-129: Inline styles (bold, italic, underline, strikethrough, code) change
+  only selected characters; block hierarchy changes whole blocks. Backspace on
+  an empty block deletes it and moves the caret to the neighbouring block.
+  Picker filter text is vertically centered, and the emoji grid offers woman/
+  man and skin-tone variations (implemented in `spec-163`).
 
 ## 2. Non-functional requirements
 
@@ -623,6 +628,7 @@ capabilities) is implemented; the rest are planned.
 | FR-126 (implemented)          | `spec-160-ui-magic-numbers.md` |
 | FR-127 (implemented)          | `spec-161-sidebar-invite-gap.md` |
 | FR-128 (implemented)          | `spec-162-stable-toolbar-anchor.md` |
+| FR-129 (implemented)          | `spec-163-inline-vs-block-formatting-and-emoji-variants.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 
