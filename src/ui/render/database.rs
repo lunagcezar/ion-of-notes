@@ -87,10 +87,10 @@ fn render_table(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let name_w = (width * 0.40).max(170.0);
-    let status_w = (width * 0.22).max(110.0);
-    let assignee_w = (width * 0.16).max(80.0);
-    let due_w = (width * 0.16).max(80.0);
+    let name_w = (width * 0.40).max(metrics::DATABASE_NAME_MIN_WIDTH);
+    let status_w = (width * 0.22).max(metrics::DATABASE_STATUS_MIN_WIDTH);
+    let assignee_w = (width * 0.16).max(metrics::DATABASE_ASSIGNEE_MIN_WIDTH);
+    let due_w = (width * 0.16).max(metrics::DATABASE_ASSIGNEE_MIN_WIDTH);
     let viewport = ui.clip_rect();
     let interactive = ui.memory(|memory| memory.focused().is_some())
         || ui.input(|input| input.pointer.any_down());
@@ -106,7 +106,7 @@ fn render_table(
 
     for (index, row) in page.rows.iter_mut().enumerate() {
         let row_id = row.id.clone();
-        let row_height = 28.0;
+        let row_height = metrics::DATABASE_ROW_HEIGHT;
         let top = ui.cursor().top();
         if !interactive
             && crate::ui::block_outside_viewport(
@@ -137,11 +137,17 @@ fn render_table(
                             .frame(egui::Frame::NONE)
                             .text_color(palette.text),
                     );
-                    let (rect, response) =
-                        ui.allocate_exact_size(Vec2::new(status_w - 12.0, 22.0), Sense::click());
+                    let (rect, response) = ui.allocate_exact_size(
+                        Vec2::new(status_w - metrics::SPACE_12, metrics::SPACE_22),
+                        Sense::click(),
+                    );
                     let chip = Rect::from_min_size(
                         rect.min,
-                        Vec2::new((rect.width() - 6.0).max(40.0), 20.0),
+                        Vec2::new(
+                            (rect.width() - metrics::DATABASE_CELL_WIDTH_PAD)
+                                .max(metrics::DATABASE_CELL_MIN_WIDTH),
+                            metrics::DATABASE_CELL_HEIGHT,
+                        ),
                     );
                     ui.painter().rect_filled(
                         chip,
@@ -149,7 +155,11 @@ fn render_table(
                         status_color(&row.status),
                     );
                     ui.painter().text(
-                        chip.min + Vec2::new(8.0, 10.0),
+                        chip.min
+                            + Vec2::new(
+                                metrics::DATABASE_CHIP_INSET_X,
+                                metrics::DATABASE_CHIP_INSET_Y,
+                            ),
                         Align2::LEFT_CENTER,
                         &row.status,
                         FontId::proportional(metrics::FONT_CAPTION),
@@ -207,14 +217,14 @@ fn render_board(ui: &mut egui::Ui, page: &mut Page, width: f32, palette: &Palett
                     .strong()
                     .color(palette.muted),
             );
-            col.add_space(6.0);
+            col.add_space(metrics::SPACE_6);
             for row in &groups[index] {
                 egui::Frame::NONE
                     .fill(palette.callout)
                     .corner_radius(CornerRadius::same(metrics::ROW_RADIUS))
-                    .inner_margin(Margin::same(10))
+                    .inner_margin(Margin::same(metrics::SPACE_10 as i8))
                     .show(col, |ui| {
-                        ui.set_width(column_width - 30.0);
+                        ui.set_width(column_width - metrics::DATABASE_COLUMN_GAP);
                         ui.label(egui::RichText::new(&row.name).color(palette.text));
                         ui.label(
                             egui::RichText::new(format!("{}  {}", row.assignee, row.due))
@@ -222,9 +232,9 @@ fn render_board(ui: &mut egui::Ui, page: &mut Page, width: f32, palette: &Palett
                                 .color(palette.muted),
                         );
                     });
-                col.add_space(6.0);
+                col.add_space(metrics::SPACE_6);
             }
-            col.add_space(6.0);
+            col.add_space(metrics::SPACE_6);
         }
     });
 }

@@ -226,6 +226,123 @@ pub(crate) const MENU_HINT_SIZE: f32 = SPACE_12;
 pub(crate) const ICON_RADIUS: u8 = 4;
 pub(crate) const RADIUS_PILL: u8 = 14;
 
+// ---- Pickers, templates and avatars ---------------------------------------
+
+/// Floating page-icon picker dialog size and position (spec-160).
+pub(crate) const PICKER_DIALOG_WIDTH: f32 = 404.0;
+pub(crate) const PICKER_DIALOG_HEIGHT: f32 = 344.0;
+pub(crate) const PICKER_DIALOG_PADDING: f32 = SPACE_12;
+pub(crate) const PICKER_DIALOG_LEFT: f32 = 304.0;
+pub(crate) const PICKER_DIALOG_TOP: f32 = 236.0;
+/// Picker tab hit target and the filter/shuffle row.
+pub(crate) const PICKER_TAB_MIN_WIDTH: f32 = SPACE_48;
+pub(crate) const PICKER_TAB_MIN_HEIGHT: f32 = SPACE_26;
+pub(crate) const PICKER_TAB_RADIUS: u8 = 6;
+pub(crate) const PICKER_FILTER_HEIGHT: f32 = SPACE_30;
+pub(crate) const PICKER_FILTER_WIDTH_RESERVE: f32 = SPACE_34;
+pub(crate) const PICKER_SHUFFLE_SIZE: f32 = SPACE_30;
+pub(crate) const PICKER_SHUFFLE_GLYPH: f32 = SPACE_16;
+/// One emoji/icon grid cell.
+pub(crate) const PICKER_CELL_WIDTH: f32 = 34.0;
+pub(crate) const PICKER_CELL_HEIGHT: f32 = SPACE_30;
+pub(crate) const PICKER_CELL_GAP: f32 = SPACE_2;
+pub(crate) const PICKER_EMOJI_SIZE: f32 = SPACE_20;
+pub(crate) const PICKER_ICON_INSET: f32 = SPACE_6;
+/// Template-card icon well and its glyph.
+pub(crate) const TEMPLATE_ICON_WELL: f32 = SPACE_28;
+pub(crate) const TEMPLATE_ICON_SIZE: f32 = SPACE_20;
+/// Member/account avatar.
+pub(crate) const AVATAR_SIZE: f32 = SPACE_28;
+pub(crate) const AVATAR_RADIUS: f32 = SPACE_14;
+
+// ---- Library and inline database ------------------------------------------
+
+pub(crate) const LIBRARY_ROW_HEIGHT: f32 = SPACE_34;
+pub(crate) const LIBRARY_ROW_RESERVE: f32 = 192.0;
+pub(crate) const LIBRARY_ICON_INSET_X: f32 = SPACE_34;
+pub(crate) const LIBRARY_EDITED_COLUMN: f32 = SPACE_120;
+pub(crate) const LIBRARY_COLUMN_GAP: f32 = SPACE_12;
+pub(crate) const DATABASE_ROW_HEIGHT: f32 = SPACE_28;
+pub(crate) const DATABASE_NAME_MIN_WIDTH: f32 = 170.0;
+pub(crate) const DATABASE_STATUS_MIN_WIDTH: f32 = 110.0;
+pub(crate) const DATABASE_ASSIGNEE_MIN_WIDTH: f32 = 80.0;
+pub(crate) const DATABASE_CELL_WIDTH_PAD: f32 = SPACE_6;
+pub(crate) const DATABASE_CELL_MIN_WIDTH: f32 = SPACE_40;
+pub(crate) const DATABASE_CELL_HEIGHT: f32 = SPACE_20;
+pub(crate) const DATABASE_CHIP_INSET_X: f32 = SPACE_8;
+pub(crate) const DATABASE_CHIP_INSET_Y: f32 = SPACE_10;
+pub(crate) const DATABASE_COLUMN_GAP: f32 = SPACE_30;
+
+// ---- Dialogs outside the settings window ----------------------------------
+
+/// Shared dialog padding and the wider variant.
+pub(crate) const DIALOG_PADDING: f32 = SPACE_12;
+pub(crate) const DIALOG_WIDE_PADDING: f32 = SPACE_16;
+pub(crate) const WORKSPACE_DIALOG_WIDTH: f32 = 420.0;
+pub(crate) const WORKSPACE_DIALOG_HEIGHT: f32 = 224.0;
+pub(crate) const TEMPLATE_DIALOG_WIDTH: f32 = 720.0;
+pub(crate) const TEMPLATE_DIALOG_HEIGHT: f32 = 600.0;
+pub(crate) const HELP_DIALOG_WIDTH: f32 = 560.0;
+pub(crate) const HELP_DIALOG_HEIGHT: f32 = 620.0;
+/// One row in the shortcut sheet.
+pub(crate) const HELP_ROW_HEIGHT: f32 = 38.0;
+pub(crate) const HELP_ROW_INSET: f32 = SPACE_4;
+pub(crate) const HELP_ROW_LABEL_Y: f32 = SPACE_12;
+pub(crate) const HELP_ROW_SOURCE_Y: f32 = SPACE_28;
+pub(crate) const ONBOARDING_DIALOG_WIDTH: f32 = 520.0;
+pub(crate) const ONBOARDING_DIALOG_HEIGHT: f32 = 540.0;
+/// Onboarding choice row: icon well and two text lines.
+pub(crate) const ONBOARDING_CHOICE_HEIGHT: f32 = 96.0;
+pub(crate) const ONBOARDING_ICON_X: f32 = SPACE_18;
+pub(crate) const ONBOARDING_ICON_Y: f32 = SPACE_34;
+pub(crate) const ONBOARDING_TEXT_X: f32 = SPACE_60;
+pub(crate) const ONBOARDING_TITLE_Y: f32 = SPACE_30;
+pub(crate) const ONBOARDING_DESC_Y: f32 = SPACE_52;
+pub(crate) const FONT_ONBOARDING_ICON: f32 = SPACE_24;
+pub(crate) const PAGE_ACTIONS_WIDTH: f32 = 300.0;
+pub(crate) const PAGE_ACTIONS_HEIGHT: f32 = 620.0;
+pub(crate) const PAGE_ACTIONS_RIGHT_INSET: f32 = 316.0;
+pub(crate) const PAGE_ACTIONS_TOP: f32 = 76.0;
+pub(crate) const FONT_VERSION_TITLE: f32 = SPACE_20;
+pub(crate) const VERSION_DIALOG_WIDTH: f32 = 560.0;
+pub(crate) const VERSION_DIALOG_HEIGHT: f32 = 560.0;
+pub(crate) const SHARE_DIALOG_WIDTH: f32 = 460.0;
+pub(crate) const SHARE_DIALOG_HEIGHT: f32 = 372.0;
+pub(crate) const SHARE_RIGHT_INSET: f32 = 480.0;
+pub(crate) const SHARE_TOP: f32 = 82.0;
+pub(crate) const SHARE_INVITE_RESERVE: f32 = SPACE_80;
+pub(crate) const SHARE_INVITE_MIN_WIDTH: f32 = 220.0;
+pub(crate) const SHARE_MEMBER_ROW_HEIGHT: f32 = 46.0;
+pub(crate) const SHARE_MEMBER_AVATAR_INSET: f32 = SPACE_18;
+pub(crate) const SHARE_TEXT_INSET: f32 = 44.0;
+pub(crate) const SHARE_SECTION_INSET: f32 = SPACE_20;
+pub(crate) const SHARE_SECTION_LABEL_Y: f32 = SPACE_14;
+pub(crate) const SHARE_SECTION_VALUE_Y: f32 = SPACE_34;
+pub(crate) const SHARE_DOWNLOAD_INSET_X: f32 = SPACE_30;
+pub(crate) const SHARE_DOWNLOAD_INSET_Y: f32 = SPACE_52;
+pub(crate) const SHARE_DOWNLOAD_WIDTH: f32 = 84.0;
+pub(crate) const SHARE_DOWNLOAD_HEIGHT: f32 = 26.0;
+pub(crate) const INBOX_WIDTH: f32 = 420.0;
+pub(crate) const SETTINGS_FIELD_WIDTH: f32 = 320.0;
+
+/// Dialog title and template-card name sizes.
+pub(crate) const FONT_DIALOG_TITLE: f32 = SPACE_22;
+pub(crate) const FONT_TEMPLATE_NAME: f32 = SPACE_16;
+
+// ---- Selection-toolbar panels ---------------------------------------------
+
+pub(crate) const TOOLBAR_COLOR_PANEL_WIDTH: f32 = 220.0;
+pub(crate) const TOOLBAR_COLOR_PANEL_HEIGHT: f32 = 220.0;
+pub(crate) const TOOLBAR_LINK_PANEL_WIDTH: f32 = 320.0;
+pub(crate) const TOOLBAR_LINK_PANEL_HEIGHT: f32 = 320.0;
+pub(crate) const TOOLBAR_COMMENT_PANEL_WIDTH: f32 = 340.0;
+pub(crate) const TOOLBAR_COMMENT_PANEL_HEIGHT: f32 = 300.0;
+pub(crate) const TOOLBAR_MORE_PANEL_WIDTH: f32 = 220.0;
+pub(crate) const TOOLBAR_MORE_PANEL_HEIGHT: f32 = 300.0;
+pub(crate) const TOOLBAR_REACT_PANEL_WIDTH: f32 = 340.0;
+pub(crate) const TOOLBAR_REACT_PANEL_HEIGHT: f32 = 300.0;
+pub(crate) const TOOLBAR_REACT_GRID_HEIGHT: f32 = 230.0;
+
 // ---- Font sizes -----------------------------------------------------------
 
 pub(crate) const ICON_PICKER_COLUMNS: usize = 9;

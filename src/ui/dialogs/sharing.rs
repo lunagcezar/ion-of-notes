@@ -42,8 +42,14 @@ pub(crate) fn render_share(
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(Vec2::new(460.0, 372.0))
-        .fixed_pos(Pos2::new(screen.right() - 480.0, screen.top() + 82.0))
+        .fixed_size(Vec2::new(
+            metrics::SHARE_DIALOG_WIDTH,
+            metrics::SHARE_DIALOG_HEIGHT,
+        ))
+        .fixed_pos(Pos2::new(
+            screen.right() - metrics::SHARE_RIGHT_INSET,
+            screen.top() + metrics::SHARE_TOP,
+        ))
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
             // Header: the two tabs on the left, the help hint and the close
@@ -51,7 +57,7 @@ pub(crate) fn render_share(
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(i18n::t("share"))
-                        .font(strong_font(14.0))
+                        .font(strong_font(metrics::FONT_BODY))
                         .color(palette.text),
                 );
                 ui.add_space(metrics::SPACE_14);
@@ -64,7 +70,9 @@ pub(crate) fn render_share(
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("×").size(16.0).color(palette.muted),
+                                egui::RichText::new("×")
+                                    .size(metrics::FONT_CLOSE)
+                                    .color(palette.muted),
                             )
                             .frame(false),
                         )
@@ -87,7 +95,8 @@ pub(crate) fn render_share(
             // Invite row: the field grows, the accent button keeps its width.
             let mut invite = view.sharing.invite_input.clone();
             ui.horizontal(|ui| {
-                let width = (ui.available_width() - 78.0).max(220.0);
+                let width = (ui.available_width() - metrics::SHARE_INVITE_RESERVE)
+                    .max(metrics::SHARE_INVITE_MIN_WIDTH);
                 let edit = ui.add(
                     egui::TextEdit::singleline(&mut invite)
                         .desired_width(width)
@@ -130,14 +139,19 @@ pub(crate) fn render_share(
 
             // People with access: avatar, name, address and role.
             for member in view.sharing.members.iter() {
-                let (row, _) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::hover());
+                let (row, _) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width(), metrics::SHARE_MEMBER_ROW_HEIGHT),
+                    Sense::hover(),
+                );
                 let avatar = Rect::from_center_size(
-                    Pos2::new(row.left() + 18.0, row.center().y),
-                    Vec2::splat(28.0),
+                    Pos2::new(
+                        row.left() + metrics::SHARE_MEMBER_AVATAR_INSET,
+                        row.center().y,
+                    ),
+                    Vec2::splat(metrics::AVATAR_SIZE),
                 );
                 ui.painter()
-                    .circle_filled(avatar.center(), 14.0, palette.hover);
+                    .circle_filled(avatar.center(), metrics::AVATAR_RADIUS, palette.hover);
                 let initial = member
                     .name
                     .chars()
@@ -152,14 +166,20 @@ pub(crate) fn render_share(
                     palette.text,
                 );
                 ui.painter().text(
-                    Pos2::new(row.left() + 44.0, row.center().y - 8.0),
+                    Pos2::new(
+                        row.left() + metrics::SHARE_TEXT_INSET,
+                        row.center().y - metrics::SPACE_8,
+                    ),
                     Align2::LEFT_CENTER,
                     &member.name,
                     FontId::proportional(metrics::FONT_ROW),
                     palette.text,
                 );
                 ui.painter().text(
-                    Pos2::new(row.left() + 44.0, row.center().y + 9.0),
+                    Pos2::new(
+                        row.left() + metrics::SHARE_TEXT_INSET,
+                        row.center().y + metrics::SPACE_10,
+                    ),
                     Align2::LEFT_CENTER,
                     &member.email,
                     FontId::proportional(metrics::FONT_MICRO),
@@ -177,8 +197,10 @@ pub(crate) fn render_share(
             ui.add_space(metrics::SPACE_10);
             section_label(ui, &i18n::t("general_access"), palette);
             ui.add_space(metrics::SPACE_4);
-            let (general, response) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
+            let (general, response) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width(), metrics::SPACE_40),
+                Sense::click(),
+            );
             ui.painter().rect(
                 general,
                 CornerRadius::same(metrics::ROW_RADIUS),
@@ -193,20 +215,23 @@ pub(crate) fn render_share(
             draw_lock(
                 ui.painter(),
                 Rect::from_center_size(
-                    Pos2::new(general.left() + 20.0, general.center().y),
+                    Pos2::new(
+                        general.left() + metrics::SHARE_SECTION_INSET,
+                        general.center().y,
+                    ),
                     Vec2::splat(metrics::ICON_SIZE),
                 ),
                 palette.muted,
             );
             ui.painter().text(
-                Pos2::new(general.left() + 40.0, general.center().y),
+                Pos2::new(general.left() + metrics::SPACE_40, general.center().y),
                 Align2::LEFT_CENTER,
                 i18n::t("everyone_workspace"),
                 FontId::proportional(metrics::FONT_ROW),
                 palette.text,
             );
             ui.painter().text(
-                Pos2::new(general.right() - 14.0, general.center().y),
+                Pos2::new(general.right() - metrics::SPACE_14, general.center().y),
                 Align2::RIGHT_CENTER,
                 format!("{} ⌄", access_label(view.sharing.general_access)),
                 FontId::proportional(metrics::FONT_CAPTION),
@@ -282,14 +307,17 @@ pub(crate) fn render_inbox(
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(Vec2::new(420.0, screen.height() - TITLE_BAR_HEIGHT))
+        .fixed_size(Vec2::new(
+            metrics::INBOX_WIDTH,
+            screen.height() - TITLE_BAR_HEIGHT,
+        ))
         .fixed_pos(Pos2::new(
             screen.left() + sidebar,
             screen.top() + TITLE_BAR_HEIGHT,
         ))
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
-            ui.set_min_height(screen.height() - TITLE_BAR_HEIGHT - 32.0);
+            ui.set_min_height(screen.height() - TITLE_BAR_HEIGHT - metrics::SPACE_32);
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new("Inbox")
@@ -300,7 +328,9 @@ pub(crate) fn render_inbox(
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("«").size(16.0).color(palette.muted),
+                                egui::RichText::new("«")
+                                    .size(metrics::FONT_CLOSE)
+                                    .color(palette.muted),
                             )
                             .frame(false),
                         )
@@ -329,20 +359,28 @@ pub(crate) fn render_inbox(
                 draw_inbox(
                     ui.painter(),
                     Rect::from_min_size(
-                        row.min + Vec2::new(2.0, 6.0),
+                        row.min + Vec2::new(metrics::SPACE_2, metrics::SPACE_6),
                         Vec2::splat(metrics::SPACE_18),
                     ),
                     palette.accent,
                 );
                 ui.painter().text(
-                    row.min + Vec2::new(30.0, 14.0),
+                    row.min
+                        + Vec2::new(
+                            metrics::SHARE_DOWNLOAD_INSET_X,
+                            metrics::SHARE_SECTION_LABEL_Y,
+                        ),
                     Align2::LEFT_CENTER,
                     title,
                     FontId::proportional(metrics::FONT_ROW),
                     palette.text,
                 );
                 ui.painter().text(
-                    row.min + Vec2::new(30.0, 34.0),
+                    row.min
+                        + Vec2::new(
+                            metrics::SHARE_DOWNLOAD_INSET_X,
+                            metrics::SHARE_SECTION_VALUE_Y,
+                        ),
                     Align2::LEFT_CENTER,
                     "The download link will expire in 7 days.",
                     FontId::proportional(metrics::FONT_CAPTION),
@@ -357,8 +395,17 @@ pub(crate) fn render_inbox(
                 );
                 ui.painter()
                     .circle_filled(row.max + Vec2::new(-6.0, -66.0), 3.5, palette.accent);
-                let button_rect =
-                    Rect::from_min_size(row.min + Vec2::new(30.0, 52.0), Vec2::new(84.0, 26.0));
+                let button_rect = Rect::from_min_size(
+                    row.min
+                        + Vec2::new(
+                            metrics::SHARE_DOWNLOAD_INSET_X,
+                            metrics::SHARE_DOWNLOAD_INSET_Y,
+                        ),
+                    Vec2::new(
+                        metrics::SHARE_DOWNLOAD_WIDTH,
+                        metrics::SHARE_DOWNLOAD_HEIGHT,
+                    ),
+                );
                 ui.painter().rect_stroke(
                     button_rect,
                     CornerRadius::same(5),

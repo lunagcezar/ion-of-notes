@@ -418,6 +418,10 @@ capabilities) is implemented; the rest are planned.
   ink bounds in the large header, sidebar, breadcrumbs, tab strip, pickers and
   other wells; the invite card sizes to its content and centers the icon
   against both text lines (implemented in `spec-159`).
+- FR-126: Picker cells, glyph sizes/insets, avatars, template wells, dialog
+  sizes, selection-toolbar panels, library columns and inline-database cells
+  take their layout values from named `ui::constants` tokens instead of
+  hardcoded literals (implemented in `spec-160`).
 
 ## 2. Non-functional requirements
 
@@ -610,6 +614,7 @@ capabilities) is implemented; the rest are planned.
 | FR-123 (implemented)          | `spec-157-block-selection-toolbar.md` |
 | FR-124 (implemented)          | `spec-158-rich-inline-toolbar.md` |
 | FR-125 (implemented)          | `spec-159-icon-centering.md` |
+| FR-126 (implemented)          | `spec-160-ui-magic-numbers.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

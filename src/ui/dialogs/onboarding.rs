@@ -19,8 +19,10 @@ fn choice(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 96.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), metrics::ONBOARDING_CHOICE_HEIGHT),
+        Sense::click(),
+    );
     if response.hovered() {
         ui.painter().rect_filled(
             rect,
@@ -29,21 +31,21 @@ fn choice(
         );
     }
     ui.painter().text(
-        rect.min + Vec2::new(18.0, 34.0),
+        rect.min + Vec2::new(metrics::ONBOARDING_ICON_X, metrics::ONBOARDING_ICON_Y),
         Align2::LEFT_CENTER,
         icon,
-        FontId::proportional(24.0),
+        FontId::proportional(metrics::FONT_ONBOARDING_ICON),
         palette.muted,
     );
     ui.painter().text(
-        rect.min + Vec2::new(58.0, 30.0),
+        rect.min + Vec2::new(metrics::ONBOARDING_TEXT_X, metrics::ONBOARDING_TITLE_Y),
         Align2::LEFT_CENTER,
         title,
-        strong_font(15.0),
+        strong_font(metrics::FONT_TEMPLATE_NAME),
         palette.text,
     );
     ui.painter().text(
-        rect.min + Vec2::new(58.0, 52.0),
+        rect.min + Vec2::new(metrics::ONBOARDING_TEXT_X, metrics::ONBOARDING_DESC_Y),
         Align2::LEFT_CENTER,
         description,
         FontId::proportional(metrics::FONT_CAPTION),
@@ -64,21 +66,26 @@ pub(crate) fn render_onboarding(
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(Vec2::new(520.0, 540.0))
+        .fixed_size(Vec2::new(
+            metrics::ONBOARDING_DIALOG_WIDTH,
+            metrics::ONBOARDING_DIALOG_HEIGHT,
+        ))
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(i18n::t("onboarding_title"))
-                        .font(strong_font(22.0))
+                        .font(strong_font(metrics::FONT_DIALOG_TITLE))
                         .color(palette.text),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("×").size(18.0).color(palette.muted),
+                                egui::RichText::new("×")
+                                    .size(metrics::FONT_CLOSE)
+                                    .color(palette.muted),
                             )
                             .frame(false),
                         )

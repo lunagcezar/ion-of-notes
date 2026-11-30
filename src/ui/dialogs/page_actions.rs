@@ -72,13 +72,19 @@ pub(crate) fn render_page_actions(
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(Vec2::new(300.0, 620.0))
-        .fixed_pos(Pos2::new(screen.right() - 316.0, screen.top() + 76.0))
+        .fixed_size(Vec2::new(
+            metrics::PAGE_ACTIONS_WIDTH,
+            metrics::PAGE_ACTIONS_HEIGHT,
+        ))
+        .fixed_pos(Pos2::new(
+            screen.right() - metrics::PAGE_ACTIONS_RIGHT_INSET,
+            screen.top() + metrics::PAGE_ACTIONS_TOP,
+        ))
         .frame(
             egui::Frame::NONE
                 .fill(palette.content)
                 .corner_radius(CornerRadius::same(metrics::DIALOG_RADIUS))
-                .inner_margin(Margin::same(12))
+                .inner_margin(Margin::same(metrics::DIALOG_PADDING as i8))
                 .stroke(Stroke::new(metrics::STROKE_HAIRLINE, palette.border)),
         )
         .show(ctx, |ui| {
@@ -293,27 +299,32 @@ pub(crate) fn render_version_history(
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(Vec2::new(560.0, 560.0))
+        .fixed_size(Vec2::new(
+            metrics::VERSION_DIALOG_WIDTH,
+            metrics::VERSION_DIALOG_HEIGHT,
+        ))
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .frame(
             egui::Frame::NONE
                 .fill(palette.content)
                 .corner_radius(CornerRadius::same(metrics::DIALOG_RADIUS))
-                .inner_margin(Margin::same(16))
+                .inner_margin(Margin::same(metrics::DIALOG_WIDE_PADDING as i8))
                 .stroke(Stroke::new(metrics::STROKE_HAIRLINE, palette.border)),
         )
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new("Version history")
-                        .font(strong_font(20.0))
+                        .font(strong_font(metrics::FONT_VERSION_TITLE))
                         .color(palette.text),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("×").size(18.0).color(palette.muted),
+                                egui::RichText::new("×")
+                                    .size(metrics::FONT_CLOSE)
+                                    .color(palette.muted),
                             )
                             .frame(false),
                         )
@@ -358,14 +369,14 @@ pub(crate) fn render_version_history(
                             );
                         }
                         ui.painter().text(
-                            rect.min + Vec2::new(10.0, 14.0),
+                            rect.min + Vec2::new(metrics::SPACE_10, metrics::SPACE_14),
                             Align2::LEFT_CENTER,
                             format!("Version {} · {}", version.version, version.title),
                             FontId::proportional(metrics::FONT_ROW),
                             palette.text,
                         );
                         ui.painter().text(
-                            rect.min + Vec2::new(10.0, 32.0),
+                            rect.min + Vec2::new(metrics::SPACE_10, metrics::SPACE_32),
                             Align2::LEFT_CENTER,
                             format!(
                                 "{} · {}",
@@ -394,7 +405,7 @@ pub(crate) fn render_version_history(
                 ui.add_space(metrics::SPACE_4);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .max_height(120.0)
+                    .max_height(metrics::SPACE_120)
                     .show(ui, |ui| {
                         ui.label(
                             egui::RichText::new(snapshot_preview(&version.snapshot))

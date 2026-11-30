@@ -3,7 +3,10 @@
 
 use egui::{CornerRadius, Sense, Vec2};
 
-use super::constants::{ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT};
+use super::constants::{
+    ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT, PICKER_CELL_GAP, PICKER_CELL_HEIGHT,
+    PICKER_CELL_WIDTH, PICKER_EMOJI_SIZE,
+};
 use super::icon_catalog::{EMOJI, catalog_matches_normalized};
 use super::palette::Palette;
 
@@ -33,7 +36,7 @@ pub(super) fn emoji_grid(
         .show_rows(ui, ICON_PICKER_ROW_HEIGHT, rows, |ui, range| {
             for row in range {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(2.0);
+                    ui.spacing_mut().item_spacing = Vec2::splat(PICKER_CELL_GAP);
                     for column in 0..ICON_PICKER_COLUMNS {
                         let slot = row * ICON_PICKER_COLUMNS + column;
                         let Some(&index) = indices.get(slot) else {
@@ -41,8 +44,10 @@ pub(super) fn emoji_grid(
                         };
                         let entry = &EMOJI[index];
                         let is_selected = selected == Some(entry.glyph);
-                        let (rect, response) =
-                            ui.allocate_exact_size(Vec2::new(34.0, 30.0), Sense::click());
+                        let (rect, response) = ui.allocate_exact_size(
+                            Vec2::new(PICKER_CELL_WIDTH, PICKER_CELL_HEIGHT),
+                            Sense::click(),
+                        );
                         if is_selected {
                             ui.painter()
                                 .rect_filled(rect, CornerRadius::same(5), palette.selected);
@@ -54,7 +59,7 @@ pub(super) fn emoji_grid(
                             ui.painter(),
                             rect,
                             entry.glyph,
-                            19.0,
+                            PICKER_EMOJI_SIZE,
                             palette.text,
                         );
                         if response.clicked() {

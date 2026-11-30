@@ -12,7 +12,11 @@ use crate::ui::constants::{
     MENU_HINT_SIZE, MENU_ROW_HEIGHT, MENU_ROW_RADIUS, MENU_TEXT_SIZE, POPOVER_RADIUS,
     SELECTION_BUTTON_SIZE, SELECTION_TOOLBAR_GAP, SELECTION_TOOLBAR_HEIGHT,
     SELECTION_TOOLBAR_WIDTH, SELECTION_TYPE_WIDTH, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10,
-    SPACE_12, SPACE_16, SPACE_24, SPACE_28, SPACE_36, STROKE_HAIRLINE,
+    SPACE_12, SPACE_16, SPACE_24, SPACE_28, SPACE_36, STROKE_EMPHASIS, STROKE_HAIRLINE,
+    TOOLBAR_COLOR_PANEL_HEIGHT, TOOLBAR_COLOR_PANEL_WIDTH, TOOLBAR_COMMENT_PANEL_HEIGHT,
+    TOOLBAR_COMMENT_PANEL_WIDTH, TOOLBAR_LINK_PANEL_HEIGHT, TOOLBAR_LINK_PANEL_WIDTH,
+    TOOLBAR_MORE_PANEL_HEIGHT, TOOLBAR_MORE_PANEL_WIDTH, TOOLBAR_REACT_GRID_HEIGHT,
+    TOOLBAR_REACT_PANEL_HEIGHT, TOOLBAR_REACT_PANEL_WIDTH,
 };
 
 use super::super::super::block_selection::{
@@ -581,57 +585,66 @@ fn render_color_panel(
     commands: &mut Vec<Command>,
 ) -> Option<Rect> {
     let current = target.color();
-    panel_area(ctx, toolbar, 220.0, 220.0, palette, |ui| {
-        ui.label(
-            egui::RichText::new("Text color")
-                .size(FONT_CAPTION)
-                .color(palette.muted),
-        );
-        ui.add_space(SPACE_6);
-        for chunk in TEXT_COLOR_NAMES.chunks(5) {
-            ui.horizontal(|ui| {
-                for name in chunk {
-                    let selected = current == *name;
-                    let (rect, response) =
-                        ui.allocate_exact_size(Vec2::splat(SELECTION_BUTTON_SIZE), Sense::click());
-                    if response.hovered() {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(MENU_ROW_RADIUS),
-                            palette.hover,
+    panel_area(
+        ctx,
+        toolbar,
+        TOOLBAR_COLOR_PANEL_WIDTH,
+        TOOLBAR_COLOR_PANEL_HEIGHT,
+        palette,
+        |ui| {
+            ui.label(
+                egui::RichText::new("Text color")
+                    .size(FONT_CAPTION)
+                    .color(palette.muted),
+            );
+            ui.add_space(SPACE_6);
+            for chunk in TEXT_COLOR_NAMES.chunks(5) {
+                ui.horizontal(|ui| {
+                    for name in chunk {
+                        let selected = current == *name;
+                        let (rect, response) = ui.allocate_exact_size(
+                            Vec2::splat(SELECTION_BUTTON_SIZE),
+                            Sense::click(),
                         );
-                    }
-                    ui.painter().circle_filled(
-                        rect.center(),
-                        SPACE_8,
-                        palette_text_color(name, palette.dark),
-                    );
-                    if selected {
-                        ui.painter().circle_stroke(
-                            rect.center(),
-                            SPACE_10,
-                            Stroke::new(2.0, palette.accent),
-                        );
-                    }
-                    if response.clicked() {
-                        match target {
-                            Target::Blocks(_) => commands
-                                .push(Command::SetSelectedBlocksTextColor((*name).to_string())),
-                            Target::Text(block, text) => {
-                                commands.push(Command::SetBlockTextColor {
-                                    block: block.id.clone(),
-                                    start: text.start,
-                                    end: text.end,
-                                    color: (*name).to_string(),
-                                });
-                            }
+                        if response.hovered() {
+                            ui.painter().rect_filled(
+                                rect,
+                                CornerRadius::same(MENU_ROW_RADIUS),
+                                palette.hover,
+                            );
                         }
-                        commands.push(Command::CloseBlockToolbarPanel);
+                        ui.painter().circle_filled(
+                            rect.center(),
+                            SPACE_8,
+                            palette_text_color(name, palette.dark),
+                        );
+                        if selected {
+                            ui.painter().circle_stroke(
+                                rect.center(),
+                                SPACE_10,
+                                Stroke::new(STROKE_EMPHASIS, palette.accent),
+                            );
+                        }
+                        if response.clicked() {
+                            match target {
+                                Target::Blocks(_) => commands
+                                    .push(Command::SetSelectedBlocksTextColor((*name).to_string())),
+                                Target::Text(block, text) => {
+                                    commands.push(Command::SetBlockTextColor {
+                                        block: block.id.clone(),
+                                        start: text.start,
+                                        end: text.end,
+                                        color: (*name).to_string(),
+                                    });
+                                }
+                            }
+                            commands.push(Command::CloseBlockToolbarPanel);
+                        }
                     }
-                }
-            });
-        }
-    })
+                });
+            }
+        },
+    )
 }
 
 fn render_link_panel(
@@ -643,47 +656,54 @@ fn render_link_panel(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) -> Option<Rect> {
-    panel_area(ctx, toolbar, 320.0, 320.0, palette, |ui| {
-        let mut value = view.inline_link_input.clone();
-        let field = ui.add(
-            egui::TextEdit::singleline(&mut value)
-                .desired_width(f32::INFINITY)
-                .hint_text("Paste a link or search pages")
-                .font(FontId::proportional(FONT_ROW))
-                .text_color(palette.text),
-        );
-        if field.changed() {
-            commands.push(Command::SetInlineLinkInput(value.clone()));
-        }
-        let apply = ui
-            .add(
-                egui::Button::new(
-                    egui::RichText::new("Apply link")
-                        .size(FONT_CAPTION)
-                        .color(Color32::WHITE),
+    panel_area(
+        ctx,
+        toolbar,
+        TOOLBAR_LINK_PANEL_WIDTH,
+        TOOLBAR_LINK_PANEL_HEIGHT,
+        palette,
+        |ui| {
+            let mut value = view.inline_link_input.clone();
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut value)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Paste a link or search pages")
+                    .font(FontId::proportional(FONT_ROW))
+                    .text_color(palette.text),
+            );
+            if field.changed() {
+                commands.push(Command::SetInlineLinkInput(value.clone()));
+            }
+            let apply = ui
+                .add(
+                    egui::Button::new(
+                        egui::RichText::new("Apply link")
+                            .size(FONT_CAPTION)
+                            .color(Color32::WHITE),
+                    )
+                    .fill(palette.accent)
+                    .corner_radius(CornerRadius::same(MENU_ROW_RADIUS)),
                 )
-                .fill(palette.accent)
-                .corner_radius(CornerRadius::same(MENU_ROW_RADIUS)),
-            )
-            .clicked()
-            || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-        if apply && !value.trim().is_empty() {
-            apply_link(target, value.trim(), commands);
-            commands.push(Command::CloseBlockToolbarPanel);
-        }
-        ui.add_space(SPACE_8);
-        ui.label(
-            egui::RichText::new("Recent pages")
-                .size(FONT_MICRO)
-                .color(palette.muted),
-        );
-        for (id, title, icon) in recent_pages {
-            if page_menu_row(ui, icon, title, palette).clicked() {
-                apply_link(target, &format!("ion://page/{id}"), commands);
+                .clicked()
+                || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+            if apply && !value.trim().is_empty() {
+                apply_link(target, value.trim(), commands);
                 commands.push(Command::CloseBlockToolbarPanel);
             }
-        }
-    })
+            ui.add_space(SPACE_8);
+            ui.label(
+                egui::RichText::new("Recent pages")
+                    .size(FONT_MICRO)
+                    .color(palette.muted),
+            );
+            for (id, title, icon) in recent_pages {
+                if page_menu_row(ui, icon, title, palette).clicked() {
+                    apply_link(target, &format!("ion://page/{id}"), commands);
+                    commands.push(Command::CloseBlockToolbarPanel);
+                }
+            }
+        },
+    )
 }
 
 fn apply_link(target: &Target<'_>, url: &str, commands: &mut Vec<Command>) {
@@ -707,81 +727,89 @@ fn render_comment_panel(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) -> Option<Rect> {
-    panel_area(ctx, toolbar, 340.0, 300.0, palette, |ui| {
-        let mut value = view.inline_comment_input.clone();
-        let field = ui.add(
-            egui::TextEdit::multiline(&mut value)
-                .desired_width(f32::INFINITY)
-                .desired_rows(2)
-                .hint_text("Add a comment…")
-                .font(FontId::proportional(FONT_ROW))
-                .text_color(palette.text),
-        );
-        if field.changed() {
-            commands.push(Command::SetInlineCommentInput(value));
-        }
-        let attach_id = egui::Id::unique("inline_comment_attach_open");
-        let mut attach_open = ctx.data(|data| data.get_temp::<bool>(attach_id).unwrap_or(false));
-        ui.horizontal(|ui| {
-            if icon_button(ui, SELECTION_BUTTON_SIZE, palette, draw_link)
-                .on_hover_text("Attach a file")
-                .clicked()
-            {
-                attach_open = !attach_open;
-            }
-            if icon_button(ui, SELECTION_BUTTON_SIZE, palette, draw_person)
-                .on_hover_text("Mention a person")
-                .clicked()
-            {
-                commands.push(Command::ToggleInlineCommentMentions);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new("Send")
-                                .size(FONT_CAPTION)
-                                .color(Color32::WHITE),
-                        )
-                        .fill(palette.accent)
-                        .corner_radius(CornerRadius::same(MENU_ROW_RADIUS)),
-                    )
-                    .clicked()
-                {
-                    commands.push(Command::AddInlineComment);
-                    commands.push(Command::CloseBlockToolbarPanel);
-                }
-            });
-        });
-        ctx.data_mut(|data| data.insert_temp(attach_id, attach_open));
-        if attach_open {
-            let mut path = view.inline_comment_attachment.clone();
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut path)
+    panel_area(
+        ctx,
+        toolbar,
+        TOOLBAR_COMMENT_PANEL_WIDTH,
+        TOOLBAR_COMMENT_PANEL_HEIGHT,
+        palette,
+        |ui| {
+            let mut value = view.inline_comment_input.clone();
+            let field = ui.add(
+                egui::TextEdit::multiline(&mut value)
                     .desired_width(f32::INFINITY)
-                    .hint_text("File path to attach")
+                    .desired_rows(2)
+                    .hint_text("Add a comment…")
                     .font(FontId::proportional(FONT_ROW))
                     .text_color(palette.text),
             );
-            if response.changed() {
-                commands.push(Command::SetInlineCommentAttachment(path));
+            if field.changed() {
+                commands.push(Command::SetInlineCommentInput(value));
             }
-        }
-        if view.inline_comment_mention_open {
-            for member in view.sharing.members.iter().take(8) {
-                if menu_row(ui, &member.name, palette).clicked() {
-                    commands.push(Command::MentionInlineComment(member.name.clone()));
+            let attach_id = egui::Id::unique("inline_comment_attach_open");
+            let mut attach_open =
+                ctx.data(|data| data.get_temp::<bool>(attach_id).unwrap_or(false));
+            ui.horizontal(|ui| {
+                if icon_button(ui, SELECTION_BUTTON_SIZE, palette, draw_link)
+                    .on_hover_text("Attach a file")
+                    .clicked()
+                {
+                    attach_open = !attach_open;
+                }
+                if icon_button(ui, SELECTION_BUTTON_SIZE, palette, draw_person)
+                    .on_hover_text("Mention a person")
+                    .clicked()
+                {
+                    commands.push(Command::ToggleInlineCommentMentions);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Send")
+                                    .size(FONT_CAPTION)
+                                    .color(Color32::WHITE),
+                            )
+                            .fill(palette.accent)
+                            .corner_radius(CornerRadius::same(MENU_ROW_RADIUS)),
+                        )
+                        .clicked()
+                    {
+                        commands.push(Command::AddInlineComment);
+                        commands.push(Command::CloseBlockToolbarPanel);
+                    }
+                });
+            });
+            ctx.data_mut(|data| data.insert_temp(attach_id, attach_open));
+            if attach_open {
+                let mut path = view.inline_comment_attachment.clone();
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut path)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("File path to attach")
+                        .font(FontId::proportional(FONT_ROW))
+                        .text_color(palette.text),
+                );
+                if response.changed() {
+                    commands.push(Command::SetInlineCommentAttachment(path));
                 }
             }
-        }
-        if let Some(status) = &view.inline_comment_status {
-            ui.label(
-                egui::RichText::new(status)
-                    .size(FONT_MICRO)
-                    .color(palette.muted),
-            );
-        }
-    })
+            if view.inline_comment_mention_open {
+                for member in view.sharing.members.iter().take(8) {
+                    if menu_row(ui, &member.name, palette).clicked() {
+                        commands.push(Command::MentionInlineComment(member.name.clone()));
+                    }
+                }
+            }
+            if let Some(status) = &view.inline_comment_status {
+                ui.label(
+                    egui::RichText::new(status)
+                        .size(FONT_MICRO)
+                        .color(palette.muted),
+                );
+            }
+        },
+    )
 }
 
 fn render_react_panel(
@@ -791,32 +819,41 @@ fn render_react_panel(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) -> Option<Rect> {
-    panel_area(ctx, toolbar, 340.0, 300.0, palette, |ui| {
-        let query_id = egui::Id::unique("reaction_query");
-        let mut query = ctx.data(|data| data.get_temp::<String>(query_id).unwrap_or_default());
-        let field = ui.add(
-            egui::TextEdit::singleline(&mut query)
-                .desired_width(f32::INFINITY)
-                .hint_text("Filter…")
-                .font(FontId::proportional(FONT_ROW))
-                .text_color(palette.text),
-        );
-        if field.changed() {
-            ctx.data_mut(|data| data.insert_temp(query_id, query.clone()));
-        }
-        if let Some(emoji) = emoji_grid(ui, &query, None, palette, 230.0) {
-            match target {
-                Target::Blocks(_) => commands.push(Command::ToggleSelectedBlocksReaction(emoji)),
-                Target::Text(block, text) => commands.push(Command::ToggleBlockReaction {
-                    block: block.id.clone(),
-                    start: text.start,
-                    end: text.end,
-                    emoji,
-                }),
+    panel_area(
+        ctx,
+        toolbar,
+        TOOLBAR_REACT_PANEL_WIDTH,
+        TOOLBAR_REACT_PANEL_HEIGHT,
+        palette,
+        |ui| {
+            let query_id = egui::Id::unique("reaction_query");
+            let mut query = ctx.data(|data| data.get_temp::<String>(query_id).unwrap_or_default());
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut query)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Filter…")
+                    .font(FontId::proportional(FONT_ROW))
+                    .text_color(palette.text),
+            );
+            if field.changed() {
+                ctx.data_mut(|data| data.insert_temp(query_id, query.clone()));
             }
-            commands.push(Command::CloseBlockToolbarPanel);
-        }
-    })
+            if let Some(emoji) = emoji_grid(ui, &query, None, palette, TOOLBAR_REACT_GRID_HEIGHT) {
+                match target {
+                    Target::Blocks(_) => {
+                        commands.push(Command::ToggleSelectedBlocksReaction(emoji))
+                    }
+                    Target::Text(block, text) => commands.push(Command::ToggleBlockReaction {
+                        block: block.id.clone(),
+                        start: text.start,
+                        end: text.end,
+                        emoji,
+                    }),
+                }
+                commands.push(Command::CloseBlockToolbarPanel);
+            }
+        },
+    )
 }
 
 fn render_more_panel(
@@ -826,60 +863,67 @@ fn render_more_panel(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) -> Option<Rect> {
-    panel_area(ctx, toolbar, 220.0, 300.0, palette, |ui| {
-        let row = |ui: &mut egui::Ui, label: &str| menu_row(ui, label, palette).clicked();
-        if row(ui, "Clear formatting") {
-            match target {
-                Target::Blocks(_) => commands.push(Command::ClearSelectedBlocksFormatting),
-                Target::Text(block, text) => {
-                    commands.push(Command::ClearBlockTextFormatting {
+    panel_area(
+        ctx,
+        toolbar,
+        TOOLBAR_MORE_PANEL_WIDTH,
+        TOOLBAR_MORE_PANEL_HEIGHT,
+        palette,
+        |ui| {
+            let row = |ui: &mut egui::Ui, label: &str| menu_row(ui, label, palette).clicked();
+            if row(ui, "Clear formatting") {
+                match target {
+                    Target::Blocks(_) => commands.push(Command::ClearSelectedBlocksFormatting),
+                    Target::Text(block, text) => {
+                        commands.push(Command::ClearBlockTextFormatting {
+                            block: block.id.clone(),
+                            start: text.start,
+                            end: text.end,
+                        });
+                    }
+                }
+                commands.push(Command::CloseBlockToolbarPanel);
+            }
+            if row(ui, "Add link…") {
+                open_text_panel(target, BlockToolbarPanel::Link, commands);
+            }
+            if row(ui, "Comment…") {
+                open_text_panel(target, BlockToolbarPanel::Comment, commands);
+            }
+            if row(ui, "React…") {
+                open_text_panel(target, BlockToolbarPanel::React, commands);
+            }
+            if row(ui, "Copy") {
+                match target {
+                    Target::Blocks(_) => commands.push(Command::CopyBlockSelection),
+                    Target::Text(block, text) => commands.push(Command::CopyBlockText {
                         block: block.id.clone(),
                         start: text.start,
                         end: text.end,
-                    });
+                    }),
                 }
+                commands.push(Command::CloseBlockToolbarPanel);
             }
-            commands.push(Command::CloseBlockToolbarPanel);
-        }
-        if row(ui, "Add link…") {
-            open_text_panel(target, BlockToolbarPanel::Link, commands);
-        }
-        if row(ui, "Comment…") {
-            open_text_panel(target, BlockToolbarPanel::Comment, commands);
-        }
-        if row(ui, "React…") {
-            open_text_panel(target, BlockToolbarPanel::React, commands);
-        }
-        if row(ui, "Copy") {
             match target {
-                Target::Blocks(_) => commands.push(Command::CopyBlockSelection),
-                Target::Text(block, text) => commands.push(Command::CopyBlockText {
-                    block: block.id.clone(),
-                    start: text.start,
-                    end: text.end,
-                }),
-            }
-            commands.push(Command::CloseBlockToolbarPanel);
-        }
-        match target {
-            Target::Blocks(_) => {
-                if row(ui, "Duplicate") {
-                    commands.push(Command::DuplicateBlockSelection);
-                    commands.push(Command::CloseBlockToolbarPanel);
+                Target::Blocks(_) => {
+                    if row(ui, "Duplicate") {
+                        commands.push(Command::DuplicateBlockSelection);
+                        commands.push(Command::CloseBlockToolbarPanel);
+                    }
+                    if row(ui, "Delete") {
+                        commands.push(Command::DeleteBlockSelection);
+                        commands.push(Command::CloseBlockToolbarPanel);
+                    }
                 }
-                if row(ui, "Delete") {
-                    commands.push(Command::DeleteBlockSelection);
-                    commands.push(Command::CloseBlockToolbarPanel);
+                Target::Text(block, _) => {
+                    if row(ui, "Delete block") {
+                        commands.push(Command::DeleteBlock(block.id.clone()));
+                        commands.push(Command::CloseBlockToolbarPanel);
+                    }
                 }
             }
-            Target::Text(block, _) => {
-                if row(ui, "Delete block") {
-                    commands.push(Command::DeleteBlock(block.id.clone()));
-                    commands.push(Command::CloseBlockToolbarPanel);
-                }
-            }
-        }
-    })
+        },
+    )
 }
 
 fn menu_row(ui: &mut egui::Ui, label: &str, palette: &Palette) -> egui::Response {
@@ -962,6 +1006,6 @@ fn draw_check(painter: &egui::Painter, rect: Rect, color: Color32) {
             c + Vec2::new(-1.0, SPACE_4),
             c + Vec2::new(SPACE_4, -SPACE_4),
         ],
-        Stroke::new(STROKE_HAIRLINE + 1.0, color),
+        Stroke::new(STROKE_EMPHASIS, color),
     );
 }

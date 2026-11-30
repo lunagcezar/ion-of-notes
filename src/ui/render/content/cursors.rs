@@ -5,6 +5,7 @@
 //! approximated from a first-line text width.
 
 use crate::server::realtime::Awareness;
+use crate::ui::constants as metrics;
 use egui::text::CCursor;
 use egui::{Align2, Color32, CornerRadius, FontId, Galley, Pos2, Rect, Stroke};
 use std::collections::HashMap;
@@ -94,7 +95,7 @@ pub(super) fn draw_remote_cursors(
             Pos2::new(x + 3.0, top - 2.0),
             Align2::LEFT_BOTTOM,
             &cursor.name,
-            FontId::proportional(10.0),
+            FontId::proportional(metrics::FONT_MICRO),
             color,
         );
     }

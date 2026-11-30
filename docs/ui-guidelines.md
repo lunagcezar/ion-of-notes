@@ -336,6 +336,24 @@ scrollbar.
 | `STROKE_HAIRLINE` | 1 | Borders and separators. |
 | `STROKE_EMPHASIS` | 2 | Selected/drag outlines. |
 
+### 4.7 Pickers, avatars, dialogs, library and database
+
+| Element | Token | Value |
+| ------- | ----- | ----- |
+| Picker dialog | `PICKER_DIALOG_WIDTH` x `PICKER_DIALOG_HEIGHT` | 404 x 344 |
+| Picker padding | `PICKER_DIALOG_PADDING` | 12 |
+| Picker cell | `PICKER_CELL_WIDTH` x `PICKER_CELL_HEIGHT` | 34 x 30 |
+| Picker cell gap | `PICKER_CELL_GAP` | 2 |
+| Picker emoji | `PICKER_EMOJI_SIZE` | 20 |
+| Picker icon inset | `PICKER_ICON_INSET` | 6 |
+| Template icon well | `TEMPLATE_ICON_WELL` | 28 |
+| Avatar | `AVATAR_SIZE`, `AVATAR_RADIUS` | 28, 14 |
+| Dialog size | `WORKSPACE_DIALOG_*`, `TEMPLATE_DIALOG_*`, `HELP_DIALOG_*`, `ONBOARDING_DIALOG_*`, `PAGE_ACTIONS_*`, `VERSION_DIALOG_*`, `SHARE_DIALOG_*`, `INBOX_WIDTH` | per dialog |
+| Dialog padding | `DIALOG_PADDING`, `DIALOG_WIDE_PADDING` | 12, 16 |
+| Library row | `LIBRARY_ROW_HEIGHT`, `LIBRARY_ROW_RESERVE` | 34, 192 |
+| Database row/cell | `DATABASE_ROW_HEIGHT`, `DATABASE_CELL_HEIGHT` | 28, 20 |
+| Toolbar panels | `TOOLBAR_*_PANEL_WIDTH/HEIGHT` | per panel |
+
 ## 5. Checklist for a UI change
 
 - [ ] Is every new layout value a named constant from

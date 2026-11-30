@@ -35,8 +35,10 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                     } else {
                         palette.muted
                     };
-                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 4.0, dot_color);
+                    let (dot, _) =
+                        ui.allocate_exact_size(Vec2::splat(metrics::SPACE_10), Sense::hover());
+                    ui.painter()
+                        .circle_filled(dot.center(), metrics::SPACE_4, dot_color);
                     ui.label(
                         egui::RichText::new(label)
                             .size(metrics::FONT_CAPTION)
@@ -136,8 +138,8 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                 } else if let Some(answer) = &ai.answer {
                     egui::Frame::NONE
                         .fill(palette.callout)
-                        .corner_radius(CornerRadius::same(6))
-                        .inner_margin(Margin::same(10))
+                        .corner_radius(CornerRadius::same(metrics::MENU_ROW_RADIUS))
+                        .inner_margin(Margin::same(metrics::SPACE_10 as i8))
                         .show(ui, |ui| {
                             ui.label(
                                 egui::RichText::new(answer)

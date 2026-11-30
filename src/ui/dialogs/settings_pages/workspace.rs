@@ -32,7 +32,7 @@ pub(in crate::ui::dialogs) fn render_workspace_settings(
                 );
                 ui.add(
                     egui::TextEdit::singleline(&mut ws.name)
-                        .desired_width(320.0)
+                        .desired_width(metrics::SETTINGS_FIELD_WIDTH)
                         .text_color(palette.text),
                 );
                 ui.add_space(metrics::SPACE_8);

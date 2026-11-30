@@ -120,14 +120,19 @@ pub(super) fn render_library(
             });
             ui.add_space(metrics::SECTION_GAP);
 
-            let name_w = (full - 192.0) * 0.42;
-            let created_w = (full - 192.0) * 0.24;
-            let source_w = (full - 192.0) * 0.20;
+            let name_w = (full - metrics::LIBRARY_ROW_RESERVE) * 0.42;
+            let created_w = (full - metrics::LIBRARY_ROW_RESERVE) * 0.24;
+            let source_w = (full - metrics::LIBRARY_ROW_RESERVE) * 0.20;
             ui.horizontal(|ui| {
                 header_cell(ui, name_w, &i18n::t("page_name"), palette);
                 header_cell(ui, created_w, &i18n::t("created_by"), palette);
                 header_cell(ui, source_w, &i18n::t("source"), palette);
-                header_cell(ui, 120.0, &i18n::t("last_edited_time"), palette);
+                header_cell(
+                    ui,
+                    metrics::LIBRARY_EDITED_COLUMN,
+                    &i18n::t("last_edited_time"),
+                    palette,
+                );
             });
             ui.separator();
 
@@ -141,8 +146,13 @@ pub(super) fn render_library(
                 );
             }
             for page in pages {
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(full - 192.0, 34.0), Sense::click());
+                let (rect, response) = ui.allocate_exact_size(
+                    Vec2::new(
+                        full - metrics::LIBRARY_ROW_RESERVE,
+                        metrics::LIBRARY_ROW_HEIGHT,
+                    ),
+                    Sense::click(),
+                );
                 if response.hovered() {
                     ui.painter().rect_filled(
                         rect,
@@ -153,34 +163,54 @@ pub(super) fn render_library(
                 draw_page(
                     ui.painter(),
                     Rect::from_min_size(
-                        rect.min + Vec2::new(8.0, 9.0),
+                        rect.min
+                            + Vec2::new(
+                                metrics::SPACE_8,
+                                (metrics::LIBRARY_ROW_HEIGHT - metrics::ICON_SIZE) / 2.0,
+                            ),
                         Vec2::splat(metrics::ICON_SIZE),
                     ),
                     palette.muted,
                 );
                 ui.painter().text(
-                    rect.min + Vec2::new(34.0, 17.0),
+                    rect.min
+                        + Vec2::new(
+                            metrics::LIBRARY_ICON_INSET_X,
+                            metrics::LIBRARY_ROW_HEIGHT / 2.0,
+                        ),
                     Align2::LEFT_CENTER,
                     &page.title,
                     FontId::proportional(metrics::FONT_ROW),
                     palette.text,
                 );
                 ui.painter().text(
-                    rect.min + Vec2::new(name_w + 12.0, 17.0),
+                    rect.min
+                        + Vec2::new(
+                            name_w + metrics::LIBRARY_COLUMN_GAP,
+                            metrics::LIBRARY_ROW_HEIGHT / 2.0,
+                        ),
                     Align2::LEFT_CENTER,
                     &view.library_owner,
                     FontId::proportional(metrics::FONT_CAPTION),
                     palette.muted,
                 );
                 ui.painter().text(
-                    rect.min + Vec2::new(name_w + created_w + 12.0, 17.0),
+                    rect.min
+                        + Vec2::new(
+                            name_w + created_w + metrics::LIBRARY_COLUMN_GAP,
+                            metrics::LIBRARY_ROW_HEIGHT / 2.0,
+                        ),
                     Align2::LEFT_CENTER,
                     &ws.name,
                     FontId::proportional(metrics::FONT_CAPTION),
                     palette.muted,
                 );
                 ui.painter().text(
-                    rect.min + Vec2::new(name_w + created_w + source_w + 12.0, 17.0),
+                    rect.min
+                        + Vec2::new(
+                            name_w + created_w + source_w + metrics::LIBRARY_COLUMN_GAP,
+                            metrics::LIBRARY_ROW_HEIGHT / 2.0,
+                        ),
                     Align2::LEFT_CENTER,
                     format_timestamp(&page.updated_at, view.settings.time_format),
                     FontId::proportional(metrics::FONT_CAPTION),

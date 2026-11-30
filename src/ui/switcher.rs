@@ -214,7 +214,11 @@ pub(super) fn render_switcher(
                         ui.painter()
                             .rect_filled(filter_rect, CornerRadius::same(4), palette.hover);
                     }
-                    draw_sliders(ui.painter(), filter_rect.shrink(4.0), palette.muted);
+                    draw_sliders(
+                        ui.painter(),
+                        filter_rect.shrink(metrics::SPACE_4),
+                        palette.muted,
+                    );
                     if filter.clicked() {
                         commands.push(Command::ToggleFilters);
                     }

@@ -64,7 +64,7 @@ fn warm_emoji_glyphs(ctx: &egui::Context, budget: usize) {
         for entry in &EMOJI[range.clone()] {
             let _ = fonts.layout_no_wrap(
                 entry.glyph.to_string(),
-                FontId::proportional(19.0),
+                FontId::proportional(metrics::PICKER_EMOJI_SIZE),
                 Color32::BLACK,
             );
         }
@@ -88,7 +88,10 @@ fn icon_button(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(34.0, 30.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(metrics::PICKER_CELL_WIDTH, metrics::PICKER_CELL_HEIGHT),
+        Sense::click(),
+    );
     if selected {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(5), palette.selected);
@@ -101,7 +104,7 @@ fn icon_button(
     } else {
         palette.muted
     };
-    (entry.draw)(ui.painter(), rect.shrink(7.0), color);
+    (entry.draw)(ui.painter(), rect.shrink(metrics::PICKER_ICON_INSET), color);
     if response.clicked() {
         commands.push(Command::SetPageIcon(format!("shape:{}", entry.name)));
     }
@@ -119,8 +122,11 @@ pub(super) fn render_icon_picker(
         warm_emoji_glyphs(ctx, 48);
     }
     let screen = ctx.viewport_rect();
-    let size = Vec2::new(404.0, 344.0);
-    let pos = Pos2::new(screen.left() + 304.0, screen.top() + 236.0);
+    let size = Vec2::new(metrics::PICKER_DIALOG_WIDTH, metrics::PICKER_DIALOG_HEIGHT);
+    let pos = Pos2::new(
+        screen.left() + metrics::PICKER_DIALOG_LEFT,
+        screen.top() + metrics::PICKER_DIALOG_TOP,
+    );
     let resp = egui::Window::new("page_icon_picker")
         .title_bar(false)
         .collapsible(false)
@@ -131,7 +137,7 @@ pub(super) fn render_icon_picker(
             egui::Frame::NONE
                 .fill(palette.content)
                 .corner_radius(CornerRadius::same(metrics::DIALOG_RADIUS))
-                .inner_margin(Margin::same(12))
+                .inner_margin(Margin::same(metrics::PICKER_DIALOG_PADDING as i8))
                 .stroke(Stroke::new(metrics::STROKE_HAIRLINE, palette.border)),
         )
         .show(ctx, |ui| {
@@ -157,8 +163,11 @@ pub(super) fn render_icon_picker(
                                 } else {
                                     Color32::TRANSPARENT
                                 })
-                                .corner_radius(CornerRadius::same(5))
-                                .min_size(Vec2::new(48.0, 26.0)),
+                                .corner_radius(CornerRadius::same(metrics::PICKER_TAB_RADIUS))
+                                .min_size(Vec2::new(
+                                    metrics::PICKER_TAB_MIN_WIDTH,
+                                    metrics::PICKER_TAB_MIN_HEIGHT,
+                                )),
                         )
                         .clicked()
                     {
@@ -186,7 +195,10 @@ pub(super) fn render_icon_picker(
             // Filter field + shuffle.
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(
-                    Vec2::new(ui.available_width() - 34.0, 30.0),
+                    Vec2::new(
+                        ui.available_width() - metrics::PICKER_FILTER_WIDTH_RESERVE,
+                        metrics::PICKER_FILTER_HEIGHT,
+                    ),
                     Sense::hover(),
                 );
                 ui.painter().rect_filled(
@@ -213,9 +225,13 @@ pub(super) fn render_icon_picker(
                 }
                 if ui
                     .add_sized(
-                        Vec2::new(30.0, 30.0),
-                        egui::Button::new(egui::RichText::new("⤨").size(15.0).color(palette.muted))
-                            .frame(false),
+                        Vec2::splat(metrics::PICKER_SHUFFLE_SIZE),
+                        egui::Button::new(
+                            egui::RichText::new("⤨")
+                                .size(metrics::PICKER_SHUFFLE_GLYPH)
+                                .color(palette.muted),
+                        )
+                        .frame(false),
                     )
                     .clicked()
                 {
@@ -319,7 +335,8 @@ pub(super) fn render_icon_picker(
                             .show_rows(ui, metrics::ICON_PICKER_ROW_HEIGHT, rows, |ui, range| {
                                 for row in range {
                                     ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing = Vec2::splat(2.0);
+                                        ui.spacing_mut().item_spacing =
+                                            Vec2::splat(metrics::PICKER_CELL_GAP);
                                         for column in 0..metrics::ICON_PICKER_COLUMNS {
                                             let slot = row * metrics::ICON_PICKER_COLUMNS + column;
                                             let Some(&index) = indices.get(slot) else {

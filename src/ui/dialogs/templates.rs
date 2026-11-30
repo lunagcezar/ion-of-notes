@@ -22,21 +22,26 @@ pub(crate) fn render_templates(
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(Vec2::new(720.0, 600.0))
+        .fixed_size(Vec2::new(
+            metrics::TEMPLATE_DIALOG_WIDTH,
+            metrics::TEMPLATE_DIALOG_HEIGHT,
+        ))
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(i18n::t("template_library"))
-                        .font(strong_font(22.0))
+                        .font(strong_font(metrics::FONT_DIALOG_TITLE))
                         .color(palette.text),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("×").size(18.0).color(palette.muted),
+                                egui::RichText::new("×")
+                                    .size(metrics::FONT_CLOSE)
+                                    .color(palette.muted),
                             )
                             .frame(false),
                         )
@@ -56,22 +61,24 @@ pub(crate) fn render_templates(
                         egui::Frame::NONE
                             .fill(palette.callout)
                             .corner_radius(CornerRadius::same(metrics::POPOVER_RADIUS))
-                            .inner_margin(Margin::same(12))
+                            .inner_margin(Margin::same(metrics::DIALOG_PADDING as i8))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    let (icon_rect, _) =
-                                        ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+                                    let (icon_rect, _) = ui.allocate_exact_size(
+                                        Vec2::splat(metrics::TEMPLATE_ICON_WELL),
+                                        Sense::hover(),
+                                    );
                                     draw_glyph_centered(
                                         ui.painter(),
                                         icon_rect,
                                         template.icon,
-                                        20.0,
+                                        metrics::TEMPLATE_ICON_SIZE,
                                         palette.muted,
                                     );
                                     ui.vertical(|ui| {
                                         ui.label(
                                             egui::RichText::new(template.name)
-                                                .font(strong_font(15.0))
+                                                .font(strong_font(metrics::FONT_TEMPLATE_NAME))
                                                 .color(palette.text),
                                         );
                                         ui.label(

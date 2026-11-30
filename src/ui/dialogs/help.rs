@@ -19,7 +19,10 @@ pub(crate) fn render_shortcuts(
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(Vec2::new(560.0, 620.0))
+        .fixed_size(Vec2::new(
+            metrics::HELP_DIALOG_WIDTH,
+            metrics::HELP_DIALOG_HEIGHT,
+        ))
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
@@ -33,7 +36,9 @@ pub(crate) fn render_shortcuts(
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("×").size(16.0).color(palette.muted),
+                                egui::RichText::new("×")
+                                    .size(metrics::FONT_CLOSE)
+                                    .color(palette.muted),
                             )
                             .frame(false),
                         )
@@ -50,28 +55,31 @@ pub(crate) fn render_shortcuts(
                 .show(ui, |ui| {
                     for doc in SHORTCUT_TABLE {
                         let (rect, _) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), 38.0),
+                            Vec2::new(ui.available_width(), metrics::HELP_ROW_HEIGHT),
                             Sense::hover(),
                         );
                         ui.painter().text(
-                            rect.min + Vec2::new(4.0, 11.0),
+                            rect.min
+                                + Vec2::new(metrics::HELP_ROW_INSET, metrics::HELP_ROW_LABEL_Y),
                             Align2::LEFT_CENTER,
                             doc.label,
                             FontId::proportional(metrics::FONT_CAPTION),
                             palette.text,
                         );
                         ui.painter().text(
-                            rect.max + Vec2::new(-4.0, -11.0),
+                            rect.max
+                                - Vec2::new(metrics::HELP_ROW_INSET, metrics::HELP_ROW_LABEL_Y),
                             Align2::RIGHT_CENTER,
                             doc.keys,
                             FontId::proportional(metrics::FONT_CAPTION),
                             palette.accent,
                         );
                         ui.painter().text(
-                            rect.min + Vec2::new(4.0, 28.0),
+                            rect.min
+                                + Vec2::new(metrics::HELP_ROW_INSET, metrics::HELP_ROW_SOURCE_Y),
                             Align2::LEFT_CENTER,
                             doc.source,
-                            FontId::proportional(10.0),
+                            FontId::proportional(metrics::FONT_MICRO),
                             palette.muted,
                         );
                     }

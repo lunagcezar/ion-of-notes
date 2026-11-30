@@ -197,6 +197,7 @@ Status vocabulary:
 | [157](spec-157-block-selection-toolbar.md) | Two-stage select-all and selection toolbar | implemented | Ctrl+A text→blocks, inline/block formats, turn-into menu |
 | [158](spec-158-rich-inline-toolbar.md) | Rich inline toolbar, comments and reactions | implemented | Color/link/equation, comments, reactions, undo, delete-all |
 | [159](spec-159-icon-centering.md) | Optical icon centering and invite card | implemented | Ink-bound glyph centering, auto-height invite card |
+| [160](spec-160-ui-magic-numbers.md) | Centralize remaining UI layout numbers | implemented | Picker/dialog/avatar/toolbar/library/database tokens |
 
 ## 3. Work status
 

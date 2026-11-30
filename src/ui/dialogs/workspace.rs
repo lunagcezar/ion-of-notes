@@ -33,7 +33,10 @@ pub(crate) fn render_workspace_dialog(
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(Vec2::new(420.0, 224.0))
+        .fixed_size(Vec2::new(
+            metrics::WORKSPACE_DIALOG_WIDTH,
+            metrics::WORKSPACE_DIALOG_HEIGHT,
+        ))
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
@@ -47,7 +50,9 @@ pub(crate) fn render_workspace_dialog(
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("×").size(17.0).color(palette.muted),
+                                egui::RichText::new("×")
+                                    .size(metrics::FONT_CLOSE)
+                                    .color(palette.muted),
                             )
                             .frame(false),
                         )

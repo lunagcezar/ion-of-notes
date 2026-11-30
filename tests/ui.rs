@@ -199,6 +199,143 @@ fn shared_sidebar_metrics_are_used_by_both_sidebars() {
 }
 
 #[test]
+fn picker_avatar_template_and_toolbar_metrics_are_shared() {
+    let constants = include_str!("../src/ui/constants.rs");
+    for name in [
+        "PICKER_DIALOG_WIDTH",
+        "PICKER_DIALOG_HEIGHT",
+        "PICKER_DIALOG_PADDING",
+        "PICKER_TAB_MIN_WIDTH",
+        "PICKER_TAB_MIN_HEIGHT",
+        "PICKER_FILTER_HEIGHT",
+        "PICKER_SHUFFLE_SIZE",
+        "PICKER_SHUFFLE_GLYPH",
+        "PICKER_CELL_WIDTH",
+        "PICKER_CELL_HEIGHT",
+        "PICKER_CELL_GAP",
+        "PICKER_EMOJI_SIZE",
+        "PICKER_ICON_INSET",
+        "TEMPLATE_ICON_WELL",
+        "TEMPLATE_ICON_SIZE",
+        "AVATAR_SIZE",
+        "AVATAR_RADIUS",
+        "TOOLBAR_COLOR_PANEL_WIDTH",
+        "TOOLBAR_COLOR_PANEL_HEIGHT",
+        "TOOLBAR_LINK_PANEL_WIDTH",
+        "TOOLBAR_LINK_PANEL_HEIGHT",
+        "TOOLBAR_COMMENT_PANEL_WIDTH",
+        "TOOLBAR_COMMENT_PANEL_HEIGHT",
+        "TOOLBAR_MORE_PANEL_WIDTH",
+        "TOOLBAR_MORE_PANEL_HEIGHT",
+        "TOOLBAR_REACT_PANEL_WIDTH",
+        "TOOLBAR_REACT_PANEL_HEIGHT",
+        "TOOLBAR_REACT_GRID_HEIGHT",
+        "WORKSPACE_DIALOG_WIDTH",
+        "WORKSPACE_DIALOG_HEIGHT",
+        "TEMPLATE_DIALOG_WIDTH",
+        "TEMPLATE_DIALOG_HEIGHT",
+        "HELP_DIALOG_WIDTH",
+        "HELP_DIALOG_HEIGHT",
+        "ONBOARDING_DIALOG_WIDTH",
+        "ONBOARDING_DIALOG_HEIGHT",
+        "PAGE_ACTIONS_WIDTH",
+        "PAGE_ACTIONS_HEIGHT",
+        "VERSION_DIALOG_WIDTH",
+        "VERSION_DIALOG_HEIGHT",
+        "SHARE_DIALOG_WIDTH",
+        "SHARE_DIALOG_HEIGHT",
+        "INBOX_WIDTH",
+        "SETTINGS_FIELD_WIDTH",
+        "DIALOG_PADDING",
+        "DIALOG_WIDE_PADDING",
+        "HELP_ROW_HEIGHT",
+        "ONBOARDING_CHOICE_HEIGHT",
+        "FONT_DIALOG_TITLE",
+        "FONT_TEMPLATE_NAME",
+        "FONT_ONBOARDING_ICON",
+        "FONT_VERSION_TITLE",
+        "LIBRARY_ROW_HEIGHT",
+        "LIBRARY_ROW_RESERVE",
+        "LIBRARY_ICON_INSET_X",
+        "LIBRARY_EDITED_COLUMN",
+        "LIBRARY_COLUMN_GAP",
+        "DATABASE_ROW_HEIGHT",
+        "DATABASE_STATUS_MIN_WIDTH",
+        "DATABASE_CELL_WIDTH_PAD",
+        "DATABASE_CELL_MIN_WIDTH",
+        "DATABASE_CELL_HEIGHT",
+        "DATABASE_CHIP_INSET_X",
+        "DATABASE_CHIP_INSET_Y",
+        "DATABASE_COLUMN_GAP",
+    ] {
+        assert!(
+            constants.contains(&format!("const {name}:")),
+            "missing shared metric {name}"
+        );
+    }
+
+    let page_icon = include_str!("../src/ui/page_icon.rs");
+    let emoji = include_str!("../src/ui/emoji_picker.rs");
+    let templates = include_str!("../src/ui/dialogs/templates.rs");
+    let sharing = include_str!("../src/ui/dialogs/sharing.rs");
+    let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
+    for (source, names) in [
+        (
+            page_icon,
+            vec![
+                "PICKER_DIALOG_WIDTH",
+                "PICKER_CELL_WIDTH",
+                "PICKER_EMOJI_SIZE",
+                "PICKER_ICON_INSET",
+                "PICKER_SHUFFLE_SIZE",
+            ],
+        ),
+        (
+            emoji,
+            vec![
+                "PICKER_CELL_WIDTH",
+                "PICKER_CELL_HEIGHT",
+                "PICKER_EMOJI_SIZE",
+            ],
+        ),
+        (templates, vec!["TEMPLATE_ICON_WELL", "TEMPLATE_ICON_SIZE"]),
+        (sharing, vec!["AVATAR_SIZE", "AVATAR_RADIUS"]),
+        (
+            toolbar,
+            vec![
+                "TOOLBAR_COLOR_PANEL_WIDTH",
+                "TOOLBAR_LINK_PANEL_WIDTH",
+                "TOOLBAR_COMMENT_PANEL_WIDTH",
+                "TOOLBAR_REACT_PANEL_WIDTH",
+            ],
+        ),
+    ] {
+        for name in names {
+            assert!(
+                source.contains(name),
+                "expected {name} in the owning module"
+            );
+        }
+    }
+    for forbidden in [
+        "rect.shrink(7.0)",
+        "FontId::proportional(19.0)",
+        "Vec2::new(34.0, 30.0)",
+        "Vec2::splat(28.0)",
+        "panel_area(ctx, toolbar, 320.0",
+    ] {
+        assert!(
+            !page_icon.contains(forbidden)
+                && !emoji.contains(forbidden)
+                && !templates.contains(forbidden)
+                && !sharing.contains(forbidden)
+                && !toolbar.contains(forbidden),
+            "magic layout value still present: {forbidden}"
+        );
+    }
+}
+
+#[test]
 fn palette_colors_are_distinct_per_theme() {
     let light = Palette::light();
     let dark = Palette::dark();

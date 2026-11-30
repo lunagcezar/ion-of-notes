@@ -45,14 +45,14 @@ fn choice_row(
         rect.min + Vec2::new(0.0, metrics::SPACE_14),
         Align2::LEFT_CENTER,
         title,
-        FontId::proportional(12.5),
+        FontId::proportional(metrics::FONT_CAPTION),
         palette.text,
     );
     ui.painter().text(
         rect.min + Vec2::new(0.0, metrics::SPACE_32),
         Align2::LEFT_CENTER,
         description,
-        FontId::proportional(11.0),
+        FontId::proportional(metrics::FONT_CAPTION),
         palette.muted,
     );
     let chip = Rect::from_min_size(
@@ -72,7 +72,7 @@ fn choice_row(
         chip.center(),
         Align2::CENTER_CENTER,
         format!("{value} ⌄"),
-        FontId::proportional(12.0),
+        FontId::proportional(metrics::FONT_CAPTION),
         palette.text,
     );
     response.clicked()
@@ -132,14 +132,14 @@ pub(in crate::ui::dialogs) fn render_preferences(
                     lang_rect.min + Vec2::new(0.0, metrics::SPACE_14),
                     Align2::LEFT_CENTER,
                     i18n::t("language"),
-                    FontId::proportional(12.5),
+                    FontId::proportional(metrics::FONT_CAPTION),
                     palette.text,
                 );
                 ui.painter().text(
                     lang_rect.min + Vec2::new(0.0, metrics::SPACE_32),
                     Align2::LEFT_CENTER,
                     i18n::t("language_description"),
-                    FontId::proportional(11.0),
+                    FontId::proportional(metrics::FONT_CAPTION),
                     palette.muted,
                 );
                 let lang_label = crate::i18n::label_for(&settings.language);
@@ -160,7 +160,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                     chip.center(),
                     Align2::CENTER_CENTER,
                     format!("{lang_label} ⌄"),
-                    FontId::proportional(12.0),
+                    FontId::proportional(metrics::FONT_CAPTION),
                     palette.text,
                 );
                 if lang_resp.clicked() {

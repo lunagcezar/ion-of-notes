@@ -263,6 +263,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Changed - spec-160 centralized UI layout values
+
+- Added named tokens for picker dialogs/cells, glyph sizes/insets, avatars, template wells, dialog sizes, selection-toolbar panels, library columns and inline-database cells.
+- Replaced the remaining cited literals (`FontId::proportional(20.0)`, `rect.shrink(7.0)`, `Vec2::splat(28.0)`, `Vec2::new(34.0, 30.0)`) and the surrounding layout numbers in those modules.
+- Icon artwork path coordinates remain in `icons.rs` as documented.
+
 ### Fixed - spec-159 optical icon centering
 
 - Text glyphs, symbols and emoji are centered by their tight ink bounds (`Galley::mesh_bounds`) instead of the font box; the magic 14% optical lift is gone.
