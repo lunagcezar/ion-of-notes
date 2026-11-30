@@ -206,7 +206,10 @@ right padding explicitly with `ui.add_space(...)`.
   square, centered rect. Keep the same center as the surrounding row/cell.
 - The invite card is content-sized: a frame with equal padding, a horizontal
   row, and a vertical two-line block. The person icon is centered against the
-  whole block.
+  whole block. In the bottom-up sidebar layout the leading space is
+  `SIDEBAR_INVITE_GAP` (the frame adds its bottom margin below the layout
+  cursor), and its labels use `Label::selectable(false)` so the card behaves as
+  one button.
 
 ### 3.6 Block selection toolbar
 

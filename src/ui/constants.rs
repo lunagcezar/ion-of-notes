@@ -106,6 +106,10 @@ pub(crate) const SIDEBAR_ACCOUNT_ACTIONS_WIDTH: f32 = SPACE_52;
 pub(crate) const SIDEBAR_MIN_SCROLL_HEIGHT: f32 = SPACE_120;
 /// Space reserved below the scrolling sidebar list for the fixed bottom group.
 pub(crate) const SIDEBAR_BOTTOM_RESERVE: f32 = 160.0;
+/// Leading space before the invite card in the bottom-up group. The frame's
+/// bottom margin is added below the layout cursor, so this is larger than the
+/// visible 8–12 px gap.
+pub(crate) const SIDEBAR_INVITE_GAP: f32 = SPACE_24;
 
 // ---- Settings dialog ------------------------------------------------------
 

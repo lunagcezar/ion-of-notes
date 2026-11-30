@@ -9,9 +9,10 @@ use crate::ui::constants::{
     FONT_CAPTION, FONT_ROW, ICON_SIZE, ROW_HEIGHT, ROW_ICON_INSET, ROW_LABEL_INSET, ROW_RADIUS,
     SECTION_GAP, SECTION_LABEL_HEIGHT, SIDEBAR_ACCOUNT_ACTIONS_WIDTH, SIDEBAR_ACCOUNT_HEIGHT,
     SIDEBAR_BOTTOM_RESERVE, SIDEBAR_CONTENT_PADDING, SIDEBAR_CUSTOMIZE_HEIGHT, SIDEBAR_DONE_HEIGHT,
-    SIDEBAR_MIN_SCROLL_HEIGHT, SIDEBAR_SEARCH_HEIGHT, SIDEBAR_SHORTCUT_HEIGHT, SPACE_2, SPACE_4,
-    SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_18, SPACE_22, SPACE_24, SPACE_28,
-    SPACE_34, SPACE_38, SPACE_40, SPACE_44, SPACE_46, SPACE_64, STROKE_EMPHASIS, STROKE_HAIRLINE,
+    SIDEBAR_INVITE_GAP, SIDEBAR_MIN_SCROLL_HEIGHT, SIDEBAR_SEARCH_HEIGHT, SIDEBAR_SHORTCUT_HEIGHT,
+    SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_18, SPACE_22, SPACE_24,
+    SPACE_28, SPACE_34, SPACE_38, SPACE_40, SPACE_44, SPACE_46, SPACE_64, STROKE_EMPHASIS,
+    STROKE_HAIRLINE,
 };
 
 use super::super::commands::{Command, SidebarCmd, SidebarMenu};
@@ -1044,6 +1045,9 @@ fn render_sidebar_bottom(
         // lines) instead of a fixed height, and the icon is centered against
         // the whole text block (spec-159).
         if ws.settings.sidebar_invite {
+            // The bottom-up layout adds items upward, so this space creates the
+            // gap between the account row and the invite card (spec-161).
+            ui.add_space(SIDEBAR_INVITE_GAP);
             let card_inner = egui::Frame::NONE
                 .fill(palette.callout)
                 .corner_radius(CornerRadius::same(8))
@@ -1057,15 +1061,21 @@ fn render_sidebar_bottom(
                         draw_person(ui.painter(), icon_rect, palette.muted);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = SPACE_2;
-                            ui.label(
-                                egui::RichText::new(i18n::t("invite_members"))
-                                    .size(FONT_ROW)
-                                    .color(palette.accent),
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(i18n::t("invite_members"))
+                                        .size(FONT_ROW)
+                                        .color(palette.accent),
+                                )
+                                .selectable(false),
                             );
-                            ui.label(
-                                egui::RichText::new(i18n::t("collaborate_team"))
-                                    .size(FONT_CAPTION)
-                                    .color(palette.muted),
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(i18n::t("collaborate_team"))
+                                        .size(FONT_CAPTION)
+                                        .color(palette.muted),
+                                )
+                                .selectable(false),
                             );
                         });
                     });

@@ -198,6 +198,7 @@ Status vocabulary:
 | [158](spec-158-rich-inline-toolbar.md) | Rich inline toolbar, comments and reactions | implemented | Color/link/equation, comments, reactions, undo, delete-all |
 | [159](spec-159-icon-centering.md) | Optical icon centering and invite card | implemented | Ink-bound glyph centering, auto-height invite card |
 | [160](spec-160-ui-magic-numbers.md) | Centralize remaining UI layout numbers | implemented | Picker/dialog/avatar/toolbar/library/database tokens |
+| [161](spec-161-sidebar-invite-gap.md) | Sidebar invite card gap and labels | implemented | 8 px switcher gap, non-selectable card text |
 
 ## 3. Work status
 

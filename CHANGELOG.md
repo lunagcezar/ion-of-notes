@@ -263,6 +263,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-161 sidebar invite card gap
+
+- The bottom-up sidebar group now adds the gap before the invite card, so it no longer touches the workspace switcher.
+- The invite labels are non-selectable; dragging over the card no longer selects its text and the whole card stays one click target.
+
 ### Changed - spec-160 centralized UI layout values
 
 - Added named tokens for picker dialogs/cells, glyph sizes/insets, avatars, template wells, dialog sizes, selection-toolbar panels, library columns and inline-database cells.

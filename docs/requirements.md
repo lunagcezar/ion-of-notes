@@ -422,6 +422,9 @@ capabilities) is implemented; the rest are planned.
   sizes, selection-toolbar panels, library columns and inline-database cells
   take their layout values from named `ui::constants` tokens instead of
   hardcoded literals (implemented in `spec-160`).
+- FR-127: The sidebar invite card keeps a visible gap from the workspace
+  switcher and its labels do not start text selection (implemented in
+  `spec-161`).
 
 ## 2. Non-functional requirements
 
@@ -615,6 +618,7 @@ capabilities) is implemented; the rest are planned.
 | FR-124 (implemented)          | `spec-158-rich-inline-toolbar.md` |
 | FR-125 (implemented)          | `spec-159-icon-centering.md` |
 | FR-126 (implemented)          | `spec-160-ui-magic-numbers.md` |
+| FR-127 (implemented)          | `spec-161-sidebar-invite-gap.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

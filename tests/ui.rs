@@ -148,6 +148,7 @@ fn ui_constants_are_declaration_only_and_even() {
         "ROW_RADIUS",
         "ICON_SIZE",
         "SECTION_GAP",
+        "SIDEBAR_INVITE_GAP",
         "SETTINGS_RAIL_WIDTH",
         "BREADCRUMB_HEIGHT",
         "BLOCK_ROW_HEIGHT",
@@ -333,6 +334,25 @@ fn picker_avatar_template_and_toolbar_metrics_are_shared() {
             "magic layout value still present: {forbidden}"
         );
     }
+}
+
+#[test]
+fn sidebar_invite_card_has_a_gap_and_non_selectable_labels() {
+    let source = include_str!("../src/ui/render/sidebar.rs");
+    let start = source
+        .find("if ws.settings.sidebar_invite")
+        .expect("invite card block");
+    let card = &source[start..(start + 2200).min(source.len())];
+    let card_inner = card.find("let card_inner").expect("card frame");
+    assert!(
+        card[..card_inner].contains("ui.add_space(SIDEBAR_INVITE_GAP)"),
+        "the bottom-up card needs a gap before it"
+    );
+    assert_eq!(
+        card.matches(".selectable(false)").count(),
+        2,
+        "both invite labels must ignore text selection"
+    );
 }
 
 #[test]
