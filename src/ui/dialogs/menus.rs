@@ -5,6 +5,7 @@
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
 
 use super::super::commands::{Command, SidebarCmd, SidebarMenu};
+use super::super::icons::draw_glyph_centered;
 use super::super::palette::Palette;
 use super::super::view::ViewState;
 use super::super::widgets::{menu_button, popover_frame, popover_frame_compact};
@@ -230,13 +231,7 @@ pub(crate) fn render_workspace_menu(
                 let (avatar, _) = ui.allocate_exact_size(Vec2::splat(SPACE_30), Sense::hover());
                 ui.painter()
                     .circle_filled(avatar.center(), SPACE_14, palette.accent);
-                ui.painter().text(
-                    avatar.center(),
-                    Align2::CENTER_CENTER,
-                    "N",
-                    FontId::proportional(FONT_CAPTION),
-                    Color32::WHITE,
-                );
+                draw_glyph_centered(ui.painter(), avatar, "N", FONT_CAPTION, Color32::WHITE);
                 ui.vertical(|ui| {
                     ui.label(
                         egui::RichText::new(active_name)

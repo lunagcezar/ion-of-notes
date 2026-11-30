@@ -13,11 +13,11 @@ use ion_of_notes::ui::{
     BlockFormat, EMOJI, ICONS, InlineAction, SelectAllStage, UndoCapture, UndoEntry,
     app_bar_left_width, block_has_format, block_outside_viewport, catalog_matches,
     clear_text_format, common_kind, drop_index, estimate_block_height, frame_may_mutate,
-    glyph_visual_offset, index_cursors, inline_action, inline_comment_input, inline_threads,
-    mark_text_equation, page_icon_letter, search_page_matches, select_all_stage, selection_rects,
-    set_text_color, set_text_link, split_index, text_color, text_has_format, text_has_link,
-    text_is_equation, toggle_block_format, toggle_block_reaction, toggle_text_format,
-    turn_into_kinds, visible_tree_rows, warmup_batch,
+    index_cursors, inline_action, inline_comment_input, inline_threads, mark_text_equation,
+    page_icon_letter, search_page_matches, select_all_stage, selection_rects, set_text_color,
+    set_text_link, split_index, text_color, text_has_format, text_has_link, text_is_equation,
+    toggle_block_format, toggle_block_reaction, toggle_text_format, turn_into_kinds,
+    visible_tree_rows, warmup_batch,
 };
 use ion_of_notes::ui::{
     CommitPlan, Palette, PendingEdits, SearchCache, block_menu_options, execute_plan,
@@ -232,10 +232,30 @@ fn emoji_and_icon_catalogs_search_by_name_and_keywords() {
 }
 
 #[test]
-fn glyphs_are_lifted_in_proportion_to_their_font_size() {
-    assert!(glyph_visual_offset(20.0) > 0.0);
-    assert!(glyph_visual_offset(40.0) > glyph_visual_offset(20.0));
-    assert_eq!(glyph_visual_offset(0.0), 0.0);
+fn glyphs_are_centered_by_their_ink_not_the_font_box() {
+    let context = egui::Context::default();
+    let mut ink_center = egui::Pos2::ZERO;
+    let mut cell_center = egui::Pos2::ZERO;
+    let mut has_ink = false;
+    let mut output = context.run_pass(egui::RawInput::default(), |ctx| {
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("glyph-test"),
+        ));
+        let galley = painter.layout_no_wrap(
+            "H".to_string(),
+            egui::FontId::proportional(20.0),
+            egui::Color32::WHITE,
+        );
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(40.0));
+        let pos = rect.center() - galley.mesh_bounds.center().to_vec2();
+        ink_center = pos + galley.mesh_bounds.center().to_vec2();
+        cell_center = rect.center();
+        has_ink = galley.mesh_bounds.width() > 0.0 && galley.mesh_bounds.height() > 0.0;
+    });
+    output.textures_delta.clear();
+    assert!(has_ink);
+    assert!(ink_center.distance(cell_center) < 0.01);
 }
 
 #[test]

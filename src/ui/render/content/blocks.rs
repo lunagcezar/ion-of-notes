@@ -18,7 +18,9 @@ use super::super::super::block_selection::{
     select_all_stage,
 };
 use super::super::super::commands::{BlockToolbarPanel, Command};
-use super::super::super::icons::{draw_bullet_dot, draw_dots, draw_page, draw_plus, icon_button};
+use super::super::super::icons::{
+    draw_bullet_dot, draw_dots, draw_glyph_centered, draw_page, draw_plus, icon_button,
+};
 use super::super::super::palette::{Palette, strong_font, text_color};
 use super::super::super::view::ViewState;
 use super::cursors::draw_remote_cursors;
@@ -550,11 +552,11 @@ pub(super) fn render_block(
                 let n = *numbered;
                 let (rect, _) = ui
                     .allocate_exact_size(Vec2::new(SPACE_20, BLOCK_CONTROL_HEIGHT), Sense::hover());
-                ui.painter().text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    format!("{n}."),
-                    FontId::proportional(BLOCK_SMALL_SIZE),
+                draw_glyph_centered(
+                    ui.painter(),
+                    rect,
+                    &format!("{n}."),
+                    BLOCK_SMALL_SIZE,
                     palette.text,
                 );
                 edit_response = Some(edit(

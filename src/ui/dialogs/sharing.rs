@@ -8,7 +8,7 @@ use crate::ui::constants as metrics;
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::super::commands::Command;
-use super::super::icons::{draw_inbox, draw_lock, draw_settings};
+use super::super::icons::{draw_glyph_centered, draw_inbox, draw_lock, draw_settings};
 use super::super::palette::{Palette, strong_font};
 use super::super::render::{SIDEBAR_WIDTH, TITLE_BAR_HEIGHT};
 use super::super::view::ViewState;
@@ -144,11 +144,11 @@ pub(crate) fn render_share(
                     .next()
                     .map(|c| c.to_uppercase().to_string())
                     .unwrap_or_default();
-                ui.painter().text(
-                    avatar.center(),
-                    Align2::CENTER_CENTER,
-                    initial,
-                    FontId::proportional(metrics::FONT_CAPTION),
+                draw_glyph_centered(
+                    ui.painter(),
+                    avatar,
+                    &initial,
+                    metrics::FONT_CAPTION,
                     palette.text,
                 );
                 ui.painter().text(

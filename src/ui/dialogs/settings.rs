@@ -6,8 +6,8 @@ use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec
 
 use super::super::commands::Command;
 use super::super::icons::{
-    draw_grid, draw_help, draw_inbox, draw_link, draw_note, draw_page, draw_person, draw_search,
-    draw_settings,
+    draw_glyph_centered, draw_grid, draw_help, draw_inbox, draw_link, draw_note, draw_page,
+    draw_person, draw_search, draw_settings,
 };
 use super::super::palette::{Palette, strong_font};
 use super::super::settings_search::{rows_for, section_matches, settings_matches, visible_rows};
@@ -465,11 +465,11 @@ pub(crate) fn render_settings(
                             palette.hover,
                         );
                     }
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
+                    draw_glyph_centered(
+                        ui.painter(),
+                        rect,
                         "×",
-                        egui::FontId::proportional(FONT_CLOSE),
+                        FONT_CLOSE,
                         palette.muted,
                     );
                     if response.clicked() {

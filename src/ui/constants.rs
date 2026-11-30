@@ -38,7 +38,6 @@ pub(crate) const SPACE_60: f32 = 60.0;
 pub(crate) const SPACE_64: f32 = 64.0;
 pub(crate) const SPACE_70: f32 = 70.0;
 pub(crate) const SPACE_72: f32 = 72.0;
-pub(crate) const SPACE_76: f32 = 76.0;
 pub(crate) const SPACE_80: f32 = 80.0;
 pub(crate) const SPACE_88: f32 = 88.0;
 pub(crate) const SPACE_96: f32 = 96.0;
@@ -95,8 +94,6 @@ pub(crate) const SIDEBAR_SEARCH_HEIGHT: f32 = SPACE_34;
 pub(crate) const SETTINGS_SEARCH_HEIGHT: f32 = ROW_HEIGHT;
 /// Height of the sidebar account row.
 pub(crate) const SIDEBAR_ACCOUNT_HEIGHT: f32 = SPACE_40;
-/// Height of the invite card.
-pub(crate) const SIDEBAR_INVITE_HEIGHT: f32 = SPACE_76;
 /// Height of the customize "Done" button.
 pub(crate) const SIDEBAR_DONE_HEIGHT: f32 = SPACE_32;
 /// Height of the customize-sidebar row.
@@ -108,7 +105,7 @@ pub(crate) const SIDEBAR_ACCOUNT_ACTIONS_WIDTH: f32 = SPACE_52;
 /// Minimum height of the scrolling sidebar list.
 pub(crate) const SIDEBAR_MIN_SCROLL_HEIGHT: f32 = SPACE_120;
 /// Space reserved below the scrolling sidebar list for the fixed bottom group.
-pub(crate) const SIDEBAR_BOTTOM_RESERVE: f32 = 176.0;
+pub(crate) const SIDEBAR_BOTTOM_RESERVE: f32 = 160.0;
 
 // ---- Settings dialog ------------------------------------------------------
 

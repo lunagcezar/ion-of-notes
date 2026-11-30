@@ -30,7 +30,7 @@ The constants module is private to `ui`. It contains only documentation and
 SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16,
 SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_28, SPACE_30, SPACE_32,
 SPACE_34, SPACE_36, SPACE_38, SPACE_40, SPACE_42, SPACE_44, SPACE_46, SPACE_48,
-SPACE_52, SPACE_60, SPACE_64, SPACE_70, SPACE_72, SPACE_76, SPACE_80, SPACE_88,
+SPACE_52, SPACE_60, SPACE_64, SPACE_70, SPACE_72, SPACE_80, SPACE_88,
 SPACE_96, SPACE_120
 ```
 
@@ -195,7 +195,20 @@ right padding explicitly with `ui.add_space(...)`.
 - Menu rows use `MENU_ROW_HEIGHT` (30), `MENU_ROW_RADIUS` (6), `MENU_TEXT_SIZE`
   (14) and `MENU_HINT_SIZE` (12).
 
-### 3.5 Block selection toolbar
+### 3.5 Glyph and icon centering
+
+- Center text glyphs, symbols and emoji with
+  `ui::icons::draw_glyph_centered`. It uses the tight `Galley::mesh_bounds`
+  center, not the font box, so letters and color emoji share one visual center.
+- Do not use `painter.text(rect.center(), Align2::CENTER_CENTER, ...)` for an
+  icon or emoji cell; that centers the font box and looks high/low.
+- Hand-drawn icons are already center-based (`rect.center()`); pass them a
+  square, centered rect. Keep the same center as the surrounding row/cell.
+- The invite card is content-sized: a frame with equal padding, a horizontal
+  row, and a vertical two-line block. The person icon is centered against the
+  whole block.
+
+### 3.6 Block selection toolbar
 
 - The toolbar is one row inside a `POPOVER_RADIUS` frame: a type control,
   format buttons, a divider, then action icons. It uses
@@ -246,11 +259,10 @@ right padding explicitly with `ui.add_space(...)`.
 | Section gap | `SECTION_GAP` | 18 |
 | Section label height | `SECTION_LABEL_HEIGHT` | 24 |
 | Account row | `SIDEBAR_ACCOUNT_HEIGHT` | 40 |
-| Invite card | `SIDEBAR_INVITE_HEIGHT` | 76 |
 | Done button | `SIDEBAR_DONE_HEIGHT` | 32 |
 | Customize row | `SIDEBAR_CUSTOMIZE_HEIGHT` | 28 |
 | Shortcut row | `SIDEBAR_SHORTCUT_HEIGHT` | 28 |
-| Bottom reserve | `SIDEBAR_BOTTOM_RESERVE` | 176 |
+| Bottom reserve | `SIDEBAR_BOTTOM_RESERVE` | 160 |
 
 ### 4.3 Settings dialog
 

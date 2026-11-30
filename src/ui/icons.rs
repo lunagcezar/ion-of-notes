@@ -368,13 +368,7 @@ pub(super) fn draw_grid(painter: &egui::Painter, rect: Rect, color: Color32) {
 pub(super) fn draw_help(painter: &egui::Painter, rect: Rect, color: Color32) {
     let c = rect.center();
     painter.circle_stroke(c, 6.0, Stroke::new(1.2, color));
-    painter.text(
-        c,
-        egui::Align2::CENTER_CENTER,
-        "?",
-        egui::FontId::proportional(9.0),
-        color,
-    );
+    draw_glyph_centered(painter, rect, "?", 9.0, color);
 }
 
 pub(super) fn draw_link(painter: &egui::Painter, rect: Rect, color: Color32) {
@@ -492,14 +486,12 @@ pub(super) fn draw_bullet_dot(painter: &egui::Painter, rect: Rect, color: Color3
     painter.circle_filled(rect.center(), 3.0, color);
 }
 
-/// Optical lift applied to text glyphs so their ink, not the font box, sits in
-/// the center of the icon well.
-pub fn glyph_visual_offset(font_size: f32) -> f32 {
-    font_size * 0.14
-}
-
-/// Draw a text glyph centered by its laid-out galley with a small optical
-/// lift. Shared by page icons and emoji picker cells (spec-068).
+/// Draw a text glyph centered by its tight ink bounds.
+///
+/// Font boxes include ascent/descent space that differs per face and per
+/// emoji, so centering the box leaves letters and color glyphs visibly high or
+/// low. `Galley::mesh_bounds` is the actual drawn ink; using its center makes
+/// the same helper correct for letters, symbols and emoji (spec-159).
 pub fn draw_glyph_centered(
     painter: &egui::Painter,
     rect: Rect,
@@ -508,7 +500,12 @@ pub fn draw_glyph_centered(
     color: Color32,
 ) {
     let galley = painter.layout_no_wrap(label.to_string(), egui::FontId::proportional(size), color);
-    let pos = rect.center() - galley.size() / 2.0 - Vec2::new(0.0, glyph_visual_offset(size));
+    let bounds = if galley.mesh_bounds.width() > 0.0 && galley.mesh_bounds.height() > 0.0 {
+        galley.mesh_bounds
+    } else {
+        Rect::from_min_size(Pos2::ZERO, galley.size())
+    };
+    let pos = rect.center() - bounds.center().to_vec2();
     painter.galley(pos, galley, color);
 }
 

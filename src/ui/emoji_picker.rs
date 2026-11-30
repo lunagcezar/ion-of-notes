@@ -1,7 +1,7 @@
 //! Shared searchable emoji grid, used by the page-icon picker and inline
 //! reactions (DRY, spec-158).
 
-use egui::{Align2, CornerRadius, FontId, Sense, Vec2};
+use egui::{CornerRadius, Sense, Vec2};
 
 use super::constants::{ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT};
 use super::icon_catalog::{EMOJI, catalog_matches_normalized};
@@ -50,11 +50,11 @@ pub(super) fn emoji_grid(
                             ui.painter()
                                 .rect_filled(rect, CornerRadius::same(5), palette.hover);
                         }
-                        ui.painter().text(
-                            rect.center(),
-                            Align2::CENTER_CENTER,
+                        super::icons::draw_glyph_centered(
+                            ui.painter(),
+                            rect,
                             entry.glyph,
-                            FontId::proportional(19.0),
+                            19.0,
                             palette.text,
                         );
                         if response.clicked() {

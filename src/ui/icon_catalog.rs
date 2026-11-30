@@ -1213,12 +1213,6 @@ pub fn draw_shape(painter: &egui::Painter, rect: Rect, name: &str, color: Color3
     if let Some(entry) = ICONS.iter().find(|entry| entry.name == name) {
         (entry.draw)(painter, rect, color);
     } else {
-        painter.text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            "?",
-            egui::FontId::proportional(rect.height() * 0.7),
-            color,
-        );
+        super::icons::draw_glyph_centered(painter, rect, "?", rect.height() * 0.7, color);
     }
 }

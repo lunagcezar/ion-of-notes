@@ -414,6 +414,10 @@ capabilities) is implemented; the rest are planned.
   attachments), pick a reaction from the shared emoji catalog and expose the
   overflow actions. The documented inline shortcuts work and structural
   toolbar actions are undoable (implemented in `spec-158`).
+- FR-125: Every glyph, emoji and page icon is optically centered by its tight
+  ink bounds in the large header, sidebar, breadcrumbs, tab strip, pickers and
+  other wells; the invite card sizes to its content and centers the icon
+  against both text lines (implemented in `spec-159`).
 
 ## 2. Non-functional requirements
 
@@ -605,6 +609,7 @@ capabilities) is implemented; the rest are planned.
 | FR-122 (implemented)          | `spec-153-browser-ui.md` |
 | FR-123 (implemented)          | `spec-157-block-selection-toolbar.md` |
 | FR-124 (implemented)          | `spec-158-rich-inline-toolbar.md` |
+| FR-125 (implemented)          | `spec-159-icon-centering.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

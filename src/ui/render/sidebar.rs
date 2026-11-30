@@ -3,23 +3,22 @@
 
 use crate::i18n;
 use crate::model::{SidebarSectionSource, Workspace};
-use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::ui::constants::{
     FONT_CAPTION, FONT_ROW, ICON_SIZE, ROW_HEIGHT, ROW_ICON_INSET, ROW_LABEL_INSET, ROW_RADIUS,
     SECTION_GAP, SECTION_LABEL_HEIGHT, SIDEBAR_ACCOUNT_ACTIONS_WIDTH, SIDEBAR_ACCOUNT_HEIGHT,
     SIDEBAR_BOTTOM_RESERVE, SIDEBAR_CONTENT_PADDING, SIDEBAR_CUSTOMIZE_HEIGHT, SIDEBAR_DONE_HEIGHT,
-    SIDEBAR_INVITE_HEIGHT, SIDEBAR_MIN_SCROLL_HEIGHT, SIDEBAR_SEARCH_HEIGHT,
-    SIDEBAR_SHORTCUT_HEIGHT, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_18,
-    SPACE_20, SPACE_22, SPACE_24, SPACE_34, SPACE_38, SPACE_40, SPACE_42, SPACE_44, SPACE_46,
-    SPACE_64, STROKE_EMPHASIS, STROKE_HAIRLINE,
+    SIDEBAR_MIN_SCROLL_HEIGHT, SIDEBAR_SEARCH_HEIGHT, SIDEBAR_SHORTCUT_HEIGHT, SPACE_2, SPACE_4,
+    SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_18, SPACE_22, SPACE_24, SPACE_28,
+    SPACE_34, SPACE_38, SPACE_40, SPACE_44, SPACE_46, SPACE_64, STROKE_EMPHASIS, STROKE_HAIRLINE,
 };
 
 use super::super::commands::{Command, SidebarCmd, SidebarMenu};
 use super::super::icons::{
-    draw_chevron, draw_close, draw_dots, draw_grid, draw_help, draw_inbox, draw_library, draw_page,
-    draw_page_icon, draw_person, draw_plus, draw_search, draw_settings, draw_sliders,
-    page_icon_letter,
+    draw_chevron, draw_close, draw_dots, draw_glyph_centered, draw_grid, draw_help, draw_inbox,
+    draw_library, draw_page, draw_page_icon, draw_person, draw_plus, draw_search, draw_settings,
+    draw_sliders, page_icon_letter,
 };
 use super::super::palette::Palette;
 use super::super::sidebar_rows::{TreeRow, visible_tree_rows};
@@ -388,7 +387,7 @@ pub(crate) fn render_sidebar(
     draw_search(
         ui.painter(),
         Rect::from_min_size(
-            rect.min + Vec2::new(SPACE_10, SPACE_10),
+            rect.min + Vec2::new(SPACE_10, (SIDEBAR_SEARCH_HEIGHT - ICON_SIZE) / 2.0),
             Vec2::splat(ICON_SIZE),
         ),
         palette.muted,
@@ -987,11 +986,14 @@ fn render_sidebar_bottom(
             SPACE_14,
             palette.accent,
         );
-        ui.painter().text(
-            row.min + Vec2::new(SPACE_22, SIDEBAR_ACCOUNT_HEIGHT / 2.0),
-            Align2::CENTER_CENTER,
+        draw_glyph_centered(
+            ui.painter(),
+            Rect::from_center_size(
+                row.min + Vec2::new(SPACE_22, SIDEBAR_ACCOUNT_HEIGHT / 2.0),
+                Vec2::splat(SPACE_28),
+            ),
             "N",
-            FontId::proportional(FONT_CAPTION),
+            FONT_CAPTION,
             Color32::WHITE,
         );
         ui.painter().text(
@@ -1038,13 +1040,42 @@ fn render_sidebar_bottom(
             commands.push(Command::ToggleGridMenu);
         }
 
-        // Invite-members card (same footprint as the pictured sidebar card).
-        // Members, sharing and collaboration live on the self-hosted server.
+        // Invite-members card. The card is sized by its content (symbol + two
+        // lines) instead of a fixed height, and the icon is centered against
+        // the whole text block (spec-159).
         if ws.settings.sidebar_invite {
-            let (card, card_resp) =
-                ui.allocate_exact_size(Vec2::new(width, SIDEBAR_INVITE_HEIGHT), Sense::click());
-            ui.painter()
-                .rect_filled(card, CornerRadius::same(8), palette.callout);
+            let card_inner = egui::Frame::NONE
+                .fill(palette.callout)
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::symmetric(SPACE_12 as i8, SPACE_10 as i8))
+                .show(ui, |ui| {
+                    ui.set_width(width - 2.0 * SPACE_12);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
+                        let (icon_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(ICON_SIZE), Sense::hover());
+                        draw_person(ui.painter(), icon_rect, palette.muted);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = SPACE_2;
+                            ui.label(
+                                egui::RichText::new(i18n::t("invite_members"))
+                                    .size(FONT_ROW)
+                                    .color(palette.accent),
+                            );
+                            ui.label(
+                                egui::RichText::new(i18n::t("collaborate_team"))
+                                    .size(FONT_CAPTION)
+                                    .color(palette.muted),
+                            );
+                        });
+                    });
+                });
+            let card = card_inner.response.rect;
+            let card_resp = ui.interact(
+                card,
+                ui.scope_id().with("sidebar_invite_card"),
+                Sense::click(),
+            );
             if card_resp.hovered() {
                 ui.painter().rect_stroke(
                     card,
@@ -1053,28 +1084,6 @@ fn render_sidebar_bottom(
                     egui::StrokeKind::Inside,
                 );
             }
-            draw_person(
-                ui.painter(),
-                Rect::from_min_size(
-                    card.min + Vec2::new(SPACE_12, SPACE_12),
-                    Vec2::splat(ICON_SIZE),
-                ),
-                palette.muted,
-            );
-            ui.painter().text(
-                card.min + Vec2::new(ROW_LABEL_INSET, SPACE_20),
-                Align2::LEFT_CENTER,
-                i18n::t("invite_members"),
-                FontId::proportional(FONT_ROW),
-                palette.accent,
-            );
-            ui.painter().text(
-                card.min + Vec2::new(SPACE_12, SPACE_42),
-                Align2::LEFT_CENTER,
-                i18n::t("collaborate_team"),
-                FontId::proportional(FONT_CAPTION),
-                palette.muted,
-            );
             if card_resp.clicked() {
                 commands.push(Command::OpenShare);
             }
@@ -1088,13 +1097,7 @@ fn render_sidebar_bottom(
                 ui.allocate_exact_size(Vec2::new(width, SIDEBAR_DONE_HEIGHT), Sense::click());
             ui.painter()
                 .rect_filled(done, CornerRadius::same(ROW_RADIUS), palette.accent);
-            ui.painter().text(
-                done.center(),
-                Align2::CENTER_CENTER,
-                "Done",
-                FontId::proportional(FONT_ROW),
-                Color32::WHITE,
-            );
+            draw_glyph_centered(ui.painter(), done, "Done", FONT_ROW, Color32::WHITE);
             if done_resp.clicked() {
                 commands.push(Command::SetSidebarCustomize(false));
             }

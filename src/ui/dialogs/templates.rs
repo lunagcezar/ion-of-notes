@@ -1,12 +1,13 @@
 //! Starter template library (spec-027).
 
 use crate::ui::constants as metrics;
-use egui::{Align2, CornerRadius, FontId, Margin, Sense, Vec2};
+use egui::{Align2, CornerRadius, Margin, Sense, Vec2};
 
 use crate::i18n;
 use crate::templates;
 
 use super::super::commands::Command;
+use super::super::icons::draw_glyph_centered;
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
 use super::super::widgets::popover_frame;
@@ -60,11 +61,11 @@ pub(crate) fn render_templates(
                                 ui.horizontal(|ui| {
                                     let (icon_rect, _) =
                                         ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
-                                    ui.painter().text(
-                                        icon_rect.center(),
-                                        Align2::CENTER_CENTER,
+                                    draw_glyph_centered(
+                                        ui.painter(),
+                                        icon_rect,
                                         template.icon,
-                                        FontId::proportional(20.0),
+                                        20.0,
                                         palette.muted,
                                     );
                                     ui.vertical(|ui| {

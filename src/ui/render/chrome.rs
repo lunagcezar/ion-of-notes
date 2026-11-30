@@ -17,8 +17,9 @@ use crate::ui::constants::{
 
 use super::super::commands::{Command, SidebarCmd};
 use super::super::icons::{
-    draw_arrow_left, draw_arrow_right, draw_close, draw_inbox, draw_menu, draw_minus,
-    draw_page_icon, draw_panel, draw_pen, draw_plus, draw_square, glyph_button, page_icon_letter,
+    draw_arrow_left, draw_arrow_right, draw_close, draw_glyph_centered, draw_inbox, draw_menu,
+    draw_minus, draw_page_icon, draw_panel, draw_pen, draw_plus, draw_square, glyph_button,
+    page_icon_letter,
 };
 use super::super::palette::{Palette, tab_title};
 use super::super::view::ViewState;
@@ -102,11 +103,11 @@ pub(crate) fn render_title_bar(
                             BADGE_RADIUS,
                             egui::Color32::from_rgb(224, 108, 108),
                         );
-                        ui.painter().text(
-                            badge.center(),
-                            Align2::CENTER_CENTER,
-                            view.inbox_unread.min(9).to_string(),
-                            FontId::proportional(FONT_MICRO),
+                        draw_glyph_centered(
+                            ui.painter(),
+                            badge,
+                            &view.inbox_unread.min(9).to_string(),
+                            FONT_MICRO,
                             egui::Color32::WHITE,
                         );
                     }
@@ -204,11 +205,11 @@ pub(crate) fn render_title_bar(
                     palette.selected,
                 );
             }
-            ui.painter().text(
-                close_rect.center(),
-                Align2::CENTER_CENTER,
+            draw_glyph_centered(
+                ui.painter(),
+                close_rect,
                 "×",
-                FontId::proportional(FONT_ROW),
+                FONT_ROW,
                 if close.hovered() {
                     palette.text
                 } else {

@@ -263,7 +263,14 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
-### Fixed - spec-158 rich inline toolbar, comments and reactions
+### Fixed - spec-159 optical icon centering
+
+- Text glyphs, symbols and emoji are centered by their tight ink bounds (`Galley::mesh_bounds`) instead of the font box; the magic 14% optical lift is gone.
+- The shared helper now drives the large page icon, sidebar/breadcrumb/tab page icons, emoji cells, tab close, unread badge, avatars, template icons, numbered markers and the settings close control.
+- The icon picker grid uses the same centered single-glyph path where applicable.
+- The invite card is content-sized (frame + two-line block) and centers the person icon against both lines; the fixed invite height token is removed and the bottom reserve adjusted.
+
+### Added - spec-158 rich inline toolbar, comments and reactions
 
 - Formatting no longer disappears: CRDT projection only resets rich text when the plain text actually changes, so bold/italic/underline/strikethrough/code/color/link/equation survive while the text is unchanged.
 - The toolbar now applies text color, `B`/`I`/`U`/strikethrough/code, clear formatting, links with a recent-page picker, equation marks and the three-dot menu. The documented `Ctrl+B/I/U`, `Ctrl+Shift+S/X/E/H/M`, `Ctrl+Alt+\\`, `Ctrl+E` and `Ctrl+K` shortcuts run the same actions.
