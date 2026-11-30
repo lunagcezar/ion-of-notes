@@ -547,3 +547,4 @@ HTTP/1.1 parser. Full detail: `docs/refactoring-roadmap.md`.
 - `docs/adr-012-client-yrs-and-awareness.md` - client session and carets.
 - `docs/adr-013-remote-websocket-client.md` - remote REST/WebSocket transport.
 - `docs/adr-014-server-login-settings-ui.md` - server login/settings page.
+- `docs/adr-017-icon-package.md` - Material Symbols icon package decision.

@@ -155,6 +155,10 @@ impl Workspace {
 
     /// Clear the legacy `"P"` icon default when it does not match the title's
     /// first letter, so old pages regain the title-letter fallback (spec-068).
+    ///
+    /// Also migrates the old `shape:<name>` page-icon prefix to the package
+    /// prefix `icon:<name>`, so no legacy icon value reaches the renderer
+    /// (spec-164). The name itself is resolved by the Material catalog.
     pub fn normalize_legacy_icons(&mut self) {
         for page in &mut self.pages {
             let first = page
@@ -165,6 +169,9 @@ impl Workspace {
                 .unwrap_or(None);
             if page.icon == "P" && first != Some('P') {
                 page.icon.clear();
+            }
+            if let Some(name) = page.icon.strip_prefix("shape:") {
+                page.icon = format!("icon:{name}");
             }
         }
     }

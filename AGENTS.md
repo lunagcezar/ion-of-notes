@@ -36,6 +36,7 @@ and in `docs/adr-002-architecture-guidelines.md`.
 | ---------------- | ----------------------------------- | -------------------------------------------------- |
 | Language         | Rust 1.99.1 (edition 2024)          | Pinned by `rust-toolchain.toml`; `cargo build`, `cargo test` |
 | Window / UI      | eframe 0.37 + egui 0.37             | Immediate-mode UI; behind the default-on `desktop` feature |
+| Icons            | `egui_material_icons` 0.9 (outline) | Material Symbols for every chrome glyph (spec-164) |
 | Data model       | `serde` + `serde_json`              | JSON documents; SQLite document store for `--database` |
 | PNG output       | `image` (png feature only)          | `--screenshot`; behind the default-on `desktop` feature |
 | Display fonts    | Segoe UI (Windows system fonts)     | Optional bold "Strong" family; egui built-ins are the fallback |
@@ -207,8 +208,9 @@ locales/           en.yml, pt-BR.yml, eo.yml key tables
     palette.rs     colors, fonts, tab-title helper, theming (NFR-06)
     constants.rs   layout metrics only: spacing scale, sizes, padding,
                    radii, font sizes and strokes
-    icons.rs       original shape artwork (chrome, sidebar, book, controls,
-                   page icon)
+    icons.rs       Material Symbols chrome icons (one package font, optical
+                   centering, no hand-drawn paths; spec-164)
+    icon_catalog.rs curated Material page-icon catalog + search keywords
     block_selection.rs pure select-all stage, whole/partial format toggles and
                    the turn-into kind list (spec-157)
     emoji_picker.rs shared emoji grid used by the page icon and reactions
@@ -717,9 +719,9 @@ routes stay stable. Full analysis: `docs/public-api-analysis.md`.
 | `cargo build --no-default-features --features postgres,redis` | Build the server with external stores |
 | `cargo test --no-default-features --features postgres,redis --test postgres_store --test redis_limits` | Opt-in PostgreSQL/Redis integration tests (need URLs) |
 | `pwsh -File scripts/smoke-external.ps1` | Starts disposable PostgreSQL/Redis containers, runs both opt-in tests, removes them |
-| `cargo test --all-targets --no-default-features` | Core integration tests (327, no desktop stack) |
-| `cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot` | Desktop UI tests (68) |
-| `cargo test --all-targets`               | All default-feature tests (395; the core-only seam test is skipped) |
+| `cargo test --all-targets --no-default-features` | Core integration tests (328, no desktop stack) |
+| `cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot` | Desktop UI tests (70) |
+| `cargo test --all-targets`               | All default-feature tests (398; the core-only seam test is skipped) |
 | `ION_OF_NOTES_PERF=1 cargo test --no-default-features --test perf -- --nocapture` | Opt-in 1k/10k/50k block load/search/CRDT timings |
 | `ION_OF_NOTES_LOAD=1 cargo test --no-default-features --test load -- --nocapture` | Opt-in 8-thread read/write p50/p95 under the workspace lock |
 | `cargo clippy --all-targets -- -D warnings` | Lint gate                             |

@@ -8,9 +8,9 @@ use crate::ui::constants::{
     BLOCK_BODY_SIZE, BLOCK_BULLET_SIZE, BLOCK_CALLOUT_PADDING, BLOCK_CODE_PADDING,
     BLOCK_CONTROL_GAP, BLOCK_CONTROL_HEIGHT, BLOCK_CONTROL_WIDTH, BLOCK_DIVIDER_HEIGHT,
     BLOCK_DRAG_OVER, BLOCK_MONO_SIZE, BLOCK_ROW_HEIGHT, BLOCK_SMALL_SIZE, BLOCK_TODO_SIZE,
-    DRAG_GHOST_MAX_WIDTH, DRAG_GHOST_MIN_WIDTH, FONT_ROW, ICON_RADIUS, ROW_RADIUS, SPACE_2,
-    SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_18, SPACE_20, SPACE_26, SPACE_60,
-    SPACE_70, STROKE_EMPHASIS, STROKE_HAIRLINE,
+    DRAG_GHOST_MAX_WIDTH, DRAG_GHOST_MIN_WIDTH, FONT_ROW, ROW_RADIUS, SPACE_2, SPACE_4, SPACE_6,
+    SPACE_8, SPACE_12, SPACE_16, SPACE_18, SPACE_20, SPACE_26, SPACE_60, SPACE_70, STROKE_EMPHASIS,
+    STROKE_HAIRLINE,
 };
 
 use super::super::super::block_selection::{
@@ -19,7 +19,8 @@ use super::super::super::block_selection::{
 };
 use super::super::super::commands::{BlockToolbarPanel, Command};
 use super::super::super::icons::{
-    draw_bullet_dot, draw_dots, draw_glyph_centered, draw_page, draw_plus, icon_button,
+    draw_bullet_dot, draw_check_box, draw_dots, draw_glyph_centered, draw_page, draw_plus,
+    icon_button,
 };
 use super::super::super::palette::{Palette, strong_font, text_color};
 use super::super::super::view::ViewState;
@@ -516,30 +517,8 @@ pub(super) fn render_block(
                 let checked = block.checked;
                 let check =
                     icon_button(ui, BLOCK_TODO_SIZE, palette, move |painter, rect, color| {
-                        if checked {
-                            painter.rect_filled(
-                                rect.shrink(SPACE_2),
-                                CornerRadius::same(ICON_RADIUS),
-                                color,
-                            );
-                            let c = rect.center();
-                            let stroke = Stroke::new(STROKE_EMPHASIS, Color32::WHITE);
-                            painter.line(
-                                vec![
-                                    c + Vec2::new(-3.0, 0.0),
-                                    c + Vec2::new(-1.0, 2.0),
-                                    c + Vec2::new(3.5, -2.5),
-                                ],
-                                stroke,
-                            );
-                        } else {
-                            painter.rect_stroke(
-                                rect.shrink(SPACE_2),
-                                CornerRadius::same(3),
-                                Stroke::new(STROKE_HAIRLINE, color),
-                                egui::StrokeKind::Inside,
-                            );
-                        }
+                        let tint = if checked { palette.accent } else { color };
+                        draw_check_box(painter, rect, checked, tint);
                     });
                 if check.clicked() && !locked {
                     commands.push(Command::ToggleTodo(block.id.clone()));

@@ -131,6 +131,8 @@ definition.
 | **Palette** | The single source of colors, fonts and spacing. | `src/ui/palette.rs` |
 | **Switcher** | The shared search / "Open in new tab…" window. | `src/ui/switcher.rs` |
 | **Page icon** | The page-icon catalog, picker and renderer. | `src/ui/page_icon.rs` |
+| **Material Symbols** | The outline icon font packaged by `egui_material_icons`; every chrome glyph comes from it. | `src/ui/icons.rs`, ADR-017 |
+| **IconGlyph** | One curated page-icon entry: stable name, Material glyph and search keywords. | `src/ui/icon_catalog.rs` |
 | **Tab title** | The truncated label shown in the tab strip. | `src/ui/palette.rs` |
 | **Library view** | Recents, Favorites, Shared, Private or Archive filtering of pages. | `src/ui/library_filter.rs` |
 | **Settings matcher** | Pure title/description matcher for settings search. | `src/ui/settings_search.rs` |

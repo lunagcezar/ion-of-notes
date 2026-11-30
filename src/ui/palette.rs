@@ -157,10 +157,6 @@ pub fn install_fonts(ctx: &egui::Context) {
     let symbol = std::fs::read(r"C:\Windows\Fonts\seguisym.ttf").ok();
     let emoji = std::fs::read(r"C:\Windows\Fonts\seguiemj.ttf").ok();
     let serif = std::fs::read(r"C:\Windows\Fonts\times.ttf").ok();
-    if regular.is_none() && bold.is_none() && symbol.is_none() && emoji.is_none() && serif.is_none()
-    {
-        return;
-    }
 
     let mut defs = FontDefinitions::default();
     if let Some(bytes) = regular {
@@ -230,6 +226,10 @@ pub fn install_fonts(ctx: &egui::Context) {
         }
     }
     ctx.set_fonts(defs);
+    // Every chrome glyph comes from the Material Symbols package (spec-164).
+    // Registering it after `set_fonts` keeps the icon family alongside the UI
+    // faces instead of being overwritten by the next theme application.
+    egui_material_icons::initialize(ctx);
 }
 
 /// A bold font id for page titles and section headings.

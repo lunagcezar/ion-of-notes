@@ -457,6 +457,17 @@ fn new_pages_default_to_the_workspace_owner_and_hidden_sections_are_skipped() {
 }
 
 #[test]
+fn legacy_shape_icons_are_migrated_to_the_material_prefix() {
+    let mut ws = Workspace::new("w");
+    ws.add_page(Page::new("s", "Star", "shape:star")).unwrap();
+    ws.add_page(Page::new("u", "Unknown", "shape:old-symbol"))
+        .unwrap();
+    ws.normalize_legacy_icons();
+    assert_eq!(ws.page("s").unwrap().icon, "icon:star");
+    assert_eq!(ws.page("u").unwrap().icon, "icon:old-symbol");
+}
+
+#[test]
 fn legacy_p_icons_are_cleared_when_the_title_does_not_start_with_p() {
     let mut ws = Workspace::new("w");
     let mut untitled = Page::new("u", "Untitled", "P");

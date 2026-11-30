@@ -1,18 +1,15 @@
 //! Searchable glyph catalogs for the page-icon picker (SRP).
 //!
 //! The emoji table pairs each glyph with an English name and extra keywords so
-//! the filter can match words instead of raw characters. The icon table only
-//! exposes the monochrome shapes already bundled in `ui::icons`; no external
-//! icon pack is used (spec-057).
+//! the filter can match words instead of raw characters. The icon table is a
+//! curated selection from the `egui_material_icons` package; no hand-drawn
+//! monochrome artwork remains (spec-164).
 
 use egui::{Color32, Rect};
+use egui_material_icons::{MaterialIcon, icons};
 
-use super::icons::{
-    draw_arrow_left, draw_arrow_right, draw_bullet_dot, draw_close, draw_dots, draw_grid,
-    draw_help, draw_inbox, draw_library, draw_lines, draw_link, draw_lock, draw_menu, draw_minus,
-    draw_note, draw_page, draw_panel, draw_pen, draw_person, draw_plus, draw_search, draw_settings,
-    draw_share, draw_sliders, draw_square, draw_star,
-};
+/// The Material Symbols family registered for every chrome glyph.
+pub const ICON_FONT_FAMILY: &str = egui_material_icons::FONT_FAMILY_OUTLINED;
 
 /// One emoji with the words that should find it.
 pub struct Emoji {
@@ -21,10 +18,21 @@ pub struct Emoji {
     pub keywords: &'static str,
 }
 
-/// One monochrome icon: a stable name and the shape painter that draws it.
+/// One package icon: a stable name, the Material glyph and search keywords.
 pub struct IconGlyph {
     pub name: &'static str,
-    pub draw: fn(&egui::Painter, Rect, Color32),
+    pub icon: MaterialIcon,
+    pub keywords: &'static str,
+}
+
+macro_rules! icon {
+    ($name:expr, $glyph:ident, $keywords:expr) => {
+        IconGlyph {
+            name: $name,
+            icon: icons::$glyph,
+            keywords: $keywords,
+        }
+    };
 }
 
 /// Case-insensitive match against a name and its extra keywords.
@@ -1098,121 +1106,140 @@ pub const EMOJI: &[Emoji] = &[
     emoji!("🇦🇺", "australia flag", "country"),
 ];
 
-/// The monochrome icons bundled with the application. The picker stores
-/// `shape:<name>` so `draw_page_icon` can reproduce the same artwork.
+/// The curated Material Symbols catalog shown by the page-icon picker. The
+/// picker stores `icon:<name>`; legacy shape-prefixed values are migrated to
+/// that prefix when a workspace loads (spec-164).
 pub const ICONS: &[IconGlyph] = &[
-    IconGlyph {
-        name: "book",
-        draw: draw_page,
-    },
-    IconGlyph {
-        name: "page",
-        draw: draw_note,
-    },
-    IconGlyph {
-        name: "star",
-        draw: draw_star,
-    },
-    IconGlyph {
-        name: "inbox",
-        draw: draw_inbox,
-    },
-    IconGlyph {
-        name: "library",
-        draw: draw_library,
-    },
-    IconGlyph {
-        name: "settings",
-        draw: draw_settings,
-    },
-    IconGlyph {
-        name: "help",
-        draw: draw_help,
-    },
-    IconGlyph {
-        name: "grid",
-        draw: draw_grid,
-    },
-    IconGlyph {
-        name: "person",
-        draw: draw_person,
-    },
-    IconGlyph {
-        name: "link",
-        draw: draw_link,
-    },
-    IconGlyph {
-        name: "lock",
-        draw: draw_lock,
-    },
-    IconGlyph {
-        name: "sliders",
-        draw: draw_sliders,
-    },
-    IconGlyph {
-        name: "panel",
-        draw: draw_panel,
-    },
-    IconGlyph {
-        name: "menu",
-        draw: draw_menu,
-    },
-    IconGlyph {
-        name: "pen",
-        draw: draw_pen,
-    },
-    IconGlyph {
-        name: "lines",
-        draw: draw_lines,
-    },
-    IconGlyph {
-        name: "search",
-        draw: draw_search,
-    },
-    IconGlyph {
-        name: "share",
-        draw: draw_share,
-    },
-    IconGlyph {
-        name: "plus",
-        draw: draw_plus,
-    },
-    IconGlyph {
-        name: "dots",
-        draw: draw_dots,
-    },
-    IconGlyph {
-        name: "bullet",
-        draw: draw_bullet_dot,
-    },
-    IconGlyph {
-        name: "arrow left",
-        draw: draw_arrow_left,
-    },
-    IconGlyph {
-        name: "arrow right",
-        draw: draw_arrow_right,
-    },
-    IconGlyph {
-        name: "close",
-        draw: draw_close,
-    },
-    IconGlyph {
-        name: "minus",
-        draw: draw_minus,
-    },
-    IconGlyph {
-        name: "square",
-        draw: draw_square,
-    },
+    icon!("book", ICON_MENU_BOOK, "reading library guide docs"),
+    icon!("page", ICON_DESCRIPTION, "document file note"),
+    icon!("note", ICON_STICKY_NOTE_2, "sticky memo note"),
+    icon!("article", ICON_ARTICLE, "post news story"),
+    icon!("draft", ICON_DRAFT, "draft document"),
+    icon!("notes", ICON_NOTES, "notes document"),
+    icon!("star", ICON_STAR, "favorite important rated"),
+    icon!("favorite", ICON_FAVORITE, "heart like love"),
+    icon!("inbox", ICON_INBOX, "mail tray notifications"),
+    icon!("library", ICON_LIBRARY_BOOKS, "books collection"),
+    icon!("settings", ICON_SETTINGS, "gear preferences"),
+    icon!("tune", ICON_TUNE, "sliders adjust controls"),
+    icon!("help", ICON_HELP, "question support"),
+    icon!("grid", ICON_GRID_VIEW, "layout gallery"),
+    icon!("person", ICON_PERSON, "user account profile"),
+    icon!("group", ICON_GROUP, "people team members"),
+    icon!("link", ICON_LINK, "url hyperlink"),
+    icon!("lock", ICON_LOCK, "private secure"),
+    icon!("key", ICON_KEY, "password access"),
+    icon!("shield", ICON_SECURITY, "security protection"),
+    icon!("panel", ICON_VIEW_SIDEBAR, "sidebar layout panel"),
+    icon!("menu", ICON_MENU, "hamburger navigation"),
+    icon!("pen", ICON_EDIT, "pencil edit write"),
+    icon!("lines", ICON_SUBJECT, "text document lines"),
+    icon!("search", ICON_SEARCH, "find magnifier"),
+    icon!("share", ICON_IOS_SHARE, "send export"),
+    icon!("plus", ICON_ADD, "create add new"),
+    icon!("dots", ICON_MORE_HORIZ, "more options ellipsis"),
+    icon!("bullet", ICON_CIRCLE, "dot bullet list"),
+    icon!("arrow left", ICON_CHEVRON_LEFT, "back previous"),
+    icon!("arrow right", ICON_CHEVRON_RIGHT, "next forward"),
+    icon!("close", ICON_CLOSE, "dismiss x cancel"),
+    icon!("minus", ICON_REMOVE, "subtract"),
+    icon!("square", ICON_CROP_SQUARE, "box window"),
+    icon!("home", ICON_HOME, "house start"),
+    icon!("folder", ICON_FOLDER, "directory"),
+    icon!("folder open", ICON_FOLDER_OPEN, "directory browse"),
+    icon!("folder shared", ICON_FOLDER_SHARED, "directory team shared"),
+    icon!("archive", ICON_ARCHIVE, "stored hidden"),
+    icon!("trash", ICON_DELETE, "delete remove bin"),
+    icon!("restore", ICON_RESTORE_FROM_TRASH, "recover undelete"),
+    icon!("history", ICON_HISTORY, "versions past"),
+    icon!("schedule", ICON_SCHEDULE, "clock time"),
+    icon!("calendar", ICON_CALENDAR_TODAY, "date event"),
+    icon!("clock", ICON_UPDATE, "time history"),
+    icon!("event", ICON_EVENT, "calendar meeting"),
+    icon!("tag", ICON_TAG, "label category"),
+    icon!("bookmark", ICON_BOOKMARK, "save read later"),
+    icon!("flag", ICON_FLAG, "mark important"),
+    icon!("label", ICON_LABEL, "tag category"),
+    icon!("pin", ICON_PUSH_PIN, "pinned keep"),
+    icon!("lightbulb", ICON_LIGHTBULB, "idea tip"),
+    icon!("rocket", ICON_ROCKET_LAUNCH, "launch startup"),
+    icon!("globe", ICON_PUBLIC, "world web public"),
+    icon!("translate", ICON_TRANSLATE, "language locale"),
+    icon!("bell", ICON_NOTIFICATIONS, "alert notification"),
+    icon!("mail", ICON_MAIL, "email message"),
+    icon!("phone", ICON_PHONE, "call contact"),
+    icon!("video", ICON_VIDEO_CALL, "meeting camera"),
+    icon!("mic", ICON_MIC, "microphone audio"),
+    icon!("attachment", ICON_ATTACH_FILE, "file clip"),
+    icon!("emoji", ICON_EMOJI_EMOTIONS, "smile reaction"),
+    icon!("heart", ICON_FAVORITE, "love like favorite"),
+    icon!("thumbs up", ICON_THUMB_UP, "like approve"),
+    icon!("check", ICON_CHECK, "done complete"),
+    icon!("check box", ICON_CHECK_BOX, "todo task done"),
+    icon!("image", ICON_IMAGE, "picture photo"),
+    icon!("upload", ICON_UPLOAD, "import send"),
+    icon!("download", ICON_DOWNLOAD, "export save"),
+    icon!("filter", ICON_FILTER, "narrow refine"),
+    icon!("sort", ICON_SORT, "order arrange"),
+    icon!("refresh", ICON_REFRESH, "reload sync"),
+    icon!("code", ICON_CODE, "programming developer"),
+    icon!("terminal", ICON_TERMINAL, "console command"),
+    icon!("bug", ICON_BUG_REPORT, "issue defect"),
+    icon!("extension", ICON_EXTENSION, "plugin puzzle"),
+    icon!("widgets", ICON_WIDGETS, "blocks components"),
+    icon!("apps", ICON_APPS, "applications grid"),
+    icon!("category", ICON_CATEGORY, "group type"),
+    icon!("database", ICON_DATABASE, "data storage"),
+    icon!("table", ICON_TABLE, "grid rows columns"),
+    icon!("data table", ICON_DATA_TABLE, "grid rows columns"),
+    icon!("chart", ICON_BAR_CHART, "graph report"),
+    icon!("analytics", ICON_ANALYTICS, "metrics report"),
+    icon!("dashboard", ICON_DASHBOARD, "overview home"),
+    icon!("insights", ICON_INSIGHTS, "trend analysis"),
+    icon!("work", ICON_WORK, "briefcase job"),
+    icon!("school", ICON_SCHOOL, "education learn"),
+    icon!("science", ICON_SCIENCE, "experiment lab"),
+    icon!("task", ICON_TASK_ALT, "todo check"),
+    icon!("checklist", ICON_CHECKLIST, "tasks list"),
+    icon!("list", ICON_VIEW_LIST, "rows items"),
+    icon!("board", ICON_VIEW_MODULE, "kanban columns"),
+    icon!("timeline", ICON_TIMELINE, "roadmap plan"),
+    icon!("agenda", ICON_VIEW_AGENDA, "schedule list"),
+    icon!("schema", ICON_SCHEMA, "structure flow"),
+    icon!("hub", ICON_HUB, "network nodes"),
+    icon!("bolt", ICON_BOLT, "fast energy"),
+    icon!("diamond", ICON_DIAMOND, "gem premium"),
+    icon!("token", ICON_TOKEN, "key value"),
+    icon!("trophy", ICON_AWARD_STAR, "award win"),
+    icon!("more vertical", ICON_MORE_VERT, "menu options"),
+    icon!("article person", ICON_ARTICLE_PERSON, "author profile"),
+    icon!("edit note", ICON_EDIT_NOTE, "write compose"),
+    icon!("create", ICON_CREATE, "new write"),
+    icon!("move", ICON_DRIVE_FILE_MOVE, "relocate transfer"),
+    icon!("workspace", ICON_WORKSPACES, "team space"),
+    icon!("language", ICON_LANGUAGE, "translate locale"),
+    icon!("verified", ICON_VERIFIED, "trusted check"),
+    icon!("visibility", ICON_VISIBILITY, "view eye"),
+    icon!("chat", ICON_CHAT, "discussion message"),
+    icon!("forum", ICON_FORUM, "discussion comments"),
+    icon!("fact check", ICON_FACT_CHECK, "verify review"),
+    icon!("rule", ICON_RULE, "policy logic"),
+    icon!("workflow", ICON_WORKFLOW, "automation process"),
+    icon!("space dashboard", ICON_SPACE_DASHBOARD, "overview home"),
+    icon!("table chart", ICON_TABLE_CHART, "data graph"),
 ];
 
-/// Draw one bundled monochrome icon by name. Used by `draw_page_icon` so a
-/// `shape:` page icon reproduces the picker artwork everywhere.
-pub fn draw_shape(painter: &egui::Painter, rect: Rect, name: &str, color: Color32) {
+/// Draw one catalog icon by name at an explicit optical size.
+pub fn draw_shape_at_size(
+    painter: &egui::Painter,
+    rect: Rect,
+    name: &str,
+    color: Color32,
+    size: f32,
+) {
     if let Some(entry) = ICONS.iter().find(|entry| entry.name == name) {
-        (entry.draw)(painter, rect, color);
+        super::icons::draw_material_icon_at_size(painter, rect, entry.icon, color, size);
     } else {
-        super::icons::draw_glyph_centered(painter, rect, "?", rect.height() * 0.7, color);
+        super::icons::draw_glyph_centered(painter, rect, "?", (size * 0.7).max(6.0), color);
     }
 }

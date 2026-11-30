@@ -26,8 +26,8 @@ use super::super::super::block_selection::{
 use super::super::super::commands::{BlockToolbarPanel, Command};
 use super::super::super::emoji_picker::emoji_grid;
 use super::super::super::icons::{
-    draw_chevron, draw_ellipsis, draw_link, draw_note, draw_page_icon, draw_person, icon_button,
-    page_icon_letter,
+    draw_check, draw_chevron, draw_ellipsis, draw_emoji, draw_link, draw_note, draw_page_icon,
+    draw_person, icon_button, page_icon_letter,
 };
 use super::super::super::palette::{Palette, TEXT_COLOR_NAMES, text_color as palette_text_color};
 use super::super::super::view::ViewState;
@@ -386,13 +386,7 @@ fn react_button(ui: &mut egui::Ui, palette: &Palette) -> egui::Response {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(MENU_ROW_RADIUS), palette.hover);
     }
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        "☺",
-        FontId::proportional(FONT_ROW),
-        palette.text,
-    );
+    draw_emoji(ui.painter(), rect, palette.text);
     response
 }
 
@@ -998,16 +992,4 @@ fn kind_glyph(kind: BlockKind) -> &'static str {
         BlockKind::Column => "c",
         BlockKind::Unsupported => "?",
     }
-}
-
-fn draw_check(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let c = rect.center();
-    painter.line(
-        vec![
-            c + Vec2::new(-SPACE_4, 0.0),
-            c + Vec2::new(-1.0, SPACE_4),
-            c + Vec2::new(SPACE_4, -SPACE_4),
-        ],
-        Stroke::new(STROKE_EMPHASIS, color),
-    );
 }

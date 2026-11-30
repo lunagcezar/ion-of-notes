@@ -201,6 +201,7 @@ Status vocabulary:
 | [161](spec-161-sidebar-invite-gap.md) | Sidebar invite card gap and labels | implemented | 8 px switcher gap, non-selectable card text |
 | [162](spec-162-stable-toolbar-anchor.md) | Stable floating-toolbar anchor | implemented | Anchor follows the text, not the toolbar rect |
 | [163](spec-163-inline-vs-block-formatting-and-emoji-variants.md) | Inline styles, empty-block Backspace, emoji variants | implemented | Text-only styles, caret hand-off, centered filter, gender/skin tones |
+| [164](spec-164-material-icon-package.md) | Material Symbols icon package | implemented | Package chrome icons, searchable page catalog, `shape:` migration |
 
 ## 3. Work status
 

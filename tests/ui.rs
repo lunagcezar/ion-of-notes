@@ -10,8 +10,8 @@ use ion_of_notes::server::{
     ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport,
 };
 use ion_of_notes::ui::{
-    BlockFormat, EMOJI, ICONS, InlineAction, SelectAllStage, UndoCapture, UndoEntry,
-    app_bar_left_width, backspace_target, block_has_format, block_outside_viewport,
+    BlockFormat, EMOJI, ICON_FONT_FAMILY, ICONS, InlineAction, SelectAllStage, UndoCapture,
+    UndoEntry, app_bar_left_width, backspace_target, block_has_format, block_outside_viewport,
     catalog_matches, clear_text_format, common_kind, drop_index, emoji_variants,
     estimate_block_height, frame_may_mutate, index_cursors, inline_action, inline_comment_input,
     inline_threads, mark_text_equation, page_icon_letter, search_page_matches, select_all_stage,
@@ -408,6 +408,59 @@ fn emoji_and_icon_catalogs_search_by_name_and_keywords() {
 }
 
 #[test]
+fn icon_catalog_uses_the_material_icon_font() {
+    assert!(
+        ICONS.len() >= 60,
+        "the Material icon picker should be substantial, got {}",
+        ICONS.len()
+    );
+    let expected = egui::FontFamily::Name(ICON_FONT_FAMILY.into());
+    let mut names = HashSet::new();
+    for entry in ICONS {
+        assert!(!entry.name.is_empty());
+        assert_eq!(entry.name, entry.name.to_lowercase(), "icon name");
+        assert!(
+            names.insert(entry.name),
+            "duplicate icon name: {}",
+            entry.name
+        );
+        assert!(
+            !entry.icon.codepoint.is_empty(),
+            "{} has no Material codepoint",
+            entry.name
+        );
+        assert_eq!(
+            entry.icon.font_family(),
+            expected,
+            "{} is not using the Material icon font",
+            entry.name
+        );
+    }
+}
+
+#[test]
+fn custom_icon_artwork_was_replaced_by_the_material_package() {
+    let icons = include_str!("../src/ui/icons.rs");
+    let catalog = include_str!("../src/ui/icon_catalog.rs");
+    let switcher = include_str!("../src/ui/switcher.rs");
+    let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
+    let palette = include_str!("../src/ui/palette.rs");
+    let picker = include_str!("../src/ui/page_icon.rs");
+    assert!(icons.contains("egui_material_icons"));
+    assert!(!icons.contains("fn draw_book"));
+    assert!(!icons.contains("painter.line("));
+    assert!(!icons.contains("painter.circle_stroke("));
+    assert!(!catalog.contains("draw: draw_"));
+    assert!(!switcher.contains("fn draw_chat"));
+    assert!(!toolbar.contains("fn draw_check"));
+    assert!(palette.contains("egui_material_icons::initialize"));
+    assert!(picker.contains("format!(\"icon:{}\""));
+    assert!(!picker.contains("shape:"));
+    assert!(!icons.contains("shape:"));
+    assert!(icons.contains("strip_prefix(\"icon:\")"));
+}
+
+#[test]
 fn glyphs_are_centered_by_their_ink_not_the_font_box() {
     let context = egui::Context::default();
     let mut ink_center = egui::Pos2::ZERO;
@@ -446,6 +499,11 @@ fn catalog_metadata_is_lowercase_for_normalized_search() {
     }
     for entry in ICONS {
         assert_eq!(entry.name, entry.name.to_lowercase(), "icon name");
+        assert_eq!(
+            entry.keywords,
+            entry.keywords.to_lowercase(),
+            "icon keywords"
+        );
     }
 }
 

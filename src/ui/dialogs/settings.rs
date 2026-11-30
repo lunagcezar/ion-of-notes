@@ -70,7 +70,7 @@ fn nav_item(
     response
 }
 
-/// Pick a small glyph for a settings section (original shape work).
+/// Pick the Material glyph for a settings section (spec-164).
 fn settings_icon(label: &str) -> fn(&egui::Painter, Rect, Color32) {
     match label {
         "Local workspace" | "People" => draw_person,

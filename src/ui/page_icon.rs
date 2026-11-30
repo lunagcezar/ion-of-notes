@@ -6,8 +6,8 @@
 //! `icons::draw_page_icon` (header, sidebar, breadcrumbs and tab strip), so the
 //! customization is replicated rather than duplicated.
 //!
-//! The Emoji tab searches a named emoji catalog and the Icons tab only shows
-//! the monochrome shapes bundled in `ui::icons` (spec-057).
+//! The Emoji tab searches a named emoji catalog and the Icons tab shows the
+//! curated Material Symbols catalog from `ui::icon_catalog` (spec-164).
 
 use crate::ui::constants as metrics;
 use egui::{Color32, CornerRadius, FontId, Margin, Pos2, Sense, Stroke, Vec2};
@@ -38,7 +38,9 @@ fn cached_indices(ctx: &egui::Context, tab: IconTab, query: &str) -> Arc<Vec<usi
         IconTab::Icons => ICONS
             .iter()
             .enumerate()
-            .filter(|(_, entry)| catalog_matches_normalized(entry.name, "", &normalized))
+            .filter(|(_, entry)| {
+                catalog_matches_normalized(entry.name, entry.keywords, &normalized)
+            })
             .map(|(index, _)| index)
             .collect(),
         IconTab::Upload => Vec::new(),
@@ -104,9 +106,14 @@ fn icon_button(
     } else {
         palette.muted
     };
-    (entry.draw)(ui.painter(), rect.shrink(metrics::PICKER_ICON_INSET), color);
+    super::icons::draw_material_icon(
+        ui.painter(),
+        rect.shrink(metrics::PICKER_ICON_INSET),
+        entry.icon,
+        color,
+    );
     if response.clicked() {
-        commands.push(Command::SetPageIcon(format!("shape:{}", entry.name)));
+        commands.push(Command::SetPageIcon(format!("icon:{}", entry.name)));
     }
     response.on_hover_text(entry.name);
 }
@@ -249,7 +256,7 @@ pub(super) fn render_icon_picker(
                             .map(|entry| entry.glyph.to_string()),
                         IconTab::Icons => pick_index
                             .and_then(|index| ICONS.get(index))
-                            .map(|entry| format!("shape:{}", entry.name)),
+                            .map(|entry| format!("icon:{}", entry.name)),
                         IconTab::Upload => None,
                     };
                     if let Some(icon) = pick {
@@ -346,7 +353,7 @@ pub(super) fn render_icon_picker(
                                                 break;
                                             };
                                             let entry = &ICONS[index];
-                                            let selected = view.page_icon.strip_prefix("shape:")
+                                            let selected = view.page_icon.strip_prefix("icon:")
                                                 == Some(entry.name);
                                             icon_button(ui, entry, selected, palette, commands);
                                         }

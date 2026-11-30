@@ -7,12 +7,14 @@
 //! renderer serves both.
 
 use crate::model::Workspace;
-use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
+use egui::{Align2, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::ui::constants as metrics;
 
 use super::app::{Command, NewTabChoice};
-use super::icons::{draw_help, draw_page_icon, draw_search, draw_sliders, page_icon_letter};
+use super::icons::{
+    draw_chat, draw_help, draw_page_icon, draw_search, draw_sliders, page_icon_letter,
+};
 use super::palette::{Palette, strong_font};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,25 +51,6 @@ pub(super) struct SwitcherSpec<'a> {
     pub members: &'a [crate::collab::Member],
     pub mode: SwitcherMode,
     pub ws: &'a Workspace,
-}
-
-/// A small speech-bubble glyph for the "New chat" row.
-fn draw_chat(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let bubble = Rect::from_min_size(rect.min + Vec2::new(1.0, 1.0), Vec2::new(14.0, 11.0));
-    painter.rect_stroke(
-        bubble,
-        CornerRadius::same(5),
-        Stroke::new(1.3, color),
-        egui::StrokeKind::Inside,
-    );
-    painter.line(
-        vec![
-            bubble.min + Vec2::new(3.0, 10.0),
-            bubble.min + Vec2::new(1.0, 14.0),
-            bubble.min + Vec2::new(7.0, 10.0),
-        ],
-        Stroke::new(1.3, color),
-    );
 }
 
 /// A group caption above a run of rows.

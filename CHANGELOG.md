@@ -263,6 +263,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Changed - spec-164 Material Symbols icon package
+
+- Added `egui_material_icons` 0.9 (outline) behind the `desktop` feature and registered its font after the UI faces.
+- Replaced every hand-drawn chrome icon with a Material Symbols glyph: sidebar, tabs, breadcrumbs, page actions, block handles, selection toolbar, dialogs, settings rail and switcher.
+- The page-icon picker now uses a curated, keyword-searchable Material catalog and stores `icon:<name>`; old `shape:<name>` values are migrated on load, and no legacy icon artwork remains.
+- The to-do checkbox, switcher chat bubble and type-menu check mark also use the package.
+
 ### Fixed - spec-163 inline styles, empty-block Backspace and emoji variants
 
 - Inline bold/italic/underline/strikethrough/code now apply only to selected characters; the block-selection toolbar no longer offers whole-block styles and `ToggleSelectedBlocksFormat` was removed. Heading/list hierarchy still changes the whole block through the type menu.

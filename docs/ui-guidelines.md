@@ -163,6 +163,20 @@ Do not add a constant for:
   `min_size(rect.size())` plus `Align2::LEFT_CENTER`; otherwise the widget
   keeps its intrinsic height and hugs the top of the container.
 
+### 3.1.1 Icons
+
+- Every chrome glyph comes from `egui_material_icons` with the `outline`
+  feature (spec-164). Do not add a new `painter.line`/`circle` icon; add a
+  `draw_*` wrapper in `src/ui/icons.rs` that selects a Material constant.
+- Page icons use the curated `ICONS` catalog in `src/ui/icon_catalog.rs` and
+  are stored as `icon:<name>`. `Workspace::normalize_legacy_icons` migrates
+  old `shape:<name>` values when a workspace loads, so the picker and renderer
+  contain only `icon:<name>`.
+- Emoji, uploaded-image placeholders and title letters are text glyphs, not
+  package icons; keep using `draw_glyph_centered` for them.
+- Register the icon font after `set_fonts` in `ui::palette::install_fonts`, so
+  a theme change cannot replace the Material family.
+
 ### 3.2 Horizontal insets
 
 | Surface | Icon inset | Label inset | Notes |

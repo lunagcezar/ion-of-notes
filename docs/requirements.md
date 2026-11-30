@@ -433,6 +433,10 @@ capabilities) is implemented; the rest are planned.
   an empty block deletes it and moves the caret to the neighbouring block.
   Picker filter text is vertically centered, and the emoji grid offers woman/
   man and skin-tone variations (implemented in `spec-163`).
+- FR-130: Every chrome icon comes from the `egui_material_icons` Material
+  Symbols outline package; the page-icon picker uses a curated, searchable
+  Material catalog and stores `icon:<name>`. Old `shape:<name>` choices are
+  migrated to the new prefix on load (implemented in `spec-164`).
 
 ## 2. Non-functional requirements
 
@@ -629,6 +633,7 @@ capabilities) is implemented; the rest are planned.
 | FR-127 (implemented)          | `spec-161-sidebar-invite-gap.md` |
 | FR-128 (implemented)          | `spec-162-stable-toolbar-anchor.md` |
 | FR-129 (implemented)          | `spec-163-inline-vs-block-formatting-and-emoji-variants.md` |
+| FR-130 (implemented)          | `spec-164-material-icon-package.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

@@ -158,7 +158,7 @@ flowchart TD
 | `docs/reverse-engineering-log.md` | reviewers, agents | Auditable clean-room log of observations vs inferences |
 | `docs/visual-reference-inventory.md` | UI contributors | What the 72 `screenshots/` pictures show and their gaps |
 | `docs/unknowns.md` | everyone | Open reconstruction questions and their status |
-| `docs/adr-001..016` | maintainers | Accepted architecture, API, modularization, clean-room, storage and transport decisions |
+| `docs/adr-001..017` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport and icon decisions |
 | `scripts/README.md` | contributors, agents | Reusable link/Mermaid/table/test/quality checks |
 | `spec/README.md` | everyone | Spec index, status, and the SDD lifecycle |
 | `CHANGELOG.md` | everyone | What changed, in what spec, with verification notes |
