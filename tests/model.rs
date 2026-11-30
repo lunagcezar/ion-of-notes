@@ -482,6 +482,38 @@ fn subpage_blocks_follow_the_last_subpage_run() {
 }
 
 #[test]
+fn moving_a_page_repairs_markers_and_rejects_cycles() {
+    let mut ws = Workspace::new("w");
+    ws.add_page(Page::new("p1", "One", "")).unwrap();
+    ws.add_page(Page::new("p2", "Two", "")).unwrap();
+    let mut child = Page::new("c", "Child", "");
+    child.parent = Some("p1".to_string());
+    ws.add_page(child).unwrap();
+    ws.normalize_subpage_lists();
+
+    assert!(ws.move_page("c", Some("p2")));
+    assert_eq!(ws.page("c").unwrap().parent.as_deref(), Some("p2"));
+    assert!(
+        !ws.page("p1")
+            .unwrap()
+            .blocks
+            .iter()
+            .any(|block| block.kind == BlockKind::ChildPage)
+    );
+    assert!(
+        ws.page("p2")
+            .unwrap()
+            .blocks
+            .iter()
+            .any(|block| block.kind == BlockKind::ChildPage && block.text == "c")
+    );
+
+    // Moving a parent under its own child must be refused.
+    assert!(!ws.move_page("p2", Some("c")));
+    assert_eq!(ws.page("p2").unwrap().parent, None);
+}
+
+#[test]
 fn subpage_lists_normalize_once_for_existing_children() {
     let mut ws = Workspace::new("w");
     ws.add_page(Page::new("p", "Parent", "")).unwrap();

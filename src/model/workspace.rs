@@ -759,6 +759,31 @@ impl Workspace {
         }
     }
 
+    /// Move a page under `parent` (or the root), refusing cycles. Subpage
+    /// markers move with the page (spec-167).
+    pub fn move_page(&mut self, id: &str, parent: Option<&str>) -> bool {
+        if self.page(id).is_none() {
+            return false;
+        }
+        if let Some(parent) = parent
+            && (self.page(parent).is_none()
+                || self.subtree_ids(id).iter().any(|page| page == parent))
+        {
+            return false;
+        }
+        self.remove_subpage_markers(id);
+        if let Some(page) = self.page_mut(id) {
+            page.parent = parent.map(str::to_string);
+        }
+        if let Some(parent) = parent
+            && let Some(parent_page) = self.page_mut(parent)
+        {
+            parent_page.append_subpage(id);
+        }
+        self.index = WorkspaceIndex::build(&self.pages);
+        true
+    }
+
     /// Remove every subpage marker that points at `page_id`.
     pub fn remove_subpage_markers(&mut self, page_id: &str) {
         for page in &mut self.pages {

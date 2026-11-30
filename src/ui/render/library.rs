@@ -6,8 +6,9 @@ use crate::i18n;
 use crate::model::Workspace;
 use crate::ui::constants as metrics;
 use egui::{Align2, Color32, CornerRadius, FontId, Layout, Rect, Sense, Stroke, Vec2};
+use std::collections::HashSet;
 
-use super::super::commands::{Command, PeekMode, SidebarCmd};
+use super::super::commands::{Command, NewTabChoice, PeekMode, SidebarCmd};
 use super::super::format::format_timestamp;
 use super::super::icons::{
     draw_arrow_right, draw_close, draw_link, draw_page, draw_star, icon_button,
@@ -74,6 +75,48 @@ pub(super) fn render_library(
         }
     } else {
         render_library_table(ui, ws, view, palette, commands);
+    }
+    render_rename_window(ui, view, commands);
+}
+
+fn render_rename_window(ui: &mut egui::Ui, view: &ViewState, commands: &mut Vec<Command>) {
+    let Some((_, title)) = &view.page_rename else {
+        return;
+    };
+    let mut value = title.clone();
+    let mut open = true;
+    egui::Window::new(i18n::t("rename_page"))
+        .id(egui::Id::unique("rename_page"))
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .show(ui.ctx(), |ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut value)
+                    .desired_width(320.0)
+                    .hint_text(i18n::t("untitled")),
+            );
+            if response.changed() {
+                commands.push(Command::SetPageRenameInput(value.clone()));
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                commands.push(Command::CommitPageRename);
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                commands.push(Command::CancelPageRename);
+            }
+            ui.horizontal(|ui| {
+                if ui.button(i18n::t("cancel")).clicked() {
+                    commands.push(Command::CancelPageRename);
+                }
+                if ui.button(i18n::t("save")).clicked() {
+                    commands.push(Command::CommitPageRename);
+                }
+            });
+        });
+    if !open {
+        commands.push(Command::CancelPageRename);
     }
 }
 
@@ -268,6 +311,87 @@ fn render_library_table(
                     rect.max.y,
                     Stroke::new(metrics::STROKE_HAIRLINE, palette.border),
                 );
+                response.context_menu(|ui| {
+                    let favorite = if page.favorite {
+                        i18n::t("remove_from_favorites")
+                    } else {
+                        i18n::t("add_to_favorites")
+                    };
+                    if ui.button(favorite).clicked() {
+                        commands.push(Command::Sidebar(SidebarCmd::ToggleFavorite(
+                            page.id.clone(),
+                        )));
+                        ui.close();
+                    }
+                    if ui.button(i18n::t("edit_icon")).clicked() {
+                        commands.push(Command::SelectPage(page.id.clone()));
+                        commands.push(Command::OpenIconPicker);
+                        ui.close();
+                    }
+                    if ui.button(i18n::t("rename")).clicked() {
+                        commands.push(Command::BeginRenamePage(page.id.clone()));
+                        ui.close();
+                    }
+                    if ui.button(i18n::t("open_in_new_tab")).clicked() {
+                        commands.push(Command::ActivateNewTab(NewTabChoice::Page(page.id.clone())));
+                        ui.close();
+                    }
+                    if ui.button(i18n::t("open_in_side_peek")).clicked() {
+                        commands.push(Command::OpenPeek(page.id.clone()));
+                        ui.close();
+                    }
+                    if ui.button(i18n::t("copy_link")).clicked() {
+                        commands.push(Command::CopyPageLink(page.id.clone()));
+                        ui.close();
+                    }
+                    ui.menu_button(i18n::t("move_to"), |ui| {
+                        if ui.button(i18n::t("move_to_root")).clicked() {
+                            commands.push(Command::MovePage {
+                                id: page.id.clone(),
+                                parent: None,
+                            });
+                            ui.close();
+                        }
+                        let forbidden: HashSet<String> =
+                            ws.subtree_ids(&page.id).into_iter().collect();
+                        for candidate in ws
+                            .pages
+                            .iter()
+                            .filter(|candidate| !forbidden.contains(&candidate.id))
+                        {
+                            if ui.button(&candidate.title).clicked() {
+                                commands.push(Command::MovePage {
+                                    id: page.id.clone(),
+                                    parent: Some(candidate.id.clone()),
+                                });
+                                ui.close();
+                            }
+                        }
+                    });
+                    if ui.button(i18n::t("move_to_trash")).clicked() {
+                        commands.push(Command::DeletePage(page.id.clone()));
+                        ui.close();
+                    }
+                    ui.separator();
+                    ui.label(
+                        egui::RichText::new(i18n::t("last_edited"))
+                            .size(metrics::FONT_MICRO)
+                            .color(palette.muted),
+                    );
+                    ui.label(
+                        egui::RichText::new(&page.created_by)
+                            .size(metrics::FONT_CAPTION)
+                            .color(palette.text),
+                    );
+                    ui.label(
+                        egui::RichText::new(format_timestamp(
+                            &page.updated_at,
+                            view.settings.time_format,
+                        ))
+                        .size(metrics::FONT_MICRO)
+                        .color(palette.muted),
+                    );
+                });
                 if response.double_clicked() {
                     commands.push(Command::SelectPage(page.id.clone()));
                 } else if response.clicked() {

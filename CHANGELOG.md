@@ -263,6 +263,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Added - spec-167 Library context menu
+
+- Right-clicking a Library row offers favorites, edit icon, rename, open in new tab/side peek, copy link, move to a page, move to trash and a last-editor footer.
+- Rename uses a small dialog and commits a trimmed non-empty title.
+- `Workspace::move_page` repairs subpage markers and refuses cycles.
+
 ### Added - spec-166 Library peek modes
 
 - Clicking a Library row opens the page in a side peek pane; double-click still opens the full page.

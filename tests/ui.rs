@@ -861,6 +861,28 @@ fn commit_plan_uses_patch_for_changed_pages_and_replace_for_structure() {
 }
 
 #[test]
+fn library_context_menu_exposes_the_notion_actions_and_last_editor() {
+    let library = include_str!("../src/ui/render/library.rs");
+    for action in [
+        "add_to_favorites",
+        "remove_from_favorites",
+        "edit_icon",
+        "open_in_new_tab",
+        "open_in_side_peek",
+        "copy_link",
+        "move_to",
+        "move_to_trash",
+        "last_edited",
+        "BeginRenamePage",
+    ] {
+        assert!(
+            library.contains(action),
+            "Library context menu is missing {action}"
+        );
+    }
+}
+
+#[test]
 fn peek_modes_default_to_side_and_expose_every_label() {
     assert_eq!(PeekMode::default(), PeekMode::Side);
     assert_eq!(PeekMode::Side.label(), "Side peek");

@@ -205,6 +205,7 @@ Status vocabulary:
 | [164](spec-164-material-icon-package.md) | Material Symbols icon package | implemented | Package chrome icons, searchable page catalog, `shape:` migration |
 | [165](spec-165-subpage-lists-and-trash.md) | Subpage lists, trash and sidebar creation | implemented | Child-page markers, trash/restore, no sidebar New page |
 | [166](spec-166-library-peek-modes.md) | Library peek modes | implemented | Side default, center/full/new-tab switch, reset on close |
+| [167](spec-167-library-context-menu.md) | Library context menu and rename | implemented | Favorites/icon/rename/new tab/peek/copy/move/trash, last editor |
 
 ## 3. Work status
 

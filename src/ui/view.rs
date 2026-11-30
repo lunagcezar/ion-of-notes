@@ -104,6 +104,7 @@ pub(super) struct ViewState {
     pub(super) library_tab: String,
     pub(super) peek_page: Option<String>,
     pub(super) peek_mode: PeekMode,
+    pub(super) page_rename: Option<(String, String)>,
     pub(super) library_shared: Arc<HashSet<String>>,
     pub(super) library_owner: String,
     pub(super) sharing: SharingView,

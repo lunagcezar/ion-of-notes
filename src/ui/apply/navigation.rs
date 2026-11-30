@@ -70,6 +70,9 @@ impl NotionApp {
             Command::RestorePage(id) => {
                 self.workspace.restore_page(&id);
             }
+            Command::MovePage { id, parent } => {
+                self.workspace.move_page(&id, parent.as_deref());
+            }
             Command::Sidebar(SidebarCmd::ToggleExpand(id)) => {
                 let expanded = std::sync::Arc::make_mut(&mut self.expanded);
                 if !expanded.insert(id.clone()) {

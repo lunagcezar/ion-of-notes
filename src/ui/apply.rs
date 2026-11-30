@@ -117,6 +117,7 @@ impl NotionApp {
             library_tab: self.library_tab.clone(),
             peek_page: self.peek_page.clone(),
             peek_mode: self.peek_mode,
+            page_rename: self.page_rename.clone(),
             library_shared: Arc::clone(&self.library_shared),
             library_owner: self.library_owner.clone(),
             sharing: SharingView {

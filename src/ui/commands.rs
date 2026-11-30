@@ -175,6 +175,14 @@ pub(super) enum Command {
     OpenPeek(String),
     ClosePeek,
     SetPeekMode(PeekMode),
+    MovePage {
+        id: String,
+        parent: Option<String>,
+    },
+    BeginRenamePage(String),
+    SetPageRenameInput(String),
+    CommitPageRename,
+    CancelPageRename,
     OpenShare,
     CloseShare,
     SetInviteInput(String),
@@ -503,6 +511,7 @@ impl Command {
                 | Command::CycleStatus(_)
                 | Command::AddRow
                 | Command::DeletePage(_)
+                | Command::MovePage { .. }
                 | Command::NewPage(_)
                 | Command::DuplicatePage
                 | Command::RestoreVersion(_)
@@ -569,6 +578,7 @@ impl Command {
             | Command::NewPage(_)
             | Command::DeletePage(_)
             | Command::RestorePage(_)
+            | Command::MovePage { .. }
             | Command::Sidebar(SidebarCmd::ToggleExpand(_))
             | Command::Sidebar(SidebarCmd::ToggleFavorite(_))
             | Command::OpenSearch
@@ -751,6 +761,10 @@ impl Command {
             | Command::TogglePageToc
             | Command::TogglePageDiscussions
             | Command::TogglePageInlineComments
+            | Command::BeginRenamePage(_)
+            | Command::SetPageRenameInput(_)
+            | Command::CommitPageRename
+            | Command::CancelPageRename
             | Command::TogglePageArchive
             | Command::SetCommentInput(_)
             | Command::AddPageComment

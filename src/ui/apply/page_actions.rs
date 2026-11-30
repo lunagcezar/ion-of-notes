@@ -60,6 +60,30 @@ impl NotionApp {
                     page.inline_comments = !page.inline_comments;
                 }
             }
+            Command::BeginRenamePage(id) => {
+                let title = self
+                    .workspace
+                    .page(&id)
+                    .map(|page| page.title.clone())
+                    .unwrap_or_default();
+                self.page_rename = Some((id, title));
+            }
+            Command::SetPageRenameInput(title) => {
+                if let Some((_, input)) = &mut self.page_rename {
+                    *input = title;
+                }
+            }
+            Command::CommitPageRename => {
+                if let Some((id, title)) = self.page_rename.take() {
+                    let title = title.trim().to_string();
+                    if !title.is_empty()
+                        && let Some(page) = self.workspace.page_mut(&id)
+                    {
+                        page.title = title;
+                    }
+                }
+            }
+            Command::CancelPageRename => self.page_rename = None,
             Command::TogglePageArchive => {
                 if let Some(page) = self.current_page_mut() {
                     page.archived = !page.archived;

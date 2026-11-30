@@ -202,6 +202,7 @@ pub struct NotionApp {
     pub(super) library_tab: String,
     pub(super) peek_page: Option<String>,
     pub(super) peek_mode: PeekMode,
+    pub(super) page_rename: Option<(String, String)>,
     pub(super) library_shared: Arc<HashSet<String>>,
     pub(super) library_owner: String,
     pub(super) sharing: SharingState,
@@ -667,10 +668,18 @@ impl NotionApp {
             },
             onboarding_open,
             templates_open,
-            library_open: demo == "library" || demo == "library-peek" || demo == "library-center",
+            library_open: demo == "library"
+                || demo == "library-peek"
+                || demo == "library-center"
+                || demo == "rename",
             library_tab: "Recents".to_string(),
             peek_page,
             peek_mode,
+            page_rename: if demo == "rename" {
+                Some(("p-home".to_string(), "Home".to_string()))
+            } else {
+                None
+            },
             library_shared,
             library_owner,
             sharing: SharingState {

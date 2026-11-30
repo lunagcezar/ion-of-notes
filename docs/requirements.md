@@ -444,6 +444,9 @@ capabilities) is implemented; the rest are planned.
 - FR-132: Library opens page rows in a side peek by default, with switchable
   center peek, full page and new tab modes; closing the peek restores side peek
   (implemented in `spec-166`).
+- FR-133: Right-clicking a Library row offers favorites, edit icon, rename,
+  new tab, side peek, copy link, move and trash actions plus the last editor
+  (implemented in `spec-167`).
 
 ## 2. Non-functional requirements
 
@@ -643,6 +646,7 @@ capabilities) is implemented; the rest are planned.
 | FR-130 (implemented)          | `spec-164-material-icon-package.md` |
 | FR-131 (implemented)          | `spec-165-subpage-lists-and-trash.md` |
 | FR-132 (implemented)          | `spec-166-library-peek-modes.md` |
+| FR-133 (implemented)          | `spec-167-library-context-menu.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 
