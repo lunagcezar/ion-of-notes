@@ -10,7 +10,17 @@ default-run = "ion-of-notes"
 # The desktop window is the default product; core tests opt out with
 # `--no-default-features` so they do not link eframe/egui/wgpu.
 default = ["desktop"]
-desktop = ["dep:eframe", "dep:egui", "dep:egui_material_icons", "dep:emoji", "dep:image"]
+desktop = [
+    "dep:eframe",
+    "dep:egui",
+    "dep:egui_material_icons",
+    "dep:emoji",
+    "dep:image",
+    "dep:resvg",
+    "dep:rfd",
+    "dep:arboard",
+    "dep:flate2",
+]
 # Optional external stores (spec-137). Enable with `--features postgres,redis`.
 postgres = ["dep:postgres"]
 redis = ["dep:redis"]
@@ -23,7 +33,18 @@ egui_material_icons = { version = "0.9", default-features = false, features = ["
 emoji = { version = "0.2", features = ["pt"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "jpeg",
+    "gif",
+    "webp",
+    "avif",
+], optional = true }
+resvg = { version = "0.50", optional = true }
+rfd = { version = "0.18", optional = true }
+arboard = { version = "3.7", optional = true }
+flate2 = { version = "1.1", optional = true }
+url = "2"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 hmac = "0.12"

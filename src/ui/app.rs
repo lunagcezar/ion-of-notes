@@ -241,6 +241,13 @@ pub struct NotionApp {
     pub(super) icon_picker_query: String,
     pub(super) icon_category: super::emoji_categories::EmojiCategory,
     pub(super) icon_recent: Vec<String>,
+    pub(super) custom_emoji_open: bool,
+    pub(super) custom_emoji_name: String,
+    pub(super) custom_emoji_source: String,
+    pub(super) custom_emoji_status: Option<String>,
+    pub(super) custom_emoji_pending: Option<super::image_asset::ValidatedImage>,
+    pub(super) upload_source: String,
+    pub(super) upload_status: Option<String>,
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
     pub(super) comment_input: String,
@@ -561,6 +568,23 @@ impl NotionApp {
             workspace.name.clone()
         };
         let workspace_icon = workspace.settings.icon.clone();
+        if demo == "asset-icon" {
+            const DEMO_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="14" fill="#4C8DFF"/><circle cx="32" cy="26" r="12" fill="white"/><rect x="14" y="42" width="36" height="8" rx="4" fill="white"/></svg>"##;
+            if let Ok(image) =
+                super::image_asset::validate_bytes(DEMO_SVG, super::image_asset::EMOJI_DIMENSION)
+            {
+                let asset = super::image_asset::asset_from_image(
+                    "Demo",
+                    crate::model::ImageAssetKind::PageIcon,
+                    image,
+                );
+                let id = asset.id.clone();
+                workspace.upsert_asset(asset);
+                if let Some(page) = workspace.page_mut("p-home") {
+                    page.icon = format!("asset:{id}");
+                }
+            }
+        }
         let peek_page = if demo == "library-peek" || demo == "library-center" {
             workspace.pages.first().map(|page| page.id.clone())
         } else {
@@ -758,10 +782,16 @@ impl NotionApp {
             filters: demo != "filter-hidden",
             icon_picker_open: matches!(
                 demo.as_str(),
-                "iconpicker" | "iconpicker-icons" | "iconpicker-search"
+                "iconpicker"
+                    | "iconpicker-icons"
+                    | "iconpicker-search"
+                    | "iconpicker-upload"
+                    | "emoji-custom"
             ),
             icon_picker_tab: if demo == "iconpicker-icons" {
                 IconTab::Icons
+            } else if demo == "iconpicker-upload" {
+                IconTab::Upload
             } else {
                 IconTab::Emoji
             },
@@ -770,12 +800,27 @@ impl NotionApp {
             } else {
                 String::new()
             },
-            icon_category: super::emoji_categories::EmojiCategory::People,
+            icon_category: if demo == "emoji-custom" {
+                super::emoji_categories::EmojiCategory::Custom
+            } else {
+                super::emoji_categories::EmojiCategory::People
+            },
             icon_recent: if demo == "iconpicker" {
                 vec!["💡".to_string(), "🗓️".to_string()]
             } else {
                 Vec::new()
             },
+            custom_emoji_open: demo == "emoji-custom",
+            custom_emoji_name: if demo == "emoji-custom" {
+                "have-fun-with-it".to_string()
+            } else {
+                String::new()
+            },
+            custom_emoji_source: String::new(),
+            custom_emoji_status: None,
+            custom_emoji_pending: None,
+            upload_source: String::new(),
+            upload_status: None,
             page_actions_open: demo == "pageactions",
             page_status: None,
             comment_input: String::new(),
@@ -828,6 +873,7 @@ impl NotionApp {
 impl eframe::App for NotionApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        super::image_asset::publish(&ctx, &self.workspace.assets);
         if let Some(block_id) = self.demo_text_selection.clone()
             && let Some(page) = self.workspace.page(&self.current_page)
             && let Some((index, block)) = page

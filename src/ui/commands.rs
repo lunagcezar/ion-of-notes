@@ -370,6 +370,17 @@ pub(super) enum Command {
     SetIconQuery(String),
     SetIconCategory(super::emoji_categories::EmojiCategory),
     PushRecentEmoji(String),
+    OpenCustomEmoji,
+    CloseCustomEmoji,
+    SetCustomEmojiName(String),
+    SetCustomEmojiSource(String),
+    PickCustomEmojiFile,
+    PasteCustomEmoji,
+    SaveCustomEmoji,
+    SetUploadSource(String),
+    PickPageIconFile,
+    PastePageIcon,
+    UploadPageIcon,
     SetPageIcon(String),
     // Page actions / settings from the "..." menu (spec-013).
     OpenPageActions,
@@ -758,6 +769,17 @@ impl Command {
             | Command::SetIconQuery(_)
             | Command::SetIconCategory(_)
             | Command::PushRecentEmoji(_)
+            | Command::OpenCustomEmoji
+            | Command::CloseCustomEmoji
+            | Command::SetCustomEmojiName(_)
+            | Command::SetCustomEmojiSource(_)
+            | Command::PickCustomEmojiFile
+            | Command::PasteCustomEmoji
+            | Command::SaveCustomEmoji
+            | Command::SetUploadSource(_)
+            | Command::PickPageIconFile
+            | Command::PastePageIcon
+            | Command::UploadPageIcon
             | Command::SetPageIcon(_)
             | Command::OpenPageActions
             | Command::ClosePageActions

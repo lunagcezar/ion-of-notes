@@ -83,6 +83,8 @@ struct WorkspaceMeta {
     comments: Vec<CommentDto>,
     #[serde(default)]
     file_uploads: Vec<FileUpload>,
+    #[serde(default)]
+    assets: Vec<crate::model::ImageAsset>,
 }
 
 impl WorkspaceMeta {
@@ -96,6 +98,7 @@ impl WorkspaceMeta {
             views: workspace.views.clone(),
             comments: workspace.comments.clone(),
             file_uploads: workspace.file_uploads.clone(),
+            assets: workspace.assets.clone(),
         }
     }
 
@@ -110,6 +113,7 @@ impl WorkspaceMeta {
             self.views,
             self.comments,
             self.file_uploads,
+            self.assets,
         )
     }
 }

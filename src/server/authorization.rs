@@ -246,6 +246,7 @@ macro_rules! authorization_methods {
                 views,
                 comments,
                 file_uploads,
+                self.workspace.assets.clone(),
             )
         }
 

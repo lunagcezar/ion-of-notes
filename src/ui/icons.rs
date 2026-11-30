@@ -320,6 +320,18 @@ pub(super) fn draw_page_icon(
         draw_material_icon_at_size(painter, rect, icons::ICON_MENU_BOOK, palette.text, size);
         return;
     }
+    if let Some(id) = icon.strip_prefix("asset:") {
+        let assets = painter.ctx().data(|data| {
+            data.get_temp::<Vec<crate::model::ImageAsset>>(egui::Id::unique("workspace_assets"))
+        });
+        if let Some(asset) = assets
+            .as_deref()
+            .and_then(|assets| assets.iter().find(|asset| asset.id == id))
+            && super::image_asset::paint(painter, rect, asset)
+        {
+            return;
+        }
+    }
     if let Some(name) = icon.strip_prefix("icon:") {
         super::icon_catalog::draw_shape_at_size(painter, rect, name, palette.text, size);
         return;

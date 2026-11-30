@@ -13,12 +13,12 @@ use ion_of_notes::ui::{
     BlockFormat, EMOJI, EmojiCategory, ICON_FONT_FAMILY, ICONS, InlineAction, SelectAllStage,
     UndoCapture, UndoEntry, app_bar_left_width, backspace_target, block_has_format,
     block_outside_viewport, catalog_matches, category_for, clear_text_format, common_kind,
-    drop_index, emoji_variants, estimate_block_height, frame_may_mutate, index_cursors,
-    inline_action, inline_comment_input, inline_threads, localized_name, mark_text_equation,
-    page_icon_letter, search_page_matches, select_all_stage, selection_rects, set_text_color,
-    set_text_link, split_index, text_color, text_has_format, text_has_link, text_is_equation,
-    toggle_block_format, toggle_block_reaction, toggle_text_format, turn_into_kinds,
-    visible_tree_rows, warmup_batch,
+    drop_index, emoji_variants, estimate_block_height, extension_allowed, frame_may_mutate,
+    index_cursors, inline_action, inline_comment_input, inline_threads, localized_name,
+    mark_text_equation, page_icon_letter, search_page_matches, select_all_stage, selection_rects,
+    set_text_color, set_text_link, split_index, text_color, text_has_format, text_has_link,
+    text_is_equation, toggle_block_format, toggle_block_reaction, toggle_text_format,
+    turn_into_kinds, validate_bytes, visible_tree_rows, warmup_batch,
 };
 use ion_of_notes::ui::{
     CommitPlan, Palette, PeekMode, PendingEdits, SearchCache, block_menu_options, execute_plan,
@@ -406,6 +406,31 @@ fn emoji_and_icon_catalogs_search_by_name_and_keywords() {
     assert!(catalog_matches("star", "", "STAR"));
     assert!(!catalog_matches("rocket", "space launch", "banana"));
     assert!(catalog_matches("rocket", "space launch", "  "));
+}
+
+#[test]
+fn image_upload_validation_normalizes_and_rejects_unsafe_svg() {
+    const PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 1, 115, 82, 71, 66, 0, 174, 206, 28, 233, 0, 0, 0, 4,
+        103, 65, 77, 65, 0, 0, 177, 143, 11, 252, 97, 5, 0, 0, 0, 9, 112, 72, 89, 115, 0, 0, 14,
+        195, 0, 0, 14, 195, 1, 199, 111, 168, 100, 0, 0, 0, 13, 73, 68, 65, 84, 24, 87, 99, 248,
+        207, 192, 240, 31, 0, 5, 0, 1, 255, 166, 92, 155, 93, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66,
+        96, 130,
+    ];
+    assert!(extension_allowed("photo.PNG"));
+    assert!(extension_allowed("icon.svgz"));
+    assert!(!extension_allowed("notes.txt"));
+    let png = validate_bytes(PNG, 256).expect("valid png");
+    assert_eq!((png.width, png.height), (1, 1));
+    assert!(png.png.starts_with(&[137, 80, 78, 71]));
+
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="red"/></svg>"#;
+    let rendered = validate_bytes(svg, 32).expect("valid svg");
+    assert_eq!((rendered.width, rendered.height), (32, 32));
+
+    let unsafe_svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
+    assert!(validate_bytes(unsafe_svg, 32).is_err());
 }
 
 #[test]

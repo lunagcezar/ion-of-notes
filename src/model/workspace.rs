@@ -7,6 +7,7 @@ use super::block::{Block, find_block_in, find_block_in_mut};
 use super::database::{DataSource, DataSourceRef, Database};
 use super::dto::{CommentDto, ParentDto};
 use super::file::FileUpload;
+use super::image_asset::ImageAsset;
 use super::index::WorkspaceIndex;
 use super::now_iso;
 use super::page::{Page, WorkspaceError};
@@ -41,6 +42,9 @@ pub struct Workspace {
     pub comments: Vec<CommentDto>,
     #[serde(default)]
     pub file_uploads: Vec<FileUpload>,
+    /// Generic image assets: custom emoji now, covers/profile photos later.
+    #[serde(default)]
+    pub assets: Vec<ImageAsset>,
     #[serde(skip)]
     index: WorkspaceIndex,
     #[serde(skip)]
@@ -58,6 +62,7 @@ impl PartialEq for Workspace {
             && self.views == other.views
             && self.comments == other.comments
             && self.file_uploads == other.file_uploads
+            && self.assets == other.assets
     }
 }
 
@@ -80,6 +85,8 @@ struct WorkspaceData {
     comments: Vec<CommentDto>,
     #[serde(default)]
     file_uploads: Vec<FileUpload>,
+    #[serde(default)]
+    assets: Vec<ImageAsset>,
 }
 
 impl<'de> Deserialize<'de> for Workspace {
@@ -104,6 +111,7 @@ impl<'de> Deserialize<'de> for Workspace {
             views: data.views,
             comments: data.comments,
             file_uploads: data.file_uploads,
+            assets: data.assets,
         })
     }
 }
@@ -120,6 +128,7 @@ impl Workspace {
             views: Vec::new(),
             comments: Vec::new(),
             file_uploads: Vec::new(),
+            assets: Vec::new(),
             index: WorkspaceIndex::default(),
             search_cache: SearchCacheCell::default(),
         }
@@ -137,6 +146,7 @@ impl Workspace {
         views: Vec<View>,
         comments: Vec<CommentDto>,
         file_uploads: Vec<FileUpload>,
+        assets: Vec<ImageAsset>,
     ) -> Self {
         Self {
             name,
@@ -149,6 +159,7 @@ impl Workspace {
             views,
             comments,
             file_uploads,
+            assets,
             search_cache: SearchCacheCell::default(),
         }
     }
@@ -180,6 +191,25 @@ impl Workspace {
     /// Lifetime block usage of the whole workspace (spec-037).
     pub fn block_count(&self) -> u64 {
         self.pages.iter().map(Page::block_count).sum()
+    }
+
+    /// One image asset by id.
+    pub fn asset(&self, id: &str) -> Option<&ImageAsset> {
+        self.assets.iter().find(|asset| asset.id == id)
+    }
+
+    /// Insert or replace an image asset by id.
+    pub fn upsert_asset(&mut self, asset: ImageAsset) {
+        if let Some(existing) = self.assets.iter_mut().find(|item| item.id == asset.id) {
+            *existing = asset;
+        } else {
+            self.assets.push(asset);
+        }
+    }
+
+    /// Remove an image asset by id.
+    pub fn remove_asset(&mut self, id: &str) {
+        self.assets.retain(|asset| asset.id != id);
     }
 
     pub fn page(&self, id: &str) -> Option<&Page> {

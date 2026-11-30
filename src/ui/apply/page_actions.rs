@@ -4,7 +4,7 @@ use crate::collab::page_markdown;
 use crate::i18n;
 use crate::model::{
     AttachmentInput, Comment, CommentAnchor, CommentDisplayName, CommentInput, FileUploadInput,
-    Page, ParentDto, RichText, now_label,
+    ImageAssetKind, Page, ParentDto, RichText, now_label,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -12,6 +12,8 @@ use uuid::Uuid;
 
 use super::super::app::NotionApp;
 use super::super::commands::{Command, IconTab};
+use super::super::emoji_categories::EmojiCategory;
+use super::super::image_asset;
 impl NotionApp {
     pub(super) fn apply_page_actions(&mut self, command: Command, ctx: &egui::Context) {
         match command {
@@ -42,6 +44,101 @@ impl NotionApp {
                 }
                 self.icon_picker_open = false;
                 self.icon_picker_query.clear();
+            }
+            Command::OpenCustomEmoji => {
+                self.custom_emoji_open = true;
+                self.custom_emoji_name.clear();
+                self.custom_emoji_source.clear();
+                self.custom_emoji_status = None;
+                self.custom_emoji_pending = None;
+            }
+            Command::CloseCustomEmoji => {
+                self.custom_emoji_open = false;
+                self.custom_emoji_pending = None;
+            }
+            Command::SetCustomEmojiName(name) => self.custom_emoji_name = name,
+            Command::SetCustomEmojiSource(source) => self.custom_emoji_source = source,
+            Command::PickCustomEmojiFile => {
+                if let Some(path) = image_asset::pick_file() {
+                    self.custom_emoji_source = path.to_string_lossy().to_string();
+                    self.custom_emoji_status = Some(i18n::t("image_selected"));
+                }
+            }
+            Command::PasteCustomEmoji => {
+                if let Ok(Some(image)) = image_asset::clipboard_image(image_asset::EMOJI_DIMENSION)
+                {
+                    self.custom_emoji_pending = Some(image);
+                    self.custom_emoji_status = Some(i18n::t("image_pasted"));
+                } else if let Some(text) = image_asset::clipboard_text() {
+                    self.custom_emoji_source = text;
+                    self.custom_emoji_status = Some(i18n::t("link_pasted"));
+                } else {
+                    self.custom_emoji_status = Some(i18n::t("clipboard_empty"));
+                }
+            }
+            Command::SaveCustomEmoji => {
+                let name = self.custom_emoji_name.trim().to_string();
+                if name.is_empty() {
+                    self.custom_emoji_status = Some(i18n::t("emoji_name_required"));
+                    return;
+                }
+                let image = if let Some(image) = self.custom_emoji_pending.take() {
+                    Ok(image)
+                } else {
+                    load_source(&self.custom_emoji_source, image_asset::EMOJI_DIMENSION)
+                };
+                match image {
+                    Ok(image) => {
+                        let asset = image_asset::asset_from_image(
+                            &name,
+                            ImageAssetKind::CustomEmoji,
+                            image,
+                        );
+                        let id = asset.id.clone();
+                        self.workspace.upsert_asset(asset);
+                        if let Some(page) = self.current_page_mut() {
+                            page.icon = format!("asset:{id}");
+                        }
+                        self.custom_emoji_open = false;
+                        self.icon_picker_tab = IconTab::Emoji;
+                        self.icon_category = EmojiCategory::Custom;
+                        self.icon_picker_query.clear();
+                        self.custom_emoji_status = Some(i18n::t("custom_emoji_saved"));
+                    }
+                    Err(error) => self.custom_emoji_status = Some(error),
+                }
+            }
+            Command::SetUploadSource(source) => self.upload_source = source,
+            Command::PickPageIconFile => {
+                if let Some(path) = image_asset::pick_file() {
+                    match image_asset::read_file(&path, image_asset::MAX_DIMENSION) {
+                        Ok(image) => {
+                            let name = path
+                                .file_stem()
+                                .and_then(|name| name.to_str())
+                                .unwrap_or("Image")
+                                .to_string();
+                            self.install_page_image(name, image);
+                        }
+                        Err(error) => self.upload_status = Some(error),
+                    }
+                }
+            }
+            Command::PastePageIcon => {
+                if let Ok(Some(image)) = image_asset::clipboard_image(image_asset::MAX_DIMENSION) {
+                    self.install_page_image("Pasted image".to_string(), image);
+                } else if let Some(text) = image_asset::clipboard_text() {
+                    self.upload_source = text;
+                    self.upload_status = Some(i18n::t("link_pasted"));
+                } else {
+                    self.upload_status = Some(i18n::t("clipboard_empty"));
+                }
+            }
+            Command::UploadPageIcon => {
+                match load_source(&self.upload_source, image_asset::MAX_DIMENSION) {
+                    Ok(image) => self.install_page_image("Image".to_string(), image),
+                    Err(error) => self.upload_status = Some(error),
+                }
             }
             // ---- Page actions / appearance (spec-013) -------------------
             Command::OpenPageActions => {
@@ -280,5 +377,32 @@ impl NotionApp {
             }
             other => debug_assert!(false, "unexpected page_actions command: {other:?}"),
         }
+    }
+
+    fn install_page_image(&mut self, name: String, image: image_asset::ValidatedImage) {
+        let asset = image_asset::asset_from_image(name, ImageAssetKind::PageIcon, image);
+        let id = asset.id.clone();
+        self.workspace.upsert_asset(asset);
+        if let Some(page) = self.current_page_mut() {
+            page.icon = format!("asset:{id}");
+        }
+        self.icon_picker_open = false;
+        self.icon_picker_query.clear();
+        self.upload_source.clear();
+        self.upload_status = Some(i18n::t("image_uploaded"));
+    }
+}
+
+fn load_source(source: &str, max_dimension: u32) -> Result<image_asset::ValidatedImage, String> {
+    let source = source.trim();
+    if source.is_empty() {
+        return Err(i18n::t("image_source_required"));
+    }
+    if source.starts_with("https://") {
+        image_asset::fetch_url(source, max_dimension)
+    } else if source.starts_with("http://") {
+        Err(i18n::t("https_only"))
+    } else {
+        image_asset::read_file(Path::new(source), max_dimension)
     }
 }

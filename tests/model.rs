@@ -482,6 +482,25 @@ fn subpage_blocks_follow_the_last_subpage_run() {
 }
 
 #[test]
+fn image_assets_round_trip_with_the_workspace() {
+    let mut ws = Workspace::new("w");
+    let asset = ion_of_notes::model::ImageAsset::custom_emoji(
+        "asset-1",
+        "party",
+        "image/png",
+        "iVBORw0KGgo=",
+        1,
+        1,
+    );
+    ws.upsert_asset(asset.clone());
+    let json = serde_json::to_string(&ws).unwrap();
+    let back: Workspace = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.asset("asset-1"), Some(&asset));
+    ws.remove_asset("asset-1");
+    assert!(ws.asset("asset-1").is_none());
+}
+
+#[test]
 fn moving_a_page_repairs_markers_and_rejects_cycles() {
     let mut ws = Workspace::new("w");
     ws.add_page(Page::new("p1", "One", "")).unwrap();

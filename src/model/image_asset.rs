@@ -1,0 +1,57 @@
+//! Generic workspace image assets (spec-169).
+//!
+//! One shape serves custom emoji now and page covers/profile photos later.
+//! Uploaded bytes are stored as base64 so JSON, SQLite and PostgreSQL all use
+//! the same serialization; `url` keeps the original remote address for display
+//! and attribution. Decoding and validation live in the UI adapter.
+
+use serde::{Deserialize, Serialize};
+
+/// What an asset is used for. New surfaces add a variant, not a new table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ImageAssetKind {
+    #[default]
+    CustomEmoji,
+    PageIcon,
+    PageCover,
+    ProfilePhoto,
+}
+
+/// One validated image stored with the workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ImageAsset {
+    pub id: String,
+    pub name: String,
+    pub mime: String,
+    /// Base64 of the validated source bytes (or of the fetched URL body).
+    pub data: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub kind: ImageAssetKind,
+}
+
+impl ImageAsset {
+    /// A custom emoji asset with a workspace-unique id.
+    pub fn custom_emoji(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        mime: impl Into<String>,
+        data: impl Into<String>,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            mime: mime.into(),
+            data: data.into(),
+            url: None,
+            width,
+            height,
+            kind: ImageAssetKind::CustomEmoji,
+        }
+    }
+}

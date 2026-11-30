@@ -1,6 +1,7 @@
 # Upload and clipboard security review
 
-Status: review complete; implementation blocked on the dependency decision below.
+Status: implemented (desktop) in `spec-169`; the browser `/app` upload endpoint
+still needs the same server-side validator.
 
 This review covers the Custom emoji and Upload tab in the page-icon/emoji
 picker: local image files, the listed image formats and `Ctrl+V` paste of an
@@ -54,9 +55,16 @@ SVG is accepted after rasterization or rejected. Recommendation:
 - No file is left behind on failure; quota and purge work.
 - Browser `/app` upload uses the same validator.
 
-## Why no production code yet
+## Implemented controls
 
-The backlog explicitly asked to verify safety before implementation. The
-dependency/format decision above is a product and supply-chain choice; shipping
-a partial decoder path without the caps, SVG policy and server-side validation
-would be less safe than leaving the tab as the current explicit placeholder.
+- `image` enables PNG/JPEG/GIF/WebP/AVIF; `resvg`/`usvg` rasterizes SVG/SVGZ.
+- All sources are normalized to a static PNG before storage.
+- SVG is rejected when it contains scripts, entities or external references.
+- Size is capped at 2 MB, dimensions at 2048 px, and decoded dimensions are
+  read before full decoding.
+- https-only links, no redirects, 5 s timeout, private/loopback/link-local
+  rejection and a 2 MB body cap.
+- Assets are stored in the workspace as `ImageAsset` base64, not by original
+  path, and are workspace-scoped.
+- The browser `/app` upload endpoint is not implemented; it is the remaining
+  surface that must reuse this validator.

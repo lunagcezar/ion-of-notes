@@ -13,6 +13,22 @@ pages (spec-019). No egui types appear here.
 | `pages`    | `Vec<Page>`         | All pages, order is the sidebar order        |
 | `version`  | `u64`               | Increments on every successful write         |
 | `settings` | `WorkspaceSettings` | Persisted workspace preferences (spec-025)   |
+| `assets` | `Vec<ImageAsset>` | Generic validated images: custom emoji, page icons, future covers/avatars (spec-169) |
+
+## Entity: ImageAsset
+
+One validated image normalized to a static PNG and stored as base64 so JSON,
+SQLite and PostgreSQL share one shape.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `id` | `String` | Stable asset id; referenced as `asset:<id>` |
+| `name` | `String` | Custom emoji name or source label |
+| `mime` | `String` | Normalized MIME, currently `image/png` |
+| `data` | `String` | Base64 PNG bytes |
+| `url` | `Option<String>` | Original https URL when fetched remotely |
+| `width` / `height` | `u32` | Normalized pixel dimensions |
+| `kind` | `ImageAssetKind` | `CustomEmoji`, `PageIcon`, `PageCover` or `ProfilePhoto` |
 
 `Workspace` also holds a private `WorkspaceIndex` (id positions and parent →
 children) that is derived state: it is skipped by serde, rebuilt after

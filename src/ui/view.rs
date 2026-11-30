@@ -6,7 +6,7 @@
 
 use super::commands::{FontStyle, IconTab, PeekMode, SidebarMenu, WorkspaceDialogMode};
 use crate::collab::{Access, Member, PageVersion};
-use crate::model::{SearchResult, WorkspaceSummary};
+use crate::model::{ImageAsset, SearchResult, WorkspaceSummary};
 use crate::server::realtime::Awareness;
 use egui::Pos2;
 use std::collections::HashSet;
@@ -134,6 +134,13 @@ pub(super) struct ViewState {
     pub(super) icon_picker_query: String,
     pub(super) icon_category: super::emoji_categories::EmojiCategory,
     pub(super) icon_recent: Vec<String>,
+    pub(super) assets: Arc<Vec<ImageAsset>>,
+    pub(super) custom_emoji_open: bool,
+    pub(super) custom_emoji_name: String,
+    pub(super) custom_emoji_source: String,
+    pub(super) custom_emoji_status: Option<String>,
+    pub(super) upload_source: String,
+    pub(super) upload_status: Option<String>,
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
     pub(super) comment_input: String,

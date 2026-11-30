@@ -23,6 +23,7 @@ mod emoji_picker;
 mod format;
 mod icon_catalog;
 mod icons;
+mod image_asset;
 mod input;
 mod invite;
 mod library_filter;
@@ -58,6 +59,7 @@ pub use emoji_picker::emoji_variants;
 pub use format::{format_number, format_timestamp};
 pub use icon_catalog::{EMOJI, ICON_FONT_FAMILY, ICONS, catalog_matches, warmup_batch};
 pub use icons::page_icon_letter;
+pub use image_asset::{extension_allowed, validate_bytes};
 pub use invite::{is_valid_email, member_name_from_email, parse_invite_emails};
 pub use library_filter::pages_for_view;
 pub use palette::{

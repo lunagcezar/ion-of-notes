@@ -9,6 +9,7 @@
 //! The Emoji tab searches a named emoji catalog and the Icons tab shows the
 //! curated Material Symbols catalog from `ui::icon_catalog` (spec-164).
 
+use crate::i18n;
 use crate::ui::constants as metrics;
 use egui::{Color32, CornerRadius, FontId, Margin, Pos2, Sense, Stroke, Vec2};
 
@@ -241,116 +242,140 @@ pub(super) fn render_icon_picker(
             });
             ui.add_space(metrics::SPACE_12);
 
-            // Filter field + shuffle.
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(
-                    Vec2::new(
-                        ui.available_width() - metrics::PICKER_FILTER_WIDTH_RESERVE,
-                        metrics::PICKER_FILTER_HEIGHT,
-                    ),
-                    Sense::hover(),
-                );
-                ui.painter().rect_filled(
-                    rect,
-                    CornerRadius::same(metrics::ROW_RADIUS),
-                    palette.hover,
-                );
-                let mut query = view.icon_picker_query.clone();
-                let hint = if view.icon_picker_tab == IconTab::Emoji {
-                    "Filter emoji…"
-                } else {
-                    "Filter icons…"
-                };
-                let field = ui.put(
-                    rect,
-                    egui::TextEdit::singleline(&mut query)
-                        .frame(egui::Frame::NONE)
-                        .font(FontId::proportional(metrics::FONT_ROW))
-                        .hint_text(hint)
-                        .margin(Margin::symmetric(metrics::SPACE_8 as i8, 0))
-                        .min_size(rect.size())
-                        .align(egui::Align2::LEFT_CENTER)
-                        .text_color(palette.text),
-                );
-                if field.changed() {
-                    commands.push(Command::SetIconQuery(query));
-                }
-                if ui
-                    .add_sized(
-                        Vec2::splat(metrics::PICKER_SHUFFLE_SIZE),
-                        egui::Button::new(
-                            egui::RichText::new("⤨")
-                                .size(metrics::PICKER_SHUFFLE_GLYPH)
-                                .color(palette.muted),
-                        )
-                        .frame(false),
-                    )
-                    .clicked()
-                {
-                    let indices =
-                        cached_indices(ui.ctx(), view.icon_picker_tab, &view.icon_picker_query);
-                    let pick_index = indices
-                        .get((view.icon_picker_query.len() + 3) % indices.len().max(1))
-                        .copied();
-                    let pick = match view.icon_picker_tab {
-                        IconTab::Emoji => pick_index
-                            .and_then(|index| EMOJI.get(index))
-                            .map(|entry| entry.glyph.to_string()),
-                        IconTab::Icons => pick_index
-                            .and_then(|index| ICONS.get(index))
-                            .map(|entry| format!("icon:{}", entry.name)),
-                        IconTab::Upload => None,
+            // Filter field + shuffle (not meaningful for Upload).
+            if view.icon_picker_tab != IconTab::Upload {
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(
+                        Vec2::new(
+                            ui.available_width() - metrics::PICKER_FILTER_WIDTH_RESERVE,
+                            metrics::PICKER_FILTER_HEIGHT,
+                        ),
+                        Sense::hover(),
+                    );
+                    ui.painter().rect_filled(
+                        rect,
+                        CornerRadius::same(metrics::ROW_RADIUS),
+                        palette.hover,
+                    );
+                    let mut query = view.icon_picker_query.clone();
+                    let hint = if view.icon_picker_tab == IconTab::Emoji {
+                        "Filter emoji…"
+                    } else {
+                        "Filter icons…"
                     };
-                    if let Some(icon) = pick {
-                        commands.push(Command::SetPageIcon(icon));
+                    let field = ui.put(
+                        rect,
+                        egui::TextEdit::singleline(&mut query)
+                            .frame(egui::Frame::NONE)
+                            .font(FontId::proportional(metrics::FONT_ROW))
+                            .hint_text(hint)
+                            .margin(Margin::symmetric(metrics::SPACE_8 as i8, 0))
+                            .min_size(rect.size())
+                            .align(egui::Align2::LEFT_CENTER)
+                            .text_color(palette.text),
+                    );
+                    if field.changed() {
+                        commands.push(Command::SetIconQuery(query));
                     }
-                }
-            });
+                    if ui
+                        .add_sized(
+                            Vec2::splat(metrics::PICKER_SHUFFLE_SIZE),
+                            egui::Button::new(
+                                egui::RichText::new("⤨")
+                                    .size(metrics::PICKER_SHUFFLE_GLYPH)
+                                    .color(palette.muted),
+                            )
+                            .frame(false),
+                        )
+                        .clicked()
+                    {
+                        let indices =
+                            cached_indices(ui.ctx(), view.icon_picker_tab, &view.icon_picker_query);
+                        let pick_index = indices
+                            .get((view.icon_picker_query.len() + 3) % indices.len().max(1))
+                            .copied();
+                        let pick = match view.icon_picker_tab {
+                            IconTab::Emoji => pick_index
+                                .and_then(|index| EMOJI.get(index))
+                                .map(|entry| entry.glyph.to_string()),
+                            IconTab::Icons => pick_index
+                                .and_then(|index| ICONS.get(index))
+                                .map(|entry| format!("icon:{}", entry.name)),
+                            IconTab::Upload => None,
+                        };
+                        if let Some(icon) = pick {
+                            commands.push(Command::SetPageIcon(icon));
+                        }
+                    }
+                });
+            }
             ui.add_space(metrics::SPACE_10);
 
             match view.icon_picker_tab {
                 IconTab::Upload => {
-                    ui.label(
-                        egui::RichText::new("Upload an image")
-                            .size(metrics::FONT_CAPTION)
-                            .strong()
-                            .color(palette.muted),
-                    );
                     ui.add_space(metrics::SPACE_6);
-                    let id = egui::Id::unique("icon_upload_reference");
-                    let mut reference: String = ctx.data(|d| d.get_temp(id).unwrap_or_default());
-                    let field = ui.add(
-                        egui::TextEdit::singleline(&mut reference)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Paste an image URL or file path")
-                            .text_color(palette.text),
-                    );
-                    if field.changed() {
-                        ctx.data_mut(|d| d.insert_temp(id, reference.clone()));
-                    }
-                    ui.add_space(metrics::SPACE_8);
-                    ui.label(
-                        egui::RichText::new(
-                            "The image becomes the page icon and appears in the sidebar too.",
-                        )
-                        .size(metrics::FONT_MICRO)
-                        .color(palette.muted),
-                    );
-                    ui.add_space(metrics::SPACE_10);
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("Use image")
-                                    .size(metrics::FONT_CAPTION)
-                                    .color(Color32::WHITE),
+                                egui::RichText::new(i18n::t("upload_an_image"))
+                                    .size(metrics::FONT_ROW),
                             )
-                            .fill(palette.accent)
-                            .corner_radius(CornerRadius::same(metrics::ROW_RADIUS)),
+                            .min_size(Vec2::new(360.0, metrics::SPACE_36)),
                         )
                         .clicked()
-                        && !reference.trim().is_empty()
                     {
-                        commands.push(Command::SetPageIcon(format!("path:{}", reference.trim())));
+                        commands.push(Command::PickPageIconFile);
+                    }
+                    ui.add_space(metrics::SPACE_6);
+                    let mut source = view.upload_source.clone();
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut source)
+                                .desired_width(f32::INFINITY)
+                                .hint_text(i18n::t("image_url_or_path"))
+                                .text_color(palette.text),
+                        )
+                        .changed()
+                    {
+                        commands.push(Command::SetUploadSource(source));
+                    }
+                    ui.add_space(metrics::SPACE_6);
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(i18n::t("paste_from_clipboard"))
+                                        .size(metrics::FONT_CAPTION)
+                                        .color(palette.muted),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            commands.push(Command::PastePageIcon);
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(i18n::t("use_image"))
+                                        .size(metrics::FONT_CAPTION)
+                                        .color(Color32::WHITE),
+                                )
+                                .fill(palette.accent)
+                                .corner_radius(CornerRadius::same(metrics::ROW_RADIUS)),
+                            )
+                            .clicked()
+                            && !view.upload_source.trim().is_empty()
+                        {
+                            commands.push(Command::UploadPageIcon);
+                        }
+                    });
+                    if let Some(status) = &view.upload_status {
+                        ui.label(
+                            egui::RichText::new(status)
+                                .size(metrics::FONT_MICRO)
+                                .color(palette.muted),
+                        );
                     }
                 }
                 IconTab::Emoji => {
@@ -360,6 +385,7 @@ pub(super) fn render_icon_picker(
                         query,
                         Some(view.page_icon.as_str()),
                         &view.icon_recent,
+                        &view.assets,
                         palette,
                         (ui.available_height() - metrics::SPACE_36).max(120.0),
                     );
@@ -379,7 +405,7 @@ pub(super) fn render_icon_picker(
                         commands.push(Command::SetIconCategory(active));
                     }
                     if custom {
-                        commands.push(Command::SetIconTab(IconTab::Upload));
+                        commands.push(Command::OpenCustomEmoji);
                     }
                     render_emoji_category_bar(ui, view.icon_category, palette, commands);
                 }
@@ -418,7 +444,8 @@ pub(super) fn render_icon_picker(
                 }
             }
         });
-    if let Some(inner) = resp
+    if !view.custom_emoji_open
+        && let Some(inner) = resp
         && ctx.input(|i| i.pointer.any_click())
         && ctx.input(|i| {
             i.pointer
@@ -428,4 +455,92 @@ pub(super) fn render_icon_picker(
     {
         commands.push(Command::CloseIconPicker);
     }
+    if view.custom_emoji_open {
+        render_custom_emoji_dialog(ctx, view, palette, commands);
+    }
+}
+
+fn render_custom_emoji_dialog(
+    ctx: &egui::Context,
+    view: &ViewState,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    egui::Window::new(i18n::t("add_custom_emoji"))
+        .id(egui::Id::unique("add_custom_emoji"))
+        .anchor(egui::Align2::LEFT_TOP, Vec2::new(430.0, 250.0))
+        .collapsible(false)
+        .resizable(false)
+        .show(ctx, |ui| {
+            ui.label(
+                egui::RichText::new(i18n::t("custom_emoji_description"))
+                    .size(metrics::FONT_CAPTION)
+                    .color(palette.muted),
+            );
+            ui.add_space(metrics::SPACE_10);
+            if ui
+                .add(
+                    egui::Button::new(
+                        egui::RichText::new(i18n::t("upload_an_image")).size(metrics::FONT_ROW),
+                    )
+                    .min_size(Vec2::new(360.0, metrics::SPACE_36)),
+                )
+                .clicked()
+            {
+                commands.push(Command::PickCustomEmojiFile);
+            }
+            if ui
+                .add(
+                    egui::Button::new(
+                        egui::RichText::new(i18n::t("paste_from_clipboard"))
+                            .size(metrics::FONT_CAPTION)
+                            .color(palette.muted),
+                    )
+                    .frame(false),
+                )
+                .clicked()
+            {
+                commands.push(Command::PasteCustomEmoji);
+            }
+            if !view.custom_emoji_source.is_empty() {
+                ui.label(
+                    egui::RichText::new(&view.custom_emoji_source)
+                        .size(metrics::FONT_MICRO)
+                        .color(palette.muted),
+                );
+            }
+            if let Some(status) = &view.custom_emoji_status {
+                ui.label(
+                    egui::RichText::new(status)
+                        .size(metrics::FONT_MICRO)
+                        .color(palette.muted),
+                );
+            }
+            ui.add_space(metrics::SPACE_8);
+            ui.label(
+                egui::RichText::new(i18n::t("emoji_name"))
+                    .size(metrics::FONT_CAPTION)
+                    .color(palette.muted),
+            );
+            let mut name = view.custom_emoji_name.clone();
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut name)
+                        .desired_width(360.0)
+                        .hint_text("have-fun-with-it"),
+                )
+                .changed()
+            {
+                commands.push(Command::SetCustomEmojiName(name));
+            }
+            ui.add_space(metrics::SPACE_8);
+            ui.horizontal(|ui| {
+                if ui.button(i18n::t("cancel")).clicked() {
+                    commands.push(Command::CloseCustomEmoji);
+                }
+                if ui.button(i18n::t("save")).clicked() {
+                    commands.push(Command::SaveCustomEmoji);
+                }
+            });
+        });
 }

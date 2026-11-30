@@ -1,52 +1,82 @@
 # spec-169 - Custom emoji, upload and clipboard paste
 
-- Status: blocked (2026-11-30) - dependency and format decision required
+- Status: implemented (2026-11-30)
 - Related: `spec-168`, `docs/upload-security.md`, `docs/backlog.md`
 
 ## Purpose and scope
 
-Add workspace custom emoji: a name plus an image, shown in the Custom section,
-and an Upload tab that accepts the listed image formats and `Ctrl+V` of an
-image or image link. The security review is complete; implementation is blocked
-on which decoders/SVG policy ship in the first increment.
+Add a generic workspace image-asset pipeline used by custom emoji now and by
+page covers/profile photos later, plus the Custom and Upload tabs. Uploaded
+files, pasted images and pasted https links all pass the same validation and
+are normalized to a static PNG before storage.
 
-## Acceptance criteria (planned)
+## Acceptance criteria
 
 A1. **Given** the Custom section, **then** a `+` tile opens **Add custom
-emoji** with a name and an image, Cancel/Save and a visible error state.
+emoji** with a name, an upload button, a clipboard-paste action, Cancel/Save
+and a status line.
 
-A2. **Given** a custom emoji, **then** it is workspace data, persists through
-JSON/SQLite, is available to every member and appears in the grid.
+A2. **Given** a saved custom emoji, **then** it is stored as a generic
+`ImageAsset { id, name, mime, data, url, width, height, kind }` on the
+workspace, survives JSON/SQLite/PostgreSQL persistence and appears in the
+Custom grid.
 
-A3. **Given** the Upload tab, **then** the accepted extensions are `pjp`,
-`jfif`, `jpe`, `pjpeg`, `jpeg`, `jpg`, `png`, `gif`, `webp`, `avif`, `svgz` and
-`svg`, with magic-byte validation and the caps from `docs/upload-security.md`.
+A3. **Given** the Upload tab, **then** the file picker accepts `pjp`, `jfif`,
+`jpe`, `pjpeg`, `jpeg`, `jpg`, `png`, `gif`, `webp`, `avif`, `svgz` and `svg`;
+the source field accepts the same formats as a path or an https URL.
 
-A4. **Given** `Ctrl+V`, **then** an image or an allowed https image link becomes
-the same validated Save flow, with timeout, size/ dimension caps, no redirects
-to private addresses and no partial file on failure.
+A4. **Given** `Ctrl+V`, **then** an image on the clipboard is normalized
+immediately, otherwise the pasted text is used as the image path/link.
 
-A5. **Given** an SVG, **then** it is either rasterized after sanitizing scripts,
-external references and entities, or rejected with a clear message. It is
-never rendered as active SVG.
+A5. **Given** any source, **then** the bytes are validated before storage:
+maximum 2 MB, maximum 2048 px, magic-byte decoding, re-encoded to PNG, and SVG
+scripts/entities/external references are rejected before `usvg` rasterization.
 
-A6. **Given** a failure, **then** no file is written outside the workspace and
-no quota or cache entry is leaked.
+A6. **Given** an https link, **then** only https is accepted, redirects are
+disabled, loopback/private/link-local addresses are rejected, the request has
+a 5 s timeout and the body is capped at 2 MB.
 
-## Test scenarios (planned)
+A7. **Given** a page icon, **then** `asset:<id>` renders the stored image in the
+header, sidebar, breadcrumbs and tab; the same resolver is ready for
+`PageCover` and `ProfilePhoto` kinds.
 
-- Unit tests for extension/magic-byte agreement, caps, URL scheme/SSRF checks,
-  clipboard text vs image, sanitizer rejection and quota.
-- JSON/SQLite restart round-trip for custom emoji.
-- Screenshots for Custom, Add custom emoji, Upload, successful paste and each
-  rejected case.
+A8. **Given** a failed validation/fetch, **then** no asset is stored and the
+dialog/tab shows the error.
+
+## Test scenarios
+
+- `tests/ui.rs`: `image_upload_validation_normalizes_and_rejects_unsafe_svg`
+  covers extension policy, PNG normalization, SVG rasterization and script
+  rejection.
+- `tests/model.rs`: `image_assets_round_trip_with_the_workspace`.
+- Screenshots: `ION_OF_NOTES_SHOW=emoji-custom` (dialog) and `asset-icon`
+  (SVG asset as page icon).
 - Full gate: `pwsh -File scripts/quality.ps1`.
 
-## Blocker
+## Design
 
-The `image` dependency currently enables PNG only. Enabling JPEG/GIF/WebP/AVIF
-and adding an SVG rasterizer (`resvg`/`usvg`) is a dependency and
-security-surface decision. The browser `/app` endpoint also needs the same
-server-side validator. Until that is decided, the UI keeps the explicit Upload
-placeholder and the Custom `+` routes to it; no untrusted bytes are decoded or
-rendered.
+- `model::ImageAsset` is the generic shape; `ImageAssetKind` currently has
+  `CustomEmoji`, `PageIcon`, `PageCover` and `ProfilePhoto`.
+- `Workspace.assets` is serialized in JSON and in both SQLite/PostgreSQL
+  metadata blobs, so all stores share one shape.
+- `ui::image_asset` owns extension/size/dimension checks, SVG sanitization and
+  `usvg`/`resvg` rasterization, native file picking, clipboard image/text,
+  https fetch with SSRF checks, PNG normalization, base64 storage and cached
+  egui textures.
+- `asset:<id>` is resolved by `draw_page_icon` through a per-frame asset
+  publication in the egui context, so every page-icon call site works without a
+  workspace argument.
+- Custom emoji saves set the current page icon to the new asset and switch the
+  picker to the Custom section.
+- Upload uses the same pipeline with `ImageAssetKind::PageIcon`.
+
+## Plan / tasks
+
+- [x] Add the failing validation/round-trip tests and this spec.
+- [x] Add the generic image asset model and store metadata.
+- [x] Add validation, PNG normalization, SVG rasterization, SSRF-checked fetch,
+      native picker and clipboard read.
+- [x] Add Custom dialog, Upload tab and asset rendering.
+- [x] Update docs, counts and screenshots.
+- [ ] Browser `/app` upload endpoint uses the same validator (future surface;
+      the desktop path is complete).

@@ -17,6 +17,7 @@ use super::constants::{
 use super::emoji_categories::{EmojiCategory, category_for_parts, localized_name_parts};
 use super::icon_catalog::{EMOJI, catalog_matches_normalized};
 use super::palette::Palette;
+use crate::model::ImageAsset;
 
 /// One row in the rendered emoji grid, possibly a generated variant.
 #[derive(Clone)]
@@ -294,6 +295,7 @@ pub(super) fn emoji_grid(
 enum SectionRow {
     Header(EmojiCategory),
     Cells(Vec<usize>),
+    CustomAssets(Vec<usize>),
     CustomAdd,
 }
 
@@ -305,6 +307,7 @@ pub(super) fn emoji_grid_sections(
     query: &str,
     selected: Option<&str>,
     recent: &[String],
+    assets: &[ImageAsset],
     palette: &Palette,
     max_height: f32,
 ) -> (Option<String>, Option<EmojiCategory>, bool) {
@@ -323,6 +326,15 @@ pub(super) fn emoji_grid_sections(
         if *category == EmojiCategory::Custom {
             if normalized.is_empty() {
                 rows.push((*category, SectionRow::Header(*category)));
+                let custom: Vec<usize> = assets
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, asset)| asset.kind == crate::model::ImageAssetKind::CustomEmoji)
+                    .map(|(index, _)| index)
+                    .collect();
+                for chunk in custom.chunks(ICON_PICKER_COLUMNS) {
+                    rows.push((*category, SectionRow::CustomAssets(chunk.to_vec())));
+                }
                 rows.push((*category, SectionRow::CustomAdd));
             }
             continue;
@@ -428,6 +440,38 @@ pub(super) fn emoji_grid_sections(
                                 picked = Some(entry.glyph.clone());
                             }
                             response.on_hover_text(localized_name_parts(&entry.glyph, &entry.name));
+                        }
+                    });
+                }
+                SectionRow::CustomAssets(indices) => {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::splat(PICKER_CELL_GAP);
+                        for &index in indices {
+                            let asset = &assets[index];
+                            let value = format!("asset:{}", asset.id);
+                            let is_selected = selected == Some(value.as_str());
+                            let (rect, response) = ui.allocate_exact_size(
+                                Vec2::new(PICKER_CELL_WIDTH, PICKER_CELL_HEIGHT),
+                                Sense::click(),
+                            );
+                            if is_selected {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    CornerRadius::same(5),
+                                    palette.selected,
+                                );
+                            } else if response.hovered() {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    CornerRadius::same(5),
+                                    palette.hover,
+                                );
+                            }
+                            super::image_asset::paint(ui.painter(), rect.shrink(2.0), asset);
+                            if response.clicked() {
+                                picked = Some(value);
+                            }
+                            response.on_hover_text(&asset.name);
                         }
                     });
                 }
