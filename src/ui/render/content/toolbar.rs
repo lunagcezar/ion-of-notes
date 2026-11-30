@@ -244,10 +244,6 @@ pub(super) fn render_block_toolbar(
                     });
                 });
         });
-    ctx.data_mut(|data| {
-        data.insert_temp(egui::Id::unique("block_toolbar_anchor"), area.response.rect);
-    });
-
     let Some(panel) = view.block_toolbar_panel else {
         return;
     };

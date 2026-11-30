@@ -425,6 +425,9 @@ capabilities) is implemented; the rest are planned.
 - FR-127: The sidebar invite card keeps a visible gap from the workspace
   switcher and its labels do not start text selection (implemented in
   `spec-161`).
+- FR-128: The floating selection toolbar stays anchored to the selected text
+  after the editor loses focus, so consecutive toolbar clicks keep working
+  (implemented in `spec-162`).
 
 ## 2. Non-functional requirements
 
@@ -619,6 +622,7 @@ capabilities) is implemented; the rest are planned.
 | FR-125 (implemented)          | `spec-159-icon-centering.md` |
 | FR-126 (implemented)          | `spec-160-ui-magic-numbers.md` |
 | FR-127 (implemented)          | `spec-161-sidebar-invite-gap.md` |
+| FR-128 (implemented)          | `spec-162-stable-toolbar-anchor.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

@@ -337,6 +337,25 @@ fn picker_avatar_template_and_toolbar_metrics_are_shared() {
 }
 
 #[test]
+fn toolbar_anchor_comes_from_the_text_not_the_toolbar_rect() {
+    let page = include_str!("../src/ui/render/content/page.rs");
+    let blocks = include_str!("../src/ui/render/content/blocks.rs");
+    let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
+    assert!(
+        blocks.contains("block_text_anchor"),
+        "the block editor must publish the caret/selection anchor"
+    );
+    assert!(
+        page.contains("block_text_anchor"),
+        "the page must position the toolbar from the text anchor"
+    );
+    assert!(
+        !page.contains("block_toolbar_anchor") && !toolbar.contains("block_toolbar_anchor"),
+        "the toolbar must never anchor to its own previous rect"
+    );
+}
+
+#[test]
 fn sidebar_invite_card_has_a_gap_and_non_selectable_labels() {
     let source = include_str!("../src/ui/render/sidebar.rs");
     let start = source

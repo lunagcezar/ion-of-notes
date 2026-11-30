@@ -487,15 +487,15 @@ fn render_page(
     }
     let show_inline = view.inline_selection.is_some() && !outside_click;
     let anchor = selection_rect
-        .or_else(|| text_selection.as_ref().map(|text| text.rect))
         .or_else(|| {
             if show_inline || view.block_toolbar_panel.is_some() {
                 ui.ctx()
-                    .data(|data| data.get_temp(egui::Id::unique("block_toolbar_anchor")))
+                    .data(|data| data.get_temp(egui::Id::unique("block_text_anchor")))
             } else {
                 None
             }
-        });
+        })
+        .or_else(|| text_selection.as_ref().map(|text| text.rect));
     if let Some(anchor) = anchor
         && !view.lock_page
     {

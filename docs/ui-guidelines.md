@@ -220,6 +220,9 @@ right padding explicitly with `ui.add_space(...)`.
 - Text selections place it under the selected text; page-level selections
   place it beside the selected rows. Both variants flip to the other side when
   the estimated `SELECTION_TOOLBAR_WIDTH` would leave the viewport.
+- Anchor a text toolbar to the stored caret/selection rect
+  (`block_text_anchor`), never to the toolbar's own previous rectangle — that
+  makes it walk away after losing focus.
 - The expanded type menu uses `BLOCK_TYPE_MENU_WIDTH`, `MENU_ROW_HEIGHT` and
   `BLOCK_TYPE_MENU_MAX_HEIGHT` with a vertical scroll area; the active kind gets
   a check mark and the menu closes after a choice.

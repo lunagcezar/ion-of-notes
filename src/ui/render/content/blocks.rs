@@ -394,11 +394,14 @@ pub(super) fn render_block(
                                     .is_some_and(|rect| rect.contains(pointer))
                             })
                         });
+                let selection = (block_id_for_edit.clone(), chars.start.0, chars.end.0);
+                let matches_inline = view.inline_selection.as_ref() == Some(&selection);
                 if chars.start.0 != chars.end.0
                     && !is_selected
                     && (ui.memory(|memory| memory.has_focus(edit_id))
                         || view.block_toolbar_panel.is_some()
-                        || toolbar_click)
+                        || toolbar_click
+                        || matches_inline)
                     && !(any_click && !toolbar_click)
                     && !ui.input(|i| i.pointer.primary_down())
                 {
@@ -406,13 +409,15 @@ pub(super) fn render_block(
                         .galley
                         .pos_from_cursor(range.primary)
                         .translate(output.galley_pos.to_vec2());
+                    ui.ctx().data_mut(|data| {
+                        data.insert_temp(egui::Id::unique("block_text_anchor"), cursor_rect);
+                    });
                     *text_selection.borrow_mut() = Some(TextSelection {
                         block: block_id_for_edit.clone(),
                         start: chars.start.0,
                         end: chars.end.0,
                         rect: cursor_rect,
                     });
-                    let selection = (block_id_for_edit.clone(), chars.start.0, chars.end.0);
                     if view.inline_selection.as_ref() != Some(&selection) {
                         pending_commands
                             .borrow_mut()
