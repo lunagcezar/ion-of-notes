@@ -3,13 +3,13 @@
 use crate::i18n;
 use crate::model::{Block, BlockKind, Workspace};
 use egui::{Align2, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::super::super::commands::{Command, FontStyle, SidebarCmd};
 use super::super::super::format::format_timestamp;
 use super::super::super::icons::{
-    draw_ellipsis, draw_lines, draw_link, draw_page_icon, draw_pen, draw_plus, draw_share,
-    draw_star, glyph_button, icon_button, page_icon_letter,
+    draw_close, draw_ellipsis, draw_lines, draw_link, draw_page_icon, draw_pen, draw_plus,
+    draw_share, draw_star, glyph_button, icon_button, page_icon_letter,
 };
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ViewState;
@@ -19,14 +19,15 @@ use super::blocks::{TextSelection, render_block};
 use super::heights::HeightIndex;
 use super::toolbar::render_block_toolbar;
 use crate::ui::constants::{
-    BLOCK_GAP, BLOCK_HEADING_GAP, BREADCRUMB_ACTION_HEIGHT, BREADCRUMB_ACTION_SIZE, BREADCRUMB_GAP,
-    BREADCRUMB_HEIGHT, BREADCRUMB_ICON_INSET, BREADCRUMB_ICON_SIZE, BREADCRUMB_LABEL_INSET,
-    BREADCRUMB_PADDING, CONTENT_BOTTOM_SPACE, CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN,
-    CONTENT_GUTTER, CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE, FLOATING_CONTROL_INSET,
-    FLOATING_CONTROL_SIZE, FLOATING_LINES_SIZE, FLOATING_LINES_TOP, FONT_CAPTION, FONT_MICRO,
-    FONT_PAGE_TITLE, FONT_ROW, FONT_SUBTITLE, PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS,
-    PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM, PAGE_TITLE_GAP, PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6,
-    SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_20, SPACE_22, SPACE_24, SPACE_36, STROKE_HAIRLINE,
+    BLOCK_GAP, BLOCK_HEADING_GAP, BLOCK_ROW_HEIGHT, BREADCRUMB_ACTION_HEIGHT,
+    BREADCRUMB_ACTION_SIZE, BREADCRUMB_GAP, BREADCRUMB_HEIGHT, BREADCRUMB_ICON_INSET,
+    BREADCRUMB_ICON_SIZE, BREADCRUMB_LABEL_INSET, BREADCRUMB_PADDING, CONTENT_BOTTOM_SPACE,
+    CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN, CONTENT_GUTTER, CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE,
+    FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE, FLOATING_LINES_SIZE, FLOATING_LINES_TOP,
+    FONT_CAPTION, FONT_MICRO, FONT_PAGE_TITLE, FONT_ROW, FONT_SUBTITLE, ICON_SIZE,
+    PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM, PAGE_TITLE_GAP,
+    PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_18,
+    SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36, STROKE_HAIRLINE,
 };
 pub(crate) fn render_content(
     ui: &mut egui::Ui,
@@ -251,6 +252,95 @@ fn crumb(ui: &mut egui::Ui, icon: &str, text: &str, palette: &Palette) -> egui::
 
 // ---- Page -----------------------------------------------------------------
 
+/// One subpage row inside a `ChildPage` marker run.
+fn render_subpage_row(
+    ui: &mut egui::Ui,
+    subpages: &HashMap<String, (String, String)>,
+    block: &Block,
+    width: f32,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) -> bool {
+    let Some((title, icon)) = subpages.get(&block.text) else {
+        return false;
+    };
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, BLOCK_ROW_HEIGHT), Sense::click());
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), palette.hover);
+    }
+    let icon_rect = Rect::from_min_size(
+        rect.min + Vec2::new(SPACE_8, (BLOCK_ROW_HEIGHT - ICON_SIZE) / 2.0),
+        Vec2::splat(ICON_SIZE),
+    );
+    draw_page_icon(
+        ui.painter(),
+        icon_rect,
+        &page_icon_letter(icon, title),
+        palette,
+        false,
+    );
+    ui.painter().text(
+        rect.min + Vec2::new(SPACE_26, BLOCK_ROW_HEIGHT / 2.0),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::proportional(FONT_ROW),
+        palette.text,
+    );
+    let delete_rect = Rect::from_center_size(
+        Pos2::new(rect.right() - SPACE_12, rect.center().y),
+        Vec2::splat(SPACE_18),
+    );
+    let delete = ui.interact(
+        delete_rect,
+        egui::Id::unique(("subpage-delete", block.text.as_str())),
+        Sense::click(),
+    );
+    if response.hovered() || delete.hovered() {
+        draw_close(ui.painter(), delete_rect, palette.muted);
+    }
+    if delete.clicked() {
+        commands.push(Command::DeletePage(block.text.clone()));
+        return true;
+    }
+    if response.clicked() {
+        commands.push(Command::SelectPage(block.text.clone()));
+    }
+    true
+}
+
+/// The trailing "Add a page" row of the last subpage list.
+fn render_add_subpage_row(
+    ui: &mut egui::Ui,
+    width: f32,
+    page_id: &str,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, BLOCK_ROW_HEIGHT), Sense::click());
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), palette.hover);
+    }
+    let plus_rect = Rect::from_min_size(
+        rect.min + Vec2::new(SPACE_8, (BLOCK_ROW_HEIGHT - ICON_SIZE) / 2.0),
+        Vec2::splat(ICON_SIZE),
+    );
+    draw_plus(ui.painter(), plus_rect, palette.muted);
+    ui.painter().text(
+        rect.min + Vec2::new(SPACE_26, BLOCK_ROW_HEIGHT / 2.0),
+        Align2::LEFT_CENTER,
+        i18n::t("add_subpage"),
+        FontId::proportional(FONT_ROW),
+        palette.muted,
+    );
+    if response.clicked() {
+        commands.push(Command::NewPage(Some(page_id.to_string())));
+    }
+}
+
 fn render_page(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
@@ -267,6 +357,12 @@ fn render_page(
         .iter()
         .take(8)
         .map(|page| (page.id.clone(), page.title.clone(), page.icon.clone()))
+        .collect();
+    let subpages: HashMap<String, (String, String)> = ws
+        .pages
+        .iter()
+        .filter(|page| !page.trashed)
+        .map(|page| (page.id.clone(), (page.title.clone(), page.icon.clone())))
         .collect();
     let Some(page) = ws.page_mut_untracked(&view.current_page) else {
         ui.label(
@@ -386,9 +482,26 @@ fn render_page(
             ui.add_space(leading);
         }
         numbered = index.numbered_before(start);
+        let current_page_id = page.id.clone();
         let mut cursor = start;
         while cursor < block_count && ui.cursor().top() <= viewport.bottom() + overscan {
+            let first_subpage = cursor == 0 || !page.blocks[cursor - 1].kind.is_child_page();
             let block = &mut page.blocks[cursor];
+            if block.kind.is_child_page() {
+                if first_subpage {
+                    ui.add_space(SPACE_6);
+                }
+                let before = ui.cursor().top();
+                render_subpage_row(ui, &subpages, block, width, palette, commands);
+                if cursor + 1 == block_count {
+                    render_add_subpage_row(ui, width, &current_page_id, palette, commands);
+                }
+                let content_height = (ui.cursor().top() - before).max(0.0);
+                index.update(cursor, block, content_height);
+                ui.add_space(SPACE_2);
+                cursor += 1;
+                continue;
+            }
             if block.kind.is_heading() {
                 ui.add_space(BLOCK_HEADING_GAP);
             }
@@ -424,8 +537,24 @@ fn render_page(
     } else {
         // Selection, drag, focus and slash menus need every block present so
         // interaction targets cannot be skipped.
+        let current_page_id = page.id.clone();
         for cursor in 0..block_count {
+            let first_subpage = cursor == 0 || !page.blocks[cursor - 1].kind.is_child_page();
             let block = &mut page.blocks[cursor];
+            if block.kind.is_child_page() {
+                if first_subpage {
+                    ui.add_space(SPACE_6);
+                }
+                let before = ui.cursor().top();
+                render_subpage_row(ui, &subpages, block, width, palette, commands);
+                if cursor + 1 == block_count {
+                    render_add_subpage_row(ui, width, &current_page_id, palette, commands);
+                }
+                let content_height = (ui.cursor().top() - before).max(0.0);
+                index.update(cursor, block, content_height);
+                ui.add_space(SPACE_2);
+                continue;
+            }
             if block.kind.is_heading() {
                 ui.add_space(BLOCK_HEADING_GAP);
             }

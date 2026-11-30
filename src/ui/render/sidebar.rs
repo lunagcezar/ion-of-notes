@@ -832,9 +832,6 @@ fn render_sidebar_default(
                 ui.add_space(SECTION_GAP);
                 section_label(ui, &i18n::t("private"), palette);
                 render_tree(ui, ws, None, 0, width, view, palette, commands);
-                if nav_row(ui, width, &i18n::t("new_page"), false, palette, draw_plus).clicked() {
-                    commands.push(Command::NewPage(None));
-                }
             }
             SidebarSectionSource::Custom => {
                 ui.add_space(SECTION_GAP);

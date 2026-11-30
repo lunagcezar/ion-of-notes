@@ -861,6 +861,24 @@ fn commit_plan_uses_patch_for_changed_pages_and_replace_for_structure() {
 }
 
 #[test]
+fn library_trash_shows_only_trashed_pages() {
+    let mut live = Page::new("live", "Live", "");
+    live.archived = false;
+    let mut trashed = Page::new("trash", "Trashed", "");
+    trashed.trashed = true;
+    let mut archived = Page::new("archive", "Archived", "");
+    archived.archived = true;
+    let pages = vec![live, trashed, archived];
+    let shared = HashSet::new();
+    let trash = pages_for_view(&pages, "Trash", &shared);
+    assert_eq!(trash.len(), 1);
+    assert_eq!(trash[0].id, "trash");
+    let recents = pages_for_view(&pages, "Recents", &shared);
+    assert_eq!(recents.len(), 1);
+    assert_eq!(recents[0].id, "live");
+}
+
+#[test]
 fn library_views_filter_pages() {
     let mut favorite = Page::new("fav", "Favorite", "F");
     favorite.favorite = true;

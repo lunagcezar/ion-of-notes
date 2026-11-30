@@ -29,6 +29,8 @@ pub struct Page {
     #[serde(default)]
     pub archived: bool,
     #[serde(default)]
+    pub trashed: bool,
+    #[serde(default)]
     pub comments: Vec<Comment>,
     pub blocks: Vec<Block>,
     pub rows: Vec<TableRow>,
@@ -61,6 +63,7 @@ impl Page {
             discussions: false,
             inline_comments: false,
             archived: false,
+            trashed: false,
             comments: Vec::new(),
             rows: Vec::new(),
             data_source_id: None,
@@ -84,15 +87,27 @@ impl Page {
             .collect()
     }
 
-    /// All block text joined into one searchable string.
+    /// All block text joined into one searchable string. Child-page marker
+    /// blocks store a page id, not prose, so they never contribute (spec-165).
     pub fn plain_text(&self) -> String {
         self.blocks
             .iter()
-            .filter(|b| !b.kind.is_divider())
+            .filter(|b| !b.kind.is_divider() && !b.kind.is_child_page())
             .map(Block::plain_text)
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    /// Append a subpage marker after the current last block.
+    ///
+    /// Consecutive markers render as one subpage list; a normal block inserted
+    /// after them ends that run, so the next marker starts a new list
+    /// (spec-165).
+    pub fn append_subpage(&mut self, child_id: &str) {
+        let block_id = format!("{}-sub-{}", self.id, child_id);
+        self.blocks
+            .push(Block::new(block_id, BlockKind::ChildPage, child_id));
     }
 
     /// Normalize legacy `text` blocks into rich text and recurse into children.

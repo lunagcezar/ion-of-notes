@@ -263,6 +263,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Added - spec-165 subpage lists and trash
+
+- Pages show child pages as a subpage list after the body; consecutive child-page markers form one run and a normal block starts a new run.
+- Subpage rows open the child page, expose a delete control and end with an "Add a page" footer.
+- Deleting a page or subpage row moves the page and its descendants to the trash; the Library Trash tab lists them and `RestorePage` restores the subtree.
+- The sidebar "New page" row is gone; page creation stays in Library and the page actions menu.
+
 ### Changed - spec-164 Material Symbols icon package
 
 - Added `egui_material_icons` 0.9 (outline) behind the `desktop` feature and registered its font after the UI faces.

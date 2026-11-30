@@ -51,6 +51,27 @@ fn create_page_returns_201_and_bumps_version() {
 }
 
 #[test]
+fn creating_a_subpage_adds_a_marker_to_the_parent_document() {
+    let mut s = WorkspaceServer::new(Workspace::seed("x"));
+    let parent = s.handle(&ApiRequest::new(
+        Method::Post,
+        "/api/pages",
+        Some(page_draft_json("Parent", None)),
+    ));
+    let parent: Page = data(&parent);
+    let child = s.handle(&ApiRequest::new(
+        Method::Post,
+        "/api/pages",
+        Some(page_draft_json("Child", Some(&parent.id))),
+    ));
+    let child: Page = data(&child);
+    let stored = s.workspace.page(&parent.id).unwrap();
+    assert!(stored.blocks.iter().any(|block| {
+        block.kind == ion_of_notes::model::BlockKind::ChildPage && block.text == child.id
+    }));
+}
+
+#[test]
 fn create_page_rejects_unknown_parent() {
     let mut s = WorkspaceServer::new(Workspace::seed("x"));
     let before = s.workspace.pages.len();

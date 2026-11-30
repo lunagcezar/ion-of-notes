@@ -161,6 +161,13 @@ impl NotionApp {
                 self.focus_block_at_end = false;
             }
             Command::DeleteBlock(block_id) => {
+                let child = self
+                    .find_block(&block_id)
+                    .filter(|block| block.kind.is_child_page())
+                    .map(|block| block.text.clone());
+                if let Some(child) = child {
+                    self.workspace.trash_page(&child);
+                }
                 if let Some(page) = self.current_page_mut() {
                     page.blocks.retain(|b| b.id != block_id);
                 }
@@ -263,6 +270,17 @@ impl NotionApp {
             }
             Command::DeleteBlockSelection => {
                 let selection: HashSet<String> = self.page_selection.iter().cloned().collect();
+                let child_pages: Vec<String> = self
+                    .workspace
+                    .pages
+                    .iter()
+                    .flat_map(|page| page.blocks.iter())
+                    .filter(|block| block.kind.is_child_page() && selection.contains(&block.id))
+                    .map(|block| block.text.clone())
+                    .collect();
+                for child in child_pages {
+                    self.workspace.trash_page(&child);
+                }
                 if let Some(page) = self.current_page_mut() {
                     page.blocks.retain(|block| !selection.contains(&block.id));
                     if page.blocks.is_empty() {

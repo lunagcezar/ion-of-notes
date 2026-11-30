@@ -382,6 +382,11 @@ impl NotionApp {
                 .page("p-tasks")
                 .map(|p| p.id.clone())
                 .unwrap_or_else(|| current_page.clone())
+        } else if demo == "subpages" {
+            workspace
+                .page("p-projects")
+                .map(|p| p.id.clone())
+                .unwrap_or_else(|| current_page.clone())
         } else if demo.starts_with("selection")
             && workspace
                 .page("p-start")

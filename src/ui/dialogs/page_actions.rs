@@ -20,6 +20,11 @@ fn action_items(view: &ViewState) -> Vec<(String, &'static str, Command)> {
         (i18n::t("copy_page_contents"), "", Command::CopyPageContents),
         (i18n::t("duplicate"), "Ctrl+D", Command::DuplicatePage),
         (
+            i18n::t("add_subpage"),
+            "",
+            Command::NewPage(Some(view.current_page.clone())),
+        ),
+        (
             i18n::t("move_to"),
             "Ctrl+Shift+P",
             Command::SetPageStatus(i18n::t("move_unavailable")),

@@ -138,6 +138,7 @@ pub(super) enum Command {
     SelectPage(String),
     NewPage(Option<String>),
     DeletePage(String),
+    RestorePage(String),
     OpenSearch,
     ToggleSearch,
     CloseSearch,
@@ -435,6 +436,7 @@ impl Command {
                 | Command::Reload
                 | Command::NewPage(_)
                 | Command::DeletePage(_)
+                | Command::RestorePage(_)
                 | Command::ResetWorkspace
                 | Command::ActivateNewTab(_)
                 | Command::ActivateSelectedNewTab
@@ -541,6 +543,7 @@ impl Command {
             Command::SelectPage(_)
             | Command::NewPage(_)
             | Command::DeletePage(_)
+            | Command::RestorePage(_)
             | Command::Sidebar(SidebarCmd::ToggleExpand(_))
             | Command::Sidebar(SidebarCmd::ToggleFavorite(_))
             | Command::OpenSearch

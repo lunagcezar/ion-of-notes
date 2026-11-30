@@ -36,8 +36,14 @@ pub(in crate::server) fn create_page(
         return Err(UseCaseError::Invalid("unknown parent page".to_string()));
     }
     let icon = draft.icon;
+    let parent = draft.parent;
     let mut page = Page::new(uuid::Uuid::new_v4().to_string(), title, icon);
-    page.parent = draft.parent;
+    page.parent = parent.clone();
+    if let Some(parent_id) = parent.as_deref()
+        && let Some(parent_page) = server.workspace.page_mut(parent_id)
+    {
+        parent_page.append_subpage(&page.id);
+    }
     server
         .workspace
         .add_page(page.clone())

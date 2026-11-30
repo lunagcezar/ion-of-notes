@@ -194,6 +194,14 @@ impl NotionApp {
         }
     }
 
+    fn find_block(&self, block_id: &str) -> Option<&Block> {
+        self.workspace
+            .pages
+            .iter()
+            .flat_map(|p| p.blocks.iter())
+            .find(|b| b.id == block_id)
+    }
+
     fn find_block_mut(&mut self, block_id: &str) -> Option<&mut Block> {
         self.workspace
             .pages

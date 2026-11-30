@@ -15,18 +15,25 @@ pub fn pages_for_view<'a>(pages: &'a [Page], tab: &str, shared: &HashSet<String>
     match tab {
         "Favorites" => pages
             .iter()
-            .filter(|page| page.favorite && !page.archived)
+            .filter(|page| page.favorite && !page.archived && !page.trashed)
             .collect(),
         "Shared" => pages
             .iter()
-            .filter(|page| shared.contains(&page.id) && !page.archived)
+            .filter(|page| shared.contains(&page.id) && !page.archived && !page.trashed)
             .collect(),
         "Private" => pages
             .iter()
-            .filter(|page| !shared.contains(&page.id) && !page.archived)
+            .filter(|page| !shared.contains(&page.id) && !page.archived && !page.trashed)
             .collect(),
-        "Recents" | "" => pages.iter().filter(|page| !page.archived).collect(),
-        "Archive" => pages.iter().filter(|page| page.archived).collect(),
+        "Recents" | "" => pages
+            .iter()
+            .filter(|page| !page.archived && !page.trashed)
+            .collect(),
+        "Archive" => pages
+            .iter()
+            .filter(|page| page.archived && !page.trashed)
+            .collect(),
+        "Trash" => pages.iter().filter(|page| page.trashed).collect(),
         _ => Vec::new(),
     }
 }

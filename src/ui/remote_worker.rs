@@ -27,9 +27,6 @@ pub(super) enum RemoteCommand {
         draft: PageDraft,
         open_in_new_tab: bool,
     },
-    DeletePage {
-        id: String,
-    },
     InviteMembers {
         drafts: Vec<MemberDraft>,
     },
@@ -63,10 +60,6 @@ pub(super) enum RemoteResult {
     CreatePage {
         result: Result<Box<Page>, String>,
         open_in_new_tab: bool,
-    },
-    DeletePage {
-        id: String,
-        result: Result<Vec<String>, String>,
     },
     InviteMembers {
         invited: usize,
@@ -157,13 +150,6 @@ fn run(
                     .map_err(|error| error.to_string()),
                 open_in_new_tab,
             },
-            RemoteCommand::DeletePage { id } => {
-                let result = match client.delete_page(&id) {
-                    Ok(removed) => Ok(removed),
-                    Err(error) => Err(error.to_string()),
-                };
-                RemoteResult::DeletePage { id, result }
-            }
             RemoteCommand::InviteMembers { drafts } => {
                 let mut invited = 0;
                 let mut errors = Vec::new();

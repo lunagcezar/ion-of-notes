@@ -8,7 +8,7 @@ in what order, and which document is the source of truth for each concern.
 | You are… | Read in this order |
 | -------- | ------------------ |
 | New contributor | `README.md` → `docs/architecture.md` → `docs/contributor-guide.md` → `docs/testing.md` → `docs/glossary.md` |
-| Agent starting a task | `AGENTS.md` → `spec/README.md` → `docs/architecture.md` → the relevant spec → `docs/review-findings.md` |
+| Agent starting a task | `AGENTS.md` → `spec/README.md` → `docs/backlog.md` → `docs/architecture.md` → the relevant spec → `docs/review-findings.md` |
 | Working on the server/API | `docs/api-contract.md` → `docs/security-hardening.md` → `docs/authorization.md` → `docs/public-api-analysis.md` → `docs/api-observations.md` → `docs/clean-room.md` → ADR-003/ADR-006/ADR-007/ADR-008/ADR-009/ADR-010/ADR-011/ADR-012/ADR-013/ADR-014/ADR-015/ADR-016 |
 | Reviewing a security finding | `docs/review-response.md` → `docs/security-hardening.md` → `docs/authorization.md` → the relevant spec |
 | Deploying the server | `docs/deployment.md` → `compose.yml` → `Dockerfile` → `spec-050`/`spec-051` |
@@ -150,6 +150,7 @@ flowchart TD
 | `docs/review-findings.md` | maintainers, reviewers | Findings from the architecture/performance review and their resolution |
 | `docs/wiki-findings.md` | maintainers, reviewers | DeepWiki source/commit, page map, adopted findings and stale-claim reconciliation |
 | `docs/requirements.md` | everyone | Functional and non-functional requirements, requirement → spec map |
+| `docs/backlog.md` | maintainers, agents | Ordered work that is planned but not started; each item becomes a spec |
 | `docs/data-model.md` | contributors, agents | Entities, fields, relationships, invariants, persistence shape |
 | `docs/api-contract.md` | client/server contributors | Current loopback API, decided `/api/v1` target, DTOs, status codes |
 | `docs/api-observations.md` | clean-room researchers | UI/public evidence inventory and unknown server behavior |

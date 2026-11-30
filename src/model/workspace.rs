@@ -174,6 +174,7 @@ impl Workspace {
                 page.icon = format!("icon:{name}");
             }
         }
+        self.normalize_subpage_lists();
     }
 
     /// Lifetime block usage of the whole workspace (spec-037).
@@ -673,11 +674,105 @@ impl Workspace {
         Ok(())
     }
 
+    /// The page and every descendant, in workspace order.
+    pub fn subtree_ids(&self, id: &str) -> Vec<String> {
+        let mut doomed: HashSet<String> = HashSet::new();
+        doomed.insert(id.to_string());
+        loop {
+            let before = doomed.len();
+            for page in &self.pages {
+                if let Some(parent) = page.parent.as_deref()
+                    && doomed.contains(parent)
+                {
+                    doomed.insert(page.id.clone());
+                }
+            }
+            if doomed.len() == before {
+                break;
+            }
+        }
+        self.pages
+            .iter()
+            .filter(|page| doomed.contains(&page.id))
+            .map(|page| page.id.clone())
+            .collect()
+    }
+
+    /// Move a page and its descendants to the trash without deleting their
+    /// data, and remove their markers from every subpage list (spec-165).
+    pub fn trash_page(&mut self, id: &str) -> Vec<String> {
+        let ids = self.subtree_ids(id);
+        if ids.is_empty() {
+            return ids;
+        }
+        let doomed: HashSet<String> = ids.iter().cloned().collect();
+        for page in &mut self.pages {
+            if doomed.contains(&page.id) {
+                page.trashed = true;
+            }
+            page.blocks
+                .retain(|block| !(block.kind.is_child_page() && doomed.contains(&block.text)));
+        }
+        for page_id in &ids {
+            self.search_cache.mark_dirty(page_id);
+        }
+        self.index = WorkspaceIndex::build(&self.pages);
+        ids
+    }
+
+    /// Restore a trashed page and its descendants.
+    pub fn restore_page(&mut self, id: &str) -> Vec<String> {
+        let ids = self.subtree_ids(id);
+        let restored: HashSet<String> = ids.iter().cloned().collect();
+        for page in &mut self.pages {
+            if restored.contains(&page.id) {
+                page.trashed = false;
+            }
+        }
+        for page_id in &ids {
+            self.search_cache.mark_dirty(page_id);
+        }
+        ids
+    }
+
+    /// Ensure every existing child page has a marker in its parent's last
+    /// subpage run. Idempotent, so it can run on every load (spec-165).
+    pub fn normalize_subpage_lists(&mut self) {
+        let pairs: Vec<(String, String)> = self
+            .pages
+            .iter()
+            .filter_map(|page| {
+                page.parent
+                    .as_ref()
+                    .map(|parent| (parent.clone(), page.id.clone()))
+            })
+            .collect();
+        for (parent_id, child_id) in pairs {
+            if let Some(parent) = self.page_mut(&parent_id)
+                && !parent
+                    .blocks
+                    .iter()
+                    .any(|block| block.kind.is_child_page() && block.text == child_id)
+            {
+                parent.append_subpage(&child_id);
+            }
+        }
+    }
+
+    /// Remove every subpage marker that points at `page_id`.
+    pub fn remove_subpage_markers(&mut self, page_id: &str) {
+        for page in &mut self.pages {
+            page.blocks
+                .retain(|block| !(block.kind.is_child_page() && block.text == page_id));
+        }
+    }
+
     /// Remove a page and every descendant, returning all removed ids.
     pub fn remove_page(&mut self, id: &str) -> Result<Vec<String>, WorkspaceError> {
         if self.page(id).is_none() {
             return Err(WorkspaceError::NotFound(id.to_string()));
         }
+        self.remove_subpage_markers(id);
         let mut doomed: HashSet<String> = HashSet::new();
         doomed.insert(id.to_string());
         loop {
@@ -750,7 +845,7 @@ impl Workspace {
     pub fn favorites(&self) -> Vec<&Page> {
         self.pages
             .iter()
-            .filter(|page| page.favorite && !page.archived)
+            .filter(|page| page.favorite && !page.archived && !page.trashed)
             .collect()
     }
 

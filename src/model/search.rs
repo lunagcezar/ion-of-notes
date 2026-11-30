@@ -114,7 +114,7 @@ impl Workspace {
         let cache = self.search_cache.documents(&self.pages);
         let mut ranked: Vec<(u32, usize, SearchResult)> = Vec::new();
         for (index, page) in self.pages.iter().enumerate() {
-            if page.archived {
+            if page.archived || page.trashed {
                 continue;
             }
             let Some(document) = cache.documents.get(&page.id) else {

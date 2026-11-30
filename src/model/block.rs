@@ -74,6 +74,10 @@ impl BlockKind {
         matches!(self, BlockKind::Divider)
     }
 
+    pub fn is_child_page(&self) -> bool {
+        matches!(self, BlockKind::ChildPage)
+    }
+
     pub fn is_heading(&self) -> bool {
         matches!(
             self,

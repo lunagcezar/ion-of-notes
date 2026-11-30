@@ -437,6 +437,10 @@ capabilities) is implemented; the rest are planned.
   Symbols outline package; the page-icon picker uses a curated, searchable
   Material catalog and stores `icon:<name>`. Old `shape:<name>` choices are
   migrated to the new prefix on load (implemented in `spec-164`).
+- FR-131: Pages show their child pages as a subpage list after the body;
+  deleting a page or a subpage row moves the page and its descendants to the
+  trash, and the sidebar no longer offers its own New page row (implemented in
+  `spec-165`).
 
 ## 2. Non-functional requirements
 
@@ -634,6 +638,7 @@ capabilities) is implemented; the rest are planned.
 | FR-128 (implemented)          | `spec-162-stable-toolbar-anchor.md` |
 | FR-129 (implemented)          | `spec-163-inline-vs-block-formatting-and-emoji-variants.md` |
 | FR-130 (implemented)          | `spec-164-material-icon-package.md` |
+| FR-131 (implemented)          | `spec-165-subpage-lists-and-trash.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

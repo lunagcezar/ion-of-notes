@@ -96,14 +96,6 @@ impl NotionApp {
         })
     }
 
-    /// Enqueue a page deletion.
-    pub(crate) fn dispatch_delete_page(&mut self, id: String) -> bool {
-        let Some(worker) = self.remote.worker.as_ref() else {
-            return false;
-        };
-        worker.send(RemoteCommand::DeletePage { id })
-    }
-
     /// Enqueue one invite batch.
     pub(crate) fn dispatch_invite_members(&mut self, drafts: Vec<MemberDraft>) -> bool {
         let Some(worker) = self.remote.worker.as_ref() else {
@@ -277,10 +269,6 @@ impl NotionApp {
                     self.pending_reload = true;
                 }
                 Err(error) => self.page_status = Some(error),
-            },
-            RemoteResult::DeletePage { id, result } => match result {
-                Ok(_) => self.pending_reload = true,
-                Err(error) => self.page_status = Some(format!("Could not delete {id}: {error}")),
             },
             RemoteResult::InviteMembers { invited, errors } => {
                 self.finish_invites(invited, errors);

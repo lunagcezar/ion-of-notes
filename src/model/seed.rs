@@ -127,6 +127,7 @@ impl Workspace {
             ),
         ];
         ws.add_page(notes).expect("seed: notes");
+        ws.normalize_subpage_lists();
 
         ws
     }

@@ -46,11 +46,29 @@ impl NotionApp {
                 }
             }
             Command::DeletePage(id) => {
-                if self.remote.is_remote() && self.dispatch_delete_page(id.clone()) {
+                let trashed = self.workspace.trash_page(&id);
+                if trashed.is_empty() {
                     return;
                 }
-                let _ = self.client.delete_page(&id);
-                self.pending_reload = true;
+                if trashed.contains(&self.current_page) {
+                    let next = self
+                        .workspace
+                        .pages
+                        .iter()
+                        .find(|page| !page.trashed && !page.archived)
+                        .map(|page| page.id.clone())
+                        .unwrap_or_default();
+                    self.current_page = next.clone();
+                    if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        *tab = next.clone();
+                    }
+                    if !next.is_empty() {
+                        self.push_history(next);
+                    }
+                }
+            }
+            Command::RestorePage(id) => {
+                self.workspace.restore_page(&id);
             }
             Command::Sidebar(SidebarCmd::ToggleExpand(id)) => {
                 let expanded = std::sync::Arc::make_mut(&mut self.expanded);

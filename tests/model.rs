@@ -457,6 +457,80 @@ fn new_pages_default_to_the_workspace_owner_and_hidden_sections_are_skipped() {
 }
 
 #[test]
+fn subpage_blocks_follow_the_last_subpage_run() {
+    let mut parent = Page::new("p", "Parent", "");
+    parent.blocks.clear();
+    parent
+        .blocks
+        .push(Block::new("b1", BlockKind::Paragraph, "Intro"));
+    parent.append_subpage("child-1");
+    parent.append_subpage("child-2");
+    assert_eq!(parent.blocks.len(), 3);
+    assert_eq!(parent.blocks[1].kind, BlockKind::ChildPage);
+    assert_eq!(parent.blocks[1].text, "child-1");
+    assert_eq!(parent.blocks[2].text, "child-2");
+
+    // A normal block after the run starts a new run for later subpages.
+    parent
+        .blocks
+        .push(Block::new("b2", BlockKind::Paragraph, "After"));
+    parent.append_subpage("child-3");
+    assert_eq!(parent.blocks.last().unwrap().text, "child-3");
+    assert_eq!(parent.blocks[3].kind, BlockKind::Paragraph);
+    assert_eq!(parent.blocks[4].kind, BlockKind::ChildPage);
+    assert!(!parent.plain_text().contains("child-1"));
+}
+
+#[test]
+fn subpage_lists_normalize_once_for_existing_children() {
+    let mut ws = Workspace::new("w");
+    ws.add_page(Page::new("p", "Parent", "")).unwrap();
+    let mut child = Page::new("c", "Child", "");
+    child.parent = Some("p".to_string());
+    ws.add_page(child).unwrap();
+    ws.normalize_subpage_lists();
+    ws.normalize_subpage_lists();
+    assert_eq!(
+        ws.page("p")
+            .unwrap()
+            .blocks
+            .iter()
+            .filter(|block| block.kind == BlockKind::ChildPage)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn trashing_a_page_marks_its_descendants_and_cleans_subpage_lists() {
+    let mut ws = Workspace::new("w");
+    let mut parent = Page::new("p", "Parent", "");
+    parent.blocks.clear();
+    parent.append_subpage("child");
+    ws.add_page(parent).unwrap();
+    ws.add_page(Page::new("child", "Child", "")).unwrap();
+    let mut grandchild = Page::new("grand", "Grandchild", "");
+    grandchild.parent = Some("child".to_string());
+    ws.add_page(grandchild).unwrap();
+
+    let trashed = ws.trash_page("child");
+    assert_eq!(trashed.len(), 2);
+    assert!(ws.page("child").unwrap().trashed);
+    assert!(ws.page("grand").unwrap().trashed);
+    assert!(
+        !ws.page("p")
+            .unwrap()
+            .blocks
+            .iter()
+            .any(|block| block.kind == BlockKind::ChildPage)
+    );
+
+    ws.restore_page("child");
+    assert!(!ws.page("child").unwrap().trashed);
+    assert!(!ws.page("grand").unwrap().trashed);
+}
+
+#[test]
 fn legacy_shape_icons_are_migrated_to_the_material_prefix() {
     let mut ws = Workspace::new("w");
     ws.add_page(Page::new("s", "Star", "shape:star")).unwrap();
