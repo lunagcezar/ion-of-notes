@@ -206,6 +206,7 @@ Status vocabulary:
 | [165](spec-165-subpage-lists-and-trash.md) | Subpage lists, trash and sidebar creation | implemented | Child-page markers, trash/restore, no sidebar New page |
 | [166](spec-166-library-peek-modes.md) | Library peek modes | implemented | Side default, center/full/new-tab switch, reset on close |
 | [167](spec-167-library-context-menu.md) | Library context menu and rename | implemented | Favorites/icon/rename/new tab/peek/copy/move/trash, last editor |
+| [168](spec-168-emoji-categories-and-localization.md) | Emoji categories and localization | implemented | Sections, active bar, recent, CLDR descriptions |
 
 ## 3. Work status
 

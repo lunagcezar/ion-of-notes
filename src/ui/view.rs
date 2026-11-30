@@ -132,6 +132,8 @@ pub(super) struct ViewState {
     pub(super) icon_picker_open: bool,
     pub(super) icon_picker_tab: IconTab,
     pub(super) icon_picker_query: String,
+    pub(super) icon_category: super::emoji_categories::EmojiCategory,
+    pub(super) icon_recent: Vec<String>,
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
     pub(super) comment_input: String,

@@ -263,6 +263,14 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Added - spec-168 emoji categories and localization
+
+- The Emoji tab now has Recent, People, Animals & Nature, Food & Drink, Activity, Travel & Places, Objects, Symbols, Flags and Custom sections with sticky labels and a Material category bar.
+- The active category follows scrolling and category tabs jump to their section.
+- Emoji descriptions use CLDR annotations in Portuguese with English fallback; category names follow the UI locale. Icons stay English.
+- Picked emoji update a capped, deduplicated Recent list.
+- The Custom tile opens the Upload tab; the image-decoding/paste pipeline remains a separate decision in the backlog.
+
 ### Added - spec-167 Library context menu
 
 - Right-clicking a Library row offers favorites, edit icon, rename, open in new tab/side peek, copy link, move to a page, move to trash and a last-editor footer.

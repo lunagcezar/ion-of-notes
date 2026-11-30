@@ -368,6 +368,8 @@ pub(super) enum Command {
     CloseIconPicker,
     SetIconTab(IconTab),
     SetIconQuery(String),
+    SetIconCategory(super::emoji_categories::EmojiCategory),
+    PushRecentEmoji(String),
     SetPageIcon(String),
     // Page actions / settings from the "..." menu (spec-013).
     OpenPageActions,
@@ -754,6 +756,8 @@ impl Command {
             | Command::CloseIconPicker
             | Command::SetIconTab(_)
             | Command::SetIconQuery(_)
+            | Command::SetIconCategory(_)
+            | Command::PushRecentEmoji(_)
             | Command::SetPageIcon(_)
             | Command::OpenPageActions
             | Command::ClosePageActions

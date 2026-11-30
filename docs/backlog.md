@@ -62,6 +62,10 @@ The menu must use the existing command/client seams and be keyboard reachable.
 
 ## 2. Emoji, icon and upload picker
 
+Status: categories, headings, active tabs, recent, localized descriptions and
+the Custom entry point are implemented in `spec-168`. The upload/custom image
+pipeline below is the remaining part.
+
 Source: the person's 2026-11-30 request and the attached picker screenshots.
 This is the next picker feature after spec-164.
 

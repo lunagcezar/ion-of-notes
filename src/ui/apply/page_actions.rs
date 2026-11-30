@@ -21,10 +21,21 @@ impl NotionApp {
                 self.icon_picker_open = true;
                 self.icon_picker_query.clear();
                 self.icon_picker_tab = IconTab::Emoji;
+                self.icon_category = if self.icon_recent.is_empty() {
+                    super::super::emoji_categories::EmojiCategory::People
+                } else {
+                    super::super::emoji_categories::EmojiCategory::Recent
+                };
             }
             Command::CloseIconPicker => self.icon_picker_open = false,
             Command::SetIconTab(tab) => self.icon_picker_tab = tab,
             Command::SetIconQuery(query) => self.icon_picker_query = query,
+            Command::SetIconCategory(category) => self.icon_category = category,
+            Command::PushRecentEmoji(glyph) => {
+                self.icon_recent.retain(|entry| entry != &glyph);
+                self.icon_recent.insert(0, glyph);
+                self.icon_recent.truncate(16);
+            }
             Command::SetPageIcon(icon) => {
                 if let Some(page) = self.current_page_mut() {
                     page.icon = icon;

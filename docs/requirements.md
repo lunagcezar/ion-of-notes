@@ -447,6 +447,10 @@ capabilities) is implemented; the rest are planned.
 - FR-133: Right-clicking a Library row offers favorites, edit icon, rename,
   new tab, side peek, copy link, move and trash actions plus the last editor
   (implemented in `spec-167`).
+- FR-134: The emoji picker groups emoji into localized categories, tracks the
+  active section while scrolling, remembers recent choices and uses CLDR
+  descriptions in the current locale; Icons stay English (implemented in
+  `spec-168`).
 
 ## 2. Non-functional requirements
 
@@ -647,6 +651,7 @@ capabilities) is implemented; the rest are planned.
 | FR-131 (implemented)          | `spec-165-subpage-lists-and-trash.md` |
 | FR-132 (implemented)          | `spec-166-library-peek-modes.md` |
 | FR-133 (implemented)          | `spec-167-library-context-menu.md` |
+| FR-134 (implemented)          | `spec-168-emoji-categories-and-localization.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

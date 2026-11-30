@@ -239,6 +239,8 @@ pub struct NotionApp {
     pub(super) icon_picker_open: bool,
     pub(super) icon_picker_tab: IconTab,
     pub(super) icon_picker_query: String,
+    pub(super) icon_category: super::emoji_categories::EmojiCategory,
+    pub(super) icon_recent: Vec<String>,
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
     pub(super) comment_input: String,
@@ -767,6 +769,12 @@ impl NotionApp {
                 "rocket".to_string()
             } else {
                 String::new()
+            },
+            icon_category: super::emoji_categories::EmojiCategory::People,
+            icon_recent: if demo == "iconpicker" {
+                vec!["💡".to_string(), "🗓️".to_string()]
+            } else {
+                Vec::new()
             },
             page_actions_open: demo == "pageactions",
             page_status: None,

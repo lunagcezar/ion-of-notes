@@ -167,6 +167,8 @@ impl NotionApp {
             icon_picker_open: self.icon_picker_open,
             icon_picker_tab: self.icon_picker_tab,
             icon_picker_query: self.icon_picker_query.clone(),
+            icon_category: self.icon_category,
+            icon_recent: self.icon_recent.clone(),
             page_actions_open: self.page_actions_open,
             page_status: self.page_status.clone(),
             comment_input: self.comment_input.clone(),

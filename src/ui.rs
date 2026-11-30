@@ -18,6 +18,7 @@ mod constants;
 mod crdt;
 mod dialogs;
 mod edit_queue;
+mod emoji_categories;
 mod emoji_picker;
 mod format;
 mod icon_catalog;
@@ -52,6 +53,7 @@ pub use comments::{InlineCommentView, InlineThreadView, inline_comment_input, in
 pub use crdt::CrdtSession;
 pub use dialogs::search_window::page_matches as search_page_matches;
 pub use edit_queue::{CommitPlan, PendingEdits, execute_plan, plan_for};
+pub use emoji_categories::{EmojiCategory, category_for, localized_name};
 pub use emoji_picker::emoji_variants;
 pub use format::{format_number, format_timestamp};
 pub use icon_catalog::{EMOJI, ICON_FONT_FAMILY, ICONS, catalog_matches, warmup_batch};

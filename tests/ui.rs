@@ -10,14 +10,15 @@ use ion_of_notes::server::{
     ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport,
 };
 use ion_of_notes::ui::{
-    BlockFormat, EMOJI, ICON_FONT_FAMILY, ICONS, InlineAction, SelectAllStage, UndoCapture,
-    UndoEntry, app_bar_left_width, backspace_target, block_has_format, block_outside_viewport,
-    catalog_matches, clear_text_format, common_kind, drop_index, emoji_variants,
-    estimate_block_height, frame_may_mutate, index_cursors, inline_action, inline_comment_input,
-    inline_threads, mark_text_equation, page_icon_letter, search_page_matches, select_all_stage,
-    selection_rects, set_text_color, set_text_link, split_index, text_color, text_has_format,
-    text_has_link, text_is_equation, toggle_block_format, toggle_block_reaction,
-    toggle_text_format, turn_into_kinds, visible_tree_rows, warmup_batch,
+    BlockFormat, EMOJI, EmojiCategory, ICON_FONT_FAMILY, ICONS, InlineAction, SelectAllStage,
+    UndoCapture, UndoEntry, app_bar_left_width, backspace_target, block_has_format,
+    block_outside_viewport, catalog_matches, category_for, clear_text_format, common_kind,
+    drop_index, emoji_variants, estimate_block_height, frame_may_mutate, index_cursors,
+    inline_action, inline_comment_input, inline_threads, localized_name, mark_text_equation,
+    page_icon_letter, search_page_matches, select_all_stage, selection_rects, set_text_color,
+    set_text_link, split_index, text_color, text_has_format, text_has_link, text_is_equation,
+    toggle_block_format, toggle_block_reaction, toggle_text_format, turn_into_kinds,
+    visible_tree_rows, warmup_batch,
 };
 use ion_of_notes::ui::{
     CommitPlan, Palette, PeekMode, PendingEdits, SearchCache, block_menu_options, execute_plan,
@@ -405,6 +406,26 @@ fn emoji_and_icon_catalogs_search_by_name_and_keywords() {
     assert!(catalog_matches("star", "", "STAR"));
     assert!(!catalog_matches("rocket", "space launch", "banana"));
     assert!(catalog_matches("rocket", "space launch", "  "));
+}
+
+#[test]
+fn emoji_categories_and_portuguese_descriptions_are_available() {
+    let entry = EMOJI
+        .iter()
+        .find(|entry| entry.glyph == "😍")
+        .expect("heart-eyes emoji");
+    let previous = ion_of_notes::i18n::current_locale();
+    ion_of_notes::i18n::set_locale("en");
+    let english = localized_name(entry);
+    ion_of_notes::i18n::set_locale("pt-BR");
+    let portuguese = localized_name(entry);
+    ion_of_notes::i18n::set_locale(&previous);
+    assert!(!english.is_empty());
+    assert!(!portuguese.is_empty());
+    assert_ne!(portuguese, english);
+    for entry in EMOJI.iter().take(50) {
+        assert!(EmojiCategory::all().contains(&category_for(entry)));
+    }
 }
 
 #[test]

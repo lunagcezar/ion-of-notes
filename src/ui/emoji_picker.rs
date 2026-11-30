@@ -8,12 +8,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use egui::{CornerRadius, Sense, Vec2};
+use egui::{Align2, CornerRadius, FontId, Sense, Vec2};
 
 use super::constants::{
-    ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT, PICKER_CELL_GAP, PICKER_CELL_HEIGHT,
+    FONT_CAPTION, ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT, PICKER_CELL_GAP, PICKER_CELL_HEIGHT,
     PICKER_CELL_WIDTH, PICKER_EMOJI_SIZE,
 };
+use super::emoji_categories::{EmojiCategory, category_for_parts, localized_name_parts};
 use super::icon_catalog::{EMOJI, catalog_matches_normalized};
 use super::palette::Palette;
 
@@ -288,4 +289,174 @@ pub(super) fn emoji_grid(
             }
         });
     picked
+}
+
+enum SectionRow {
+    Header(EmojiCategory),
+    Cells(Vec<usize>),
+    CustomAdd,
+}
+
+/// Sectioned emoji grid with category headers, search, recent entries and a
+/// Custom footer. Returns the picked glyph, the category currently under the
+/// viewport and whether the Custom add tile was clicked (spec-168).
+pub(super) fn emoji_grid_sections(
+    ui: &mut egui::Ui,
+    query: &str,
+    selected: Option<&str>,
+    recent: &[String],
+    palette: &Palette,
+    max_height: f32,
+) -> (Option<String>, Option<EmojiCategory>, bool) {
+    let entries = grid_entries(ui.ctx());
+    let normalized = query.trim().to_lowercase();
+    let matches = |index: usize| {
+        let entry = &entries[index];
+        catalog_matches_normalized(
+            &localized_name_parts(&entry.glyph, &entry.name),
+            &entry.keywords,
+            &normalized,
+        )
+    };
+    let mut rows: Vec<(EmojiCategory, SectionRow)> = Vec::new();
+    for category in EmojiCategory::all() {
+        if *category == EmojiCategory::Custom {
+            if normalized.is_empty() {
+                rows.push((*category, SectionRow::Header(*category)));
+                rows.push((*category, SectionRow::CustomAdd));
+            }
+            continue;
+        }
+        let indices: Vec<usize> = if *category == EmojiCategory::Recent {
+            recent
+                .iter()
+                .filter_map(|glyph| entries.iter().position(|entry| entry.glyph == *glyph))
+                .filter(|index| matches(*index))
+                .collect()
+        } else {
+            entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| {
+                    category_for_parts(&entry.glyph, &entry.name, &entry.keywords) == *category
+                })
+                .map(|(index, _)| index)
+                .filter(|index| matches(*index))
+                .collect()
+        };
+        if indices.is_empty() {
+            continue;
+        }
+        rows.push((*category, SectionRow::Header(*category)));
+        for chunk in indices.chunks(ICON_PICKER_COLUMNS) {
+            rows.push((*category, SectionRow::Cells(chunk.to_vec())));
+        }
+    }
+
+    let scroll_id = egui::Id::unique("emoji_category_scroll");
+    let scroll_to = ui
+        .ctx()
+        .data(|data| data.get_temp::<Option<EmojiCategory>>(scroll_id))
+        .flatten();
+    let offset = scroll_to.and_then(|category| {
+        rows.iter()
+            .position(|(row_category, row)| {
+                *row_category == category && matches!(row, SectionRow::Header(_))
+            })
+            .map(|row| row as f32 * ICON_PICKER_ROW_HEIGHT)
+    });
+    if scroll_to.is_some() {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(scroll_id, None::<EmojiCategory>));
+    }
+
+    let mut picked = None;
+    let mut custom_add = false;
+    let mut area = egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .max_height(max_height);
+    if let Some(offset) = offset {
+        area = area.vertical_scroll_offset(offset);
+    }
+    let output = area.show_rows(ui, ICON_PICKER_ROW_HEIGHT, rows.len(), |ui, range| {
+        for row_index in range {
+            match &rows[row_index].1 {
+                SectionRow::Header(category) => {
+                    let (rect, _) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), ICON_PICKER_ROW_HEIGHT),
+                        Sense::hover(),
+                    );
+                    ui.painter().text(
+                        rect.min + Vec2::new(0.0, rect.height() / 2.0),
+                        Align2::LEFT_CENTER,
+                        category.label(),
+                        FontId::proportional(FONT_CAPTION),
+                        palette.muted,
+                    );
+                }
+                SectionRow::Cells(indices) => {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::splat(PICKER_CELL_GAP);
+                        for &index in indices {
+                            let entry = &entries[index];
+                            let is_selected = selected == Some(entry.glyph.as_str());
+                            let (rect, response) = ui.allocate_exact_size(
+                                Vec2::new(PICKER_CELL_WIDTH, PICKER_CELL_HEIGHT),
+                                Sense::click(),
+                            );
+                            if is_selected {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    CornerRadius::same(5),
+                                    palette.selected,
+                                );
+                            } else if response.hovered() {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    CornerRadius::same(5),
+                                    palette.hover,
+                                );
+                            }
+                            super::icons::draw_glyph_centered(
+                                ui.painter(),
+                                rect,
+                                &entry.glyph,
+                                PICKER_EMOJI_SIZE,
+                                palette.text,
+                            );
+                            if response.clicked() {
+                                picked = Some(entry.glyph.clone());
+                            }
+                            response.on_hover_text(localized_name_parts(&entry.glyph, &entry.name));
+                        }
+                    });
+                }
+                SectionRow::CustomAdd => {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::splat(PICKER_CELL_GAP);
+                        let (rect, response) = ui.allocate_exact_size(
+                            Vec2::new(PICKER_CELL_WIDTH, PICKER_CELL_HEIGHT),
+                            Sense::click(),
+                        );
+                        if response.hovered() {
+                            ui.painter()
+                                .rect_filled(rect, CornerRadius::same(5), palette.hover);
+                        }
+                        super::icons::draw_material_icon(
+                            ui.painter(),
+                            rect,
+                            egui_material_icons::icons::ICON_ADD,
+                            palette.muted,
+                        );
+                        if response.clicked() {
+                            custom_add = true;
+                        }
+                    });
+                }
+            }
+        }
+    });
+    let first_visible = (output.state.clamped_offset().y / ICON_PICKER_ROW_HEIGHT).floor() as usize;
+    let active = rows.get(first_visible).map(|(category, _)| *category);
+    (picked, active, custom_add)
 }
