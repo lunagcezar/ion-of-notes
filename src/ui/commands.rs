@@ -56,6 +56,27 @@ pub(super) enum WorkspaceDialogMode {
     Rename,
 }
 
+/// How Library opens a page when a row is selected (spec-166).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PeekMode {
+    #[default]
+    Side,
+    Center,
+    FullPage,
+    NewTab,
+}
+
+impl PeekMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            PeekMode::Side => "Side peek",
+            PeekMode::Center => "Center peek",
+            PeekMode::FullPage => "Full page",
+            PeekMode::NewTab => "New tab",
+        }
+    }
+}
+
 /// One entry in the "Open in new tab…" switcher opened by the tab-strip `+`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum NewTabChoice {
@@ -151,6 +172,9 @@ pub(super) enum Command {
     OpenLibrary,
     CloseLibrary,
     SetLibraryTab(String),
+    OpenPeek(String),
+    ClosePeek,
+    SetPeekMode(PeekMode),
     OpenShare,
     CloseShare,
     SetInviteInput(String),
@@ -328,6 +352,7 @@ pub(super) enum Command {
     DuplicatePage,
     Reload,
     CopyLink,
+    CopyPageLink(String),
     CopyPageName,
     CloseAll,
     // Page icon customization (spec-013).
@@ -575,7 +600,12 @@ impl Command {
             | Command::ToggleSearchHasComments
             | Command::ToggleHighlightPane
             | Command::ToggleFilters => Navigation,
-            Command::OpenLibrary | Command::CloseLibrary | Command::SetLibraryTab(_) => Library,
+            Command::OpenLibrary
+            | Command::CloseLibrary
+            | Command::SetLibraryTab(_)
+            | Command::OpenPeek(_)
+            | Command::ClosePeek
+            | Command::SetPeekMode(_) => Library,
             Command::OpenShare
             | Command::CloseShare
             | Command::SetInviteInput(_)
@@ -637,6 +667,7 @@ impl Command {
             | Command::DuplicatePage
             | Command::Reload
             | Command::CopyLink
+            | Command::CopyPageLink(_)
             | Command::CopyPageName
             | Command::CloseAll => Workspace,
             Command::OpenNewTab

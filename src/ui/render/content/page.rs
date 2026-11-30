@@ -341,7 +341,7 @@ fn render_add_subpage_row(
     }
 }
 
-fn render_page(
+pub(in crate::ui::render) fn render_page(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
     view: &ViewState,

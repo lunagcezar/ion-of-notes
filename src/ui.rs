@@ -47,7 +47,7 @@ pub use block_selection::{
     set_text_link, text_color, text_has_format, text_has_link, text_is_equation,
     toggle_block_format, toggle_block_reaction, toggle_text_format, turn_into_kinds,
 };
-pub use commands::frame_may_mutate;
+pub use commands::{PeekMode, frame_may_mutate};
 pub use comments::{InlineCommentView, InlineThreadView, inline_comment_input, inline_threads};
 pub use crdt::CrdtSession;
 pub use dialogs::search_window::page_matches as search_page_matches;

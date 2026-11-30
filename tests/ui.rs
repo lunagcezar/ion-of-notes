@@ -20,7 +20,7 @@ use ion_of_notes::ui::{
     toggle_text_format, turn_into_kinds, visible_tree_rows, warmup_batch,
 };
 use ion_of_notes::ui::{
-    CommitPlan, Palette, PendingEdits, SearchCache, block_menu_options, execute_plan,
+    CommitPlan, Palette, PeekMode, PendingEdits, SearchCache, block_menu_options, execute_plan,
     format_number, format_timestamp, is_valid_email, member_name_from_email, pages_for_view,
     parse_invite_emails, plan_for, rows_for, section_matches, settings_matches, status_color,
     visible_rows,
@@ -858,6 +858,15 @@ fn commit_plan_uses_patch_for_changed_pages_and_replace_for_structure() {
         ..PageDiff::default()
     };
     assert_eq!(plan_for(&reordered), CommitPlan::Replace);
+}
+
+#[test]
+fn peek_modes_default_to_side_and_expose_every_label() {
+    assert_eq!(PeekMode::default(), PeekMode::Side);
+    assert_eq!(PeekMode::Side.label(), "Side peek");
+    assert_eq!(PeekMode::Center.label(), "Center peek");
+    assert_eq!(PeekMode::FullPage.label(), "Full page");
+    assert_eq!(PeekMode::NewTab.label(), "New tab");
 }
 
 #[test]

@@ -263,6 +263,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Added - spec-166 Library peek modes
+
+- Clicking a Library row opens the page in a side peek pane; double-click still opens the full page.
+- "Switch peek mode" offers side, center, full page and new tab. Side is the default and is restored when the peek closes.
+- The peek reuses the main page renderer and exposes copy-link and favorite actions.
+
 ### Added - spec-165 subpage lists and trash
 
 - Pages show child pages as a subpage list after the body; consecutive child-page markers form one run and a normal block starts a new run.

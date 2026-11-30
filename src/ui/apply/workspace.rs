@@ -51,6 +51,9 @@ impl NotionApp {
             Command::CopyLink => {
                 ctx.copy_text(format!("ion-of-notes://page/{}", self.current_page));
             }
+            Command::CopyPageLink(id) => {
+                ctx.copy_text(format!("ion-of-notes://page/{id}"));
+            }
             Command::CopyPageName => {
                 let name = self
                     .workspace

@@ -36,8 +36,8 @@ use super::render::{
 use super::search_cache::SearchCache;
 
 pub(super) use super::commands::{
-    BlockToolbarPanel, Command, FontStyle, IconTab, NewTabChoice, SidebarMenu, WorkspaceDialogMode,
-    frame_may_mutate,
+    BlockToolbarPanel, Command, FontStyle, IconTab, NewTabChoice, PeekMode, SidebarMenu,
+    WorkspaceDialogMode, frame_may_mutate,
 };
 use super::input::collect_shortcuts;
 pub(super) use super::view::ViewState;
@@ -200,6 +200,8 @@ pub struct NotionApp {
     pub(super) templates_open: bool,
     pub(super) library_open: bool,
     pub(super) library_tab: String,
+    pub(super) peek_page: Option<String>,
+    pub(super) peek_mode: PeekMode,
     pub(super) library_shared: Arc<HashSet<String>>,
     pub(super) library_owner: String,
     pub(super) sharing: SharingState,
@@ -556,6 +558,16 @@ impl NotionApp {
             workspace.name.clone()
         };
         let workspace_icon = workspace.settings.icon.clone();
+        let peek_page = if demo == "library-peek" || demo == "library-center" {
+            workspace.pages.first().map(|page| page.id.clone())
+        } else {
+            None
+        };
+        let peek_mode = if demo == "library-center" {
+            PeekMode::Center
+        } else {
+            PeekMode::default()
+        };
         Self {
             client,
             last_committed: workspace.clone(),
@@ -655,8 +667,10 @@ impl NotionApp {
             },
             onboarding_open,
             templates_open,
-            library_open: demo == "library",
+            library_open: demo == "library" || demo == "library-peek" || demo == "library-center",
             library_tab: "Recents".to_string(),
+            peek_page,
+            peek_mode,
             library_shared,
             library_owner,
             sharing: SharingState {

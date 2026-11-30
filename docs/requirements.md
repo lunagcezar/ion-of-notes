@@ -441,6 +441,9 @@ capabilities) is implemented; the rest are planned.
   deleting a page or a subpage row moves the page and its descendants to the
   trash, and the sidebar no longer offers its own New page row (implemented in
   `spec-165`).
+- FR-132: Library opens page rows in a side peek by default, with switchable
+  center peek, full page and new tab modes; closing the peek restores side peek
+  (implemented in `spec-166`).
 
 ## 2. Non-functional requirements
 
@@ -639,6 +642,7 @@ capabilities) is implemented; the rest are planned.
 | FR-129 (implemented)          | `spec-163-inline-vs-block-formatting-and-emoji-variants.md` |
 | FR-130 (implemented)          | `spec-164-material-icon-package.md` |
 | FR-131 (implemented)          | `spec-165-subpage-lists-and-trash.md` |
+| FR-132 (implemented)          | `spec-166-library-peek-modes.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

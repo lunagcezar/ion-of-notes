@@ -4,7 +4,7 @@
 //! read it. Keeping the shape separate from the state machine keeps rendering
 //! independent of command handling (SRP, spec-017).
 
-use super::commands::{FontStyle, IconTab, SidebarMenu, WorkspaceDialogMode};
+use super::commands::{FontStyle, IconTab, PeekMode, SidebarMenu, WorkspaceDialogMode};
 use crate::collab::{Access, Member, PageVersion};
 use crate::model::{SearchResult, WorkspaceSummary};
 use crate::server::realtime::Awareness;
@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Search-specific presentation data.
+#[derive(Clone)]
 pub(super) struct SearchView {
     pub(super) open: bool,
     pub(super) query: String,
@@ -25,6 +26,7 @@ pub(super) struct SearchView {
 }
 
 /// Sharing-specific presentation data.
+#[derive(Clone)]
 pub(super) struct SharingView {
     pub(super) open: bool,
     pub(super) members: Arc<Vec<Member>>,
@@ -35,6 +37,7 @@ pub(super) struct SharingView {
 }
 
 /// AI assistant presentation data.
+#[derive(Clone)]
 pub(super) struct AiView {
     pub(super) answer: Option<String>,
     pub(super) error: Option<String>,
@@ -48,6 +51,7 @@ pub(super) struct AiView {
 }
 
 /// Server login presentation data.
+#[derive(Clone)]
 pub(super) struct ServerView {
     pub(super) url: String,
     pub(super) email: String,
@@ -65,6 +69,7 @@ pub(super) struct ServerView {
 }
 
 /// Settings dialog and preference presentation data.
+#[derive(Clone)]
 pub(super) struct SettingsView {
     pub(super) open: bool,
     pub(super) page: String,
@@ -81,6 +86,7 @@ pub(super) struct SettingsView {
 }
 
 /// A snapshot of non-workspace app state passed to pure render functions.
+#[derive(Clone)]
 pub(super) struct ViewState {
     pub(super) current_page: String,
     pub(super) page_icon: String,
@@ -96,6 +102,8 @@ pub(super) struct ViewState {
     pub(super) templates_open: bool,
     pub(super) library_open: bool,
     pub(super) library_tab: String,
+    pub(super) peek_page: Option<String>,
+    pub(super) peek_mode: PeekMode,
     pub(super) library_shared: Arc<HashSet<String>>,
     pub(super) library_owner: String,
     pub(super) sharing: SharingView,

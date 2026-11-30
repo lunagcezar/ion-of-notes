@@ -18,7 +18,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::app::{NotionApp, RemoteState};
-use super::commands::{Command, CommandFamily, SidebarCmd};
+use super::commands::{Command, CommandFamily, PeekMode, SidebarCmd};
 
 mod ai;
 mod blocks;
@@ -115,6 +115,8 @@ impl NotionApp {
             templates_open: self.templates_open,
             library_open: self.library_open,
             library_tab: self.library_tab.clone(),
+            peek_page: self.peek_page.clone(),
+            peek_mode: self.peek_mode,
             library_shared: Arc::clone(&self.library_shared),
             library_owner: self.library_owner.clone(),
             sharing: SharingView {
@@ -235,6 +237,8 @@ impl NotionApp {
         self.block_toolbar_panel = None;
         self.inline_selection = None;
         self.compose_menu_open = false;
+        self.peek_page = None;
+        self.peek_mode = PeekMode::default();
     }
 
     /// Add `id` as a new active tab (the "+" / Ctrl+T / Ctrl+Enter behaviour).
