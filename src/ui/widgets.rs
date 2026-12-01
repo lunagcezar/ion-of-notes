@@ -6,11 +6,12 @@
 
 use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
+use super::icons::draw_glyph_centered;
 use super::palette::{Palette, strong_font};
 use crate::ui::constants::{
     DIALOG_RADIUS, FONT_CAPTION, FONT_SUBTITLE, MENU_ROW_HEIGHT, MENU_ROW_RADIUS, MENU_TEXT_SIZE,
     POPOVER_PADDING, POPOVER_RADIUS, SECTION_LABEL_HEIGHT, SPACE_6, SPACE_8, SPACE_10, SPACE_12,
-    SPACE_14, SPACE_16, SPACE_20, SPACE_22, SPACE_30, SPACE_40, STROKE_HAIRLINE,
+    SPACE_14, SPACE_16, SPACE_20, SPACE_22, SPACE_28, SPACE_30, SPACE_40, STROKE_HAIRLINE,
 };
 
 /// A section heading inside a settings page. Rows sharing a section are
@@ -25,6 +26,42 @@ pub(super) fn section_heading(ui: &mut egui::Ui, title: &str, palette: &Palette)
     ui.add_space(SPACE_10);
     ui.separator();
     ui.add_space(SPACE_10);
+}
+
+/// One reaction pill: ink-centered emoji, count and an accent state when the
+/// local user reacted. Shared by comment and block reactions (spec-180).
+pub(super) fn reaction_chip(
+    ui: &mut egui::Ui,
+    emoji: &str,
+    count: usize,
+    mine: bool,
+    palette: &Palette,
+) -> egui::Response {
+    let count_text = count.to_string();
+    let color = if mine { Color32::WHITE } else { palette.text };
+    let galley = ui.painter().layout_no_wrap(
+        count_text.clone(),
+        FontId::proportional(FONT_CAPTION),
+        color,
+    );
+    let width = SPACE_8 + SPACE_20 + SPACE_8 + galley.size().x + SPACE_8;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, SPACE_28), Sense::click());
+    let fill = if mine { palette.accent } else { palette.hover };
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(SPACE_14 as u8), fill);
+    let emoji_rect = Rect::from_center_size(
+        Pos2::new(rect.left() + SPACE_8 + SPACE_10, rect.center().y),
+        Vec2::splat(SPACE_20),
+    );
+    draw_glyph_centered(ui.painter(), emoji_rect, emoji, SPACE_20, color);
+    ui.painter().text(
+        Pos2::new(rect.right() - SPACE_8, rect.center().y),
+        Align2::RIGHT_CENTER,
+        count_text,
+        FontId::proportional(FONT_CAPTION),
+        color,
+    );
+    response
 }
 
 /// A compact label/value row used by the workspace summary.

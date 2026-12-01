@@ -8,8 +8,8 @@ use egui::{Color32, CornerRadius, Sense, Vec2};
 use super::commands::Command;
 use super::constants::{
     FONT_CAPTION, FONT_MICRO, FONT_ROW, ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT,
-    PICKER_CELL_GAP, PICKER_CELL_HEIGHT, PICKER_CELL_WIDTH, PICKER_ICON_INSET, ROW_RADIUS, SPACE_6,
-    SPACE_36,
+    PICKER_CELL_GAP, PICKER_CELL_HEIGHT, PICKER_CELL_WIDTH, PICKER_ICON_INSET, ROW_RADIUS, SPACE_8,
+    SPACE_30,
 };
 use super::icon_catalog::{ICONS, catalog_matches_normalized};
 use super::palette::Palette;
@@ -22,6 +22,7 @@ pub(super) fn icon_grid(
     query: &str,
     selected_icon: &str,
     palette: &Palette,
+    max_height: f32,
 ) -> Option<String> {
     let normalized = query.trim().to_lowercase();
     let indices: Vec<usize> = ICONS
@@ -42,6 +43,7 @@ pub(super) fn icon_grid(
     let mut picked = None;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
+        .max_height(max_height)
         .show_rows(ui, ICON_PICKER_ROW_HEIGHT, rows, |ui, range| {
             for row in range {
                 ui.horizontal(|ui| {
@@ -93,30 +95,27 @@ pub(super) fn upload_tab(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    ui.add_space(SPACE_6);
+    let mut source = view.upload_source.clone();
+    if super::emoji_picker::filter_field(
+        ui,
+        &mut source,
+        &i18n::t("image_url_or_path"),
+        ui.available_width(),
+        palette,
+    ) {
+        commands.push(Command::SetUploadSource(source));
+    }
+    ui.add_space(SPACE_8);
     if ui
-        .add(
-            egui::Button::new(egui::RichText::new(i18n::t("upload_an_image")).size(FONT_ROW))
-                .min_size(Vec2::new(360.0, SPACE_36)),
+        .add_sized(
+            Vec2::new(ui.available_width(), SPACE_30),
+            egui::Button::new(egui::RichText::new(i18n::t("upload_an_image")).size(FONT_ROW)),
         )
         .clicked()
     {
         commands.push(Command::PickPageIconFile);
     }
-    ui.add_space(SPACE_6);
-    let mut source = view.upload_source.clone();
-    if ui
-        .add(
-            egui::TextEdit::singleline(&mut source)
-                .desired_width(f32::INFINITY)
-                .hint_text(i18n::t("image_url_or_path"))
-                .text_color(palette.text),
-        )
-        .changed()
-    {
-        commands.push(Command::SetUploadSource(source));
-    }
-    ui.add_space(SPACE_6);
+    ui.add_space(SPACE_8);
     ui.horizontal(|ui| {
         if ui
             .add(
@@ -132,7 +131,8 @@ pub(super) fn upload_tab(
             commands.push(Command::PastePageIcon);
         }
         if ui
-            .add(
+            .add_sized(
+                Vec2::new(ui.available_width().min(120.0), SPACE_30),
                 egui::Button::new(
                     egui::RichText::new(i18n::t("use_image"))
                         .size(FONT_CAPTION)

@@ -263,6 +263,15 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-181 inline comment focus and picker container parity
+
+- Block comment counters now sit outside the text column, with icon and number separated.
+- Emoji, Icons and Upload tabs share the same filter position, grid height and dialog height; upload uses the shared filter field.
+- Block reaction chips use the same ink-centered, counted, accent-aware widget as comments.
+- The mention menu stays open while its search field is focused.
+- The comment composer no longer shows a cancel button.
+- Hovering a highlighted range marks it; clicking it opens only that range's thread. Comment-window hover no longer highlights text.
+
 ### Fixed - spec-180 picker components, implicit add-block and reaction polish
 
 - The page-icon tabs are separate components: shared emoji picker, Material icon grid and upload tab.

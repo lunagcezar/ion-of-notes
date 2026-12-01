@@ -11,8 +11,8 @@ use crate::ui::constants::{
     BLOCK_CONTROL_GAP, BLOCK_CONTROL_HEIGHT, BLOCK_CONTROL_WIDTH, BLOCK_DIVIDER_HEIGHT,
     BLOCK_DRAG_OVER, BLOCK_MONO_SIZE, BLOCK_ROW_HEIGHT, BLOCK_SMALL_SIZE, BLOCK_TODO_SIZE,
     DRAG_GHOST_MAX_WIDTH, DRAG_GHOST_MIN_WIDTH, FONT_CAPTION, FONT_ROW, ROW_RADIUS, SPACE_2,
-    SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20, SPACE_22,
-    SPACE_26, SPACE_60, SPACE_70, STROKE_EMPHASIS, STROKE_HAIRLINE,
+    SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20,
+    SPACE_22, SPACE_26, SPACE_40, SPACE_60, SPACE_70, STROKE_EMPHASIS, STROKE_HAIRLINE,
 };
 
 use super::super::super::block_selection::{
@@ -447,19 +447,50 @@ pub(super) fn render_block(
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
             draw_remote_cursors(ui, &output.galley, output.galley_pos, remote, palette);
-            if output.response.clicked()
-                && let Some(pointer) = output.response.interact_pointer_pos()
-            {
+            let mark_at = |pointer: egui::Pos2| {
                 let cursor = output.galley.cursor_from_pos(pointer - output.galley_pos);
                 let index = cursor.index.0;
-                if comment_marks
+                comment_marks
                     .iter()
-                    .any(|mark| index >= mark.start && index < mark.end)
+                    .find(|mark| index >= mark.start && index < mark.end)
+            };
+            if output.response.clicked()
+                && let Some(pointer) = output.response.interact_pointer_pos()
+                && let Some(mark) = mark_at(pointer)
+            {
+                pending_commands
+                    .borrow_mut()
+                    .push(Command::OpenBlockCommentsAt(
+                        block_id_for_edit.clone(),
+                        mark.comment_id.clone(),
+                    ));
+            }
+            if output.response.hovered()
+                && let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
+            {
+                if let Some(mark) = mark_at(pointer) {
+                    if view.hovered_comment.as_deref() != Some(mark.comment_id.as_str()) {
+                        pending_commands
+                            .borrow_mut()
+                            .push(Command::HoverComment(Some(mark.comment_id.clone())));
+                    }
+                } else if view
+                    .hovered_comment
+                    .as_ref()
+                    .is_some_and(|id| comment_marks.iter().any(|mark| &mark.comment_id == id))
                 {
                     pending_commands
                         .borrow_mut()
-                        .push(Command::OpenBlockComments(block_id_for_edit.clone()));
+                        .push(Command::HoverComment(None));
                 }
+            } else if view
+                .hovered_comment
+                .as_ref()
+                .is_some_and(|id| comment_marks.iter().any(|mark| &mark.comment_id == id))
+            {
+                pending_commands
+                    .borrow_mut()
+                    .push(Command::HoverComment(None));
             }
             if output.response.changed() {
                 pending_commands
@@ -835,21 +866,14 @@ pub(super) fn render_block(
         ui.horizontal(|ui| {
             ui.add_space(gutter + 2.0 * BLOCK_CONTROL_WIDTH + BLOCK_CONTROL_GAP);
             for (emoji, start, end, count) in reactions {
-                let label = if count > 1 {
-                    format!("{emoji} {count}")
-                } else {
-                    emoji.clone()
-                };
-                let chip = ui.add(
-                    egui::Button::new(
-                        egui::RichText::new(label)
-                            .size(FONT_ROW)
-                            .color(palette.text),
-                    )
-                    .frame(false)
-                    .fill(palette.hover)
-                    .corner_radius(CornerRadius::same(ROW_RADIUS)),
-                );
+                let mine = block.reactions.iter().any(|reaction| {
+                    reaction.emoji == emoji
+                        && reaction.start == start
+                        && reaction.end == end
+                        && reaction.created_by.as_deref() == Some("Local user")
+                });
+                let chip =
+                    super::super::super::widgets::reaction_chip(ui, &emoji, count, mine, palette);
                 if chip.on_hover_text("Remove reaction").clicked() {
                     commands.push(Command::ToggleBlockReaction {
                         block: block.id.clone(),
@@ -864,9 +888,9 @@ pub(super) fn render_block(
 
     if comment_count > 0 {
         let y = row_min.y + BLOCK_ROW_HEIGHT / 2.0;
-        let counter_x =
-            (row_rect.right() + SPACE_8).min(ui.available_rect_before_wrap().right() - SPACE_18);
-        let rect = Rect::from_center_size(Pos2::new(counter_x, y), Vec2::splat(SPACE_22));
+        let counter_x = (row_rect.right() + SPACE_12 + SPACE_20)
+            .min(ui.available_rect_before_wrap().right() - SPACE_20);
+        let rect = Rect::from_center_size(Pos2::new(counter_x, y), Vec2::new(SPACE_40, SPACE_22));
         let response = ui.interact(
             rect,
             egui::Id::unique(("block_comment_count", block.id.as_str())),
@@ -878,14 +902,14 @@ pub(super) fn render_block(
         }
         draw_note(
             ui.painter(),
-            Rect::from_min_size(
-                rect.min + Vec2::new(SPACE_4, SPACE_4),
+            Rect::from_center_size(
+                Pos2::new(rect.left() + SPACE_10, rect.center().y),
                 Vec2::splat(SPACE_14),
             ),
             palette.muted,
         );
         ui.painter().text(
-            rect.right_center() - Vec2::new(SPACE_4, 0.0),
+            rect.right_center() - Vec2::new(SPACE_8, 0.0),
             Align2::RIGHT_CENTER,
             comment_count.to_string(),
             FontId::proportional(FONT_CAPTION),

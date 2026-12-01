@@ -148,10 +148,20 @@ impl NotionApp {
             Command::CloseDiscussion => self.discussion_page = None,
             Command::OpenBlockComments(block_id) => {
                 self.open_comment_block = Some(block_id.clone());
+                self.open_comment_focus = None;
                 self.inline_comment_block = Some(block_id);
                 self.inline_selection = None;
             }
-            Command::CloseBlockComments => self.open_comment_block = None,
+            Command::OpenBlockCommentsAt(block_id, comment_id) => {
+                self.open_comment_block = Some(block_id.clone());
+                self.open_comment_focus = Some(comment_id);
+                self.inline_comment_block = Some(block_id);
+                self.inline_selection = None;
+            }
+            Command::CloseBlockComments => {
+                self.open_comment_block = None;
+                self.open_comment_focus = None;
+            }
             Command::PickCommentAttachment => {
                 if let Some(path) = image_asset::pick_file() {
                     self.inline_comment_attachment = path.to_string_lossy().to_string();

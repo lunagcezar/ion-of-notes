@@ -1084,7 +1084,9 @@ fn comments_are_listed_per_block_with_a_send_icon() {
     assert!(!page.contains("i18n::t(\"inline_comments\")"));
     assert!(page.contains("thread.block_ids.iter().any"));
     assert!(page.contains("render_thread_quote"));
-    assert!(page.contains("Command::HoverComment(hovered)"));
+    let blocks = include_str!("../src/ui/render/content/blocks.rs");
+    assert!(blocks.contains("Command::HoverComment"));
+    assert!(blocks.contains("Command::OpenBlockCommentsAt"));
     assert!(page.contains("picker_content("));
     assert!(page.contains("EmojiCategory::People"));
     assert!(page.contains(".frame(egui::Frame::NONE)"));
@@ -1101,12 +1103,11 @@ fn comments_are_listed_per_block_with_a_send_icon() {
     assert!(picker.contains("pub(super) fn filter_field"));
     assert!(picker.contains("pub(super) fn category_bar"));
     assert!(picker.contains("pub(super) fn picker_content"));
-    let blocks = include_str!("../src/ui/render/content/blocks.rs");
-    assert!(blocks.contains("row_rect.right() + SPACE_8"));
-    assert!(blocks.contains("Command::OpenBlockComments(block_id_for_edit.clone())"));
+    assert!(blocks.contains("row_rect.right() + SPACE_12 + SPACE_20"));
+    assert!(blocks.contains("Command::OpenBlockCommentsAt"));
     let app = include_str!("../src/ui/app.rs");
     assert!(app.contains("discussion_peek"));
-    assert!(app.contains("SPACE_16 as i8"));
+    assert!(app.contains("SPACE_24 as i8"));
     let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
     assert!(toolbar.contains("send_button(ui, SELECTION_BUTTON_SIZE"));
     assert!(!toolbar.contains("RichText::new(\"Send\")"));

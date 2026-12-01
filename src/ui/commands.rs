@@ -384,6 +384,7 @@ pub(super) enum Command {
     OpenDiscussion(String),
     CloseDiscussion,
     OpenBlockComments(String),
+    OpenBlockCommentsAt(String, String),
     CloseBlockComments,
     OpenPageComment,
     ClosePageComment,
@@ -807,6 +808,7 @@ impl Command {
             | Command::OpenDiscussion(_)
             | Command::CloseDiscussion
             | Command::OpenBlockComments(_)
+            | Command::OpenBlockCommentsAt(_, _)
             | Command::CloseBlockComments
             | Command::OpenPageComment
             | Command::ClosePageComment

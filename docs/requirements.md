@@ -493,6 +493,10 @@ capabilities) is implemented; the rest are planned.
   picker, page tails add blocks implicitly, reaction emojis are centered, ISO
   dates use local time and send stays inside the composer (implemented in
   `spec-180`).
+- FR-147: Counters sit outside content, picker tabs share one container, block
+  reactions share the reaction chip, mentions keep their menu open on focus,
+  cancel is removed and marker clicks/hover target one range (implemented in
+  `spec-181`).
 
 ## 2. Non-functional requirements
 
@@ -706,6 +710,7 @@ capabilities) is implemented; the rest are planned.
 | FR-144 (implemented)          | `spec-178-shared-emoji-filter-and-comment-chrome.md` |
 | FR-145 (implemented)          | `spec-179-reaction-chips-and-picker-reuse.md` |
 | FR-146 (implemented)          | `spec-180-picker-components-and-reaction-polish.md` |
+| FR-147 (implemented)          | `spec-181-inline-comment-focus-and-picker-parity.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

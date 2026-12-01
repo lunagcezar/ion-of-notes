@@ -179,6 +179,7 @@ impl NotionApp {
             discussion_page: self.discussion_page.clone(),
             editing_comment: self.editing_comment.clone(),
             open_comment_block: self.open_comment_block.clone(),
+            open_comment_focus: self.open_comment_focus.clone(),
             hovered_comment: self.hovered_comment.clone(),
             page_comment_open: self.page_comment_open,
             page_actions_open: self.page_actions_open,
@@ -257,6 +258,7 @@ impl NotionApp {
         self.discussion_page = None;
         self.editing_comment = None;
         self.open_comment_block = None;
+        self.open_comment_focus = None;
         self.hovered_comment = None;
         self.page_comment_open = false;
         self.reply_to = None;

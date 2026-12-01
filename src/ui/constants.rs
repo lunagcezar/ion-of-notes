@@ -245,6 +245,9 @@ pub(crate) const PICKER_TAB_MIN_WIDTH: f32 = SPACE_48;
 pub(crate) const PICKER_TAB_MIN_HEIGHT: f32 = SPACE_26;
 pub(crate) const PICKER_TAB_RADIUS: u8 = 6;
 pub(crate) const PICKER_FILTER_HEIGHT: f32 = SPACE_30;
+/// Fixed grid area shared by the Emoji and Icons tabs so the dialog does not
+/// jump between tabs.
+pub(crate) const PICKER_GRID_HEIGHT: f32 = 202.0;
 pub(crate) const PICKER_FILTER_WIDTH_RESERVE: f32 = SPACE_34;
 pub(crate) const PICKER_SHUFFLE_SIZE: f32 = SPACE_30;
 pub(crate) const PICKER_SHUFFLE_GLYPH: f32 = SPACE_16;

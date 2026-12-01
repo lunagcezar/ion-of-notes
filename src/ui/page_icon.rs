@@ -165,48 +165,6 @@ pub(super) fn render_icon_picker(
             });
             ui.add_space(metrics::SPACE_12);
 
-            // The emoji tab renders the full shared picker below, including its
-            // own filter; the icons tab keeps the compact filter + shuffle row.
-            if view.icon_picker_tab == IconTab::Icons {
-                ui.horizontal(|ui| {
-                    let mut query = view.icon_picker_query.clone();
-                    let hint = "Filter icons…";
-                    let width = ui.available_width() - metrics::PICKER_FILTER_WIDTH_RESERVE;
-                    if super::emoji_picker::filter_field(ui, &mut query, hint, width, palette) {
-                        commands.push(Command::SetIconQuery(query));
-                    }
-                    if ui
-                        .add_sized(
-                            Vec2::splat(metrics::PICKER_SHUFFLE_SIZE),
-                            egui::Button::new(
-                                egui::RichText::new("⤨")
-                                    .size(metrics::PICKER_SHUFFLE_GLYPH)
-                                    .color(palette.muted),
-                            )
-                            .frame(false),
-                        )
-                        .clicked()
-                    {
-                        let indices =
-                            cached_indices(ui.ctx(), view.icon_picker_tab, &view.icon_picker_query);
-                        let pick_index = indices
-                            .get((view.icon_picker_query.len() + 3) % indices.len().max(1))
-                            .copied();
-                        let pick = match view.icon_picker_tab {
-                            IconTab::Emoji => pick_index
-                                .and_then(|index| EMOJI.get(index))
-                                .map(|entry| entry.glyph.to_string()),
-                            IconTab::Icons => pick_index
-                                .and_then(|index| ICONS.get(index))
-                                .map(|entry| format!("icon:{}", entry.name)),
-                            IconTab::Upload => None,
-                        };
-                        if let Some(icon) = pick {
-                            commands.push(Command::SetPageIcon(icon));
-                        }
-                    }
-                });
-            }
             ui.add_space(metrics::SPACE_10);
 
             match view.icon_picker_tab {
@@ -222,7 +180,7 @@ pub(super) fn render_icon_picker(
                         &view.icon_recent,
                         &view.assets,
                         view.icon_category,
-                        (ui.available_height() - metrics::SPACE_36).max(120.0),
+                        metrics::PICKER_GRID_HEIGHT,
                         palette,
                         true,
                     );
@@ -247,16 +205,54 @@ pub(super) fn render_icon_picker(
                     }
                 }
                 IconTab::Icons => {
+                    ui.horizontal(|ui| {
+                        let mut query = view.icon_picker_query.clone();
+                        let width = ui.available_width() - metrics::PICKER_FILTER_WIDTH_RESERVE;
+                        if super::emoji_picker::filter_field(
+                            ui,
+                            &mut query,
+                            "Filter icons…",
+                            width,
+                            palette,
+                        ) {
+                            commands.push(Command::SetIconQuery(query));
+                        }
+                        if ui
+                            .add_sized(
+                                Vec2::splat(metrics::PICKER_SHUFFLE_SIZE),
+                                egui::Button::new(
+                                    egui::RichText::new("⤨")
+                                        .size(metrics::PICKER_SHUFFLE_GLYPH)
+                                        .color(palette.muted),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            let indices =
+                                cached_indices(ui.ctx(), IconTab::Icons, &view.icon_picker_query);
+                            let pick = indices
+                                .get((view.icon_picker_query.len() + 3) % indices.len().max(1))
+                                .and_then(|index| ICONS.get(*index))
+                                .map(|entry| format!("icon:{}", entry.name));
+                            if let Some(icon) = pick {
+                                commands.push(Command::SetPageIcon(icon));
+                            }
+                        }
+                    });
+                    ui.add_space(metrics::SPACE_6);
                     if let Some(icon) = super::icon_picker::icon_grid(
                         ui,
                         view.icon_picker_query.trim(),
                         &view.page_icon,
                         palette,
+                        metrics::PICKER_GRID_HEIGHT,
                     ) {
                         commands.push(Command::SetPageIcon(icon));
                     }
                 }
             }
+            ui.allocate_space(Vec2::new(0.0, ui.available_height()));
         });
     if !view.custom_emoji_open
         && let Some(inner) = resp
