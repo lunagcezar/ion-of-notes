@@ -5,8 +5,9 @@ mod common;
 use common::{data, list_data, v2_request, v2_request_as};
 use ion_of_notes::client::Client;
 use ion_of_notes::model::{
-    AttachmentInput, CommentAnchor, CommentDisplayName, CommentDto, CommentInput, FileObject,
-    FileUpload, FileUploadInput, ParentDto, RichText, UploadStatus, UserDto, UserType, Workspace,
+    AttachmentInput, CommentAnchor, CommentDisplayName, CommentDto, CommentInput, CommentRange,
+    FileObject, FileUpload, FileUploadInput, ParentDto, RichText, UploadStatus, UserDto, UserType,
+    Workspace,
 };
 use ion_of_notes::server::{
     Capability, Connection, ListResponse, Method, RequestTransport, WorkspaceServer,
@@ -69,6 +70,7 @@ fn comment_anchor_is_validated_against_the_block_text() {
         block_id: "h2".to_string(),
         start: 0,
         end: 4,
+        ranges: Vec::new(),
     });
     let response = server.handle(&v2_request(
         Method::Post,
@@ -83,6 +85,11 @@ fn comment_anchor_is_validated_against_the_block_text() {
             block_id: "h2".to_string(),
             start: 0,
             end: 4,
+            ranges: vec![CommentRange {
+                block_id: "h2".to_string(),
+                start: 0,
+                end: 4,
+            }],
         })
     );
 
@@ -90,6 +97,7 @@ fn comment_anchor_is_validated_against_the_block_text() {
         block_id: "h2".to_string(),
         start: 2,
         end: 999,
+        ranges: Vec::new(),
     });
     let response = server.handle(&v2_request(
         Method::Post,
@@ -109,6 +117,7 @@ fn comment_anchor_is_validated_against_the_block_text() {
         block_id: "s1".to_string(),
         start: 0,
         end: 1,
+        ranges: Vec::new(),
     });
     let response = server.handle(&v2_request(
         Method::Post,

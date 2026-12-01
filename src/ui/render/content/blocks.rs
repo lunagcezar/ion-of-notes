@@ -4,13 +4,14 @@ use crate::model::{Block, BlockKind};
 use crate::server::realtime::Awareness;
 use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
+use crate::i18n;
 use crate::ui::constants::{
     BLOCK_BODY_SIZE, BLOCK_BULLET_SIZE, BLOCK_CALLOUT_PADDING, BLOCK_CODE_PADDING,
     BLOCK_CONTROL_GAP, BLOCK_CONTROL_HEIGHT, BLOCK_CONTROL_WIDTH, BLOCK_DIVIDER_HEIGHT,
     BLOCK_DRAG_OVER, BLOCK_MONO_SIZE, BLOCK_ROW_HEIGHT, BLOCK_SMALL_SIZE, BLOCK_TODO_SIZE,
-    DRAG_GHOST_MAX_WIDTH, DRAG_GHOST_MIN_WIDTH, FONT_ROW, ROW_RADIUS, SPACE_2, SPACE_4, SPACE_6,
-    SPACE_8, SPACE_12, SPACE_16, SPACE_18, SPACE_20, SPACE_26, SPACE_60, SPACE_70, STROKE_EMPHASIS,
-    STROKE_HAIRLINE,
+    DRAG_GHOST_MAX_WIDTH, DRAG_GHOST_MIN_WIDTH, FONT_CAPTION, FONT_ROW, ROW_RADIUS, SPACE_2,
+    SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20, SPACE_22,
+    SPACE_26, SPACE_60, SPACE_70, STROKE_EMPHASIS, STROKE_HAIRLINE,
 };
 
 use super::super::super::block_selection::{
@@ -19,8 +20,8 @@ use super::super::super::block_selection::{
 };
 use super::super::super::commands::{BlockToolbarPanel, Command};
 use super::super::super::icons::{
-    draw_bullet_dot, draw_check_box, draw_dots, draw_glyph_centered, draw_page, draw_plus,
-    icon_button,
+    draw_bullet_dot, draw_check_box, draw_dots, draw_glyph_centered, draw_note, draw_page,
+    draw_plus, icon_button,
 };
 use super::super::super::palette::{Palette, strong_font, text_color};
 use super::super::super::view::ViewState;
@@ -158,6 +159,7 @@ pub(super) fn render_block(
     palette: &Palette,
     commands: &mut Vec<Command>,
     block_count: usize,
+    comment_count: usize,
 ) -> BlockSelectionState {
     let row_min = ui.available_rect_before_wrap().min;
     let row_rect = Rect::from_min_size(row_min, Vec2::new(width + gutter, BLOCK_ROW_HEIGHT));
@@ -781,6 +783,47 @@ pub(super) fn render_block(
                 }
             }
         });
+    }
+
+    if comment_count > 0 {
+        let y = row_min.y + BLOCK_ROW_HEIGHT / 2.0;
+        let rect = Rect::from_center_size(
+            Pos2::new(row_rect.right() - SPACE_18, y),
+            Vec2::splat(SPACE_22),
+        );
+        let response = ui.interact(
+            rect,
+            egui::Id::unique(("block_comment_count", block.id.as_str())),
+            Sense::click(),
+        );
+        if response.hovered() {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(4), palette.hover);
+        }
+        draw_note(
+            ui.painter(),
+            Rect::from_min_size(
+                rect.min + Vec2::new(SPACE_4, SPACE_4),
+                Vec2::splat(SPACE_14),
+            ),
+            palette.muted,
+        );
+        ui.painter().text(
+            rect.right_center() - Vec2::new(SPACE_4, 0.0),
+            Align2::RIGHT_CENTER,
+            comment_count.to_string(),
+            FontId::proportional(FONT_CAPTION),
+            palette.muted,
+        );
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(
+                egui::Id::unique(("block_comment_anchor", block.id.as_str())),
+                rect,
+            );
+        });
+        if response.on_hover_text(i18n::t("comments")).clicked() {
+            commands.push(Command::OpenBlockComments(block.id.clone()));
+        }
     }
 
     if delete_empty {

@@ -459,6 +459,9 @@ capabilities) is implemented; the rest are planned.
   resolve/read/edit/copy/mute/delete; page comments open a Discussion side peek;
   the sidebar distinguishes blank and filled documents (implemented in
   `spec-170`).
+- FR-137: Comments are anchored to character ranges, may span blocks, and each
+  touched block shows its own counter and floating thread list (implemented in
+  `spec-171`).
 
 ## 2. Non-functional requirements
 
@@ -662,6 +665,7 @@ capabilities) is implemented; the rest are planned.
 | FR-134 (implemented)          | `spec-168-emoji-categories-and-localization.md` |
 | FR-135 (implemented)          | `spec-169-custom-emoji-upload.md` |
 | FR-136 (implemented)          | `spec-170-page-header-comments-and-sidebar-icons.md` |
+| FR-137 (implemented)          | `spec-171-character-anchored-comments-and-counters.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

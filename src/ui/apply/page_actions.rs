@@ -4,7 +4,7 @@ use crate::collab::page_markdown;
 use crate::i18n;
 use crate::model::{
     AttachmentInput, BlockReaction, Comment, CommentAnchor, CommentDisplayName, CommentInput,
-    FileUploadInput, ImageAssetKind, Page, ParentDto, RichText, now_label,
+    CommentRange, FileUploadInput, ImageAssetKind, Page, ParentDto, RichText, now_label,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -146,6 +146,12 @@ impl NotionApp {
                 self.discussion_page = Some(page_id);
             }
             Command::CloseDiscussion => self.discussion_page = None,
+            Command::OpenBlockComments(block_id) => {
+                self.open_comment_block = Some(block_id.clone());
+                self.inline_comment_block = Some(block_id);
+                self.inline_selection = None;
+            }
+            Command::CloseBlockComments => self.open_comment_block = None,
             Command::PickPageCover => {
                 if let Some(path) = image_asset::pick_file() {
                     match image_asset::read_file(&path, image_asset::MAX_DIMENSION) {
@@ -281,6 +287,8 @@ impl NotionApp {
                     });
                 }
             }
+            Command::OpenPageComment => self.page_comment_open = true,
+            Command::ClosePageComment => self.page_comment_open = false,
             Command::SetCommentInput(input) => self.comment_input = input,
             Command::AddPageComment => {
                 let text = self.comment_input.trim().to_string();
@@ -294,6 +302,7 @@ impl NotionApp {
                         now_label(),
                     ));
                     self.comment_input.clear();
+                    self.page_comment_open = true;
                     self.page_status = Some(i18n::t("comment_added"));
                 }
             }
@@ -326,6 +335,38 @@ impl NotionApp {
                     self.page_status = Some(i18n::t("write_comment_first"));
                     return;
                 }
+                let mut ranges: Vec<CommentRange> = Vec::new();
+                if self.page_selection.len() > 1 {
+                    for selected in &self.page_selection {
+                        if let Some(block) = self.workspace.block(selected) {
+                            let length = block.text.chars().count();
+                            if length > 0 {
+                                ranges.push(CommentRange {
+                                    block_id: selected.clone(),
+                                    start: 0,
+                                    end: length,
+                                });
+                            }
+                        }
+                    }
+                }
+                if ranges.is_empty() {
+                    ranges.push(CommentRange {
+                        block_id: block_id.clone(),
+                        start,
+                        end,
+                    });
+                }
+                let first = ranges[0].clone();
+                let parent = if ranges.len() > 1 {
+                    ParentDto::Page {
+                        page_id: self.current_page.clone(),
+                    }
+                } else {
+                    ParentDto::Block {
+                        block_id: first.block_id.clone(),
+                    }
+                };
                 let mut attachments = Vec::new();
                 let attachment_path = self.inline_comment_attachment.trim().to_string();
                 if !attachment_path.is_empty() {
@@ -372,15 +413,14 @@ impl NotionApp {
                     }
                 }
                 let input = CommentInput {
-                    parent: ParentDto::Block {
-                        block_id: block_id.clone(),
-                    },
+                    parent,
                     discussion_id: None,
                     property_id: None,
                     anchor: Some(CommentAnchor {
-                        block_id: block_id.clone(),
-                        start,
-                        end,
+                        block_id: first.block_id,
+                        start: first.start,
+                        end: first.end,
+                        ranges,
                     }),
                     rich_text: vec![RichText::text(text)],
                     attachments,
@@ -396,6 +436,7 @@ impl NotionApp {
                         self.inline_comment_attachment.clear();
                         self.inline_comment_block = None;
                         self.inline_selection = None;
+                        self.page_selection.clear();
                         self.inline_comment_status = Some(i18n::t("comment_added"));
                         self.page_status = Some(i18n::t("comment_added"));
                     }

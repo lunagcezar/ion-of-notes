@@ -263,6 +263,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-171 character-anchored comments and block counters
+
+- Comment anchors now store one character range per touched block; a comment spanning blocks appears in each block's thread and counts once on each block.
+- Each block shows its comment counter at the right; clicking opens a floating thread list with the shared actions, reactions and composer.
+- Header Add icon/Add cover/Add comment labels are clickable, not only their icons.
+- Add comment opens the inline page-comment field below the title; the discussion side peek remains a separate action.
+
 ### Added - spec-170 page header, comments and sidebar icons
 
 - Empty pages show Add icon / Add cover / Add comment; the large letter icon is gone and covers use the generic image assets.

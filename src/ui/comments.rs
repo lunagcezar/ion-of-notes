@@ -71,17 +71,6 @@ pub fn inline_threads(workspace: &Workspace, page_id: &str) -> Vec<InlineThreadV
         let Some(anchor) = &comment.anchor else {
             continue;
         };
-        let Some(block) = workspace.block(&anchor.block_id) else {
-            continue;
-        };
-        let key = (
-            block_order
-                .get(anchor.block_id.as_str())
-                .copied()
-                .unwrap_or(usize::MAX),
-            anchor.start as u32,
-            comment.discussion_id.clone(),
-        );
         let comment_view = InlineCommentView {
             id: comment.id.clone(),
             author: comment
@@ -102,16 +91,32 @@ pub fn inline_threads(workspace: &Workspace, page_id: &str) -> Vec<InlineThreadV
             reactions: comment.reactions.clone(),
             block_level: true,
         };
-        threads
-            .entry(key)
-            .or_insert_with(|| InlineThreadView {
+        for range in anchor.all_ranges() {
+            let Some(block) = workspace.block(&range.block_id) else {
+                continue;
+            };
+            let key = (
+                block_order
+                    .get(range.block_id.as_str())
+                    .copied()
+                    .unwrap_or(usize::MAX),
+                range.start as u32,
+                comment.discussion_id.clone(),
+            );
+            let thread = threads.entry(key).or_insert_with(|| InlineThreadView {
                 discussion_id: comment.discussion_id.clone(),
-                block_id: anchor.block_id.clone(),
-                excerpt: excerpt(&block.text, anchor.start, anchor.end),
+                block_id: range.block_id.clone(),
+                excerpt: excerpt(&block.text, range.start, range.end),
                 comments: Vec::new(),
-            })
-            .comments
-            .push(comment_view);
+            });
+            if !thread
+                .comments
+                .iter()
+                .any(|view| view.id == comment_view.id)
+            {
+                thread.comments.push(comment_view.clone());
+            }
+        }
     }
 
     let mut threads: Vec<InlineThreadView> = threads.into_values().collect();
@@ -121,6 +126,30 @@ pub fn inline_threads(workspace: &Workspace, page_id: &str) -> Vec<InlineThreadV
             .sort_by(|a, b| a.created_at.cmp(&b.created_at));
     }
     threads
+}
+
+/// Number of comments that touch each block of `page_id`. A comment spanning
+/// several blocks counts once on every block it touches (spec-171).
+pub fn comment_counts(
+    workspace: &Workspace,
+    page_id: &str,
+) -> std::collections::BTreeMap<String, usize> {
+    let mut counts = std::collections::BTreeMap::new();
+    for comment in &workspace.comments {
+        if comment_page(workspace, comment).as_deref() != Some(page_id) {
+            continue;
+        }
+        let Some(anchor) = &comment.anchor else {
+            continue;
+        };
+        let mut blocks = std::collections::HashSet::new();
+        for range in anchor.all_ranges() {
+            if blocks.insert(range.block_id.clone()) {
+                *counts.entry(range.block_id).or_insert(0) += 1;
+            }
+        }
+    }
+    counts
 }
 
 /// Build the API input for an inline comment spanning the whole block.
@@ -135,6 +164,7 @@ pub fn inline_comment_input(block: &Block, text: &str) -> CommentInput {
             block_id: block.id.clone(),
             start: 0,
             end: block.text.chars().count(),
+            ranges: Vec::new(),
         }),
         rich_text: vec![RichText::text(text)],
         attachments: Vec::new(),

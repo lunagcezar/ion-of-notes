@@ -383,6 +383,10 @@ pub(super) enum Command {
     UploadPageIcon,
     OpenDiscussion(String),
     CloseDiscussion,
+    OpenBlockComments(String),
+    CloseBlockComments,
+    OpenPageComment,
+    ClosePageComment,
     PickPageCover,
     RemovePageCover,
     ToggleCommentResolved(String),
@@ -798,6 +802,10 @@ impl Command {
             | Command::UploadPageIcon
             | Command::OpenDiscussion(_)
             | Command::CloseDiscussion
+            | Command::OpenBlockComments(_)
+            | Command::CloseBlockComments
+            | Command::OpenPageComment
+            | Command::ClosePageComment
             | Command::PickPageCover
             | Command::RemovePageCover
             | Command::ToggleCommentResolved(_)

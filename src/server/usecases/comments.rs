@@ -170,38 +170,52 @@ fn validate_anchor(
     let Some(anchor) = anchor else {
         return Ok(None);
     };
-    if anchor.block_id.trim().is_empty() {
+    let ranges = anchor.all_ranges();
+    if ranges.is_empty() {
         return Err(UseCaseError::Invalid(
-            "anchor block_id must not be empty".to_string(),
-        ));
-    }
-    let Some(block) = server.workspace.block(&anchor.block_id) else {
-        return Err(UseCaseError::Invalid("anchor block not found".to_string()));
-    };
-    if server
-        .workspace
-        .page_id_for_block(&anchor.block_id)
-        .as_deref()
-        != Some(page_id)
-    {
-        return Err(UseCaseError::Invalid(
-            "anchor block does not belong to the comment page".to_string(),
+            "anchor needs at least one range".to_string(),
         ));
     }
     if let ParentDto::Block { block_id } = parent
-        && block_id != &anchor.block_id
+        && (ranges.len() > 1 || ranges[0].block_id != *block_id)
     {
         return Err(UseCaseError::Invalid(
-            "anchor block must match the comment parent block".to_string(),
+            "a block comment anchor must stay inside its block".to_string(),
         ));
     }
-    let length = block.text.chars().count();
-    if anchor.start > anchor.end || anchor.end > length {
-        return Err(UseCaseError::Invalid(format!(
-            "anchor range must be within 0..={length}"
-        )));
+    for range in &ranges {
+        if range.block_id.trim().is_empty() {
+            return Err(UseCaseError::Invalid(
+                "anchor block_id must not be empty".to_string(),
+            ));
+        }
+        let Some(block) = server.workspace.block(&range.block_id) else {
+            return Err(UseCaseError::Invalid("anchor block not found".to_string()));
+        };
+        if server
+            .workspace
+            .page_id_for_block(&range.block_id)
+            .as_deref()
+            != Some(page_id)
+        {
+            return Err(UseCaseError::Invalid(
+                "anchor block does not belong to the comment page".to_string(),
+            ));
+        }
+        let length = block.text.chars().count();
+        if range.start > range.end || range.end > length {
+            return Err(UseCaseError::Invalid(format!(
+                "anchor range must be within 0..={length}"
+            )));
+        }
     }
-    Ok(Some(anchor))
+    let first = &ranges[0];
+    Ok(Some(CommentAnchor {
+        block_id: first.block_id.clone(),
+        start: first.start,
+        end: first.end,
+        ranges,
+    }))
 }
 
 fn resolve_parent_page(

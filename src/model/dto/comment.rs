@@ -11,12 +11,37 @@ pub struct CommentDisplayNameDto {
     pub resolved_name: String,
 }
 
-/// A text range inside one block, used by inline comments.
+/// One character range inside a block (spec-171).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentRange {
+    pub block_id: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// The character ranges covered by a comment. A comment can span several
+/// blocks, and each range contributes one marker/count on its own block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentAnchor {
     pub block_id: String,
     pub start: usize,
     pub end: usize,
+    #[serde(default)]
+    pub ranges: Vec<CommentRange>,
+}
+
+impl CommentAnchor {
+    pub fn all_ranges(&self) -> Vec<CommentRange> {
+        if self.ranges.is_empty() {
+            vec![CommentRange {
+                block_id: self.block_id.clone(),
+                start: self.start,
+                end: self.end,
+            }]
+        } else {
+            self.ranges.clone()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

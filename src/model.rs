@@ -39,7 +39,7 @@ pub use database::{
 pub use diff::PageDiff;
 pub use dto::{
     AttachmentInput, BlockChildrenRequest, BlockDto, BlockInput, CommentAnchor,
-    CommentDisplayNameDto, CommentDto, CommentInput, ParentDto,
+    CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, ParentDto,
 };
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
 pub use image_asset::{ImageAsset, ImageAssetKind};

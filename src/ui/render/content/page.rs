@@ -28,8 +28,9 @@ use crate::ui::constants::{
     FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE, FLOATING_LINES_SIZE, FLOATING_LINES_TOP,
     FONT_CAPTION, FONT_MICRO, FONT_PAGE_TITLE, FONT_ROW, FONT_SUBTITLE, ICON_SIZE,
     PAGE_COVER_HEIGHT, PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM,
-    PAGE_TITLE_GAP, PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14,
-    SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36, STROKE_HAIRLINE,
+    PAGE_TITLE_GAP, PAGE_TOC_GAP, POPOVER_RADIUS, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10,
+    SPACE_12, SPACE_14, SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36,
+    STROKE_HAIRLINE,
 };
 pub(crate) fn render_content(
     ui: &mut egui::Ui,
@@ -253,6 +254,83 @@ fn crumb(ui: &mut egui::Ui, icon: &str, text: &str, palette: &Palette) -> egui::
 }
 
 // ---- Comments --------------------------------------------------------------
+
+fn render_block_comments_popup(
+    ctx: &egui::Context,
+    block_id: &str,
+    anchor: Rect,
+    threads: &[crate::ui::comments::InlineThreadView],
+    view: &ViewState,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    let screen = ctx.viewport_rect();
+    let pos = Pos2::new(
+        (anchor.right() + SPACE_8).min(screen.right() - 380.0),
+        anchor.top(),
+    );
+    egui::Area::new(egui::Id::unique(("block_comments", block_id)))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos)
+        .show(ctx, |ui| {
+            egui::Frame::NONE
+                .fill(palette.content)
+                .corner_radius(CornerRadius::same(POPOVER_RADIUS))
+                .stroke(Stroke::new(STROKE_HAIRLINE, palette.border))
+                .inner_margin(egui::Margin::same(SPACE_8 as i8))
+                .show(ui, |ui| {
+                    ui.set_width(360.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(i18n::t("comments"))
+                                .strong()
+                                .size(FONT_CAPTION)
+                                .color(palette.text),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if icon_button(ui, SPACE_18, palette, draw_close).clicked() {
+                                commands.push(Command::CloseBlockComments);
+                            }
+                        });
+                    });
+                    let comments: Vec<crate::ui::comments::InlineCommentView> = threads
+                        .iter()
+                        .filter(|thread| thread.block_id == block_id)
+                        .flat_map(|thread| thread.comments.clone())
+                        .collect();
+                    if comments.is_empty() {
+                        ui.label(
+                            egui::RichText::new(i18n::t("no_comments"))
+                                .size(FONT_MICRO)
+                                .color(palette.muted),
+                        );
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .max_height(220.0)
+                            .show(ui, |ui| {
+                                render_comment_rows(ui, &comments, view, palette, commands);
+                            });
+                    }
+                    ui.separator();
+                    let mut input = view.inline_comment_input.clone();
+                    if ui
+                        .add(
+                            egui::TextEdit::multiline(&mut input)
+                                .desired_rows(1)
+                                .desired_width(ui.available_width())
+                                .hint_text(i18n::t("add_comment"))
+                                .text_color(palette.text),
+                        )
+                        .changed()
+                    {
+                        commands.push(Command::SetInlineCommentInput(input));
+                    }
+                    if ui.button(i18n::t("comment")).clicked() {
+                        commands.push(Command::AddInlineComment);
+                    }
+                });
+        });
+}
 
 fn render_comment_rows(
     ui: &mut egui::Ui,
@@ -584,6 +662,7 @@ pub(in crate::ui::render) fn render_page(
         .take(8)
         .map(|page| (page.id.clone(), page.title.clone(), page.icon.clone()))
         .collect();
+    let comment_counts = crate::ui::comments::comment_counts(ws, &view.current_page);
     let subpages: HashMap<String, (String, String)> = ws
         .pages
         .iter()
@@ -623,37 +702,62 @@ pub(in crate::ui::render) fn render_page(
                 {
                     commands.push(Command::OpenIconPicker);
                 }
-                ui.label(
-                    egui::RichText::new(i18n::t("add_icon"))
-                        .size(FONT_CAPTION)
-                        .color(palette.muted),
-                );
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new(i18n::t("add_icon"))
+                                .size(FONT_CAPTION)
+                                .color(palette.muted),
+                        )
+                        .frame(false),
+                    )
+                    .clicked()
+                {
+                    commands.push(Command::OpenIconPicker);
+                }
                 if icon_button(ui, SPACE_18, palette, draw_page)
                     .on_hover_text(i18n::t("add_cover"))
                     .clicked()
                 {
                     commands.push(Command::PickPageCover);
                 }
-                ui.label(
-                    egui::RichText::new(if page.cover.is_some() {
-                        i18n::t("change_cover")
-                    } else {
-                        i18n::t("add_cover")
-                    })
-                    .size(FONT_CAPTION)
-                    .color(palette.muted),
-                );
+                let cover_label = if page.cover.is_some() {
+                    i18n::t("change_cover")
+                } else {
+                    i18n::t("add_cover")
+                };
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new(cover_label)
+                                .size(FONT_CAPTION)
+                                .color(palette.muted),
+                        )
+                        .frame(false),
+                    )
+                    .clicked()
+                {
+                    commands.push(Command::PickPageCover);
+                }
                 if icon_button(ui, SPACE_18, palette, draw_note)
                     .on_hover_text(i18n::t("add_comment_action"))
                     .clicked()
                 {
-                    commands.push(Command::OpenDiscussion(page.id.clone()));
+                    commands.push(Command::OpenPageComment);
                 }
-                ui.label(
-                    egui::RichText::new(i18n::t("add_comment_action"))
-                        .size(FONT_CAPTION)
-                        .color(palette.muted),
-                );
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new(i18n::t("add_comment_action"))
+                                .size(FONT_CAPTION)
+                                .color(palette.muted),
+                        )
+                        .frame(false),
+                    )
+                    .clicked()
+                {
+                    commands.push(Command::OpenPageComment);
+                }
             });
             if !page.icon.trim().is_empty() {
                 let (icon_rect, icon_response) =
@@ -691,6 +795,41 @@ pub(in crate::ui::render) fn render_page(
             ui.add_space(PAGE_TITLE_BOTTOM);
         });
     });
+
+    if view.page_comment_open || !page.comments.is_empty() {
+        ui.horizontal(|ui| {
+            ui.add_space(gutter);
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                let comments = page_comment_views(page);
+                render_comment_rows(ui, &comments, view, palette, commands);
+                let mut input = view.comment_input.clone();
+                if ui
+                    .add(
+                        egui::TextEdit::multiline(&mut input)
+                            .desired_rows(1)
+                            .desired_width(width)
+                            .hint_text(i18n::t("add_comment"))
+                            .text_color(palette.text),
+                    )
+                    .changed()
+                {
+                    commands.push(Command::SetCommentInput(input));
+                }
+                ui.horizontal(|ui| {
+                    if ui.button(i18n::t("comment")).clicked() {
+                        commands.push(Command::AddPageComment);
+                    }
+                    if ui.button(i18n::t("open_discussion")).clicked() {
+                        commands.push(Command::OpenDiscussion(page.id.clone()));
+                    }
+                    if ui.button(i18n::t("cancel")).clicked() {
+                        commands.push(Command::ClosePageComment);
+                    }
+                });
+            });
+        });
+    }
 
     if page.show_toc {
         let headings: Vec<(String, BlockKind)> = page
@@ -766,6 +905,10 @@ pub(in crate::ui::render) fn render_page(
         let mut cursor = start;
         while cursor < block_count && ui.cursor().top() <= viewport.bottom() + overscan {
             let first_subpage = cursor == 0 || !page.blocks[cursor - 1].kind.is_child_page();
+            let comment_count = comment_counts
+                .get(&page.blocks[cursor].id)
+                .copied()
+                .unwrap_or(0);
             let block = &mut page.blocks[cursor];
             if block.kind.is_child_page() {
                 if first_subpage {
@@ -798,6 +941,7 @@ pub(in crate::ui::render) fn render_page(
                 palette,
                 commands,
                 block_count,
+                comment_count,
             );
             if let Some(rect) = selected.page_rect {
                 selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
@@ -820,6 +964,10 @@ pub(in crate::ui::render) fn render_page(
         let current_page_id = page.id.clone();
         for cursor in 0..block_count {
             let first_subpage = cursor == 0 || !page.blocks[cursor - 1].kind.is_child_page();
+            let comment_count = comment_counts
+                .get(&page.blocks[cursor].id)
+                .copied()
+                .unwrap_or(0);
             let block = &mut page.blocks[cursor];
             if block.kind.is_child_page() {
                 if first_subpage {
@@ -851,6 +999,7 @@ pub(in crate::ui::render) fn render_page(
                 palette,
                 commands,
                 block_count,
+                comment_count,
             );
             if let Some(rect) = selected.page_rect {
                 selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
@@ -864,6 +1013,25 @@ pub(in crate::ui::render) fn render_page(
         }
     }
     index.save(ui.ctx());
+
+    if let Some(block_id) = view.open_comment_block.clone()
+        && let Some(anchor) = ui.ctx().data(|data| {
+            data.get_temp::<Rect>(egui::Id::unique((
+                "block_comment_anchor",
+                block_id.as_str(),
+            )))
+        })
+    {
+        render_block_comments_popup(
+            ui.ctx(),
+            &block_id,
+            anchor,
+            &inline_threads,
+            view,
+            palette,
+            commands,
+        );
+    }
 
     if !view.page_selection.is_empty()
         && ui.memory(|memory| memory.focused().is_none())
@@ -934,56 +1102,6 @@ pub(in crate::ui::render) fn render_page(
                 .color(palette.muted),
         );
     });
-
-    if page.discussions {
-        ui.add_space(PAGE_DISCUSSION_GAP);
-        ui.horizontal(|ui| {
-            ui.add_space(gutter);
-            ui.vertical(|ui| {
-                ui.set_width(width);
-                ui.label(
-                    egui::RichText::new(i18n::t("page_discussions"))
-                        .font(strong_font(FONT_SUBTITLE))
-                        .color(palette.text),
-                );
-                ui.add_space(SPACE_6);
-                if page.comments.is_empty() {
-                    ui.label(
-                        egui::RichText::new(i18n::t("no_comments"))
-                            .size(FONT_CAPTION)
-                            .color(palette.muted),
-                    );
-                }
-                let comments = page_comment_views(page);
-                render_comment_rows(ui, &comments, view, palette, commands);
-                if ui.button(i18n::t("open_discussion")).clicked() {
-                    commands.push(Command::OpenDiscussion(page.id.clone()));
-                }
-                let mut input = view.comment_input.clone();
-                let edit = ui.add(
-                    egui::TextEdit::multiline(&mut input)
-                        .desired_rows(2)
-                        .desired_width(width)
-                        .hint_text(i18n::t("add_comment"))
-                        .text_color(palette.text),
-                );
-                if edit.changed() {
-                    commands.push(Command::SetCommentInput(input));
-                }
-                if ui.button(i18n::t("comment")).clicked() {
-                    commands.push(Command::AddPageComment);
-                }
-                if page.inline_comments {
-                    ui.add_space(SPACE_6);
-                    ui.label(
-                        egui::RichText::new(i18n::t("inline_note"))
-                            .size(FONT_CAPTION)
-                            .color(palette.muted),
-                    );
-                }
-            });
-        });
-    }
 
     if page.inline_comments || !inline_threads.is_empty() {
         ui.add_space(PAGE_DISCUSSION_GAP);

@@ -10,5 +10,5 @@ mod comment;
 
 pub use block::{BlockChildrenRequest, BlockDto, BlockInput, ParentDto};
 pub use comment::{
-    AttachmentInput, CommentAnchor, CommentDisplayNameDto, CommentDto, CommentInput,
+    AttachmentInput, CommentAnchor, CommentDisplayNameDto, CommentDto, CommentInput, CommentRange,
 };

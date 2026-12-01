@@ -2,8 +2,8 @@
 
 use ion_of_notes::client::Client;
 use ion_of_notes::model::{
-    Block, BlockKind, CommentAnchor, CommentDto, NumberFormat, Page, PageDiff, ParentDto, RichText,
-    TimeFormat, UserRef, Workspace,
+    Block, BlockKind, CommentAnchor, CommentDto, CommentRange, NumberFormat, Page, PageDiff,
+    ParentDto, RichText, TimeFormat, UserRef, Workspace,
 };
 use ion_of_notes::server::realtime::Awareness;
 use ion_of_notes::server::{
@@ -12,13 +12,13 @@ use ion_of_notes::server::{
 use ion_of_notes::ui::{
     BlockFormat, EMOJI, EmojiCategory, ICON_FONT_FAMILY, ICONS, InlineAction, SelectAllStage,
     UndoCapture, UndoEntry, app_bar_left_width, backspace_target, block_has_format,
-    block_outside_viewport, catalog_matches, category_for, clear_text_format, common_kind,
-    drop_index, emoji_variants, estimate_block_height, extension_allowed, frame_may_mutate,
-    index_cursors, inline_action, inline_comment_input, inline_threads, localized_name,
-    mark_text_equation, page_icon_letter, search_page_matches, select_all_stage, selection_rects,
-    set_text_color, set_text_link, split_index, text_color, text_has_format, text_has_link,
-    text_is_equation, toggle_block_format, toggle_block_reaction, toggle_text_format,
-    turn_into_kinds, validate_bytes, visible_tree_rows, warmup_batch,
+    block_outside_viewport, catalog_matches, category_for, clear_text_format, comment_counts,
+    common_kind, drop_index, emoji_variants, estimate_block_height, extension_allowed,
+    frame_may_mutate, index_cursors, inline_action, inline_comment_input, inline_threads,
+    localized_name, mark_text_equation, page_icon_letter, search_page_matches, select_all_stage,
+    selection_rects, set_text_color, set_text_link, split_index, text_color, text_has_format,
+    text_has_link, text_is_equation, toggle_block_format, toggle_block_reaction,
+    toggle_text_format, turn_into_kinds, validate_bytes, visible_tree_rows, warmup_batch,
 };
 use ion_of_notes::ui::{
     CommitPlan, Palette, PeekMode, PendingEdits, SearchCache, block_menu_options, execute_plan,
@@ -70,6 +70,7 @@ fn inline_threads_group_anchored_comments_by_discussion() {
             block_id: "h2".to_string(),
             start: 0,
             end: 4,
+            ranges: Vec::new(),
         }),
         created_time: created_at.to_string(),
         last_edited_time: created_at.to_string(),
@@ -128,6 +129,7 @@ fn inline_comment_input_anchors_the_whole_block() {
             block_id: "h2".to_string(),
             start: 0,
             end: 8,
+            ranges: Vec::new(),
         })
     );
     assert_eq!(input.rich_text, vec![RichText::text("Looks good")]);
@@ -908,6 +910,54 @@ fn commit_plan_uses_patch_for_changed_pages_and_replace_for_structure() {
         ..PageDiff::default()
     };
     assert_eq!(plan_for(&reordered), CommitPlan::Replace);
+}
+
+#[test]
+fn a_comment_spanning_blocks_counts_once_on_each_block() {
+    let mut ws = Workspace::seed("spanning");
+    ws.comments.push(CommentDto {
+        object: "comment".to_string(),
+        id: "span-1".to_string(),
+        parent: ParentDto::Page {
+            page_id: "p-home".to_string(),
+        },
+        discussion_id: "discussion-span".to_string(),
+        property_id: None,
+        anchor: Some(CommentAnchor {
+            block_id: "h1".to_string(),
+            start: 0,
+            end: 4,
+            ranges: vec![
+                CommentRange {
+                    block_id: "h1".to_string(),
+                    start: 0,
+                    end: 4,
+                },
+                CommentRange {
+                    block_id: "h2".to_string(),
+                    start: 0,
+                    end: 4,
+                },
+            ],
+        }),
+        created_time: "Nov 30, 2026 10:00".to_string(),
+        last_edited_time: "Nov 30, 2026 10:00".to_string(),
+        created_by: UserRef::new("m-owner"),
+        rich_text: vec![RichText::text("Cross-block")],
+        attachments: Vec::new(),
+        display_name: None,
+        has_pending_attachments: false,
+        resolved: false,
+        read: false,
+        muted: false,
+        reactions: Vec::new(),
+    });
+    let counts = comment_counts(&ws, "p-home");
+    assert_eq!(counts.get("h1"), Some(&1));
+    assert_eq!(counts.get("h2"), Some(&1));
+    let threads = inline_threads(&ws, "p-home");
+    assert!(threads.iter().any(|thread| thread.block_id == "h1"));
+    assert!(threads.iter().any(|thread| thread.block_id == "h2"));
 }
 
 #[test]

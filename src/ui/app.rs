@@ -250,6 +250,8 @@ pub struct NotionApp {
     pub(super) upload_status: Option<String>,
     pub(super) discussion_page: Option<String>,
     pub(super) editing_comment: Option<(String, String)>,
+    pub(super) open_comment_block: Option<String>,
+    pub(super) page_comment_open: bool,
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
     pub(super) comment_input: String,
@@ -459,6 +461,48 @@ impl NotionApp {
                 "This page looks good.",
                 "Nov 08, 2026 10:00",
             ));
+        }
+        if demo == "block-comments" {
+            if let Some(page) = workspace.page_mut("p-home") {
+                page.inline_comments = true;
+            }
+            workspace.comments.push(crate::model::CommentDto {
+                object: "comment".to_string(),
+                id: "demo-inline-comment".to_string(),
+                parent: crate::model::ParentDto::Block {
+                    block_id: "h1".to_string(),
+                },
+                discussion_id: "demo-inline-discussion".to_string(),
+                property_id: None,
+                anchor: Some(crate::model::CommentAnchor {
+                    block_id: "h1".to_string(),
+                    start: 0,
+                    end: 4,
+                    ranges: vec![
+                        crate::model::CommentRange {
+                            block_id: "h1".to_string(),
+                            start: 0,
+                            end: 4,
+                        },
+                        crate::model::CommentRange {
+                            block_id: "h2".to_string(),
+                            start: 0,
+                            end: 4,
+                        },
+                    ],
+                }),
+                created_time: "Nov 30, 2026 10:00".to_string(),
+                last_edited_time: "Nov 30, 2026 10:00".to_string(),
+                created_by: crate::model::UserRef::new("m-owner"),
+                rich_text: vec![crate::model::RichText::text("Cross-block note")],
+                attachments: Vec::new(),
+                display_name: None,
+                has_pending_attachments: false,
+                resolved: false,
+                read: false,
+                muted: false,
+                reactions: Vec::new(),
+            });
         }
         let nav_history = vec![demo_current_page.clone()];
         let slash_block = if demo == "slash" {
@@ -829,6 +873,12 @@ impl NotionApp {
                 None
             },
             editing_comment: None,
+            open_comment_block: if demo == "block-comments" {
+                Some("h1".to_string())
+            } else {
+                None
+            },
+            page_comment_open: demo == "page-comment",
             page_actions_open: demo == "pageactions",
             page_status: None,
             comment_input: String::new(),
