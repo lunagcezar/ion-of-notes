@@ -27,7 +27,7 @@ use super::super::super::commands::{BlockToolbarPanel, Command};
 use super::super::super::emoji_picker::emoji_grid;
 use super::super::super::icons::{
     draw_check, draw_chevron, draw_ellipsis, draw_emoji, draw_link, draw_note, draw_page_icon,
-    draw_person, icon_button, page_icon_letter,
+    draw_person, icon_button, page_icon_letter, send_button,
 };
 use super::super::super::palette::{Palette, TEXT_COLOR_NAMES, text_color as palette_text_color};
 use super::super::super::view::ViewState;
@@ -731,6 +731,7 @@ fn render_comment_panel(
         TOOLBAR_COMMENT_PANEL_HEIGHT,
         palette,
         |ui| {
+            let has_text = !view.inline_comment_input.trim().is_empty();
             let mut value = view.inline_comment_input.clone();
             let field = ui.add(
                 egui::TextEdit::multiline(&mut value)
@@ -760,18 +761,7 @@ fn render_comment_panel(
                     commands.push(Command::ToggleInlineCommentMentions);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("Send")
-                                    .size(FONT_CAPTION)
-                                    .color(Color32::WHITE),
-                            )
-                            .fill(palette.accent)
-                            .corner_radius(CornerRadius::same(MENU_ROW_RADIUS)),
-                        )
-                        .clicked()
-                    {
+                    if send_button(ui, SELECTION_BUTTON_SIZE, palette, has_text).clicked() {
                         // Re-publish the target in the same batch: the panel
                         // can outlive a click that cleared the stored inline
                         // selection, and the send must still know its range.

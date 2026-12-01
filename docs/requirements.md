@@ -475,6 +475,9 @@ capabilities) is implemented; the rest are planned.
 - FR-141: Local desktop v2 requests authenticate without a bearer token through
   the in-process owner, while production stores still require a session token
   (implemented in `spec-175`).
+- FR-142: Hovering a comment highlights its text marker, send is an icon,
+  comment lists live in each block's counter, and multi-block comments stay one
+  thread with line breaks (implemented in `spec-176`).
 
 ## 2. Non-functional requirements
 
@@ -683,6 +686,7 @@ capabilities) is implemented; the rest are planned.
 | FR-139 (implemented)          | `spec-173-replies-in-side-peek-and-comment-spacing.md` |
 | FR-140 (implemented)          | `spec-174-inline-comment-send-from-toolbar.md` |
 | FR-141 (implemented)          | `spec-175-local-v2-authentication.md` |
+| FR-142 (implemented)          | `spec-176-per-block-comment-lists.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

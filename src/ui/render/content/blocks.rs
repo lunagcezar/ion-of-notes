@@ -5,6 +5,7 @@ use crate::server::realtime::Awareness;
 use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::i18n;
+use crate::ui::comments::CommentMark;
 use crate::ui::constants::{
     BLOCK_BODY_SIZE, BLOCK_BULLET_SIZE, BLOCK_CALLOUT_PADDING, BLOCK_CODE_PADDING,
     BLOCK_CONTROL_GAP, BLOCK_CONTROL_HEIGHT, BLOCK_CONTROL_WIDTH, BLOCK_DIVIDER_HEIGHT,
@@ -146,39 +147,55 @@ fn apply_inline_shortcuts(
     }
 }
 
-fn comment_at(index: usize, ranges: &[(usize, usize)]) -> bool {
-    ranges
-        .iter()
-        .any(|(start, end)| index >= *start && index < *end)
+fn mark_state(index: usize, marks: &[CommentMark], hovered: Option<&str>) -> (bool, bool) {
+    let mut active = false;
+    let mut hot = false;
+    for mark in marks {
+        if index >= mark.start && index < mark.end {
+            active = true;
+            if hovered == Some(mark.comment_id.as_str()) {
+                hot = true;
+            }
+        }
+    }
+    (active, hot)
 }
 
 /// Append a run, splitting it where comment markers start/end. Commented
-/// characters get a soft yellow background and underline, like Notion.
+/// characters get a soft yellow background and underline, like Notion; the
+/// marker of the hovered comment becomes stronger (spec-176).
 fn append_comment_ranges(
     job: &mut egui::text::LayoutJob,
     text: &str,
     format: &egui::TextFormat,
     run_start: usize,
-    ranges: &[(usize, usize)],
+    marks: &[CommentMark],
+    hovered: Option<&str>,
 ) {
     let chars: Vec<char> = text.chars().collect();
     if chars.is_empty() {
         return;
     }
     let mut segment_start = 0usize;
-    let mut active = comment_at(run_start, ranges);
+    let mut state = mark_state(run_start, marks, hovered);
     for index in 1..=chars.len() {
-        let next = index < chars.len() && comment_at(run_start + index, ranges);
-        if index == chars.len() || next != active {
+        let next = if index < chars.len() {
+            mark_state(run_start + index, marks, hovered)
+        } else {
+            state
+        };
+        if index == chars.len() || next != state {
             let segment: String = chars[segment_start..index].iter().collect();
             let mut segment_format = format.clone();
-            if active {
-                segment_format.background = Color32::from_rgba_unmultiplied(255, 212, 0, 40);
-                segment_format.underline = Stroke::new(1.0, Color32::from_rgb(222, 178, 32));
+            if state.0 {
+                let alpha = if state.1 { 110 } else { 40 };
+                segment_format.background = Color32::from_rgba_unmultiplied(255, 212, 0, alpha);
+                let width = if state.1 { 2.0 } else { 1.0 };
+                segment_format.underline = Stroke::new(width, Color32::from_rgb(222, 178, 32));
             }
             job.append(&segment, 0.0, segment_format);
             segment_start = index;
-            active = next;
+            state = next;
         }
     }
 }
@@ -197,7 +214,7 @@ pub(super) fn render_block(
     commands: &mut Vec<Command>,
     block_count: usize,
     comment_count: usize,
-    comment_ranges: &[(usize, usize)],
+    comment_marks: &[CommentMark],
 ) -> BlockSelectionState {
     let row_min = ui.available_rect_before_wrap().min;
     let row_rect = Rect::from_min_size(row_min, Vec2::new(width + gutter, BLOCK_ROW_HEIGHT));
@@ -395,7 +412,8 @@ pub(super) fn render_block(
                             &run.text,
                             &format,
                             run_start,
-                            comment_ranges,
+                            comment_marks,
+                            view.hovered_comment.as_deref(),
                         );
                         run_start += run.text.chars().count();
                     }

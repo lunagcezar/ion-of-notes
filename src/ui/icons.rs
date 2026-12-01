@@ -4,9 +4,10 @@
 //! (Material Symbols, outline style). The helpers below only choose the glyph,
 //! size and color; no original path artwork is kept here (spec-164).
 
-use egui::{Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Vec2};
+use egui::{Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use egui_material_icons::{MaterialIcon, icons};
 
+use super::constants::STROKE_HAIRLINE;
 use super::palette::Palette;
 
 /// Paint a small icon button with the requested interaction sense. Shared by
@@ -222,6 +223,45 @@ pub(super) fn draw_arrow_left(painter: &egui::Painter, rect: Rect, color: Color3
 
 pub(super) fn draw_arrow_right(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_CHEVRON_RIGHT, color);
+}
+
+pub(super) fn draw_arrow_up(painter: &egui::Painter, rect: Rect, color: Color32) {
+    draw_material_icon(painter, rect, icons::ICON_ARROW_UPWARD, color);
+}
+
+/// Notion-style send control: a filled circle with one upward arrow. It is
+/// disabled (muted) while the composer is empty (spec-176).
+pub(super) fn send_button(
+    ui: &mut egui::Ui,
+    size: f32,
+    palette: &Palette,
+    enabled: bool,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    let fill = if enabled {
+        palette.accent
+    } else {
+        palette.hover
+    };
+    ui.painter().circle_filled(rect.center(), size / 2.0, fill);
+    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(size * 0.6));
+    draw_arrow_up(
+        ui.painter(),
+        icon_rect,
+        if enabled {
+            Color32::WHITE
+        } else {
+            palette.muted
+        },
+    );
+    if response.hovered() && enabled {
+        ui.painter().circle_stroke(
+            rect.center(),
+            size / 2.0,
+            Stroke::new(STROKE_HAIRLINE, palette.border),
+        );
+    }
+    response
 }
 
 pub(super) fn draw_minus(painter: &egui::Painter, rect: Rect, color: Color32) {

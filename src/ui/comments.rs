@@ -45,11 +45,14 @@ pub fn page_comment_views(page: &crate::model::Page) -> Vec<InlineCommentView> {
         .collect()
 }
 
-/// One discussion anchored to a block range.
+/// One discussion anchored to one or more block ranges. A selection that
+/// crosses blocks stays one thread; `excerpt` joins the touched lines with a
+/// newline (spec-176).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InlineThreadView {
     pub discussion_id: String,
     pub block_id: String,
+    pub block_ids: Vec<String>,
     pub excerpt: String,
     pub comments: Vec<InlineCommentView>,
 }
@@ -99,7 +102,9 @@ pub fn ordered_comments(comments: &[InlineCommentView]) -> Vec<InlineCommentView
     ordered
 }
 
-/// Group anchored comments for one page by discussion, in block order.
+/// Group anchored comments for one page by discussion. Every range of a
+/// multi-block selection contributes one quoted line to the same thread, so the
+/// comment reads as one comment with line breaks.
 pub fn inline_threads(workspace: &Workspace, page_id: &str) -> Vec<InlineThreadView> {
     let Some(page) = workspace.page(page_id) else {
         return Vec::new();
@@ -111,12 +116,27 @@ pub fn inline_threads(workspace: &Workspace, page_id: &str) -> Vec<InlineThreadV
         .map(|(index, block)| (block.id.as_str(), index))
         .collect();
 
-    let mut threads: BTreeMap<(usize, u32, String), InlineThreadView> = BTreeMap::new();
+    let mut threads: Vec<InlineThreadView> = Vec::new();
     for comment in &workspace.comments {
         if comment_page(workspace, comment).as_deref() != Some(page_id) {
             continue;
         }
         let Some(anchor) = &comment.anchor else {
+            continue;
+        };
+        let mut ranges = anchor.all_ranges();
+        ranges.retain(|range| workspace.block(&range.block_id).is_some());
+        ranges.sort_by_key(|range| {
+            (
+                block_order
+                    .get(range.block_id.as_str())
+                    .copied()
+                    .unwrap_or(usize::MAX),
+                range.start,
+            )
+        });
+        ranges.dedup_by(|a, b| a.block_id == b.block_id && a.start == b.start && a.end == b.end);
+        let Some(first) = ranges.first() else {
             continue;
         };
         let comment_view = InlineCommentView {
@@ -140,40 +160,63 @@ pub fn inline_threads(workspace: &Workspace, page_id: &str) -> Vec<InlineThreadV
             block_level: true,
             reply_to: None,
         };
-        for range in anchor.all_ranges() {
+        let thread = match threads
+            .iter_mut()
+            .find(|thread| thread.discussion_id == comment.discussion_id)
+        {
+            Some(thread) => thread,
+            None => {
+                threads.push(InlineThreadView {
+                    discussion_id: comment.discussion_id.clone(),
+                    block_id: first.block_id.clone(),
+                    block_ids: Vec::new(),
+                    excerpt: String::new(),
+                    comments: Vec::new(),
+                });
+                threads.last_mut().expect("just pushed")
+            }
+        };
+        for range in &ranges {
+            if !thread.block_ids.iter().any(|id| id == &range.block_id) {
+                thread.block_ids.push(range.block_id.clone());
+            }
             let Some(block) = workspace.block(&range.block_id) else {
                 continue;
             };
-            let key = (
-                block_order
-                    .get(range.block_id.as_str())
-                    .copied()
-                    .unwrap_or(usize::MAX),
-                range.start as u32,
-                comment.discussion_id.clone(),
-            );
-            let thread = threads.entry(key).or_insert_with(|| InlineThreadView {
-                discussion_id: comment.discussion_id.clone(),
-                block_id: range.block_id.clone(),
-                excerpt: excerpt(&block.text, range.start, range.end),
-                comments: Vec::new(),
-            });
-            if !thread
-                .comments
-                .iter()
-                .any(|view| view.id == comment_view.id)
-            {
-                thread.comments.push(comment_view.clone());
+            let line = excerpt(&block.text, range.start, range.end);
+            if line.trim().is_empty() || thread.excerpt.lines().any(|existing| existing == line) {
+                continue;
             }
+            if !thread.excerpt.is_empty() {
+                thread.excerpt.push('\n');
+            }
+            thread.excerpt.push_str(&line);
+        }
+        if !thread
+            .comments
+            .iter()
+            .any(|view| view.id == comment_view.id)
+        {
+            thread.comments.push(comment_view);
         }
     }
 
-    let mut threads: Vec<InlineThreadView> = threads.into_values().collect();
     for thread in &mut threads {
         thread
             .comments
             .sort_by(|a, b| a.created_at.cmp(&b.created_at));
     }
+    threads.sort_by_key(|thread| {
+        (
+            thread
+                .block_ids
+                .iter()
+                .filter_map(|id| block_order.get(id.as_str()).copied())
+                .min()
+                .unwrap_or(usize::MAX),
+            thread.discussion_id.clone(),
+        )
+    });
     threads
 }
 
@@ -226,12 +269,21 @@ pub fn comment_ranges_for_block(
     ranges
 }
 
-/// Comment marker ranges grouped by block for one page.
-pub fn comment_ranges_by_block(
+/// One comment marker: the comment that owns a character range, so the
+/// renderer can highlight only the hovered discussion (spec-176).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentMark {
+    pub comment_id: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// Comment markers grouped by block, keeping the owning comment id.
+pub fn comment_marks_by_block(
     workspace: &Workspace,
     page_id: &str,
-) -> std::collections::BTreeMap<String, Vec<(usize, usize)>> {
-    let mut by_block: std::collections::BTreeMap<String, Vec<(usize, usize)>> =
+) -> std::collections::BTreeMap<String, Vec<CommentMark>> {
+    let mut by_block: std::collections::BTreeMap<String, Vec<CommentMark>> =
         std::collections::BTreeMap::new();
     for comment in &workspace.comments {
         if comment_page(workspace, comment).as_deref() != Some(page_id) {
@@ -245,15 +297,40 @@ pub fn comment_ranges_by_block(
                 by_block
                     .entry(range.block_id)
                     .or_default()
-                    .push((range.start, range.end));
+                    .push(CommentMark {
+                        comment_id: comment.id.clone(),
+                        start: range.start,
+                        end: range.end,
+                    });
             }
         }
     }
-    for ranges in by_block.values_mut() {
-        ranges.sort_unstable();
-        ranges.dedup();
+    for marks in by_block.values_mut() {
+        marks.sort_by(|a, b| {
+            (a.start, a.end, a.comment_id.as_str()).cmp(&(b.start, b.end, b.comment_id.as_str()))
+        });
+        marks.dedup();
     }
     by_block
+}
+
+/// Comment marker ranges grouped by block for one page.
+pub fn comment_ranges_by_block(
+    workspace: &Workspace,
+    page_id: &str,
+) -> std::collections::BTreeMap<String, Vec<(usize, usize)>> {
+    comment_marks_by_block(workspace, page_id)
+        .into_iter()
+        .map(|(block, marks)| {
+            let mut ranges: Vec<(usize, usize)> = marks
+                .into_iter()
+                .map(|mark| (mark.start, mark.end))
+                .collect();
+            ranges.sort_unstable();
+            ranges.dedup();
+            (block, ranges)
+        })
+        .collect()
 }
 
 /// Build the API input for an inline comment spanning the whole block.

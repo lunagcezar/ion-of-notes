@@ -13,14 +13,14 @@ use ion_of_notes::server::{
 use ion_of_notes::ui::{
     BlockFormat, EMOJI, EmojiCategory, ICONS, InlineAction, SelectAllStage, UndoCapture, UndoEntry,
     app_bar_left_width, backspace_target, block_has_format, block_outside_viewport,
-    catalog_matches, category_for, clear_text_format, comment_counts, comment_ranges_by_block,
-    common_kind, drop_index, emoji_variants, estimate_block_height, extension_allowed,
-    frame_may_mutate, index_cursors, inline_action, inline_comment_input, inline_threads,
-    localized_name, mark_text_equation, ordered_comments, page_comment_views, page_icon_letter,
-    search_page_matches, select_all_stage, selection_rects, set_text_color, set_text_link,
-    split_index, text_color, text_has_format, text_has_link, text_is_equation, toggle_block_format,
-    toggle_block_reaction, toggle_text_format, turn_into_kinds, validate_bytes, visible_tree_rows,
-    warmup_batch,
+    catalog_matches, category_for, clear_text_format, comment_counts, comment_marks_by_block,
+    comment_ranges_by_block, common_kind, drop_index, emoji_variants, estimate_block_height,
+    extension_allowed, frame_may_mutate, index_cursors, inline_action, inline_comment_input,
+    inline_threads, localized_name, mark_text_equation, ordered_comments, page_comment_views,
+    page_icon_letter, search_page_matches, select_all_stage, selection_rects, set_text_color,
+    set_text_link, split_index, text_color, text_has_format, text_has_link, text_is_equation,
+    toggle_block_format, toggle_block_reaction, toggle_text_format, turn_into_kinds,
+    validate_bytes, visible_tree_rows, warmup_batch,
 };
 use ion_of_notes::ui::{
     CommitPlan, Palette, PeekMode, PendingEdits, SearchCache, block_menu_options, execute_plan,
@@ -960,8 +960,13 @@ fn a_comment_spanning_blocks_counts_once_on_each_block() {
     assert_eq!(ranges.get("h1"), Some(&vec![(0, 4)]));
     assert_eq!(ranges.get("h2"), Some(&vec![(0, 4)]));
     let threads = inline_threads(&ws, "p-home");
-    assert!(threads.iter().any(|thread| thread.block_id == "h1"));
-    assert!(threads.iter().any(|thread| thread.block_id == "h2"));
+    assert_eq!(threads.len(), 1, "one comment must stay one thread");
+    assert_eq!(threads[0].block_ids, vec!["h1", "h2"]);
+    assert_eq!(threads[0].excerpt, "A sh\nOver");
+    assert_eq!(threads[0].comments.len(), 1);
+    let marks = comment_marks_by_block(&ws, "p-home");
+    assert_eq!(marks.get("h1").unwrap()[0].comment_id, "span-1");
+    assert_eq!(marks.get("h2").unwrap()[0].comment_id, "span-1");
 }
 
 #[test]
@@ -1058,6 +1063,19 @@ fn inline_comments_survive_a_crdt_sync() {
     let ws = client.workspace().unwrap();
     assert_eq!(comment_counts(&ws, "p-home").get("h1"), Some(&1));
     assert!(comment_ranges_by_block(&ws, "p-home").contains_key("h1"));
+}
+
+#[test]
+fn comments_are_listed_per_block_with_a_send_icon() {
+    let page = include_str!("../src/ui/render/content/page.rs");
+    assert!(page.contains("send_button(ui, SPACE_28"));
+    assert!(!page.contains("i18n::t(\"inline_comments\")"));
+    assert!(page.contains("thread.block_ids.iter().any"));
+    assert!(page.contains("render_thread_quote"));
+    assert!(page.contains("Command::HoverComment(hovered)"));
+    let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
+    assert!(toolbar.contains("send_button(ui, SELECTION_BUTTON_SIZE"));
+    assert!(!toolbar.contains("RichText::new(\"Send\")"));
 }
 
 #[test]

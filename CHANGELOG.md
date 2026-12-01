@@ -263,6 +263,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-176 per-block comment lists, hover markers and send icon
+
+- Hovering a comment highlights its yellow text marker across every touched block.
+- Comment send is now a circular up-arrow icon in the page field, side peek, block popup and floating toolbar panel.
+- The page-bottom comment listing and block picker were removed; comments open from each block's counter instead.
+- A multi-block selection stays one comment/thread, with the quoted lines separated by line breaks.
+
 ### Fixed - spec-175 local v2 authentication for comments and blocks
 
 - Local desktop v2 requests no longer fail with `v2 request requires a bearer token`; the client omits the header when it has no session.

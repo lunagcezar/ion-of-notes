@@ -295,6 +295,7 @@ impl NotionApp {
                 self.page_comment_open = true;
             }
             Command::CancelReply => self.reply_to = None,
+            Command::HoverComment(id) => self.hovered_comment = id,
             Command::AddPageComment => {
                 let text = self.comment_input.trim().to_string();
                 let reply_to = self.reply_to.clone();

@@ -413,6 +413,7 @@ pub(super) enum Command {
     SetCommentInput(String),
     BeginReply(String),
     CancelReply,
+    HoverComment(Option<String>),
     AddPageComment,
     DeletePageComment(String),
     DeleteInlineComment(String),
@@ -834,6 +835,7 @@ impl Command {
             | Command::SetCommentInput(_)
             | Command::BeginReply(_)
             | Command::CancelReply
+            | Command::HoverComment(_)
             | Command::AddPageComment
             | Command::DeletePageComment(_)
             | Command::DeleteInlineComment(_)

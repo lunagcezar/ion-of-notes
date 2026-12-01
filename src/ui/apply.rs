@@ -179,12 +179,12 @@ impl NotionApp {
             discussion_page: self.discussion_page.clone(),
             editing_comment: self.editing_comment.clone(),
             open_comment_block: self.open_comment_block.clone(),
+            hovered_comment: self.hovered_comment.clone(),
             page_comment_open: self.page_comment_open,
             page_actions_open: self.page_actions_open,
             page_status: self.page_status.clone(),
             comment_input: self.comment_input.clone(),
             reply_to: self.reply_to.clone(),
-            inline_comment_block: self.inline_comment_block.clone(),
             inline_comment_input: self.inline_comment_input.clone(),
             version_history_open: self.version_history_open,
             versions: Arc::clone(&self.versions),
@@ -257,6 +257,7 @@ impl NotionApp {
         self.discussion_page = None;
         self.editing_comment = None;
         self.open_comment_block = None;
+        self.hovered_comment = None;
         self.page_comment_open = false;
         self.reply_to = None;
     }

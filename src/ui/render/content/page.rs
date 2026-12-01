@@ -10,7 +10,7 @@ use super::super::super::format::format_timestamp;
 use super::super::super::icons::{
     draw_close, draw_comment, draw_ellipsis, draw_emoji, draw_glyph_centered, draw_image,
     draw_lines, draw_link, draw_page_icon, draw_pen, draw_plus, draw_share, draw_star,
-    glyph_button, icon_button, page_icon_letter,
+    glyph_button, icon_button, page_icon_letter, send_button,
 };
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ViewState;
@@ -29,8 +29,8 @@ use crate::ui::constants::{
     FONT_BODY, FONT_CAPTION, FONT_MICRO, FONT_PAGE_TITLE, FONT_ROW, FONT_SUBTITLE, ICON_SIZE,
     PAGE_COVER_HEIGHT, PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM,
     PAGE_TITLE_GAP, PAGE_TOC_GAP, POPOVER_RADIUS, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10,
-    SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_32,
-    SPACE_36, STROKE_HAIRLINE,
+    SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_28,
+    SPACE_32, SPACE_36, STROKE_HAIRLINE,
 };
 pub(crate) fn render_content(
     ui: &mut egui::Ui,
@@ -312,6 +312,7 @@ fn render_comment_composer(
                     .circle_filled(avatar.center(), SPACE_16, palette.hover);
                 draw_glyph_centered(ui.painter(), avatar, "L", FONT_BODY, palette.text);
                 ui.vertical(|ui| {
+                    let has_text = !input.trim().is_empty();
                     let mut input = input;
                     let width = ui.available_width().max(120.0);
                     if ui
@@ -356,14 +357,7 @@ fn render_comment_composer(
                             commands.push(Command::ClosePageComment);
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let button = egui::Button::new(
-                                egui::RichText::new(i18n::t("comment"))
-                                    .size(FONT_CAPTION)
-                                    .color(Color32::WHITE),
-                            )
-                            .fill(palette.accent)
-                            .corner_radius(CornerRadius::same(4));
-                            if ui.add(button).clicked() {
+                            if send_button(ui, SPACE_28, palette, has_text).clicked() {
                                 commands.push(send.clone());
                             }
                         });
@@ -444,9 +438,12 @@ fn render_block_comments_popup(
             (screen.bottom() - 240.0).max(screen.top() + SPACE_8),
         ),
     );
-    let count: usize = threads
+    let block_threads: Vec<&crate::ui::comments::InlineThreadView> = threads
         .iter()
-        .filter(|thread| thread.block_id == block_id)
+        .filter(|thread| thread.block_ids.iter().any(|id| id == block_id))
+        .collect();
+    let count: usize = block_threads
+        .iter()
         .map(|thread| thread.comments.len())
         .sum();
     egui::Area::new(egui::Id::unique(("block_comments", block_id)))
@@ -473,12 +470,7 @@ fn render_block_comments_popup(
                             }
                         });
                     });
-                    let comments: Vec<crate::ui::comments::InlineCommentView> = threads
-                        .iter()
-                        .filter(|thread| thread.block_id == block_id)
-                        .flat_map(|thread| thread.comments.clone())
-                        .collect();
-                    if comments.is_empty() {
+                    if block_threads.is_empty() {
                         ui.label(
                             egui::RichText::new(i18n::t("no_comments"))
                                 .size(FONT_MICRO)
@@ -488,7 +480,16 @@ fn render_block_comments_popup(
                         egui::ScrollArea::vertical()
                             .max_height(220.0)
                             .show(ui, |ui| {
-                                render_comment_rows(ui, &comments, view, palette, commands);
+                                for thread in &block_threads {
+                                    render_thread_quote(ui, &thread.excerpt, palette);
+                                    render_comment_rows(
+                                        ui,
+                                        &thread.comments,
+                                        view,
+                                        palette,
+                                        commands,
+                                    );
+                                }
                             });
                     }
                     ui.separator();
@@ -512,13 +513,35 @@ fn render_block_comments_popup(
         });
 }
 
+fn render_thread_quote(ui: &mut egui::Ui, excerpt: &str, palette: &Palette) {
+    let lines = excerpt.lines().count().max(1);
+    let height = lines as f32 * SPACE_18;
+    ui.horizontal_top(|ui| {
+        let (bar, _) = ui.allocate_exact_size(Vec2::new(2.0, height), Sense::hover());
+        ui.painter()
+            .rect_filled(bar, CornerRadius::ZERO, palette.accent);
+        ui.add_space(SPACE_8);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = SPACE_2;
+            for line in excerpt.lines() {
+                ui.label(
+                    egui::RichText::new(line)
+                        .size(FONT_BODY)
+                        .color(palette.text),
+                );
+            }
+        });
+    });
+    ui.add_space(SPACE_6);
+}
+
 fn render_comment_row(
     ui: &mut egui::Ui,
     comment: &InlineCommentView,
     view: &ViewState,
     palette: &Palette,
     commands: &mut Vec<Command>,
-) {
+) -> bool {
     let indented = comment.reply_to.is_some();
     let margin = egui::Margin {
         left: if indented { SPACE_32 as i8 } else { 0 },
@@ -526,7 +549,7 @@ fn render_comment_row(
         top: SPACE_10 as i8,
         bottom: SPACE_10 as i8,
     };
-    egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
+    let response = egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_12;
@@ -708,6 +731,7 @@ fn render_comment_row(
             });
         });
     });
+    ui.rect_contains_pointer(response.response.rect)
 }
 
 fn render_comment_rows(
@@ -717,15 +741,28 @@ fn render_comment_rows(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
+    let mut hovered: Option<String> = None;
     for comment in ordered_comments(comments) {
-        ui.push_id(&comment.id, |ui| {
-            render_comment_row(ui, &comment, view, palette, commands);
-        });
+        let row_hovered = ui
+            .push_id(&comment.id, |ui| {
+                render_comment_row(ui, &comment, view, palette, commands)
+            })
+            .inner;
+        if row_hovered {
+            hovered = Some(comment.id.clone());
+        }
         if comment.reply_to.is_none() {
             ui.separator();
         } else {
             ui.add_space(SPACE_4);
         }
+    }
+    let owns_hover = view
+        .hovered_comment
+        .as_ref()
+        .is_some_and(|id| comments.iter().any(|comment| &comment.id == id));
+    if hovered != view.hovered_comment && (hovered.is_some() || owns_hover) {
+        commands.push(Command::HoverComment(hovered));
     }
 }
 
@@ -918,7 +955,7 @@ pub(in crate::ui::render) fn render_page(
         .map(|page| (page.id.clone(), page.title.clone(), page.icon.clone()))
         .collect();
     let comment_counts = crate::ui::comments::comment_counts(ws, &view.current_page);
-    let comment_ranges = crate::ui::comments::comment_ranges_by_block(ws, &view.current_page);
+    let comment_marks = crate::ui::comments::comment_marks_by_block(ws, &view.current_page);
     let subpages: HashMap<String, (String, String)> = ws
         .pages
         .iter()
@@ -1110,7 +1147,7 @@ pub(in crate::ui::render) fn render_page(
                 .get(&page.blocks[cursor].id)
                 .copied()
                 .unwrap_or(0);
-            let block_ranges = comment_ranges
+            let block_marks = comment_marks
                 .get(&page.blocks[cursor].id)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
@@ -1147,7 +1184,7 @@ pub(in crate::ui::render) fn render_page(
                 commands,
                 block_count,
                 comment_count,
-                block_ranges,
+                block_marks,
             );
             if let Some(rect) = selected.page_rect {
                 selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
@@ -1174,7 +1211,7 @@ pub(in crate::ui::render) fn render_page(
                 .get(&page.blocks[cursor].id)
                 .copied()
                 .unwrap_or(0);
-            let block_ranges = comment_ranges
+            let block_marks = comment_marks
                 .get(&page.blocks[cursor].id)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
@@ -1210,7 +1247,7 @@ pub(in crate::ui::render) fn render_page(
                 commands,
                 block_count,
                 comment_count,
-                block_ranges,
+                block_marks,
             );
             if let Some(rect) = selected.page_rect {
                 selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
@@ -1319,82 +1356,8 @@ pub(in crate::ui::render) fn render_page(
         );
     });
 
-    if page.inline_comments || !inline_threads.is_empty() {
-        ui.add_space(PAGE_DISCUSSION_GAP);
-        ui.horizontal(|ui| {
-            ui.add_space(gutter);
-            ui.vertical(|ui| {
-                ui.set_width(width);
-                ui.label(
-                    egui::RichText::new(i18n::t("inline_comments"))
-                        .font(strong_font(FONT_SUBTITLE))
-                        .color(palette.text),
-                );
-                ui.add_space(SPACE_6);
-                if page.inline_comments {
-                    let selected = view
-                        .inline_comment_block
-                        .as_deref()
-                        .and_then(|id| page.blocks.iter().find(|block| block.id == id))
-                        .map(block_choice_label)
-                        .unwrap_or_else(|| i18n::t("add_comment"));
-                    egui::ComboBox::from_id_salt("inline_comment_block")
-                        .selected_text(selected)
-                        .width(width)
-                        .show_ui(ui, |ui| {
-                            for block in &page.blocks {
-                                let selected =
-                                    view.inline_comment_block.as_deref() == Some(block.id.as_str());
-                                if ui
-                                    .selectable_label(selected, block_choice_label(block))
-                                    .clicked()
-                                {
-                                    commands.push(Command::SetInlineCommentBlock(Some(
-                                        block.id.clone(),
-                                    )));
-                                }
-                            }
-                        });
-                    let mut input = view.inline_comment_input.clone();
-                    let edit = ui.add(
-                        egui::TextEdit::multiline(&mut input)
-                            .desired_rows(2)
-                            .desired_width(width)
-                            .hint_text(i18n::t("add_comment"))
-                            .text_color(palette.text),
-                    );
-                    if edit.changed() {
-                        commands.push(Command::SetInlineCommentInput(input));
-                    }
-                    if ui.button(i18n::t("comment")).clicked() {
-                        commands.push(Command::AddInlineComment);
-                    }
-                }
-                for thread in &inline_threads {
-                    ui.label(
-                        egui::RichText::new(format!("\u{201c}{}\u{201d}", thread.excerpt))
-                            .italics()
-                            .size(FONT_CAPTION)
-                            .color(palette.muted),
-                    );
-                    render_comment_rows(ui, &thread.comments, view, palette, commands);
-                    ui.add_space(SPACE_6);
-                }
-            });
-        });
-    }
-
     if !page.rows.is_empty() || page.title == "Tasks" {
         ui.add_space(PAGE_DISCUSSION_GAP);
         render_database(ui, page, view, width, gutter, palette, commands);
-    }
-}
-
-fn block_choice_label(block: &Block) -> String {
-    let text: String = block.plain_text().chars().take(48).collect();
-    if text.trim().is_empty() {
-        format!("{} (empty)", block.kind.label())
-    } else {
-        text
     }
 }

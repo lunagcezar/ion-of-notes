@@ -251,6 +251,7 @@ pub struct NotionApp {
     pub(super) discussion_page: Option<String>,
     pub(super) editing_comment: Option<(String, String)>,
     pub(super) open_comment_block: Option<String>,
+    pub(super) hovered_comment: Option<String>,
     pub(super) page_comment_open: bool,
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
@@ -886,6 +887,7 @@ impl NotionApp {
             } else {
                 None
             },
+            hovered_comment: None,
             page_comment_open: demo == "page-comment",
             page_actions_open: demo == "pageactions",
             page_status: None,
