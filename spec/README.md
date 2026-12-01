@@ -217,6 +217,7 @@ Status vocabulary:
 | [176](spec-176-per-block-comment-lists.md) | Per-block comment lists, hover markers and send icon | implemented | Hover marker, send icon, one multi-block thread |
 | [177](spec-177-toolbar-and-notion-comment-polish.md) | Toolbar reliability and Notion comment polish | implemented | Toolbar rect, one reaction, emoji grid, borderless composer |
 | [178](spec-178-shared-emoji-filter-and-comment-chrome.md) | Shared emoji filter, aligned chrome and mention menu | implemented | Shared filter, counter offset, mention popup, icon actions |
+| [179](spec-179-reaction-chips-and-picker-reuse.md) | Reaction chips, shared picker and comment layout polish | implemented | Aggregated reactions, full picker reuse, alignment, attachments |
 
 ## 3. Work status
 

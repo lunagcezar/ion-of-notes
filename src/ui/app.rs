@@ -470,6 +470,20 @@ impl NotionApp {
                 "Agreed — the outline is easy to scan.",
                 "Nov 08, 2026 10:05",
             ));
+            if let Some(comment) = page.comments.first_mut() {
+                comment.reactions.push(crate::model::BlockReaction {
+                    emoji: "❤️".to_string(),
+                    start: 0,
+                    end: 0,
+                    created_by: Some("Local user".to_string()),
+                });
+                comment.reactions.push(crate::model::BlockReaction {
+                    emoji: "❤️".to_string(),
+                    start: 0,
+                    end: 0,
+                    created_by: Some("Alex".to_string()),
+                });
+            }
         }
         if demo == "block-comments" {
             if let Some(page) = workspace.page_mut("p-home") {
@@ -1158,8 +1172,8 @@ impl eframe::App for NotionApp {
                 .exact_size(420.0)
                 .frame(egui::Frame::NONE.fill(palette.content).inner_margin(
                     egui::Margin::symmetric(
+                        super::constants::SPACE_24 as i8,
                         super::constants::SPACE_16 as i8,
-                        super::constants::SPACE_8 as i8,
                     ),
                 ))
                 .show(ui, |ui| {

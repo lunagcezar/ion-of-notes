@@ -14,9 +14,7 @@ use crate::ui::constants as metrics;
 use egui::{Color32, CornerRadius, FontId, Margin, Pos2, Sense, Stroke, Vec2};
 
 use super::app::{Command, IconTab, ViewState};
-use super::emoji_categories::EmojiCategory;
 use super::icon_catalog::{EMOJI, ICONS, IconGlyph, catalog_matches_normalized, warmup_batch};
-use super::icons::draw_material_icon;
 use super::palette::Palette;
 use std::sync::Arc;
 
@@ -121,46 +119,6 @@ fn icon_button(
     response.on_hover_text(entry.name);
 }
 
-fn render_emoji_category_bar(
-    ui: &mut egui::Ui,
-    active: EmojiCategory,
-    palette: &Palette,
-    commands: &mut Vec<Command>,
-) {
-    ui.add_space(metrics::SPACE_6);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = metrics::SPACE_4;
-        for category in EmojiCategory::all() {
-            let selected = *category == active;
-            let (rect, response) =
-                ui.allocate_exact_size(Vec2::splat(metrics::SPACE_24), Sense::click());
-            if selected {
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(5), palette.selected);
-            } else if response.hovered() {
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(5), palette.hover);
-            }
-            draw_material_icon(
-                ui.painter(),
-                rect,
-                category.icon(),
-                if selected {
-                    palette.accent
-                } else {
-                    palette.muted
-                },
-            );
-            if response.on_hover_text(category.label()).clicked() {
-                commands.push(Command::SetIconCategory(*category));
-                ui.ctx().data_mut(|data| {
-                    data.insert_temp(egui::Id::unique("emoji_category_scroll"), Some(*category));
-                });
-            }
-        }
-    });
-}
-
 /// The floating icon picker, anchored next to the page icon.
 pub(super) fn render_icon_picker(
     ctx: &egui::Context,
@@ -242,15 +200,12 @@ pub(super) fn render_icon_picker(
             });
             ui.add_space(metrics::SPACE_12);
 
-            // Filter field + shuffle (not meaningful for Upload).
-            if view.icon_picker_tab != IconTab::Upload {
+            // The emoji tab renders the full shared picker below, including its
+            // own filter; the icons tab keeps the compact filter + shuffle row.
+            if view.icon_picker_tab == IconTab::Icons {
                 ui.horizontal(|ui| {
                     let mut query = view.icon_picker_query.clone();
-                    let hint = if view.icon_picker_tab == IconTab::Emoji {
-                        "Filter emoji…"
-                    } else {
-                        "Filter icons…"
-                    };
+                    let hint = "Filter icons…";
                     let width = ui.available_width() - metrics::PICKER_FILTER_WIDTH_RESERVE;
                     if super::emoji_picker::filter_field(ui, &mut query, hint, width, palette) {
                         commands.push(Command::SetIconQuery(query));
@@ -357,35 +312,37 @@ pub(super) fn render_icon_picker(
                     }
                 }
                 IconTab::Emoji => {
-                    let query = view.icon_picker_query.trim();
-                    let (picked, active, custom) = super::emoji_picker::emoji_grid_sections(
+                    let mut query = view.icon_picker_query.clone();
+                    let out = super::emoji_picker::picker_content(
                         ui,
-                        query,
+                        &mut query,
                         Some(view.page_icon.as_str()),
                         &view.icon_recent,
                         &view.assets,
-                        palette,
+                        view.icon_category,
                         (ui.available_height() - metrics::SPACE_36).max(120.0),
+                        palette,
+                        true,
                     );
-                    if let Some(glyph) = picked {
+                    if out.query_changed {
+                        commands.push(Command::SetIconQuery(query.clone()));
+                    }
+                    if out.category != view.icon_category {
+                        commands.push(Command::SetIconCategory(out.category));
+                    }
+                    if let Some(glyph) = out.picked {
                         commands.push(Command::PushRecentEmoji(glyph.clone()));
                         commands.push(Command::SetPageIcon(glyph));
-                    } else if !query.is_empty() {
+                    } else if !query.trim().is_empty() {
                         ui.label(
-                            egui::RichText::new(format!("No emoji match “{query}”"))
+                            egui::RichText::new(format!("No emoji match “{}”", query.trim()))
                                 .size(metrics::FONT_CAPTION)
                                 .color(palette.muted),
                         );
                     }
-                    if let Some(active) = active
-                        && active != view.icon_category
-                    {
-                        commands.push(Command::SetIconCategory(active));
-                    }
-                    if custom {
+                    if out.custom {
                         commands.push(Command::OpenCustomEmoji);
                     }
-                    render_emoji_category_bar(ui, view.icon_category, palette, commands);
                 }
                 IconTab::Icons => {
                     let query = view.icon_picker_query.trim();

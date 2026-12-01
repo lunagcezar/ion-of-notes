@@ -21,6 +21,7 @@ pub struct InlineCommentView {
     pub read: bool,
     pub muted: bool,
     pub reactions: Vec<crate::model::BlockReaction>,
+    pub attachments: Vec<String>,
     pub block_level: bool,
     /// Parent comment id when this row is a reply.
     pub reply_to: Option<String>,
@@ -39,6 +40,7 @@ pub fn page_comment_views(page: &crate::model::Page) -> Vec<InlineCommentView> {
             read: comment.read,
             muted: comment.muted,
             reactions: comment.reactions.clone(),
+            attachments: comment.attachments.clone(),
             block_level: false,
             reply_to: comment.reply_to.clone(),
         })
@@ -157,6 +159,7 @@ pub fn inline_threads(workspace: &Workspace, page_id: &str) -> Vec<InlineThreadV
             read: comment.read,
             muted: comment.muted,
             reactions: comment.reactions.clone(),
+            attachments: Vec::new(),
             block_level: true,
             reply_to: None,
         };

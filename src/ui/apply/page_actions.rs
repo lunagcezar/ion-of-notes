@@ -152,6 +152,11 @@ impl NotionApp {
                 self.inline_selection = None;
             }
             Command::CloseBlockComments => self.open_comment_block = None,
+            Command::PickCommentAttachment => {
+                if let Some(path) = image_asset::pick_file() {
+                    self.inline_comment_attachment = path.to_string_lossy().to_string();
+                }
+            }
             Command::PickPageCover => {
                 if let Some(path) = image_asset::pick_file() {
                     match image_asset::read_file(&path, image_asset::MAX_DIMENSION) {
@@ -288,21 +293,19 @@ impl NotionApp {
                 let text = self.comment_input.trim().to_string();
                 let attachment = self.inline_comment_attachment.trim().to_string();
                 let reply_to = self.reply_to.clone();
-                let text = match (text.is_empty(), attachment.is_empty()) {
-                    (true, true) => {
-                        self.page_status = Some(i18n::t("write_comment_first"));
-                        return;
-                    }
-                    (true, false) => attachment,
-                    (false, true) => text,
-                    (false, false) => format!("{text}\n{attachment}"),
-                };
+                if text.is_empty() && attachment.is_empty() {
+                    self.page_status = Some(i18n::t("write_comment_first"));
+                    return;
+                }
                 if let Some(page) = self.current_page_mut() {
                     let id = Uuid::new_v4().to_string();
-                    let comment = match reply_to {
+                    let mut comment = match reply_to {
                         Some(parent) => Comment::reply(parent, id, "Local user", text, now_label()),
                         None => Comment::new(id, "Local user", text, now_label()),
                     };
+                    if !attachment.is_empty() {
+                        comment.attachments.push(attachment);
+                    }
                     page.comments.push(comment);
                     self.comment_input.clear();
                     self.inline_comment_attachment.clear();

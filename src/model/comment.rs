@@ -27,6 +27,9 @@ pub struct Comment {
     pub muted: bool,
     #[serde(default)]
     pub reactions: Vec<BlockReaction>,
+    /// Local file paths attached to this page comment.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<String>,
     /// Parent comment id when this comment is a reply inside a discussion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<String>,
@@ -48,6 +51,7 @@ impl Comment {
             read: false,
             muted: false,
             reactions: Vec::new(),
+            attachments: Vec::new(),
             reply_to: None,
         }
     }

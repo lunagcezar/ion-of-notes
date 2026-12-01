@@ -8,15 +8,17 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use egui::{Align2, CornerRadius, FontId, Sense, Vec2};
+use egui::{Align2, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
+use egui_material_icons::icons;
 
 use super::constants::{
     FONT_CAPTION, FONT_ROW, ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT, PICKER_CELL_GAP,
     PICKER_CELL_HEIGHT, PICKER_CELL_WIDTH, PICKER_EMOJI_SIZE, PICKER_FILTER_HEIGHT, ROW_RADIUS,
-    SPACE_8,
+    SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_24,
 };
 use super::emoji_categories::{EmojiCategory, category_for_parts, localized_name_parts};
 use super::icon_catalog::{EMOJI, catalog_matches_normalized};
+use super::icons::draw_material_icon;
 use super::palette::Palette;
 use crate::model::ImageAsset;
 
@@ -242,18 +244,132 @@ pub(super) fn filter_field(
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, PICKER_FILTER_HEIGHT), Sense::hover());
     ui.painter()
         .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.hover);
-    ui.put(
-        rect,
-        egui::TextEdit::singleline(query)
-            .frame(egui::Frame::NONE)
-            .font(FontId::proportional(FONT_ROW))
-            .hint_text(hint)
-            .margin(egui::Margin::symmetric(SPACE_8 as i8, 0))
-            .min_size(rect.size())
-            .align(Align2::LEFT_CENTER)
-            .text_color(palette.text),
-    )
-    .changed()
+    let mut changed = ui
+        .put(
+            rect,
+            egui::TextEdit::singleline(query)
+                .frame(egui::Frame::NONE)
+                .font(FontId::proportional(FONT_ROW))
+                .hint_text(hint)
+                .margin(egui::Margin {
+                    left: SPACE_8 as i8,
+                    right: SPACE_24 as i8,
+                    top: 0,
+                    bottom: 0,
+                })
+                .min_size(rect.size())
+                .align(Align2::LEFT_CENTER)
+                .text_color(palette.text),
+        )
+        .changed();
+    let clear_rect = Rect::from_center_size(
+        Pos2::new(rect.right() - SPACE_12, rect.center().y),
+        Vec2::splat(SPACE_12),
+    );
+    let clear = ui.interact(
+        clear_rect,
+        egui::Id::unique(("filter_clear", rect.min.x as i32, rect.min.y as i32)),
+        Sense::click(),
+    );
+    if clear.hovered() {
+        ui.painter()
+            .rect_filled(clear_rect, CornerRadius::same(4), palette.selected);
+    }
+    draw_material_icon(ui.painter(), clear_rect, icons::ICON_CLOSE, palette.muted);
+    if clear.clicked() && !query.is_empty() {
+        query.clear();
+        changed = true;
+    }
+    changed
+}
+
+/// The category footer shared by the page-icon picker and the reaction menu.
+pub(super) fn category_bar(
+    ui: &mut egui::Ui,
+    active: EmojiCategory,
+    palette: &Palette,
+    include_custom: bool,
+) -> Option<EmojiCategory> {
+    let mut picked = None;
+    ui.add_space(SPACE_6);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACE_4;
+        for category in EmojiCategory::all()
+            .iter()
+            .filter(|category| include_custom || **category != EmojiCategory::Custom)
+        {
+            let selected = *category == active;
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(SPACE_24), Sense::click());
+            if selected {
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::same(5), palette.selected);
+            } else if response.hovered() {
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::same(5), palette.hover);
+            }
+            draw_material_icon(
+                ui.painter(),
+                rect,
+                category.icon(),
+                if selected {
+                    palette.accent
+                } else {
+                    palette.muted
+                },
+            );
+            if response.on_hover_text(category.label()).clicked() {
+                picked = Some(*category);
+                ui.ctx().data_mut(|data| {
+                    data.insert_temp(egui::Id::unique("emoji_category_scroll"), Some(*category));
+                });
+            }
+        }
+    });
+    picked
+}
+
+/// One complete emoji picker: filter, categorized grid and category footer.
+pub(super) struct EmojiPickerOutput {
+    pub picked: Option<String>,
+    pub category: EmojiCategory,
+    pub custom: bool,
+    pub query_changed: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn picker_content(
+    ui: &mut egui::Ui,
+    query: &mut String,
+    selected: Option<&str>,
+    recent: &[String],
+    assets: &[ImageAsset],
+    active: EmojiCategory,
+    max_height: f32,
+    palette: &Palette,
+    include_custom: bool,
+) -> EmojiPickerOutput {
+    let query_changed = filter_field(ui, query, "Filter emoji…", ui.available_width(), palette);
+    ui.add_space(SPACE_6);
+    let (picked, visible, custom) = emoji_grid_sections(
+        ui,
+        query,
+        selected,
+        recent,
+        assets,
+        palette,
+        max_height,
+        include_custom,
+    );
+    let mut category = visible.unwrap_or(active);
+    if let Some(clicked) = category_bar(ui, category, palette, include_custom) {
+        category = clicked;
+    }
+    EmojiPickerOutput {
+        picked,
+        category,
+        custom,
+        query_changed,
+    }
 }
 
 pub(super) fn emoji_grid(
@@ -329,6 +445,7 @@ enum SectionRow {
 /// Sectioned emoji grid with category headers, search, recent entries and a
 /// Custom footer. Returns the picked glyph, the category currently under the
 /// viewport and whether the Custom add tile was clicked (spec-168).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn emoji_grid_sections(
     ui: &mut egui::Ui,
     query: &str,
@@ -337,6 +454,7 @@ pub(super) fn emoji_grid_sections(
     assets: &[ImageAsset],
     palette: &Palette,
     max_height: f32,
+    include_custom: bool,
 ) -> (Option<String>, Option<EmojiCategory>, bool) {
     let entries = grid_entries(ui.ctx());
     let normalized = query.trim().to_lowercase();
@@ -351,7 +469,7 @@ pub(super) fn emoji_grid_sections(
     let mut rows: Vec<(EmojiCategory, SectionRow)> = Vec::new();
     for category in EmojiCategory::all() {
         if *category == EmojiCategory::Custom {
-            if normalized.is_empty() {
+            if include_custom && normalized.is_empty() {
                 rows.push((*category, SectionRow::Header(*category)));
                 let custom: Vec<usize> = assets
                     .iter()

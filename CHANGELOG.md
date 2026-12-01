@@ -263,6 +263,15 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-179 reaction chips, shared picker and comment layout polish
+
+- Reactions aggregate by emoji into one chip with a 20 px emoji and count; the current user's reaction uses the accent fill.
+- The reaction picker reuses the complete page-icon picker component: filter with clear, categorized grid and category footer.
+- Comment avatars align with the author/action row; reaction chips and action buttons are vertically centered; the body is indented under the author.
+- Composers use a single-line centered input and icon-only attach/mention/send controls with tooltips.
+- Attach opens the system file dialog and page comments store/render the selected attachment.
+- The Discussion side peek uses 24/16 px padding, subpage lists align with the text column, and the header group has an 8 px gap before the icon/title.
+
 ### Fixed - spec-178 shared emoji filter, aligned chrome and mention menu
 
 - The page-icon picker and comment reaction menu now share one `filter_field`/`emoji_grid` component.

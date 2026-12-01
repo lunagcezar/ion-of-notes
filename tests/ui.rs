@@ -759,7 +759,7 @@ fn picker_filter_field_fills_and_centers_its_container() {
         "the filter hint/text must be vertically centered"
     );
     let page_icon = include_str!("../src/ui/page_icon.rs");
-    assert!(page_icon.contains("emoji_picker::filter_field"));
+    assert!(page_icon.contains("emoji_picker::picker_content"));
 }
 
 #[test]
@@ -1078,19 +1078,22 @@ fn comments_are_listed_per_block_with_a_send_icon() {
     assert!(page.contains("thread.block_ids.iter().any"));
     assert!(page.contains("render_thread_quote"));
     assert!(page.contains("Command::HoverComment(hovered)"));
-    assert!(page.contains("emoji_grid(ui, &query, None, palette, 180.0)"));
+    assert!(page.contains("picker_content("));
+    assert!(page.contains("EmojiCategory::People"));
     assert!(page.contains(".frame(egui::Frame::NONE)"));
     assert!(page.contains("egui::Popup::menu(&mention)"));
     assert!(page.contains("render_mention_menu"));
     assert!(page.contains("draw_attachment"));
     assert!(page.contains("draw_mention"));
-    assert!(page.contains("filter_field("));
     assert!(page.contains("egui::Popup::menu(&more)"));
     assert!(page.contains("egui::Popup::menu(&react)"));
+    assert!(page.contains("render_reaction_chip"));
     let page_icon = include_str!("../src/ui/page_icon.rs");
-    assert!(page_icon.contains("emoji_picker::filter_field"));
+    assert!(page_icon.contains("emoji_picker::picker_content"));
     let picker = include_str!("../src/ui/emoji_picker.rs");
     assert!(picker.contains("pub(super) fn filter_field"));
+    assert!(picker.contains("pub(super) fn category_bar"));
+    assert!(picker.contains("pub(super) fn picker_content"));
     let blocks = include_str!("../src/ui/render/content/blocks.rs");
     assert!(blocks.contains("row_rect.right() + SPACE_8"));
     assert!(blocks.contains("Command::OpenBlockComments(block_id_for_edit.clone())"));

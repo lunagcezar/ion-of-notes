@@ -6,7 +6,9 @@ use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense,
 use std::collections::{HashMap, HashSet};
 
 use super::super::super::commands::{Command, FontStyle, SidebarCmd};
-use super::super::super::emoji_picker::{emoji_grid, filter_field};
+use super::super::super::emoji_categories::EmojiCategory;
+use super::super::super::emoji_picker::picker_content;
+
 use super::super::super::format::format_timestamp;
 use super::super::super::icons::{
     draw_attachment, draw_close, draw_comment, draw_ellipsis, draw_emoji, draw_glyph_centered,
@@ -22,16 +24,16 @@ use super::heights::HeightIndex;
 use super::toolbar::render_block_toolbar;
 use crate::ui::comments::{InlineCommentView, ordered_comments, page_comment_views};
 use crate::ui::constants::{
-    BLOCK_GAP, BLOCK_HEADING_GAP, BLOCK_ROW_HEIGHT, BREADCRUMB_ACTION_HEIGHT,
-    BREADCRUMB_ACTION_SIZE, BREADCRUMB_GAP, BREADCRUMB_HEIGHT, BREADCRUMB_ICON_INSET,
-    BREADCRUMB_ICON_SIZE, BREADCRUMB_LABEL_INSET, BREADCRUMB_PADDING, CONTENT_BOTTOM_SPACE,
-    CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN, CONTENT_GUTTER, CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE,
-    FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE, FLOATING_LINES_SIZE, FLOATING_LINES_TOP,
-    FONT_BODY, FONT_CAPTION, FONT_MICRO, FONT_PAGE_TITLE, FONT_ROW, FONT_SUBTITLE, ICON_SIZE,
-    PAGE_COVER_HEIGHT, PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM,
-    PAGE_TITLE_GAP, PAGE_TOC_GAP, POPOVER_RADIUS, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10,
-    SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_28,
-    SPACE_32, SPACE_36, STROKE_HAIRLINE,
+    BLOCK_CONTROL_GAP, BLOCK_CONTROL_WIDTH, BLOCK_GAP, BLOCK_HEADING_GAP, BLOCK_ROW_HEIGHT,
+    BREADCRUMB_ACTION_HEIGHT, BREADCRUMB_ACTION_SIZE, BREADCRUMB_GAP, BREADCRUMB_HEIGHT,
+    BREADCRUMB_ICON_INSET, BREADCRUMB_ICON_SIZE, BREADCRUMB_LABEL_INSET, BREADCRUMB_PADDING,
+    CONTENT_BOTTOM_SPACE, CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN, CONTENT_GUTTER,
+    CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE, FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE,
+    FLOATING_LINES_SIZE, FLOATING_LINES_TOP, FONT_BODY, FONT_CAPTION, FONT_MICRO, FONT_PAGE_TITLE,
+    FONT_ROW, FONT_SUBTITLE, ICON_SIZE, PAGE_COVER_HEIGHT, PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS,
+    PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM, PAGE_TITLE_GAP, PAGE_TOC_GAP, POPOVER_RADIUS, SPACE_2,
+    SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20,
+    SPACE_22, SPACE_24, SPACE_26, SPACE_28, SPACE_32, SPACE_36, STROKE_HAIRLINE,
 };
 pub(crate) fn render_content(
     ui: &mut egui::Ui,
@@ -311,7 +313,8 @@ fn render_comment_composer(
         ui.painter()
             .circle_filled(avatar.center(), SPACE_16, palette.hover);
         draw_glyph_centered(ui.painter(), avatar, "L", FONT_BODY, palette.text);
-        let has_text = !input.trim().is_empty();
+        let has_text =
+            !input.trim().is_empty() || !view.inline_comment_attachment.trim().is_empty();
         let mention_input = input.clone();
         let mut input = input;
         let icons = 1
@@ -324,7 +327,7 @@ fn render_comment_composer(
         if ui
             .add(
                 egui::TextEdit::multiline(&mut input)
-                    .desired_rows(2)
+                    .desired_rows(1)
                     .desired_width(width)
                     .hint_text(*hint)
                     .text_color(palette.text)
@@ -338,10 +341,17 @@ fn render_comment_composer(
             Vec2::new(icons_width, SPACE_32),
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
-                if send_button(ui, SPACE_32, palette, has_text).clicked() {
+                if send_button(ui, SPACE_32, palette, has_text)
+                    .on_hover_text("Send")
+                    .clicked()
+                {
                     commands.push(send.clone());
                 }
-                if *show_cancel && icon_button(ui, SPACE_32, palette, draw_close).clicked() {
+                if *show_cancel
+                    && icon_button(ui, SPACE_32, palette, draw_close)
+                        .on_hover_text("Cancel")
+                        .clicked()
+                {
                     commands.push(Command::ClosePageComment);
                 }
                 if *show_discussion
@@ -367,39 +377,38 @@ fn render_comment_composer(
                         );
                     });
                 }
-                if *show_attachment {
-                    let attach = icon_button(ui, SPACE_32, palette, draw_attachment)
-                        .on_hover_text("Attach a file");
-                    let attach_id = egui::Id::unique(("comment_attachment_open", page_id));
-                    let mut open = ui
-                        .ctx()
-                        .data(|data| data.get_temp::<bool>(attach_id).unwrap_or(false));
-                    if attach.clicked() {
-                        open = !open;
-                        ui.ctx().data_mut(|data| data.insert_temp(attach_id, open));
-                    }
+                if *show_attachment
+                    && icon_button(ui, SPACE_32, palette, draw_attachment)
+                        .on_hover_text("Attach a file")
+                        .clicked()
+                {
+                    commands.push(Command::PickCommentAttachment);
                 }
             },
         );
     });
-    if *show_attachment {
-        let attach_id = egui::Id::unique(("comment_attachment_open", page_id));
-        let open = ui
-            .ctx()
-            .data(|data| data.get_temp::<bool>(attach_id).unwrap_or(false));
-        if open {
-            let mut path = view.inline_comment_attachment.clone();
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut path)
-                        .hint_text("File path to attach")
-                        .desired_width(ui.available_width()),
-                )
-                .changed()
+    if *show_attachment && !view.inline_comment_attachment.trim().is_empty() {
+        let name = std::path::Path::new(&view.inline_comment_attachment)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(&view.inline_comment_attachment)
+            .to_string();
+        ui.horizontal(|ui| {
+            ui.add_space(SPACE_32 + SPACE_12);
+            let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(SPACE_16), Sense::hover());
+            draw_attachment(ui.painter(), icon_rect, palette.muted);
+            ui.label(
+                egui::RichText::new(name)
+                    .size(FONT_CAPTION)
+                    .color(palette.text),
+            );
+            if icon_button(ui, SPACE_18, palette, draw_close)
+                .on_hover_text("Remove attachment")
+                .clicked()
             {
-                commands.push(Command::SetInlineCommentAttachment(path));
+                commands.push(Command::SetInlineCommentAttachment(String::new()));
             }
-        }
+        });
     }
     if let Some(status) = status {
         ui.add_space(SPACE_4);
@@ -642,6 +651,42 @@ fn render_thread_quote(ui: &mut egui::Ui, excerpt: &str, palette: &Palette) {
     ui.add_space(SPACE_6);
 }
 
+fn render_reaction_chip(
+    ui: &mut egui::Ui,
+    emoji: &str,
+    count: usize,
+    mine: bool,
+    palette: &Palette,
+) -> egui::Response {
+    let count_text = count.to_string();
+    let color = if mine { Color32::WHITE } else { palette.text };
+    let galley = ui.painter().layout_no_wrap(
+        count_text.clone(),
+        FontId::proportional(FONT_CAPTION),
+        color,
+    );
+    let width = SPACE_8 + SPACE_20 + SPACE_4 + galley.size().x + SPACE_8;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, SPACE_28), Sense::click());
+    let fill = if mine { palette.accent } else { palette.hover };
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(SPACE_14 as u8), fill);
+    ui.painter().text(
+        Pos2::new(rect.left() + SPACE_8, rect.center().y),
+        Align2::LEFT_CENTER,
+        emoji,
+        FontId::proportional(SPACE_20),
+        color,
+    );
+    ui.painter().text(
+        Pos2::new(rect.right() - SPACE_8, rect.center().y),
+        Align2::RIGHT_CENTER,
+        count_text,
+        FontId::proportional(FONT_CAPTION),
+        color,
+    );
+    response
+}
+
 fn render_comment_row(
     ui: &mut egui::Ui,
     comment: &InlineCommentView,
@@ -658,7 +703,7 @@ fn render_comment_row(
     };
     let response = egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
+        ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_12;
             let (avatar, _) = ui.allocate_exact_size(Vec2::splat(SPACE_32), Sense::hover());
             ui.painter()
@@ -671,114 +716,137 @@ fn render_comment_row(
                 .unwrap_or_else(|| "?".to_string());
             draw_glyph_centered(ui.painter(), avatar, &initial, FONT_BODY, palette.text);
             ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_8;
-                    ui.label(
-                        egui::RichText::new(&comment.author)
-                            .strong()
-                            .size(FONT_BODY)
-                            .color(palette.text),
-                    );
-                    ui.label(
-                        egui::RichText::new(format_timestamp(
-                            &comment.created_at,
-                            view.settings.time_format,
-                        ))
-                        .size(FONT_CAPTION)
-                        .color(palette.muted),
-                    );
-                    if comment.resolved {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(ui.available_width(), SPACE_32),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
                         ui.label(
-                            egui::RichText::new(i18n::t("resolved"))
-                                .size(FONT_MICRO)
-                                .color(palette.accent),
+                            egui::RichText::new(&comment.author)
+                                .strong()
+                                .size(FONT_BODY)
+                                .color(palette.text),
                         );
-                    }
-                    if !comment.read {
                         ui.label(
-                            egui::RichText::new("•")
-                                .size(FONT_MICRO)
-                                .color(palette.accent),
+                            egui::RichText::new(format_timestamp(
+                                &comment.created_at,
+                                view.settings.time_format,
+                            ))
+                            .size(FONT_CAPTION)
+                            .color(palette.muted),
                         );
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let more = icon_button(ui, SPACE_28, palette, draw_ellipsis)
-                            .on_hover_text("More options");
-                        egui::Popup::menu(&more).show(|ui| {
-                            let resolve = if comment.resolved {
-                                i18n::t("unresolve")
-                            } else {
-                                i18n::t("resolve")
-                            };
-                            if ui.button(resolve).clicked() {
-                                commands.push(Command::ToggleCommentResolved(comment.id.clone()));
-                                ui.close();
-                            }
-                            let read = if comment.read {
-                                i18n::t("mark_unread")
-                            } else {
-                                i18n::t("mark_read")
-                            };
-                            if ui.button(read).clicked() {
-                                commands.push(Command::ToggleCommentRead(comment.id.clone()));
-                                ui.close();
-                            }
-                            if ui.button(i18n::t("edit")).clicked() {
-                                commands.push(Command::BeginEditComment(comment.id.clone()));
-                                ui.close();
-                            }
-                            if ui.button(i18n::t("copy_link")).clicked() {
-                                commands.push(Command::CopyCommentLink(comment.id.clone()));
-                                ui.close();
-                            }
-                            let mute = if comment.muted {
-                                i18n::t("unmute_replies")
-                            } else {
-                                i18n::t("mute_replies")
-                            };
-                            if ui.button(mute).clicked() {
-                                commands.push(Command::ToggleCommentMuted(comment.id.clone()));
-                                ui.close();
-                            }
-                            ui.separator();
-                            if ui.button(i18n::t("delete")).clicked() {
-                                if comment.block_level {
-                                    commands.push(Command::DeleteInlineComment(comment.id.clone()));
+                        if comment.resolved {
+                            ui.label(
+                                egui::RichText::new(i18n::t("resolved"))
+                                    .size(FONT_MICRO)
+                                    .color(palette.accent),
+                            );
+                        }
+                        if !comment.read {
+                            ui.label(
+                                egui::RichText::new("•")
+                                    .size(FONT_MICRO)
+                                    .color(palette.accent),
+                            );
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let more = icon_button(ui, SPACE_28, palette, draw_ellipsis)
+                                .on_hover_text("More options");
+                            egui::Popup::menu(&more).show(|ui| {
+                                let resolve = if comment.resolved {
+                                    i18n::t("unresolve")
                                 } else {
-                                    commands.push(Command::DeletePageComment(comment.id.clone()));
+                                    i18n::t("resolve")
+                                };
+                                if ui.button(resolve).clicked() {
+                                    commands
+                                        .push(Command::ToggleCommentResolved(comment.id.clone()));
+                                    ui.close();
                                 }
-                                ui.close();
-                            }
-                        });
-                        let react = icon_button(ui, SPACE_28, palette, draw_emoji)
-                            .on_hover_text("Add a reaction");
-                        egui::Popup::menu(&react).show(|ui| {
-                            ui.set_width(280.0);
-                            let query_id =
-                                egui::Id::unique(("comment_reaction_query", &comment.id));
-                            let mut query = ui
-                                .ctx()
-                                .data(|data| data.get_temp::<String>(query_id).unwrap_or_default());
-                            if filter_field(
-                                ui,
-                                &mut query,
-                                "Filter emoji…",
-                                ui.available_width(),
-                                palette,
-                            ) {
-                                ui.ctx()
-                                    .data_mut(|data| data.insert_temp(query_id, query.clone()));
-                            }
-                            if let Some(emoji) = emoji_grid(ui, &query, None, palette, 180.0) {
-                                commands.push(Command::ToggleCommentReaction {
-                                    id: comment.id.clone(),
-                                    emoji,
+                                let read = if comment.read {
+                                    i18n::t("mark_unread")
+                                } else {
+                                    i18n::t("mark_read")
+                                };
+                                if ui.button(read).clicked() {
+                                    commands.push(Command::ToggleCommentRead(comment.id.clone()));
+                                    ui.close();
+                                }
+                                if ui.button(i18n::t("edit")).clicked() {
+                                    commands.push(Command::BeginEditComment(comment.id.clone()));
+                                    ui.close();
+                                }
+                                if ui.button(i18n::t("copy_link")).clicked() {
+                                    commands.push(Command::CopyCommentLink(comment.id.clone()));
+                                    ui.close();
+                                }
+                                let mute = if comment.muted {
+                                    i18n::t("unmute_replies")
+                                } else {
+                                    i18n::t("mute_replies")
+                                };
+                                if ui.button(mute).clicked() {
+                                    commands.push(Command::ToggleCommentMuted(comment.id.clone()));
+                                    ui.close();
+                                }
+                                ui.separator();
+                                if ui.button(i18n::t("delete")).clicked() {
+                                    if comment.block_level {
+                                        commands
+                                            .push(Command::DeleteInlineComment(comment.id.clone()));
+                                    } else {
+                                        commands
+                                            .push(Command::DeletePageComment(comment.id.clone()));
+                                    }
+                                    ui.close();
+                                }
+                            });
+                            let react = icon_button(ui, SPACE_28, palette, draw_emoji)
+                                .on_hover_text("Add a reaction");
+                            egui::Popup::menu(&react).show(|ui| {
+                                ui.set_width(320.0);
+                                let query_id =
+                                    egui::Id::unique(("comment_reaction_query", &comment.id));
+                                let category_id =
+                                    egui::Id::unique(("comment_reaction_category", &comment.id));
+                                let mut query = ui.ctx().data(|data| {
+                                    data.get_temp::<String>(query_id).unwrap_or_default()
                                 });
-                                ui.close();
-                            }
+                                let category = ui
+                                    .ctx()
+                                    .data(|data| data.get_temp::<EmojiCategory>(category_id))
+                                    .unwrap_or(EmojiCategory::People);
+                                let out = picker_content(
+                                    ui,
+                                    &mut query,
+                                    None,
+                                    &[],
+                                    &[],
+                                    category,
+                                    220.0,
+                                    palette,
+                                    false,
+                                );
+                                if out.query_changed {
+                                    ui.ctx()
+                                        .data_mut(|data| data.insert_temp(query_id, query.clone()));
+                                }
+                                if out.category != category {
+                                    ui.ctx().data_mut(|data| {
+                                        data.insert_temp(category_id, out.category);
+                                    });
+                                }
+                                if let Some(emoji) = out.picked {
+                                    commands.push(Command::ToggleCommentReaction {
+                                        id: comment.id.clone(),
+                                        emoji,
+                                    });
+                                    ui.close();
+                                }
+                            });
                         });
-                    });
-                });
+                    },
+                );
                 if view
                     .editing_comment
                     .as_ref()
@@ -816,22 +884,57 @@ fn render_comment_row(
                             .color(palette.text),
                     );
                 }
-                if !comment.reactions.is_empty() {
+                if !comment.attachments.is_empty() {
                     ui.add_space(SPACE_4);
+                    for path in &comment.attachments {
+                        let name = std::path::Path::new(path)
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .unwrap_or(path);
+                        ui.horizontal(|ui| {
+                            let (icon_rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(SPACE_16), Sense::hover());
+                            draw_attachment(ui.painter(), icon_rect, palette.muted);
+                            ui.label(
+                                egui::RichText::new(name)
+                                    .size(FONT_CAPTION)
+                                    .color(palette.text),
+                            );
+                        });
+                    }
+                }
+                if !comment.reactions.is_empty() {
+                    ui.add_space(SPACE_6);
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = SPACE_4;
+                        ui.spacing_mut().item_spacing.x = SPACE_6;
+                        let mut seen: Vec<&str> = Vec::new();
                         for reaction in &comment.reactions {
-                            egui::Frame::NONE
-                                .fill(palette.hover)
-                                .corner_radius(CornerRadius::same(9))
-                                .inner_margin(egui::Margin::symmetric(SPACE_6 as i8, SPACE_2 as i8))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        egui::RichText::new(&reaction.emoji)
-                                            .size(FONT_CAPTION)
-                                            .color(palette.muted),
-                                    );
+                            if seen.iter().any(|emoji| *emoji == reaction.emoji) {
+                                continue;
+                            }
+                            seen.push(&reaction.emoji);
+                            let count = comment
+                                .reactions
+                                .iter()
+                                .filter(|other| other.emoji == reaction.emoji)
+                                .count();
+                            let mine = comment.reactions.iter().any(|other| {
+                                other.emoji == reaction.emoji
+                                    && other.created_by.as_deref() == Some("Local user")
+                            });
+                            let chip =
+                                render_reaction_chip(ui, &reaction.emoji, count, mine, palette);
+                            let chip = if mine {
+                                chip.on_hover_text("Remove your reaction")
+                            } else {
+                                chip.on_hover_text("Add reaction")
+                            };
+                            if chip.clicked() {
+                                commands.push(Command::ToggleCommentReaction {
+                                    id: comment.id.clone(),
+                                    emoji: reaction.emoji.clone(),
                                 });
+                            }
                         }
                     });
                 }
@@ -847,6 +950,7 @@ fn render_comment_row(
                                 )
                                 .frame(false),
                             )
+                            .on_hover_text("Reply")
                             .clicked()
                         {
                             commands.push(Command::BeginReply(comment.id.clone()));
@@ -973,49 +1077,52 @@ fn render_subpage_row(
     let Some((title, icon)) = subpages.get(&block.text) else {
         return false;
     };
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(width, BLOCK_ROW_HEIGHT), Sense::click());
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), palette.hover);
-    }
-    let icon_rect = Rect::from_min_size(
-        rect.min + Vec2::new(SPACE_8, (BLOCK_ROW_HEIGHT - ICON_SIZE) / 2.0),
-        Vec2::splat(ICON_SIZE),
-    );
-    draw_page_icon(
-        ui.painter(),
-        icon_rect,
-        &page_icon_letter(icon, title),
-        palette,
-        false,
-    );
-    ui.painter().text(
-        rect.min + Vec2::new(SPACE_26, BLOCK_ROW_HEIGHT / 2.0),
-        Align2::LEFT_CENTER,
-        title,
-        FontId::proportional(FONT_ROW),
-        palette.text,
-    );
-    let delete_rect = Rect::from_center_size(
-        Pos2::new(rect.right() - SPACE_12, rect.center().y),
-        Vec2::splat(SPACE_18),
-    );
-    let delete = ui.interact(
-        delete_rect,
-        egui::Id::unique(("subpage-delete", block.text.as_str())),
-        Sense::click(),
-    );
-    if response.hovered() || delete.hovered() {
-        draw_close(ui.painter(), delete_rect, palette.muted);
-    }
-    if delete.clicked() {
-        commands.push(Command::DeletePage(block.text.clone()));
-        return true;
-    }
-    if response.clicked() {
-        commands.push(Command::SelectPage(block.text.clone()));
-    }
+    let indent = 2.0 * BLOCK_CONTROL_WIDTH + BLOCK_CONTROL_GAP;
+    let width = width - indent;
+    ui.horizontal(|ui| {
+        ui.add_space(indent);
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(width, BLOCK_ROW_HEIGHT), Sense::click());
+        if response.hovered() {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(4), palette.hover);
+        }
+        let icon_rect = Rect::from_min_size(
+            rect.min + Vec2::new(SPACE_8, (BLOCK_ROW_HEIGHT - ICON_SIZE) / 2.0),
+            Vec2::splat(ICON_SIZE),
+        );
+        draw_page_icon(
+            ui.painter(),
+            icon_rect,
+            &page_icon_letter(icon, title),
+            palette,
+            false,
+        );
+        ui.painter().text(
+            rect.min + Vec2::new(SPACE_26, BLOCK_ROW_HEIGHT / 2.0),
+            Align2::LEFT_CENTER,
+            title,
+            FontId::proportional(FONT_ROW),
+            palette.text,
+        );
+        let delete_rect = Rect::from_center_size(
+            Pos2::new(rect.right() - SPACE_12, rect.center().y),
+            Vec2::splat(SPACE_18),
+        );
+        let delete = ui.interact(
+            delete_rect,
+            egui::Id::unique(("subpage-delete", block.text.as_str())),
+            Sense::click(),
+        );
+        if response.hovered() || delete.hovered() {
+            draw_close(ui.painter(), delete_rect, palette.muted);
+        }
+        if delete.clicked() {
+            commands.push(Command::DeletePage(block.text.clone()));
+        } else if response.clicked() {
+            commands.push(Command::SelectPage(block.text.clone()));
+        }
+    });
     true
 }
 
@@ -1027,27 +1134,32 @@ fn render_add_subpage_row(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(width, BLOCK_ROW_HEIGHT), Sense::click());
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), palette.hover);
-    }
-    let plus_rect = Rect::from_min_size(
-        rect.min + Vec2::new(SPACE_8, (BLOCK_ROW_HEIGHT - ICON_SIZE) / 2.0),
-        Vec2::splat(ICON_SIZE),
-    );
-    draw_plus(ui.painter(), plus_rect, palette.muted);
-    ui.painter().text(
-        rect.min + Vec2::new(SPACE_26, BLOCK_ROW_HEIGHT / 2.0),
-        Align2::LEFT_CENTER,
-        i18n::t("add_subpage"),
-        FontId::proportional(FONT_ROW),
-        palette.muted,
-    );
-    if response.clicked() {
-        commands.push(Command::NewPage(Some(page_id.to_string())));
-    }
+    let indent = 2.0 * BLOCK_CONTROL_WIDTH + BLOCK_CONTROL_GAP;
+    let width = width - indent;
+    ui.horizontal(|ui| {
+        ui.add_space(indent);
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(width, BLOCK_ROW_HEIGHT), Sense::click());
+        if response.hovered() {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(4), palette.hover);
+        }
+        let plus_rect = Rect::from_min_size(
+            rect.min + Vec2::new(SPACE_8, (BLOCK_ROW_HEIGHT - ICON_SIZE) / 2.0),
+            Vec2::splat(ICON_SIZE),
+        );
+        draw_plus(ui.painter(), plus_rect, palette.muted);
+        ui.painter().text(
+            rect.min + Vec2::new(SPACE_26, BLOCK_ROW_HEIGHT / 2.0),
+            Align2::LEFT_CENTER,
+            i18n::t("add_subpage"),
+            FontId::proportional(FONT_ROW),
+            palette.muted,
+        );
+        if response.clicked() {
+            commands.push(Command::NewPage(Some(page_id.to_string())));
+        }
+    });
 }
 
 pub(in crate::ui::render) fn render_page(
@@ -1123,6 +1235,7 @@ pub(in crate::ui::render) fn render_page(
                     commands.push(Command::OpenPageComment);
                 }
             });
+            ui.add_space(SPACE_8);
             if !page.icon.trim().is_empty() {
                 let (icon_rect, icon_response) =
                     ui.allocate_exact_size(Vec2::splat(PAGE_ICON_SIZE), Sense::click());
@@ -1145,8 +1258,6 @@ pub(in crate::ui::render) fn render_page(
                     commands.push(Command::OpenIconPicker);
                 }
                 ui.add_space(PAGE_TITLE_GAP);
-            } else {
-                ui.add_space(SPACE_6);
             }
             let _ = ui.add(
                 egui::TextEdit::singleline(&mut page.title)

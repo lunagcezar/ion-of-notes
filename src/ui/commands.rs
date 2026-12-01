@@ -388,6 +388,7 @@ pub(super) enum Command {
     OpenPageComment,
     ClosePageComment,
     PickPageCover,
+    PickCommentAttachment,
     RemovePageCover,
     ToggleCommentResolved(String),
     ToggleCommentRead(String),
@@ -810,6 +811,7 @@ impl Command {
             | Command::OpenPageComment
             | Command::ClosePageComment
             | Command::PickPageCover
+            | Command::PickCommentAttachment
             | Command::RemovePageCover
             | Command::ToggleCommentResolved(_)
             | Command::ToggleCommentRead(_)

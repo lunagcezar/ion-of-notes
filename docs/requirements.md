@@ -485,6 +485,10 @@ capabilities) is implemented; the rest are planned.
   marked text opens its thread and highlights on hover, comment chrome is
   vertically aligned and padded, and composers offer attach/mention/send icons
   (implemented in `spec-178`).
+- FR-145: Reactions aggregate with counts and an accent state, the full emoji
+  picker is reused, comment/composer chrome is vertically centered, attach uses
+  the system dialog, and page/sidebar spacing follows the reference
+  (implemented in `spec-179`).
 
 ## 2. Non-functional requirements
 
@@ -696,6 +700,7 @@ capabilities) is implemented; the rest are planned.
 | FR-142 (implemented)          | `spec-176-per-block-comment-lists.md` |
 | FR-143 (implemented)          | `spec-177-toolbar-and-notion-comment-polish.md` |
 | FR-144 (implemented)          | `spec-178-shared-emoji-filter-and-comment-chrome.md` |
+| FR-145 (implemented)          | `spec-179-reaction-chips-and-picker-reuse.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 
