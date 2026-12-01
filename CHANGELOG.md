@@ -263,6 +263,15 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-180 picker components, implicit add-block and reaction polish
+
+- The page-icon tabs are separate components: shared emoji picker, Material icon grid and upload tab.
+- Comment and block reaction pickers both reuse the full emoji picker with filter, categories and footer.
+- The "Click to add a block" row is gone; clicking the empty space after the content appends a block.
+- Reaction emojis are ink-centered like page icons, with an 8 px gap before the count.
+- RFC-3339 comment timestamps are shown in the machine's local timezone.
+- The composer send control stays inside the separator edge.
+
 ### Fixed - spec-179 reaction chips, shared picker and comment layout polish
 
 - Reactions aggregate by emoji into one chip with a 20 px emoji and count; the current user's reaction uses the accent fill.

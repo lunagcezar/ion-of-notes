@@ -489,6 +489,10 @@ capabilities) is implemented; the rest are planned.
   picker is reused, comment/composer chrome is vertically centered, attach uses
   the system dialog, and page/sidebar spacing follows the reference
   (implemented in `spec-179`).
+- FR-146: Picker tabs are separate components, block reactions reuse the emoji
+  picker, page tails add blocks implicitly, reaction emojis are centered, ISO
+  dates use local time and send stays inside the composer (implemented in
+  `spec-180`).
 
 ## 2. Non-functional requirements
 
@@ -701,6 +705,7 @@ capabilities) is implemented; the rest are planned.
 | FR-143 (implemented)          | `spec-177-toolbar-and-notion-comment-polish.md` |
 | FR-144 (implemented)          | `spec-178-shared-emoji-filter-and-comment-chrome.md` |
 | FR-145 (implemented)          | `spec-179-reaction-chips-and-picker-reuse.md` |
+| FR-146 (implemented)          | `spec-180-picker-components-and-reaction-polish.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

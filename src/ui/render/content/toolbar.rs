@@ -24,7 +24,8 @@ use super::super::super::block_selection::{
     turn_into_kinds,
 };
 use super::super::super::commands::{BlockToolbarPanel, Command};
-use super::super::super::emoji_picker::emoji_grid;
+use super::super::super::emoji_categories::EmojiCategory;
+use super::super::super::emoji_picker::picker_content;
 use super::super::super::icons::{
     draw_check, draw_chevron, draw_ellipsis, draw_emoji, draw_link, draw_note, draw_page_icon,
     draw_person, icon_button, page_icon_letter, send_button,
@@ -836,18 +837,29 @@ fn render_react_panel(
         palette,
         |ui| {
             let query_id = egui::Id::unique("reaction_query");
+            let category_id = egui::Id::unique("reaction_category");
             let mut query = ctx.data(|data| data.get_temp::<String>(query_id).unwrap_or_default());
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut query)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Filter…")
-                    .font(FontId::proportional(FONT_ROW))
-                    .text_color(palette.text),
+            let category = ctx
+                .data(|data| data.get_temp::<EmojiCategory>(category_id))
+                .unwrap_or(EmojiCategory::People);
+            let out = picker_content(
+                ui,
+                &mut query,
+                None,
+                &[],
+                &[],
+                category,
+                TOOLBAR_REACT_GRID_HEIGHT,
+                palette,
+                false,
             );
-            if field.changed() {
+            if out.query_changed {
                 ctx.data_mut(|data| data.insert_temp(query_id, query.clone()));
             }
-            if let Some(emoji) = emoji_grid(ui, &query, None, palette, TOOLBAR_REACT_GRID_HEIGHT) {
+            if out.category != category {
+                ctx.data_mut(|data| data.insert_temp(category_id, out.category));
+            }
+            if let Some(emoji) = out.picked {
                 match target {
                     Target::Blocks(_) => {
                         commands.push(Command::ToggleSelectedBlocksReaction(emoji))

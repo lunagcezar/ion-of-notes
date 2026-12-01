@@ -218,6 +218,7 @@ Status vocabulary:
 | [177](spec-177-toolbar-and-notion-comment-polish.md) | Toolbar reliability and Notion comment polish | implemented | Toolbar rect, one reaction, emoji grid, borderless composer |
 | [178](spec-178-shared-emoji-filter-and-comment-chrome.md) | Shared emoji filter, aligned chrome and mention menu | implemented | Shared filter, counter offset, mention popup, icon actions |
 | [179](spec-179-reaction-chips-and-picker-reuse.md) | Reaction chips, shared picker and comment layout polish | implemented | Aggregated reactions, full picker reuse, alignment, attachments |
+| [180](spec-180-picker-components-and-reaction-polish.md) | Picker components, implicit add-block and reaction polish | implemented | Tab components, block reactions, local dates |
 
 ## 3. Work status
 

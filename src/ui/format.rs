@@ -68,6 +68,15 @@ pub fn format_number(value: f64, format: NumberFormat) -> String {
 /// returned unchanged.
 pub fn format_timestamp(value: &str, format: TimeFormat) -> String {
     let trimmed = value.trim();
+    // ISO-8601 from the v2 API carries an offset and sub-second precision.
+    // Convert it to the machine's local timezone before formatting.
+    if let Ok(timestamp) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+        let local = timestamp.with_timezone(&chrono::Local);
+        return match format {
+            TimeFormat::Hour24 => local.format("%b %d, %Y %H:%M").to_string(),
+            TimeFormat::Hour12 => local.format("%b %d, %Y %-I:%M %p").to_string(),
+        };
+    }
     let parsed = NaiveDateTime::parse_from_str(trimmed, "%b %d, %Y %H:%M")
         .or_else(|_| NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S"))
         .or_else(|_| NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S"));

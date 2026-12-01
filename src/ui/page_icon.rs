@@ -11,10 +11,10 @@
 
 use crate::i18n;
 use crate::ui::constants as metrics;
-use egui::{Color32, CornerRadius, FontId, Margin, Pos2, Sense, Stroke, Vec2};
+use egui::{Color32, CornerRadius, FontId, Margin, Pos2, Stroke, Vec2};
 
 use super::app::{Command, IconTab, ViewState};
-use super::icon_catalog::{EMOJI, ICONS, IconGlyph, catalog_matches_normalized, warmup_batch};
+use super::icon_catalog::{EMOJI, ICONS, catalog_matches_normalized, warmup_batch};
 use super::palette::Palette;
 use std::sync::Arc;
 
@@ -84,41 +84,6 @@ pub(super) fn warm_emoji_background(ctx: &egui::Context) {
 }
 
 /// One selectable monochrome icon in the grid.
-fn icon_button(
-    ui: &mut egui::Ui,
-    entry: &IconGlyph,
-    selected: bool,
-    palette: &Palette,
-    commands: &mut Vec<Command>,
-) {
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(metrics::PICKER_CELL_WIDTH, metrics::PICKER_CELL_HEIGHT),
-        Sense::click(),
-    );
-    if selected {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(5), palette.selected);
-    } else if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(5), palette.hover);
-    }
-    let color = if response.hovered() || selected {
-        palette.text
-    } else {
-        palette.muted
-    };
-    super::icons::draw_material_icon(
-        ui.painter(),
-        rect.shrink(metrics::PICKER_ICON_INSET),
-        entry.icon,
-        color,
-    );
-    if response.clicked() {
-        commands.push(Command::SetPageIcon(format!("icon:{}", entry.name)));
-    }
-    response.on_hover_text(entry.name);
-}
-
 /// The floating icon picker, anchored next to the page icon.
 pub(super) fn render_icon_picker(
     ctx: &egui::Context,
@@ -246,70 +211,7 @@ pub(super) fn render_icon_picker(
 
             match view.icon_picker_tab {
                 IconTab::Upload => {
-                    ui.add_space(metrics::SPACE_6);
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new(i18n::t("upload_an_image"))
-                                    .size(metrics::FONT_ROW),
-                            )
-                            .min_size(Vec2::new(360.0, metrics::SPACE_36)),
-                        )
-                        .clicked()
-                    {
-                        commands.push(Command::PickPageIconFile);
-                    }
-                    ui.add_space(metrics::SPACE_6);
-                    let mut source = view.upload_source.clone();
-                    if ui
-                        .add(
-                            egui::TextEdit::singleline(&mut source)
-                                .desired_width(f32::INFINITY)
-                                .hint_text(i18n::t("image_url_or_path"))
-                                .text_color(palette.text),
-                        )
-                        .changed()
-                    {
-                        commands.push(Command::SetUploadSource(source));
-                    }
-                    ui.add_space(metrics::SPACE_6);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    egui::RichText::new(i18n::t("paste_from_clipboard"))
-                                        .size(metrics::FONT_CAPTION)
-                                        .color(palette.muted),
-                                )
-                                .frame(false),
-                            )
-                            .clicked()
-                        {
-                            commands.push(Command::PastePageIcon);
-                        }
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    egui::RichText::new(i18n::t("use_image"))
-                                        .size(metrics::FONT_CAPTION)
-                                        .color(Color32::WHITE),
-                                )
-                                .fill(palette.accent)
-                                .corner_radius(CornerRadius::same(metrics::ROW_RADIUS)),
-                            )
-                            .clicked()
-                            && !view.upload_source.trim().is_empty()
-                        {
-                            commands.push(Command::UploadPageIcon);
-                        }
-                    });
-                    if let Some(status) = &view.upload_status {
-                        ui.label(
-                            egui::RichText::new(status)
-                                .size(metrics::FONT_MICRO)
-                                .color(palette.muted),
-                        );
-                    }
+                    super::icon_picker::upload_tab(ui, view, palette, commands);
                 }
                 IconTab::Emoji => {
                     let mut query = view.icon_picker_query.clone();
@@ -345,36 +247,13 @@ pub(super) fn render_icon_picker(
                     }
                 }
                 IconTab::Icons => {
-                    let query = view.icon_picker_query.trim();
-                    let indices = cached_indices(ctx, view.icon_picker_tab, query);
-                    if indices.is_empty() {
-                        ui.label(
-                            egui::RichText::new(format!("No icons match “{query}”"))
-                                .size(metrics::FONT_CAPTION)
-                                .color(palette.muted),
-                        );
-                    } else {
-                        let rows = indices.len().div_ceil(metrics::ICON_PICKER_COLUMNS);
-                        egui::ScrollArea::vertical()
-                            .auto_shrink([false, false])
-                            .show_rows(ui, metrics::ICON_PICKER_ROW_HEIGHT, rows, |ui, range| {
-                                for row in range {
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing =
-                                            Vec2::splat(metrics::PICKER_CELL_GAP);
-                                        for column in 0..metrics::ICON_PICKER_COLUMNS {
-                                            let slot = row * metrics::ICON_PICKER_COLUMNS + column;
-                                            let Some(&index) = indices.get(slot) else {
-                                                break;
-                                            };
-                                            let entry = &ICONS[index];
-                                            let selected = view.page_icon.strip_prefix("icon:")
-                                                == Some(entry.name);
-                                            icon_button(ui, entry, selected, palette, commands);
-                                        }
-                                    });
-                                }
-                            });
+                    if let Some(icon) = super::icon_picker::icon_grid(
+                        ui,
+                        view.icon_picker_query.trim(),
+                        &view.page_icon,
+                        palette,
+                    ) {
+                        commands.push(Command::SetPageIcon(icon));
                     }
                 }
             }

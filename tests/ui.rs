@@ -286,28 +286,24 @@ fn picker_avatar_template_and_toolbar_metrics_are_shared() {
 
     let page_icon = include_str!("../src/ui/page_icon.rs");
     let emoji = include_str!("../src/ui/emoji_picker.rs");
+    let icon_picker = include_str!("../src/ui/icon_picker.rs");
     let templates = include_str!("../src/ui/dialogs/templates.rs");
     let sharing = include_str!("../src/ui/dialogs/sharing.rs");
     let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
     for (source, names) in [
         (
             page_icon,
-            vec![
-                "PICKER_DIALOG_WIDTH",
-                "PICKER_CELL_WIDTH",
-                "PICKER_EMOJI_SIZE",
-                "PICKER_ICON_INSET",
-                "PICKER_SHUFFLE_SIZE",
-            ],
+            vec!["PICKER_DIALOG_WIDTH", "PICKER_SHUFFLE_SIZE"],
         ),
         (
-            emoji,
+            icon_picker,
             vec![
                 "PICKER_CELL_WIDTH",
                 "PICKER_CELL_HEIGHT",
-                "PICKER_EMOJI_SIZE",
+                "PICKER_ICON_INSET",
             ],
         ),
+        (emoji, vec!["PICKER_EMOJI_SIZE"]),
         (templates, vec!["TEMPLATE_ICON_WELL", "TEMPLATE_ICON_SIZE"]),
         (sharing, vec!["AVATAR_SIZE", "AVATAR_RADIUS"]),
         (
@@ -625,6 +621,17 @@ fn time_formats_convert_between_24_and_12_hour_clocks() {
 }
 
 #[test]
+fn iso_timestamps_are_shown_in_local_time() {
+    let iso = "2026-12-01T13:29:52.328732300+00:00";
+    let expected = chrono::DateTime::parse_from_rfc3339(iso)
+        .unwrap()
+        .with_timezone(&chrono::Local)
+        .format("%b %d, %Y %H:%M")
+        .to_string();
+    assert_eq!(format_timestamp(iso, TimeFormat::Hour24), expected);
+}
+
+#[test]
 fn app_bar_follows_the_sidebar_but_keeps_a_compact_width() {
     assert_eq!(app_bar_left_width(266.0, 1.0), 266.0);
     assert_eq!(app_bar_left_width(266.0, 0.0), 92.0);
@@ -748,7 +755,7 @@ fn picker_filter_field_fills_and_centers_its_container() {
         .expect("the shared filter field exists");
     let field = &picker[start..];
     let field = &field[..field
-        .find("pub(super) fn emoji_grid")
+        .find("pub(super) fn category_bar")
         .unwrap_or(field.len())];
     assert!(
         field.contains(".min_size(rect.size())"),

@@ -22,6 +22,7 @@ mod emoji_categories;
 mod emoji_picker;
 mod format;
 mod icon_catalog;
+mod icon_picker;
 mod icons;
 mod image_asset;
 mod input;

@@ -323,7 +323,7 @@ fn render_comment_composer(
             + usize::from(*show_attachment)
             + usize::from(*show_mentions);
         let icons_width = icons as f32 * SPACE_32 + SPACE_8;
-        let width = (ui.available_width() - icons_width).max(120.0);
+        let width = (ui.available_width() - icons_width - SPACE_12).max(120.0);
         if ui
             .add(
                 egui::TextEdit::multiline(&mut input)
@@ -341,6 +341,7 @@ fn render_comment_composer(
             Vec2::new(icons_width, SPACE_32),
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
+                ui.add_space(SPACE_8);
                 if send_button(ui, SPACE_32, palette, has_text)
                     .on_hover_text("Send")
                     .clicked()
@@ -665,18 +666,16 @@ fn render_reaction_chip(
         FontId::proportional(FONT_CAPTION),
         color,
     );
-    let width = SPACE_8 + SPACE_20 + SPACE_4 + galley.size().x + SPACE_8;
+    let width = SPACE_8 + SPACE_20 + SPACE_8 + galley.size().x + SPACE_8;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, SPACE_28), Sense::click());
     let fill = if mine { palette.accent } else { palette.hover };
     ui.painter()
         .rect_filled(rect, CornerRadius::same(SPACE_14 as u8), fill);
-    ui.painter().text(
-        Pos2::new(rect.left() + SPACE_8, rect.center().y),
-        Align2::LEFT_CENTER,
-        emoji,
-        FontId::proportional(SPACE_20),
-        color,
+    let emoji_rect = Rect::from_center_size(
+        Pos2::new(rect.left() + SPACE_8 + SPACE_10, rect.center().y),
+        Vec2::splat(SPACE_20),
     );
+    draw_glyph_centered(ui.painter(), emoji_rect, emoji, SPACE_20, color);
     ui.painter().text(
         Pos2::new(rect.right() - SPACE_8, rect.center().y),
         Align2::RIGHT_CENTER,
@@ -1572,17 +1571,13 @@ pub(in crate::ui::render) fn render_page(
         commands.push(Command::ClearInlineSelection);
     }
 
-    // Subtle add-block row.
+    // Clicking the empty space after the last block appends one implicitly.
     ui.horizontal(|ui| {
         ui.add_space(gutter);
-        if icon_button(ui, SPACE_22, palette, draw_plus).clicked() {
+        let (_, response) = ui.allocate_exact_size(Vec2::new(width, SPACE_24), Sense::click());
+        if response.clicked() {
             commands.push(Command::AppendBlock);
         }
-        ui.label(
-            egui::RichText::new("Click to add a block")
-                .size(FONT_ROW)
-                .color(palette.muted),
-        );
     });
 
     if !page.rows.is_empty() || page.title == "Tasks" {
