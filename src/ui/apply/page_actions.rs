@@ -446,6 +446,7 @@ impl NotionApp {
                         }
                         self.inline_selection = None;
                         self.page_selection.clear();
+                        self.block_toolbar_panel = None;
                         self.inline_comment_status = Some(i18n::t("comment_added"));
                         self.page_status = Some(i18n::t("comment_added"));
                     }

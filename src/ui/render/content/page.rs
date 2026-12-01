@@ -262,6 +262,7 @@ struct CommentComposer<'a> {
     page_id: &'a str,
     show_discussion: bool,
     show_cancel: bool,
+    status: Option<&'a str>,
 }
 
 fn render_comment_composer(
@@ -279,6 +280,7 @@ fn render_comment_composer(
         page_id,
         show_discussion,
         show_cancel,
+        status,
     } = options;
     ui.add_space(SPACE_8);
     egui::Frame::NONE
@@ -368,6 +370,14 @@ fn render_comment_composer(
                     });
                 });
             });
+            if let Some(status) = status {
+                ui.add_space(SPACE_2);
+                ui.label(
+                    egui::RichText::new(*status)
+                        .size(FONT_CAPTION)
+                        .color(palette.muted),
+                );
+            }
         });
     ui.add_space(SPACE_8);
 }
@@ -495,6 +505,7 @@ fn render_block_comments_popup(
                             page_id: "",
                             show_discussion: false,
                             show_cancel: false,
+                            status: view.inline_comment_status.as_deref(),
                         },
                     );
                 });
@@ -768,6 +779,7 @@ pub(crate) fn render_discussion(
             page_id,
             show_discussion: false,
             show_cancel: false,
+            status: None,
         },
     );
     ui.horizontal(|ui| {
@@ -1013,6 +1025,7 @@ pub(in crate::ui::render) fn render_page(
                         page_id: &page.id,
                         show_discussion: true,
                         show_cancel: true,
+                        status: None,
                     },
                 );
             });

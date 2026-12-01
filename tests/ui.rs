@@ -2,12 +2,13 @@
 
 use ion_of_notes::client::Client;
 use ion_of_notes::model::{
-    Block, BlockKind, Comment, CommentAnchor, CommentDto, CommentRange, NumberFormat, Page,
-    PageDiff, ParentDto, RichText, TimeFormat, UserRef, Workspace,
+    Block, BlockKind, Comment, CommentAnchor, CommentDisplayName, CommentDto, CommentInput,
+    CommentRange, NumberFormat, Page, PageDiff, ParentDto, RichText, TimeFormat, UserRef,
+    Workspace,
 };
 use ion_of_notes::server::realtime::Awareness;
 use ion_of_notes::server::{
-    ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport,
+    ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport, WorkspaceServer,
 };
 use ion_of_notes::ui::{
     BlockFormat, EMOJI, EmojiCategory, ICONS, InlineAction, SelectAllStage, UndoCapture, UndoEntry,
@@ -1002,6 +1003,61 @@ fn replies_are_ordered_under_their_parent_comment() {
 fn the_toolbar_click_is_not_dismissed_before_its_hit_rect_exists() {
     let page = include_str!("../src/ui/render/content/page.rs");
     assert!(page.contains("toolbar_hit.is_some() && !inside_toolbar"));
+}
+
+#[test]
+fn the_comment_panel_republishes_its_target_before_sending() {
+    let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
+    let panel = toolbar
+        .split("fn render_comment_panel")
+        .nth(1)
+        .and_then(|rest| rest.split("fn render_react_panel").next())
+        .expect("comment panel function");
+    let select = panel
+        .find("Command::SetInlineSelection")
+        .expect("send must re-publish the selection");
+    let add = panel
+        .find("Command::AddInlineComment")
+        .expect("send must add the comment");
+    assert!(select < add, "the target must be set before the send");
+    assert!(
+        !panel.contains("Command::CloseBlockToolbarPanel"),
+        "a failed send must keep the panel open so its status is visible"
+    );
+}
+
+#[test]
+fn inline_comments_survive_a_crdt_sync() {
+    let server = WorkspaceServer::new(Workspace::seed("crdt-comments"));
+    let mut client = Client::with_token(server, "owner-token");
+    let _ = client.crdt_sync("p-home", None).unwrap();
+    let input = CommentInput {
+        parent: ParentDto::Block {
+            block_id: "h1".to_string(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: Some(CommentAnchor {
+            block_id: "h1".to_string(),
+            start: 0,
+            end: 4,
+            ranges: vec![CommentRange {
+                block_id: "h1".to_string(),
+                start: 0,
+                end: 4,
+            }],
+        }),
+        rich_text: vec![RichText::text("Anchored through CRDT")],
+        attachments: Vec::new(),
+        display_name: Some(CommentDisplayName::Custom {
+            name: "Local user".to_string(),
+        }),
+    };
+    let comment = client.create_comment_v2(&input).unwrap();
+    assert_eq!(comment.anchor.as_ref().unwrap().all_ranges().len(), 1);
+    let ws = client.workspace().unwrap();
+    assert_eq!(comment_counts(&ws, "p-home").get("h1"), Some(&1));
+    assert!(comment_ranges_by_block(&ws, "p-home").contains_key("h1"));
 }
 
 #[test]

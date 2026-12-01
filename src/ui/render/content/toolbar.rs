@@ -270,7 +270,7 @@ pub(super) fn render_block_toolbar(
             commands,
         ),
         BlockToolbarPanel::Comment => {
-            render_comment_panel(ctx, area.response.rect, view, palette, commands)
+            render_comment_panel(ctx, area.response.rect, &target, view, palette, commands)
         }
         BlockToolbarPanel::React => {
             render_react_panel(ctx, area.response.rect, &target, palette, commands)
@@ -719,6 +719,7 @@ fn apply_link(target: &Target<'_>, url: &str, commands: &mut Vec<Command>) {
 fn render_comment_panel(
     ctx: &egui::Context,
     toolbar: Rect,
+    target: &Target<'_>,
     view: &ViewState,
     palette: &Palette,
     commands: &mut Vec<Command>,
@@ -771,8 +772,28 @@ fn render_comment_panel(
                         )
                         .clicked()
                     {
+                        // Re-publish the target in the same batch: the panel
+                        // can outlive a click that cleared the stored inline
+                        // selection, and the send must still know its range.
+                        match target {
+                            Target::Text(block, text) => {
+                                commands.push(Command::SetInlineSelection {
+                                    block: block.id.clone(),
+                                    start: text.start,
+                                    end: text.end,
+                                });
+                            }
+                            Target::Blocks(blocks) => {
+                                if let Some(block) = blocks.first() {
+                                    commands.push(Command::SetInlineSelection {
+                                        block: block.id.clone(),
+                                        start: 0,
+                                        end: block.text.chars().count(),
+                                    });
+                                }
+                            }
+                        }
                         commands.push(Command::AddInlineComment);
-                        commands.push(Command::CloseBlockToolbarPanel);
                     }
                 });
             });

@@ -263,6 +263,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-174 inline comment send from the toolbar
+
+- The floating toolbar re-publishes its exact block/character target before adding a comment, so Send creates the comment even after a page click cleared the stored selection.
+- The comment panel now closes and clears its input only on success; failures keep it open with the status visible.
+- The block popup composer shows the same inline-comment status.
+- A regression test confirms inline anchors and counters survive a CRDT sync.
+
 ### Fixed - spec-173 replies in the side peek and comment spacing
 
 - Comments store an optional `reply_to`; each comment has a Reply action and the side peek keeps its reply composer visible.
