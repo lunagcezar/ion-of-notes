@@ -7,8 +7,12 @@
 
 use crate::client::Client;
 use crate::collab::{MemberDraft, Share};
-use crate::model::{Page, PageDraft, SearchResult, Workspace};
+use crate::model::{
+    CommentDto, CommentInput, CommentStateInput, FileUpload, Page, PageDraft, SearchResult,
+    Workspace,
+};
 use crate::remote::RemoteRest;
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::thread;
 
@@ -41,6 +45,21 @@ pub(super) enum RemoteCommand {
         block_id: String,
         text: String,
         update: Vec<u8>,
+    },
+    CreateComment {
+        temp_id: String,
+        page_id: String,
+        input: CommentInput,
+        attachment_path: Option<String>,
+    },
+    UpdateCommentState {
+        id: String,
+        input: CommentStateInput,
+        previous: Option<CommentDto>,
+    },
+    DeleteComment {
+        id: String,
+        previous: CommentDto,
     },
 }
 
@@ -78,6 +97,18 @@ pub(super) enum RemoteResult {
         block_id: String,
         text: String,
         result: Result<Vec<u8>, String>,
+    },
+    CommentCreated {
+        temp_id: String,
+        result: Result<(CommentDto, Option<FileUpload>), String>,
+    },
+    CommentStateChanged {
+        previous: Option<CommentDto>,
+        result: Result<CommentDto, String>,
+    },
+    CommentDeleted {
+        previous: CommentDto,
+        result: Result<CommentDto, String>,
     },
 }
 
@@ -183,6 +214,52 @@ fn run(
                 page_id,
                 block_id,
                 text,
+            },
+            RemoteCommand::CreateComment {
+                temp_id,
+                page_id,
+                mut input,
+                attachment_path,
+            } => {
+                let mut upload = None;
+                let mut failure = None;
+                if let Some(path) = attachment_path {
+                    match crate::client::upload_comment_attachment(
+                        &mut client,
+                        Path::new(&path),
+                        Some(&page_id),
+                    ) {
+                        Ok((attachment, file)) => {
+                            input.attachments.push(attachment);
+                            upload = Some(file);
+                        }
+                        Err(error) => failure = Some(error.to_string()),
+                    }
+                }
+                let result = match failure {
+                    Some(error) => Err(error),
+                    None => client
+                        .create_comment_v2(&input)
+                        .map(|comment| (comment, upload))
+                        .map_err(|error| error.to_string()),
+                };
+                RemoteResult::CommentCreated { temp_id, result }
+            }
+            RemoteCommand::UpdateCommentState {
+                id,
+                input,
+                previous,
+            } => RemoteResult::CommentStateChanged {
+                result: client
+                    .update_comment_state_v2(&id, &input)
+                    .map_err(|error| error.to_string()),
+                previous,
+            },
+            RemoteCommand::DeleteComment { id, previous } => RemoteResult::CommentDeleted {
+                result: client
+                    .delete_comment_v2(&id)
+                    .map_err(|error| error.to_string()),
+                previous,
             },
         };
         if results.send(result).is_err() {

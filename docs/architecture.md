@@ -205,10 +205,11 @@ src/
     app.rs           NotionApp shell, grouped runtime state + eframe::App
     apply.rs         facade: apply_commands + shared helpers
     apply/           navigation, library, sharing, blocks, workspace, tabs,
-                     ai, settings, page_actions, crdt, server
+                     ai, settings, page_actions, comments, crdt, server
     render.rs        render facade
     render/          chrome, sidebar, content, library, database
-    render/content/  page, blocks, cursors, height index, selection toolbar
+    render/content/  page, page_comments, blocks, cursors, height index,
+                     selection toolbar
     block_selection.rs pure select-all stage and format toggles
     emoji_picker.rs shared page-icon/reaction emoji grid
     dialogs.rs       dialog facade
@@ -216,7 +217,7 @@ src/
                      search window, onboarding, templates
     dialogs/settings_pages/ preferences, workspace, offline, people, ai,
                      server
-    widgets.rs       shared popover/menu/toggle/label primitives
+    widgets.rs       shared surfaces, headers, avatars, picker cells and buttons
     switcher.rs      shared search/new-tab renderer
     page_icon.rs     page-icon catalog/picker/renderer
     search_cache.rs  query/version search cache

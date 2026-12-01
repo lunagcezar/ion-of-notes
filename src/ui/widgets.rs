@@ -6,13 +6,157 @@
 
 use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
-use super::icons::draw_glyph_centered;
+use super::icons::{draw_close, draw_glyph_centered, icon_button};
 use super::palette::{Palette, strong_font};
 use crate::ui::constants::{
-    DIALOG_RADIUS, FONT_CAPTION, FONT_SUBTITLE, MENU_ROW_HEIGHT, MENU_ROW_RADIUS, MENU_TEXT_SIZE,
-    POPOVER_PADDING, POPOVER_RADIUS, SECTION_LABEL_HEIGHT, SPACE_6, SPACE_8, SPACE_10, SPACE_12,
-    SPACE_14, SPACE_16, SPACE_20, SPACE_22, SPACE_28, SPACE_30, SPACE_40, STROKE_HAIRLINE,
+    DIALOG_RADIUS, DIALOG_WIDE_PADDING, FONT_BODY, FONT_CAPTION, FONT_ROW, FONT_SUBTITLE,
+    MENU_ROW_HEIGHT, MENU_ROW_RADIUS, MENU_TEXT_SIZE, POPOVER_PADDING, POPOVER_RADIUS, ROW_RADIUS,
+    SECTION_LABEL_HEIGHT, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16, SPACE_18,
+    SPACE_20, SPACE_22, SPACE_28, SPACE_30, SPACE_40, STROKE_HAIRLINE,
 };
+
+/// Semantic container surfaces. Components choose the role; the frame owns the
+/// fill, stroke, radius and padding so they cannot drift apart (spec-182).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SurfaceKind {
+    /// Floating settings, history and picker windows.
+    Dialog,
+    /// Context menus, reactions and block comments.
+    Popover,
+}
+
+/// Build the shared frame for one semantic surface.
+pub(super) fn surface_frame(palette: &Palette, kind: SurfaceKind) -> egui::Frame {
+    match kind {
+        SurfaceKind::Dialog => egui::Frame::NONE
+            .fill(palette.content)
+            .corner_radius(CornerRadius::same(DIALOG_RADIUS))
+            .inner_margin(Margin::same(DIALOG_WIDE_PADDING as i8))
+            .stroke(Stroke::new(STROKE_HAIRLINE, palette.border)),
+        SurfaceKind::Popover => popover_frame_compact(palette),
+    }
+}
+
+/// One picker grid cell: fixed size, shared radius and hover/selected paint.
+/// Emoji, icon and reaction grids use it so their interaction is identical.
+pub(super) fn picker_cell(
+    ui: &mut egui::Ui,
+    selected: bool,
+    palette: &Palette,
+) -> (Rect, egui::Response) {
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(
+            crate::ui::constants::PICKER_CELL_WIDTH,
+            crate::ui::constants::PICKER_CELL_HEIGHT,
+        ),
+        Sense::click(),
+    );
+    if selected {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.selected);
+    } else if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.hover);
+    }
+    (rect, response)
+}
+
+/// Title, optional count and a close button. Shared by the comment popup and
+/// the discussion pane so their headers stay pixel-identical (spec-182).
+pub(super) fn panel_header(
+    ui: &mut egui::Ui,
+    title: &str,
+    count: Option<usize>,
+    palette: &Palette,
+) -> bool {
+    let mut closed = false;
+    ui.horizontal(|ui| {
+        let label = count.map_or_else(|| title.to_string(), |count| format!("{title} ({count})"));
+        ui.label(
+            egui::RichText::new(label)
+                .font(strong_font(FONT_SUBTITLE))
+                .color(palette.text),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            closed = icon_button(ui, SPACE_18, palette, draw_close).clicked();
+        });
+    });
+    closed
+}
+
+/// One avatar: initial fallback, hover disc and a single glyph size. Shared by
+/// comments, the composer, sharing and member lists (spec-182).
+pub(super) fn avatar(
+    ui: &mut egui::Ui,
+    name: &str,
+    fallback: &str,
+    diameter: f32,
+    palette: &Palette,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::hover());
+    avatar_in_rect(ui.painter(), rect, name, fallback, FONT_BODY, palette);
+    response
+}
+
+/// Paint an avatar into an existing rect, for rows that are laid out by hand.
+pub(super) fn avatar_in_rect(
+    painter: &egui::Painter,
+    rect: Rect,
+    name: &str,
+    fallback: &str,
+    font_size: f32,
+    palette: &Palette,
+) {
+    let radius = if (rect.width() - crate::ui::constants::AVATAR_SIZE).abs() < f32::EPSILON {
+        crate::ui::constants::AVATAR_RADIUS
+    } else {
+        rect.width() / 2.0
+    };
+    painter.circle_filled(rect.center(), radius, palette.hover);
+    let initial = name
+        .chars()
+        .next()
+        .map(|ch| ch.to_uppercase().to_string())
+        .unwrap_or_else(|| fallback.to_string());
+    draw_glyph_centered(painter, rect, &initial, font_size, palette.text);
+}
+
+/// Accent CTA with the white label and shared radius.
+pub(super) fn primary_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    size: Vec2,
+    palette: &Palette,
+) -> egui::Response {
+    ui.add_sized(size, primary_button_auto(label, palette))
+}
+
+/// Accent CTA at the button's natural size.
+pub(super) fn primary_button_auto(label: &str, palette: &Palette) -> egui::Button<'static> {
+    egui::Button::new(
+        egui::RichText::new(label.to_string())
+            .size(FONT_ROW)
+            .color(Color32::WHITE),
+    )
+    .fill(palette.accent)
+    .corner_radius(CornerRadius::same(ROW_RADIUS))
+}
+
+/// Quiet secondary action: no frame, muted ink.
+pub(super) fn secondary_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    palette: &Palette,
+) -> egui::Response {
+    ui.add(
+        egui::Button::new(
+            egui::RichText::new(label)
+                .size(FONT_ROW)
+                .color(palette.muted),
+        )
+        .frame(false),
+    )
+}
 
 /// A section heading inside a settings page. Rows sharing a section are
 /// grouped under one heading, so filtering never leaves an empty heading.

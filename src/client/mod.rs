@@ -9,10 +9,10 @@ use crate::collab::{
     Change, ExportFile, Member, MemberDraft, PageVersion, RealtimeContract, Share, SyncBatch,
 };
 use crate::model::{
-    BlockChildrenRequest, BlockDto, BlockInput, CommentDto, CommentInput, DataSource,
-    DataSourceInput, Database, DatabaseInput, FileUpload, FileUploadInput, Page, PageDraft,
-    PageProperty, PageSummary, SearchResult, UserDto, View, ViewInput, ViewQueryInput,
-    ViewQueryResult, Workspace,
+    AttachmentInput, BlockChildrenRequest, BlockDto, BlockInput, CommentDto, CommentInput,
+    CommentStateInput, DataSource, DataSourceInput, Database, DatabaseInput, FileUpload,
+    FileUploadInput, Page, PageDraft, PageProperty, PageSummary, SearchResult, UserDto, View,
+    ViewInput, ViewQueryInput, ViewQueryResult, Workspace,
 };
 use crate::server::{
     API_VERSION, AUTH_HEADER, ApiError, ApiRequest, Envelope, ListResponse, Method,
@@ -73,6 +73,8 @@ mod pages;
 mod sharing;
 mod views;
 mod webhooks;
+
+pub use comments::{MAX_COMMENT_ATTACHMENT_BYTES, upload_comment_attachment};
 pub use retry::{RetryDecision, RetryPolicy};
 
 pub struct Client<A> {

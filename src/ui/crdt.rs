@@ -133,7 +133,11 @@ impl CrdtSession {
         block_id: &str,
         new_text: &str,
     ) -> Result<Option<Vec<u8>>, String> {
-        let old_text = self.last_text.get(block_id).cloned().unwrap_or_default();
+        let Some(old_text) = self.last_text.get(block_id) else {
+            // First edit in this session: seed the document and remember the
+            // new text without comparing against an empty baseline.
+            return self.seed_text(block_id, new_text);
+        };
         if old_text == new_text {
             return Ok(None);
         }
@@ -143,14 +147,20 @@ impl CrdtSession {
             .copied()
             .unwrap_or_else(|| old_text.chars().count());
         let new_chars = new_text.chars().count();
+        let old_text = old_text.as_str();
 
         // Typing at the end and backspace are by far the common cases; they
         // are answered without scanning both strings character by character.
-        let (prefix, delete_len, inserted): (usize, usize, &str) =
-            if new_text.starts_with(old_text.as_str()) {
-                (old_chars, 0, &new_text[old_text.len()..])
+        let (prefix, delete_len, inserted_start, inserted_end): (usize, usize, usize, usize) =
+            if new_text.starts_with(old_text) {
+                (old_chars, 0, old_text.len(), new_text.len())
             } else if old_text.starts_with(new_text) {
-                (new_chars, old_chars.saturating_sub(new_chars), "")
+                (
+                    new_chars,
+                    old_chars.saturating_sub(new_chars),
+                    new_text.len(),
+                    new_text.len(),
+                )
             } else {
                 let prefix = old_text
                     .chars()
@@ -168,7 +178,7 @@ impl CrdtSession {
                 let insert_chars = new_chars - prefix - suffix;
                 let start = char_byte_index(new_text, prefix);
                 let end = char_byte_index(new_text, prefix + insert_chars);
-                (prefix, delete_len, &new_text[start..end])
+                (prefix, delete_len, start, end)
             };
 
         let text = self.doc.get_or_insert_text(format!("block:{block_id}"));
@@ -176,8 +186,12 @@ impl CrdtSession {
         if delete_len > 0 {
             text.remove_range(&mut txn, prefix as u32, delete_len as u32);
         }
-        if !inserted.is_empty() {
-            text.insert(&mut txn, prefix as u32, inserted);
+        if inserted_start < inserted_end {
+            text.insert(
+                &mut txn,
+                prefix as u32,
+                &new_text[inserted_start..inserted_end],
+            );
         }
         self.last_text
             .insert(block_id.to_string(), new_text.to_string());
@@ -185,6 +199,26 @@ impl CrdtSession {
         // `encode_update_v1` encodes only this transaction; the previous
         // `encode_diff_v1(&StateVector::default())` re-sent the whole document
         // on every keystroke (spec-141).
+        Ok(Some(txn.encode_update_v1()))
+    }
+
+    /// Seed a block text document on the first local edit.
+    fn seed_text(&mut self, block_id: &str, new_text: &str) -> Result<Option<Vec<u8>>, String> {
+        let text = self.doc.get_or_insert_text(format!("block:{block_id}"));
+        let mut txn = self.doc.transact_mut();
+        let existing = text.get_string(&txn);
+        if existing != new_text {
+            if !existing.is_empty() {
+                text.remove_range(&mut txn, 0, existing.chars().count() as u32);
+            }
+            if !new_text.is_empty() {
+                text.insert(&mut txn, 0, new_text);
+            }
+        }
+        self.last_text
+            .insert(block_id.to_string(), new_text.to_string());
+        self.last_chars
+            .insert(block_id.to_string(), new_text.chars().count());
         Ok(Some(txn.encode_update_v1()))
     }
 

@@ -21,6 +21,10 @@ pub struct PageDiff {
     pub reordered: bool,
     /// True when the workspace name or workspace settings changed.
     pub settings_changed: bool,
+    /// True when the v2 comment collection changed. Comments live outside the
+    /// page tree, so page equality alone cannot see resolve/read/mute/reaction
+    /// edits (spec-182).
+    pub comments_changed: bool,
 }
 
 impl PageDiff {
@@ -30,6 +34,7 @@ impl PageDiff {
             && self.removed.is_empty()
             && !self.reordered
             && !self.settings_changed
+            && !self.comments_changed
     }
 
     /// A structural or workspace-level change needs the full snapshot.
@@ -38,6 +43,7 @@ impl PageDiff {
             || !self.removed.is_empty()
             || self.reordered
             || self.settings_changed
+            || self.comments_changed
     }
 }
 
@@ -73,6 +79,7 @@ impl Workspace {
                 .map(|p| p.id.as_str())
                 .eq(after.pages.iter().map(|p| p.id.as_str()));
         diff.settings_changed = self.name != after.name || self.settings != after.settings;
+        diff.comments_changed = self.comments != after.comments;
         diff
     }
 }

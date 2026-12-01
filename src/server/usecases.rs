@@ -10,7 +10,9 @@ mod pages;
 mod sharing;
 mod workspace;
 
-pub(super) use comments::{create_comment, delete_comment, list_comments, update_comment};
+pub(super) use comments::{
+    create_comment, delete_comment, list_comments, update_comment, update_comment_state,
+};
 pub(super) use error::UseCaseError;
 pub(super) use pages::{create_page, delete_page, get_page, page_versions, update_page};
 pub(super) use sharing::{

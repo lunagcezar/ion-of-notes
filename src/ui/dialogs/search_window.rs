@@ -61,7 +61,15 @@ pub fn page_matches(
     {
         return false;
     }
-    if has_comments && page.comments.is_empty() {
+    if has_comments
+        && page.comments.is_empty()
+        && !ws.comments.iter().any(|comment| {
+            matches!(
+                &comment.parent,
+                crate::model::ParentDto::Page { page_id } if page_id == &page.id
+            )
+        })
+    {
         return false;
     }
     true

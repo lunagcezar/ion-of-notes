@@ -14,7 +14,7 @@ document explains the rules around them.
 | Layout metrics (spacing, sizes, padding, radii, font sizes) | `src/ui/constants.rs` | Use a named constant; never hardcode a layout number in a UI module. |
 | Colors, text styles and theming | `src/ui/palette.rs` | Use `Palette`; colors do not belong in the constants file. |
 | Icon artwork and path coordinates | `src/ui/icons.rs` | Artwork coordinates stay with the drawing functions. |
-| Shared rows, popovers and labels | `src/ui/widgets.rs` | Reuse `menu_button`, `popover_frame`, `popover_frame_compact`, `section_label`. |
+| Shared rows, popovers and labels | `src/ui/widgets.rs` | Reuse `menu_button`, `section_label`, `surface_frame`, `panel_header`, `avatar`, `picker_cell`, `primary_button` and `secondary_button`. |
 | Visual evidence | `reference/` and `screenshots/` | Compare with the pictures when a surface changes. |
 
 The constants module is private to `ui`. It contains only documentation and
@@ -404,4 +404,21 @@ scrollbar.
 - `docs/requirements.md` - NFR-06 (colors, fonts and layout metrics).
 - `src/ui/constants.rs` - the executable source of truth.
 - `src/ui/palette.rs` - colors, text styles and theming.
-- `src/ui/widgets.rs` - shared row, popover and label primitives.
+- `src/ui/widgets.rs` - shared row, popover, surface, header, avatar, picker
+  cell and button primitives.
+
+## Comment surfaces (spec-182)
+
+Comment and discussion layout uses the semantic tokens
+`COMMENT_POPOVER_WIDTH`, `COMMENT_POPOVER_MAX_HEIGHT`,
+`COMMENT_POPOVER_SCREEN_RESERVE_X`, `COMMENT_POPOVER_SCREEN_RESERVE_Y`,
+`COMMENT_MENTION_MENU_WIDTH`, `COMMENT_REACTION_MENU_WIDTH`,
+`COMMENT_REACTION_GRID_HEIGHT`, `COMMENT_COMPOSER_MIN_WIDTH`,
+`DISCUSSION_PANEL_WIDTH`, `DISCUSSION_LIST_RESERVE` and
+`DISCUSSION_LIST_MIN_HEIGHT`. Do not reuse `TOOLBAR_COMMENT_PANEL_WIDTH` for
+the block popup: it names a different surface.
+
+Every comment surface (`PageBody`, `Discussion`, `BlockThread`) uses the shared
+`render_comment_rows`, `render_comment_composer` and `panel_header`; only the
+container and scroll policy vary. The composer context is typed, so no
+`page_id: ""` sentinel is used.

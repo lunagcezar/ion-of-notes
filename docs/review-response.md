@@ -141,6 +141,29 @@ reset and multi-node realtime remain deferred with a documented plan.
 | Webhook egress | Private hosts are rejected and the validated DNS answer is pinned | An operator egress allowlist is still recommended |
 | Documentation | Security, authorization, persistence, performance and review response are documented | Architecture/API status text still needs a full reconciliation pass |
 
+## 2.4 2026-12-01 comment audit (Kimi + ChatGPT)
+
+| Finding | Status | Response | Evidence |
+| ------- | ------ | -------- | -------- |
+| v2 resolve/read/mute/reaction/edit were not persisted | fixed | `CommentStateInput` and `PATCH /api/v2/comments/{id}/state`; the UI calls it for every action | spec-182, `tests/comments.rs` |
+| Comment writes blocked the remote UI thread | fixed | worker create/update/delete/upload with optimistic rows and rollback | spec-182, `src/ui/apply/comments.rs` |
+| Two comment models rendered two sources | mitigated | one projection merges legacy page rows and v2 page/anchor rows; new page comments are v2 | spec-182 |
+| Author and reaction identity used a display name | fixed | `CommentDisplayName::User`; reactions keyed by the authenticated member id | spec-182, `tests/comments.rs` |
+| Attachment-only comment was rejected by the frontend | fixed | text or attachment gates the page and inline handlers | spec-182, `tests/comments.rs` |
+| Four comment projections ran per frame | fixed | one cached `PageCommentProjection` per page/data revision | spec-182, `tests/ui.rs` |
+| Discussion grouping and reply ordering were linear/quadratic | fixed | discussion index, parent map and per-thread sets | spec-182 |
+| Highlight layout was `O(text × marks)` | fixed | interval sweep with a no-marks fast path | spec-182 |
+| Excerpt copied the whole block twice | fixed | single pass limited to 80 characters | spec-182 |
+| Nested blocks had no tree order | fixed | recursive block index | spec-182, `tests/ui.rs` |
+| Sidebar and picker filters rebuilt every frame | fixed | `SidebarCache`, emoji-row cache and icon-index cache | spec-182 |
+| Local mode built CRDT updates with no remote target | fixed | `remote.is_remote()` is checked first | spec-182 |
+| Commands cloned whole text payloads | fixed | `mem::replace` moves the command out of the queue | spec-182 |
+| Containers, headers, avatars, CTAs and labels were duplicated | fixed | `surface_frame`, `panel_header`, `avatar`, `picker_cell`, `primary_button`, `secondary_button`; duplicate label/wrapper removed | spec-182 |
+| Comment layout numbers were hardcoded | fixed | semantic `COMMENT_*` / `DISCUSSION_*` constants | spec-182 |
+| Anchor rebasing after text edits | deferred | outside the initial anchor scope; the block index now makes it implementable | `spec-131`, spec-182 |
+| Local persistence on a background thread | deferred | the local transport is in-process and debounced; the remote path is the blocking seam and is fixed | spec-182 |
+| Per-block undo patches | deferred | page patches already bound typing bursts; independent of comments | spec-146, spec-182 |
+
 ## 3. Deferred with a documented plan
 
 | Finding | Why deferred | Where it is tracked |

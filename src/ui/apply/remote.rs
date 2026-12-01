@@ -122,6 +122,7 @@ impl NotionApp {
             || !diff.removed.is_empty()
             || diff.reordered
             || diff.settings_changed
+            || diff.comments_changed
             || diff.changed.len() != 1
         {
             return false;
@@ -314,6 +315,11 @@ impl NotionApp {
                 {
                     set_block_text(&mut page.blocks, &block_id, &text);
                 }
+            }
+            comment @ (RemoteResult::CommentCreated { .. }
+            | RemoteResult::CommentStateChanged { .. }
+            | RemoteResult::CommentDeleted { .. }) => {
+                self.apply_comment_result(comment);
             }
         }
     }

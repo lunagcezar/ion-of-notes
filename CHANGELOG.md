@@ -6,6 +6,31 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Comments - spec-182 persistence, frame cost and shared surfaces
+
+- Added `CommentStateInput` and `PATCH /api/v2/comments/{id}/state` for
+  resolve, read, mute, reaction and edit; the actor is resolved by the server.
+- Comment creates, updates, deletes and attachment uploads now run on the
+  remote worker with optimistic rows, rollback and a pending attachment state.
+- `PageDiff::comments_changed` makes the workspace diff observe the v2 comment
+  collection without racing the comment API.
+- Comment identity no longer uses `"Local user"` as a display name or reaction
+  owner; the authenticated member id is used.
+- Attachment-only comments are accepted by both page and inline composers.
+- One cached `PageCommentProjection` now feeds threads, counters, marks and
+  page rows; grouping and reply ordering use indexes instead of repeated
+  linear scans.
+- Comment highlights use an interval sweep with a no-marks fast path; excerpts
+  no longer copy the whole block twice.
+- Nested blocks receive their real tree order in comment projection.
+- Sidebar rows and emoji/icon picker filters are cached by revision/query.
+- Local mode skips CRDT work when there is no remote target, and command
+  application moves text commands instead of cloning them.
+- Added shared `surface_frame`, `panel_header`, `avatar`, `picker_cell`,
+  `primary_button` and `secondary_button`; removed the duplicate sidebar
+  `section_label` and the reaction-chip wrapper.
+- Added semantic `COMMENT_*` and `DISCUSSION_*` layout tokens.
+
 ### Security - spec-115 resource-scoped authorization
 
 - Added `server::authorization`: every nested resource (block, comment,

@@ -41,7 +41,9 @@ pub(super) fn execute(
     url: &str,
     headers: &BTreeMap<String, String>,
     body: Option<&str>,
+    body_bytes: Option<&[u8]>,
 ) -> Result<(u16, Option<String>, String), String> {
+    let payload: &[u8] = body_bytes.unwrap_or_else(|| body.unwrap_or("").as_bytes());
     let mut response = match method {
         Method::Get => {
             let mut builder = agent.get(url);
@@ -62,21 +64,21 @@ pub(super) fn execute(
             for (name, value) in headers {
                 builder = builder.header(name, value);
             }
-            builder.send(body.unwrap_or(""))
+            builder.send(payload)
         }
         Method::Put => {
             let mut builder = agent.put(url);
             for (name, value) in headers {
                 builder = builder.header(name, value);
             }
-            builder.send(body.unwrap_or(""))
+            builder.send(payload)
         }
         Method::Patch => {
             let mut builder = agent.patch(url);
             for (name, value) in headers {
                 builder = builder.header(name, value);
             }
-            builder.send(body.unwrap_or(""))
+            builder.send(payload)
         }
     }
     .map_err(|error| error.to_string())?;

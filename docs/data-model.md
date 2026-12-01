@@ -336,7 +336,9 @@ erDiagram
 | `DataSource` | `id`, `title`, `properties`, `parent`, `database_parent` | 033 |
 | `Database` | `id`, `title`, `data_sources`, `parent`, `is_inline` | 033 |
 | `View` | `id`, `data_source_id`, `name`, `type`, `filter`, `sorts`, `configuration` | 034 |
-| `Comment` | `id`, `parent`, `discussion_id`, `rich_text`, `attachments`, `display_name` | 035 |
+| `Comment` | `id`, `parent`, `discussion_id`, `rich_text`, `attachments`, `display_name`, `resolved`, `read`, `muted`, `reactions` | 035, 182 |
+| `CommentInput` | `parent`, `discussion_id`, `property_id`, `anchor`, `rich_text`, `attachments`, `display_name` | 035 |
+| `CommentStateInput` | optional `resolved`, `read`, `muted`, `reaction.emoji`, `rich_text`; the actor for a reaction comes from the connection | 182 |
 | `User` | `id`, `type` (person/bot), `name`, `avatar_url`, profile/bot fields | 035 |
 | `FileObject` | `type` (file/file_upload/external), URL or upload id | 035 |
 | `FileUpload` | `id`, `status`, `filename`, `content_type`, `content_length`, URLs, `created_by`, `page_id`; the body lives in the uploads directory | 035, 138 |

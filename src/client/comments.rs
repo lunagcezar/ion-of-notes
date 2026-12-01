@@ -1,4 +1,49 @@
 use super::*;
+use std::path::Path;
+
+/// Largest comment attachment accepted before reading it into memory. The
+/// workspace bot limit is the same value (spec-182).
+pub const MAX_COMMENT_ATTACHMENT_BYTES: u64 = 5_242_880;
+
+/// Upload one local file and return the attachment input for a comment.
+///
+/// The size is checked from metadata before `read`, so a huge file is rejected
+/// without allocating it. The same helper is used by the UI thread (local mode)
+/// and by the remote worker.
+pub fn upload_comment_attachment<A: RequestTransport>(
+    client: &mut Client<A>,
+    path: &Path,
+    page_id: Option<&str>,
+) -> Result<(AttachmentInput, FileUpload), ClientError> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|error| ClientError::Encode(format!("could not read attachment: {error}")))?;
+    if metadata.len() > MAX_COMMENT_ATTACHMENT_BYTES {
+        return Err(ClientError::Encode(format!(
+            "attachment is larger than {} bytes",
+            MAX_COMMENT_ATTACHMENT_BYTES
+        )));
+    }
+    let bytes = std::fs::read(path)
+        .map_err(|error| ClientError::Encode(format!("could not read attachment: {error}")))?;
+    let filename = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_string);
+    let upload = client.create_file_upload_v2(&FileUploadInput {
+        filename,
+        content_type: None,
+        content_length: Some(bytes.len() as u64),
+        page_id: page_id.map(str::to_string),
+    })?;
+    client.send_file_upload_bytes_v2(&upload.id, &bytes)?;
+    let upload = client.complete_file_upload_v2(&upload.id)?;
+    Ok((
+        AttachmentInput {
+            file_upload_id: upload.id.clone(),
+        },
+        upload,
+    ))
+}
 
 impl<A: RequestTransport> Client<A> {
     fn comments_path(page: Option<&str>, block: Option<&str>) -> String {
@@ -51,6 +96,22 @@ impl<A: RequestTransport> Client<A> {
         self.call_v2(request)
     }
 
+    /// Persist a state-only comment change (resolve, read, mute, reaction or
+    /// text edit) without re-sending the body contract (spec-182).
+    pub fn update_comment_state_v2(
+        &mut self,
+        id: &str,
+        input: &CommentStateInput,
+    ) -> Result<CommentDto, ClientError> {
+        let body = encode_body(input)?;
+        let request = self.v2_request(
+            Method::Patch,
+            format!("/api/v2/comments/{id}/state"),
+            Some(body),
+        )?;
+        self.call_v2(request)
+    }
+
     pub fn delete_comment_v2(&mut self, id: &str) -> Result<CommentDto, ClientError> {
         let request = self.v2_request(Method::Delete, format!("/api/v2/comments/{id}"), None)?;
         self.call_v2(request)
@@ -99,7 +160,6 @@ impl<A: RequestTransport> Client<A> {
             format!("/api/v2/file_uploads/{id}/send"),
             None,
         )?;
-        request.body = Some(String::from_utf8_lossy(content).into_owned());
         request.body_bytes = Some(content.to_vec());
         self.call_v2(request)
     }

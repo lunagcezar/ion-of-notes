@@ -232,6 +232,30 @@ pub(crate) const MENU_HINT_SIZE: f32 = SPACE_12;
 pub(crate) const ICON_RADIUS: u8 = 4;
 pub(crate) const RADIUS_PILL: u8 = 14;
 
+// ---- Comments and discussions --------------------------------------------
+
+/// Width of the anchored block-comment popup.
+pub(crate) const COMMENT_POPOVER_WIDTH: f32 = 360.0;
+/// Height of the scrolling thread list inside the block popup.
+pub(crate) const COMMENT_POPOVER_MAX_HEIGHT: f32 = 220.0;
+/// Viewport space kept free on the right of the block popup.
+pub(crate) const COMMENT_POPOVER_SCREEN_RESERVE_X: f32 = 400.0;
+/// Viewport space kept free below the block popup.
+pub(crate) const COMMENT_POPOVER_SCREEN_RESERVE_Y: f32 = 240.0;
+/// Width of the mention picker opened from a comment composer.
+pub(crate) const COMMENT_MENTION_MENU_WIDTH: f32 = 300.0;
+/// Width of the emoji reaction menu.
+pub(crate) const COMMENT_REACTION_MENU_WIDTH: f32 = 320.0;
+/// Height of the emoji grid inside the reaction menu.
+pub(crate) const COMMENT_REACTION_GRID_HEIGHT: f32 = 220.0;
+/// Width of the right-side discussion panel.
+pub(crate) const DISCUSSION_PANEL_WIDTH: f32 = 420.0;
+/// Space reserved below the discussion list for the pinned composer.
+pub(crate) const DISCUSSION_LIST_RESERVE: f32 = 220.0;
+pub(crate) const DISCUSSION_LIST_MIN_HEIGHT: f32 = 120.0;
+/// Minimum width left for the composer text field beside its icon row.
+pub(crate) const COMMENT_COMPOSER_MIN_WIDTH: f32 = 120.0;
+
 // ---- Pickers, templates and avatars ---------------------------------------
 
 /// Floating page-icon picker dialog size and position (spec-160).

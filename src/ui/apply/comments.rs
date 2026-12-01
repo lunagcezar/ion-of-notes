@@ -1,0 +1,428 @@
+//! Comment write path: optimistic local state, the remote worker and the
+//! comment-specific API (spec-182).
+//!
+//! Comment state lives outside the page tree, so it is persisted through
+//! `PATCH /api/v2/comments/{id}/state` rather than a full workspace replace.
+//! Every helper here keeps `last_committed.comments` in step so the debounced
+//! workspace diff cannot race the comment request.
+
+use crate::model::{
+    CommentDisplayNameDto, CommentDto, CommentInput, CommentReactionToggle, CommentStateInput,
+    RichText, UserRef, now_iso,
+};
+use crate::ui::remote_worker::{RemoteCommand, RemoteResult};
+use std::path::Path;
+use uuid::Uuid;
+
+use super::super::app::NotionApp;
+
+/// One boolean flag on a comment that can be toggled from the row menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CommentFlag {
+    Resolved,
+    Read,
+    Muted,
+}
+
+impl NotionApp {
+    /// Apply and persist one state-only comment change.
+    pub(super) fn update_comment_state(&mut self, id: &str, input: CommentStateInput) {
+        if input.is_empty() {
+            return;
+        }
+        let previous = self
+            .workspace
+            .comments
+            .iter()
+            .find(|comment| comment.id == id)
+            .cloned();
+        self.apply_comment_state_local(id, &input);
+        self.comments.borrow_mut().invalidate();
+        let Some(previous) = previous else {
+            // Legacy page comments persist through the page PATCH.
+            return;
+        };
+        self.sync_committed_comments();
+        if self.remote.worker.is_some() {
+            let queued = self.remote.worker.as_ref().is_some_and(|worker| {
+                worker.send(RemoteCommand::UpdateCommentState {
+                    id: id.to_string(),
+                    input: input.clone(),
+                    previous: Some(previous.clone()),
+                })
+            });
+            if !queued {
+                self.restore_comment(previous);
+                self.page_status = Some("The comment could not be queued for the server.".into());
+            }
+            return;
+        }
+        match self.client.update_comment_state_v2(id, &input) {
+            Ok(comment) => self.replace_comment(comment),
+            Err(error) => {
+                self.restore_comment(previous);
+                self.page_status = Some(error.to_string());
+            }
+        }
+    }
+
+    /// Toggle resolve, read or mute and persist the new value.
+    pub(super) fn toggle_comment_flag(&mut self, id: &str, flag: CommentFlag) {
+        let Some(value) = self.comment_flag_value(id, flag) else {
+            return;
+        };
+        let mut input = CommentStateInput::default();
+        match flag {
+            CommentFlag::Resolved => input.resolved = Some(!value),
+            CommentFlag::Read => input.read = Some(!value),
+            CommentFlag::Muted => input.muted = Some(!value),
+        }
+        self.update_comment_state(id, input);
+    }
+
+    /// Toggle the current member's single reaction on a comment.
+    pub(super) fn toggle_comment_reaction(&mut self, id: &str, emoji: &str) {
+        self.update_comment_state(
+            id,
+            CommentStateInput {
+                reaction: Some(CommentReactionToggle {
+                    emoji: emoji.to_string(),
+                }),
+                ..CommentStateInput::default()
+            },
+        );
+    }
+
+    /// Persist an edited comment body.
+    pub(super) fn edit_comment(&mut self, id: &str, text: String) {
+        self.update_comment_state(
+            id,
+            CommentStateInput {
+                rich_text: Some(vec![RichText::text(text)]),
+                ..CommentStateInput::default()
+            },
+        );
+    }
+
+    /// Create a comment. In remote mode the row is inserted immediately with a
+    /// pending id, uploaded and confirmed by the worker; local mode runs the
+    /// in-process store synchronously (spec-182).
+    pub(super) fn submit_comment(
+        &mut self,
+        input: CommentInput,
+        attachment_path: Option<String>,
+        page_id: &str,
+    ) -> bool {
+        if self.remote.worker.is_some() {
+            let temp_id = format!("pending-{}", Uuid::new_v4());
+            let pending = self.pending_comment(&temp_id, &input, attachment_path.is_some());
+            self.workspace.comments.push(pending);
+            self.sync_committed_comments();
+            self.comments.borrow_mut().invalidate();
+            let sent = self.remote.worker.as_ref().is_some_and(|worker| {
+                worker.send(RemoteCommand::CreateComment {
+                    temp_id: temp_id.clone(),
+                    page_id: page_id.to_string(),
+                    input: input.clone(),
+                    attachment_path: attachment_path.clone(),
+                })
+            });
+            if sent {
+                return true;
+            }
+            self.workspace
+                .comments
+                .retain(|comment| comment.id != temp_id);
+            self.sync_committed_comments();
+            self.comments.borrow_mut().invalidate();
+            self.page_status = Some("The comment could not be queued for the server.".into());
+            return false;
+        }
+
+        let mut input = input;
+        if let Some(path) = attachment_path {
+            match crate::client::upload_comment_attachment(
+                &mut self.client,
+                Path::new(&path),
+                Some(page_id),
+            ) {
+                Ok((attachment, upload)) => {
+                    input.attachments.push(attachment);
+                    self.workspace.file_uploads.push(upload.clone());
+                    self.last_committed.file_uploads.push(upload);
+                }
+                Err(error) => {
+                    self.inline_comment_status = Some(error.to_string());
+                    return false;
+                }
+            }
+        }
+        match self.client.create_comment_v2(&input) {
+            Ok(comment) => {
+                self.insert_comment(comment);
+                true
+            }
+            Err(error) => {
+                self.inline_comment_status = Some(error.to_string());
+                false
+            }
+        }
+    }
+
+    /// Remove a comment locally and on the server.
+    pub(super) fn delete_comment(&mut self, id: &str) {
+        if let Some(previous) = self
+            .workspace
+            .comments
+            .iter()
+            .find(|comment| comment.id == id)
+            .cloned()
+        {
+            self.workspace.comments.retain(|comment| comment.id != id);
+            self.sync_committed_comments();
+            self.comments.borrow_mut().invalidate();
+            if self.remote.worker.is_some() {
+                let sent = self.remote.worker.as_ref().is_some_and(|worker| {
+                    worker.send(RemoteCommand::DeleteComment {
+                        id: id.to_string(),
+                        previous: previous.clone(),
+                    })
+                });
+                if !sent {
+                    self.restore_comment(previous);
+                    self.page_status =
+                        Some("The comment could not be queued for the server.".into());
+                }
+                return;
+            }
+            match self.client.delete_comment_v2(id) {
+                Ok(_) => {
+                    self.page_status = Some(crate::i18n::t("comment_deleted"));
+                }
+                Err(error) => {
+                    self.restore_comment(previous);
+                    self.page_status = Some(error.to_string());
+                }
+            }
+            return;
+        }
+        if let Some(page) = self.workspace.page_mut(&self.current_page) {
+            page.comments.retain(|comment| comment.id != id);
+        }
+    }
+
+    /// Replace a temporary or stale DTO with the server row.
+    pub(super) fn replace_comment(&mut self, comment: CommentDto) {
+        if let Some(slot) = self
+            .workspace
+            .comments
+            .iter_mut()
+            .find(|existing| existing.id == comment.id)
+        {
+            *slot = comment;
+        } else {
+            self.workspace.comments.push(comment);
+        }
+        self.sync_committed_comments();
+        self.comments.borrow_mut().invalidate();
+    }
+
+    /// Insert a new comment returned by the server.
+    pub(super) fn insert_comment(&mut self, comment: CommentDto) {
+        self.workspace.comments.push(comment);
+        self.sync_committed_comments();
+        self.comments.borrow_mut().invalidate();
+    }
+
+    /// Restore a comment after a failed update or delete.
+    pub(super) fn restore_comment(&mut self, comment: CommentDto) {
+        if let Some(slot) = self
+            .workspace
+            .comments
+            .iter_mut()
+            .find(|existing| existing.id == comment.id)
+        {
+            *slot = comment;
+        } else {
+            self.workspace.comments.push(comment);
+        }
+        self.sync_committed_comments();
+        self.comments.borrow_mut().invalidate();
+    }
+
+    /// Remove a temporary comment when its create request failed.
+    pub(super) fn remove_pending_comment(&mut self, temp_id: &str) {
+        self.workspace
+            .comments
+            .retain(|comment| comment.id != temp_id);
+        self.sync_committed_comments();
+        self.comments.borrow_mut().invalidate();
+    }
+
+    /// Apply a worker result that targets the comment collection.
+    pub(super) fn apply_comment_result(&mut self, result: RemoteResult) {
+        match result {
+            RemoteResult::CommentCreated { temp_id, result } => match result {
+                Ok((comment, upload)) => {
+                    self.remove_pending_comment(&temp_id);
+                    if let Some(upload) = upload {
+                        self.workspace.file_uploads.push(upload.clone());
+                        self.last_committed.file_uploads.push(upload);
+                    }
+                    self.insert_comment(comment);
+                    self.inline_comment_status = Some(crate::i18n::t("comment_added"));
+                    self.page_status = Some(crate::i18n::t("comment_added"));
+                }
+                Err(error) => {
+                    self.remove_pending_comment(&temp_id);
+                    self.inline_comment_status = Some(error);
+                }
+            },
+            RemoteResult::CommentStateChanged { previous, result } => match result {
+                Ok(comment) => self.replace_comment(comment),
+                Err(error) => {
+                    if let Some(previous) = previous {
+                        self.restore_comment(previous);
+                    }
+                    self.page_status = Some(error);
+                }
+            },
+            RemoteResult::CommentDeleted { previous, result } => match result {
+                Ok(_) => {
+                    self.page_status = Some(crate::i18n::t("comment_deleted"));
+                }
+                Err(error) => {
+                    self.restore_comment(previous);
+                    self.page_status = Some(error);
+                }
+            },
+            _ => {}
+        }
+    }
+
+    fn sync_committed_comments(&mut self) {
+        self.last_committed.comments = self.workspace.comments.clone();
+    }
+
+    fn comment_flag_value(&self, id: &str, flag: CommentFlag) -> Option<bool> {
+        if let Some(comment) = self
+            .workspace
+            .comments
+            .iter()
+            .find(|comment| comment.id == id)
+        {
+            return Some(match flag {
+                CommentFlag::Resolved => comment.resolved,
+                CommentFlag::Read => comment.read,
+                CommentFlag::Muted => comment.muted,
+            });
+        }
+        self.workspace
+            .page(&self.current_page)
+            .and_then(|page| page.comments.iter().find(|comment| comment.id == id))
+            .map(|comment| match flag {
+                CommentFlag::Resolved => comment.resolved,
+                CommentFlag::Read => comment.read,
+                CommentFlag::Muted => comment.muted,
+            })
+    }
+
+    fn apply_comment_state_local(&mut self, id: &str, input: &CommentStateInput) {
+        let member = self.current_member_id();
+        if let Some(comment) = self
+            .workspace
+            .comments
+            .iter_mut()
+            .find(|comment| comment.id == id)
+        {
+            apply_dto_state(comment, input, &member);
+            return;
+        }
+        if let Some(page) = self.workspace.page_mut(&self.current_page)
+            && let Some(comment) = page.comments.iter_mut().find(|comment| comment.id == id)
+        {
+            if let Some(resolved) = input.resolved {
+                comment.resolved = resolved;
+            }
+            if let Some(read) = input.read {
+                comment.read = read;
+            }
+            if let Some(muted) = input.muted {
+                comment.muted = muted;
+            }
+            if let Some(toggle) = &input.reaction {
+                crate::ui::comments::toggle_user_reaction(
+                    &mut comment.reactions,
+                    &toggle.emoji,
+                    &member,
+                );
+            }
+            if let Some(rich_text) = &input.rich_text {
+                comment.text = rich_text
+                    .iter()
+                    .map(RichText::plain_text)
+                    .collect::<Vec<_>>()
+                    .join("");
+            }
+        }
+    }
+
+    fn pending_comment(
+        &self,
+        temp_id: &str,
+        input: &CommentInput,
+        has_attachment: bool,
+    ) -> CommentDto {
+        let member = self.current_member_id();
+        let display = self
+            .sharing
+            .members
+            .iter()
+            .find(|candidate| candidate.id == member)
+            .map(|candidate| CommentDisplayNameDto {
+                r#type: "user".to_string(),
+                resolved_name: candidate.name.clone(),
+            });
+        CommentDto {
+            object: "comment".to_string(),
+            id: temp_id.to_string(),
+            parent: input.parent.clone(),
+            discussion_id: input
+                .discussion_id
+                .clone()
+                .unwrap_or_else(|| format!("discussion-{temp_id}")),
+            property_id: input.property_id.clone(),
+            anchor: input.anchor.clone(),
+            created_time: now_iso(),
+            last_edited_time: now_iso(),
+            created_by: UserRef::new(member),
+            rich_text: input.rich_text.clone(),
+            attachments: Vec::new(),
+            display_name: display,
+            has_pending_attachments: has_attachment,
+            resolved: false,
+            read: false,
+            muted: false,
+            reactions: Vec::new(),
+        }
+    }
+}
+
+fn apply_dto_state(comment: &mut CommentDto, input: &CommentStateInput, member: &str) {
+    if let Some(resolved) = input.resolved {
+        comment.resolved = resolved;
+    }
+    if let Some(read) = input.read {
+        comment.read = read;
+    }
+    if let Some(muted) = input.muted {
+        comment.muted = muted;
+    }
+    if let Some(toggle) = &input.reaction {
+        crate::ui::comments::toggle_user_reaction(&mut comment.reactions, &toggle.emoji, member);
+    }
+    if let Some(rich_text) = &input.rich_text {
+        comment.rich_text = rich_text.clone();
+        comment.last_edited_time = now_iso();
+    }
+}

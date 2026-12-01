@@ -19,6 +19,7 @@ impl NotionApp {
             Command::Undo => {
                 if let Some(entry) = self.undo_stack.pop() {
                     entry.undo(&mut self.workspace);
+                    self.comments.borrow_mut().invalidate();
                     self.redo_stack.push(entry);
                 }
                 had_undo_redo = true;
@@ -26,6 +27,7 @@ impl NotionApp {
             Command::Redo => {
                 if let Some(entry) = self.redo_stack.pop() {
                     entry.redo(&mut self.workspace);
+                    self.comments.borrow_mut().invalidate();
                     self.undo_stack.push(entry);
                 }
                 had_undo_redo = true;

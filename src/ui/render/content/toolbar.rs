@@ -5,7 +5,7 @@
 //! is mutated here.
 
 use crate::model::{Block, BlockKind};
-use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
+use egui::{Align2, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::ui::constants::{
     BLOCK_TYPE_MENU_MAX_HEIGHT, BLOCK_TYPE_MENU_WIDTH, FONT_CAPTION, FONT_MICRO, FONT_ROW,
@@ -32,6 +32,7 @@ use super::super::super::icons::{
 };
 use super::super::super::palette::{Palette, TEXT_COLOR_NAMES, text_color as palette_text_color};
 use super::super::super::view::ViewState;
+use super::super::super::widgets::primary_button_auto;
 use super::blocks::TextSelection;
 
 /// A page title/icon pair shown as a recent link target.
@@ -673,17 +674,7 @@ fn render_link_panel(
             if field.changed() {
                 commands.push(Command::SetInlineLinkInput(value.clone()));
             }
-            let apply = ui
-                .add(
-                    egui::Button::new(
-                        egui::RichText::new("Apply link")
-                            .size(FONT_CAPTION)
-                            .color(Color32::WHITE),
-                    )
-                    .fill(palette.accent)
-                    .corner_radius(CornerRadius::same(MENU_ROW_RADIUS)),
-                )
-                .clicked()
+            let apply = ui.add(primary_button_auto("Apply link", palette)).clicked()
                 || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
             if apply && !value.trim().is_empty() {
                 apply_link(target, value.trim(), commands);

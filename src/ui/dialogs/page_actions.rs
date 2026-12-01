@@ -6,13 +6,13 @@
 use crate::i18n;
 use crate::model::{Page, Workspace};
 use crate::ui::constants as metrics;
-use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Sense, Stroke, Vec2};
+use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Sense, Vec2};
 
 use super::super::commands::{Command, FontStyle, SidebarCmd};
 use super::super::format::format_timestamp;
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
-use super::super::widgets::{menu_button, toggle_button};
+use super::super::widgets::{SurfaceKind, menu_button, surface_frame, toggle_button};
 
 fn action_items(view: &ViewState) -> Vec<(String, &'static str, Command)> {
     vec![
@@ -85,13 +85,7 @@ pub(crate) fn render_page_actions(
             screen.right() - metrics::PAGE_ACTIONS_RIGHT_INSET,
             screen.top() + metrics::PAGE_ACTIONS_TOP,
         ))
-        .frame(
-            egui::Frame::NONE
-                .fill(palette.content)
-                .corner_radius(CornerRadius::same(metrics::DIALOG_RADIUS))
-                .inner_margin(Margin::same(metrics::DIALOG_PADDING as i8))
-                .stroke(Stroke::new(metrics::STROKE_HAIRLINE, palette.border)),
-        )
+        .frame(surface_frame(palette, SurfaceKind::Dialog))
         .show(ctx, |ui| {
             // Search actions field (filters the list below).
             let id = egui::Id::unique("page_actions_query");
@@ -309,13 +303,7 @@ pub(crate) fn render_version_history(
             metrics::VERSION_DIALOG_HEIGHT,
         ))
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-        .frame(
-            egui::Frame::NONE
-                .fill(palette.content)
-                .corner_radius(CornerRadius::same(metrics::DIALOG_RADIUS))
-                .inner_margin(Margin::same(metrics::DIALOG_WIDE_PADDING as i8))
-                .stroke(Stroke::new(metrics::STROKE_HAIRLINE, palette.border)),
-        )
+        .frame(surface_frame(palette, SurfaceKind::Dialog))
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(

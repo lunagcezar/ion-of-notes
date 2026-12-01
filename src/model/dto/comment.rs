@@ -96,3 +96,40 @@ pub struct CommentInput {
     #[serde(default)]
     pub display_name: Option<super::super::CommentDisplayName>,
 }
+
+/// One reaction toggle requested by the current actor. The actor is always
+/// resolved by the server; the client never supplies an identity here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentReactionToggle {
+    pub emoji: String,
+}
+
+/// Mutable comment state that is not part of the comment body contract.
+///
+/// A single `PATCH /api/v2/comments/{id}/state` request carries only the
+/// fields the user changed. Editing the text, resolving, marking read,
+/// muting and reacting are separate operations in the domain even though they
+/// share one persistence shape (spec-182).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentStateInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<CommentReactionToggle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rich_text: Option<Vec<RichText>>,
+}
+
+impl CommentStateInput {
+    pub fn is_empty(&self) -> bool {
+        self.resolved.is_none()
+            && self.read.is_none()
+            && self.muted.is_none()
+            && self.reaction.is_none()
+            && self.rich_text.is_none()
+    }
+}

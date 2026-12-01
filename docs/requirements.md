@@ -497,6 +497,14 @@ capabilities) is implemented; the rest are planned.
   reactions share the reaction chip, mentions keep their menu open on focus,
   cancel is removed and marker clicks/hover target one range (implemented in
   `spec-181`).
+- FR-148: Resolve/read/mute/reaction/edit persist through the comment state API,
+  remote comment writes and uploads run off the UI thread with optimistic rows,
+  author/reaction identity is the authenticated member, and attachment-only
+  comments are accepted (implemented in `spec-182`).
+- FR-149: One cached comment projection feeds every surface, nested block order
+  is respected, comment highlight layout is a single interval sweep, sidebar
+  rows and picker filters are cached, and comment chrome/CTAs/avatars use the
+  shared widgets and semantic layout tokens (implemented in `spec-182`).
 
 ## 2. Non-functional requirements
 
@@ -711,6 +719,8 @@ capabilities) is implemented; the rest are planned.
 | FR-145 (implemented)          | `spec-179-reaction-chips-and-picker-reuse.md` |
 | FR-146 (implemented)          | `spec-180-picker-components-and-reaction-polish.md` |
 | FR-147 (implemented)          | `spec-181-inline-comment-focus-and-picker-parity.md` |
+| FR-148 (implemented)          | `spec-182-comment-persistence-and-frame-cost.md` |
+| FR-149 (implemented)          | `spec-182-comment-persistence-and-frame-cost.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

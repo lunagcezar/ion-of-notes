@@ -224,13 +224,14 @@ locales/           en.yml, pt-BR.yml, eo.yml key tables
     app.rs         NotionApp struct, new(), eframe::App shell, preview hook
     apply.rs       facade: apply_commands + shared helpers
     apply/         navigation, library, sharing, blocks, workspace, tabs, ai,
-                   settings, page_actions, crdt, server
+                   settings, page_actions, comments, crdt, server
     render.rs      facade for the render submodules
     render/
       chrome.rs    tab strip and window controls
       sidebar.rs   search, Library/Settings, favorites, tree, bottom group
       content.rs   facade: render_content entry point
-      content/     page, blocks, cursors, height index, selection toolbar
+      content/     page, page_comments, blocks, cursors, height index,
+                   selection toolbar
       library.rs   Library table and tabs
       database.rs  inline table / board database
     dialogs.rs     facade for the dialog submodules
@@ -245,8 +246,8 @@ locales/           en.yml, pt-BR.yml, eo.yml key tables
       search_window.rs  shared search / new-tab windows
       onboarding.rs     “What is this space for?” first-run modal
       templates.rs      starter template library window
-    widgets.rs     shared popover frame, menu row, toggle, section label
-    comments.rs    inline comment thread projection for the page panel
+    widgets.rs     shared surfaces, headers, avatars, picker cells and buttons
+    comments.rs    cached comment projection: threads, counts, marks, page rows
     edit_queue.rs  pure commit plan + debounce for per-page writes
     invite.rs      pure invite email parsing/validation/name derivation
     library_filter.rs pure Library tab filtering
@@ -600,8 +601,11 @@ server). Specs 030–038 are implemented: `/api/v2`, required
 `Ion-Of-Notes-Version`, Bearer auth, `ApiError`,
 capabilities, request IDs, `ListResponse` and opaque cursors, rich text/blocks,
 typed properties/data sources, views, comments/users/files, signed webhook
-delivery and the operational rate/size/block contract with retry guidance. v1
-routes stay stable. Full analysis: `docs/public-api-analysis.md`.
+delivery and the operational rate/size/block contract with retry guidance. A
+comment's resolve/read/mute/reaction/edit state uses
+`PATCH /api/v2/comments/{id}/state`, and the reaction owner is always the
+authenticated connection (spec-182). v1 routes stay stable. Full analysis:
+`docs/public-api-analysis.md`.
 
 ## Code Conventions
 

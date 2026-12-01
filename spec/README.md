@@ -220,6 +220,7 @@ Status vocabulary:
 | [179](spec-179-reaction-chips-and-picker-reuse.md) | Reaction chips, shared picker and comment layout polish | implemented | Aggregated reactions, full picker reuse, alignment, attachments |
 | [180](spec-180-picker-components-and-reaction-polish.md) | Picker components, implicit add-block and reaction polish | implemented | Tab components, block reactions, local dates |
 | [181](spec-181-inline-comment-focus-and-picker-parity.md) | Inline comment focus and picker container parity | implemented | Range focus, counter offset, shared picker height, shared chips |
+| [182](spec-182-comment-persistence-and-frame-cost.md) | Comment persistence, frame cost and shared surfaces | implemented | State API, worker writes, cached projection, interval sweep, shared components |
 
 ## 3. Work status
 

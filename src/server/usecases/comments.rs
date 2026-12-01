@@ -5,8 +5,9 @@ use super::super::events::DomainEvent;
 use super::UseCaseError;
 use crate::collab::ChangeOp;
 use crate::model::{
-    AttachmentInput, CommentAnchor, CommentAttachment, CommentDisplayName, CommentDisplayNameDto,
-    CommentDto, CommentInput, FileObject, ParentDto, UploadStatus, now_iso,
+    AttachmentInput, BlockReaction, CommentAnchor, CommentAttachment, CommentDisplayName,
+    CommentDisplayNameDto, CommentDto, CommentInput, CommentStateInput, FileObject, ParentDto,
+    UploadStatus, now_iso,
 };
 
 /// The documented per-comment attachment limit.
@@ -139,6 +140,87 @@ pub(in crate::server) fn update_comment(
         data: serde_json::json!({ "parent": dto.parent }).to_string(),
     });
     Ok(dto)
+}
+
+/// Persist a state-only change (resolve, read, mute, reaction or edit) for one
+/// comment. The actor is taken from the authenticated connection, never from
+/// the request body, so reaction identity cannot be spoofed (spec-182).
+pub(in crate::server) fn update_comment_state(
+    server: &mut WorkspaceServer,
+    id: &str,
+    input: CommentStateInput,
+) -> Result<CommentDto, UseCaseError> {
+    if input.is_empty() {
+        return Err(UseCaseError::Invalid(
+            "a comment state update needs at least one field".to_string(),
+        ));
+    }
+    let existing = server
+        .workspace
+        .comments
+        .iter()
+        .find(|comment| comment.id == id)
+        .cloned()
+        .ok_or_else(|| UseCaseError::NotFound("comment not found".to_string()))?;
+    let page_id = resolve_parent_page(server, &existing.parent)?;
+    let actor = server.current_actor();
+    let dto = {
+        let Some(comment) = server.workspace.comments.iter_mut().find(|c| c.id == id) else {
+            return Err(UseCaseError::NotFound("comment not found".to_string()));
+        };
+        if let Some(resolved) = input.resolved {
+            comment.resolved = resolved;
+        }
+        if let Some(read) = input.read {
+            comment.read = read;
+        }
+        if let Some(muted) = input.muted {
+            comment.muted = muted;
+        }
+        if let Some(toggle) = input.reaction {
+            toggle_reaction(&mut comment.reactions, &toggle.emoji, &actor);
+        }
+        if let Some(rich_text) = input.rich_text {
+            if rich_text.is_empty() && comment.attachments.is_empty() {
+                return Err(UseCaseError::Invalid(
+                    "a comment needs text or an attachment".to_string(),
+                ));
+            }
+            comment.rich_text = rich_text;
+            comment.last_edited_time = now_iso();
+        }
+        comment.clone()
+    };
+    server
+        .write(ChangeOp::Update, &page_id)
+        .map_err(|error| UseCaseError::Storage(error.to_string()))?;
+    server.notify(DomainEvent::CommentUpdated {
+        comment_id: dto.id.clone(),
+        data: serde_json::json!({ "parent": dto.parent }).to_string(),
+    });
+    Ok(dto)
+}
+
+/// Notion keeps at most one reaction per actor per comment: the same emoji
+/// removes it and a different emoji replaces it (spec-177, spec-182).
+fn toggle_reaction(reactions: &mut Vec<BlockReaction>, emoji: &str, actor: &str) {
+    if let Some(index) = reactions
+        .iter()
+        .position(|reaction| reaction.created_by.as_deref() == Some(actor))
+    {
+        if reactions[index].emoji == emoji {
+            reactions.remove(index);
+        } else {
+            reactions[index].emoji = emoji.to_string();
+        }
+    } else {
+        reactions.push(BlockReaction {
+            emoji: emoji.to_string(),
+            start: 0,
+            end: 0,
+            created_by: Some(actor.to_string()),
+        });
+    }
 }
 
 pub(in crate::server) fn delete_comment(

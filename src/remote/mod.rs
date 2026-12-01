@@ -235,6 +235,7 @@ impl RequestTransport for RemoteRest {
             &url,
             &request.headers,
             request.body.as_deref(),
+            request.body_bytes.as_deref(),
         ) {
             Ok((status, request_id, body)) => ApiResponse {
                 status,

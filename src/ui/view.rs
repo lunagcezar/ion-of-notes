@@ -89,13 +89,16 @@ pub(super) struct SettingsView {
 #[derive(Clone)]
 pub(super) struct ViewState {
     pub(super) current_page: String,
+    /// Cached threads, counters, marks and page-level rows for `current_page`.
+    pub(super) comments: Arc<super::comments::PageCommentProjection>,
+    /// Cached flattened sidebar rows.
+    pub(super) tree_rows: Arc<Vec<super::sidebar_rows::TreeRow>>,
     pub(super) page_icon: String,
     pub(super) remote_cursors: Arc<Vec<Awareness>>,
     pub(super) server: ServerView,
     pub(super) tabs: Vec<String>,
     pub(super) active_tab: usize,
     pub(super) sidebar_open: bool,
-    pub(super) expanded: Arc<HashSet<String>>,
     pub(super) search: SearchView,
     pub(super) settings: SettingsView,
     pub(super) onboarding_open: bool,

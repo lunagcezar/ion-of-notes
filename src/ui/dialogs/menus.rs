@@ -2,13 +2,12 @@
 
 //! App, workspace, grid and slash menus.
 
-use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
+use egui::{Align2, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
 
 use super::super::commands::{Command, SidebarCmd, SidebarMenu};
-use super::super::icons::draw_glyph_centered;
 use super::super::palette::Palette;
 use super::super::view::ViewState;
-use super::super::widgets::{menu_button, popover_frame, popover_frame_compact};
+use super::super::widgets::{avatar_in_rect, menu_button, popover_frame, popover_frame_compact};
 use crate::model::{BlockKind, Workspace};
 use crate::ui::constants::{
     APP_MENU_HINT_WIDTH, APP_MENU_LABEL_WIDTH, APP_MENU_WIDTH, COMPOSE_MENU_LEFT, COMPOSE_MENU_TOP,
@@ -229,9 +228,14 @@ pub(crate) fn render_workspace_menu(
                 .unwrap_or_else(|| "Workspace".to_string());
             ui.horizontal(|ui| {
                 let (avatar, _) = ui.allocate_exact_size(Vec2::splat(SPACE_30), Sense::hover());
-                ui.painter()
-                    .circle_filled(avatar.center(), SPACE_14, palette.accent);
-                draw_glyph_centered(ui.painter(), avatar, "N", FONT_CAPTION, Color32::WHITE);
+                avatar_in_rect(
+                    ui.painter(),
+                    avatar,
+                    &active_name,
+                    "W",
+                    FONT_CAPTION,
+                    palette,
+                );
                 ui.vertical(|ui| {
                     ui.label(
                         egui::RichText::new(active_name)

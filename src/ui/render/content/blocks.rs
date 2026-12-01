@@ -147,23 +147,14 @@ fn apply_inline_shortcuts(
     }
 }
 
-fn mark_state(index: usize, marks: &[CommentMark], hovered: Option<&str>) -> (bool, bool) {
-    let mut active = false;
-    let mut hot = false;
-    for mark in marks {
-        if index >= mark.start && index < mark.end {
-            active = true;
-            if hovered == Some(mark.comment_id.as_str()) {
-                hot = true;
-            }
-        }
-    }
-    (active, hot)
-}
-
 /// Append a run, splitting it where comment markers start/end. Commented
 /// characters get a soft yellow background and underline, like Notion; the
 /// marker of the hovered comment becomes stronger (spec-176).
+///
+/// The previous implementation called a linear mark scan for every character
+/// (`O(text × marks)`). This is a single interval sweep (`O(text + marks)`) and
+/// it returns before building any character buffer when the block has no
+/// marks (spec-182).
 fn append_comment_ranges(
     job: &mut egui::text::LayoutJob,
     text: &str,
@@ -172,32 +163,87 @@ fn append_comment_ranges(
     marks: &[CommentMark],
     hovered: Option<&str>,
 ) {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.is_empty() {
+    if marks.is_empty() {
+        if !text.is_empty() {
+            job.append(text, 0.0, format.clone());
+        }
         return;
     }
+    let local_len = text.chars().count();
+    if local_len == 0 {
+        return;
+    }
+    let mut events: Vec<(usize, i32, bool)> = Vec::with_capacity(marks.len() * 2);
+    for mark in marks {
+        let start = mark.start.saturating_sub(run_start);
+        let end = mark.end.saturating_sub(run_start).min(local_len);
+        if start >= end || start >= local_len {
+            continue;
+        }
+        let hot = hovered == Some(mark.comment_id.as_str());
+        events.push((start, 1, hot));
+        events.push((end, -1, hot));
+    }
+    if events.is_empty() {
+        job.append(text, 0.0, format.clone());
+        return;
+    }
+    // At one index, closing intervals first and opening ones after keeps the
+    // half-open `[start, end)` state correct.
+    events.sort_by_key(|(at, delta, _)| (*at, *delta));
+
+    let mut active = 0i32;
+    let mut hot = 0i32;
+    let mut next = 0usize;
     let mut segment_start = 0usize;
-    let mut state = mark_state(run_start, marks, hovered);
-    for index in 1..=chars.len() {
-        let next = if index < chars.len() {
-            mark_state(run_start + index, marks, hovered)
-        } else {
-            state
-        };
-        if index == chars.len() || next != state {
-            let segment: String = chars[segment_start..index].iter().collect();
-            let mut segment_format = format.clone();
-            if state.0 {
-                let alpha = if state.1 { 110 } else { 40 };
-                segment_format.background = Color32::from_rgba_unmultiplied(255, 212, 0, alpha);
-                let width = if state.1 { 2.0 } else { 1.0 };
-                segment_format.underline = Stroke::new(width, Color32::from_rgb(222, 178, 32));
+    let mut state = (false, false);
+    for (char_index, (byte, _)) in text.char_indices().enumerate() {
+        while next < events.len() && events[next].0 == char_index {
+            let (_, delta, is_hot) = events[next];
+            if delta > 0 {
+                active += 1;
+                if is_hot {
+                    hot += 1;
+                }
+            } else {
+                active -= 1;
+                if is_hot {
+                    hot -= 1;
+                }
             }
-            job.append(&segment, 0.0, segment_format);
-            segment_start = index;
-            state = next;
+            next += 1;
+        }
+        let next_state = (active > 0, hot > 0);
+        if char_index == 0 {
+            state = next_state;
+            continue;
+        }
+        if next_state != state {
+            append_comment_segment(job, &text[segment_start..byte], state, format);
+            segment_start = byte;
+            state = next_state;
         }
     }
+    append_comment_segment(job, &text[segment_start..], state, format);
+}
+
+fn append_comment_segment(
+    job: &mut egui::text::LayoutJob,
+    segment: &str,
+    state: (bool, bool),
+    format: &egui::TextFormat,
+) {
+    if segment.is_empty() {
+        return;
+    }
+    let mut segment_format = format.clone();
+    if state.0 {
+        let alpha = if state.1 { 110 } else { 40 };
+        segment_format.background = Color32::from_rgba_unmultiplied(255, 212, 0, alpha);
+        let width = if state.1 { 2.0 } else { 1.0 };
+        segment_format.underline = Stroke::new(width, Color32::from_rgb(222, 178, 32));
+    }
+    job.append(segment, 0.0, segment_format);
 }
 
 #[allow(clippy::too_many_arguments)]

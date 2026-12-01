@@ -24,6 +24,7 @@ impl NotionApp {
             self.collaboration.crdt.sync_new_blocks(&page);
         }
         self.workspace.blocks_changed();
+        self.comments.borrow_mut().invalidate();
     }
 
     pub(super) fn apply_crdt(&mut self, command: Command) {
@@ -33,12 +34,16 @@ impl NotionApp {
                 block_id,
                 text,
             } => {
-                // Local mode keeps the text in the workspace and commits it
-                // through the debounced REST write; only a remote server needs
-                // the incremental CRDT update (spec-141).
-                if page_id == self.collaboration.page
+                // Comment excerpts quote block text, so a pending projection
+                // must be rebuilt after an edit (spec-182).
+                self.comments.borrow_mut().invalidate();
+                // Only a remote server needs the incremental CRDT update; the
+                // local mode commits through the debounced REST write, so it
+                // must not build a Yrs transaction it would immediately drop
+                // (spec-141, spec-182).
+                if self.remote.is_remote()
+                    && page_id == self.collaboration.page
                     && let Ok(Some(update)) = self.collaboration.crdt.local_text(&block_id, &text)
-                    && self.remote.is_remote()
                 {
                     self.flush_pending_crdt();
                     if !self.dispatch_crdt_update(

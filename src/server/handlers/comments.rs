@@ -6,9 +6,10 @@ use super::super::pagination::PageRequest;
 use super::super::response::{json, query_value, v2_list_response};
 use super::super::usecases::{
     UseCaseError, create_comment, delete_comment, list_comments, update_comment,
+    update_comment_state,
 };
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
-use crate::model::CommentInput;
+use crate::model::{CommentInput, CommentStateInput};
 
 impl WorkspaceServer {
     pub(in crate::server) fn handle_v2_comments(
@@ -55,6 +56,32 @@ impl WorkspaceServer {
             }
             let comment = create_comment(self, input).map_err(use_case_error)?;
             return Ok(Some(json(201, Envelope::ok(comment))));
+        }
+
+        // State-only updates use their own path so a reaction or a resolve
+        // cannot overwrite the comment body by accident (spec-182).
+        if let Some(rest) = path.strip_prefix("/api/v2/comments/")
+            && let Some(id) = rest.strip_suffix("/state")
+        {
+            if id.is_empty() || id.contains('/') {
+                return Err(HandlerError::not_found("comment not found"));
+            }
+            if request.method != Method::Patch {
+                return Err(HandlerError::not_found("unknown route"));
+            }
+            let page_id = self
+                .workspace
+                .comments
+                .iter()
+                .find(|comment| comment.id == id)
+                .and_then(|comment| self.page_for_comment(comment))
+                .ok_or_else(|| HandlerError::not_found("comment not found"))?;
+            if !self.can_access_resource(connection, Some(&page_id), ResourceAccess::Write) {
+                return Err(restricted(&page_id, "write"));
+            }
+            let input: CommentStateInput = body(request)?;
+            let dto = update_comment_state(self, id, input).map_err(use_case_error)?;
+            return Ok(Some(json(200, Envelope::ok(dto))));
         }
 
         let Some(id) = path.strip_prefix("/api/v2/comments/") else {

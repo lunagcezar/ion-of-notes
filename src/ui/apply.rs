@@ -22,6 +22,7 @@ use super::commands::{Command, CommandFamily, PeekMode, SidebarCmd};
 
 mod ai;
 mod blocks;
+mod comments;
 mod crdt;
 mod library;
 mod navigation;
@@ -52,8 +53,38 @@ pub(super) fn set_block_text(blocks: &mut [Block], block_id: &str, text: &str) -
 }
 
 impl NotionApp {
+    /// The authenticated member id used for local reaction ownership and
+    /// author display. It is an identity, never a display name (spec-182).
+    pub(super) fn current_member_id(&self) -> String {
+        let email = self.server.email.trim();
+        if !email.is_empty()
+            && let Some(member) = self
+                .sharing
+                .members
+                .iter()
+                .find(|member| member.email.eq_ignore_ascii_case(email))
+        {
+            return member.id.clone();
+        }
+        self.sharing
+            .members
+            .iter()
+            .find(|member| member.role == crate::collab::Role::Owner)
+            .map(|member| member.id.clone())
+            .unwrap_or_else(|| "m-owner".to_string())
+    }
+
     pub(super) fn view_state(&self) -> ViewState {
         let _span = tracing::trace_span!("ui.view_state").entered();
+        let current_member_id = self.current_member_id();
+        let comments =
+            self.comments
+                .borrow_mut()
+                .get(&self.workspace, &self.current_page, &current_member_id);
+        let tree_rows = self
+            .sidebar_rows
+            .borrow_mut()
+            .get(&self.workspace, &self.expanded);
         let (available_offline, lock_page) = self
             .workspace
             .page(&self.current_page)
@@ -66,6 +97,8 @@ impl NotionApp {
             .unwrap_or_default();
         ViewState {
             current_page: self.current_page.clone(),
+            comments,
+            tree_rows,
             page_icon,
             remote_cursors: Arc::clone(&self.collaboration.remote_awareness),
             server: ServerView {
@@ -86,7 +119,6 @@ impl NotionApp {
             tabs: self.tabs.clone(),
             active_tab: self.active_tab,
             sidebar_open: self.sidebar_open,
-            expanded: Arc::clone(&self.expanded),
             search: SearchView {
                 open: self.search.open,
                 query: self.search.query.clone(),
@@ -134,7 +166,15 @@ impl NotionApp {
                 .pages
                 .iter()
                 .map(|page| page.comments.len())
-                .sum(),
+                .sum::<usize>()
+                + self
+                    .workspace
+                    .comments
+                    .iter()
+                    .filter(|comment| {
+                        matches!(comment.parent, crate::model::ParentDto::Page { .. })
+                    })
+                    .count(),
             slash_for: self.slash_for.clone(),
             slash_pos: self.slash_pos,
             slash_query: self.slash_query.clone(),
@@ -542,6 +582,7 @@ impl NotionApp {
         self.client = client;
         self.remote = RemoteState::for_client(&self.client);
         self.workspace = workspace;
+        self.comments.borrow_mut().invalidate();
         self.last_committed = self.workspace.clone();
         self.current_page = self
             .workspace
@@ -580,6 +621,7 @@ impl NotionApp {
     fn show_workspace(&mut self, target: Workspace) {
         let _ = self.client.replace_workspace(&target);
         self.workspace = target.clone();
+        self.comments.borrow_mut().invalidate();
         self.last_committed = target.clone();
         self.current_page = target
             .pages
@@ -704,7 +746,10 @@ impl NotionApp {
         let mut had_undo_redo = false;
         let mut index = 0;
         while index < commands.len() {
-            let command = commands[index].clone();
+            // Take the command instead of cloning it: editing commands carry
+            // the whole block text, so a clone per frame was measurable
+            // (spec-182). Handlers may still push follow-up commands.
+            let command = std::mem::replace(&mut commands[index], Command::NoOp);
             let locked = self.page_locked();
             let blocked = locked && command.blocked_when_locked();
             if blocked {
@@ -744,6 +789,7 @@ impl NotionApp {
             self.commit_edits(now, true);
             if let Ok(workspace) = self.client.workspace() {
                 self.workspace = workspace;
+                self.comments.borrow_mut().invalidate();
                 self.last_committed = self.workspace.clone();
                 self.pending_edits.flushed();
                 if self.workspace.page(&self.current_page).is_none() {

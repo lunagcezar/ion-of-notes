@@ -52,9 +52,11 @@ pub use block_selection::{
 };
 pub use commands::{PeekMode, frame_may_mutate};
 pub use comments::{
-    CommentMark, InlineCommentView, InlineThreadView, comment_counts, comment_marks_by_block,
-    comment_ranges_by_block, comment_ranges_for_block, inline_comment_input, inline_threads,
-    ordered_comments, page_comment_views, toggle_user_reaction,
+    CommentCache, CommentMark, InlineCommentView, InlineThreadView, PageCommentProjection,
+    ReactionSummary, build_page_comments, comment_counts, comment_marks_by_block,
+    comment_ranges_by_block, comment_ranges_for_block, discussion_for_comment,
+    inline_comment_input, inline_threads, ordered_comments, page_comment_views,
+    toggle_user_reaction,
 };
 pub use crdt::CrdtSession;
 pub use dialogs::search_window::page_matches as search_page_matches;

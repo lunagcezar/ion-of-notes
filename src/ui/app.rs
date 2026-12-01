@@ -188,6 +188,11 @@ pub struct NotionApp {
     pub(super) workspace: Workspace,
     pub(super) last_committed: Workspace,
     pub(super) pending_edits: PendingEdits,
+    /// Cached page comment projection (threads, counts, marks and page rows).
+    /// Invalidated by text/structure/comment mutations (spec-182).
+    pub(super) comments: std::cell::RefCell<crate::ui::comments::CommentCache>,
+    /// Cached flattened sidebar rows (spec-182).
+    pub(super) sidebar_rows: std::cell::RefCell<super::sidebar_rows::SidebarCache>,
     pub(super) current_page: String,
     pub(super) tabs: Vec<String>,
     pub(super) active_tab: usize,
@@ -520,7 +525,10 @@ impl NotionApp {
                 created_by: crate::model::UserRef::new("m-owner"),
                 rich_text: vec![crate::model::RichText::text("Cross-block note")],
                 attachments: Vec::new(),
-                display_name: None,
+                display_name: Some(crate::model::CommentDisplayNameDto {
+                    r#type: "user".to_string(),
+                    resolved_name: "Workspace Owner".to_string(),
+                }),
                 has_pending_attachments: false,
                 resolved: false,
                 read: false,
@@ -669,6 +677,8 @@ impl NotionApp {
             client,
             last_committed: workspace.clone(),
             pending_edits: PendingEdits::new(0.25),
+            comments: std::cell::RefCell::new(crate::ui::comments::CommentCache::default()),
+            sidebar_rows: std::cell::RefCell::new(super::sidebar_rows::SidebarCache::default()),
             workspace,
             current_page: demo_current_page.clone(),
             collaboration: CollaborationState {
@@ -1171,7 +1181,7 @@ impl eframe::App for NotionApp {
         if let Some(page_id) = view.discussion_page.clone() {
             egui::Panel::right("discussion_peek")
                 .resizable(false)
-                .exact_size(420.0)
+                .exact_size(super::constants::DISCUSSION_PANEL_WIDTH)
                 .frame(egui::Frame::NONE.fill(palette.content).inner_margin(
                     egui::Margin::symmetric(
                         super::constants::SPACE_24 as i8,

@@ -7,12 +7,11 @@ use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Str
 
 use crate::ui::constants::{
     FONT_CAPTION, FONT_ROW, ICON_SIZE, ROW_HEIGHT, ROW_ICON_INSET, ROW_LABEL_INSET, ROW_RADIUS,
-    SECTION_GAP, SECTION_LABEL_HEIGHT, SIDEBAR_ACCOUNT_ACTIONS_WIDTH, SIDEBAR_ACCOUNT_HEIGHT,
-    SIDEBAR_BOTTOM_RESERVE, SIDEBAR_CONTENT_PADDING, SIDEBAR_CUSTOMIZE_HEIGHT, SIDEBAR_DONE_HEIGHT,
-    SIDEBAR_INVITE_GAP, SIDEBAR_MIN_SCROLL_HEIGHT, SIDEBAR_SEARCH_HEIGHT, SIDEBAR_SHORTCUT_HEIGHT,
-    SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_18, SPACE_22, SPACE_24,
-    SPACE_28, SPACE_34, SPACE_38, SPACE_40, SPACE_44, SPACE_46, SPACE_64, STROKE_EMPHASIS,
-    STROKE_HAIRLINE,
+    SECTION_GAP, SIDEBAR_ACCOUNT_ACTIONS_WIDTH, SIDEBAR_ACCOUNT_HEIGHT, SIDEBAR_BOTTOM_RESERVE,
+    SIDEBAR_CONTENT_PADDING, SIDEBAR_CUSTOMIZE_HEIGHT, SIDEBAR_DONE_HEIGHT, SIDEBAR_INVITE_GAP,
+    SIDEBAR_MIN_SCROLL_HEIGHT, SIDEBAR_SEARCH_HEIGHT, SIDEBAR_SHORTCUT_HEIGHT, SPACE_2, SPACE_4,
+    SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_18, SPACE_22, SPACE_24, SPACE_28,
+    SPACE_34, SPACE_38, SPACE_40, SPACE_44, SPACE_46, SPACE_64, STROKE_EMPHASIS, STROKE_HAIRLINE,
 };
 
 use super::super::commands::{Command, SidebarCmd, SidebarMenu};
@@ -22,8 +21,9 @@ use super::super::icons::{
     draw_settings, draw_sliders, page_icon_letter,
 };
 use super::super::palette::Palette;
-use super::super::sidebar_rows::{TreeRow, visible_tree_rows};
+use super::super::sidebar_rows::TreeRow;
 use super::super::view::ViewState;
+use super::super::widgets::section_label;
 
 /// One draggable item in customize-sidebar mode.
 #[derive(Clone)]
@@ -345,20 +345,6 @@ fn nav_row(
         palette.text,
     );
     response
-}
-
-fn section_label(ui: &mut egui::Ui, text: &str, palette: &Palette) {
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), SECTION_LABEL_HEIGHT),
-        Sense::hover(),
-    );
-    ui.painter().text(
-        rect.min + Vec2::new(SPACE_12, SPACE_12),
-        Align2::LEFT_CENTER,
-        text,
-        FontId::proportional(FONT_CAPTION),
-        palette.muted,
-    );
 }
 
 // ---- Sidebar --------------------------------------------------------------
@@ -1168,7 +1154,7 @@ fn render_tree(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let rows = visible_tree_rows(ws, &view.expanded);
+    let rows = &view.tree_rows;
     let clip = ui.clip_rect();
     let row_height = SIDEBAR_SHORTCUT_HEIGHT;
     let mut index = 0;

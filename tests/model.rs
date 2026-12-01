@@ -1,8 +1,8 @@
 //! Tests for the pure workspace data model (public API only).
 
 use ion_of_notes::model::{
-    Annotations, Block, BlockKind, BlockReaction, Comment, Page, PageDiff, SidebarLayout,
-    SidebarSectionSource, TableRow, Workspace, WorkspaceError,
+    Annotations, Block, BlockKind, BlockReaction, Comment, CommentDto, Page, PageDiff, ParentDto,
+    RichText, SidebarLayout, SidebarSectionSource, TableRow, UserRef, Workspace, WorkspaceError,
 };
 
 fn block(id: &str, kind: BlockKind, text: &str) -> Block {
@@ -796,4 +796,36 @@ fn block_reactions_roundtrip_and_unchanged_text_keeps_annotations() {
     let encoded = serde_json::to_string(&block).expect("serialize");
     let decoded: Block = serde_json::from_str(&encoded).expect("deserialize");
     assert_eq!(decoded.reactions, block.reactions);
+}
+
+#[test]
+fn diff_detects_a_comment_state_change_outside_the_page_tree() {
+    let before = Workspace::seed("comment-diff");
+    let mut after = before.clone();
+    after.comments.push(CommentDto {
+        object: "comment".to_string(),
+        id: "c-diff".to_string(),
+        parent: ParentDto::Page {
+            page_id: "p-home".to_string(),
+        },
+        discussion_id: "d-diff".to_string(),
+        property_id: None,
+        anchor: None,
+        created_time: "Nov 30, 2026 10:00".to_string(),
+        last_edited_time: "Nov 30, 2026 10:00".to_string(),
+        created_by: UserRef::new("m-owner"),
+        rich_text: vec![RichText::text("Diff me")],
+        attachments: Vec::new(),
+        display_name: None,
+        has_pending_attachments: false,
+        resolved: false,
+        read: false,
+        muted: false,
+        reactions: Vec::new(),
+    });
+    let diff = before.diff(&after);
+    assert!(diff.comments_changed);
+    assert!(diff.requires_full_replace());
+    assert!(!diff.is_empty());
+    assert!(after.diff(&after).is_empty());
 }

@@ -1,12 +1,12 @@
 //! Create/rename workspace dialog for the local workspace catalog (spec-058).
 
 use crate::ui::constants as metrics;
-use egui::{Align2, CornerRadius, Vec2};
+use egui::{Align2, Vec2};
 
 use super::super::commands::{Command, WorkspaceDialogMode};
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
-use super::super::widgets::popover_frame;
+use super::super::widgets::{popover_frame, primary_button_auto};
 
 pub(crate) fn render_workspace_dialog(
     ctx: &egui::Context,
@@ -107,17 +107,7 @@ pub(crate) fn render_workspace_dialog(
             });
             ui.add_space(metrics::SECTION_GAP);
             ui.horizontal(|ui| {
-                if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new(action)
-                                .size(metrics::FONT_CAPTION)
-                                .color(egui::Color32::WHITE),
-                        )
-                        .fill(palette.accent)
-                        .corner_radius(CornerRadius::same(metrics::ROW_RADIUS)),
-                    )
-                    .clicked()
+                if ui.add(primary_button_auto(action, palette)).clicked()
                     && !view.workspace_name.trim().is_empty()
                 {
                     commands.push(Command::ConfirmWorkspaceDialog);

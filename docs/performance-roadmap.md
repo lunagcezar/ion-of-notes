@@ -21,6 +21,9 @@ the architecture.
 - Typing sends only the transaction update and local mode persists through the
   debounced REST write; the sidebar/page are not rebuilt behind the icon picker
   (spec-141).
+- Comments build one cached projection per page/data revision; the editor
+  highlight is an interval sweep, sidebar rows and picker filters are cached,
+  and comment writes/uploads run on the worker (spec-182).
 - The Axum adapter runs the synchronous server in `spawn_blocking` behind one
   mutex. v1 and the heavy v2 GETs project and serialize from a versioned snapshot
   outside the lock; HTTP writes publish it. Writes still serialize (spec-143,
@@ -58,6 +61,7 @@ remain staged.
 | Deep snapshot publication | HTTP writes publish an `Arc` snapshot but still clone the workspace/collaboration first (spec-151). | Move to page/block `Arc` copy-on-write; measure write p95 by workspace size first. |
 | Performance regression gate | `tests/perf.rs` is opt-in and asserts correctness, not latency. | Add a scheduled (not per-PR) benchmark job with recorded artifacts. |
 | Large server/UI files | `server.rs`, `sidebar.rs` and `icon_catalog.rs` still carry several responsibilities. | Split by responsibility only when the next feature touches them; see `docs/refactoring-roadmap.md`. |
+| Comment frame cost | Fixed in spec-182: one cached projection, indexed grouping, interval sweep, cached excerpts and picker filters. | Add the comment benchmark to the opt-in perf harness when a realistic comment corpus exists. |
 | Query-level database pagination | Fixed in spec-118: index selection plus `PageWindow` materializes only the requested slice. | Add keyset cursors on property values if cursor stability becomes a requirement. |
 | Renderer height tree | Fixed in spec-119: a Fenwick tree renders only the visible window. | Add a variable-width cache if resizing becomes a measured bottleneck. |
 | Three HTTP layers | Fixed in spec-120/spec-121: one auth seam, a bounded parser helper, and `serve_on` now uses the Axum router. | Remove `serve_once` if its parser tests move to the Axum contract suite. |

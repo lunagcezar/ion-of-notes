@@ -6,8 +6,8 @@ use common::{data, list_data, v2_request, v2_request_as};
 use ion_of_notes::client::Client;
 use ion_of_notes::model::{
     AttachmentInput, CommentAnchor, CommentDisplayName, CommentDto, CommentInput, CommentRange,
-    FileObject, FileUpload, FileUploadInput, ParentDto, RichText, UploadStatus, UserDto, UserType,
-    Workspace,
+    CommentReactionToggle, CommentStateInput, FileObject, FileUpload, FileUploadInput, ParentDto,
+    RichText, UploadStatus, UserDto, UserType, Workspace,
 };
 use ion_of_notes::server::{
     Capability, Connection, ListResponse, Method, RequestTransport, WorkspaceServer,
@@ -596,4 +596,104 @@ fn upload_limits_and_expired_pending_files_are_pruned() {
             .any(|upload| upload.id == expired.id)
     );
     assert!(server.upload_content_len(&expired.id).is_none());
+}
+
+#[test]
+fn comment_state_updates_persist_resolve_read_mute_reaction_and_edit() {
+    let mut client = Client::new(WorkspaceServer::new(Workspace::seed("comment-state")));
+    let comment = client
+        .create_comment_v2(&comment_input(
+            ParentDto::Page {
+                page_id: "p-home".to_string(),
+            },
+            "Original",
+        ))
+        .unwrap();
+    let updated = client
+        .update_comment_state_v2(
+            &comment.id,
+            &CommentStateInput {
+                resolved: Some(true),
+                read: Some(true),
+                muted: Some(true),
+                reaction: Some(CommentReactionToggle {
+                    emoji: "👍".to_string(),
+                }),
+                rich_text: Some(vec![RichText::text("Edited")]),
+            },
+        )
+        .unwrap();
+    assert!(updated.resolved && updated.read && updated.muted);
+    assert_eq!(updated.reactions.len(), 1);
+    assert_eq!(
+        updated.reactions[0].created_by.as_deref(),
+        Some("m-owner"),
+        "reaction ownership comes from the authenticated actor"
+    );
+    assert_eq!(updated.rich_text, vec![RichText::text("Edited")]);
+
+    let reloaded = client.get_comment_v2(&comment.id).unwrap();
+    assert!(reloaded.resolved && reloaded.read && reloaded.muted);
+    assert_eq!(reloaded.rich_text, vec![RichText::text("Edited")]);
+
+    let cleared = client
+        .update_comment_state_v2(
+            &comment.id,
+            &CommentStateInput {
+                reaction: Some(CommentReactionToggle {
+                    emoji: "👍".to_string(),
+                }),
+                ..CommentStateInput::default()
+            },
+        )
+        .unwrap();
+    assert!(cleared.reactions.is_empty(), "the same emoji removes it");
+}
+
+#[test]
+fn comment_state_update_rejects_an_empty_body() {
+    let mut client = Client::new(WorkspaceServer::new(Workspace::seed("comment-state")));
+    let comment = client
+        .create_comment_v2(&comment_input(
+            ParentDto::Page {
+                page_id: "p-home".to_string(),
+            },
+            "Original",
+        ))
+        .unwrap();
+    let error = client
+        .update_comment_state_v2(&comment.id, &CommentStateInput::default())
+        .unwrap_err();
+    match error {
+        ion_of_notes::client::ClientError::Api(api) => assert_eq!(api.status, 400),
+        other => panic!("expected a validation error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_comment_accepts_an_attachment_without_text() {
+    let mut server = WorkspaceServer::new(Workspace::seed("attachment-only"));
+    let upload_id = upload(&mut server, "only.png");
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".to_string(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: Vec::new(),
+        attachments: vec![AttachmentInput {
+            file_upload_id: upload_id,
+        }],
+        display_name: None,
+    };
+    let response = server.handle(&v2_request(
+        Method::Post,
+        "/api/v2/comments",
+        Some(serde_json::to_string(&input).unwrap()),
+    ));
+    assert_eq!(response.status, 201, "{}", response.body);
+    let comment: CommentDto = data(&response);
+    assert!(comment.rich_text.is_empty());
+    assert_eq!(comment.attachments.len(), 1);
 }

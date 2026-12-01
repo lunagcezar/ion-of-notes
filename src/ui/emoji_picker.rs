@@ -12,9 +12,9 @@ use egui::{Align2, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
 use egui_material_icons::icons;
 
 use super::constants::{
-    FONT_CAPTION, FONT_ROW, ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT, PICKER_CELL_GAP,
-    PICKER_CELL_HEIGHT, PICKER_CELL_WIDTH, PICKER_EMOJI_SIZE, PICKER_FILTER_HEIGHT, ROW_RADIUS,
-    SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_24,
+    FONT_CAPTION, FONT_ROW, ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT, ICON_RADIUS,
+    PICKER_CELL_GAP, PICKER_EMOJI_SIZE, PICKER_FILTER_HEIGHT, ROW_RADIUS, SPACE_4, SPACE_6,
+    SPACE_8, SPACE_12, SPACE_24,
 };
 use super::emoji_categories::{EmojiCategory, category_for_parts, localized_name_parts};
 use super::icon_catalog::{EMOJI, catalog_matches_normalized};
@@ -272,8 +272,11 @@ pub(super) fn filter_field(
         Sense::click(),
     );
     if clear.hovered() {
-        ui.painter()
-            .rect_filled(clear_rect, CornerRadius::same(4), palette.selected);
+        ui.painter().rect_filled(
+            clear_rect,
+            CornerRadius::same(ICON_RADIUS),
+            palette.selected,
+        );
     }
     draw_material_icon(ui.painter(), clear_rect, icons::ICON_CLOSE, palette.muted);
     if clear.clicked() && !query.is_empty() {
@@ -302,10 +305,10 @@ pub(super) fn category_bar(
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(SPACE_24), Sense::click());
             if selected {
                 ui.painter()
-                    .rect_filled(rect, CornerRadius::same(5), palette.selected);
+                    .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.selected);
             } else if response.hovered() {
                 ui.painter()
-                    .rect_filled(rect, CornerRadius::same(5), palette.hover);
+                    .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.hover);
             }
             draw_material_icon(
                 ui.painter(),
@@ -379,22 +382,37 @@ enum SectionRow {
     CustomAdd,
 }
 
-/// Sectioned emoji grid with category headers, search, recent entries and a
-/// Custom footer. Returns the picked glyph, the category currently under the
-/// viewport and whether the Custom add tile was clicked (spec-168).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn emoji_grid_sections(
-    ui: &mut egui::Ui,
+/// Build (or reuse) the filtered section rows. The catalog scan, category
+/// classification and localized name allocations run only when the query,
+/// recent list, assets, locale or custom visibility changes (spec-182).
+fn cached_grid_rows(
+    ctx: &egui::Context,
+    entries: &[GridEmoji],
     query: &str,
-    selected: Option<&str>,
     recent: &[String],
     assets: &[ImageAsset],
-    palette: &Palette,
-    max_height: f32,
     include_custom: bool,
-) -> (Option<String>, Option<EmojiCategory>, bool) {
-    let entries = grid_entries(ui.ctx());
+) -> Arc<Vec<(EmojiCategory, SectionRow)>> {
+    use std::hash::{Hash, Hasher};
     let normalized = query.trim().to_lowercase();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    normalized.hash(&mut hasher);
+    recent.hash(&mut hasher);
+    include_custom.hash(&mut hasher);
+    crate::i18n::current_locale().hash(&mut hasher);
+    for asset in assets {
+        asset.id.hash(&mut hasher);
+        asset.name.hash(&mut hasher);
+        (asset.kind == crate::model::ImageAssetKind::CustomEmoji).hash(&mut hasher);
+    }
+    let key = hasher.finish();
+    let id = egui::Id::unique("emoji_grid_rows");
+    if let Some((cached_key, rows)) =
+        ctx.data(|data| data.get_temp::<(u64, Arc<Vec<(EmojiCategory, SectionRow)>>)>(id))
+        && cached_key == key
+    {
+        return rows;
+    }
     let matches = |index: usize| {
         let entry = &entries[index];
         catalog_matches_normalized(
@@ -446,6 +464,27 @@ pub(super) fn emoji_grid_sections(
             rows.push((*category, SectionRow::Cells(chunk.to_vec())));
         }
     }
+    let rows = Arc::new(rows);
+    ctx.data_mut(|data| data.insert_temp(id, (key, Arc::clone(&rows))));
+    rows
+}
+
+/// Sectioned emoji grid with category headers, search, recent entries and a
+/// Custom footer. Returns the picked glyph, the category currently under the
+/// viewport and whether the Custom add tile was clicked (spec-168).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emoji_grid_sections(
+    ui: &mut egui::Ui,
+    query: &str,
+    selected: Option<&str>,
+    recent: &[String],
+    assets: &[ImageAsset],
+    palette: &Palette,
+    max_height: f32,
+    include_custom: bool,
+) -> (Option<String>, Option<EmojiCategory>, bool) {
+    let entries = grid_entries(ui.ctx());
+    let rows = cached_grid_rows(ui.ctx(), &entries, query, recent, assets, include_custom);
 
     let scroll_id = egui::Id::unique("emoji_category_scroll");
     let scroll_to = ui
@@ -494,23 +533,8 @@ pub(super) fn emoji_grid_sections(
                         for &index in indices {
                             let entry = &entries[index];
                             let is_selected = selected == Some(entry.glyph.as_str());
-                            let (rect, response) = ui.allocate_exact_size(
-                                Vec2::new(PICKER_CELL_WIDTH, PICKER_CELL_HEIGHT),
-                                Sense::click(),
-                            );
-                            if is_selected {
-                                ui.painter().rect_filled(
-                                    rect,
-                                    CornerRadius::same(5),
-                                    palette.selected,
-                                );
-                            } else if response.hovered() {
-                                ui.painter().rect_filled(
-                                    rect,
-                                    CornerRadius::same(5),
-                                    palette.hover,
-                                );
-                            }
+                            let (rect, response) =
+                                super::widgets::picker_cell(ui, is_selected, palette);
                             super::icons::draw_glyph_centered(
                                 ui.painter(),
                                 rect,
@@ -532,23 +556,8 @@ pub(super) fn emoji_grid_sections(
                             let asset = &assets[index];
                             let value = format!("asset:{}", asset.id);
                             let is_selected = selected == Some(value.as_str());
-                            let (rect, response) = ui.allocate_exact_size(
-                                Vec2::new(PICKER_CELL_WIDTH, PICKER_CELL_HEIGHT),
-                                Sense::click(),
-                            );
-                            if is_selected {
-                                ui.painter().rect_filled(
-                                    rect,
-                                    CornerRadius::same(5),
-                                    palette.selected,
-                                );
-                            } else if response.hovered() {
-                                ui.painter().rect_filled(
-                                    rect,
-                                    CornerRadius::same(5),
-                                    palette.hover,
-                                );
-                            }
+                            let (rect, response) =
+                                super::widgets::picker_cell(ui, is_selected, palette);
                             super::image_asset::paint(ui.painter(), rect.shrink(2.0), asset);
                             if response.clicked() {
                                 picked = Some(value);
@@ -560,14 +569,7 @@ pub(super) fn emoji_grid_sections(
                 SectionRow::CustomAdd => {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::splat(PICKER_CELL_GAP);
-                        let (rect, response) = ui.allocate_exact_size(
-                            Vec2::new(PICKER_CELL_WIDTH, PICKER_CELL_HEIGHT),
-                            Sense::click(),
-                        );
-                        if response.hovered() {
-                            ui.painter()
-                                .rect_filled(rect, CornerRadius::same(5), palette.hover);
-                        }
+                        let (rect, response) = super::widgets::picker_cell(ui, false, palette);
                         super::icons::draw_material_icon(
                             ui.painter(),
                             rect,

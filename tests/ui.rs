@@ -2,25 +2,26 @@
 
 use ion_of_notes::client::Client;
 use ion_of_notes::model::{
-    Block, BlockKind, Comment, CommentAnchor, CommentDisplayName, CommentDto, CommentInput,
-    CommentRange, NumberFormat, Page, PageDiff, ParentDto, RichText, TimeFormat, UserRef,
-    Workspace,
+    Block, BlockKind, BlockReaction, Comment, CommentAnchor, CommentDisplayName, CommentDto,
+    CommentInput, CommentRange, NumberFormat, Page, PageDiff, ParentDto, RichText, TimeFormat,
+    UserRef, Workspace,
 };
 use ion_of_notes::server::realtime::Awareness;
 use ion_of_notes::server::{
     ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport, WorkspaceServer,
 };
 use ion_of_notes::ui::{
-    BlockFormat, EMOJI, EmojiCategory, ICONS, InlineAction, SelectAllStage, UndoCapture, UndoEntry,
-    app_bar_left_width, backspace_target, block_has_format, block_outside_viewport,
-    catalog_matches, category_for, clear_text_format, comment_counts, comment_marks_by_block,
-    comment_ranges_by_block, common_kind, drop_index, emoji_variants, estimate_block_height,
-    extension_allowed, frame_may_mutate, index_cursors, inline_action, inline_comment_input,
-    inline_threads, localized_name, mark_text_equation, ordered_comments, page_comment_views,
-    page_icon_letter, search_page_matches, select_all_stage, selection_rects, set_text_color,
-    set_text_link, split_index, text_color, text_has_format, text_has_link, text_is_equation,
-    toggle_block_format, toggle_block_reaction, toggle_text_format, toggle_user_reaction,
-    turn_into_kinds, validate_bytes, visible_tree_rows, warmup_batch,
+    BlockFormat, CommentCache, EMOJI, EmojiCategory, ICONS, InlineAction, SelectAllStage,
+    UndoCapture, UndoEntry, app_bar_left_width, backspace_target, block_has_format,
+    block_outside_viewport, build_page_comments, catalog_matches, category_for, clear_text_format,
+    comment_counts, comment_marks_by_block, comment_ranges_by_block, common_kind, drop_index,
+    emoji_variants, estimate_block_height, extension_allowed, frame_may_mutate, index_cursors,
+    inline_action, inline_comment_input, inline_threads, localized_name, mark_text_equation,
+    ordered_comments, page_comment_views, page_icon_letter, search_page_matches, select_all_stage,
+    selection_rects, set_text_color, set_text_link, split_index, text_color, text_has_format,
+    text_has_link, text_is_equation, toggle_block_format, toggle_block_reaction,
+    toggle_text_format, toggle_user_reaction, turn_into_kinds, validate_bytes, visible_tree_rows,
+    warmup_batch,
 };
 use ion_of_notes::ui::{
     CommitPlan, Palette, PeekMode, PendingEdits, SearchCache, block_menu_options, execute_plan,
@@ -289,23 +290,21 @@ fn picker_avatar_template_and_toolbar_metrics_are_shared() {
     let icon_picker = include_str!("../src/ui/icon_picker.rs");
     let templates = include_str!("../src/ui/dialogs/templates.rs");
     let sharing = include_str!("../src/ui/dialogs/sharing.rs");
+    let widgets = include_str!("../src/ui/widgets.rs");
     let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
     for (source, names) in [
         (
             page_icon,
             vec!["PICKER_DIALOG_WIDTH", "PICKER_SHUFFLE_SIZE"],
         ),
-        (
-            icon_picker,
-            vec![
-                "PICKER_CELL_WIDTH",
-                "PICKER_CELL_HEIGHT",
-                "PICKER_ICON_INSET",
-            ],
-        ),
+        (icon_picker, vec!["PICKER_ICON_INSET"]),
         (emoji, vec!["PICKER_EMOJI_SIZE"]),
         (templates, vec!["TEMPLATE_ICON_WELL", "TEMPLATE_ICON_SIZE"]),
-        (sharing, vec!["AVATAR_SIZE", "AVATAR_RADIUS"]),
+        (sharing, vec!["AVATAR_SIZE"]),
+        (
+            widgets,
+            vec!["PICKER_CELL_WIDTH", "PICKER_CELL_HEIGHT", "AVATAR_RADIUS"],
+        ),
         (
             toolbar,
             vec![
@@ -1079,10 +1078,10 @@ fn inline_comments_survive_a_crdt_sync() {
 
 #[test]
 fn comments_are_listed_per_block_with_a_send_icon() {
-    let page = include_str!("../src/ui/render/content/page.rs");
+    let page = include_str!("../src/ui/render/content/page_comments.rs");
     assert!(page.contains("send_button(ui, SPACE_32"));
     assert!(!page.contains("i18n::t(\"inline_comments\")"));
-    assert!(page.contains("thread.block_ids.iter().any"));
+    assert!(page.contains("threads_for_block"));
     assert!(page.contains("render_thread_quote"));
     let blocks = include_str!("../src/ui/render/content/blocks.rs");
     assert!(blocks.contains("Command::HoverComment"));
@@ -1096,7 +1095,7 @@ fn comments_are_listed_per_block_with_a_send_icon() {
     assert!(page.contains("draw_mention"));
     assert!(page.contains("egui::Popup::menu(&more)"));
     assert!(page.contains("egui::Popup::menu(&react)"));
-    assert!(page.contains("render_reaction_chip"));
+    assert!(page.contains("reaction_chip("));
     let page_icon = include_str!("../src/ui/page_icon.rs");
     assert!(page_icon.contains("emoji_picker::picker_content"));
     let picker = include_str!("../src/ui/emoji_picker.rs");
@@ -1156,7 +1155,7 @@ fn sidebar_uses_blank_or_filled_document_icons() {
 
 #[test]
 fn comments_expose_the_full_action_menu() {
-    let page = include_str!("../src/ui/render/content/page.rs");
+    let page = include_str!("../src/ui/render/content/page_comments.rs");
     for action in [
         "ToggleCommentResolved",
         "ToggleCommentRead",
@@ -1708,4 +1707,162 @@ fn inline_shortcut_mapper_matches_the_documented_combos() {
     );
     assert_eq!(inline_action(false, false, false, "b"), None);
     assert_eq!(inline_action(true, false, true, "b"), None);
+}
+
+#[test]
+fn comment_projection_caches_and_indexes_nested_blocks() {
+    let mut ws = Workspace::seed("nested-projection");
+    if let Some(page) = ws.page_mut("p-home")
+        && let Some(first) = page.blocks.first_mut()
+    {
+        first
+            .children
+            .push(Block::new("nested-1", BlockKind::Paragraph, "Nested text"));
+    }
+    ws.blocks_changed();
+    ws.comments.push(CommentDto {
+        object: "comment".to_string(),
+        id: "nested-comment".to_string(),
+        parent: ParentDto::Block {
+            block_id: "nested-1".to_string(),
+        },
+        discussion_id: "nested-discussion".to_string(),
+        property_id: None,
+        anchor: Some(CommentAnchor {
+            block_id: "nested-1".to_string(),
+            start: 0,
+            end: 6,
+            ranges: Vec::new(),
+        }),
+        created_time: "Nov 30, 2026 10:00".to_string(),
+        last_edited_time: "Nov 30, 2026 10:00".to_string(),
+        created_by: UserRef::new("m-owner"),
+        rich_text: vec![RichText::text("Nested comment")],
+        attachments: Vec::new(),
+        display_name: None,
+        has_pending_attachments: false,
+        resolved: false,
+        read: false,
+        muted: false,
+        reactions: vec![
+            BlockReaction {
+                emoji: "👍".to_string(),
+                start: 0,
+                end: 0,
+                created_by: Some("m-owner".to_string()),
+            },
+            BlockReaction {
+                emoji: "👍".to_string(),
+                start: 0,
+                end: 0,
+                created_by: Some("m-guest".to_string()),
+            },
+        ],
+    });
+    let mut cache = CommentCache::default();
+    let first = cache.get(&ws, "p-home", "m-owner");
+    let second = cache.get(&ws, "p-home", "m-owner");
+    assert!(
+        Arc::ptr_eq(&first, &second),
+        "an unchanged frame reuses the projection"
+    );
+    assert_eq!(first.counts.get("nested-1"), Some(&1));
+    assert_eq!(first.threads_for_block("nested-1").len(), 1);
+    let chip = &first.threads[0].comments[0].reaction_chips[0];
+    assert_eq!(chip.count, 2);
+    assert_eq!(chip.emoji, "👍");
+    assert!(chip.mine);
+
+    ws.comments[0].resolved = true;
+    let third = cache.get(&ws, "p-home", "m-owner");
+    assert!(
+        !Arc::ptr_eq(&first, &third),
+        "a resolved change rebuilds it"
+    );
+}
+
+#[test]
+fn comment_projection_orders_nested_block_threads_in_tree_order() {
+    let mut ws = Workspace::seed("nested-order");
+    if let Some(page) = ws.page_mut("p-home")
+        && let Some(first) = page.blocks.first_mut()
+    {
+        first
+            .children
+            .push(Block::new("child-a", BlockKind::Paragraph, "Child"));
+    }
+    ws.blocks_changed();
+    for (id, block) in [("late", "h6"), ("early", "child-a")] {
+        ws.comments.push(CommentDto {
+            object: "comment".to_string(),
+            id: id.to_string(),
+            parent: ParentDto::Block {
+                block_id: block.to_string(),
+            },
+            discussion_id: format!("discussion-{id}"),
+            property_id: None,
+            anchor: Some(CommentAnchor {
+                block_id: block.to_string(),
+                start: 0,
+                end: 2,
+                ranges: Vec::new(),
+            }),
+            created_time: "Nov 30, 2026 10:00".to_string(),
+            last_edited_time: "Nov 30, 2026 10:00".to_string(),
+            created_by: UserRef::new("m-owner"),
+            rich_text: vec![RichText::text(id)],
+            attachments: Vec::new(),
+            display_name: None,
+            has_pending_attachments: false,
+            resolved: false,
+            read: false,
+            muted: false,
+            reactions: Vec::new(),
+        });
+    }
+    let projection = build_page_comments(&ws, "p-home", "m-owner");
+    let order: Vec<&str> = projection
+        .threads
+        .iter()
+        .map(|thread| thread.discussion_id.as_str())
+        .collect();
+    assert_eq!(order, vec!["discussion-early", "discussion-late"]);
+}
+
+#[test]
+fn comment_projection_handles_a_thousand_comments() {
+    let mut ws = Workspace::seed("many-comments");
+    for index in 0..1_000 {
+        let discussion = format!("discussion-{index}");
+        ws.comments.push(CommentDto {
+            object: "comment".to_string(),
+            id: format!("comment-{index}"),
+            parent: ParentDto::Block {
+                block_id: "h3".to_string(),
+            },
+            discussion_id: discussion,
+            property_id: None,
+            anchor: Some(CommentAnchor {
+                block_id: "h3".to_string(),
+                start: index % 20,
+                end: index % 20 + 2,
+                ranges: Vec::new(),
+            }),
+            created_time: format!("Nov 30, 2026 10:{:02}", index % 60),
+            last_edited_time: format!("Nov 30, 2026 10:{:02}", index % 60),
+            created_by: UserRef::new("m-owner"),
+            rich_text: vec![RichText::text(format!("Comment {index}"))],
+            attachments: Vec::new(),
+            display_name: None,
+            has_pending_attachments: false,
+            resolved: false,
+            read: false,
+            muted: false,
+            reactions: Vec::new(),
+        });
+    }
+    let projection = build_page_comments(&ws, "p-home", "m-owner");
+    assert_eq!(projection.threads.len(), 1_000);
+    assert_eq!(projection.counts.get("h3"), Some(&1_000));
+    assert_eq!(projection.marks.get("h3").map(Vec::len), Some(1_000));
 }

@@ -3,17 +3,17 @@
 //! The dialog shell lives in `page_icon`; these functions are the reusable
 //! tab components (spec-180).
 
-use egui::{Color32, CornerRadius, Sense, Vec2};
+use egui::Vec2;
 
 use super::commands::Command;
 use super::constants::{
     FONT_CAPTION, FONT_MICRO, FONT_ROW, ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT,
-    PICKER_CELL_GAP, PICKER_CELL_HEIGHT, PICKER_CELL_WIDTH, PICKER_ICON_INSET, ROW_RADIUS, SPACE_8,
-    SPACE_30,
+    PICKER_CELL_GAP, PICKER_ICON_INSET, SPACE_8, SPACE_30,
 };
 use super::icon_catalog::{ICONS, catalog_matches_normalized};
 use super::palette::Palette;
 use super::view::ViewState;
+use super::widgets::primary_button;
 use crate::i18n;
 
 /// The icons tab. Returns `icon:<name>` when a tile is picked.
@@ -24,13 +24,7 @@ pub(super) fn icon_grid(
     palette: &Palette,
     max_height: f32,
 ) -> Option<String> {
-    let normalized = query.trim().to_lowercase();
-    let indices: Vec<usize> = ICONS
-        .iter()
-        .enumerate()
-        .filter(|(_, entry)| catalog_matches_normalized(entry.name, entry.keywords, &normalized))
-        .map(|(index, _)| index)
-        .collect();
+    let indices = cached_icon_indices(ui.ctx(), query);
     if indices.is_empty() {
         ui.label(
             egui::RichText::new(format!("No icons match “{}”", query.trim()))
@@ -55,17 +49,7 @@ pub(super) fn icon_grid(
                         };
                         let entry = &ICONS[index];
                         let selected = selected_icon.strip_prefix("icon:") == Some(entry.name);
-                        let (rect, response) = ui.allocate_exact_size(
-                            Vec2::new(PICKER_CELL_WIDTH, PICKER_CELL_HEIGHT),
-                            Sense::click(),
-                        );
-                        if selected {
-                            ui.painter()
-                                .rect_filled(rect, CornerRadius::same(5), palette.selected);
-                        } else if response.hovered() {
-                            ui.painter()
-                                .rect_filled(rect, CornerRadius::same(5), palette.hover);
-                        }
+                        let (rect, response) = super::widgets::picker_cell(ui, selected, palette);
                         let color = if response.hovered() || selected {
                             palette.text
                         } else {
@@ -86,6 +70,35 @@ pub(super) fn icon_grid(
             }
         });
     picked
+}
+
+/// Filtered icon indices, cached until the normalized query or locale changes.
+fn cached_icon_indices(ctx: &egui::Context, query: &str) -> std::sync::Arc<Vec<usize>> {
+    use std::hash::{Hash, Hasher};
+    let normalized = query.trim().to_lowercase();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    normalized.hash(&mut hasher);
+    crate::i18n::current_locale().hash(&mut hasher);
+    let key = hasher.finish();
+    let id = egui::Id::unique("icon_grid_indices");
+    if let Some((cached_key, indices)) =
+        ctx.data(|data| data.get_temp::<(u64, std::sync::Arc<Vec<usize>>)>(id))
+        && cached_key == key
+    {
+        return indices;
+    }
+    let indices = std::sync::Arc::new(
+        ICONS
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| {
+                catalog_matches_normalized(entry.name, entry.keywords, &normalized)
+            })
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>(),
+    );
+    ctx.data_mut(|data| data.insert_temp(id, (key, std::sync::Arc::clone(&indices))));
+    indices
 }
 
 /// The upload tab, shared by the page-icon dialog.
@@ -130,18 +143,8 @@ pub(super) fn upload_tab(
         {
             commands.push(Command::PastePageIcon);
         }
-        if ui
-            .add_sized(
-                Vec2::new(ui.available_width().min(120.0), SPACE_30),
-                egui::Button::new(
-                    egui::RichText::new(i18n::t("use_image"))
-                        .size(FONT_CAPTION)
-                        .color(Color32::WHITE),
-                )
-                .fill(palette.accent)
-                .corner_radius(CornerRadius::same(ROW_RADIUS)),
-            )
-            .clicked()
+        let size = Vec2::new(ui.available_width().min(120.0), SPACE_30);
+        if primary_button(ui, &i18n::t("use_image"), size, palette).clicked()
             && !view.upload_source.trim().is_empty()
         {
             commands.push(Command::UploadPageIcon);

@@ -3,12 +3,11 @@
 use crate::collab::page_markdown;
 use crate::i18n;
 use crate::model::{
-    AttachmentInput, BlockReaction, Comment, CommentAnchor, CommentDisplayName, CommentInput,
-    CommentRange, FileUploadInput, ImageAssetKind, Page, ParentDto, RichText, now_label,
+    CommentAnchor, CommentDisplayName, CommentInput, CommentRange, ImageAssetKind, Page, ParentDto,
+    RichText,
 };
 use std::path::Path;
 use std::sync::Arc;
-use uuid::Uuid;
 
 use super::super::app::NotionApp;
 use super::super::commands::{Command, IconTab};
@@ -192,22 +191,20 @@ impl NotionApp {
                 }
             }
             Command::ToggleCommentResolved(id) => {
-                self.update_comment(&id, |resolved, _, _, _| *resolved = !*resolved);
+                self.toggle_comment_flag(&id, super::comments::CommentFlag::Resolved);
             }
             Command::ToggleCommentRead(id) => {
-                self.update_comment(&id, |_, read, _, _| *read = !*read);
+                self.toggle_comment_flag(&id, super::comments::CommentFlag::Read);
             }
             Command::ToggleCommentMuted(id) => {
-                self.update_comment(&id, |_, _, muted, _| *muted = !*muted);
+                self.toggle_comment_flag(&id, super::comments::CommentFlag::Muted);
             }
             Command::CopyCommentLink(id) => {
                 ctx.copy_text(format!("ion-of-notes://comment/{id}"));
                 self.page_status = Some(i18n::t("comment_link_copied"));
             }
             Command::ToggleCommentReaction { id, emoji } => {
-                self.update_comment(&id, |_, _, _, reactions| {
-                    crate::ui::comments::toggle_user_reaction(reactions, &emoji, "Local user");
-                });
+                self.toggle_comment_reaction(&id, &emoji);
             }
             Command::BeginEditComment(id) => {
                 if let Some(text) = self.comment_text(&id) {
@@ -223,7 +220,7 @@ impl NotionApp {
                 if let Some((id, text)) = self.editing_comment.take() {
                     let text = text.trim().to_string();
                     if !text.is_empty() {
-                        self.update_comment_text(&id, text);
+                        self.edit_comment(&id, text);
                     }
                 }
             }
@@ -302,21 +299,31 @@ impl NotionApp {
             Command::AddPageComment => {
                 let text = self.comment_input.trim().to_string();
                 let attachment = self.inline_comment_attachment.trim().to_string();
-                let reply_to = self.reply_to.clone();
                 if text.is_empty() && attachment.is_empty() {
                     self.page_status = Some(i18n::t("write_comment_first"));
                     return;
                 }
-                if let Some(page) = self.current_page_mut() {
-                    let id = Uuid::new_v4().to_string();
-                    let mut comment = match reply_to {
-                        Some(parent) => Comment::reply(parent, id, "Local user", text, now_label()),
-                        None => Comment::new(id, "Local user", text, now_label()),
-                    };
-                    if !attachment.is_empty() {
-                        comment.attachments.push(attachment);
-                    }
-                    page.comments.push(comment);
+                let page_id = self.current_page.clone();
+                let discussion_id = self.reply_to.as_deref().and_then(|id| {
+                    crate::ui::comments::discussion_for_comment(&self.workspace, id)
+                });
+                let input = CommentInput {
+                    parent: ParentDto::Page {
+                        page_id: page_id.clone(),
+                    },
+                    discussion_id,
+                    property_id: None,
+                    anchor: None,
+                    rich_text: if text.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![RichText::text(text)]
+                    },
+                    attachments: Vec::new(),
+                    display_name: Some(CommentDisplayName::User),
+                };
+                let attachment_path = (!attachment.is_empty()).then_some(attachment);
+                if self.submit_comment(input, attachment_path, &page_id) {
                     self.comment_input.clear();
                     self.inline_comment_attachment.clear();
                     self.reply_to = None;
@@ -331,7 +338,8 @@ impl NotionApp {
             Command::SetInlineCommentInput(input) => self.inline_comment_input = input,
             Command::AddInlineComment => {
                 let text = self.inline_comment_input.trim().to_string();
-                if text.is_empty() {
+                let attachment = self.inline_comment_attachment.trim().to_string();
+                if text.is_empty() && attachment.is_empty() {
                     self.page_status = Some(i18n::t("write_comment_first"));
                     return;
                 }
@@ -376,60 +384,16 @@ impl NotionApp {
                     });
                 }
                 let first = ranges[0].clone();
+                let page_id = self.current_page.clone();
                 let parent = if ranges.len() > 1 {
                     ParentDto::Page {
-                        page_id: self.current_page.clone(),
+                        page_id: page_id.clone(),
                     }
                 } else {
                     ParentDto::Block {
                         block_id: first.block_id.clone(),
                     }
                 };
-                let mut attachments = Vec::new();
-                let attachment_path = self.inline_comment_attachment.trim().to_string();
-                if !attachment_path.is_empty() {
-                    let bytes = match std::fs::read(&attachment_path) {
-                        Ok(bytes) => bytes,
-                        Err(error) => {
-                            self.inline_comment_status = Some(error.to_string());
-                            return;
-                        }
-                    };
-                    let filename = Path::new(&attachment_path)
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .map(str::to_string);
-                    let upload_input = FileUploadInput {
-                        filename,
-                        content_type: None,
-                        content_length: Some(bytes.len() as u64),
-                        page_id: Some(self.current_page.clone()),
-                    };
-                    let upload = match self.client.create_file_upload_v2(&upload_input) {
-                        Ok(upload) => upload,
-                        Err(error) => {
-                            self.inline_comment_status = Some(error.to_string());
-                            return;
-                        }
-                    };
-                    if let Err(error) = self.client.send_file_upload_bytes_v2(&upload.id, &bytes) {
-                        self.inline_comment_status = Some(error.to_string());
-                        return;
-                    }
-                    match self.client.complete_file_upload_v2(&upload.id) {
-                        Ok(upload) => {
-                            self.workspace.file_uploads.push(upload.clone());
-                            self.last_committed.file_uploads.push(upload.clone());
-                            attachments.push(AttachmentInput {
-                                file_upload_id: upload.id,
-                            });
-                        }
-                        Err(error) => {
-                            self.inline_comment_status = Some(error.to_string());
-                            return;
-                        }
-                    }
-                }
                 let input = CommentInput {
                     parent,
                     discussion_id: None,
@@ -440,43 +404,33 @@ impl NotionApp {
                         end: first.end,
                         ranges,
                     }),
-                    rich_text: vec![RichText::text(text)],
-                    attachments,
-                    display_name: Some(CommentDisplayName::Custom {
-                        name: "Local user".to_string(),
-                    }),
+                    rich_text: if text.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![RichText::text(text)]
+                    },
+                    attachments: Vec::new(),
+                    display_name: Some(CommentDisplayName::User),
                 };
-                match self.client.create_comment_v2(&input) {
-                    Ok(comment) => {
-                        self.workspace.comments.push(comment.clone());
-                        self.last_committed.comments.push(comment);
-                        self.inline_comment_input.clear();
-                        self.inline_comment_attachment.clear();
-                        if self.open_comment_block.is_none() {
-                            self.inline_comment_block = None;
-                        }
-                        self.inline_selection = None;
-                        self.page_selection.clear();
-                        self.block_toolbar_panel = None;
-                        self.inline_comment_status = Some(i18n::t("comment_added"));
-                        self.page_status = Some(i18n::t("comment_added"));
+                let attachment_path = (!attachment.is_empty()).then_some(attachment);
+                if self.submit_comment(input, attachment_path, &page_id) {
+                    self.inline_comment_input.clear();
+                    self.inline_comment_attachment.clear();
+                    if self.open_comment_block.is_none() {
+                        self.inline_comment_block = None;
                     }
-                    Err(error) => self.inline_comment_status = Some(error.to_string()),
+                    self.inline_selection = None;
+                    self.page_selection.clear();
+                    self.block_toolbar_panel = None;
+                    self.inline_comment_status = Some(i18n::t("comment_added"));
+                    self.page_status = Some(i18n::t("comment_added"));
                 }
             }
             Command::DeletePageComment(id) => {
-                if let Some(page) = self.current_page_mut() {
-                    page.comments.retain(|comment| comment.id != id);
-                }
+                self.delete_comment(&id);
             }
             Command::DeleteInlineComment(id) => {
-                if self.client.delete_comment_v2(&id).is_ok() {
-                    self.workspace.comments.retain(|comment| comment.id != id);
-                    self.last_committed
-                        .comments
-                        .retain(|comment| comment.id != id);
-                    self.page_status = Some(i18n::t("comment_deleted"));
-                }
+                self.delete_comment(&id);
             }
             Command::SetPageStatus(message) => self.page_status = Some(message),
             Command::OpenVersionHistory => {
@@ -520,38 +474,6 @@ impl NotionApp {
         }
     }
 
-    fn update_comment(
-        &mut self,
-        id: &str,
-        update: impl Fn(&mut bool, &mut bool, &mut bool, &mut Vec<BlockReaction>),
-    ) {
-        let page_id = self.current_page.clone();
-        if let Some(page) = self.workspace.page_mut(&page_id)
-            && let Some(comment) = page.comments.iter_mut().find(|comment| comment.id == id)
-        {
-            update(
-                &mut comment.resolved,
-                &mut comment.read,
-                &mut comment.muted,
-                &mut comment.reactions,
-            );
-            return;
-        }
-        if let Some(comment) = self
-            .workspace
-            .comments
-            .iter_mut()
-            .find(|comment| comment.id == id)
-        {
-            update(
-                &mut comment.resolved,
-                &mut comment.read,
-                &mut comment.muted,
-                &mut comment.reactions,
-            );
-        }
-    }
-
     fn comment_text(&self, id: &str) -> Option<String> {
         if let Some(page) = self.workspace.page(&self.current_page)
             && let Some(comment) = page.comments.iter().find(|comment| comment.id == id)
@@ -570,25 +492,6 @@ impl NotionApp {
                     .collect::<Vec<_>>()
                     .join("")
             })
-    }
-
-    fn update_comment_text(&mut self, id: &str, text: String) {
-        let page_id = self.current_page.clone();
-        if let Some(page) = self.workspace.page_mut(&page_id)
-            && let Some(comment) = page.comments.iter_mut().find(|comment| comment.id == id)
-        {
-            comment.text = text;
-            return;
-        }
-        if let Some(comment) = self
-            .workspace
-            .comments
-            .iter_mut()
-            .find(|comment| comment.id == id)
-        {
-            comment.rich_text = vec![RichText::text(text)];
-            comment.last_edited_time = crate::model::now_iso();
-        }
     }
 
     fn install_page_image(&mut self, name: String, image: image_asset::ValidatedImage) {

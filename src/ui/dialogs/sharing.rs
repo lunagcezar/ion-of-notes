@@ -8,11 +8,11 @@ use crate::ui::constants as metrics;
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::super::commands::Command;
-use super::super::icons::{draw_glyph_centered, draw_inbox, draw_lock, draw_settings};
+use super::super::icons::{draw_inbox, draw_lock, draw_settings};
 use super::super::palette::{Palette, strong_font};
 use super::super::render::{SIDEBAR_WIDTH, TITLE_BAR_HEIGHT};
 use super::super::view::ViewState;
-use super::super::widgets::{popover_frame, section_label};
+use super::super::widgets::{avatar_in_rect, popover_frame, primary_button_auto, section_label};
 
 fn role_label(role: Role) -> String {
     match role {
@@ -107,15 +107,7 @@ pub(crate) fn render_share(
                     commands.push(Command::SetInviteInput(invite));
                 }
                 if ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new(i18n::t("send_invite"))
-                                .size(metrics::FONT_CAPTION)
-                                .color(Color32::WHITE),
-                        )
-                        .fill(palette.accent)
-                        .corner_radius(CornerRadius::same(metrics::ROW_RADIUS)),
-                    )
+                    .add(primary_button_auto(&i18n::t("send_invite"), palette))
                     .clicked()
                 {
                     commands.push(Command::SendInvites);
@@ -150,20 +142,13 @@ pub(crate) fn render_share(
                     ),
                     Vec2::splat(metrics::AVATAR_SIZE),
                 );
-                ui.painter()
-                    .circle_filled(avatar.center(), metrics::AVATAR_RADIUS, palette.hover);
-                let initial = member
-                    .name
-                    .chars()
-                    .next()
-                    .map(|c| c.to_uppercase().to_string())
-                    .unwrap_or_default();
-                draw_glyph_centered(
+                avatar_in_rect(
                     ui.painter(),
                     avatar,
-                    &initial,
+                    &member.name,
+                    "?",
                     metrics::FONT_CAPTION,
-                    palette.text,
+                    palette,
                 );
                 ui.painter().text(
                     Pos2::new(

@@ -10,7 +10,7 @@ use super::super::commands::Command;
 use super::super::icons::draw_glyph_centered;
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
-use super::super::widgets::popover_frame;
+use super::super::widgets::{popover_frame, primary_button_auto};
 
 pub(crate) fn render_templates(
     ctx: &egui::Context,
@@ -91,17 +91,10 @@ pub(crate) fn render_templates(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
                                             if ui
-                                                .add(
-                                                    egui::Button::new(
-                                                        egui::RichText::new(i18n::t(
-                                                            "use_template",
-                                                        ))
-                                                        .size(metrics::FONT_CAPTION)
-                                                        .color(egui::Color32::WHITE),
-                                                    )
-                                                    .fill(palette.accent)
-                                                    .corner_radius(CornerRadius::same(5)),
-                                                )
+                                                .add(primary_button_auto(
+                                                    &i18n::t("use_template"),
+                                                    palette,
+                                                ))
                                                 .clicked()
                                             {
                                                 commands.push(Command::ApplyTemplate(

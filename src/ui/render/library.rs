@@ -16,6 +16,7 @@ use super::super::icons::{
 use super::super::library_filter::pages_for_view;
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
+use super::super::widgets::primary_button_auto;
 use super::database::header_cell;
 
 fn tab_label(tab: &str) -> String {
@@ -140,18 +141,7 @@ fn render_library_table(
                         .color(palette.text),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("New page")
-                                    .size(metrics::FONT_ROW)
-                                    .color(Color32::WHITE),
-                            )
-                            .fill(palette.accent)
-                            .corner_radius(CornerRadius::same(metrics::ROW_RADIUS)),
-                        )
-                        .clicked()
-                    {
+                    if ui.add(primary_button_auto("New page", palette)).clicked() {
                         commands.push(Command::NewPage(None));
                     }
                 });

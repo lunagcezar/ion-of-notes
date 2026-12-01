@@ -217,6 +217,7 @@ View methods: `list_views_v2`, `create_view_v2`, `get_view_v2`,
 
 Comment/user/file methods: `list_comments_v2`/`list_comments_page_v2`,
 `create_comment_v2`, `get_comment_v2`, `update_comment_v2`,
+`update_comment_state_v2` (resolve/read/mute/reaction/edit),
 `delete_comment_v2`, `list_users_v2`, `get_user_v2`,
 `create_file_upload_v2`, `send_file_upload_v2`, `complete_file_upload_v2`,
 `get_file_upload_v2`, `list_file_uploads_v2` and
@@ -483,6 +484,7 @@ Implemented v2 routes:
 | `POST` | `/api/v2/views/{id}/query` | read content |
 | `GET` / `POST` | `/api/v2/comments` | read / insert comments |
 | `GET` / `PATCH` / `DELETE` | `/api/v2/comments/{id}` | read / insert comments |
+| `PATCH` | `/api/v2/comments/{id}/state` | resolve/read/mute/reaction/edit state |
 | `GET` | `/api/v2/users` | read content |
 | `GET` | `/api/v2/users/{id}` | read content |
 | `GET` / `POST` | `/api/v2/file_uploads` | read (owner-only) / insert content |
@@ -601,7 +603,11 @@ and `href`.
   server validates block ownership, parent consistency and the range on create
   and update.
 - Comments support page/block parents, up to three uploaded attachments and
-  connection/user/custom display names.
+  connection/user/custom display names. A comment may carry an attachment
+  without text.
+- `PATCH /api/v2/comments/{id}/state` carries only the changed state field;
+  reactions toggle one emoji for the authenticated actor and never accept a
+  client-supplied identity.
 - `UserDto` distinguishes `person` and `bot`; profile fields are filtered by
   the connection's user-info capability. Bots expose owner, workspace id/name
   and `workspace_limits.max_file_upload_size_in_bytes`.
