@@ -17,16 +17,40 @@ impl NotionApp {
             }
             // ---- Editing history / misc --------------------------------
             Command::Undo => {
+                let page_id = self.current_page.clone();
+                let before = self.workspace.page(&page_id).cloned();
                 if let Some(entry) = self.undo_stack.pop() {
                     entry.undo(&mut self.workspace);
+                    if let Some(before) = &before
+                        && let Some(after) = self.workspace.page(&page_id).cloned()
+                    {
+                        crate::model::rebase_comments_between_pages(
+                            &mut self.workspace.comments,
+                            before,
+                            &after,
+                        );
+                        self.last_committed.comments = self.workspace.comments.clone();
+                    }
                     self.comments.borrow_mut().invalidate();
                     self.redo_stack.push(entry);
                 }
                 had_undo_redo = true;
             }
             Command::Redo => {
+                let page_id = self.current_page.clone();
+                let before = self.workspace.page(&page_id).cloned();
                 if let Some(entry) = self.redo_stack.pop() {
                     entry.redo(&mut self.workspace);
+                    if let Some(before) = &before
+                        && let Some(after) = self.workspace.page(&page_id).cloned()
+                    {
+                        crate::model::rebase_comments_between_pages(
+                            &mut self.workspace.comments,
+                            before,
+                            &after,
+                        );
+                        self.last_committed.comments = self.workspace.comments.clone();
+                    }
                     self.comments.borrow_mut().invalidate();
                     self.undo_stack.push(entry);
                 }

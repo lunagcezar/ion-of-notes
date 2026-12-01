@@ -24,6 +24,7 @@ mod rich_text;
 mod search;
 mod seed;
 mod settings;
+mod text_edit;
 mod user;
 mod view;
 mod workspace;
@@ -53,6 +54,9 @@ pub use rich_text::{Annotations, Equation, Mention, RichText, TextContent, TextL
 pub use settings::{
     NumberFormat, SidebarLayout, SidebarSection, SidebarSectionSource, SidebarShortcut, SidebarTab,
     TimeFormat, WorkspaceSettings,
+};
+pub use text_edit::{
+    TextEdit, rebase_comment_anchor, rebase_comments_between_pages, rebase_comments_for_block,
 };
 pub use user::{Bot, BotOwner, Person, UserDto, UserRef, UserType, WorkspaceLimits};
 pub use view::{

@@ -39,6 +39,7 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
             server.request_log().len(),
             server.upload_usage(),
             server.upload_quota_remaining(),
+            server.async_persistence_failures(),
         ))
     };
     let (
@@ -53,7 +54,8 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
         request_log,
         upload_bytes,
         upload_free,
-    ) = snapshot.unwrap_or((0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+        async_persistence_failures,
+    ) = snapshot.unwrap_or((0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
     let body = format!(
         "# HELP ion_of_notes_up Whether the server process is running.\n\
          # TYPE ion_of_notes_up gauge\n\
@@ -99,7 +101,10 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
          ion_of_notes_upload_quota_remaining {upload_free}\n\
          # HELP ion_of_notes_poisoned_locks_total Mutexes found poisoned and recovered.\n\
          # TYPE ion_of_notes_poisoned_locks_total counter\n\
-         ion_of_notes_poisoned_locks_total {poisoned}\n",
+         ion_of_notes_poisoned_locks_total {poisoned}\n\
+         # HELP ion_of_notes_async_persistence_failures_total Background writes that failed.\n\
+         # TYPE ion_of_notes_async_persistence_failures_total counter\n\
+         ion_of_notes_async_persistence_failures_total {async_persistence_failures}\n",
         poisoned = crate::lock::POISONED_LOCKS.load(Ordering::Relaxed)
     );
     let mut response = body.into_response();

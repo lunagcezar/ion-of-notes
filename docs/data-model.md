@@ -339,6 +339,7 @@ erDiagram
 | `Comment` | `id`, `parent`, `discussion_id`, `rich_text`, `attachments`, `display_name`, `resolved`, `read`, `muted`, `reactions` | 035, 182 |
 | `CommentInput` | `parent`, `discussion_id`, `property_id`, `anchor`, `rich_text`, `attachments`, `display_name` | 035 |
 | `CommentStateInput` | optional `resolved`, `read`, `muted`, `reaction.emoji`, `rich_text`; the actor for a reaction comes from the connection | 182 |
+| `TextEdit` | `at`, `delete` (characters), `insert`; maps old anchor offsets onto new text | 183 |
 | `User` | `id`, `type` (person/bot), `name`, `avatar_url`, profile/bot fields | 035 |
 | `FileObject` | `type` (file/file_upload/external), URL or upload id | 035 |
 | `FileUpload` | `id`, `status`, `filename`, `content_type`, `content_length`, URLs, `created_by`, `page_id`; the body lives in the uploads directory | 035, 138 |

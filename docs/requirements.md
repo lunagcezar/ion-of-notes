@@ -505,6 +505,12 @@ capabilities) is implemented; the rest are planned.
   is respected, comment highlight layout is a single interval sweep, sidebar
   rows and picker filters are cached, and comment chrome/CTAs/avatars use the
   shared widgets and semantic layout tokens (implemented in `spec-182`).
+- FR-150: Comment anchors follow text insertions, deletions and replacements
+  before, inside and at the edges of their ranges, on both client and server
+  paths (implemented in `spec-183`).
+- FR-151: A focused block text edit records a one-block undo patch and the local
+  desktop commit drains through a background store worker with a synchronous
+  fallback (implemented in `spec-183`).
 
 ## 2. Non-functional requirements
 
@@ -721,6 +727,8 @@ capabilities) is implemented; the rest are planned.
 | FR-147 (implemented)          | `spec-181-inline-comment-focus-and-picker-parity.md` |
 | FR-148 (implemented)          | `spec-182-comment-persistence-and-frame-cost.md` |
 | FR-149 (implemented)          | `spec-182-comment-persistence-and-frame-cost.md` |
+| FR-150 (implemented)          | `spec-183-anchor-rebase-block-undo-and-async-persistence.md` |
+| FR-151 (implemented)          | `spec-183-anchor-rebase-block-undo-and-async-persistence.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

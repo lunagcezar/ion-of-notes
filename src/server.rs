@@ -20,6 +20,9 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, SyncSender};
+use std::thread;
 use std::time::Duration;
 
 mod authentication;
@@ -297,10 +300,45 @@ pub struct WorkspaceServer {
 
 /// The three injected persistence ports.
 struct Persistence {
-    workspace_store: Box<dyn WorkspaceStore>,
-    collab_store: Box<dyn CollabStore>,
+    workspace_store: Arc<dyn WorkspaceStore>,
+    collab_store: Arc<dyn CollabStore>,
     auth_store: Box<dyn AuthStore>,
-    snapshot_store: Option<Box<dyn crate::store::SnapshotStore>>,
+    snapshot_store: Option<Arc<dyn crate::store::SnapshotStore>>,
+    async_writer: Option<AsyncPersist>,
+}
+
+/// Shared store handles moved into the background persistence worker.
+#[derive(Clone)]
+struct PersistStores {
+    workspace: Arc<dyn WorkspaceStore>,
+    collab: Arc<dyn CollabStore>,
+    snapshot: Option<Arc<dyn crate::store::SnapshotStore>>,
+}
+
+struct PersistJob {
+    workspace: Workspace,
+    collab: CollabState,
+    page_id: Option<String>,
+    block_id: Option<String>,
+    ack: Option<SyncSender<()>>,
+    barrier: bool,
+}
+
+struct AsyncPersist {
+    tx: Option<SyncSender<PersistJob>>,
+    failures: Arc<AtomicU64>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for AsyncPersist {
+    fn drop(&mut self) {
+        // Closing the channel lets the worker drain queued jobs; joining keeps
+        // the durable file complete when the window or server shuts down.
+        self.tx.take();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
 }
 
 /// Per-process connections, request metrics and operational limits.
@@ -531,10 +569,11 @@ impl WorkspaceServer {
             workspace,
             collab,
             persistence: Persistence {
-                workspace_store: Box::new(store),
-                collab_store: Box::new(collab_store),
+                workspace_store: Arc::new(store),
+                collab_store: Arc::new(collab_store),
                 auth_store: Box::new(auth_store),
                 snapshot_store: None,
+                async_writer: None,
             },
             runtime: Runtime {
                 connections,
@@ -1042,11 +1081,96 @@ impl WorkspaceServer {
 
     /// Persist both documents.
     pub fn persist(&self) -> std::io::Result<()> {
+        self.flush_persistence();
         if let Some(store) = &self.persistence.snapshot_store {
             return store.persist_snapshots(&self.workspace, &self.collab);
         }
         self.persistence.workspace_store.persist(&self.workspace)?;
         self.persistence.collab_store.persist(&self.collab)
+    }
+
+    /// Move page/snapshot writes to one background worker. The desktop app
+    /// enables this for its local in-process transport so the debounced commit
+    /// never runs store I/O on the egui thread (spec-183).
+    pub fn enable_async_persistence(&mut self) {
+        if self.persistence.async_writer.is_some() {
+            return;
+        }
+        let stores = PersistStores {
+            workspace: Arc::clone(&self.persistence.workspace_store),
+            collab: Arc::clone(&self.persistence.collab_store),
+            snapshot: self.persistence.snapshot_store.clone(),
+        };
+        let (tx, rx) = mpsc::sync_channel::<PersistJob>(64);
+        let failures = Arc::new(AtomicU64::new(0));
+        let worker_failures = Arc::clone(&failures);
+        let handle = thread::spawn(move || {
+            while let Ok(job) = rx.recv() {
+                if !job.barrier
+                    && let Err(error) = run_persist_job(&stores, &job)
+                {
+                    worker_failures.fetch_add(1, Ordering::Relaxed);
+                    tracing::error!(%error, "background persistence failed");
+                }
+                if let Some(ack) = job.ack {
+                    let _ = ack.send(());
+                }
+            }
+        });
+        self.persistence.async_writer = Some(AsyncPersist {
+            tx: Some(tx),
+            failures,
+            handle: Some(handle),
+        });
+    }
+
+    /// Wait for queued background writes, then let the caller read the file.
+    pub fn flush_persistence(&self) {
+        let Some(writer) = &self.persistence.async_writer else {
+            return;
+        };
+        let Some(tx) = writer.tx.as_ref() else {
+            return;
+        };
+        let (ack, wait) = mpsc::sync_channel(0);
+        let job = PersistJob {
+            workspace: self.workspace.clone(),
+            collab: self.collab.clone(),
+            page_id: None,
+            block_id: None,
+            ack: Some(ack),
+            barrier: true,
+        };
+        if tx.send(job).is_ok() {
+            let _ = wait.recv_timeout(Duration::from_secs(30));
+        }
+    }
+
+    /// Number of background writes that failed since the worker started.
+    pub fn async_persistence_failures(&self) -> u64 {
+        self.persistence
+            .async_writer
+            .as_ref()
+            .map(|writer| writer.failures.load(Ordering::Relaxed))
+            .unwrap_or(0)
+    }
+
+    fn schedule_persist(&self, page_id: Option<String>, block_id: Option<String>) -> bool {
+        let Some(writer) = &self.persistence.async_writer else {
+            return false;
+        };
+        let Some(tx) = writer.tx.as_ref() else {
+            return false;
+        };
+        let job = PersistJob {
+            workspace: self.workspace.clone(),
+            collab: self.collab.clone(),
+            page_id,
+            block_id,
+            ack: None,
+            barrier: false,
+        };
+        tx.try_send(job).is_ok()
     }
 
     /// Use an adapter that can commit workspace and collaboration state
@@ -1056,7 +1180,7 @@ impl WorkspaceServer {
     where
         S: crate::store::SnapshotStore + 'static,
     {
-        self.persistence.snapshot_store = Some(Box::new(store));
+        self.persistence.snapshot_store = Some(Arc::new(store));
     }
 
     /// Reload the durable snapshots after a failed write, when the adapters
@@ -1116,13 +1240,17 @@ impl WorkspaceServer {
         self.workspace.bump_version();
         let actor = self.current_actor();
         let change = self.collab.record(op, page_id, &actor);
-        let persisted = match block_id {
-            Some(block_id) => self.persist_block(page_id, block_id),
-            None => self.persist_page(page_id),
-        };
-        if let Err(error) = persisted {
-            self.reload_after_failure();
-            return Err(error);
+        let page = (page_id != "*").then(|| page_id.to_string());
+        let scheduled = self.schedule_persist(page, block_id.map(str::to_string));
+        if !scheduled {
+            let persisted = match block_id {
+                Some(block_id) => self.persist_block(page_id, block_id),
+                None => self.persist_page(page_id),
+            };
+            if let Err(error) = persisted {
+                self.reload_after_failure();
+                return Err(error);
+            }
         }
         // A REST write is the structure source of truth; re-seed the CRDT text
         // from the new snapshot instead of keeping a divergent document.
@@ -1155,11 +1283,23 @@ impl WorkspaceServer {
         actor: &str,
     ) -> Result<Vec<u8>, String> {
         self.crdt.ensure_page(&self.workspace, page_id)?;
+        let previous = self.workspace.page(page_id).cloned();
         let merged = self.crdt.apply_update(&self.workspace, page_id, update)?;
         self.crdt.project(&mut self.workspace, page_id)?;
+        if let Some(previous) = &previous
+            && let Some(current) = self.workspace.page(page_id).cloned()
+        {
+            crate::model::rebase_comments_between_pages(
+                &mut self.workspace.comments,
+                previous,
+                &current,
+            );
+        }
         self.workspace.bump_version();
         self.collab.record(ChangeOp::Update, page_id, actor);
-        if let Err(error) = self.persist_page(page_id) {
+        if !self.schedule_persist(Some(page_id.to_string()), None)
+            && let Err(error) = self.persist_page(page_id)
+        {
             self.reload_after_failure();
             self.crdt.reset_page(page_id);
             return Err(error.to_string());
@@ -1167,6 +1307,22 @@ impl WorkspaceServer {
         self.publish_snapshot_throttled();
         Ok(merged)
     }
+}
+
+fn run_persist_job(stores: &PersistStores, job: &PersistJob) -> std::io::Result<()> {
+    if let Some(store) = &stores.snapshot {
+        return match (&job.block_id, &job.page_id) {
+            (Some(block_id), Some(page_id)) => {
+                store.persist_block(&job.workspace, &job.collab, page_id, block_id)
+            }
+            (None, Some(page_id)) if page_id != "*" => {
+                store.persist_page(&job.workspace, &job.collab, page_id)
+            }
+            _ => store.persist_snapshots(&job.workspace, &job.collab),
+        };
+    }
+    stores.workspace.persist(&job.workspace)?;
+    stores.collab.persist(&job.collab)
 }
 
 fn capabilities_for_role(role: Role) -> Vec<Capability> {

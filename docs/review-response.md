@@ -160,9 +160,9 @@ reset and multi-node realtime remain deferred with a documented plan.
 | Commands cloned whole text payloads | fixed | `mem::replace` moves the command out of the queue | spec-182 |
 | Containers, headers, avatars, CTAs and labels were duplicated | fixed | `surface_frame`, `panel_header`, `avatar`, `picker_cell`, `primary_button`, `secondary_button`; duplicate label/wrapper removed | spec-182 |
 | Comment layout numbers were hardcoded | fixed | semantic `COMMENT_*` / `DISCUSSION_*` constants | spec-182 |
-| Anchor rebasing after text edits | deferred | outside the initial anchor scope; the block index now makes it implementable | `spec-131`, spec-182 |
-| Local persistence on a background thread | deferred | the local transport is in-process and debounced; the remote path is the blocking seam and is fixed | spec-182 |
-| Per-block undo patches | deferred | page patches already bound typing bursts; independent of comments | spec-146, spec-182 |
+| Anchor rebasing after text edits | fixed | `TextEdit` + half-open range mapping on client, server page/block/CRDT paths | spec-183, `tests/model.rs`, `tests/comments.rs` |
+| Local persistence on a background thread | fixed | bounded background store worker with queue-overflow fallback, flush and failure metric | spec-183, `tests/persistence.rs` |
+| Per-block undo patches | fixed | focused block capture plus `UndoEntry::Block`; page/workspace snapshots stay for structural edits | spec-183, `tests/ui.rs` |
 
 ## 3. Deferred with a documented plan
 

@@ -182,6 +182,7 @@ impl WorkspaceServer {
                 };
                 ensure_access(self, connection, &page_id, ResourceAccess::Write)?;
                 let actor = self.current_actor();
+                let previous_text = self.workspace.block(id).map(|block| block.text.clone());
                 let dto = {
                     let Some(block) = self.workspace.block_mut(id) else {
                         return fail(v2_error(
@@ -220,6 +221,16 @@ impl WorkspaceServer {
                     block.last_edited_by = Some(actor);
                     block.to_dto(&page_id)
                 };
+                if let Some(previous) = previous_text
+                    && let Some(current) = self.workspace.block(id).map(|block| block.text.clone())
+                    && let Some(edit) = crate::model::TextEdit::between(&previous, &current)
+                {
+                    crate::model::rebase_comments_for_block(
+                        &mut self.workspace.comments,
+                        id,
+                        &edit,
+                    );
+                }
                 if let Err(error) = self.write_block(ChangeOp::Update, &page_id, id) {
                     return fail(v2_error(
                         500,

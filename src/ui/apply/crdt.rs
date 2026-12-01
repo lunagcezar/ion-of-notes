@@ -37,27 +37,40 @@ impl NotionApp {
                 // Comment excerpts quote block text, so a pending projection
                 // must be rebuilt after an edit (spec-182).
                 self.comments.borrow_mut().invalidate();
-                // Only a remote server needs the incremental CRDT update; the
-                // local mode commits through the debounced REST write, so it
-                // must not build a Yrs transaction it would immediately drop
-                // (spec-141, spec-182).
-                if self.remote.is_remote()
-                    && page_id == self.collaboration.page
-                    && let Ok(Some(update)) = self.collaboration.crdt.local_text(&block_id, &text)
-                {
-                    self.flush_pending_crdt();
-                    if !self.dispatch_crdt_update(
-                        page_id.clone(),
-                        block_id.clone(),
-                        text.clone(),
-                        update.clone(),
-                    ) {
-                        // Never block the UI on an HTTP round trip when the
-                        // worker queue is full (spec-141).
-                        if self.pending_crdt.len() >= 512 {
-                            self.pending_crdt.remove(0);
+                if page_id == self.collaboration.page {
+                    // Track the edit in both modes so comment anchors follow
+                    // the text; only a remote target needs the Yrs update
+                    // (spec-141, spec-183).
+                    let edit = self.collaboration.crdt.track_text(&block_id, &text);
+                    if let Some(edit) = edit {
+                        let moved = crate::model::rebase_comments_for_block(
+                            &mut self.workspace.comments,
+                            &block_id,
+                            &edit,
+                        );
+                        if moved > 0 {
+                            self.last_committed.comments = self.workspace.comments.clone();
+                            self.comments.borrow_mut().invalidate();
                         }
-                        self.pending_crdt.push((page_id, block_id, text, update));
+                        if self.remote.is_remote()
+                            && let Ok(update) =
+                                self.collaboration.crdt.apply_text_edit(&block_id, &edit)
+                        {
+                            self.flush_pending_crdt();
+                            if !self.dispatch_crdt_update(
+                                page_id.clone(),
+                                block_id.clone(),
+                                text.clone(),
+                                update.clone(),
+                            ) {
+                                // Never block the UI on an HTTP round trip when
+                                // the worker queue is full (spec-141).
+                                if self.pending_crdt.len() >= 512 {
+                                    self.pending_crdt.remove(0);
+                                }
+                                self.pending_crdt.push((page_id, block_id, text, update));
+                            }
+                        }
                     }
                 }
             }

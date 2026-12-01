@@ -1866,3 +1866,25 @@ fn comment_projection_handles_a_thousand_comments() {
     assert_eq!(projection.counts.get("h3"), Some(&1_000));
     assert_eq!(projection.marks.get("h3").map(Vec::len), Some(1_000));
 }
+
+#[test]
+fn block_undo_patch_restores_only_the_edited_block() {
+    let mut ws = Workspace::seed("block-undo");
+    let before = ws.block("h3").unwrap().clone();
+    let other_before = ws.block("h4").unwrap().clone();
+    let capture = UndoCapture::Block {
+        page_id: "p-home".to_string(),
+        block_id: "h3".to_string(),
+        block: Some(Box::new(before.clone())),
+    };
+    ws.block_mut("h3").unwrap().text = "Changed text".to_string();
+    ws.block_mut("h4").unwrap().text = "Other changed".to_string();
+    let entry = UndoEntry::from_capture(capture, &ws).expect("a block entry");
+    entry.undo(&mut ws);
+    assert_eq!(ws.block("h3").unwrap().text, before.text);
+    assert_eq!(ws.block("h4").unwrap().text, "Other changed");
+    entry.redo(&mut ws);
+    assert_eq!(ws.block("h3").unwrap().text, "Changed text");
+    assert_eq!(ws.block("h4").unwrap().text, "Other changed");
+    assert!(ws.block("h4").unwrap() != &other_before);
+}

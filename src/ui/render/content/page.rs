@@ -405,6 +405,12 @@ pub(in crate::ui::render) fn render_page(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
+    // Cleared every frame; a focused block publishes itself again below. The
+    // undo capture runs before rendering, so it sees the previous frame's
+    // focused block (spec-183).
+    ui.ctx().data_mut(|data| {
+        data.remove_temp::<String>(egui::Id::unique("block_text_focus"));
+    });
     let cursors_by_block = super::cursors::index_cursors(&view.remote_cursors, &view.current_page);
     let recent_pages: Vec<(String, String, String)> = ws
         .pages

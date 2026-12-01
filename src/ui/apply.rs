@@ -578,7 +578,10 @@ impl NotionApp {
         }
     }
 
-    fn replace_client(&mut self, client: Client<crate::app::DesktopApi>, workspace: Workspace) {
+    fn replace_client(&mut self, mut client: Client<crate::app::DesktopApi>, workspace: Workspace) {
+        if let crate::app::DesktopApi::Local(server) = client.api_mut() {
+            server.enable_async_persistence();
+        }
         self.client = client;
         self.remote = RemoteState::for_client(&self.client);
         self.workspace = workspace;
@@ -710,15 +713,25 @@ impl NotionApp {
 
     fn project_crdt_page(&mut self) {
         let page_id = self.collaboration.page.clone();
+        let before = self.workspace.page(&page_id).cloned();
         if let Some(mut page) = self.workspace.page(&page_id).cloned()
             && self.collaboration.crdt.project_page(&mut page).is_ok()
         {
+            if let Some(previous) = &before {
+                crate::model::rebase_comments_between_pages(
+                    &mut self.workspace.comments,
+                    previous,
+                    &page,
+                );
+                self.last_committed.comments = self.workspace.comments.clone();
+            }
             if let Some(slot) = self.workspace.page_mut(&page_id) {
                 *slot = page.clone();
             }
             if let Some(committed) = self.last_committed.page_mut(&page_id) {
                 *committed = page;
             }
+            self.comments.borrow_mut().invalidate();
         }
         if self
             .collaboration

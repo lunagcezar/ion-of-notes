@@ -6,6 +6,19 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Comments - spec-183 anchor rebasing, block undo and async local persistence
+
+- Added `TextEdit` plus comment-anchor rebasing: insertions/deletions before,
+  inside and at the edges of a range move the highlight with its text.
+- The client rebases anchors on local edits, undo/redo and remote CRDT
+  projection; the server rebases on page, block and CRDT updates.
+- A focused block edit now records a one-block undo patch instead of cloning
+  the page; title/structural commands keep page/workspace snapshots.
+- The local desktop transport writes through a bounded background store
+  worker; queue overflow falls back to the synchronous path, and shutdown/tests
+  can flush queued writes.
+- Added `ion_of_notes_async_persistence_failures_total` to `/metrics`.
+
 ### Comments - spec-182 persistence, frame cost and shared surfaces
 
 - Added `CommentStateInput` and `PATCH /api/v2/comments/{id}/state` for

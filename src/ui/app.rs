@@ -360,6 +360,11 @@ impl NotionApp {
             std::env::var("ION_OF_NOTES_LOCALE").unwrap_or_else(|_| "en".to_string());
         crate::i18n::set_locale(&initial_locale);
         let language = crate::i18n::current_locale();
+        if let app::DesktopApi::Local(server) = client.api_mut() {
+            // The local transport is still store-backed; keep the debounced
+            // page commit off the egui thread (spec-183).
+            server.enable_async_persistence();
+        }
         let current_page = workspace
             .pages
             .first()
@@ -1083,6 +1088,14 @@ impl eframe::App for NotionApp {
                 Some(super::undo::UndoCapture::Snapshot(Box::new(
                     self.workspace.clone(),
                 )))
+            } else if let Some(block_id) =
+                ctx.data(|data| data.get_temp::<String>(egui::Id::unique("block_text_focus")))
+            {
+                Some(super::undo::UndoCapture::Block {
+                    page_id: self.current_page.clone(),
+                    block: self.workspace.block(&block_id).cloned().map(Box::new),
+                    block_id,
+                })
             } else {
                 let page_id = self.current_page.clone();
                 Some(super::undo::UndoCapture::Page {

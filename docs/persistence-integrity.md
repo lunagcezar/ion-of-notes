@@ -37,6 +37,16 @@ the load returns an error instead of seeding a new workspace over it. JSON
 files cannot commit two documents atomically; JSON mode is a local
 single-process mode. Use SQLite for multi-user or remote deployments.
 
+### 2.1 Local background writes (spec-183)
+
+The desktop app enables one bounded background persistence worker for its local
+in-process transport. `commit_write` sends a page/block/snapshot job and
+returns; a full queue falls back to the synchronous write. `flush_persistence`
+is a barrier used by `persist()` and tests. A background failure increments
+`ion_of_notes_async_persistence_failures_total` and is logged, but the in-memory
+state cannot be rolled back from the worker thread; the next successful flush
+or restart reconciles it. Production server builds keep synchronous durability.
+
 Collaboration state follows the same rule as the workspace: only a missing file
 is seeded. A corrupt, unreadable or permission-denied `collab.json` makes
 `load_collab_or_seed` return the error and leaves the bytes untouched, and

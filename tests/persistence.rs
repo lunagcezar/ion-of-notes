@@ -2,11 +2,12 @@
 
 mod common;
 
+use ion_of_notes::client::Client;
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::Workspace;
 use ion_of_notes::server::{ApiRequest, Method, RequestTransport, WorkspaceServer};
 use ion_of_notes::store::sqlite::SqliteStore;
-use ion_of_notes::store::{CollabStore, SnapshotStore, WorkspaceStore};
+use ion_of_notes::store::{CollabStore, JsonStore, SnapshotStore, WorkspaceStore};
 use std::io;
 use std::sync::{Arc, Mutex};
 
@@ -142,4 +143,22 @@ fn sqlite_persist_snapshots_roundtrips_both_documents() {
         collab
     );
     common::remove(&db);
+}
+
+#[test]
+fn background_persistence_flushes_a_page_commit_off_the_caller_thread() {
+    let path = common::temp_path("async-persist", "json");
+    common::remove(&path);
+    let mut server =
+        WorkspaceServer::with_store(Workspace::seed("async-persist"), JsonStore::new(&path));
+    server.enable_async_persistence();
+    let mut client = Client::new(server);
+    let mut page = client.get_page("p-home").unwrap();
+    page.title = "Async title".to_string();
+    client.update_page(&page).unwrap();
+    assert_eq!(client.api().async_persistence_failures(), 0);
+    client.api().flush_persistence();
+    let loaded = JsonStore::new(&path).load().unwrap().unwrap();
+    assert_eq!(loaded.page("p-home").unwrap().title, "Async title");
+    common::remove(&path);
 }

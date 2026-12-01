@@ -621,6 +621,12 @@ pub(super) fn render_block(
         // whole text is selected promotes the selection to the whole page.
         if !locked && ui.memory(|m| m.has_focus(edit_id)) {
             ui.ctx().data_mut(|data| {
+                data.insert_temp(
+                    egui::Id::unique("block_text_focus"),
+                    block_id_for_edit.clone(),
+                );
+            });
+            ui.ctx().data_mut(|data| {
                 data.insert_temp(egui::Id::unique("block_editor_focused"), true);
             });
             let selected_chars = egui::TextEdit::load_state(ui.ctx(), edit_id)

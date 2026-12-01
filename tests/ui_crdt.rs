@@ -252,3 +252,26 @@ fn a_block_created_by_split_can_sync_its_text() {
         .expect("new block");
     assert_eq!(projected.text, "typed after Enter");
 }
+
+#[test]
+fn tracked_edit_reports_the_character_delta_for_anchor_rebasing() {
+    let workspace = Workspace::seed("ui-crdt-anchor");
+    let page = workspace.pages[0].clone();
+    let block_id = page.blocks[0].id.clone();
+    let old = page.blocks[0].text.clone();
+    let mut session = CrdtSession::new();
+    session.open_page(&page);
+    let edit = session
+        .track_text(&block_id, &format!("X{old}"))
+        .expect("a tracked edit");
+    assert_eq!(edit.at, 0);
+    assert_eq!(edit.delete, 0);
+    assert_eq!(edit.insert, "X");
+    let update = session
+        .apply_text_edit(&block_id, &edit)
+        .expect("apply the tracked edit");
+    assert!(!update.is_empty());
+    let mut merged = page.clone();
+    session.project_page(&mut merged).expect("project");
+    assert!(merged.blocks[0].text.starts_with('X'));
+}

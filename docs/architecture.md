@@ -122,6 +122,7 @@ src/
     diff.rs          changed/added/removed/reordered pages
     index.rs         derived page/children index
     settings.rs      persisted workspace settings
+    text_edit.rs     character edit delta and comment-anchor rebasing
   collab.rs          accounts, sharing, sync, versions, realtime DTOs
   collab/
     export.rs        markdown/CSV export tree

@@ -829,3 +829,99 @@ fn diff_detects_a_comment_state_change_outside_the_page_tree() {
     assert!(!diff.is_empty());
     assert!(after.diff(&after).is_empty());
 }
+
+#[test]
+fn text_edits_rebase_comment_anchors_in_every_direction() {
+    use ion_of_notes::model::{
+        CommentAnchor, TextEdit, rebase_comment_anchor, rebase_comments_for_block,
+    };
+    let comment = |start: usize, end: usize| CommentDto {
+        object: "comment".to_string(),
+        id: format!("c-{start}-{end}"),
+        parent: ParentDto::Block {
+            block_id: "h1".to_string(),
+        },
+        discussion_id: "d".to_string(),
+        property_id: None,
+        anchor: Some(CommentAnchor {
+            block_id: "h1".to_string(),
+            start,
+            end,
+            ranges: Vec::new(),
+        }),
+        created_time: "Nov 30, 2026 10:00".to_string(),
+        last_edited_time: "Nov 30, 2026 10:00".to_string(),
+        created_by: UserRef::new("m-owner"),
+        rich_text: vec![RichText::text("x")],
+        attachments: Vec::new(),
+        display_name: None,
+        has_pending_attachments: false,
+        resolved: false,
+        read: false,
+        muted: false,
+        reactions: Vec::new(),
+    };
+
+    let insertion_before = TextEdit::between("hello", "Xhello").unwrap();
+    let mut before = comment(2, 4);
+    assert!(rebase_comment_anchor(&mut before, "h1", &insertion_before));
+    let anchor = before.anchor.unwrap();
+    assert_eq!((anchor.start, anchor.end), (3, 5));
+
+    let mut at_start = comment(0, 5);
+    assert!(rebase_comment_anchor(
+        &mut at_start,
+        "h1",
+        &insertion_before
+    ));
+    let anchor = at_start.anchor.unwrap();
+    assert_eq!(
+        (anchor.start, anchor.end),
+        (0, 6),
+        "typing at the range start is included"
+    );
+
+    let insertion_at_end = TextEdit::between("hello", "helloX").unwrap();
+    let mut after = comment(0, 5);
+    assert!(!rebase_comment_anchor(&mut after, "h1", &insertion_at_end));
+    let anchor = after.anchor.unwrap();
+    assert_eq!(
+        (anchor.start, anchor.end),
+        (0, 5),
+        "typing after the range stays outside"
+    );
+
+    let deletion_before = TextEdit::between("Xhello", "hello").unwrap();
+    let mut deleted_before = comment(2, 4);
+    assert!(rebase_comment_anchor(
+        &mut deleted_before,
+        "h1",
+        &deletion_before
+    ));
+    let anchor = deleted_before.anchor.unwrap();
+    assert_eq!((anchor.start, anchor.end), (1, 3));
+
+    let deletion_covering = TextEdit::between("hello world", "hello").unwrap();
+    let mut covered = comment(6, 11);
+    assert!(rebase_comment_anchor(
+        &mut covered,
+        "h1",
+        &deletion_covering
+    ));
+    let anchor = covered.anchor.unwrap();
+    assert_eq!((anchor.start, anchor.end), (5, 5));
+
+    let replacement = TextEdit::between("abcdef", "abXYZef").unwrap();
+    let mut replaced = comment(2, 4);
+    assert!(rebase_comment_anchor(&mut replaced, "h1", &replacement));
+    let anchor = replaced.anchor.unwrap();
+    assert_eq!((anchor.start, anchor.end), (2, 5));
+
+    let mut comments = vec![comment(0, 2), comment(1, 3)];
+    assert_eq!(
+        rebase_comments_for_block(&mut comments, "h1", &insertion_before),
+        2
+    );
+    assert_eq!(comments[0].anchor.as_ref().unwrap().start, 0);
+    assert_eq!(comments[1].anchor.as_ref().unwrap().start, 2);
+}

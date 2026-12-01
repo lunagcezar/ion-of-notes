@@ -142,6 +142,7 @@ src/
     diff.rs        changed/added/removed/reordered page diff
     index.rs       derived page/children lookup index
     settings.rs    persisted workspace settings
+    text_edit.rs   character edit delta + comment-anchor rebasing
   auth.rs          accounts, Argon2id passwords, opaque sessions, AuthStore port
   store.rs         WorkspaceStore + CollabStore + AuthStore ports, JSON/null adapters
   store/

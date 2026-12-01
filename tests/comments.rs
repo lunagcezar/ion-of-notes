@@ -697,3 +697,64 @@ fn a_comment_accepts_an_attachment_without_text() {
     assert!(comment.rich_text.is_empty());
     assert_eq!(comment.attachments.len(), 1);
 }
+
+#[test]
+fn page_and_block_text_edits_rebase_comment_anchors_on_the_server() {
+    let mut client = Client::new(WorkspaceServer::new(Workspace::seed("anchor-rebase")));
+    let mut input = comment_input(
+        ParentDto::Block {
+            block_id: "h3".to_string(),
+        },
+        "Anchored range",
+    );
+    input.anchor = Some(CommentAnchor {
+        block_id: "h3".to_string(),
+        start: 2,
+        end: 4,
+        ranges: Vec::new(),
+    });
+    let comment = client.create_comment_v2(&input).unwrap();
+
+    let mut page = client.get_page("p-home").unwrap();
+    let before = page
+        .blocks
+        .iter()
+        .find(|block| block.id == "h3")
+        .unwrap()
+        .text
+        .clone();
+    page.blocks
+        .iter_mut()
+        .find(|block| block.id == "h3")
+        .unwrap()
+        .text = format!("X{before}");
+    client.update_page(&page).unwrap();
+    let updated = client.get_comment_v2(&comment.id).unwrap();
+    let anchor = updated.anchor.unwrap();
+    assert_eq!((anchor.start, anchor.end), (3, 5));
+
+    let current = client.get_block_v2("h3").unwrap();
+    let text = current
+        .rich_text
+        .iter()
+        .map(RichText::plain_text)
+        .collect::<String>();
+    let input = ion_of_notes::model::BlockInput {
+        r#type: String::new(),
+        rich_text: Vec::new(),
+        text: Some(format!("Y{text}")),
+        checked: false,
+        collapsed: false,
+        table_width: None,
+        has_column_header: false,
+        has_row_header: false,
+        cells: Vec::new(),
+        child_page_title: None,
+        children: Vec::new(),
+        unsupported_type: None,
+    };
+    client.update_block_v2("h3", &input).unwrap();
+    let updated = client.get_comment_v2(&comment.id).unwrap();
+    let anchor = updated.anchor.unwrap();
+    assert_eq!((anchor.start, anchor.end), (4, 6));
+}

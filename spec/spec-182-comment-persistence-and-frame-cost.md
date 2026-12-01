@@ -113,13 +113,15 @@ frames come from `widgets` and layout numbers from `constants`.
 
 - Anchor rebasing after text edits before the range remains outside the
   initial inline-comment scope (`spec-131`); the projection now has the block
-  index needed to add it later.
+  index needed to add it later. **Resolved in `spec-183`.**
 - Local persistence still commits in-process after the debounce window. The
   local transport has no network round trip, and moving the in-process JSON
   adapter to another thread would require a second server handle; the remote
-  path is the one that must not block and now does not.
+  path is the one that must not block and now does not. **Resolved in
+  `spec-183` with a background store worker.**
 - Undo keeps a page patch per typing burst. A per-block patch would reduce the
-  copy further but is independent of the comment findings.
+  copy further but is independent of the comment findings. **Resolved in
+  `spec-183` for focused block edits.**
 
 ## Plan / tasks
 

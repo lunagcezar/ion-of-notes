@@ -68,6 +68,7 @@ pub(in crate::server) fn update_page(
     mut page: Page,
 ) -> Result<Page, UseCaseError> {
     page.id = id.to_string();
+    let previous = server.workspace.page(id).cloned();
     let was_locked = server
         .workspace
         .page(id)
@@ -78,6 +79,13 @@ pub(in crate::server) fn update_page(
             return Err(UseCaseError::NotFound("page not found".to_string()));
         };
         *slot = page.clone();
+    }
+    if let Some(previous) = &previous {
+        crate::model::rebase_comments_between_pages(
+            &mut server.workspace.comments,
+            previous,
+            &page,
+        );
     }
     let actor = server.current_actor();
     server.collab.record_version(&page, &actor);

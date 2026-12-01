@@ -221,6 +221,7 @@ Status vocabulary:
 | [180](spec-180-picker-components-and-reaction-polish.md) | Picker components, implicit add-block and reaction polish | implemented | Tab components, block reactions, local dates |
 | [181](spec-181-inline-comment-focus-and-picker-parity.md) | Inline comment focus and picker container parity | implemented | Range focus, counter offset, shared picker height, shared chips |
 | [182](spec-182-comment-persistence-and-frame-cost.md) | Comment persistence, frame cost and shared surfaces | implemented | State API, worker writes, cached projection, interval sweep, shared components |
+| [183](spec-183-anchor-rebase-block-undo-and-async-persistence.md) | Anchor rebasing, block undo and background local persistence | implemented | TextEdit mapping, focused-block undo, async store worker |
 
 ## 3. Work status
 
