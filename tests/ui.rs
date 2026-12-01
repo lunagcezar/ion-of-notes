@@ -10,9 +10,9 @@ use ion_of_notes::server::{
     ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport,
 };
 use ion_of_notes::ui::{
-    BlockFormat, EMOJI, EmojiCategory, ICON_FONT_FAMILY, ICONS, InlineAction, SelectAllStage,
-    UndoCapture, UndoEntry, app_bar_left_width, backspace_target, block_has_format,
-    block_outside_viewport, catalog_matches, category_for, clear_text_format, comment_counts,
+    BlockFormat, EMOJI, EmojiCategory, ICONS, InlineAction, SelectAllStage, UndoCapture, UndoEntry,
+    app_bar_left_width, backspace_target, block_has_format, block_outside_viewport,
+    catalog_matches, category_for, clear_text_format, comment_counts, comment_ranges_by_block,
     common_kind, drop_index, emoji_variants, estimate_block_height, extension_allowed,
     frame_may_mutate, index_cursors, inline_action, inline_comment_input, inline_threads,
     localized_name, mark_text_equation, page_icon_letter, search_page_matches, select_all_stage,
@@ -466,7 +466,6 @@ fn icon_catalog_uses_the_material_icon_font() {
         "the Material icon picker should be substantial, got {}",
         ICONS.len()
     );
-    let expected = egui::FontFamily::Name(ICON_FONT_FAMILY.into());
     let mut names = HashSet::new();
     for entry in ICONS {
         assert!(!entry.name.is_empty());
@@ -481,9 +480,9 @@ fn icon_catalog_uses_the_material_icon_font() {
             "{} has no Material codepoint",
             entry.name
         );
-        assert_eq!(
-            entry.icon.font_family(),
-            expected,
+        let family = format!("{:?}", entry.icon.font_family());
+        assert!(
+            family.contains("material-icons"),
             "{} is not using the Material icon font",
             entry.name
         );
@@ -955,9 +954,19 @@ fn a_comment_spanning_blocks_counts_once_on_each_block() {
     let counts = comment_counts(&ws, "p-home");
     assert_eq!(counts.get("h1"), Some(&1));
     assert_eq!(counts.get("h2"), Some(&1));
+    let ranges = comment_ranges_by_block(&ws, "p-home");
+    assert_eq!(ranges.get("h1"), Some(&vec![(0, 4)]));
+    assert_eq!(ranges.get("h2"), Some(&vec![(0, 4)]));
     let threads = inline_threads(&ws, "p-home");
     assert!(threads.iter().any(|thread| thread.block_id == "h1"));
     assert!(threads.iter().any(|thread| thread.block_id == "h2"));
+}
+
+#[test]
+fn hiding_the_sidebar_skips_its_panel_instead_of_using_a_zero_width() {
+    let app = include_str!("../src/ui/app.rs");
+    assert!(app.contains("if view.sidebar_open {"));
+    assert!(!app.contains("sidebar_width > 0.5"));
 }
 
 #[test]
@@ -980,7 +989,7 @@ fn sidebar_uses_blank_or_filled_document_icons() {
     assert!(sidebar.contains("page.has_content()"));
     let icons = include_str!("../src/ui/icons.rs");
     assert!(icons.contains("ICON_DESCRIPTION"));
-    assert!(icons.contains("ICON_DRAFT"));
+    assert!(icons.contains("draw_material_icon_filled"));
 }
 
 #[test]

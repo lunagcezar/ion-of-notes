@@ -8,9 +8,9 @@ use std::collections::{HashMap, HashSet};
 use super::super::super::commands::{Command, FontStyle, SidebarCmd};
 use super::super::super::format::format_timestamp;
 use super::super::super::icons::{
-    draw_close, draw_ellipsis, draw_emoji, draw_lines, draw_link, draw_note, draw_page,
-    draw_page_icon, draw_pen, draw_plus, draw_share, draw_star, glyph_button, icon_button,
-    page_icon_letter,
+    draw_close, draw_comment, draw_ellipsis, draw_emoji, draw_glyph_centered, draw_image,
+    draw_lines, draw_link, draw_page_icon, draw_pen, draw_plus, draw_share, draw_star,
+    glyph_button, icon_button, page_icon_letter,
 };
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ViewState;
@@ -269,6 +269,11 @@ fn render_block_comments_popup(
         (anchor.right() + SPACE_8).min(screen.right() - 380.0),
         anchor.top(),
     );
+    let count: usize = threads
+        .iter()
+        .filter(|thread| thread.block_id == block_id)
+        .map(|thread| thread.comments.len())
+        .sum();
     egui::Area::new(egui::Id::unique(("block_comments", block_id)))
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
@@ -282,7 +287,7 @@ fn render_block_comments_popup(
                     ui.set_width(360.0);
                     ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new(i18n::t("comments"))
+                            egui::RichText::new(format!("{} ({count})", i18n::t("comments")))
                                 .strong()
                                 .size(FONT_CAPTION)
                                 .color(palette.text),
@@ -342,6 +347,16 @@ fn render_comment_rows(
     for comment in comments {
         ui.push_id(&comment.id, |ui| {
             ui.horizontal(|ui| {
+                let (avatar, _) = ui.allocate_exact_size(Vec2::splat(SPACE_20), Sense::hover());
+                ui.painter()
+                    .circle_filled(avatar.center(), SPACE_10, palette.hover);
+                let initial = comment
+                    .author
+                    .chars()
+                    .next()
+                    .map(|ch| ch.to_uppercase().to_string())
+                    .unwrap_or_else(|| "?".to_string());
+                draw_glyph_centered(ui.painter(), avatar, &initial, FONT_MICRO, palette.text);
                 ui.label(
                     egui::RichText::new(&comment.author)
                         .strong()
@@ -663,6 +678,7 @@ pub(in crate::ui::render) fn render_page(
         .map(|page| (page.id.clone(), page.title.clone(), page.icon.clone()))
         .collect();
     let comment_counts = crate::ui::comments::comment_counts(ws, &view.current_page);
+    let comment_ranges = crate::ui::comments::comment_ranges_by_block(ws, &view.current_page);
     let subpages: HashMap<String, (String, String)> = ws
         .pages
         .iter()
@@ -715,7 +731,7 @@ pub(in crate::ui::render) fn render_page(
                 {
                     commands.push(Command::OpenIconPicker);
                 }
-                if icon_button(ui, SPACE_18, palette, draw_page)
+                if icon_button(ui, SPACE_18, palette, draw_image)
                     .on_hover_text(i18n::t("add_cover"))
                     .clicked()
                 {
@@ -739,7 +755,7 @@ pub(in crate::ui::render) fn render_page(
                 {
                     commands.push(Command::PickPageCover);
                 }
-                if icon_button(ui, SPACE_18, palette, draw_note)
+                if icon_button(ui, SPACE_18, palette, draw_comment)
                     .on_hover_text(i18n::t("add_comment_action"))
                     .clicked()
                 {
@@ -909,6 +925,10 @@ pub(in crate::ui::render) fn render_page(
                 .get(&page.blocks[cursor].id)
                 .copied()
                 .unwrap_or(0);
+            let block_ranges = comment_ranges
+                .get(&page.blocks[cursor].id)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
             let block = &mut page.blocks[cursor];
             if block.kind.is_child_page() {
                 if first_subpage {
@@ -942,6 +962,7 @@ pub(in crate::ui::render) fn render_page(
                 commands,
                 block_count,
                 comment_count,
+                block_ranges,
             );
             if let Some(rect) = selected.page_rect {
                 selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
@@ -968,6 +989,10 @@ pub(in crate::ui::render) fn render_page(
                 .get(&page.blocks[cursor].id)
                 .copied()
                 .unwrap_or(0);
+            let block_ranges = comment_ranges
+                .get(&page.blocks[cursor].id)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
             let block = &mut page.blocks[cursor];
             if block.kind.is_child_page() {
                 if first_subpage {
@@ -1000,6 +1025,7 @@ pub(in crate::ui::render) fn render_page(
                 commands,
                 block_count,
                 comment_count,
+                block_ranges,
             );
             if let Some(rect) = selected.page_rect {
                 selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));

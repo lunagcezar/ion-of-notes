@@ -146,6 +146,43 @@ fn apply_inline_shortcuts(
     }
 }
 
+fn comment_at(index: usize, ranges: &[(usize, usize)]) -> bool {
+    ranges
+        .iter()
+        .any(|(start, end)| index >= *start && index < *end)
+}
+
+/// Append a run, splitting it where comment markers start/end. Commented
+/// characters get a soft yellow background and underline, like Notion.
+fn append_comment_ranges(
+    job: &mut egui::text::LayoutJob,
+    text: &str,
+    format: &egui::TextFormat,
+    run_start: usize,
+    ranges: &[(usize, usize)],
+) {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.is_empty() {
+        return;
+    }
+    let mut segment_start = 0usize;
+    let mut active = comment_at(run_start, ranges);
+    for index in 1..=chars.len() {
+        let next = index < chars.len() && comment_at(run_start + index, ranges);
+        if index == chars.len() || next != active {
+            let segment: String = chars[segment_start..index].iter().collect();
+            let mut segment_format = format.clone();
+            if active {
+                segment_format.background = Color32::from_rgba_unmultiplied(255, 212, 0, 40);
+                segment_format.underline = Stroke::new(1.0, Color32::from_rgb(222, 178, 32));
+            }
+            job.append(&segment, 0.0, segment_format);
+            segment_start = index;
+            active = next;
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_block(
     ui: &mut egui::Ui,
@@ -160,6 +197,7 @@ pub(super) fn render_block(
     commands: &mut Vec<Command>,
     block_count: usize,
     comment_count: usize,
+    comment_ranges: &[(usize, usize)],
 ) -> BlockSelectionState {
     let row_min = ui.available_rect_before_wrap().min;
     let row_rect = Rect::from_min_size(row_min, Vec2::new(width + gutter, BLOCK_ROW_HEIGHT));
@@ -310,6 +348,7 @@ pub(super) fn render_block(
             let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
                 let mut job = egui::text::LayoutJob::default();
                 if !runs.is_empty() && runs_joined == buffer.as_str() {
+                    let mut run_start = 0usize;
                     for run in &runs {
                         let annotations = &run.annotations;
                         let mut format = egui::TextFormat {
@@ -351,7 +390,14 @@ pub(super) fn render_block(
                                 format.color = text_color("purple", palette.dark);
                             }
                         }
-                        job.append(run.text.as_str(), 0.0, format);
+                        append_comment_ranges(
+                            &mut job,
+                            &run.text,
+                            &format,
+                            run_start,
+                            comment_ranges,
+                        );
+                        run_start += run.text.chars().count();
                     }
                 } else {
                     job.append(

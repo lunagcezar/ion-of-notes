@@ -29,7 +29,7 @@ external = ["postgres", "redis"]
 [dependencies]
 eframe = { version = "0.37", optional = true }
 egui = { version = "0.37", optional = true }
-egui_material_icons = { version = "0.9", default-features = false, features = ["outline"], optional = true }
+egui_material_icons = { version = "0.9", default-features = false, features = ["outline", "filled"], optional = true }
 emoji = { version = "0.2", features = ["pt"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

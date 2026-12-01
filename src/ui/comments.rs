@@ -152,6 +152,61 @@ pub fn comment_counts(
     counts
 }
 
+/// Character ranges on one block that carry a comment marker.
+pub fn comment_ranges_for_block(
+    workspace: &Workspace,
+    page_id: &str,
+    block_id: &str,
+) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    for comment in &workspace.comments {
+        if comment_page(workspace, comment).as_deref() != Some(page_id) {
+            continue;
+        }
+        let Some(anchor) = &comment.anchor else {
+            continue;
+        };
+        for range in anchor.all_ranges() {
+            if range.block_id == block_id && range.start < range.end {
+                ranges.push((range.start, range.end));
+            }
+        }
+    }
+    ranges.sort_unstable();
+    ranges.dedup();
+    ranges
+}
+
+/// Comment marker ranges grouped by block for one page.
+pub fn comment_ranges_by_block(
+    workspace: &Workspace,
+    page_id: &str,
+) -> std::collections::BTreeMap<String, Vec<(usize, usize)>> {
+    let mut by_block: std::collections::BTreeMap<String, Vec<(usize, usize)>> =
+        std::collections::BTreeMap::new();
+    for comment in &workspace.comments {
+        if comment_page(workspace, comment).as_deref() != Some(page_id) {
+            continue;
+        }
+        let Some(anchor) = &comment.anchor else {
+            continue;
+        };
+        for range in anchor.all_ranges() {
+            if range.start < range.end {
+                by_block
+                    .entry(range.block_id)
+                    .or_default()
+                    .push((range.start, range.end));
+            }
+        }
+    }
+    for ranges in by_block.values_mut() {
+        ranges.sort_unstable();
+        ranges.dedup();
+    }
+    by_block
+}
+
 /// Build the API input for an inline comment spanning the whole block.
 pub fn inline_comment_input(block: &Block, text: &str) -> CommentInput {
     CommentInput {

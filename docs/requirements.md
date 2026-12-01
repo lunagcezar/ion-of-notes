@@ -462,6 +462,9 @@ capabilities) is implemented; the rest are planned.
 - FR-137: Comments are anchored to character ranges, may span blocks, and each
   touched block shows its own counter and floating thread list (implemented in
   `spec-171`).
+- FR-138: Commented characters are visibly marked, block threads show their
+  count, the sidebar distinguishes filled/blank documents, and hiding the
+  sidebar cannot crash on negative panel space (implemented in `spec-172`).
 
 ## 2. Non-functional requirements
 
@@ -666,6 +669,7 @@ capabilities) is implemented; the rest are planned.
 | FR-135 (implemented)          | `spec-169-custom-emoji-upload.md` |
 | FR-136 (implemented)          | `spec-170-page-header-comments-and-sidebar-icons.md` |
 | FR-137 (implemented)          | `spec-171-character-anchored-comments-and-counters.md` |
+| FR-138 (implemented)          | `spec-172-comment-markers-and-sidebar-crash.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

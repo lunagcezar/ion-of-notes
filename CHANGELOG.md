@@ -263,6 +263,14 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-172 comment markers, Notion details and sidebar crash
+
+- Commented characters now get a yellow background/underline marker in every touched block.
+- The block thread header shows `Comments (N)` and rows include a small avatar.
+- Add cover/Add comment use image/chat icons.
+- Sidebar content pages use the filled Material document; blank pages use the outline.
+- Hiding the sidebar no longer renders a zero-width panel, fixing the negative-space crash.
+
 ### Fixed - spec-171 character-anchored comments and block counters
 
 - Comment anchors now store one character range per touched block; a comment spanning blocks appears in each block's thread and counts once on each block.

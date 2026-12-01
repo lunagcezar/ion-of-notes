@@ -1125,7 +1125,7 @@ impl eframe::App for NotionApp {
                 );
             });
 
-        if view.sidebar_open || sidebar_width > 0.5 {
+        if view.sidebar_open {
             egui::Panel::left("sidebar")
                 .exact_size(sidebar_width)
                 .resizable(false)

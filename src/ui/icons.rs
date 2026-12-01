@@ -99,6 +99,27 @@ pub(super) fn draw_material_icon_at_size(
     color: Color32,
     size: f32,
 ) {
+    draw_material_icon_styled(painter, rect, icon.outlined(), color, size);
+}
+
+/// Explicit filled variant, used for the sidebar "has content" document.
+pub(super) fn draw_material_icon_filled(
+    painter: &egui::Painter,
+    rect: Rect,
+    icon: MaterialIcon,
+    color: Color32,
+    size: f32,
+) {
+    draw_material_icon_styled(painter, rect, icon.filled(), color, size);
+}
+
+fn draw_material_icon_styled(
+    painter: &egui::Painter,
+    rect: Rect,
+    icon: MaterialIcon,
+    color: Color32,
+    size: f32,
+) {
     draw_glyph_in_family(
         painter,
         rect,
@@ -150,12 +171,17 @@ pub(super) fn draw_page_state(
     color: Color32,
     has_content: bool,
 ) {
-    let icon = if has_content {
-        icons::ICON_DESCRIPTION
+    if has_content {
+        draw_material_icon_filled(
+            painter,
+            rect,
+            icons::ICON_DESCRIPTION,
+            color,
+            chrome_icon_size(rect),
+        );
     } else {
-        icons::ICON_DRAFT
-    };
-    draw_material_icon(painter, rect, icon, color);
+        draw_material_icon(painter, rect, icons::ICON_DESCRIPTION, color);
+    }
 }
 
 pub(super) fn draw_star(painter: &egui::Painter, rect: Rect, color: Color32) {
@@ -172,6 +198,14 @@ pub(super) fn draw_panel(painter: &egui::Painter, rect: Rect, color: Color32) {
 
 pub(super) fn draw_note(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_STICKY_NOTE_2, color);
+}
+
+pub(super) fn draw_image(painter: &egui::Painter, rect: Rect, color: Color32) {
+    draw_material_icon(painter, rect, icons::ICON_IMAGE, color);
+}
+
+pub(super) fn draw_comment(painter: &egui::Painter, rect: Rect, color: Color32) {
+    draw_material_icon(painter, rect, icons::ICON_CHAT_BUBBLE, color);
 }
 
 pub(super) fn draw_person(painter: &egui::Painter, rect: Rect, color: Color32) {
