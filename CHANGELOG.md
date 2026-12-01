@@ -263,6 +263,15 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-177 toolbar reliability and Notion comment polish
+
+- Text-selection toolbar actions now render before the outside-click decision and use the current toolbar rect, so style/color/comment clicks are not lost.
+- Selection and caret anchor publish on mouse release.
+- Each user keeps at most one reaction per comment; choosing another emoji replaces it and the same emoji removes it.
+- Comment reactions use the shared searchable emoji grid.
+- Comment composers have no outer border: frameless input, one separator below, avatar aligned with the input and icon-only actions on the right.
+- Composer actions use a bounded right-to-left row so the side peek keeps its fixed 420 px width.
+
 ### Fixed - spec-176 per-block comment lists, hover markers and send icon
 
 - Hovering a comment highlights its yellow text marker across every touched block.

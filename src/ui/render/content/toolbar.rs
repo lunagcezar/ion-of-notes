@@ -81,7 +81,7 @@ pub(super) fn render_block_toolbar(
     view: &ViewState,
     palette: &Palette,
     commands: &mut Vec<Command>,
-) {
+) -> Option<Rect> {
     let selected: Vec<&Block> = blocks
         .iter()
         .filter(|block| view.page_selection.iter().any(|id| id == &block.id))
@@ -110,14 +110,12 @@ pub(super) fn render_block_toolbar(
         None
     };
     let target = if let Some(text) = text {
-        let Some(block) = blocks.iter().find(|block| block.id == text.block) else {
-            return;
-        };
+        let block = blocks.iter().find(|block| block.id == text.block)?;
         Target::Text(block, text)
     } else if !selected.is_empty() {
         Target::Blocks(selected)
     } else {
-        return;
+        return None;
     };
 
     let common = match &target {
@@ -251,7 +249,10 @@ pub(super) fn render_block_toolbar(
                 });
         });
     let Some(panel) = view.block_toolbar_panel else {
-        return;
+        ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::unique("block_toolbar_hit"), area.response.rect);
+        });
+        return Some(area.response.rect);
     };
     let panel_rect = match panel {
         BlockToolbarPanel::Type => {
@@ -284,7 +285,7 @@ pub(super) fn render_block_toolbar(
         ctx.data_mut(|data| {
             data.insert_temp(egui::Id::unique("block_toolbar_hit"), area.response.rect);
         });
-        return;
+        return Some(area.response.rect);
     };
     ctx.data_mut(|data| {
         data.insert_temp(
@@ -300,6 +301,7 @@ pub(super) fn render_block_toolbar(
     {
         commands.push(Command::CloseBlockToolbarPanel);
     }
+    Some(area.response.rect.union(panel_rect))
 }
 
 fn open_text_panel(target: &Target<'_>, panel: BlockToolbarPanel, commands: &mut Vec<Command>) {

@@ -215,6 +215,7 @@ Status vocabulary:
 | [174](spec-174-inline-comment-send-from-toolbar.md) | Inline comment send from the floating toolbar | implemented | Target re-publish, visible failure, CRDT regression |
 | [175](spec-175-local-v2-authentication.md) | Local v2 authentication for comments and blocks | implemented | Tokenless local v2, strict sessions |
 | [176](spec-176-per-block-comment-lists.md) | Per-block comment lists, hover markers and send icon | implemented | Hover marker, send icon, one multi-block thread |
+| [177](spec-177-toolbar-and-notion-comment-polish.md) | Toolbar reliability and Notion comment polish | implemented | Toolbar rect, one reaction, emoji grid, borderless composer |
 
 ## 3. Work status
 

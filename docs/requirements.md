@@ -478,6 +478,9 @@ capabilities) is implemented; the rest are planned.
 - FR-142: Hovering a comment highlights its text marker, send is an icon,
   comment lists live in each block's counter, and multi-block comments stay one
   thread with line breaks (implemented in `spec-176`).
+- FR-143: Text-selection toolbar actions work reliably, each user keeps one
+  reaction per comment through the emoji grid, and comment composers follow
+  Notion's borderless, aligned layout (implemented in `spec-177`).
 
 ## 2. Non-functional requirements
 
@@ -687,6 +690,7 @@ capabilities) is implemented; the rest are planned.
 | FR-140 (implemented)          | `spec-174-inline-comment-send-from-toolbar.md` |
 | FR-141 (implemented)          | `spec-175-local-v2-authentication.md` |
 | FR-142 (implemented)          | `spec-176-per-block-comment-lists.md` |
+| FR-143 (implemented)          | `spec-177-toolbar-and-notion-comment-polish.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

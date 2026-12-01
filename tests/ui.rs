@@ -19,8 +19,8 @@ use ion_of_notes::ui::{
     inline_threads, localized_name, mark_text_equation, ordered_comments, page_comment_views,
     page_icon_letter, search_page_matches, select_all_stage, selection_rects, set_text_color,
     set_text_link, split_index, text_color, text_has_format, text_has_link, text_is_equation,
-    toggle_block_format, toggle_block_reaction, toggle_text_format, turn_into_kinds,
-    validate_bytes, visible_tree_rows, warmup_batch,
+    toggle_block_format, toggle_block_reaction, toggle_text_format, toggle_user_reaction,
+    turn_into_kinds, validate_bytes, visible_tree_rows, warmup_batch,
 };
 use ion_of_notes::ui::{
     CommitPlan, Palette, PeekMode, PendingEdits, SearchCache, block_menu_options, execute_plan,
@@ -1005,9 +1005,12 @@ fn replies_are_ordered_under_their_parent_comment() {
 }
 
 #[test]
-fn the_toolbar_click_is_not_dismissed_before_its_hit_rect_exists() {
+fn toolbar_buttons_keep_the_selection_and_report_their_rect() {
     let page = include_str!("../src/ui/render/content/page.rs");
-    assert!(page.contains("toolbar_hit.is_some() && !inside_toolbar"));
+    assert!(page.contains("let toolbar_rect = if let Some(anchor) = anchor"));
+    assert!(page.contains("!inside_toolbar && text_selection.is_none()"));
+    let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
+    assert!(toolbar.contains(") -> Option<Rect>"));
 }
 
 #[test]
@@ -1073,9 +1076,22 @@ fn comments_are_listed_per_block_with_a_send_icon() {
     assert!(page.contains("thread.block_ids.iter().any"));
     assert!(page.contains("render_thread_quote"));
     assert!(page.contains("Command::HoverComment(hovered)"));
+    assert!(page.contains("emoji_grid(ui, &query, None, palette, 180.0)"));
+    assert!(page.contains(".frame(egui::Frame::NONE)"));
     let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
     assert!(toolbar.contains("send_button(ui, SELECTION_BUTTON_SIZE"));
     assert!(!toolbar.contains("RichText::new(\"Send\")"));
+}
+
+#[test]
+fn each_user_keeps_at_most_one_reaction_per_comment() {
+    let mut reactions = Vec::new();
+    toggle_user_reaction(&mut reactions, "👍", "Local user");
+    toggle_user_reaction(&mut reactions, "❤️", "Local user");
+    assert_eq!(reactions.len(), 1);
+    assert_eq!(reactions[0].emoji, "❤️");
+    toggle_user_reaction(&mut reactions, "❤️", "Local user");
+    assert!(reactions.is_empty());
 }
 
 #[test]

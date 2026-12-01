@@ -5,8 +5,8 @@
 //! text so the renderer stays independent of the comment model.
 
 use crate::model::{
-    Block, CommentAnchor, CommentDisplayName, CommentDto, CommentInput, ParentDto, RichText,
-    Workspace,
+    Block, BlockReaction, CommentAnchor, CommentDisplayName, CommentDto, CommentInput, ParentDto,
+    RichText, Workspace,
 };
 use std::collections::BTreeMap;
 
@@ -331,6 +331,29 @@ pub fn comment_ranges_by_block(
             (block, ranges)
         })
         .collect()
+}
+
+/// Toggle the local user's single reaction on a comment. Notion keeps at most
+/// one reaction per user per comment: choosing another emoji replaces it and
+/// choosing the same emoji removes it (spec-177).
+pub fn toggle_user_reaction(reactions: &mut Vec<BlockReaction>, emoji: &str, user: &str) {
+    if let Some(index) = reactions
+        .iter()
+        .position(|reaction| reaction.created_by.as_deref() == Some(user))
+    {
+        if reactions[index].emoji == emoji {
+            reactions.remove(index);
+        } else {
+            reactions[index].emoji = emoji.to_string();
+        }
+    } else {
+        reactions.push(BlockReaction {
+            emoji: emoji.to_string(),
+            start: 0,
+            end: 0,
+            created_by: Some(user.to_string()),
+        });
+    }
 }
 
 /// Build the API input for an inline comment spanning the whole block.

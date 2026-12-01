@@ -1155,7 +1155,7 @@ impl eframe::App for NotionApp {
         if let Some(page_id) = view.discussion_page.clone() {
             egui::Panel::right("discussion_peek")
                 .resizable(false)
-                .default_size(420.0)
+                .exact_size(420.0)
                 .show(ui, |ui| {
                     super::render::render_discussion(
                         ui,

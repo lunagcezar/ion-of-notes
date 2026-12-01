@@ -479,7 +479,6 @@ pub(super) fn render_block(
                         || view.block_toolbar_panel.is_some()
                         || toolbar_click
                         || matches_inline)
-                    && !(any_click && !toolbar_click)
                     && !ui.input(|i| i.pointer.primary_down())
                 {
                     let cursor_rect = output

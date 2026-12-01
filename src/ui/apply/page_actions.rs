@@ -191,19 +191,7 @@ impl NotionApp {
             }
             Command::ToggleCommentReaction { id, emoji } => {
                 self.update_comment(&id, |_, _, _, reactions| {
-                    if let Some(index) = reactions
-                        .iter()
-                        .position(|reaction| reaction.emoji == emoji)
-                    {
-                        reactions.remove(index);
-                    } else {
-                        reactions.push(BlockReaction {
-                            emoji: emoji.clone(),
-                            start: 0,
-                            end: 0,
-                            created_by: Some("Local user".to_string()),
-                        });
-                    }
+                    crate::ui::comments::toggle_user_reaction(reactions, &emoji, "Local user");
                 });
             }
             Command::BeginEditComment(id) => {
