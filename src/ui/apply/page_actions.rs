@@ -286,10 +286,18 @@ impl NotionApp {
             Command::HoverComment(id) => self.hovered_comment = id,
             Command::AddPageComment => {
                 let text = self.comment_input.trim().to_string();
+                let attachment = self.inline_comment_attachment.trim().to_string();
                 let reply_to = self.reply_to.clone();
-                if text.is_empty() {
-                    self.page_status = Some(i18n::t("write_comment_first"));
-                } else if let Some(page) = self.current_page_mut() {
+                let text = match (text.is_empty(), attachment.is_empty()) {
+                    (true, true) => {
+                        self.page_status = Some(i18n::t("write_comment_first"));
+                        return;
+                    }
+                    (true, false) => attachment,
+                    (false, true) => text,
+                    (false, false) => format!("{text}\n{attachment}"),
+                };
+                if let Some(page) = self.current_page_mut() {
                     let id = Uuid::new_v4().to_string();
                     let comment = match reply_to {
                         Some(parent) => Comment::reply(parent, id, "Local user", text, now_label()),
@@ -297,6 +305,7 @@ impl NotionApp {
                     };
                     page.comments.push(comment);
                     self.comment_input.clear();
+                    self.inline_comment_attachment.clear();
                     self.reply_to = None;
                     self.page_comment_open = true;
                     self.page_status = Some(i18n::t("comment_added"));

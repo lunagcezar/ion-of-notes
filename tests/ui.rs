@@ -742,22 +742,24 @@ fn emoji_grid_offers_gender_and_skin_tone_variants() {
 
 #[test]
 fn picker_filter_field_fills_and_centers_its_container() {
-    let page_icon = include_str!("../src/ui/page_icon.rs");
-    let start = page_icon
-        .find("hint_text(hint)")
-        .expect("the picker filter field exists");
-    let field = &page_icon[start..];
+    let picker = include_str!("../src/ui/emoji_picker.rs");
+    let start = picker
+        .find("pub(super) fn filter_field")
+        .expect("the shared filter field exists");
+    let field = &picker[start..];
     let field = &field[..field
-        .find("if field.changed()")
-        .expect("the filter response follows the field")];
+        .find("pub(super) fn emoji_grid")
+        .unwrap_or(field.len())];
     assert!(
         field.contains(".min_size(rect.size())"),
         "the filter must fill the fixed-height container"
     );
     assert!(
-        field.contains(".align(egui::Align2::LEFT_CENTER)"),
+        field.contains(".align(Align2::LEFT_CENTER)"),
         "the filter hint/text must be vertically centered"
     );
+    let page_icon = include_str!("../src/ui/page_icon.rs");
+    assert!(page_icon.contains("emoji_picker::filter_field"));
 }
 
 #[test]
@@ -1071,13 +1073,30 @@ fn inline_comments_survive_a_crdt_sync() {
 #[test]
 fn comments_are_listed_per_block_with_a_send_icon() {
     let page = include_str!("../src/ui/render/content/page.rs");
-    assert!(page.contains("send_button(ui, SPACE_28"));
+    assert!(page.contains("send_button(ui, SPACE_32"));
     assert!(!page.contains("i18n::t(\"inline_comments\")"));
     assert!(page.contains("thread.block_ids.iter().any"));
     assert!(page.contains("render_thread_quote"));
     assert!(page.contains("Command::HoverComment(hovered)"));
     assert!(page.contains("emoji_grid(ui, &query, None, palette, 180.0)"));
     assert!(page.contains(".frame(egui::Frame::NONE)"));
+    assert!(page.contains("egui::Popup::menu(&mention)"));
+    assert!(page.contains("render_mention_menu"));
+    assert!(page.contains("draw_attachment"));
+    assert!(page.contains("draw_mention"));
+    assert!(page.contains("filter_field("));
+    assert!(page.contains("egui::Popup::menu(&more)"));
+    assert!(page.contains("egui::Popup::menu(&react)"));
+    let page_icon = include_str!("../src/ui/page_icon.rs");
+    assert!(page_icon.contains("emoji_picker::filter_field"));
+    let picker = include_str!("../src/ui/emoji_picker.rs");
+    assert!(picker.contains("pub(super) fn filter_field"));
+    let blocks = include_str!("../src/ui/render/content/blocks.rs");
+    assert!(blocks.contains("row_rect.right() + SPACE_8"));
+    assert!(blocks.contains("Command::OpenBlockComments(block_id_for_edit.clone())"));
+    let app = include_str!("../src/ui/app.rs");
+    assert!(app.contains("discussion_peek"));
+    assert!(app.contains("SPACE_16 as i8"));
     let toolbar = include_str!("../src/ui/render/content/toolbar.rs");
     assert!(toolbar.contains("send_button(ui, SELECTION_BUTTON_SIZE"));
     assert!(!toolbar.contains("RichText::new(\"Send\")"));

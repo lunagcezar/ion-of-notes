@@ -11,8 +11,9 @@ use std::sync::Arc;
 use egui::{Align2, CornerRadius, FontId, Sense, Vec2};
 
 use super::constants::{
-    FONT_CAPTION, ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT, PICKER_CELL_GAP, PICKER_CELL_HEIGHT,
-    PICKER_CELL_WIDTH, PICKER_EMOJI_SIZE,
+    FONT_CAPTION, FONT_ROW, ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT, PICKER_CELL_GAP,
+    PICKER_CELL_HEIGHT, PICKER_CELL_WIDTH, PICKER_EMOJI_SIZE, PICKER_FILTER_HEIGHT, ROW_RADIUS,
+    SPACE_8,
 };
 use super::emoji_categories::{EmojiCategory, category_for_parts, localized_name_parts};
 use super::icon_catalog::{EMOJI, catalog_matches_normalized};
@@ -229,6 +230,32 @@ fn grid_entries(ctx: &egui::Context) -> Arc<Vec<GridEmoji>> {
 }
 
 /// Paint a scrollable emoji grid and return the glyph the user clicked.
+/// The rounded search field shared by the page-icon picker and the comment
+/// reaction menu (one component, one look).
+pub(super) fn filter_field(
+    ui: &mut egui::Ui,
+    query: &mut String,
+    hint: &str,
+    width: f32,
+    palette: &Palette,
+) -> bool {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, PICKER_FILTER_HEIGHT), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.hover);
+    ui.put(
+        rect,
+        egui::TextEdit::singleline(query)
+            .frame(egui::Frame::NONE)
+            .font(FontId::proportional(FONT_ROW))
+            .hint_text(hint)
+            .margin(egui::Margin::symmetric(SPACE_8 as i8, 0))
+            .min_size(rect.size())
+            .align(Align2::LEFT_CENTER)
+            .text_color(palette.text),
+    )
+    .changed()
+}
+
 pub(super) fn emoji_grid(
     ui: &mut egui::Ui,
     query: &str,

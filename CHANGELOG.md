@@ -263,6 +263,15 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-178 shared emoji filter, aligned chrome and mention menu
+
+- The page-icon picker and comment reaction menu now share one `filter_field`/`emoji_grid` component.
+- Block comment counters sit after the text column, aligned with the block.
+- Comment row hover highlights its marked text; clicking marked text opens that block's thread.
+- Avatars and comment inputs are vertically centered; the Discussion side peek has content padding and the correct background.
+- Comment composers offer attach, mention and send icons; the mention popover searches members/pages and inserts person, page or date mentions.
+- Comment row actions are Material icon buttons with larger targets; send is a filled accent circle.
+
 ### Fixed - spec-177 toolbar reliability and Notion comment polish
 
 - Text-selection toolbar actions now render before the outside-click decision and use the current toolbar rect, so style/color/comment clicks are not lost.

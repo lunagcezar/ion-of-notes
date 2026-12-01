@@ -447,6 +447,20 @@ pub(super) fn render_block(
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
             draw_remote_cursors(ui, &output.galley, output.galley_pos, remote, palette);
+            if output.response.clicked()
+                && let Some(pointer) = output.response.interact_pointer_pos()
+            {
+                let cursor = output.galley.cursor_from_pos(pointer - output.galley_pos);
+                let index = cursor.index.0;
+                if comment_marks
+                    .iter()
+                    .any(|mark| index >= mark.start && index < mark.end)
+                {
+                    pending_commands
+                        .borrow_mut()
+                        .push(Command::OpenBlockComments(block_id_for_edit.clone()));
+                }
+            }
             if output.response.changed() {
                 pending_commands
                     .borrow_mut()
@@ -850,10 +864,9 @@ pub(super) fn render_block(
 
     if comment_count > 0 {
         let y = row_min.y + BLOCK_ROW_HEIGHT / 2.0;
-        let rect = Rect::from_center_size(
-            Pos2::new(row_rect.right() - SPACE_18, y),
-            Vec2::splat(SPACE_22),
-        );
+        let counter_x =
+            (row_rect.right() + SPACE_8).min(ui.available_rect_before_wrap().right() - SPACE_18);
+        let rect = Rect::from_center_size(Pos2::new(counter_x, y), Vec2::splat(SPACE_22));
         let response = ui.interact(
             rect,
             egui::Id::unique(("block_comment_count", block.id.as_str())),

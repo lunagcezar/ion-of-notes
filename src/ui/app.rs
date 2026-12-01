@@ -1156,6 +1156,12 @@ impl eframe::App for NotionApp {
             egui::Panel::right("discussion_peek")
                 .resizable(false)
                 .exact_size(420.0)
+                .frame(egui::Frame::NONE.fill(palette.content).inner_margin(
+                    egui::Margin::symmetric(
+                        super::constants::SPACE_16 as i8,
+                        super::constants::SPACE_8 as i8,
+                    ),
+                ))
                 .show(ui, |ui| {
                     super::render::render_discussion(
                         ui,

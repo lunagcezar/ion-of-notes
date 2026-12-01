@@ -216,6 +216,7 @@ Status vocabulary:
 | [175](spec-175-local-v2-authentication.md) | Local v2 authentication for comments and blocks | implemented | Tokenless local v2, strict sessions |
 | [176](spec-176-per-block-comment-lists.md) | Per-block comment lists, hover markers and send icon | implemented | Hover marker, send icon, one multi-block thread |
 | [177](spec-177-toolbar-and-notion-comment-polish.md) | Toolbar reliability and Notion comment polish | implemented | Toolbar rect, one reaction, emoji grid, borderless composer |
+| [178](spec-178-shared-emoji-filter-and-comment-chrome.md) | Shared emoji filter, aligned chrome and mention menu | implemented | Shared filter, counter offset, mention popup, icon actions |
 
 ## 3. Work status
 

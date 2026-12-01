@@ -245,36 +245,14 @@ pub(super) fn render_icon_picker(
             // Filter field + shuffle (not meaningful for Upload).
             if view.icon_picker_tab != IconTab::Upload {
                 ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(
-                        Vec2::new(
-                            ui.available_width() - metrics::PICKER_FILTER_WIDTH_RESERVE,
-                            metrics::PICKER_FILTER_HEIGHT,
-                        ),
-                        Sense::hover(),
-                    );
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(metrics::ROW_RADIUS),
-                        palette.hover,
-                    );
                     let mut query = view.icon_picker_query.clone();
                     let hint = if view.icon_picker_tab == IconTab::Emoji {
                         "Filter emoji…"
                     } else {
                         "Filter icons…"
                     };
-                    let field = ui.put(
-                        rect,
-                        egui::TextEdit::singleline(&mut query)
-                            .frame(egui::Frame::NONE)
-                            .font(FontId::proportional(metrics::FONT_ROW))
-                            .hint_text(hint)
-                            .margin(Margin::symmetric(metrics::SPACE_8 as i8, 0))
-                            .min_size(rect.size())
-                            .align(egui::Align2::LEFT_CENTER)
-                            .text_color(palette.text),
-                    );
-                    if field.changed() {
+                    let width = ui.available_width() - metrics::PICKER_FILTER_WIDTH_RESERVE;
+                    if super::emoji_picker::filter_field(ui, &mut query, hint, width, palette) {
                         commands.push(Command::SetIconQuery(query));
                     }
                     if ui

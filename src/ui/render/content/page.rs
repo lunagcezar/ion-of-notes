@@ -6,12 +6,12 @@ use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense,
 use std::collections::{HashMap, HashSet};
 
 use super::super::super::commands::{Command, FontStyle, SidebarCmd};
-use super::super::super::emoji_picker::emoji_grid;
+use super::super::super::emoji_picker::{emoji_grid, filter_field};
 use super::super::super::format::format_timestamp;
 use super::super::super::icons::{
-    draw_close, draw_comment, draw_ellipsis, draw_emoji, draw_glyph_centered, draw_image,
-    draw_lines, draw_link, draw_page_icon, draw_pen, draw_plus, draw_share, draw_star,
-    glyph_button, icon_button, page_icon_letter, send_button,
+    draw_attachment, draw_close, draw_comment, draw_ellipsis, draw_emoji, draw_glyph_centered,
+    draw_image, draw_lines, draw_link, draw_mention, draw_page_icon, draw_pen, draw_plus,
+    draw_share, draw_star, glyph_button, icon_button, page_icon_letter, send_button,
 };
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ViewState;
@@ -263,6 +263,9 @@ struct CommentComposer<'a> {
     page_id: &'a str,
     show_discussion: bool,
     show_cancel: bool,
+    show_attachment: bool,
+    show_mentions: bool,
+    pages: &'a [(String, String)],
     status: Option<&'a str>,
 }
 
@@ -281,6 +284,9 @@ fn render_comment_composer(
         page_id,
         show_discussion,
         show_cancel,
+        show_attachment,
+        show_mentions,
+        pages,
         status,
     } = options;
     ui.add_space(SPACE_8);
@@ -299,16 +305,22 @@ fn render_comment_composer(
         });
         ui.add_space(SPACE_6);
     }
-    ui.horizontal_top(|ui| {
+    ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_12;
         let (avatar, _) = ui.allocate_exact_size(Vec2::splat(SPACE_32), Sense::hover());
         ui.painter()
             .circle_filled(avatar.center(), SPACE_16, palette.hover);
         draw_glyph_centered(ui.painter(), avatar, "L", FONT_BODY, palette.text);
         let has_text = !input.trim().is_empty();
+        let mention_input = input.clone();
         let mut input = input;
-        let icons = 1 + usize::from(*show_discussion) + usize::from(*show_cancel);
-        let width = (ui.available_width() - icons as f32 * SPACE_28 - SPACE_8).max(120.0);
+        let icons = 1
+            + usize::from(*show_discussion)
+            + usize::from(*show_cancel)
+            + usize::from(*show_attachment)
+            + usize::from(*show_mentions);
+        let icons_width = icons as f32 * SPACE_32 + SPACE_8;
+        let width = (ui.available_width() - icons_width).max(120.0);
         if ui
             .add(
                 egui::TextEdit::multiline(&mut input)
@@ -322,27 +334,73 @@ fn render_comment_composer(
         {
             commands.push(set_input(input));
         }
-        let icons_width = icons as f32 * SPACE_28 + SPACE_8;
         ui.allocate_ui_with_layout(
-            Vec2::new(icons_width, SPACE_28),
+            Vec2::new(icons_width, SPACE_32),
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
-                if send_button(ui, SPACE_28, palette, has_text).clicked() {
+                if send_button(ui, SPACE_32, palette, has_text).clicked() {
                     commands.push(send.clone());
                 }
-                if *show_cancel && icon_button(ui, SPACE_28, palette, draw_close).clicked() {
+                if *show_cancel && icon_button(ui, SPACE_32, palette, draw_close).clicked() {
                     commands.push(Command::ClosePageComment);
                 }
                 if *show_discussion
-                    && icon_button(ui, SPACE_28, palette, draw_comment)
+                    && icon_button(ui, SPACE_32, palette, draw_comment)
                         .on_hover_text(i18n::t("open_discussion"))
                         .clicked()
                 {
                     commands.push(Command::OpenDiscussion(page_id.to_string()));
                 }
+                if *show_mentions {
+                    let mention = icon_button(ui, SPACE_32, palette, draw_mention)
+                        .on_hover_text(i18n::t("mention_hint"));
+                    egui::Popup::menu(&mention).show(|ui| {
+                        render_mention_menu(
+                            ui,
+                            view,
+                            pages,
+                            &mention_input,
+                            set_input,
+                            palette,
+                            commands,
+                            page_id,
+                        );
+                    });
+                }
+                if *show_attachment {
+                    let attach = icon_button(ui, SPACE_32, palette, draw_attachment)
+                        .on_hover_text("Attach a file");
+                    let attach_id = egui::Id::unique(("comment_attachment_open", page_id));
+                    let mut open = ui
+                        .ctx()
+                        .data(|data| data.get_temp::<bool>(attach_id).unwrap_or(false));
+                    if attach.clicked() {
+                        open = !open;
+                        ui.ctx().data_mut(|data| data.insert_temp(attach_id, open));
+                    }
+                }
             },
         );
     });
+    if *show_attachment {
+        let attach_id = egui::Id::unique(("comment_attachment_open", page_id));
+        let open = ui
+            .ctx()
+            .data(|data| data.get_temp::<bool>(attach_id).unwrap_or(false));
+        if open {
+            let mut path = view.inline_comment_attachment.clone();
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut path)
+                        .hint_text("File path to attach")
+                        .desired_width(ui.available_width()),
+                )
+                .changed()
+            {
+                commands.push(Command::SetInlineCommentAttachment(path));
+            }
+        }
+    }
     if let Some(status) = status {
         ui.add_space(SPACE_4);
         ui.horizontal(|ui| {
@@ -357,6 +415,67 @@ fn render_comment_composer(
     ui.add_space(SPACE_4);
     ui.separator();
     ui.add_space(SPACE_8);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_mention_menu(
+    ui: &mut egui::Ui,
+    view: &ViewState,
+    pages: &[(String, String)],
+    input: &str,
+    set_input: fn(String) -> Command,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+    page_id: &str,
+) {
+    ui.set_width(300.0);
+    ui.label(
+        egui::RichText::new("Link to page")
+            .size(FONT_CAPTION)
+            .color(palette.muted),
+    );
+    let query_id = egui::Id::unique(("comment_mention_query", page_id));
+    let mut query = ui
+        .ctx()
+        .data(|data| data.get_temp::<String>(query_id).unwrap_or_default());
+    if ui
+        .add(
+            egui::TextEdit::singleline(&mut query)
+                .hint_text(i18n::t("search"))
+                .desired_width(ui.available_width()),
+        )
+        .changed()
+    {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(query_id, query.clone()));
+    }
+    let needle = query.trim().to_lowercase();
+    let matches = |name: &str| needle.is_empty() || name.to_lowercase().contains(&needle);
+    ui.separator();
+    for member in view
+        .sharing
+        .members
+        .iter()
+        .filter(|member| matches(&member.name))
+        .take(6)
+    {
+        if ui.button(&member.name).clicked() {
+            commands.push(set_input(format!("{input} @{} ", member.name)));
+            ui.close();
+        }
+    }
+    for (_, title) in pages.iter().filter(|(_, title)| matches(title)).take(8) {
+        if ui.button(title).clicked() {
+            commands.push(set_input(format!("{input} @{} ", title)));
+            ui.close();
+        }
+    }
+    ui.separator();
+    if ui.button(i18n::t("today")).clicked() {
+        let today = chrono::Local::now().format("%Y-%m-%d");
+        commands.push(set_input(format!("{input} @{today} ")));
+        ui.close();
+    }
 }
 
 fn header_action(
@@ -402,6 +521,7 @@ fn header_action(
     response
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_block_comments_popup(
     ctx: &egui::Context,
     block_id: &str,
@@ -410,6 +530,7 @@ fn render_block_comments_popup(
     view: &ViewState,
     palette: &Palette,
     commands: &mut Vec<Command>,
+    mention_pages: &[(String, String)],
 ) {
     let screen = ctx.viewport_rect();
     let pos = Pos2::new(
@@ -489,6 +610,9 @@ fn render_block_comments_popup(
                             page_id: "",
                             show_discussion: false,
                             show_cancel: false,
+                            show_attachment: true,
+                            show_mentions: true,
+                            pages: mention_pages,
                             status: view.inline_comment_status.as_deref(),
                         },
                     );
@@ -534,7 +658,7 @@ fn render_comment_row(
     };
     let response = egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal_top(|ui| {
+        ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_12;
             let (avatar, _) = ui.allocate_exact_size(Vec2::splat(SPACE_32), Sense::hover());
             ui.painter()
@@ -578,7 +702,9 @@ fn render_comment_row(
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.menu_button("⋯", |ui| {
+                        let more = icon_button(ui, SPACE_28, palette, draw_ellipsis)
+                            .on_hover_text("More options");
+                        egui::Popup::menu(&more).show(|ui| {
                             let resolve = if comment.resolved {
                                 i18n::t("unresolve")
                             } else {
@@ -624,21 +750,22 @@ fn render_comment_row(
                                 ui.close();
                             }
                         });
-                        ui.menu_button("😊", |ui| {
+                        let react = icon_button(ui, SPACE_28, palette, draw_emoji)
+                            .on_hover_text("Add a reaction");
+                        egui::Popup::menu(&react).show(|ui| {
                             ui.set_width(280.0);
                             let query_id =
                                 egui::Id::unique(("comment_reaction_query", &comment.id));
                             let mut query = ui
                                 .ctx()
                                 .data(|data| data.get_temp::<String>(query_id).unwrap_or_default());
-                            if ui
-                                .add(
-                                    egui::TextEdit::singleline(&mut query)
-                                        .hint_text(i18n::t("search"))
-                                        .desired_width(ui.available_width()),
-                                )
-                                .changed()
-                            {
+                            if filter_field(
+                                ui,
+                                &mut query,
+                                "Filter emoji…",
+                                ui.available_width(),
+                                palette,
+                            ) {
                                 ui.ctx()
                                     .data_mut(|data| data.insert_temp(query_id, query.clone()));
                             }
@@ -729,7 +856,12 @@ fn render_comment_row(
             });
         });
     });
-    ui.rect_contains_pointer(response.response.rect)
+    ui.interact(
+        response.response.rect,
+        egui::Id::unique(("comment_hover", &comment.id)),
+        Sense::hover(),
+    )
+    .hovered()
 }
 
 fn render_comment_rows(
@@ -776,6 +908,11 @@ pub(crate) fn render_discussion(
     let Some(page) = ws.page(page_id) else {
         return;
     };
+    let mention_pages: Vec<(String, String)> = ws
+        .pages
+        .iter()
+        .map(|page| (page.id.clone(), page.title.clone()))
+        .collect();
     ui.add_space(SPACE_8);
     ui.horizontal(|ui| {
         ui.label(
@@ -814,34 +951,12 @@ pub(crate) fn render_discussion(
             page_id,
             show_discussion: false,
             show_cancel: false,
+            show_attachment: true,
+            show_mentions: true,
+            pages: &mention_pages,
             status: None,
         },
     );
-    ui.horizontal(|ui| {
-        ui.menu_button("@", |ui| {
-            let base = view.comment_input.clone();
-            for member in view.sharing.members.iter().take(8) {
-                if ui.button(&member.name).clicked() {
-                    commands.push(Command::SetCommentInput(format!(
-                        "{base} @{} ",
-                        member.name
-                    )));
-                    ui.close();
-                }
-            }
-            for page in ws.pages.iter().take(8) {
-                if ui.button(&page.title).clicked() {
-                    commands.push(Command::SetCommentInput(format!("{base} @{} ", page.title)));
-                    ui.close();
-                }
-            }
-            if ui.button(i18n::t("today")).clicked() {
-                let today = chrono::Local::now().format("%Y-%m-%d");
-                commands.push(Command::SetCommentInput(format!("{base} @{today} ")));
-                ui.close();
-            }
-        });
-    });
 }
 
 // ---- Page -----------------------------------------------------------------
@@ -952,6 +1067,11 @@ pub(in crate::ui::render) fn render_page(
         .take(8)
         .map(|page| (page.id.clone(), page.title.clone(), page.icon.clone()))
         .collect();
+    let mention_pages: Vec<(String, String)> = ws
+        .pages
+        .iter()
+        .map(|page| (page.id.clone(), page.title.clone()))
+        .collect();
     let comment_counts = crate::ui::comments::comment_counts(ws, &view.current_page);
     let comment_marks = crate::ui::comments::comment_marks_by_block(ws, &view.current_page);
     let subpages: HashMap<String, (String, String)> = ws
@@ -1060,6 +1180,9 @@ pub(in crate::ui::render) fn render_page(
                         page_id: &page.id,
                         show_discussion: true,
                         show_cancel: true,
+                        show_attachment: true,
+                        show_mentions: true,
+                        pages: &mention_pages,
                         status: None,
                     },
                 );
@@ -1276,6 +1399,7 @@ pub(in crate::ui::render) fn render_page(
             view,
             palette,
             commands,
+            &mention_pages,
         );
     }
 

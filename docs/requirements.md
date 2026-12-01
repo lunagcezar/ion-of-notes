@@ -481,6 +481,10 @@ capabilities) is implemented; the rest are planned.
 - FR-143: Text-selection toolbar actions work reliably, each user keeps one
   reaction per comment through the emoji grid, and comment composers follow
   Notion's borderless, aligned layout (implemented in `spec-177`).
+- FR-144: The emoji filter is shared, block counters sit after the content,
+  marked text opens its thread and highlights on hover, comment chrome is
+  vertically aligned and padded, and composers offer attach/mention/send icons
+  (implemented in `spec-178`).
 
 ## 2. Non-functional requirements
 
@@ -691,6 +695,7 @@ capabilities) is implemented; the rest are planned.
 | FR-141 (implemented)          | `spec-175-local-v2-authentication.md` |
 | FR-142 (implemented)          | `spec-176-per-block-comment-lists.md` |
 | FR-143 (implemented)          | `spec-177-toolbar-and-notion-comment-polish.md` |
+| FR-144 (implemented)          | `spec-178-shared-emoji-filter-and-comment-chrome.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

@@ -296,6 +296,14 @@ pub(super) fn draw_link(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_LINK, color);
 }
 
+pub(super) fn draw_attachment(painter: &egui::Painter, rect: Rect, color: Color32) {
+    draw_material_icon(painter, rect, icons::ICON_ATTACHMENT, color);
+}
+
+pub(super) fn draw_mention(painter: &egui::Painter, rect: Rect, color: Color32) {
+    draw_material_icon(painter, rect, icons::ICON_ALTERNATE_EMAIL, color);
+}
+
 pub(super) fn draw_share(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_IOS_SHARE, color);
 }
