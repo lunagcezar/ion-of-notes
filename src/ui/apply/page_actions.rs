@@ -3,8 +3,8 @@
 use crate::collab::page_markdown;
 use crate::i18n;
 use crate::model::{
-    AttachmentInput, Comment, CommentAnchor, CommentDisplayName, CommentInput, FileUploadInput,
-    ImageAssetKind, Page, ParentDto, RichText, now_label,
+    AttachmentInput, BlockReaction, Comment, CommentAnchor, CommentDisplayName, CommentInput,
+    FileUploadInput, ImageAssetKind, Page, ParentDto, RichText, now_label,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -140,6 +140,85 @@ impl NotionApp {
                     Err(error) => self.upload_status = Some(error),
                 }
             }
+            Command::OpenDiscussion(page_id) => {
+                self.close_overlays();
+                self.library_open = false;
+                self.discussion_page = Some(page_id);
+            }
+            Command::CloseDiscussion => self.discussion_page = None,
+            Command::PickPageCover => {
+                if let Some(path) = image_asset::pick_file() {
+                    match image_asset::read_file(&path, image_asset::MAX_DIMENSION) {
+                        Ok(image) => {
+                            let asset = image_asset::asset_from_image(
+                                "Cover",
+                                ImageAssetKind::PageCover,
+                                image,
+                            );
+                            let id = asset.id.clone();
+                            self.workspace.upsert_asset(asset);
+                            if let Some(page) = self.current_page_mut() {
+                                page.cover = Some(format!("asset:{id}"));
+                            }
+                        }
+                        Err(error) => self.page_status = Some(error),
+                    }
+                }
+            }
+            Command::RemovePageCover => {
+                if let Some(page) = self.current_page_mut() {
+                    page.cover = None;
+                }
+            }
+            Command::ToggleCommentResolved(id) => {
+                self.update_comment(&id, |resolved, _, _, _| *resolved = !*resolved);
+            }
+            Command::ToggleCommentRead(id) => {
+                self.update_comment(&id, |_, read, _, _| *read = !*read);
+            }
+            Command::ToggleCommentMuted(id) => {
+                self.update_comment(&id, |_, _, muted, _| *muted = !*muted);
+            }
+            Command::CopyCommentLink(id) => {
+                ctx.copy_text(format!("ion-of-notes://comment/{id}"));
+                self.page_status = Some(i18n::t("comment_link_copied"));
+            }
+            Command::ToggleCommentReaction { id, emoji } => {
+                self.update_comment(&id, |_, _, _, reactions| {
+                    if let Some(index) = reactions
+                        .iter()
+                        .position(|reaction| reaction.emoji == emoji)
+                    {
+                        reactions.remove(index);
+                    } else {
+                        reactions.push(BlockReaction {
+                            emoji: emoji.clone(),
+                            start: 0,
+                            end: 0,
+                            created_by: Some("Local user".to_string()),
+                        });
+                    }
+                });
+            }
+            Command::BeginEditComment(id) => {
+                if let Some(text) = self.comment_text(&id) {
+                    self.editing_comment = Some((id, text));
+                }
+            }
+            Command::SetEditCommentInput(text) => {
+                if let Some((_, input)) = &mut self.editing_comment {
+                    *input = text;
+                }
+            }
+            Command::SaveCommentEdit => {
+                if let Some((id, text)) = self.editing_comment.take() {
+                    let text = text.trim().to_string();
+                    if !text.is_empty() {
+                        self.update_comment_text(&id, text);
+                    }
+                }
+            }
+            Command::CancelCommentEdit => self.editing_comment = None,
             // ---- Page actions / appearance (spec-013) -------------------
             Command::OpenPageActions => {
                 self.close_overlays();
@@ -376,6 +455,77 @@ impl NotionApp {
                 }
             }
             other => debug_assert!(false, "unexpected page_actions command: {other:?}"),
+        }
+    }
+
+    fn update_comment(
+        &mut self,
+        id: &str,
+        update: impl Fn(&mut bool, &mut bool, &mut bool, &mut Vec<BlockReaction>),
+    ) {
+        let page_id = self.current_page.clone();
+        if let Some(page) = self.workspace.page_mut(&page_id)
+            && let Some(comment) = page.comments.iter_mut().find(|comment| comment.id == id)
+        {
+            update(
+                &mut comment.resolved,
+                &mut comment.read,
+                &mut comment.muted,
+                &mut comment.reactions,
+            );
+            return;
+        }
+        if let Some(comment) = self
+            .workspace
+            .comments
+            .iter_mut()
+            .find(|comment| comment.id == id)
+        {
+            update(
+                &mut comment.resolved,
+                &mut comment.read,
+                &mut comment.muted,
+                &mut comment.reactions,
+            );
+        }
+    }
+
+    fn comment_text(&self, id: &str) -> Option<String> {
+        if let Some(page) = self.workspace.page(&self.current_page)
+            && let Some(comment) = page.comments.iter().find(|comment| comment.id == id)
+        {
+            return Some(comment.text.clone());
+        }
+        self.workspace
+            .comments
+            .iter()
+            .find(|comment| comment.id == id)
+            .map(|comment| {
+                comment
+                    .rich_text
+                    .iter()
+                    .map(crate::model::RichText::plain_text)
+                    .collect::<Vec<_>>()
+                    .join("")
+            })
+    }
+
+    fn update_comment_text(&mut self, id: &str, text: String) {
+        let page_id = self.current_page.clone();
+        if let Some(page) = self.workspace.page_mut(&page_id)
+            && let Some(comment) = page.comments.iter_mut().find(|comment| comment.id == id)
+        {
+            comment.text = text;
+            return;
+        }
+        if let Some(comment) = self
+            .workspace
+            .comments
+            .iter_mut()
+            .find(|comment| comment.id == id)
+        {
+            comment.rich_text = vec![RichText::text(text)];
+            comment.last_edited_time = crate::model::now_iso();
         }
     }
 

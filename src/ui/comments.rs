@@ -17,6 +17,29 @@ pub struct InlineCommentView {
     pub author: String,
     pub text: String,
     pub created_at: String,
+    pub resolved: bool,
+    pub read: bool,
+    pub muted: bool,
+    pub reactions: Vec<crate::model::BlockReaction>,
+    pub block_level: bool,
+}
+
+/// Project page-level comments into the shared comment row shape.
+pub fn page_comment_views(page: &crate::model::Page) -> Vec<InlineCommentView> {
+    page.comments
+        .iter()
+        .map(|comment| InlineCommentView {
+            id: comment.id.clone(),
+            author: comment.author.clone(),
+            text: comment.text.clone(),
+            created_at: comment.created_at.clone(),
+            resolved: comment.resolved,
+            read: comment.read,
+            muted: comment.muted,
+            reactions: comment.reactions.clone(),
+            block_level: false,
+        })
+        .collect()
 }
 
 /// One discussion anchored to a block range.
@@ -73,6 +96,11 @@ pub fn inline_threads(workspace: &Workspace, page_id: &str) -> Vec<InlineThreadV
                 .collect::<Vec<_>>()
                 .join(""),
             created_at: comment.created_time.clone(),
+            resolved: comment.resolved,
+            read: comment.read,
+            muted: comment.muted,
+            reactions: comment.reactions.clone(),
+            block_level: true,
         };
         threads
             .entry(key)

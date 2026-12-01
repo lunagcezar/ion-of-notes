@@ -40,6 +40,14 @@ pub struct CommentDto {
     pub display_name: Option<CommentDisplayNameDto>,
     #[serde(default)]
     pub has_pending_attachments: bool,
+    #[serde(default)]
+    pub resolved: bool,
+    #[serde(default)]
+    pub read: bool,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub reactions: Vec<crate::model::BlockReaction>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

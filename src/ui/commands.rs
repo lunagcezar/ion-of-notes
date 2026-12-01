@@ -381,6 +381,22 @@ pub(super) enum Command {
     PickPageIconFile,
     PastePageIcon,
     UploadPageIcon,
+    OpenDiscussion(String),
+    CloseDiscussion,
+    PickPageCover,
+    RemovePageCover,
+    ToggleCommentResolved(String),
+    ToggleCommentRead(String),
+    ToggleCommentMuted(String),
+    CopyCommentLink(String),
+    ToggleCommentReaction {
+        id: String,
+        emoji: String,
+    },
+    BeginEditComment(String),
+    SetEditCommentInput(String),
+    SaveCommentEdit,
+    CancelCommentEdit,
     SetPageIcon(String),
     // Page actions / settings from the "..." menu (spec-013).
     OpenPageActions,
@@ -780,6 +796,19 @@ impl Command {
             | Command::PickPageIconFile
             | Command::PastePageIcon
             | Command::UploadPageIcon
+            | Command::OpenDiscussion(_)
+            | Command::CloseDiscussion
+            | Command::PickPageCover
+            | Command::RemovePageCover
+            | Command::ToggleCommentResolved(_)
+            | Command::ToggleCommentRead(_)
+            | Command::ToggleCommentMuted(_)
+            | Command::CopyCommentLink(_)
+            | Command::ToggleCommentReaction { .. }
+            | Command::BeginEditComment(_)
+            | Command::SetEditCommentInput(_)
+            | Command::SaveCommentEdit
+            | Command::CancelCommentEdit
             | Command::SetPageIcon(_)
             | Command::OpenPageActions
             | Command::ClosePageActions

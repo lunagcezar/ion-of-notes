@@ -78,6 +78,10 @@ fn inline_threads_group_anchored_comments_by_discussion() {
         attachments: Vec::new(),
         display_name: None,
         has_pending_attachments: false,
+        resolved: false,
+        read: false,
+        muted: false,
+        reactions: Vec::new(),
     };
     workspace
         .comments
@@ -904,6 +908,47 @@ fn commit_plan_uses_patch_for_changed_pages_and_replace_for_structure() {
         ..PageDiff::default()
     };
     assert_eq!(plan_for(&reordered), CommitPlan::Replace);
+}
+
+#[test]
+fn page_header_offers_icon_cover_and_comment_actions() {
+    let page = include_str!("../src/ui/render/content/page.rs");
+    for action in [
+        "add_icon",
+        "add_cover",
+        "add_comment_action",
+        "PickPageCover",
+    ] {
+        assert!(page.contains(action), "page header is missing {action}");
+    }
+}
+
+#[test]
+fn sidebar_uses_blank_or_filled_document_icons() {
+    let sidebar = include_str!("../src/ui/render/sidebar.rs");
+    assert!(sidebar.contains("draw_sidebar_page_icon"));
+    assert!(sidebar.contains("page.has_content()"));
+    let icons = include_str!("../src/ui/icons.rs");
+    assert!(icons.contains("ICON_DESCRIPTION"));
+    assert!(icons.contains("ICON_DRAFT"));
+}
+
+#[test]
+fn comments_expose_the_full_action_menu() {
+    let page = include_str!("../src/ui/render/content/page.rs");
+    for action in [
+        "ToggleCommentResolved",
+        "ToggleCommentRead",
+        "BeginEditComment",
+        "CopyCommentLink",
+        "ToggleCommentMuted",
+        "ToggleCommentReaction",
+        "DeletePageComment",
+        "DeleteInlineComment",
+        "OpenDiscussion",
+    ] {
+        assert!(page.contains(action), "comment menu is missing {action}");
+    }
 }
 
 #[test]

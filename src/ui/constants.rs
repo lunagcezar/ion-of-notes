@@ -150,6 +150,8 @@ pub(crate) const CONTENT_GUTTER: f32 = SPACE_48;
 pub(crate) const CONTENT_TOP_SPACE: f32 = SPACE_88;
 pub(crate) const CONTENT_BOTTOM_SPACE: f32 = SPACE_80;
 pub(crate) const PAGE_ICON_SIZE: f32 = SPACE_72;
+/// Page cover strip height (spec-170).
+pub(crate) const PAGE_COVER_HEIGHT: f32 = 160.0;
 pub(crate) const PAGE_ICON_RADIUS: u8 = 10;
 pub(crate) const PAGE_TITLE_GAP: f32 = SPACE_30;
 pub(crate) const PAGE_TITLE_BOTTOM: f32 = SPACE_16;

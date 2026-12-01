@@ -18,8 +18,8 @@ use crate::ui::constants::{
 use super::super::commands::{Command, SidebarCmd, SidebarMenu};
 use super::super::icons::{
     draw_chevron, draw_close, draw_dots, draw_glyph_centered, draw_grid, draw_help, draw_inbox,
-    draw_library, draw_page, draw_page_icon, draw_person, draw_plus, draw_search, draw_settings,
-    draw_sliders, page_icon_letter,
+    draw_library, draw_page, draw_page_icon, draw_page_state, draw_person, draw_plus, draw_search,
+    draw_settings, draw_sliders, page_icon_letter,
 };
 use super::super::palette::Palette;
 use super::super::sidebar_rows::{TreeRow, visible_tree_rows};
@@ -805,15 +805,14 @@ fn render_sidebar_default(
                     for page in favorites {
                         let selected = view.current_page == page.id && !view.library_open;
                         let (rect, response) = nav_row_rect(ui, width, selected, palette);
-                        draw_page_icon(
+                        draw_sidebar_page_icon(
                             ui.painter(),
                             Rect::from_min_size(
                                 rect.min + Vec2::new(ROW_ICON_INSET, SPACE_8),
                                 Vec2::splat(ICON_SIZE),
                             ),
-                            &page_icon_letter(&page.icon, &page.title),
+                            page,
                             palette,
-                            false,
                         );
                         ui.painter().text(
                             rect.min + Vec2::new(ROW_LABEL_INSET, ROW_HEIGHT / 2.0),
@@ -886,15 +885,14 @@ fn render_sidebar_default(
                             commands.push(command);
                         }
                     } else if let Some(page) = ws.page(&shortcut.page_id) {
-                        draw_page_icon(
+                        draw_sidebar_page_icon(
                             ui.painter(),
                             Rect::from_min_size(
                                 rect.min + Vec2::new(ROW_ICON_INSET, SPACE_6),
                                 Vec2::splat(ICON_SIZE),
                             ),
-                            &page_icon_letter(&page.icon, &page.title),
+                            page,
                             palette,
-                            false,
                         );
                         ui.painter().text(
                             rect.min + Vec2::new(ROW_LABEL_INSET, SPACE_14),
@@ -1140,6 +1138,26 @@ fn render_sidebar_bottom(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn draw_sidebar_page_icon(
+    painter: &egui::Painter,
+    rect: Rect,
+    page: &crate::model::Page,
+    palette: &Palette,
+) {
+    if page.icon.trim().is_empty() {
+        draw_page_state(painter, rect, palette.muted, page.has_content());
+    } else {
+        draw_page_icon(
+            painter,
+            rect,
+            &page_icon_letter(&page.icon, &page.title),
+            palette,
+            false,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_tree(
     ui: &mut egui::Ui,
     ws: &Workspace,
@@ -1205,13 +1223,7 @@ fn render_tree_row(
     if row.has_children {
         draw_chevron(ui.painter(), glyph_rect, row.open, palette.muted);
     } else {
-        draw_page_icon(
-            ui.painter(),
-            glyph_rect,
-            &page_icon_letter(&page.icon, &page.title),
-            palette,
-            false,
-        );
+        draw_sidebar_page_icon(ui.painter(), glyph_rect, page, palette);
     }
     ui.painter().text(
         rect.min + Vec2::new(indent + SPACE_24, SPACE_14),

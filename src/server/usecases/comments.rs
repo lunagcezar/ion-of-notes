@@ -79,6 +79,10 @@ pub(in crate::server) fn create_comment(
             .as_ref()
             .map(|display| resolve_display_name(server, display)),
         has_pending_attachments: false,
+        resolved: false,
+        read: false,
+        muted: false,
+        reactions: Vec::new(),
     };
     server.workspace.comments.push(comment.clone());
     server

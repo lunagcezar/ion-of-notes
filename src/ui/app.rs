@@ -248,6 +248,8 @@ pub struct NotionApp {
     pub(super) custom_emoji_pending: Option<super::image_asset::ValidatedImage>,
     pub(super) upload_source: String,
     pub(super) upload_status: Option<String>,
+    pub(super) discussion_page: Option<String>,
+    pub(super) editing_comment: Option<(String, String)>,
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
     pub(super) comment_input: String,
@@ -445,7 +447,7 @@ impl NotionApp {
                     "Local workspace".to_string(),
                 )
             };
-        if demo == "discussions"
+        if (demo == "discussions" || demo == "discussion")
             && let Some(page) = workspace.page_mut("p-home")
         {
             page.show_toc = true;
@@ -821,6 +823,12 @@ impl NotionApp {
             custom_emoji_pending: None,
             upload_source: String::new(),
             upload_status: None,
+            discussion_page: if demo == "discussion" {
+                Some("p-home".to_string())
+            } else {
+                None
+            },
+            editing_comment: None,
             page_actions_open: demo == "pageactions",
             page_status: None,
             comment_input: String::new(),
@@ -1083,6 +1091,21 @@ impl eframe::App for NotionApp {
         }
 
         let workspace_mut = &mut self.workspace;
+        if let Some(page_id) = view.discussion_page.clone() {
+            egui::Panel::right("discussion_peek")
+                .resizable(false)
+                .default_size(420.0)
+                .show(ui, |ui| {
+                    super::render::render_discussion(
+                        ui,
+                        workspace_mut,
+                        &page_id,
+                        &view,
+                        &palette,
+                        &mut commands,
+                    );
+                });
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.content))
             .show(ui, |ui| {

@@ -142,6 +142,22 @@ pub(super) fn draw_page(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_DESCRIPTION, color);
 }
 
+/// Sidebar document glyph: filled description for a page with content, draft
+/// for a blank page (spec-170).
+pub(super) fn draw_page_state(
+    painter: &egui::Painter,
+    rect: Rect,
+    color: Color32,
+    has_content: bool,
+) {
+    let icon = if has_content {
+        icons::ICON_DESCRIPTION
+    } else {
+        icons::ICON_DRAFT
+    };
+    draw_material_icon(painter, rect, icon, color);
+}
+
 pub(super) fn draw_star(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_STAR, color);
 }

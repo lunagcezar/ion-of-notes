@@ -30,6 +30,9 @@ pub struct Page {
     pub archived: bool,
     #[serde(default)]
     pub trashed: bool,
+    /// Optional workspace image asset id for the page cover (spec-170).
+    #[serde(default)]
+    pub cover: Option<String>,
     #[serde(default)]
     pub comments: Vec<Comment>,
     pub blocks: Vec<Block>,
@@ -64,6 +67,7 @@ impl Page {
             inline_comments: false,
             archived: false,
             trashed: false,
+            cover: None,
             comments: Vec::new(),
             rows: Vec::new(),
             data_source_id: None,
@@ -85,6 +89,19 @@ impl Page {
             .iter()
             .filter(|block| block.kind.is_heading() && !block.plain_text().trim().is_empty())
             .collect()
+    }
+
+    /// True when the page has any prose block, table row or comment. An empty
+    /// paragraph is not content, so the sidebar can show the blank document
+    /// glyph (spec-170).
+    pub fn has_content(&self) -> bool {
+        !self.rows.is_empty()
+            || !self.comments.is_empty()
+            || self.blocks.iter().any(|block| {
+                !block.kind.is_child_page()
+                    && !block.kind.is_divider()
+                    && !block.plain_text().trim().is_empty()
+            })
     }
 
     /// All block text joined into one searchable string. Child-page marker

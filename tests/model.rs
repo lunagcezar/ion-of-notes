@@ -2,7 +2,7 @@
 
 use ion_of_notes::model::{
     Annotations, Block, BlockKind, BlockReaction, Comment, Page, PageDiff, SidebarLayout,
-    SidebarSectionSource, Workspace, WorkspaceError,
+    SidebarSectionSource, TableRow, Workspace, WorkspaceError,
 };
 
 fn block(id: &str, kind: BlockKind, text: &str) -> Block {
@@ -479,6 +479,19 @@ fn subpage_blocks_follow_the_last_subpage_run() {
     assert_eq!(parent.blocks[3].kind, BlockKind::Paragraph);
     assert_eq!(parent.blocks[4].kind, BlockKind::ChildPage);
     assert!(!parent.plain_text().contains("child-1"));
+}
+
+#[test]
+fn page_content_distinguishes_blank_pages_from_written_ones() {
+    let mut page = Page::new("p", "Blank", "");
+    page.blocks = vec![Block::new("b", BlockKind::Paragraph, "")];
+    assert!(!page.has_content());
+    page.blocks[0].text = "Written".to_string();
+    assert!(page.has_content());
+    page.blocks.clear();
+    page.rows
+        .push(TableRow::new("r", "Task", "Done", "Milo", "Nov 30"));
+    assert!(page.has_content());
 }
 
 #[test]

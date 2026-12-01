@@ -50,7 +50,9 @@ pub use block_selection::{
     toggle_block_format, toggle_block_reaction, toggle_text_format, turn_into_kinds,
 };
 pub use commands::{PeekMode, frame_may_mutate};
-pub use comments::{InlineCommentView, InlineThreadView, inline_comment_input, inline_threads};
+pub use comments::{
+    InlineCommentView, InlineThreadView, inline_comment_input, inline_threads, page_comment_views,
+};
 pub use crdt::CrdtSession;
 pub use dialogs::search_window::page_matches as search_page_matches;
 pub use edit_queue::{CommitPlan, PendingEdits, execute_plan, plan_for};

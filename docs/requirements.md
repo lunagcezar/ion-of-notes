@@ -455,6 +455,10 @@ capabilities) is implemented; the rest are planned.
   `ImageAsset`, a validated, size-capped, SSRF-safe path and an explicit SVG
   rasterization policy (implemented in `spec-169`; review in
   `docs/upload-security.md`).
+- FR-136: Empty pages offer Add icon/cover/comment; comments support reactions,
+  resolve/read/edit/copy/mute/delete; page comments open a Discussion side peek;
+  the sidebar distinguishes blank and filled documents (implemented in
+  `spec-170`).
 
 ## 2. Non-functional requirements
 
@@ -657,6 +661,7 @@ capabilities) is implemented; the rest are planned.
 | FR-133 (implemented)          | `spec-167-library-context-menu.md` |
 | FR-134 (implemented)          | `spec-168-emoji-categories-and-localization.md` |
 | FR-135 (implemented)          | `spec-169-custom-emoji-upload.md` |
+| FR-136 (implemented)          | `spec-170-page-header-comments-and-sidebar-icons.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

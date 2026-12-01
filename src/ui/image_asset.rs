@@ -327,6 +327,14 @@ pub fn publish(ctx: &egui::Context, assets: &[ImageAsset]) {
     });
 }
 
+/// Resolve an `asset:<id>` value through the published workspace assets.
+pub fn resolve(ctx: &egui::Context, value: &str) -> Option<ImageAsset> {
+    let id = value.strip_prefix("asset:")?;
+    let assets =
+        ctx.data(|data| data.get_temp::<Vec<ImageAsset>>(egui::Id::unique("workspace_assets")))?;
+    assets.into_iter().find(|asset| asset.id == id)
+}
+
 /// Decode a workspace asset and return a cached egui texture.
 pub fn texture(ctx: &egui::Context, asset: &ImageAsset) -> Result<TextureHandle, String> {
     let id = egui::Id::unique(("image_asset_texture", asset.id.as_str()));

@@ -208,6 +208,7 @@ Status vocabulary:
 | [167](spec-167-library-context-menu.md) | Library context menu and rename | implemented | Favorites/icon/rename/new tab/peek/copy/move/trash, last editor |
 | [168](spec-168-emoji-categories-and-localization.md) | Emoji categories and localization | implemented | Sections, active bar, recent, CLDR descriptions |
 | [169](spec-169-custom-emoji-upload.md) | Custom emoji, upload and paste | implemented | Generic assets, SVG rasterization, clipboard, SSRF checks |
+| [170](spec-170-page-header-comments-and-sidebar-icons.md) | Page header, comments and sidebar icons | implemented | Add icon/cover/comment, comment actions, discussion peek, blank/filled glyph |
 
 ## 3. Work status
 

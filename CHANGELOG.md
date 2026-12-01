@@ -263,6 +263,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Added - spec-170 page header, comments and sidebar icons
+
+- Empty pages show Add icon / Add cover / Add comment; the large letter icon is gone and covers use the generic image assets.
+- Comments support reactions, resolve, read/unread, edit, copy link, mute replies and delete from a shared action menu for page and block comments.
+- Page comments open a Discussion side peek with the same rows and an `@` menu for people, pages and today.
+- Sidebar pages use a filled document glyph when they have content and a blank glyph when empty; custom page icons still win.
+
 ### Added - spec-169 custom emoji upload and paste
 
 - Added a generic workspace `ImageAsset` used by custom emoji and page icons (ready for covers/profile photos) with JSON/SQLite/PostgreSQL persistence.

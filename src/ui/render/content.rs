@@ -12,4 +12,5 @@ mod toolbar;
 
 pub use cursors::{index_cursors, selection_rects};
 pub(crate) use page::render_content;
+pub(crate) use page::render_discussion;
 pub(super) use page::render_page;

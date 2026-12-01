@@ -176,6 +176,8 @@ impl NotionApp {
             custom_emoji_status: self.custom_emoji_status.clone(),
             upload_source: self.upload_source.clone(),
             upload_status: self.upload_status.clone(),
+            discussion_page: self.discussion_page.clone(),
+            editing_comment: self.editing_comment.clone(),
             page_actions_open: self.page_actions_open,
             page_status: self.page_status.clone(),
             comment_input: self.comment_input.clone(),
@@ -249,6 +251,8 @@ impl NotionApp {
         self.compose_menu_open = false;
         self.peek_page = None;
         self.peek_mode = PeekMode::default();
+        self.discussion_page = None;
+        self.editing_comment = None;
     }
 
     /// Add `id` as a new active tab (the "+" / Ctrl+T / Ctrl+Enter behaviour).
