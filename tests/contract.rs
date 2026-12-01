@@ -87,14 +87,13 @@ fn v2_reports_validation_error() {
 }
 
 #[test]
-fn v2_requires_a_bearer_token() {
+fn v2_local_mode_resolves_the_owner_without_a_token() {
     let mut server = WorkspaceServer::new(Workspace::seed("x"));
     let request = ApiRequest::new(Method::Get, "/api/v2/workspace", None)
         .with_header("ion-of-notes-version", API_VERSION);
     let response = server.handle(&request);
 
-    assert_eq!(response.status, 401);
-    assert_eq!(error(&response).code, "unauthorized");
+    assert_eq!(response.status, 200);
 }
 
 #[test]

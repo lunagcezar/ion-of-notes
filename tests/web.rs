@@ -248,7 +248,7 @@ async fn snapshot_reads_are_projections_for_a_member() {
 }
 
 #[tokio::test]
-async fn v2_requires_version_then_token() {
+async fn v2_requires_version_then_resolves_the_local_owner() {
     let app = router(server());
 
     let (status, headers, body) = send(&app, request("GET", "/api/v2/workspace", None)).await;
@@ -262,10 +262,9 @@ async fn v2_requires_version_then_token() {
         .header("ion-of-notes-version", API_VERSION)
         .body(Body::empty())
         .unwrap();
-    let (status, headers, body) = send(&app, version_only).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert_eq!(error(&body).code, "unauthorized");
-    assert_eq!(error(&body).request_id, header(&headers, "x-request-id"));
+    let (status, headers, _body) = send(&app, version_only).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(header(&headers, "x-request-id").starts_with("req_"));
 }
 
 #[tokio::test]

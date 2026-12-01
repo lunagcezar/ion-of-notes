@@ -48,14 +48,18 @@ impl WorkspaceServer {
 
     /// Authenticate a v1/loopback request.
     ///
-    /// A production-capable store always requires a session. The local
-    /// `NoAuthStore` keeps the in-process demo owner so the desktop flow works
-    /// without a login round trip.
+    /// A production-capable store always requires a session, and any supplied
+    /// bearer token is validated even in local mode. The local `NoAuthStore`
+    /// keeps the in-process demo owner so the desktop flow works without a
+    /// login round trip when no token is sent.
     pub fn authenticate_local_or_session(
         &self,
         request: &ApiRequest,
     ) -> Result<Connection, AuthError> {
-        if self.requires_auth() {
+        // A supplied bearer token is always validated, even in local mode, so a
+        // wrong token cannot silently become the owner. Only a request that
+        // carries no token at all falls back to the in-process owner.
+        if self.requires_auth() || request.header(AUTH_HEADER).is_some() {
             return self.authenticate_bearer(request);
         }
         Ok(self.connection_for_token(OWNER_TOKEN).unwrap_or_else(|| {

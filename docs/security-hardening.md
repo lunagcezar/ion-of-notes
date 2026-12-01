@@ -8,8 +8,8 @@ contributor reference for the server's security boundary.
 
 | Mode | Auth store | v1 API | v2 API | Demo owner token |
 | ---- | ---------- | ------ | ------ | ---------------- |
-| Local desktop | `NoAuthStore` | Public (in-process) | Requires the local owner token | Registered |
-| Self-hosted JSON | `NoAuthStore` | Public (local process) | Requires the local owner token | Registered |
+| Local desktop | `NoAuthStore` | Public (in-process) | Public (in-process) | Registered |
+| Self-hosted JSON | `NoAuthStore` | Public (local process) | Public (local process) | Registered |
 | SQLite server | `SqliteStore` | Requires a session bearer token | Requires a session bearer token | **Not registered** |
 | Tests / custom | `MemoryAuthStore` or another real store | Requires a session bearer token | Requires a session bearer token | **Not registered** |
 
@@ -18,6 +18,12 @@ contributor reference for the server's security boundary.
   listener behind the reverse proxy and do not publish the application port.
 - `AuthStore::requires_auth()` is the single switch. Only `NoAuthStore`
   returns `false`; every production-capable store defaults to `true`.
+- v1 and v2 both authenticate through
+  `WorkspaceServer::authenticate_local_or_session`: a real store still requires
+  its session bearer token, while the local `NoAuthStore` resolves the
+  in-process owner so the desktop can call v2 without a login round trip.
+- A bearer token that is supplied is always validated, including in local
+  mode, so a wrong token is a `401` rather than a silent owner fallback.
 - `WorkspaceServer::with_stores_and_auth` registers the demo owner connection
   only when `requires_auth()` is `false`. A real auth store cannot be bypassed
   with `Authorization: Bearer owner-token`.

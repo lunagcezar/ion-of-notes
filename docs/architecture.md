@@ -411,8 +411,9 @@ shared".
 ### Security boundary
 
 - `AuthStore::requires_auth()` separates the local `NoAuthStore` from
-  production-capable stores. v1 and v2 require a session token when it is
-  `true`; `/health` remains public.
+  production-capable stores. v1 and v2 use `authenticate_local_or_session`, so
+  a real store requires a session token while local mode resolves the
+  in-process owner; `/health` remains public.
 - The demo `owner-token` connection is registered only for `NoAuthStore`.
 - Session capabilities are derived from the member role, and page access is
   resolved by `WorkspaceServer::page_access` (owner, direct share,

@@ -67,9 +67,31 @@ fn workspace_matches_server_state() {
 }
 
 #[test]
-fn v2_client_requires_a_token() {
+fn local_v2_client_uses_the_in_process_owner() {
     let mut c = Client::new(server());
-    assert_eq!(c.workspace_v2().unwrap_err(), ClientError::MissingToken);
+    let workspace = c.workspace_v2().unwrap();
+    assert!(!workspace.pages.is_empty());
+    assert_eq!(workspace.name, "client-tests");
+}
+
+#[test]
+fn tokenless_v2_client_is_rejected_by_an_authenticated_server() {
+    use ion_of_notes::auth::MemoryAuthStore;
+    use ion_of_notes::collab::CollabState;
+    use ion_of_notes::store::{NoCollabStore, NoStore};
+
+    let server = WorkspaceServer::with_stores_and_auth(
+        Workspace::seed("client-tests"),
+        CollabState::new(),
+        NoStore,
+        NoCollabStore,
+        MemoryAuthStore::default(),
+    );
+    let mut c = Client::new(server);
+    match c.workspace_v2().unwrap_err() {
+        ClientError::Api(error) => assert_eq!(error.status, 401),
+        other => panic!("expected a 401 API error, got {other:?}"),
+    }
 }
 
 #[test]

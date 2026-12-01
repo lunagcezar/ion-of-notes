@@ -58,6 +58,44 @@ fn comment_input(parent: ParentDto, text: &str) -> CommentInput {
 }
 
 #[test]
+fn local_client_can_comment_on_a_block_without_a_token() {
+    let server = WorkspaceServer::new(Workspace::seed("local-comments"));
+    let mut client = Client::new(server);
+    let input = CommentInput {
+        parent: ParentDto::Block {
+            block_id: "h2".to_string(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: Some(CommentAnchor {
+            block_id: "h2".to_string(),
+            start: 0,
+            end: 4,
+            ranges: vec![CommentRange {
+                block_id: "h2".to_string(),
+                start: 0,
+                end: 4,
+            }],
+        }),
+        rich_text: vec![RichText::text("Local inline")],
+        attachments: Vec::new(),
+        display_name: Some(CommentDisplayName::Custom {
+            name: "Local user".to_string(),
+        }),
+    };
+    let comment = client
+        .create_comment_v2(&input)
+        .expect("a local NoAuthStore server resolves the owner without a token");
+    assert_eq!(
+        comment.parent,
+        ParentDto::Block {
+            block_id: "h2".to_string()
+        }
+    );
+    assert_eq!(client.list_comments_v2(None, Some("h2")).unwrap().len(), 1);
+}
+
+#[test]
 fn comment_anchor_is_validated_against_the_block_text() {
     let mut server = WorkspaceServer::new(Workspace::seed("anchors"));
     let mut input = comment_input(

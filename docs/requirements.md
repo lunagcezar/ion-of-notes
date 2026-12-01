@@ -472,6 +472,9 @@ capabilities) is implemented; the rest are planned.
 - FR-140: Sending from the floating comment toolbar always creates the comment
   with its exact target, clears the input on success, keeps failures visible,
   and preserves anchors across CRDT sync (implemented in `spec-174`).
+- FR-141: Local desktop v2 requests authenticate without a bearer token through
+  the in-process owner, while production stores still require a session token
+  (implemented in `spec-175`).
 
 ## 2. Non-functional requirements
 
@@ -679,6 +682,7 @@ capabilities) is implemented; the rest are planned.
 | FR-138 (implemented)          | `spec-172-comment-markers-and-sidebar-crash.md` |
 | FR-139 (implemented)          | `spec-173-replies-in-side-peek-and-comment-spacing.md` |
 | FR-140 (implemented)          | `spec-174-inline-comment-send-from-toolbar.md` |
+| FR-141 (implemented)          | `spec-175-local-v2-authentication.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

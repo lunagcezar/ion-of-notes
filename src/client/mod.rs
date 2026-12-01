@@ -113,10 +113,15 @@ impl<A: RequestTransport> Client<A> {
         path: impl Into<String>,
         body: Option<String>,
     ) -> Result<ApiRequest, ClientError> {
-        let token = self.token.as_deref().ok_or(ClientError::MissingToken)?;
-        Ok(ApiRequest::new(method, path, body)
-            .with_header(VERSION_HEADER, API_VERSION)
-            .with_header(AUTH_HEADER, format!("Bearer {token}")))
+        // A local `NoAuthStore` server resolves the in-process owner without a
+        // token. Remote and production clients still attach their bearer
+        // token; the server decides whether one is required (spec-175).
+        let mut request =
+            ApiRequest::new(method, path, body).with_header(VERSION_HEADER, API_VERSION);
+        if let Some(token) = &self.token {
+            request = request.with_header(AUTH_HEADER, format!("Bearer {token}"));
+        }
+        Ok(request)
     }
 
     fn call<T: DeserializeOwned>(&mut self, mut request: ApiRequest) -> Result<T, ClientError> {

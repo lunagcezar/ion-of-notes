@@ -81,12 +81,13 @@ Webhook subscription, delivery, retry and requeue routes are owner-only. List
 responses use `WebhookSubscriptionDto`, which has no `verification_token`; the
 secret appears only in the creation response.
 
-### v1 adapter
+### v1 and v2 adapters
 
 The same page target, nested-resource, projection, list/search/sync and
-owner-only checks run after the token check. The local `NoAuthStore` resolves
-the demo owner connection, so local mode keeps working and sees the full
-workspace.
+owner-only checks run after the token check. Both adapters authenticate through
+`authenticate_local_or_session`: the local `NoAuthStore` resolves the demo
+owner connection, so local mode keeps working and sees the full workspace,
+while a real auth store still requires its session bearer token.
 
 ## 4. Account and invitation lifecycle
 

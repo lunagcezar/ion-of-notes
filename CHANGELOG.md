@@ -263,6 +263,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-175 local v2 authentication for comments and blocks
+
+- Local desktop v2 requests no longer fail with `v2 request requires a bearer token`; the client omits the header when it has no session.
+- The v2 pipeline uses the same `authenticate_local_or_session` seam as v1: `NoAuthStore` resolves the in-process owner, while session stores still require a bearer token.
+- Block comments and counters now work in local desktop mode without a server login.
+
 ### Fixed - spec-174 inline comment send from the toolbar
 
 - The floating toolbar re-publishes its exact block/character target before adding a comment, so Send creates the comment even after a page click cleared the stored selection.

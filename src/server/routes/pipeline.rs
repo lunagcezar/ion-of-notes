@@ -71,14 +71,18 @@ pub(super) fn authenticate(
     request: &ApiRequest,
     request_id: &str,
 ) -> Result<Connection, ApiResponse> {
-    server.authenticate_bearer(request).map_err(|error| {
-        let code = if error.status() == 503 {
-            super::super::contract::CODE_SERVICE_UNAVAILABLE
-        } else {
-            CODE_UNAUTHORIZED
-        };
-        v2_error(error.status(), code, error.message(), request_id, None)
-    })
+    // The local `NoAuthStore` resolves the in-process owner; a production
+    // store still requires its session bearer token (spec-175).
+    server
+        .authenticate_local_or_session(request)
+        .map_err(|error| {
+            let code = if error.status() == 503 {
+                super::super::contract::CODE_SERVICE_UNAVAILABLE
+            } else {
+                CODE_UNAUTHORIZED
+            };
+            v2_error(error.status(), code, error.message(), request_id, None)
+        })
 }
 
 pub(super) fn check_runtime(

@@ -388,8 +388,10 @@ v1 routes stay stable.
 - Passwords are Argon2id PHC strings; only the SHA-256 hash of a session token
   is stored. Sessions last 30 days and survive a server restart.
 - The demo `owner-token` remains available when no auth store is configured
-  (desktop/tests). The SQLite server seeds the owner account from
-  `ION_OF_NOTES_OWNER_PASSWORD` (development default documented in ADR-008).
+  (desktop/tests). In that mode v2 requests may also omit `Authorization` and
+  resolve the in-process owner. The SQLite server seeds the owner account from
+  `ION_OF_NOTES_OWNER_PASSWORD` (development default documented in ADR-008) and
+  requires a session bearer token.
 
 ### 8.1.3 WebSocket change feed (implemented, spec-040)
 

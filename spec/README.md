@@ -213,6 +213,7 @@ Status vocabulary:
 | [172](spec-172-comment-markers-and-sidebar-crash.md) | Comment markers, Notion details and sidebar crash | implemented | Yellow markers, count header, filled icons, safe sidebar |
 | [173](spec-173-replies-in-side-peek-and-comment-spacing.md) | Replies in the side peek and comment spacing | implemented | Reply threads, shared composer, toolbar and sidebar fixes |
 | [174](spec-174-inline-comment-send-from-toolbar.md) | Inline comment send from the floating toolbar | implemented | Target re-publish, visible failure, CRDT regression |
+| [175](spec-175-local-v2-authentication.md) | Local v2 authentication for comments and blocks | implemented | Tokenless local v2, strict sessions |
 
 ## 3. Work status
 
