@@ -27,6 +27,9 @@ pub struct Comment {
     pub muted: bool,
     #[serde(default)]
     pub reactions: Vec<BlockReaction>,
+    /// Parent comment id when this comment is a reply inside a discussion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
 }
 
 impl Comment {
@@ -45,6 +48,21 @@ impl Comment {
             read: false,
             muted: false,
             reactions: Vec::new(),
+            reply_to: None,
+        }
+    }
+
+    /// Build a reply to another comment in the same discussion.
+    pub fn reply(
+        parent: impl Into<String>,
+        id: impl Into<String>,
+        author: impl Into<String>,
+        text: impl Into<String>,
+        created_at: impl Into<String>,
+    ) -> Self {
+        Self {
+            reply_to: Some(parent.into()),
+            ..Self::new(id, author, text, created_at)
         }
     }
 }

@@ -465,6 +465,10 @@ capabilities) is implemented; the rest are planned.
 - FR-138: Commented characters are visibly marked, block threads show their
   count, the sidebar distinguishes filled/blank documents, and hiding the
   sidebar cannot crash on negative panel space (implemented in `spec-172`).
+- FR-139: Discussions support replies in the side peek, replies render under
+  their root, comment rows follow Notion spacing, header actions highlight the
+  whole label, the floating toolbar keeps its action, and re-showing the
+  sidebar is safe (implemented in `spec-173`).
 
 ## 2. Non-functional requirements
 
@@ -670,6 +674,7 @@ capabilities) is implemented; the rest are planned.
 | FR-136 (implemented)          | `spec-170-page-header-comments-and-sidebar-icons.md` |
 | FR-137 (implemented)          | `spec-171-character-anchored-comments-and-counters.md` |
 | FR-138 (implemented)          | `spec-172-comment-markers-and-sidebar-crash.md` |
+| FR-139 (implemented)          | `spec-173-replies-in-side-peek-and-comment-spacing.md` |
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 

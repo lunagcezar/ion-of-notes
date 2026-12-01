@@ -49,6 +49,8 @@ en:
   discussion: "Discussion"
   comments: "Comments"
   reply: "Reply..."
+  reply_action: "Reply"
+  replying_to_comment: "Replying to a comment"
   open_discussion: "Open discussion"
   mention_hint: "Mention a person, page or date."
   today: "Today"

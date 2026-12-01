@@ -148,6 +148,7 @@ pub(super) struct ViewState {
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
     pub(super) comment_input: String,
+    pub(super) reply_to: Option<String>,
     pub(super) inline_comment_block: Option<String>,
     pub(super) inline_comment_input: String,
     pub(super) version_history_open: bool,

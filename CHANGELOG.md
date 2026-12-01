@@ -263,6 +263,15 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Annotated spans render through a `TextEdit::layouter`, so formatting is visible while the editor stays plain-text editable; stale spans fall back to plain text.
 - `ION_OF_NOTES_SHOW=selection` and `selection-text` preview the block and text toolbar states.
 
+### Fixed - spec-173 replies in the side peek and comment spacing
+
+- Comments store an optional `reply_to`; each comment has a Reply action and the side peek keeps its reply composer visible.
+- Replies render indented under their root comment in time order.
+- The page, side peek and block popup share one bordered composer card with 32 px avatars and 14 px text.
+- Add icon/Add cover/Add comment highlight the whole label on hover.
+- The floating toolbar no longer treats its own click as a dismissal before its hit rect exists.
+- Showing the sidebar again uses the fixed sidebar width and clamps the invite card, so no negative width can panic.
+
 ### Fixed - spec-172 comment markers, Notion details and sidebar crash
 
 - Commented characters now get a yellow background/underline marker in every touched block.

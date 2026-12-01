@@ -49,6 +49,8 @@ eo:
   discussion: "Diskuto"
   comments: "Komentoj"
   reply: "Respondi..."
+  reply_action: "Respondi"
+  replying_to_comment: "Respondante al komento"
   open_discussion: "Malfermi diskuton"
   mention_hint: "Menciu personon, paĝon aŭ daton."
   today: "Hodiaŭ"

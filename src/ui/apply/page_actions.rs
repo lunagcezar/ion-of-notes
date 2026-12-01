@@ -290,18 +290,25 @@ impl NotionApp {
             Command::OpenPageComment => self.page_comment_open = true,
             Command::ClosePageComment => self.page_comment_open = false,
             Command::SetCommentInput(input) => self.comment_input = input,
+            Command::BeginReply(id) => {
+                self.reply_to = Some(id);
+                self.page_comment_open = true;
+            }
+            Command::CancelReply => self.reply_to = None,
             Command::AddPageComment => {
                 let text = self.comment_input.trim().to_string();
+                let reply_to = self.reply_to.clone();
                 if text.is_empty() {
                     self.page_status = Some(i18n::t("write_comment_first"));
                 } else if let Some(page) = self.current_page_mut() {
-                    page.comments.push(Comment::new(
-                        Uuid::new_v4().to_string(),
-                        "Local user",
-                        text,
-                        now_label(),
-                    ));
+                    let id = Uuid::new_v4().to_string();
+                    let comment = match reply_to {
+                        Some(parent) => Comment::reply(parent, id, "Local user", text, now_label()),
+                        None => Comment::new(id, "Local user", text, now_label()),
+                    };
+                    page.comments.push(comment);
                     self.comment_input.clear();
+                    self.reply_to = None;
                     self.page_comment_open = true;
                     self.page_status = Some(i18n::t("comment_added"));
                 }
@@ -434,7 +441,9 @@ impl NotionApp {
                         self.last_committed.comments.push(comment);
                         self.inline_comment_input.clear();
                         self.inline_comment_attachment.clear();
-                        self.inline_comment_block = None;
+                        if self.open_comment_block.is_none() {
+                            self.inline_comment_block = None;
+                        }
                         self.inline_selection = None;
                         self.page_selection.clear();
                         self.inline_comment_status = Some(i18n::t("comment_added"));

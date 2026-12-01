@@ -183,6 +183,7 @@ impl NotionApp {
             page_actions_open: self.page_actions_open,
             page_status: self.page_status.clone(),
             comment_input: self.comment_input.clone(),
+            reply_to: self.reply_to.clone(),
             inline_comment_block: self.inline_comment_block.clone(),
             inline_comment_input: self.inline_comment_input.clone(),
             version_history_open: self.version_history_open,
@@ -257,6 +258,7 @@ impl NotionApp {
         self.editing_comment = None;
         self.open_comment_block = None;
         self.page_comment_open = false;
+        self.reply_to = None;
     }
 
     /// Add `id` as a new active tab (the "+" / Ctrl+T / Ctrl+Enter behaviour).
@@ -266,6 +268,7 @@ impl NotionApp {
         self.current_page = id.clone();
         self.library_open = false;
         self.comment_input.clear();
+        self.reply_to = None;
         self.inline_comment_block = None;
         self.inline_comment_input.clear();
         self.page_status = None;

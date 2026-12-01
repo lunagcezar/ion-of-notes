@@ -211,6 +211,7 @@ Status vocabulary:
 | [170](spec-170-page-header-comments-and-sidebar-icons.md) | Page header, comments and sidebar icons | implemented | Add icon/cover/comment, comment actions, discussion peek, blank/filled glyph |
 | [171](spec-171-character-anchored-comments-and-counters.md) | Character-anchored comments and block counters | implemented | Multi-range anchors, per-block counters, floating threads |
 | [172](spec-172-comment-markers-and-sidebar-crash.md) | Comment markers, Notion details and sidebar crash | implemented | Yellow markers, count header, filled icons, safe sidebar |
+| [173](spec-173-replies-in-side-peek-and-comment-spacing.md) | Replies in the side peek and comment spacing | implemented | Reply threads, shared composer, toolbar and sidebar fixes |
 
 ## 3. Work status
 

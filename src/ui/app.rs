@@ -255,6 +255,7 @@ pub struct NotionApp {
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
     pub(super) comment_input: String,
+    pub(super) reply_to: Option<String>,
     pub(super) inline_comment_block: Option<String>,
     pub(super) inline_comment_input: String,
     pub(super) version_history_open: bool,
@@ -460,6 +461,13 @@ impl NotionApp {
                 "Local user",
                 "This page looks good.",
                 "Nov 08, 2026 10:00",
+            ));
+            page.comments.push(Comment::reply(
+                "demo-comment",
+                "demo-reply",
+                "Alex",
+                "Agreed — the outline is easy to scan.",
+                "Nov 08, 2026 10:05",
             ));
         }
         if demo == "block-comments" {
@@ -882,6 +890,7 @@ impl NotionApp {
             page_actions_open: demo == "pageactions",
             page_status: None,
             comment_input: String::new(),
+            reply_to: None,
             inline_comment_block: None,
             inline_comment_input: String::new(),
             version_history_open: false,
@@ -1127,7 +1136,7 @@ impl eframe::App for NotionApp {
 
         if view.sidebar_open {
             egui::Panel::left("sidebar")
-                .exact_size(sidebar_width)
+                .exact_size(SIDEBAR_WIDTH)
                 .resizable(false)
                 .show_separator_line(false)
                 .frame(

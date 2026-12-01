@@ -52,7 +52,8 @@ pub use block_selection::{
 pub use commands::{PeekMode, frame_may_mutate};
 pub use comments::{
     InlineCommentView, InlineThreadView, comment_counts, comment_ranges_by_block,
-    comment_ranges_for_block, inline_comment_input, inline_threads, page_comment_views,
+    comment_ranges_for_block, inline_comment_input, inline_threads, ordered_comments,
+    page_comment_views,
 };
 pub use crdt::CrdtSession;
 pub use dialogs::search_window::page_matches as search_page_matches;

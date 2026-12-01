@@ -22,6 +22,8 @@ pub struct InlineCommentView {
     pub muted: bool,
     pub reactions: Vec<crate::model::BlockReaction>,
     pub block_level: bool,
+    /// Parent comment id when this row is a reply.
+    pub reply_to: Option<String>,
 }
 
 /// Project page-level comments into the shared comment row shape.
@@ -38,6 +40,7 @@ pub fn page_comment_views(page: &crate::model::Page) -> Vec<InlineCommentView> {
             muted: comment.muted,
             reactions: comment.reactions.clone(),
             block_level: false,
+            reply_to: comment.reply_to.clone(),
         })
         .collect()
 }
@@ -49,6 +52,51 @@ pub struct InlineThreadView {
     pub block_id: String,
     pub excerpt: String,
     pub comments: Vec<InlineCommentView>,
+}
+
+/// Root comment of a reply chain, following `reply_to` links.
+fn thread_root_id<'a>(comment: &'a InlineCommentView, all: &'a [InlineCommentView]) -> &'a str {
+    let mut current = comment;
+    for _ in 0..16 {
+        let Some(parent_id) = current.reply_to.as_deref() else {
+            break;
+        };
+        let Some(parent) = all.iter().find(|candidate| candidate.id == parent_id) else {
+            break;
+        };
+        current = parent;
+    }
+    current.id.as_str()
+}
+
+/// Order one discussion like the Notion side peek: top-level comments in time
+/// order, each immediately followed by the replies that belong to it.
+pub fn ordered_comments(comments: &[InlineCommentView]) -> Vec<InlineCommentView> {
+    let mut ordered: Vec<InlineCommentView> = Vec::new();
+    let mut roots: Vec<&InlineCommentView> = comments
+        .iter()
+        .filter(|comment| comment.reply_to.is_none())
+        .collect();
+    roots.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    for root in roots {
+        ordered.push(root.clone());
+        let mut replies: Vec<&InlineCommentView> = comments
+            .iter()
+            .filter(|comment| {
+                comment.reply_to.is_some() && thread_root_id(comment, comments) == root.id
+            })
+            .collect();
+        replies.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        ordered.extend(replies.into_iter().cloned());
+    }
+    // Orphan replies (their parent is not in this list) still render, after
+    // the complete threads, so nothing is silently dropped.
+    for comment in comments {
+        if !ordered.iter().any(|row| row.id == comment.id) {
+            ordered.push(comment.clone());
+        }
+    }
+    ordered
 }
 
 /// Group anchored comments for one page by discussion, in block order.
@@ -90,6 +138,7 @@ pub fn inline_threads(workspace: &Workspace, page_id: &str) -> Vec<InlineThreadV
             muted: comment.muted,
             reactions: comment.reactions.clone(),
             block_level: true,
+            reply_to: None,
         };
         for range in anchor.all_ranges() {
             let Some(block) = workspace.block(&range.block_id) else {

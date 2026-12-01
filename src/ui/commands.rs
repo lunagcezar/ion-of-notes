@@ -411,6 +411,8 @@ pub(super) enum Command {
     TogglePageInlineComments,
     TogglePageArchive,
     SetCommentInput(String),
+    BeginReply(String),
+    CancelReply,
     AddPageComment,
     DeletePageComment(String),
     DeleteInlineComment(String),
@@ -830,6 +832,8 @@ impl Command {
             | Command::CancelPageRename
             | Command::TogglePageArchive
             | Command::SetCommentInput(_)
+            | Command::BeginReply(_)
+            | Command::CancelReply
             | Command::AddPageComment
             | Command::DeletePageComment(_)
             | Command::DeleteInlineComment(_)

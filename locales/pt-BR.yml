@@ -49,6 +49,8 @@ pt-BR:
   discussion: "Discussão"
   comments: "Comentários"
   reply: "Responder..."
+  reply_action: "Responder"
+  replying_to_comment: "Respondendo a um comentário"
   open_discussion: "Abrir discussão"
   mention_hint: "Mencione uma pessoa, página ou data."
   today: "Hoje"

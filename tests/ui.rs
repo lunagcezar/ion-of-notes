@@ -2,8 +2,8 @@
 
 use ion_of_notes::client::Client;
 use ion_of_notes::model::{
-    Block, BlockKind, CommentAnchor, CommentDto, CommentRange, NumberFormat, Page, PageDiff,
-    ParentDto, RichText, TimeFormat, UserRef, Workspace,
+    Block, BlockKind, Comment, CommentAnchor, CommentDto, CommentRange, NumberFormat, Page,
+    PageDiff, ParentDto, RichText, TimeFormat, UserRef, Workspace,
 };
 use ion_of_notes::server::realtime::Awareness;
 use ion_of_notes::server::{
@@ -15,10 +15,11 @@ use ion_of_notes::ui::{
     catalog_matches, category_for, clear_text_format, comment_counts, comment_ranges_by_block,
     common_kind, drop_index, emoji_variants, estimate_block_height, extension_allowed,
     frame_may_mutate, index_cursors, inline_action, inline_comment_input, inline_threads,
-    localized_name, mark_text_equation, page_icon_letter, search_page_matches, select_all_stage,
-    selection_rects, set_text_color, set_text_link, split_index, text_color, text_has_format,
-    text_has_link, text_is_equation, toggle_block_format, toggle_block_reaction,
-    toggle_text_format, turn_into_kinds, validate_bytes, visible_tree_rows, warmup_batch,
+    localized_name, mark_text_equation, ordered_comments, page_comment_views, page_icon_letter,
+    search_page_matches, select_all_stage, selection_rects, set_text_color, set_text_link,
+    split_index, text_color, text_has_format, text_has_link, text_is_equation, toggle_block_format,
+    toggle_block_reaction, toggle_text_format, turn_into_kinds, validate_bytes, visible_tree_rows,
+    warmup_batch,
 };
 use ion_of_notes::ui::{
     CommitPlan, Palette, PeekMode, PendingEdits, SearchCache, block_menu_options, execute_plan,
@@ -960,6 +961,47 @@ fn a_comment_spanning_blocks_counts_once_on_each_block() {
     let threads = inline_threads(&ws, "p-home");
     assert!(threads.iter().any(|thread| thread.block_id == "h1"));
     assert!(threads.iter().any(|thread| thread.block_id == "h2"));
+}
+
+#[test]
+fn replies_are_ordered_under_their_parent_comment() {
+    let mut ws = Workspace::seed("replies");
+    let page = ws.page_mut("p-home").unwrap();
+    page.comments
+        .push(Comment::new("c1", "Ana", "First", "Nov 30, 2026 10:00"));
+    page.comments.push(Comment::reply(
+        "c1",
+        "r1",
+        "Bia",
+        "Reply one",
+        "Nov 30, 2026 10:05",
+    ));
+    page.comments
+        .push(Comment::new("c2", "Caio", "Second", "Nov 30, 2026 10:02"));
+    page.comments.push(Comment::reply(
+        "c2",
+        "r2",
+        "Duda",
+        "Reply two",
+        "Nov 30, 2026 10:06",
+    ));
+    let views = page_comment_views(page);
+    let ordered = ordered_comments(&views);
+    let ids: Vec<&str> = ordered.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, vec!["c1", "r1", "c2", "r2"]);
+    assert_eq!(
+        views
+            .iter()
+            .find(|view| view.id == "r1")
+            .and_then(|view| view.reply_to.as_deref()),
+        Some("c1")
+    );
+}
+
+#[test]
+fn the_toolbar_click_is_not_dismissed_before_its_hit_rect_exists() {
+    let page = include_str!("../src/ui/render/content/page.rs");
+    assert!(page.contains("toolbar_hit.is_some() && !inside_toolbar"));
 }
 
 #[test]

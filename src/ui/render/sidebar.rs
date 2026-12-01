@@ -1048,7 +1048,7 @@ fn render_sidebar_bottom(
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(Margin::symmetric(SPACE_12 as i8, SPACE_10 as i8))
                 .show(ui, |ui| {
-                    ui.set_width(width - 2.0 * SPACE_12);
+                    ui.set_width((width - 2.0 * SPACE_12).max(0.0));
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_8;
                         let (icon_rect, _) =
