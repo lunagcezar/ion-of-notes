@@ -6,6 +6,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Personal settings — spec-184
+
+- Account settings show the active identity, preferred name, user ID and
+  signed-in sessions. Members can revoke other sessions and confirm permanent
+  account deletion with their email address. The server preserves its owner.
+
 ### Comments - spec-183 anchor rebasing, block undo and async local persistence
 
 - Added `TextEdit` plus comment-anchor rebasing: insertions/deletions before,

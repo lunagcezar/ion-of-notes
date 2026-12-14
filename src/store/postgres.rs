@@ -290,6 +290,37 @@ impl SnapshotStore for PostgresStore {
 }
 
 impl AuthStore for PostgresStore {
+    fn member_sessions(&self, member_id: &str) -> io::Result<Vec<Session>> {
+        Ok(self
+            .lock()
+            .query(
+                "SELECT token_hash, created_at, expires_at FROM sessions WHERE member_id = $1",
+                &[&member_id],
+            )
+            .map_err(io::Error::other)?
+            .into_iter()
+            .map(|row| Session {
+                token_hash: row.get(0),
+                member_id: member_id.to_string(),
+                created_at: row.get(1),
+                expires_at: row.get(2),
+            })
+            .collect())
+    }
+
+    fn delete_account(&self, member_id: &str, collab: &CollabState) -> io::Result<()> {
+        let mut client = self.lock();
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        transaction
+            .execute("DELETE FROM sessions WHERE member_id = $1", &[&member_id])
+            .map_err(io::Error::other)?;
+        transaction
+            .execute("DELETE FROM accounts WHERE member_id = $1", &[&member_id])
+            .map_err(io::Error::other)?;
+        write_collab(&mut transaction, collab)?;
+        transaction.commit().map_err(io::Error::other)
+    }
+
     fn find_account(&self, email: &str) -> io::Result<Option<Account>> {
         let mut client = self.lock();
         let row = client

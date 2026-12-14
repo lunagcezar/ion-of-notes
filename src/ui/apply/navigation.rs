@@ -120,7 +120,11 @@ impl NotionApp {
                     self.refresh_members();
                 }
             }
-            Command::CloseSettings => self.settings.open = false,
+            Command::CloseSettings => {
+                self.settings.open = false;
+                self.settings.account.view.confirm_open = false;
+                self.settings.account.view.confirmation.clear();
+            }
             Command::OpenOnboarding => {
                 self.close_overlays();
                 self.onboarding_open = true;

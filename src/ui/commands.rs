@@ -347,6 +347,10 @@ pub(super) enum Command {
     ExportWorkspace,
     ExportMembers,
     SetLanguage(String),
+    Account(super::account::AccountAction),
+    SetAccountName(String),
+    ConfirmAccountDeletion(bool),
+    SetAccountConfirmation(String),
     SetNumberFormat(NumberFormat),
     SetTimeFormat(TimeFormat),
     OpenShortcuts,
@@ -744,6 +748,10 @@ impl Command {
             | Command::ExportWorkspace
             | Command::ExportMembers
             | Command::SetLanguage(_)
+            | Command::Account(_)
+            | Command::SetAccountName(_)
+            | Command::ConfirmAccountDeletion(_)
+            | Command::SetAccountConfirmation(_)
             | Command::SetNumberFormat(_)
             | Command::SetTimeFormat(_)
             | Command::OpenShortcuts

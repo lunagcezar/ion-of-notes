@@ -4,5 +4,6 @@
 //! keeps auth and webhook logic out of the generic handler tree and is the
 //! seam for a later owned-service extraction.
 
+mod account;
 mod auth;
 mod webhooks;

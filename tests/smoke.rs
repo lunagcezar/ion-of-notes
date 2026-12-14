@@ -78,6 +78,15 @@ async fn real_listener_serves_operational_and_v2_endpoints() {
     let envelope: serde_json::Value = serde_json::from_str(&body).expect("v2 json");
     assert_eq!(envelope["data"]["name"], "smoke");
 
+    let transport = ion_of_notes::remote::RemoteRest::connect(&base, OWNER_TOKEN);
+    let mut client = ion_of_notes::client::Client::with_token(transport, OWNER_TOKEN);
+    let profile = client
+        .account_profile()
+        .expect("account settings over HTTP");
+    assert_eq!(profile.user_id, "m-owner");
+    assert!(profile.sessions.is_empty());
+    assert!(!profile.can_delete);
+
     // Give the runtime a moment to flush the response, then stop the listener.
     tokio::time::sleep(Duration::from_millis(10)).await;
     handle.abort();

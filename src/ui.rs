@@ -8,6 +8,7 @@
 //! customization. Every state change is collected as a `Command` and applied
 //! through the `Client`, so the UI never mutates server state directly.
 
+mod account;
 mod app;
 mod apply;
 mod block_ops;

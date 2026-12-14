@@ -65,6 +65,7 @@ impl std::error::Error for ClientError {}
 
 mod retry;
 
+mod account;
 mod blocks;
 mod collab;
 mod comments;

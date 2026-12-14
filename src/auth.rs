@@ -122,6 +122,23 @@ pub struct SessionInfo {
     pub expires_at: String,
 }
 
+/// Public details about a signed-in account and its active sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountProfile {
+    pub user_id: String,
+    pub name: String,
+    pub email: String,
+    pub can_delete: bool,
+    pub sessions: Vec<AccountDevice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountDevice {
+    pub id: String,
+    pub signed_in_at: String,
+    pub current: bool,
+}
+
 /// Persistence port for accounts and sessions.
 pub trait AuthStore: Send + Sync {
     fn find_account(&self, email: &str) -> io::Result<Option<Account>>;
@@ -132,6 +149,19 @@ pub trait AuthStore: Send + Sync {
     /// Remove every session for one member (password change/reset).
     fn delete_member_sessions(&self, member_id: &str) -> io::Result<()>;
     fn prune_sessions(&self, now: &str) -> io::Result<()>;
+
+    fn member_sessions(&self, _member_id: &str) -> io::Result<Vec<Session>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// Atomically remove the credentials and sessions and commit membership changes.
+    fn delete_account(
+        &self,
+        _member_id: &str,
+        _collab: &crate::collab::CollabState,
+    ) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 
     /// Whether requests must present a persisted session token.
     ///
@@ -188,6 +218,28 @@ pub struct MemoryAuthStore {
 }
 
 impl AuthStore for MemoryAuthStore {
+    fn member_sessions(&self, member_id: &str) -> io::Result<Vec<Session>> {
+        Ok(self
+            .sessions
+            .lock_or_log()
+            .iter()
+            .filter(|session| session.member_id == member_id)
+            .cloned()
+            .collect())
+    }
+
+    fn delete_account(
+        &self,
+        member_id: &str,
+        _collab: &crate::collab::CollabState,
+    ) -> io::Result<()> {
+        let mut accounts = self.accounts.lock_or_log();
+        let mut sessions = self.sessions.lock_or_log();
+        accounts.retain(|account| account.member_id != member_id);
+        sessions.retain(|session| session.member_id != member_id);
+        Ok(())
+    }
+
     fn find_account(&self, email: &str) -> io::Result<Option<Account>> {
         Ok(self
             .accounts

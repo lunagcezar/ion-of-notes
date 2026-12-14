@@ -1,0 +1,38 @@
+# spec-184 — Personal settings
+
+## Purpose and evidence
+
+The eleven screenshots attached to the December 14 request show a personal
+account entry in the settings rail, grouped preference and notification rows,
+and a destructive confirmation dialog with an email challenge. Use these
+interaction patterns with ion-of-notes typography, colors, widgets and copy.
+The server remains the authority for signed-in account operations.
+The three follow-up screenshots show anchored menus with the current value
+marked. Clicking the trigger opens the menu without changing the value.
+
+## Acceptance criteria
+
+- Given an open settings window, when a person searches for a personal setting,
+  then the matching account, preferences or notification section is reachable.
+- Given a signed-in account, when the person opens Account, then the page shows
+  their identity and sessions, and deletion requires explicit email confirmation.
+- Given the workspace depends on its owner, when the owner attempts deletion,
+  then the server refuses to orphan the workspace.
+- Given a preference is supported, when the person changes it, then the app
+  persists and applies it. Platform capabilities that are absent are identified.
+- Given notification settings, when the person changes a supported setting,
+  then it applies to the corresponding channel. Support access and connected
+  apps are outside this spec.
+
+## Test plan
+
+- Desktop integration: search and render the three personal settings surfaces.
+- Account API: profile identity, confirmation, own-session revocation, owner
+  protection and persisted account deletion through the authenticated contract.
+- Use the built HTTP server for the account smoke path if endpoint wiring changes.
+
+## Tasks
+
+- Extend the existing settings catalog and window.
+- Wire supported controls through app commands and the existing API seam.
+- Verify the desktop surfaces and account routes.

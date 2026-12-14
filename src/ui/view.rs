@@ -71,6 +71,7 @@ pub(super) struct ServerView {
 /// Settings dialog and preference presentation data.
 #[derive(Clone)]
 pub(super) struct SettingsView {
+    pub(super) account: super::account::AccountView,
     pub(super) open: bool,
     pub(super) page: String,
     pub(super) query: String,

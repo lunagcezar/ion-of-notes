@@ -32,6 +32,39 @@ pub fn settings_matches(query: &str, title: &str, description: &str) -> bool {
     title.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
 }
 
+const ACCOUNT_ROWS: &[SettingsRow] = &[
+    SettingsRow {
+        id: "profile",
+        section: "Profile",
+        title: "Preferred name",
+        description: "Choose the name shown to other workspace members.",
+    },
+    SettingsRow {
+        id: "email",
+        section: "Profile",
+        title: "Email",
+        description: "Email address used to sign in.",
+    },
+    SettingsRow {
+        id: "delete_account",
+        section: "Support",
+        title: "Delete my account",
+        description: "Permanently remove your account and revoke its sessions.",
+    },
+    SettingsRow {
+        id: "devices",
+        section: "Devices",
+        title: "Active sessions",
+        description: "Review your sessions and sign out other devices.",
+    },
+    SettingsRow {
+        id: "user_id",
+        section: "User ID",
+        title: "User ID",
+        description: "Copy your workspace identity.",
+    },
+];
+
 const PREFERENCES_ROWS: &[SettingsRow] = &[
     SettingsRow {
         id: "theme",
@@ -261,6 +294,7 @@ const AI_ROWS: &[SettingsRow] = &[
 /// section description.
 pub fn rows_for(page: &str) -> &'static [SettingsRow] {
     match page {
+        "Account" => ACCOUNT_ROWS,
         "Preferences" => PREFERENCES_ROWS,
         "General" => GENERAL_ROWS,
         "Offline" => OFFLINE_ROWS,

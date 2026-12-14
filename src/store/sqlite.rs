@@ -777,6 +777,40 @@ impl SnapshotStore for SqliteStore {
 }
 
 impl AuthStore for SqliteStore {
+    fn member_sessions(&self, member_id: &str) -> io::Result<Vec<Session>> {
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT token_hash, created_at, expires_at FROM sessions WHERE member_id = ?1",
+            )?;
+            statement
+                .query_map(params![member_id], |row| {
+                    Ok(Session {
+                        token_hash: row.get(0)?,
+                        member_id: member_id.to_string(),
+                        created_at: row.get(1)?,
+                        expires_at: row.get(2)?,
+                    })
+                })?
+                .collect()
+        })
+    }
+
+    fn delete_account(&self, member_id: &str, collab: &CollabState) -> io::Result<()> {
+        self.with_connection_mut(|connection| {
+            let transaction = connection.transaction()?;
+            transaction.execute(
+                "DELETE FROM sessions WHERE member_id = ?1",
+                params![member_id],
+            )?;
+            transaction.execute(
+                "DELETE FROM accounts WHERE member_id = ?1",
+                params![member_id],
+            )?;
+            write_collab(&transaction, collab, &crate::model::now_iso())?;
+            transaction.commit()
+        })
+    }
+
     fn find_account(&self, email: &str) -> io::Result<Option<Account>> {
         self.with_connection(|connection| {
             connection

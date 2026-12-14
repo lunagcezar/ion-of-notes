@@ -15,6 +15,16 @@ impl NotionApp {
                     self.refresh_members();
                 }
             }
+            Command::Account(action) => self.start_account_action(action),
+            Command::SetAccountName(name) => self.settings.account.view.name = name,
+            Command::ConfirmAccountDeletion(open) => {
+                self.settings.account.view.confirm_open = open;
+                self.settings.account.view.confirmation.clear();
+                self.settings.account.view.error = None;
+            }
+            Command::SetAccountConfirmation(email) => {
+                self.settings.account.view.confirmation = email;
+            }
             Command::SetSettingsQuery(query) => self.settings.query = query,
             Command::SetSettingsStatus(message) => self.settings.status = Some(message),
             Command::ExportWorkspace => match self.client.export_tree() {

@@ -746,9 +746,13 @@ impl WorkspaceServer {
         self.persistence
             .auth_store
             .delete_member_sessions(member_id)?;
+        self.clear_session_caches();
+        Ok(())
+    }
+
+    fn clear_session_caches(&self) {
         self.runtime.session_cache.lock_or_log().clear();
         self.runtime.realtime_tickets.lock_or_log().clear();
-        Ok(())
     }
 
     /// Issue a single-use WebSocket ticket for this connection.

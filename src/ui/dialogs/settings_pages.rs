@@ -5,6 +5,7 @@
 //! (spec-016 A9). One module per page keeps the seven surfaces independent
 //! (spec-049).
 
+mod account;
 mod ai;
 mod offline;
 mod people;
@@ -12,6 +13,7 @@ mod preferences;
 mod server;
 mod workspace;
 
+pub(super) use account::{render_account, render_account_confirmation};
 pub(super) use ai::render_ai_settings;
 pub(super) use offline::render_offline_settings;
 pub(super) use people::render_people_settings;

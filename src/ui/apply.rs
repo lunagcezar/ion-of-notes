@@ -20,6 +20,7 @@ use uuid::Uuid;
 use super::app::{NotionApp, RemoteState};
 use super::commands::{Command, CommandFamily, PeekMode, SidebarCmd};
 
+mod account;
 mod ai;
 mod blocks;
 mod comments;
@@ -56,6 +57,9 @@ impl NotionApp {
     /// The authenticated member id used for local reaction ownership and
     /// author display. It is an identity, never a display name (spec-182).
     pub(super) fn current_member_id(&self) -> String {
+        if let Some(profile) = &self.settings.account.view.profile {
+            return profile.user_id.clone();
+        }
         let email = self.server.email.trim();
         if !email.is_empty()
             && let Some(member) = self
@@ -130,6 +134,7 @@ impl NotionApp {
                 selected: self.search.selected,
             },
             settings: SettingsView {
+                account: self.settings.account.view.clone(),
                 open: self.settings.open,
                 page: self.settings.page.clone(),
                 query: self.settings.query.clone(),
@@ -579,6 +584,7 @@ impl NotionApp {
     }
 
     fn replace_client(&mut self, mut client: Client<crate::app::DesktopApi>, workspace: Workspace) {
+        self.settings.account = Default::default();
         if let crate::app::DesktopApi::Local(server) = client.api_mut() {
             server.enable_async_persistence();
         }

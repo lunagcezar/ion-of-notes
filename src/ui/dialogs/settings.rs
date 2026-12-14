@@ -12,10 +12,10 @@ use super::super::icons::{
 use super::super::palette::{Palette, strong_font};
 use super::super::settings_search::{rows_for, section_matches, settings_matches, visible_rows};
 use super::super::view::ViewState;
-use super::super::widgets::section_label;
+use super::super::widgets::{avatar_in_rect, section_label};
 use super::settings_pages::{
-    render_ai_settings, render_offline_settings, render_people_settings, render_preferences,
-    render_server_settings, render_workspace_settings,
+    render_account, render_account_confirmation, render_ai_settings, render_offline_settings,
+    render_people_settings, render_preferences, render_server_settings, render_workspace_settings,
 };
 
 use crate::ui::constants::{
@@ -36,7 +36,7 @@ fn nav_item(
     label: &str,
     selected: bool,
     palette: &Palette,
-    draw: fn(&egui::Painter, Rect, Color32),
+    draw: impl FnOnce(&egui::Painter, Rect, Color32),
 ) -> egui::Response {
     let width = ui.available_width().max(SPACE_120);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_HEIGHT), Sense::click());
@@ -106,13 +106,22 @@ fn settings_nav(
     commands: &mut Vec<Command>,
 ) {
     let selected = view.settings.page == label;
-    if nav_item(
-        ui,
-        &settings_label(label),
-        selected,
-        palette,
-        settings_icon(label),
-    )
+    let profile = view
+        .settings
+        .account
+        .profile
+        .as_ref()
+        .filter(|_| label == "Account");
+    let title = profile
+        .map(|profile| profile.name.clone())
+        .unwrap_or_else(|| settings_label(label));
+    if nav_item(ui, &title, selected, palette, |painter, rect, color| {
+        if label == "Account" {
+            avatar_in_rect(painter, rect, &title, "A", FONT_CAPTION, palette);
+        } else {
+            settings_icon(label)(painter, rect, color);
+        }
+    })
     .clicked()
     {
         commands.push(Command::SetSettingsPage(label.to_string()));
@@ -128,7 +137,7 @@ const SETTINGS_NAV: &[(&str, &[(&str, &str)])] = &[
     (
         "Account",
         &[
-            ("Local workspace", "Workspace name, members and access"),
+            ("Account", "Profile, support, devices and user ID"),
             (
                 "Preferences",
                 "Appearance, input options, language and time",
@@ -342,6 +351,7 @@ pub(crate) fn render_settings(
                     ui.set_width(ui.available_width().max(SETTINGS_CONTENT_MIN_WIDTH));
                     let content_height = ui.available_height().max(SPACE_120);
                     egui::ScrollArea::vertical()
+                        .id_salt(("settings_content", &view.settings.page))
                         .max_height(content_height)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
@@ -352,6 +362,8 @@ pub(crate) fn render_settings(
                             let page = view.settings.page.as_str();
                             let subtitle = if page == "Preferences" {
                                 "Choose how you want the app to look and behave"
+                            } else if page == "Account" {
+                                "Manage your profile and active sessions"
                             } else if page == "AI assistant" {
                                 "Local AI powered by Ollama"
                             } else {
@@ -387,6 +399,7 @@ pub(crate) fn render_settings(
                                 );
                             } else {
                                 match page {
+                                    "Account" => render_account(ui, &view.settings.account, palette, commands, &rows),
                                     "AI assistant" => render_ai_settings(
                                         ui,
                                         &view.ai,
@@ -477,8 +490,11 @@ pub(crate) fn render_settings(
                     }
                 });
         });
-    if let Some(inner) = resp
+    if view.settings.account.confirm_open {
+        render_account_confirmation(ctx, &view.settings.account, palette, commands);
+    } else if let Some(inner) = resp
         && ctx.input(|i| i.pointer.any_click())
+        && !egui::Popup::is_any_open(ctx)
         && ctx.input(|i| {
             i.pointer
                 .interact_pos()

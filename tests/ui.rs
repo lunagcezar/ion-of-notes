@@ -1888,3 +1888,8 @@ fn block_undo_patch_restores_only_the_edited_block() {
     assert_eq!(ws.block("h4").unwrap().text, "Other changed");
     assert!(ws.block("h4").unwrap() != &other_before);
 }
+#[test]
+fn account_settings_are_searchable_in_their_own_section() {
+    assert!(section_matches("user id", "Account", "Manage your profile"));
+    assert!(visible_rows("Account", "support access").is_empty());
+}

@@ -1,0 +1,38 @@
+use super::{Client, ClientError, Method, RequestTransport, encode_body};
+use crate::auth::AccountProfile;
+use serde_json::json;
+
+const ACCOUNT: &str = "/api/v2/auth/account";
+
+impl<A: RequestTransport> Client<A> {
+    pub fn account_profile(&mut self) -> Result<AccountProfile, ClientError> {
+        self.call_v2(self.v2_request(Method::Get, ACCOUNT, None)?)
+    }
+
+    pub fn set_preferred_name(&mut self, name: &str) -> Result<(), ClientError> {
+        self.write_account(Method::Patch, ACCOUNT, json!({ "name": name }))
+    }
+
+    pub fn delete_own_account(&mut self, email: &str) -> Result<(), ClientError> {
+        self.write_account(Method::Delete, ACCOUNT, json!({ "email": email }))
+    }
+
+    pub fn revoke_other_sessions(&mut self, session_id: Option<&str>) -> Result<(), ClientError> {
+        self.write_account(
+            Method::Post,
+            "/api/v2/auth/account/sessions",
+            json!({ "session_id": session_id }),
+        )
+    }
+
+    fn write_account(
+        &mut self,
+        method: Method,
+        path: &str,
+        input: serde_json::Value,
+    ) -> Result<(), ClientError> {
+        let request = self.v2_request(method, path, Some(encode_body(&input)?))?;
+        self.call_v2::<String>(request)?;
+        Ok(())
+    }
+}

@@ -152,6 +152,7 @@ impl RemoteState {
 
 /// Settings dialog and preference state.
 pub(super) struct SettingsState {
+    pub account: super::account::AccountState,
     pub open: bool,
     pub page: String,
     pub query: String,
@@ -745,6 +746,7 @@ impl NotionApp {
                 selected: 0,
             },
             settings: SettingsState {
+                account: Default::default(),
                 open: matches!(
                     demo.as_str(),
                     "settings"
@@ -756,6 +758,7 @@ impl NotionApp {
                         | "settings-people"
                         | "settings-offline"
                         | "settings-server"
+                        | "settings-account"
                 ),
                 page: match demo.as_str() {
                     "ai" | "ai-error" => "AI assistant".to_string(),
@@ -763,6 +766,7 @@ impl NotionApp {
                     "settings-people" => "People".to_string(),
                     "settings-offline" => "Offline".to_string(),
                     "settings-server" => "Server".to_string(),
+                    "settings-account" => "Account".to_string(),
                     _ => "Preferences".to_string(),
                 },
                 query: String::new(),
@@ -1003,6 +1007,7 @@ impl eframe::App for NotionApp {
         }
         self.poll_ai();
         self.poll_server();
+        self.poll_account(&ctx);
         self.poll_remote(ctx.input(|i| i.time));
         self.sync_crdt();
         if !self.icon_picker_open

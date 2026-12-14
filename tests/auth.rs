@@ -61,6 +61,84 @@ fn error(response: &ApiResponse) -> ApiError {
 }
 
 #[test]
+fn account_settings_confirm_deletion_and_revoke_only_the_callers_sessions() {
+    let collab = CollabState::new();
+    let store = MemoryAuthStore::default();
+    store
+        .upsert_account(&owner_account(&collab, "secret"))
+        .unwrap();
+    let guest = &collab.members[1];
+    let email = guest.email.clone();
+    store
+        .upsert_account(&Account {
+            id: "account-guest".into(),
+            member_id: guest.id.clone(),
+            email: email.clone(),
+            password_hash: hash_password("guest-secret").unwrap(),
+            created_at: now_iso(),
+        })
+        .unwrap();
+    let mut server = WorkspaceServer::with_stores_and_auth(
+        Workspace::seed("account-settings"),
+        collab,
+        NoStore,
+        NoCollabStore,
+        store,
+    );
+    let first: SessionResponse = common::data(&login(&mut server, &email, "guest-secret"));
+    let second: SessionResponse = common::data(&login(&mut server, &email, "guest-secret"));
+    let owner: SessionResponse =
+        common::data(&login(&mut server, "owner@workspace.local", "secret"));
+    let mut account = |token: &str, method, path, body: Option<serde_json::Value>| {
+        server.handle(&common::v2_request_as(
+            token,
+            method,
+            path,
+            body.map(|value| value.to_string()),
+        ))
+    };
+    let path = "/api/v2/auth/account";
+    let profile = account(&first.token, Method::Get, path, None);
+    assert_eq!(profile.status, 200);
+    assert_eq!(
+        common::data::<serde_json::Value>(&profile)["sessions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let confirmation = |email: &str| Some(serde_json::json!({ "email": email }));
+    assert_eq!(
+        account(
+            &first.token,
+            Method::Delete,
+            path,
+            confirmation("wrong@example.com")
+        )
+        .status,
+        400
+    );
+    assert_eq!(
+        account(
+            &owner.token,
+            Method::Delete,
+            path,
+            confirmation(&owner.email)
+        )
+        .status,
+        409
+    );
+    assert_eq!(
+        account(&first.token, Method::Delete, path, confirmation(&email)).status,
+        200
+    );
+    assert_eq!(account(&first.token, Method::Get, path, None).status, 401);
+    assert_eq!(account(&second.token, Method::Get, path, None).status, 401);
+    assert_eq!(account(&owner.token, Method::Get, path, None).status, 200);
+    assert_eq!(login(&mut server, &email, "guest-secret").status, 401);
+}
+
+#[test]
 fn argon2id_hash_roundtrip_rejects_wrong_passwords() {
     let hash = hash_password("secret").expect("hash");
     assert!(hash.starts_with("$argon2id$"));

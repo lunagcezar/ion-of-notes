@@ -1,0 +1,174 @@
+//! Personal profile, account deletion and session management.
+
+use crate::auth::{self, AccountDevice, AccountProfile};
+use crate::collab::Role;
+use crate::server::contract::{
+    CODE_CONFLICT, CODE_INTERNAL, CODE_UNAUTHORIZED, CODE_VALIDATION_ERROR, ConnectionKind,
+};
+use crate::server::response::{json, v2_error};
+use crate::server::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct AccountInput {
+    name: Option<String>,
+    email: Option<String>,
+    session_id: Option<String>,
+}
+
+impl WorkspaceServer {
+    pub(in crate::server) fn handle_account(
+        &mut self,
+        request: &ApiRequest,
+        path: &str,
+        request_id: &str,
+        connection: &Connection,
+    ) -> ApiResponse {
+        let error =
+            |status, code, message: String| v2_error(status, code, message, request_id, None);
+        let internal = |err: std::io::Error| error(500, CODE_INTERNAL, err.to_string());
+        let invalid = |message: &str| error(400, CODE_VALIDATION_ERROR, message.into());
+        let signed_in = connection.kind == ConnectionKind::Session;
+        let Some(member) = self
+            .collab
+            .members
+            .iter()
+            .find(|member| member.id == connection.member_id)
+            .cloned()
+        else {
+            return error(401, CODE_UNAUTHORIZED, "Workspace member not found.".into());
+        };
+        if !signed_in && self.requires_auth() {
+            return error(
+                401,
+                CODE_UNAUTHORIZED,
+                "Sign in to manage your account.".into(),
+            );
+        }
+        let current_hash = auth::hash_token(&connection.token);
+        let sessions = || {
+            if !signed_in {
+                return Ok(Vec::new());
+            }
+            self.persistence
+                .auth_store
+                .member_sessions(&member.id)
+                .map(|mut sessions| {
+                    sessions.retain(|session| !auth::session_is_expired(session));
+                    sessions.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+                    sessions
+                })
+        };
+
+        if request.method == Method::Get {
+            let sessions = match sessions() {
+                Ok(sessions) => sessions,
+                Err(err) => return internal(err),
+            };
+            return json(
+                200,
+                Envelope::ok(AccountProfile {
+                    user_id: member.id,
+                    name: member.name,
+                    email: if signed_in {
+                        member.email
+                    } else {
+                        String::new()
+                    },
+                    can_delete: signed_in && member.role != Role::Owner,
+                    sessions: sessions
+                        .into_iter()
+                        .map(|session| AccountDevice {
+                            id: auth::hash_token(&session.token_hash),
+                            signed_in_at: session.created_at,
+                            current: session.token_hash == current_hash,
+                        })
+                        .collect(),
+                }),
+            );
+        }
+        let input = match super::super::response::parse_body::<AccountInput>(request) {
+            Ok(input) => input,
+            Err(message) => return invalid(&message),
+        };
+
+        if request.method == Method::Patch {
+            let name = input.name.as_deref().unwrap_or_default().trim();
+            if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+                return invalid("Enter a name between 1 and 100 characters.");
+            }
+            let mut collab = self.collab.clone();
+            if let Some(profile) = collab.members.iter_mut().find(|item| item.id == member.id) {
+                profile.name = name.to_string();
+            }
+            collab.version = collab.version.saturating_add(1);
+            if let Err(err) = self.persistence.collab_store.persist(&collab) {
+                return internal(err);
+            }
+            self.collab = collab;
+            return json(200, Envelope::ok("profile_saved"));
+        }
+        if !signed_in {
+            return error(
+                401,
+                CODE_UNAUTHORIZED,
+                "Sign in to manage your sessions.".into(),
+            );
+        }
+        if path.ends_with("/sessions") {
+            let sessions = match sessions() {
+                Ok(sessions) => sessions,
+                Err(err) => return internal(err),
+            };
+            for session in sessions.into_iter().filter(|session| {
+                session.token_hash != current_hash
+                    && input
+                        .session_id
+                        .as_ref()
+                        .is_none_or(|id| *id == auth::hash_token(&session.token_hash))
+            }) {
+                if let Err(err) = self
+                    .persistence
+                    .auth_store
+                    .delete_session(&session.token_hash)
+                {
+                    return internal(err);
+                }
+            }
+        } else {
+            if !input
+                .email
+                .as_deref()
+                .is_some_and(|email| email.trim().eq_ignore_ascii_case(&member.email))
+            {
+                return invalid("Enter the email address of the signed-in account.");
+            }
+            if member.role == Role::Owner {
+                return error(
+                    409,
+                    CODE_CONFLICT,
+                    "The workspace owner account is required to administer this server.".into(),
+                );
+            }
+            let mut collab = self.collab.clone();
+            collab.members.retain(|item| item.id != member.id);
+            collab.shares.retain(|share| {
+                share.subject != member.id && !share.subject.eq_ignore_ascii_case(&member.email)
+            });
+            collab
+                .invites
+                .retain(|invite| invite.member_id != member.id);
+            collab.version = collab.version.saturating_add(1);
+            if let Err(err) = self
+                .persistence
+                .auth_store
+                .delete_account(&member.id, &collab)
+            {
+                return internal(err);
+            }
+            self.collab = collab;
+        }
+        self.clear_session_caches();
+        json(200, Envelope::ok("account_settings_saved"))
+    }
+}
