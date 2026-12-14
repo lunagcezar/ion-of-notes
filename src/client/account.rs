@@ -13,6 +13,17 @@ impl<A: RequestTransport> Client<A> {
         self.write_account(Method::Patch, ACCOUNT, json!({ "name": name }))
     }
 
+    pub fn set_profile_avatar(
+        &mut self,
+        avatar: Option<crate::model::ProfileAvatar>,
+    ) -> Result<(), ClientError> {
+        self.write_account(
+            Method::Patch,
+            ACCOUNT,
+            json!({ "avatar": avatar.map(String::from).unwrap_or_default() }),
+        )
+    }
+
     pub fn set_email_notifications(&mut self, enabled: bool) -> Result<(), ClientError> {
         self.write_account(
             Method::Patch,

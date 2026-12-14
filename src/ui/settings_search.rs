@@ -37,7 +37,7 @@ const ACCOUNT_ROWS: &[SettingsRow] = &[
         id: "profile",
         section: "Profile",
         title: "Preferred name",
-        description: "Choose the name shown to other workspace members.",
+        description: "Choose your preferred name and profile photo.",
     },
     SettingsRow {
         id: "email",
@@ -142,13 +142,25 @@ const PREFERENCES_ROWS: &[SettingsRow] = &[
         id: "default_page",
         section: "Desktop app",
         title: "Default page",
-        description: "Choose the page opened when starting or adding a tab.",
+        description: "Choose what a new tab opens when tab search is off.",
+    },
+    SettingsRow {
+        id: "on_startup",
+        section: "Desktop app",
+        title: "On startup",
+        description: "Choose the first page opened when the local desktop workspace starts.",
     },
     SettingsRow {
         id: "mobile",
         section: "Mobile app",
         title: "Mobile preferences",
         description: "Available when a mobile client is installed.",
+    },
+    SettingsRow {
+        id: "remember_last_page",
+        section: "Privacy",
+        title: "Remember the last page",
+        description: "Keep the last visited page on this device for the next launch.",
     },
     SettingsRow {
         id: "privacy",
@@ -352,9 +364,15 @@ pub fn rows_for(page: &str) -> &'static [SettingsRow] {
 
 /// Rows inside one page that match the query, in display order.
 pub fn visible_rows(page: &str, query: &str) -> Vec<&'static SettingsRow> {
+    let query = query.trim();
+    let entire_page = page.eq_ignore_ascii_case(query);
     rows_for(page)
         .iter()
-        .filter(|row| settings_matches(query, row.title, row.description))
+        .filter(|row| {
+            entire_page
+                || row.section.eq_ignore_ascii_case(query)
+                || settings_matches(query, row.title, row.description)
+        })
         .collect()
 }
 

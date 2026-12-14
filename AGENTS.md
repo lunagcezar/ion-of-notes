@@ -56,9 +56,10 @@ and in `docs/adr-002-architecture-guidelines.md`.
 | Tests            | `cargo test` (integration crates)   | One file per module in `tests/`, no external framework |
 
 Dependencies are kept deliberately small. No web view and no browser engine.
-The only runtime network access is the optional loopback API listener, the
-optional Ollama AI service (`OLLAMA_HOST`, default `127.0.0.1:11434`) and the
-optional browser UI served at `/app` from the same Axum origin (spec-153).
+The desktop connects to a self-hosted API or uses the in-process transport.
+The optional services include Ollama (`OLLAMA_HOST`, default `127.0.0.1:11434`),
+the browser UI served from Axum at `/app` (spec-153), outbound webhooks and
+opt-in Resend delivery for account notifications (spec-184).
 
 ## Development Methodology
 

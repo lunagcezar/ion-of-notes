@@ -46,6 +46,8 @@ pub(super) struct DevicePreferences {
     pub comment_attention: bool,
     pub comment_banners: bool,
     pub start_page: StartPage,
+    pub tab_page: StartPage,
+    pub remember_last_page: bool,
     pub last_page: Option<(String, String)>,
 }
 
@@ -65,6 +67,8 @@ impl Default for DevicePreferences {
             comment_attention: false,
             comment_banners: true,
             start_page: StartPage::default(),
+            tab_page: StartPage::default(),
+            remember_last_page: true,
             last_page: None,
         }
     }
@@ -90,14 +94,16 @@ impl DevicePreferences {
     }
 
     pub(super) fn default_page(&self, workspace: &Workspace, current: Option<&str>) -> String {
-        let recent = self
+        let previous_run = self
             .last_page
             .as_ref()
-            .filter(|(id, _)| *id == workspace.settings.id)
+            .filter(|(id, _)| self.remember_last_page && *id == workspace.settings.id)
             .map(|(_, page)| page.as_str());
-        let last_visited = (self.start_page == StartPage::LastVisited)
-            .then_some(current.or(recent))
-            .flatten();
+        let last_visited = match current {
+            Some(page) if self.tab_page == StartPage::LastVisited => Some(page),
+            None if self.start_page == StartPage::LastVisited => previous_run,
+            _ => None,
+        };
         [last_visited, workspace.settings.landing_page.as_deref()]
             .into_iter()
             .flatten()

@@ -22,8 +22,10 @@ clean-room inventory is `docs/api-observations.md`.
 
 - `GET /api/v2/auth/account` returns the caller's profile, active sessions and
   email notification availability and choice.
-- `PATCH /api/v2/auth/account` accepts a preferred `name` or an
-  `email_notifications` boolean. Email requires an authenticated session.
+- `PATCH /api/v2/auth/account` accepts a preferred `name`, an
+  `email_notifications` boolean, or an `avatar` string. The avatar contains
+  Base64-encoded 32 × 32 RGBA pixels. An empty string removes it. Email
+  requires an authenticated session.
 - `POST /api/v2/auth/account/sessions` takes an optional `session_id` from the
   profile. An empty object revokes every other session.
 - `DELETE /api/v2/auth/account` takes the caller's `email` to confirm.

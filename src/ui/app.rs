@@ -1349,6 +1349,7 @@ impl eframe::App for NotionApp {
         if self.screenshot.is_none() {
             self.commit_edits(f64::MAX, true);
             if !self.remote.is_remote()
+                && self.settings.device.remember_last_page
                 && self.settings.device.start_page
                     == super::device_preferences::StartPage::LastVisited
             {

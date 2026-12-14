@@ -58,7 +58,7 @@ pub use settings::{
 pub use text_edit::{
     TextEdit, rebase_comment_anchor, rebase_comments_between_pages, rebase_comments_for_block,
 };
-pub use user::{Bot, BotOwner, Person, UserDto, UserRef, UserType, WorkspaceLimits};
+pub use user::{Bot, BotOwner, Person, ProfileAvatar, UserDto, UserRef, UserType, WorkspaceLimits};
 pub use view::{
     Filter, Sort, SortDirection, View, ViewConfig, ViewGroup, ViewInput, ViewQueryInput,
     ViewQueryResult, ViewType,

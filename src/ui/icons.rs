@@ -160,6 +160,18 @@ pub(super) fn draw_inbox(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_INBOX, color);
 }
 
+pub(super) fn draw_notifications(painter: &egui::Painter, rect: Rect, color: Color32) {
+    draw_material_icon(painter, rect, icons::ICON_NOTIFICATIONS, color);
+}
+
+pub(super) fn draw_tune(painter: &egui::Painter, rect: Rect, color: Color32) {
+    draw_material_icon(painter, rect, icons::ICON_TUNE, color);
+}
+
+pub(super) fn draw_error(painter: &egui::Painter, rect: Rect, color: Color32) {
+    draw_material_icon(painter, rect, icons::ICON_ERROR, color);
+}
+
 pub(super) fn draw_page(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_DESCRIPTION, color);
 }

@@ -347,6 +347,7 @@ pub(super) enum Command {
     ExportWorkspace,
     ExportMembers,
     Account(super::account::AccountAction),
+    PickAccountAvatar,
     SetAccountName(String),
     ConfirmAccountDeletion(bool),
     SetAccountConfirmation(String),
@@ -749,6 +750,7 @@ impl Command {
             | Command::ExportWorkspace
             | Command::ExportMembers
             | Command::Account(_)
+            | Command::PickAccountAvatar
             | Command::SetAccountName(_)
             | Command::ConfirmAccountDeletion(_)
             | Command::SetAccountConfirmation(_)

@@ -123,6 +123,7 @@ fn email_activity_requires_opt_in_and_an_authorized_relevant_comment() {
 
 #[test]
 fn account_settings_confirm_deletion_and_revoke_only_the_callers_sessions() {
+    let database = common::temp_path("account-settings", "sqlite3");
     let mut collab = CollabState::new();
     collab.shares.clear();
     collab.shares.push(ion_of_notes::collab::Share {
@@ -130,7 +131,8 @@ fn account_settings_confirm_deletion_and_revoke_only_the_callers_sessions() {
         subject: "Sam Lee".into(),
         access: ion_of_notes::collab::Access::Full,
     });
-    let store = MemoryAuthStore::default();
+    let store = SqliteStore::open(&database).expect("open account store");
+    store.persist_collab(&collab).expect("seed members");
     store
         .upsert_account(&owner_account(&collab, "secret"))
         .unwrap();
@@ -148,9 +150,9 @@ fn account_settings_confirm_deletion_and_revoke_only_the_callers_sessions() {
     let mut server = WorkspaceServer::with_stores_and_auth(
         Workspace::seed("account-settings"),
         collab,
-        NoStore,
-        NoCollabStore,
-        store,
+        store.clone(),
+        store.clone(),
+        store.clone(),
     );
     let first: SessionResponse = common::data(&login(&mut server, &email, "guest-secret"));
     let second: SessionResponse = common::data(&login(&mut server, &email, "guest-secret"));
@@ -167,13 +169,25 @@ fn account_settings_confirm_deletion_and_revoke_only_the_callers_sessions() {
     let path = "/api/v2/auth/account";
     let profile = account(&first.token, Method::Get, path, None);
     assert_eq!(profile.status, 200);
+    let profile: ion_of_notes::auth::AccountProfile = common::data(&profile);
+    assert_eq!(profile.sessions.len(), 2);
+    let other = profile
+        .sessions
+        .iter()
+        .find(|session| !session.current)
+        .unwrap();
     assert_eq!(
-        common::data::<serde_json::Value>(&profile)["sessions"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
+        account(
+            &first.token,
+            Method::Post,
+            "/api/v2/auth/account/sessions",
+            Some(serde_json::json!({ "session_id": other.id })),
+        )
+        .status,
+        200
     );
+    assert_eq!(account(&second.token, Method::Get, path, None).status, 401);
+    assert_eq!(account(&first.token, Method::Get, path, None).status, 200);
     assert_eq!(
         account(
             &first.token,
@@ -224,6 +238,27 @@ fn account_settings_confirm_deletion_and_revoke_only_the_callers_sessions() {
     assert_eq!(account(&second.token, Method::Get, path, None).status, 401);
     assert_eq!(account(&owner.token, Method::Get, path, None).status, 200);
     assert_eq!(login(&mut server, &email, "guest-secret").status, 401);
+    drop(server);
+    drop(store);
+    let reopened = SqliteStore::open(&database).expect("reopen account store");
+    assert!(reopened.find_account(&email).unwrap().is_none());
+    assert!(
+        reopened
+            .member_sessions(&first.member_id)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        !reopened
+            .load_collab()
+            .unwrap()
+            .unwrap()
+            .members
+            .iter()
+            .any(|member| member.id == first.member_id)
+    );
+    drop(reopened);
+    let _ = std::fs::remove_file(database);
 }
 
 #[test]
@@ -345,6 +380,20 @@ fn session_survives_a_sqlite_reopen() {
     let response = login(&mut server, "owner@workspace.local", "secret");
     assert_eq!(response.status, 200);
     let session: SessionResponse = common::data(&response);
+    let avatar = {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(vec![80_u8; 32 * 32 * 4])
+    };
+    let set_avatar = |server: &mut WorkspaceServer, image: &str| {
+        server.handle(&common::v2_request_as(
+            &session.token,
+            Method::Patch,
+            "/api/v2/auth/account",
+            Some(serde_json::json!({ "avatar": image }).to_string()),
+        ))
+    };
+    assert_eq!(set_avatar(&mut server, "invalid-image").status, 400);
+    assert_eq!(set_avatar(&mut server, &avatar).status, 200);
     drop(server);
 
     let reopened = SqliteStore::open(&db).expect("reopen");
@@ -357,6 +406,17 @@ fn session_survives_a_sqlite_reopen() {
         reopened.clone(),
         reopened,
     );
+    let profile = |server: &mut WorkspaceServer| {
+        common::data::<serde_json::Value>(&server.handle(&common::v2_request_as(
+            &session.token,
+            Method::Get,
+            "/api/v2/auth/account",
+            None,
+        )))
+    };
+    assert_eq!(profile(&mut server)["avatar"], avatar);
+    assert_eq!(set_avatar(&mut server, "").status, 200);
+    assert!(profile(&mut server)["avatar"].is_null());
     let response = server.handle(&common::v2_request_as(
         &session.token,
         Method::Get,

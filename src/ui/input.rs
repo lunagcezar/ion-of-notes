@@ -117,9 +117,14 @@ pub(super) fn collect_shortcuts(
         )
     });
     let (window_focused, pointer_over_window, frame_mods) = context;
+    let widget_handles_escape =
+        egui::Popup::is_any_open(ctx) || ctx.memory(|memory| memory.top_modal_layer().is_some());
     let mut actions = Vec::new();
     let mut consumed = Vec::new();
     for (key, modifiers) in events {
+        if key == egui::Key::Escape && widget_handles_escape {
+            continue;
+        }
         let event_mods = (modifiers.ctrl, modifiers.shift, modifiers.alt);
         if !shortcuts::shortcut_context_ok(
             window_focused,

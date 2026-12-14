@@ -50,6 +50,15 @@ impl NotionApp {
             self.start_account_action(AccountAction::Load);
             ctx.request_repaint();
         }
+        let account = &mut self.settings.account.view;
+        if account.avatar.is_none()
+            && let Some(avatar) = account
+                .profile
+                .as_ref()
+                .and_then(|profile| profile.avatar.as_ref())
+        {
+            account.avatar = Some(super::super::account::load_avatar(ctx, avatar));
+        }
     }
 
     fn finish_account_action(&mut self, result: Result<Option<AccountProfile>, ClientError>) {
@@ -58,7 +67,15 @@ impl NotionApp {
         match result {
             Ok(Some(profile)) => {
                 account.name = profile.name.clone();
-                account.profile = Some(profile);
+                if account
+                    .profile
+                    .as_ref()
+                    .and_then(|current| current.avatar.as_ref())
+                    != profile.avatar.as_ref()
+                {
+                    account.avatar = None;
+                }
+                account.profile = Some(Arc::new(profile));
             }
             Ok(None) => {
                 self.apply_server(Command::DisconnectServer);
@@ -67,6 +84,24 @@ impl NotionApp {
             }
             Err(ClientError::Api(error)) => account.error = Some(error.message.clone()),
             Err(error) => account.error = Some(error.to_string()),
+        }
+    }
+
+    pub(super) fn pick_account_avatar(&mut self) {
+        let Some(path) = super::super::image_asset::pick_file() else {
+            return;
+        };
+        let side = crate::model::ProfileAvatar::SIDE as u32;
+        let result = super::super::image_asset::read_file(&path, 128).and_then(|image| {
+            let raster = image::load_from_memory_with_format(&image.png, image::ImageFormat::Png)
+                .map_err(|error| error.to_string())?
+                .resize_to_fill(side, side, image::imageops::FilterType::Lanczos3)
+                .into_rgba8();
+            crate::model::ProfileAvatar::from_rgba(raster.as_raw()).map_err(str::to_string)
+        });
+        match result {
+            Ok(avatar) => self.start_account_action(AccountAction::Avatar(Some(avatar))),
+            Err(error) => self.settings.account.view.error = Some(error),
         }
     }
 }

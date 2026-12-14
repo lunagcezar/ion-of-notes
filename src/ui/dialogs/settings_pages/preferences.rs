@@ -104,12 +104,27 @@ pub(in crate::ui::dialogs) fn render_preferences(
             "default_page" => pick(
                 ui,
                 row,
+                &mut device.tab_page,
+                &[
+                    (StartPage::WorkspaceHome, "Workspace home"),
+                    (StartPage::LastVisited, "Current page"),
+                ],
+            ),
+            "on_startup" => pick(
+                ui,
+                row,
                 &mut device.start_page,
                 &[
                     (StartPage::WorkspaceHome, "Workspace home"),
                     (StartPage::LastVisited, "Last visited page"),
                 ],
             ),
+            "remember_last_page" => {
+                toggle(ui, row, &mut device.remember_last_page, palette);
+                if !device.remember_last_page {
+                    device.last_page = None;
+                }
+            }
             _ => {}
         });
     }

@@ -15,6 +15,7 @@ struct AccountInput {
     email: Option<String>,
     session_id: Option<String>,
     email_notifications: Option<bool>,
+    avatar: Option<String>,
 }
 
 impl WorkspaceServer {
@@ -69,6 +70,7 @@ impl WorkspaceServer {
             return json(
                 200,
                 Envelope::ok(AccountProfile {
+                    avatar: self.collab.profile_avatars.get(&member.id).cloned(),
                     email_notifications: signed_in
                         && self.collab.email_notification_members.contains(&member.id),
                     email_delivery_available: signed_in && self.notification_emails.is_some(),
@@ -103,8 +105,8 @@ impl WorkspaceServer {
             }) {
                 return invalid("Enter a name between 1 and 100 characters.");
             }
-            if name.is_none() && input.email_notifications.is_none() {
-                return invalid("Supply a preferred name or email notification preference.");
+            if name.is_none() && input.email_notifications.is_none() && input.avatar.is_none() {
+                return invalid("Supply a profile or email notification preference.");
             }
             if input.email_notifications.is_some() && !signed_in {
                 return error(
@@ -121,6 +123,17 @@ impl WorkspaceServer {
                 );
             }
             let mut collab = self.collab.clone();
+            if let Some(avatar) = input.avatar {
+                if avatar.is_empty() {
+                    collab.profile_avatars.remove(&member.id);
+                } else {
+                    let avatar = match crate::model::ProfileAvatar::try_from(avatar) {
+                        Ok(avatar) => avatar,
+                        Err(message) => return invalid(message),
+                    };
+                    collab.profile_avatars.insert(member.id.clone(), avatar);
+                }
+            }
             if let Some(name) = name
                 && let Some(profile) = collab.members.iter_mut().find(|item| item.id == member.id)
             {
@@ -188,6 +201,7 @@ impl WorkspaceServer {
             let mut collab = self.collab.clone();
             collab.members.retain(|item| item.id != member.id);
             collab.email_notification_members.remove(&member.id);
+            collab.profile_avatars.remove(&member.id);
             let shared_name = collab
                 .members
                 .iter()

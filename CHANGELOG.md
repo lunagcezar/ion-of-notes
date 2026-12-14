@@ -11,10 +11,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Account settings show the active identity, preferred name, user ID and
   signed-in sessions. Members can revoke other sessions and confirm permanent
   account deletion with their email address. The server preserves its owner.
+- Account profiles support a photo cropped from a local image, with an
+  initial shown until a photo is chosen.
 - Preferences use dropdown menus for theme, language, formatting, time zone
   and the default page. Device choices are persisted separately from shared
   workspace data. Desktop controls include comment entry behavior and tab
-  visibility while editing.
+  visibility while editing. Startup and new tabs can use separate destinations,
+  and local history can be cleared by disabling last-page recovery.
 - Notification settings control desktop attention and in-app comment banners,
   with a test action for the banner. Authenticated servers can deliver
   opt-in mention and reply emails through an optional Resend integration.

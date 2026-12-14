@@ -16,6 +16,7 @@ impl NotionApp {
                 }
             }
             Command::Account(action) => self.start_account_action(action),
+            Command::PickAccountAvatar => self.pick_account_avatar(),
             Command::SetAccountName(name) => self.settings.account.view.name = name,
             Command::ConfirmAccountDeletion(open) => {
                 self.settings.account.view.confirm_open = open;

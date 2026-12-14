@@ -16,6 +16,7 @@ marked. Clicking the trigger opens the menu without changing the value.
   then the matching account, preferences or notification section is reachable.
 - Given a signed-in account, when the person opens Account, then the page shows
   their identity and sessions, and deletion requires explicit email confirmation.
+  The profile photo appears in the rail and profile, with an initial as fallback.
 - Given the workspace depends on its owner, when the owner attempts deletion,
   then the server refuses to orphan the workspace.
 - Given a preference is supported, when the person changes it, then the app
@@ -28,7 +29,7 @@ marked. Clicking the trigger opens the menu without changing the value.
 
 - Desktop integration: search and render the three personal settings surfaces.
 - Account API: profile identity, confirmation, own-session revocation, owner
-  protection and persisted account deletion through the authenticated contract.
+  protection, avatar persistence and account deletion through the authenticated contract.
 - Exercise the account route and live comment notifications over real loopback
   sockets. Use an injected queue for email tests so the gate stays offline.
 

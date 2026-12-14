@@ -1,13 +1,15 @@
 use egui::{Button, Color32, RichText, TextEdit};
 
-use super::super::super::account::{AccountAction, AccountView};
+use super::super::super::account::{AccountAction, AccountView, paint_avatar};
 use super::super::super::commands::Command;
 use super::super::super::constants::{
-    FONT_CAPTION, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_46,
+    FONT_CAPTION, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, SPACE_46,
 };
+use super::super::super::icons::draw_error;
 use super::super::super::palette::Palette;
 use super::super::super::settings_search::SettingsRow;
-use super::super::super::widgets::avatar;
+use super::super::super::widgets::popover_frame;
+use super::controls::setting_row;
 use super::section_heading;
 
 pub(in crate::ui::dialogs) fn render_account(
@@ -31,7 +33,7 @@ pub(in crate::ui::dialogs) fn render_account(
     };
     ui.add_enabled_ui(!account.busy, |ui| {
         let mut section = "";
-        for row in rows {
+        for &row in rows {
             if row.section != section {
                 section = row.section;
                 section_heading(ui, section, palette);
@@ -39,7 +41,9 @@ pub(in crate::ui::dialogs) fn render_account(
             match row.id {
                 "profile" => {
                     ui.horizontal(|ui| {
-                        avatar(ui, &profile.name, "A", SPACE_46, palette);
+                        let (rect, _) = ui
+                            .allocate_exact_size(egui::Vec2::splat(SPACE_46), egui::Sense::hover());
+                        paint_avatar(account, ui.painter(), rect, &profile.name, palette);
                         ui.vertical(|ui| {
                             ui.label(
                                 RichText::new(row.title)
@@ -60,6 +64,14 @@ pub(in crate::ui::dialogs) fn render_account(
                             {
                                 commands.push(Command::Account(AccountAction::Rename(name)));
                             }
+                            ui.horizontal_wrapped(|ui| {
+                                if ui.button("Choose photo…").clicked() {
+                                    commands.push(Command::PickAccountAvatar);
+                                }
+                                if profile.avatar.is_some() && ui.button("Remove photo").clicked() {
+                                    commands.push(Command::Account(AccountAction::Avatar(None)));
+                                }
+                            });
                         });
                     });
                 }
@@ -82,22 +94,27 @@ pub(in crate::ui::dialogs) fn render_account(
                     } else {
                         "This owner account administers the workspace."
                     };
-                    ui.label(RichText::new(row.title).strong());
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::Label::new(RichText::new(description).color(palette.muted))
-                                .wrap(),
-                        );
-                    });
-                    if ui
-                        .add_enabled(
-                            profile.can_delete,
-                            Button::new(RichText::new("Delete account…").color(palette.danger)),
-                        )
-                        .clicked()
-                    {
-                        commands.push(Command::ConfirmAccountDeletion(true));
-                    }
+                    setting_row(
+                        ui,
+                        &SettingsRow {
+                            description,
+                            ..*row
+                        },
+                        palette,
+                        |ui| {
+                            if ui
+                                .add_enabled(
+                                    profile.can_delete,
+                                    Button::new(
+                                        RichText::new("Delete account…").color(palette.danger),
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                commands.push(Command::ConfirmAccountDeletion(true));
+                            }
+                        },
+                    );
                 }
                 "devices" => {
                     if profile.sessions.is_empty() {
@@ -161,6 +178,7 @@ pub(in crate::ui::dialogs) fn render_account(
 pub(in crate::ui::dialogs) fn render_account_confirmation(
     ctx: &egui::Context,
     account: &AccountView,
+    workspace: &str,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -171,14 +189,23 @@ pub(in crate::ui::dialogs) fn render_account_confirmation(
     else {
         return;
     };
-    let modal = egui::Modal::new(egui::Id::unique("confirm_account_deletion")).show(ctx, |ui| {
+    let modal = egui::Modal::new(egui::Id::unique("confirm_account_deletion"))
+      .frame(popover_frame(palette))
+      .show(ctx, |ui| {
         ui.set_width(360.0_f32.min(ctx.viewport_rect().width() - SPACE_24 * 2.0));
         ui.vertical_centered(|ui| {
-            ui.label(RichText::new("ⓘ").size(SPACE_24).color(palette.danger));
+            let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(SPACE_24), egui::Sense::hover());
+            draw_error(ui.painter(), rect, palette.danger);
             ui.heading("Permanently delete your account?");
+            ui.add_space(SPACE_8);
+            ui.label("You will lose access to your workspace and be signed out on every device. This action is permanent.");
         });
         ui.add_space(SPACE_12);
-        ui.label("You will lose access to the workspace and be signed out on every device. This action is permanent.");
+        egui::Frame::NONE.fill(palette.hover).inner_margin(egui::Margin::same(SPACE_8 as i8)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(workspace).strong());
+            ui.colored_label(palette.muted, "Workspace access ends when your account is deleted");
+        });
         ui.add_space(SPACE_16);
         ui.add_enabled_ui(!account.busy, |ui| {
             ui.label("Enter your email address to confirm");
@@ -190,13 +217,15 @@ pub(in crate::ui::dialogs) fn render_account_confirmation(
                 ui.colored_label(palette.danger, error);
             }
             ui.add_space(SPACE_16);
-            ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
+            let confirmed = email.trim().eq_ignore_ascii_case(&profile.email);
+            let delete = Button::new(RichText::new("Delete my account").color(Color32::WHITE))
+                .fill(palette.danger).min_size(egui::vec2(ui.available_width(), SPACE_32));
+            if ui.add_enabled(confirmed, delete).clicked() {
+                commands.push(Command::Account(AccountAction::Delete(email)));
+            }
+            ui.vertical_centered(|ui| {
+                if ui.add(Button::new("Cancel").frame(false)).clicked() {
                     commands.push(Command::ConfirmAccountDeletion(false));
-                }
-                let confirmed = email.trim().eq_ignore_ascii_case(&profile.email);
-                if ui.add_enabled(confirmed, Button::new(RichText::new("Delete my account").color(Color32::WHITE)).fill(palette.danger)).clicked() {
-                    commands.push(Command::Account(AccountAction::Delete(email)));
                 }
             });
         });

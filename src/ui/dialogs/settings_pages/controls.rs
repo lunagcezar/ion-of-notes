@@ -1,7 +1,7 @@
 use egui::{Align, Color32, ComboBox, Layout, RichText, Sense, Stroke, Vec2};
 
 use super::super::super::constants::{
-    FONT_CAPTION, SETTINGS_CONTROL_WIDTH, SPACE_4, SPACE_8, SPACE_14, SPACE_18, SPACE_32,
+    FONT_CAPTION, SETTINGS_CONTROL_WIDTH, SPACE_4, SPACE_8, SPACE_14, SPACE_18, SPACE_28, SPACE_32,
 };
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::settings_search::SettingsRow;
@@ -15,13 +15,15 @@ pub(super) fn setting_row<R>(
 ) -> R {
     let width = ui.available_width();
     let control_width = SETTINGS_CONTROL_WIDTH.min(width * 0.44);
+    let text_width = width - control_width - SPACE_14;
     let response = ui
         .horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_14;
             ui.allocate_ui_with_layout(
-                Vec2::new(width - control_width - SPACE_14, 0.0),
+                Vec2::new(text_width, 0.0),
                 Layout::top_down(Align::Min),
                 |ui| {
+                    ui.set_width(text_width);
                     ui.add(
                         egui::Label::new(
                             RichText::new(row.title)
@@ -42,9 +44,12 @@ pub(super) fn setting_row<R>(
                 },
             );
             ui.allocate_ui_with_layout(
-                Vec2::new(control_width, 0.0),
+                Vec2::new(control_width, SPACE_32),
                 Layout::right_to_left(Align::Center),
-                control,
+                |ui| {
+                    ui.spacing_mut().interact_size.y = SPACE_28;
+                    control(ui)
+                },
             )
             .inner
         })

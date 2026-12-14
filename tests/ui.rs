@@ -1908,6 +1908,10 @@ fn notifications_find_each_channel_and_the_test_action() {
         assert!(section_matches(query, "Notifications", ""), "{query}");
     }
     assert!(visible_rows("Notifications", "connected apps").is_empty());
+    assert_eq!(
+        visible_rows("Notifications", "notifications").len(),
+        rows_for("Notifications").len()
+    );
 }
 
 #[test]

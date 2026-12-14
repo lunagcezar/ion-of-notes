@@ -4,15 +4,16 @@ use crate::i18n;
 use crate::model::Workspace;
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
+use super::super::account::paint_avatar;
 use super::super::commands::Command;
 use super::super::icons::{
-    draw_glyph_centered, draw_grid, draw_help, draw_inbox, draw_link, draw_note, draw_page,
-    draw_person, draw_search, draw_settings,
+    draw_glyph_centered, draw_grid, draw_help, draw_inbox, draw_link, draw_note,
+    draw_notifications, draw_page, draw_person, draw_search, draw_settings, draw_tune,
 };
 use super::super::palette::{Palette, strong_font};
 use super::super::settings_search::{rows_for, section_matches, settings_matches, visible_rows};
 use super::super::view::ViewState;
-use super::super::widgets::{avatar_in_rect, section_label};
+use super::super::widgets::section_label;
 use super::settings_pages::{
     render_account, render_account_confirmation, render_ai_settings, render_notifications,
     render_offline_settings, render_people_settings, render_preferences, render_server_settings,
@@ -20,14 +21,13 @@ use super::settings_pages::{
 };
 
 use crate::ui::constants::{
-    DIALOG_INSET, DIALOG_RADIUS, FONT_CAPTION, FONT_CLOSE, FONT_ROW, FONT_TITLE, ICON_SIZE,
-    RADIUS_PILL, ROW_HEIGHT, ROW_RADIUS, SETTINGS_CLOSE_INSET, SETTINGS_CLOSE_SIZE,
-    SETTINGS_CONTENT_MIN_WIDTH, SETTINGS_CONTENT_PADDING, SETTINGS_MAX_HEIGHT, SETTINGS_MAX_WIDTH,
-    SETTINGS_MIN_HEIGHT, SETTINGS_MIN_WIDTH, SETTINGS_NAV_GAP, SETTINGS_NAV_ICON_INSET,
-    SETTINGS_NAV_LABEL_INSET, SETTINGS_PADDING, SETTINGS_RAIL_PADDING_Y, SETTINGS_RAIL_WIDTH,
-    SETTINGS_SEARCH_HEIGHT, SETTINGS_SEARCH_ICON_INSET, SETTINGS_SEARCH_TEXT_INSET,
-    SETTINGS_SEARCH_WIDTH, SIDEBAR_CONTENT_PADDING, SPACE_4, SPACE_8, SPACE_26, SPACE_120,
-    STROKE_HAIRLINE,
+    DIALOG_INSET, DIALOG_RADIUS, FONT_CLOSE, FONT_ROW, FONT_TITLE, ICON_SIZE, RADIUS_PILL,
+    ROW_HEIGHT, ROW_RADIUS, SETTINGS_CLOSE_INSET, SETTINGS_CLOSE_SIZE, SETTINGS_CONTENT_MIN_WIDTH,
+    SETTINGS_CONTENT_PADDING, SETTINGS_MAX_HEIGHT, SETTINGS_MAX_WIDTH, SETTINGS_MIN_HEIGHT,
+    SETTINGS_MIN_WIDTH, SETTINGS_NAV_GAP, SETTINGS_NAV_ICON_INSET, SETTINGS_NAV_LABEL_INSET,
+    SETTINGS_PADDING, SETTINGS_RAIL_PADDING_Y, SETTINGS_RAIL_WIDTH, SETTINGS_SEARCH_HEIGHT,
+    SETTINGS_SEARCH_ICON_INSET, SETTINGS_SEARCH_TEXT_INSET, SETTINGS_SEARCH_WIDTH,
+    SIDEBAR_CONTENT_PADDING, SPACE_4, SPACE_8, SPACE_26, SPACE_120, STROKE_HAIRLINE,
 };
 
 /// A settings navigation row with a leading glyph, as in the reference
@@ -57,26 +57,33 @@ fn nav_item(
         Vec2::splat(ICON_SIZE),
     );
     draw(ui.painter(), icon_rect, palette.muted);
-    ui.painter().text(
-        rect.min + Vec2::new(SETTINGS_NAV_LABEL_INSET, ROW_HEIGHT / 2.0),
-        Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(FONT_ROW),
-        if selected {
-            palette.text
-        } else {
-            palette.muted
-        },
+    let color = if selected {
+        palette.text
+    } else {
+        palette.muted
+    };
+    let galley = egui::WidgetText::from(egui::RichText::new(label).size(FONT_ROW)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        width - SETTINGS_NAV_LABEL_INSET - SPACE_8,
+        egui::FontSelection::Default,
     );
-    response
+    let origin = Pos2::new(
+        rect.left() + SETTINGS_NAV_LABEL_INSET,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    ui.painter().galley(origin, galley, color);
+    response.on_hover_text(label)
 }
 
 /// Pick the Material glyph for a settings section (spec-164).
 fn settings_icon(label: &str) -> fn(&egui::Painter, Rect, Color32) {
     match label {
         "Local workspace" | "People" => draw_person,
-        "Preferences" | "General" => draw_settings,
-        "Notifications" | "Requests" => draw_inbox,
+        "Preferences" => draw_tune,
+        "General" => draw_settings,
+        "Notifications" => draw_notifications,
+        "Requests" => draw_inbox,
         "Analytics" => draw_grid,
         "Import" | "Offline" => draw_note,
         "AI assistant" => draw_help,
@@ -118,7 +125,7 @@ fn settings_nav(
         .unwrap_or_else(|| settings_label(label));
     if nav_item(ui, &title, selected, palette, |painter, rect, color| {
         if label == "Account" {
-            avatar_in_rect(painter, rect, &title, "A", FONT_CAPTION, palette);
+            paint_avatar(&view.settings.account, painter, rect, &title, palette);
         } else {
             settings_icon(label)(painter, rect, color);
         }
@@ -495,7 +502,7 @@ pub(crate) fn render_settings(
                 });
         });
     if view.settings.account.confirm_open {
-        render_account_confirmation(ctx, &view.settings.account, palette, commands);
+        render_account_confirmation(ctx, &view.settings.account, &ws.name, palette, commands);
     } else if let Some(inner) = resp
         && ctx.input(|i| i.pointer.any_click())
         && !popup_was_open
