@@ -30,7 +30,7 @@ pub(in crate::ui::dialogs) fn render_notifications(
             section = row.section;
             section_heading(ui, section, palette);
         }
-        setting_row(ui, row, palette, |ui| match row.id {
+        setting_row(ui, row.title, row.description, palette, |ui| match row.id {
             "push_comments" => {
                 if setting_switch(ui, row, device.comment_attention, palette) {
                     device.comment_attention = !device.comment_attention;

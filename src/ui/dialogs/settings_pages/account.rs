@@ -3,7 +3,7 @@ use egui::{Button, Color32, RichText, TextEdit};
 use super::super::super::account::{AccountAction, AccountView, paint_avatar};
 use super::super::super::commands::Command;
 use super::super::super::constants::{
-    FONT_CAPTION, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, SPACE_46,
+    FONT_CAPTION, SETTINGS_CONTROL_WIDTH, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, SPACE_46,
 };
 use super::super::super::icons::draw_error;
 use super::super::super::palette::Palette;
@@ -40,11 +40,14 @@ pub(in crate::ui::dialogs) fn render_account(
             }
             match row.id {
                 "profile" => {
-                    ui.horizontal(|ui| {
-                        let (rect, _) = ui
-                            .allocate_exact_size(egui::Vec2::splat(SPACE_46), egui::Sense::hover());
-                        paint_avatar(account, ui.painter(), rect, &profile.name, palette);
-                        ui.vertical(|ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        let (slot, _) = ui.allocate_exact_size(
+                            egui::vec2(SPACE_46 + SPACE_16, SPACE_46),
+                            egui::Sense::hover(),
+                        );
+                        let form = ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing = egui::Vec2::splat(SPACE_8);
                             ui.label(
                                 RichText::new(row.title)
                                     .size(FONT_CAPTION)
@@ -52,7 +55,9 @@ pub(in crate::ui::dialogs) fn render_account(
                             );
                             let mut name = account.name.clone();
                             if ui
-                                .add(TextEdit::singleline(&mut name).desired_width(180.0))
+                                .add(TextEdit::singleline(&mut name).desired_width(
+                                    SETTINGS_CONTROL_WIDTH.min(ui.available_width()),
+                                ))
                                 .changed()
                             {
                                 commands.push(Command::SetAccountName(name.clone()));
@@ -73,18 +78,21 @@ pub(in crate::ui::dialogs) fn render_account(
                                 }
                             });
                         });
+                        let center =
+                            egui::pos2(slot.left() + SPACE_46 / 2.0, form.response.rect.center().y);
+                        let avatar =
+                            egui::Rect::from_center_size(center, egui::Vec2::splat(SPACE_46));
+                        paint_avatar(account, ui.painter(), avatar, &profile.name, palette);
                     });
+                    ui.add_space(SPACE_16);
                 }
                 "email" => {
-                    ui.label(RichText::new(row.title).strong());
-                    ui.label(
-                        RichText::new(if profile.email.is_empty() {
-                            "Local profile"
-                        } else {
-                            &profile.email
-                        })
-                        .color(palette.muted),
-                    );
+                    let email = if profile.email.is_empty() {
+                        "Local profile"
+                    } else {
+                        &profile.email
+                    };
+                    setting_row(ui, row.title, email, palette, |_| ());
                 }
                 "delete_account" => {
                     let description = if profile.can_delete {
@@ -94,75 +102,53 @@ pub(in crate::ui::dialogs) fn render_account(
                     } else {
                         "This owner account administers the workspace."
                     };
-                    setting_row(
-                        ui,
-                        &SettingsRow {
-                            description,
-                            ..*row
-                        },
-                        palette,
-                        |ui| {
-                            if ui
-                                .add_enabled(
-                                    profile.can_delete,
-                                    Button::new(
-                                        RichText::new("Delete account…").color(palette.danger),
-                                    ),
-                                )
-                                .clicked()
-                            {
-                                commands.push(Command::ConfirmAccountDeletion(true));
-                            }
-                        },
-                    );
+                    setting_row(ui, row.title, description, palette, |ui| {
+                        if ui
+                            .add_enabled(
+                                profile.can_delete,
+                                Button::new(RichText::new("Delete account…").color(palette.danger)),
+                            )
+                            .clicked()
+                        {
+                            commands.push(Command::ConfirmAccountDeletion(true));
+                        }
+                    });
                 }
                 "devices" => {
-                    if profile.sessions.is_empty() {
-                        ui.label("You are using the local workspace.");
-                    }
-                    if profile.sessions.iter().any(|session| !session.current)
-                        && ui.button("Sign out other sessions").clicked()
-                    {
-                        commands.push(Command::Account(AccountAction::Revoke(None)));
-                    }
+                    let description = if profile.sessions.is_empty() {
+                        "You are using the local workspace."
+                    } else {
+                        row.description
+                    };
+                    setting_row(ui, row.title, description, palette, |ui| {
+                        if profile.sessions.iter().any(|session| !session.current)
+                            && ui.button("Sign out other sessions").clicked()
+                        {
+                            commands.push(Command::Account(AccountAction::Revoke(None)));
+                        }
+                    });
                     for session in &profile.sessions {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(
-                                    RichText::new(if session.current {
-                                        "This device"
-                                    } else {
-                                        "Other session"
-                                    })
-                                    .strong(),
-                                );
-                                ui.label(
-                                    RichText::new(crate::ui::format::format_timestamp(
-                                        &session.signed_in_at,
-                                        crate::model::TimeFormat::Hour24,
-                                    ))
-                                    .color(palette.muted),
-                                );
-                            });
-                            if !session.current {
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui.button("Sign out").clicked() {
-                                            commands.push(Command::Account(AccountAction::Revoke(
-                                                Some(session.id.clone()),
-                                            )));
-                                        }
-                                    },
-                                );
+                        let title = if session.current {
+                            "This device"
+                        } else {
+                            "Other session"
+                        };
+                        let signed_in_at = crate::ui::format::format_timestamp(
+                            &session.signed_in_at,
+                            crate::model::TimeFormat::Hour24,
+                        );
+                        setting_row(ui, title, &signed_in_at, palette, |ui| {
+                            if !session.current && ui.button("Sign out").clicked() {
+                                commands.push(Command::Account(AccountAction::Revoke(Some(
+                                    session.id.clone(),
+                                ))));
                             }
                         });
                         ui.separator();
                     }
                 }
                 "user_id" => {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.monospace(&profile.user_id);
+                    setting_row(ui, row.title, &profile.user_id, palette, |ui| {
                         if ui.button("Copy").clicked() {
                             ui.ctx().copy_text(profile.user_id.clone());
                         }
@@ -170,7 +156,6 @@ pub(in crate::ui::dialogs) fn render_account(
                 }
                 _ => {}
             }
-            ui.add_space(SPACE_8);
         }
     });
 }

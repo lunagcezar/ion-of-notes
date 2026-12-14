@@ -6,7 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
-### Personal settings — spec-184
+### Personal settings — specs 184–185
+
+- Centered controls against their complete setting descriptions, including
+  wrapped lines, and added spacing between the profile avatar and form.
 
 - Account settings show the active identity, preferred name, user ID and
   signed-in sessions. Members can revoke other sessions and confirm permanent

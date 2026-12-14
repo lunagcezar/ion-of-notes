@@ -33,6 +33,133 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 #[test]
+fn personal_settings_center_actions_and_space_the_profile_form() {
+    let ctx = egui::Context::default();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let (client, workspace, _) = ion_of_notes::app::fallback_desktop();
+    let mut app = ion_of_notes::ui::NotionApp::with_client(&creation, None, client, workspace);
+    app.open_server_login("http://localhost".into());
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut render = |width, events| {
+        let mut output = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 860.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                let mut ui = egui::Ui::new(
+                    ctx.clone(),
+                    egui::Id::unique("settings_layout_test"),
+                    egui::UiBuilder::new().max_rect(ctx.content_rect()),
+                );
+                eframe::App::ui(&mut app, &mut ui, &mut frame);
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let labels = |output: &egui::FullOutput, text: &str| {
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(shape) if shape.galley.job.text == text => {
+                    Some(shape.galley.rect.translate(shape.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .max_by(|left, right| left.left().total_cmp(&right.left()))
+            .unwrap_or_else(|| panic!("settings text {text:?} was not drawn"))
+    };
+
+    let click = |position, pressed| {
+        vec![
+            egui::Event::PointerMoved(position),
+            egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    };
+    render(820.0, vec![]);
+    let output = render(820.0, vec![]);
+    let row = labels(&output, "Workspace Owner").center();
+    for pressed in [true, false] {
+        render(820.0, click(row, pressed));
+    }
+    let output = render(820.0, vec![]);
+    let title = labels(&output, "Delete my account");
+    let description = labels(&output, "Sign in to manage a server account.");
+    let action = labels(&output, "Delete account…");
+    let midpoint = title.union(description).center().y;
+    assert!(
+        (action.center().y - midpoint).abs() <= 2.0,
+        "delete action center {} should be near text center {midpoint}",
+        action.center().y,
+    );
+
+    let label = labels(&output, "Preferred name");
+    let name = labels(&output, "Workspace Owner");
+    let photo = labels(&output, "Choose photo…");
+    let avatar = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Circle(circle)
+                if (circle.radius - 23.0).abs() < 0.5 && circle.center.x < label.left() =>
+            {
+                Some(circle)
+            }
+            _ => None,
+        })
+        .expect("profile avatar");
+    assert!(label.left() - (avatar.center.x + avatar.radius) >= 12.0);
+    assert!((avatar.center.y - label.union(photo).center().y).abs() <= 3.0);
+    assert!(name.top() - label.bottom() >= 8.0);
+    assert!(photo.top() - name.bottom() >= 8.0);
+
+    let notifications = labels(&output, "Notifications").center();
+    for pressed in [true, false] {
+        render(820.0, click(notifications, pressed));
+    }
+    let desktop_alert = rows_for("Notifications")
+        .iter()
+        .find(|row| row.id == "push_comments")
+        .unwrap();
+    for width in [820.0, 1290.0] {
+        let output = render(width, vec![]);
+        let title = labels(&output, desktop_alert.title);
+        let description = labels(&output, desktop_alert.description);
+        if width == 820.0 {
+            assert!(description.height() > title.height() * 1.5);
+        }
+        let text = title.union(description);
+        let switch = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Rect(shape)
+                    if (shape.rect.width() - 32.0).abs() < 1.0
+                        && (shape.rect.height() - 18.0).abs() < 1.0
+                        && shape.rect.left() > text.right()
+                        && text.y_range().contains(shape.rect.center().y) =>
+                {
+                    Some(shape.rect)
+                }
+                _ => None,
+            })
+            .expect("desktop alert switch");
+        assert!((switch.center().y - text.center().y).abs() <= 2.0);
+    }
+}
+
+#[test]
 fn remote_selection_rects_follow_wrapped_rows() {
     let context = egui::Context::default();
     let mut rects = Vec::new();

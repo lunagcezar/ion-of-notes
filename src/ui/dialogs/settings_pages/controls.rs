@@ -6,45 +6,54 @@ use super::super::super::constants::{
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::settings_search::SettingsRow;
 
-/// Settings rows use the same text column for a menu, switch or action.
+/// Center the action against the combined title and description, including
+/// wrapped lines. Both columns use the height measured for the text.
 pub(super) fn setting_row<R>(
     ui: &mut egui::Ui,
-    row: &SettingsRow,
+    title: &str,
+    description: &str,
     palette: &Palette,
     control: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     let width = ui.available_width();
     let control_width = SETTINGS_CONTROL_WIDTH.min(width * 0.44);
-    let text_width = width - control_width - SPACE_14;
+    let text_width = (width - control_width - SPACE_14).max(0.0);
+    let layout_text = |text: RichText| {
+        egui::WidgetText::from(text).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Wrap),
+            text_width,
+            egui::FontSelection::Default,
+        )
+    };
+    let title = layout_text(
+        RichText::new(title)
+            .font(strong_font(FONT_CAPTION))
+            .color(palette.text),
+    );
+    let description = layout_text(
+        RichText::new(description)
+            .size(FONT_CAPTION)
+            .color(palette.muted),
+    );
+    let text_height = title.size().y + SPACE_4 + description.size().y;
+    let height = text_height.max(SPACE_28);
     let response = ui
         .horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_14;
             ui.allocate_ui_with_layout(
-                Vec2::new(text_width, 0.0),
+                Vec2::new(text_width, height),
                 Layout::top_down(Align::Min),
                 |ui| {
                     ui.set_width(text_width);
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(row.title)
-                                .font(strong_font(FONT_CAPTION))
-                                .color(palette.text),
-                        )
-                        .wrap(),
-                    );
-                    ui.add_space(SPACE_4);
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(row.description)
-                                .size(FONT_CAPTION)
-                                .color(palette.muted),
-                        )
-                        .wrap(),
-                    );
+                    ui.spacing_mut().item_spacing.y = SPACE_4;
+                    ui.add_space((height - text_height) / 2.0);
+                    ui.label(title);
+                    ui.label(description);
                 },
             );
             ui.allocate_ui_with_layout(
-                Vec2::new(control_width, SPACE_32),
+                Vec2::new(control_width, height),
                 Layout::right_to_left(Align::Center),
                 |ui| {
                     ui.spacing_mut().interact_size.y = SPACE_28;

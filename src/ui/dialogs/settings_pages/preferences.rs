@@ -28,7 +28,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
             section = row.section;
             section_heading(ui, section, palette);
         }
-        setting_row(ui, row, palette, |ui| match row.id {
+        setting_row(ui, row.title, row.description, palette, |ui| match row.id {
             "theme" => pick(
                 ui,
                 row,
