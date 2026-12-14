@@ -136,6 +136,9 @@ async fn websocket_session(
         tokio::select! {
             event = receiver.recv() => match event {
                 Ok(message) => {
+                    if server.lock_or_log().connection_for_token(&connection.token).is_none() {
+                        break;
+                    }
                     let Some(message) = message_visible(&server, &connection, message).await else {
                         continue;
                     };
@@ -159,6 +162,9 @@ async fn websocket_session(
                 Err(_) => break,
                 Ok(incoming) => match incoming {
                 Some(Ok(Message::Text(text))) => {
+                    if server.lock_or_log().connection_for_token(&connection.token).is_none() {
+                        break;
+                    }
                     if !budget.allow(std::time::Instant::now()) {
                         let _ = send_error(
                             &mut socket,

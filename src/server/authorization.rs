@@ -73,7 +73,7 @@ macro_rules! authorization_methods {
                 .filter(|share| {
                     share.subject == member.id
                         || share.subject.eq_ignore_ascii_case(&member.email)
-                        || share.subject == member.name
+                        || share.subject == member.share_name()
                 })
                 .max_by_key(|share| access_rank(share.access))
                 .map(|share| share.access);

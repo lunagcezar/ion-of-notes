@@ -98,6 +98,8 @@ pub struct Member {
     pub name: String,
     pub email: String,
     pub role: Role,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    share_name: Option<String>,
 }
 
 impl Member {
@@ -112,7 +114,17 @@ impl Member {
             name: name.into(),
             email: email.into(),
             role,
+            share_name: None,
         }
+    }
+
+    pub(crate) fn share_name(&self) -> &str {
+        self.share_name.as_deref().unwrap_or(&self.name)
+    }
+
+    pub(crate) fn set_preferred_name(&mut self, name: &str) {
+        self.share_name.get_or_insert_with(|| self.name.clone());
+        self.name = name.to_string();
     }
 }
 
@@ -344,7 +356,7 @@ impl CollabState {
     /// Invite (register) a member and return the created account.
     pub fn invite(&mut self, draft: MemberDraft) -> Member {
         let member = Member::new(
-            format!("m-{}", self.members.len() + 1),
+            format!("m-{}", uuid::Uuid::new_v4()),
             draft.name,
             draft.email,
             draft.role,

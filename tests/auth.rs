@@ -62,7 +62,13 @@ fn error(response: &ApiResponse) -> ApiError {
 
 #[test]
 fn account_settings_confirm_deletion_and_revoke_only_the_callers_sessions() {
-    let collab = CollabState::new();
+    let mut collab = CollabState::new();
+    collab.shares.clear();
+    collab.shares.push(ion_of_notes::collab::Share {
+        page_id: "p-home".into(),
+        subject: "Sam Lee".into(),
+        access: ion_of_notes::collab::Access::Full,
+    });
     let store = MemoryAuthStore::default();
     store
         .upsert_account(&owner_account(&collab, "secret"))
@@ -106,6 +112,27 @@ fn account_settings_confirm_deletion_and_revoke_only_the_callers_sessions() {
             .unwrap()
             .len(),
         2
+    );
+    assert_eq!(
+        account(
+            &first.token,
+            Method::Patch,
+            path,
+            Some(serde_json::json!({
+                "name": "Sam Lee"
+            }))
+        )
+        .status,
+        200
+    );
+    let profile = account(&first.token, Method::Get, path, None);
+    assert_eq!(
+        common::data::<serde_json::Value>(&profile)["name"],
+        "Sam Lee"
+    );
+    assert_eq!(
+        account(&first.token, Method::Get, "/api/v2/pages/p-home", None).status,
+        403
     );
     let confirmation = |email: &str| Some(serde_json::json!({ "email": email }));
     assert_eq!(

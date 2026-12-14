@@ -99,7 +99,7 @@ impl WorkspaceServer {
             }
             let mut collab = self.collab.clone();
             if let Some(profile) = collab.members.iter_mut().find(|item| item.id == member.id) {
-                profile.name = name.to_string();
+                profile.set_preferred_name(name);
             }
             collab.version = collab.version.saturating_add(1);
             if let Err(err) = self.persistence.collab_store.persist(&collab) {
@@ -152,8 +152,14 @@ impl WorkspaceServer {
             }
             let mut collab = self.collab.clone();
             collab.members.retain(|item| item.id != member.id);
+            let shared_name = collab
+                .members
+                .iter()
+                .any(|item| item.share_name() == member.share_name());
             collab.shares.retain(|share| {
-                share.subject != member.id && !share.subject.eq_ignore_ascii_case(&member.email)
+                share.subject != member.id
+                    && !share.subject.eq_ignore_ascii_case(&member.email)
+                    && (shared_name || share.subject != member.share_name())
             });
             collab
                 .invites
