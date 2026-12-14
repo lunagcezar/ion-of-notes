@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Database calendar — spec-188
+
+- Added a month calendar for inline database due dates and a device preference
+  for starting weeks on Sunday or Monday.
+
 ### Localization — spec-187
 
 - Added full, short, numeric and relative date formats and explicit IANA

@@ -19,6 +19,13 @@ pub(super) enum IconTab {
     Upload,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum DatabaseDisplay {
+    #[default]
+    Table,
+    Board,
+    Calendar,
+}
 /// One floating panel of the block selection toolbar (spec-158).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum BlockToolbarPanel {
@@ -168,7 +175,7 @@ pub(super) enum Command {
     CloseSettings,
     ToggleTheme,
     Sidebar(SidebarCmd),
-    SetTableView(bool),
+    SetDatabaseDisplay(DatabaseDisplay),
     OpenLibrary,
     CloseLibrary,
     SetLibraryTab(String),
@@ -580,7 +587,7 @@ impl Command {
             self,
             Command::DeletePage(_)
                 | Command::Sidebar(SidebarCmd::ToggleFavorite(_))
-                | Command::SetTableView(_)
+                | Command::SetDatabaseDisplay(_)
                 | Command::OpenSlash { .. }
                 | Command::SetBlockKind(_, _)
                 | Command::ApplyMarkdown { .. }
@@ -640,7 +647,7 @@ impl Command {
             | Command::ApplyTemplate(_)
             | Command::ToggleTheme
             | Command::Sidebar(SidebarCmd::Toggle)
-            | Command::SetTableView(_)
+            | Command::SetDatabaseDisplay(_)
             | Command::GoBack
             | Command::GoForward
             | Command::GoUpLevel

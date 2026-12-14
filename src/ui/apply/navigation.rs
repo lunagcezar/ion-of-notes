@@ -157,7 +157,7 @@ impl NotionApp {
                 self.set_device_preferences(device);
             }
             Command::Sidebar(SidebarCmd::Toggle) => self.sidebar_open = !self.sidebar_open,
-            Command::SetTableView(table) => self.settings.table_view = table,
+            Command::SetDatabaseDisplay(display) => self.settings.database_display = display,
             Command::GoBack => {
                 if self.nav_pos > 0 {
                     self.nav_pos -= 1;

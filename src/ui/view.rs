@@ -81,7 +81,7 @@ pub(super) struct SettingsView {
     pub(super) status: Option<String>,
     pub(super) number_format: crate::model::NumberFormat,
     pub(super) time_format: crate::model::TimeFormat,
-    pub(super) table_view: bool,
+    pub(super) database_display: super::commands::DatabaseDisplay,
     pub(super) font_style: FontStyle,
     pub(super) full_width: bool,
     pub(super) small_text: bool,

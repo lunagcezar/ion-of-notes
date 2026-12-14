@@ -30,7 +30,7 @@ pub enum DisplayTimeZone {
 }
 
 impl DisplayTimeZone {
-    fn convert(self, timestamp: DateTime<FixedOffset>) -> DateTime<FixedOffset> {
+    pub(super) fn convert(self, timestamp: DateTime<FixedOffset>) -> DateTime<FixedOffset> {
         match self {
             Self::Device => timestamp.with_timezone(&chrono::Local).fixed_offset(),
             Self::Utc => timestamp.with_timezone(&Utc).fixed_offset(),

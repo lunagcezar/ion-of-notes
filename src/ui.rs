@@ -13,6 +13,7 @@ mod app;
 mod apply;
 mod block_ops;
 mod block_selection;
+mod calendar;
 mod commands;
 mod comments;
 mod constants;
@@ -54,6 +55,7 @@ pub use block_selection::{
     set_text_link, text_color, text_has_format, text_has_link, text_is_equation,
     toggle_block_format, toggle_block_reaction, toggle_text_format, turn_into_kinds,
 };
+pub use calendar::calendar_days;
 pub use commands::{PeekMode, frame_may_mutate};
 pub use comments::{
     CommentCache, CommentMark, InlineCommentView, InlineThreadView, PageCommentProjection,

@@ -119,6 +119,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                         }
                     });
             }
+            "week_start" => toggle(ui, row, &mut device.monday_first, palette),
             "date_style" => pick(
                 ui,
                 row,

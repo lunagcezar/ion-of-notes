@@ -4,7 +4,7 @@ use crate::model::Page;
 use crate::ui::constants as metrics;
 use egui::{Align2, Color32, CornerRadius, FontId, Margin, Rect, Sense, Vec2};
 
-use super::super::commands::Command;
+use super::super::commands::{Command, DatabaseDisplay};
 use super::super::format::format_number;
 use super::super::palette::{Palette, status_color};
 use super::super::view::ViewState;
@@ -21,31 +21,17 @@ pub(super) fn render_database(
 ) {
     ui.horizontal(|ui| {
         ui.add_space(gutter);
-        let table = ui.add(
-            egui::Button::new(
-                egui::RichText::new("Table").color(if view.settings.table_view {
-                    palette.text
-                } else {
-                    palette.muted
-                }),
-            )
-            .frame(false),
-        );
-        if table.clicked() {
-            commands.push(Command::SetTableView(true));
-        }
-        let board = ui.add(
-            egui::Button::new(
-                egui::RichText::new("Board").color(if view.settings.table_view {
-                    palette.muted
-                } else {
-                    palette.text
-                }),
-            )
-            .frame(false),
-        );
-        if board.clicked() {
-            commands.push(Command::SetTableView(false));
+        for (display, title) in [
+            (DatabaseDisplay::Table, "Table"),
+            (DatabaseDisplay::Board, "Board"),
+            (DatabaseDisplay::Calendar, "Calendar"),
+        ] {
+            if ui
+                .selectable_label(view.settings.database_display == display, title)
+                .clicked()
+            {
+                commands.push(Command::SetDatabaseDisplay(display));
+            }
         }
         ui.add_space(metrics::SPACE_12);
         ui.label(
@@ -60,10 +46,30 @@ pub(super) fn render_database(
     ui.add_space(metrics::SPACE_8);
     ui.separator();
 
-    if view.settings.table_view {
-        render_table(ui, page, width, gutter, palette, commands);
-    } else {
-        render_board(ui, page, width, palette);
+    match view.settings.database_display {
+        DatabaseDisplay::Table => render_table(ui, page, width, gutter, palette, commands),
+        DatabaseDisplay::Board => render_board(ui, page, width, palette),
+        DatabaseDisplay::Calendar => {
+            let today = view
+                .settings
+                .device
+                .time_zone
+                .convert(chrono::Utc::now().fixed_offset())
+                .date_naive();
+            ui.horizontal_top(|ui| {
+                ui.add_space(gutter);
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    crate::ui::calendar::render(
+                        ui,
+                        page,
+                        today,
+                        view.settings.device.monday_first,
+                        palette,
+                    );
+                });
+            });
+        }
     }
 }
 

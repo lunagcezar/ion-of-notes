@@ -118,7 +118,7 @@ const PREFERENCES_ROWS: &[SettingsRow] = &[
         id: "week_start",
         section: "Language and time",
         title: "Start week on Monday",
-        description: "Week-start controls are available when a calendar is present in the desktop client.",
+        description: "Show Monday first in the database calendar.",
     },
     SettingsRow {
         id: "date_style",

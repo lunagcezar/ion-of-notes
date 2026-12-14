@@ -152,7 +152,7 @@ impl NotionApp {
                     .device
                     .time_format
                     .unwrap_or(self.workspace.settings.time_format),
-                table_view: self.settings.table_view,
+                database_display: self.settings.database_display,
                 font_style: self.settings.font_style,
                 full_width: self.settings.full_width,
                 small_text: self.settings.small_text,
