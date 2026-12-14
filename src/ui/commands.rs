@@ -351,6 +351,8 @@ pub(super) enum Command {
     ConfirmAccountDeletion(bool),
     SetAccountConfirmation(String),
     SetDevicePreferences(super::device_preferences::DevicePreferences),
+    PreviewNotification,
+    DismissNotification,
     OpenShortcuts,
     CloseShortcuts,
     ZoomIn,
@@ -751,6 +753,8 @@ impl Command {
             | Command::ConfirmAccountDeletion(_)
             | Command::SetAccountConfirmation(_)
             | Command::SetDevicePreferences(_)
+            | Command::PreviewNotification
+            | Command::DismissNotification
             | Command::OpenShortcuts
             | Command::CloseShortcuts
             | Command::ZoomIn

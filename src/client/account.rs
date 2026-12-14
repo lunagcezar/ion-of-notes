@@ -13,6 +13,14 @@ impl<A: RequestTransport> Client<A> {
         self.write_account(Method::Patch, ACCOUNT, json!({ "name": name }))
     }
 
+    pub fn set_email_notifications(&mut self, enabled: bool) -> Result<(), ClientError> {
+        self.write_account(
+            Method::Patch,
+            ACCOUNT,
+            json!({ "email_notifications": enabled }),
+        )
+    }
+
     pub fn delete_own_account(&mut self, email: &str) -> Result<(), ClientError> {
         self.write_account(Method::Delete, ACCOUNT, json!({ "email": email }))
     }

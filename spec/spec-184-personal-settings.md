@@ -29,10 +29,18 @@ marked. Clicking the trigger opens the menu without changing the value.
 - Desktop integration: search and render the three personal settings surfaces.
 - Account API: profile identity, confirmation, own-session revocation, owner
   protection and persisted account deletion through the authenticated contract.
-- Use the built HTTP server for the account smoke path if endpoint wiring changes.
+- Exercise the account route and live comment notifications over real loopback
+  sockets. Use an injected queue for email tests so the gate stays offline.
 
 ## Tasks
 
 - Extend the existing settings catalog and window.
 - Wire supported controls through app commands and the existing API seam.
 - Verify the desktop surfaces and account routes.
+
+## Delivery and platform behavior
+
+Desktop alerts request taskbar or dock attention from the running application.
+The app also has an in-app banner and a button to preview it. Resend delivery
+is optional and applies to direct mentions and replies. Scheduled digests,
+mobile controls and desktop spelling dictionaries need separate capabilities.

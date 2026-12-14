@@ -59,6 +59,7 @@ pub struct V2ReadContext {
 }
 mod contract;
 pub mod crdt;
+mod email_notifications;
 mod error;
 mod events;
 mod handlers;
@@ -85,6 +86,7 @@ pub use contract::{
     parse_bearer, version_supported,
 };
 pub use crdt::CrdtStore;
+pub use email_notifications::NotificationEmail;
 pub use http::{format_http_response, parse_http_request, serve_forever, serve_on, serve_once};
 pub use limits::{
     FREE_MULTI_MEMBER_BLOCK_LIMIT, LimitViolation, MAX_ARRAY_ITEMS, MAX_BLOCK_ELEMENTS,
@@ -290,6 +292,7 @@ pub struct WorkspaceServer {
     persistence: Persistence,
     runtime: Runtime,
     webhooks: WebhookRuntime,
+    notification_emails: Option<std::sync::mpsc::SyncSender<NotificationEmail>>,
     realtime: realtime::RealtimeHub,
     crdt: crdt::CrdtStore,
     /// Published immutable read snapshot; updated by writes (spec-151).
@@ -606,6 +609,7 @@ impl WorkspaceServer {
                 sender: Arc::new(UreqWebhookSender::new()),
                 outbox_durable: true,
             },
+            notification_emails: None,
             realtime: realtime::RealtimeHub::new(256),
             crdt: crdt::CrdtStore::new(),
             snapshot_cell: Arc::new(std::sync::RwLock::new(None)),

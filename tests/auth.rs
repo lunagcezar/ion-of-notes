@@ -61,6 +61,67 @@ fn error(response: &ApiResponse) -> ApiError {
 }
 
 #[test]
+fn email_activity_requires_opt_in_and_an_authorized_relevant_comment() {
+    let (mut server, auth) = server_with_account();
+    server.collab.members[1].role = Role::Member;
+    let guest = server.collab().members[1].clone();
+    auth.upsert_account(&Account {
+        id: "account-guest".into(),
+        member_id: guest.id.clone(),
+        email: guest.email.clone(),
+        password_hash: hash_password("guest-secret").unwrap(),
+        created_at: now_iso(),
+    })
+    .unwrap();
+    let owner: SessionResponse =
+        common::data(&login(&mut server, "owner@workspace.local", "secret"));
+    let guest_session: SessionResponse =
+        common::data(&login(&mut server, &guest.email, "guest-secret"));
+    let (sender, emails) = std::sync::mpsc::sync_channel(8);
+    server.set_notification_email_queue(sender);
+    let update = |server: &mut WorkspaceServer, enabled| {
+        server.handle(&common::v2_request_as(
+            &owner.token,
+            Method::Patch,
+            "/api/v2/auth/account",
+            Some(serde_json::json!({ "email_notifications": enabled }).to_string()),
+        ))
+    };
+    let comment = |server: &mut WorkspaceServer, mention| {
+        let rich_text = if mention {
+            serde_json::json!([{
+                "type": "mention", "mention": { "type": "user", "id": owner.member_id },
+                "annotations": ion_of_notes::model::Annotations::default(), "plain_text": "@owner"
+            }])
+        } else {
+            serde_json::json!([ion_of_notes::model::RichText::text("A comment")])
+        };
+        let response = server.handle(&common::v2_request_as(
+            &guest_session.token,
+            Method::Post,
+            "/api/v2/comments",
+            Some(
+                serde_json::json!({
+                "parent": { "type": "page_id", "page_id": "p-home" }, "rich_text": rich_text
+                })
+                .to_string(),
+            ),
+        ));
+        assert_eq!(response.status, 201, "{}", response.body);
+    };
+    comment(&mut server, true);
+    assert!(emails.try_recv().is_err());
+    assert_eq!(update(&mut server, true).status, 200);
+    comment(&mut server, false);
+    assert!(emails.try_recv().is_err());
+    comment(&mut server, true);
+    assert_eq!(emails.try_recv().unwrap().recipient, owner.email);
+    assert_eq!(update(&mut server, false).status, 200);
+    comment(&mut server, true);
+    assert!(emails.try_recv().is_err());
+}
+
+#[test]
 fn account_settings_confirm_deletion_and_revoke_only_the_callers_sessions() {
     let mut collab = CollabState::new();
     collab.shares.clear();

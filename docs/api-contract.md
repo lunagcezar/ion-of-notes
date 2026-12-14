@@ -18,6 +18,19 @@ This document is the reference for the **implemented** loopback API and the
 Nothing here is a claim about the original product's private API. The
 clean-room inventory is `docs/api-observations.md`.
 
+### Personal account settings (v2)
+
+- `GET /api/v2/auth/account` returns the caller's profile, active sessions and
+  email notification availability and choice.
+- `PATCH /api/v2/auth/account` accepts a preferred `name` or an
+  `email_notifications` boolean. Email requires an authenticated session.
+- `POST /api/v2/auth/account/sessions` takes an optional `session_id` from the
+  profile. An empty object revokes every other session.
+- `DELETE /api/v2/auth/account` takes the caller's `email` to confirm.
+  The workspace owner receives a conflict response.
+- The WebSocket sends a live `comment_created` message with `page_id`,
+  `comment_id` and `actor` to other members with read access to the page.
+
 ## 1. The seam
 
 Every client request is a transport-neutral value:

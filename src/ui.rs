@@ -30,6 +30,7 @@ mod image_asset;
 mod input;
 mod invite;
 mod library_filter;
+mod notifications;
 mod page_icon;
 mod palette;
 mod remote_worker;

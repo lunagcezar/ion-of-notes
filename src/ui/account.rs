@@ -10,6 +10,7 @@ pub(super) enum AccountAction {
     Load,
     Rename(String),
     Revoke(Option<String>),
+    EmailNotifications(bool),
     Delete(String),
 }
 
@@ -22,6 +23,7 @@ impl AccountAction {
             Self::Load => {}
             Self::Rename(name) => client.set_preferred_name(&name)?,
             Self::Revoke(id) => client.revoke_other_sessions(id.as_deref())?,
+            Self::EmailNotifications(enabled) => client.set_email_notifications(enabled)?,
             Self::Delete(email) => {
                 client.delete_own_account(&email)?;
                 return Ok(None);

@@ -1897,6 +1897,20 @@ fn account_settings_are_searchable_in_their_own_section() {
 }
 
 #[test]
+fn notifications_find_each_channel_and_the_test_action() {
+    for query in [
+        "desktop attention",
+        "send test notification",
+        "in-app",
+        "email",
+        "workspace digest",
+    ] {
+        assert!(section_matches(query, "Notifications", ""), "{query}");
+    }
+    assert!(visible_rows("Notifications", "connected apps").is_empty());
+}
+
+#[test]
 fn preferences_find_device_controls_and_format_dates_in_utc() {
     for query in [
         "spellchecker",

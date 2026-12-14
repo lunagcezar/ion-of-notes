@@ -316,6 +316,10 @@ impl NotionApp {
                     set_block_text(&mut page.blocks, &block_id, &text);
                 }
             }
+            RemoteResult::CommentReceived(Ok(comment)) => self.insert_comment(comment),
+            RemoteResult::CommentReceived(Err(error)) => {
+                tracing::debug!(%error, "could not load a new comment")
+            }
             comment @ (RemoteResult::CommentCreated { .. }
             | RemoteResult::CommentStateChanged { .. }
             | RemoteResult::CommentDeleted { .. }) => {

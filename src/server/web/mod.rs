@@ -138,6 +138,7 @@ pub fn serve_axum(addr: &str, server: WorkspaceServer) -> std::io::Result<()> {
         let local = listener.local_addr()?;
         println!("ion-of-notes API listening on http://{local}");
         let shared = Arc::new(Mutex::new(server));
+        super::email_notifications::configure_resend(&shared);
         spawn_webhook_worker(Arc::clone(&shared));
         axum::serve(
             listener,

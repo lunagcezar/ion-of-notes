@@ -44,6 +44,8 @@ impl NotionApp {
                 Err(error) => self.settings.status = Some(error.to_string()),
             },
             Command::SetDevicePreferences(device) => self.set_device_preferences(device),
+            Command::PreviewNotification => self.notifications.preview(),
+            Command::DismissNotification => self.notifications.dismiss(),
             Command::OpenShortcuts => {
                 self.close_overlays();
                 self.shortcuts_open = true;

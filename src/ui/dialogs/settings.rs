@@ -14,8 +14,9 @@ use super::super::settings_search::{rows_for, section_matches, settings_matches,
 use super::super::view::ViewState;
 use super::super::widgets::{avatar_in_rect, section_label};
 use super::settings_pages::{
-    render_account, render_account_confirmation, render_ai_settings, render_offline_settings,
-    render_people_settings, render_preferences, render_server_settings, render_workspace_settings,
+    render_account, render_account_confirmation, render_ai_settings, render_notifications,
+    render_offline_settings, render_people_settings, render_preferences, render_server_settings,
+    render_workspace_settings,
 };
 
 use crate::ui::constants::{
@@ -365,6 +366,8 @@ pub(crate) fn render_settings(
                                 "Choose how you want the app to look and behave"
                             } else if page == "Account" {
                                 "Manage your profile and active sessions"
+                            } else if page == "Notifications" {
+                                "Choose how to receive workspace activity"
                             } else if page == "AI assistant" {
                                 "Local AI powered by Ollama"
                             } else {
@@ -401,6 +404,7 @@ pub(crate) fn render_settings(
                             } else {
                                 match page {
                                     "Account" => render_account(ui, &view.settings.account, palette, commands, &rows),
+                                    "Notifications" => render_notifications(ui, &view.settings, palette, commands, &rows),
                                     "AI assistant" => render_ai_settings(
                                         ui,
                                         &view.ai,

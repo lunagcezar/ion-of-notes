@@ -32,6 +32,11 @@ pub enum ServerMessage {
     Change {
         change: Change,
     },
+    CommentCreated {
+        page_id: String,
+        actor: String,
+        comment_id: String,
+    },
     Presence {
         members: Vec<PresenceMember>,
     },
@@ -105,6 +110,18 @@ pub struct RealtimeHub {
 }
 
 impl RealtimeHub {
+    pub(in crate::server) fn publish_comment(
+        &self,
+        page_id: String,
+        actor: String,
+        comment_id: String,
+    ) {
+        let _ = self.sender.send(ServerMessage::CommentCreated {
+            page_id,
+            actor,
+            comment_id,
+        });
+    }
     pub fn new(capacity: usize) -> Self {
         let (sender, _) = broadcast::channel(capacity);
         Self {

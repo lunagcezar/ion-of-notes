@@ -362,6 +362,11 @@ async fn message_visible(
     message: ServerMessage,
 ) -> Option<ServerMessage> {
     let page_id = match &message {
+        ServerMessage::CommentCreated { actor, page_id, .. } => {
+            let guard = server.lock_or_log();
+            return (actor != &connection.member_id && guard.can_read_page(connection, page_id))
+                .then_some(message);
+        }
         ServerMessage::Change { change } => Some(change.page_id.as_str()),
         ServerMessage::CrdtUpdate { page_id, .. } | ServerMessage::CrdtSync { page_id, .. } => {
             Some(page_id.as_str())

@@ -52,6 +52,9 @@ pub(super) enum RemoteCommand {
         input: CommentInput,
         attachment_path: Option<String>,
     },
+    FetchComment {
+        id: String,
+    },
     UpdateCommentState {
         id: String,
         input: CommentStateInput,
@@ -102,6 +105,7 @@ pub(super) enum RemoteResult {
         temp_id: String,
         result: Result<(CommentDto, Option<FileUpload>), String>,
     },
+    CommentReceived(Result<CommentDto, String>),
     CommentStateChanged {
         previous: Option<CommentDto>,
         result: Result<CommentDto, String>,
@@ -255,6 +259,11 @@ fn run(
                     .map_err(|error| error.to_string()),
                 previous,
             },
+            RemoteCommand::FetchComment { id } => RemoteResult::CommentReceived(
+                client
+                    .get_comment_v2(&id)
+                    .map_err(|error| error.to_string()),
+            ),
             RemoteCommand::DeleteComment { id, previous } => RemoteResult::CommentDeleted {
                 result: client
                     .delete_comment_v2(&id)

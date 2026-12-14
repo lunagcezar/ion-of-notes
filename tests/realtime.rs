@@ -303,6 +303,59 @@ async fn websocket_receives_a_live_change_after_a_rest_write() {
     handle.abort();
 }
 
+#[tokio::test]
+async fn websocket_delivers_live_comment_notices_to_other_members() {
+    use ion_of_notes::server::{Capability, Connection};
+    let mut server = WorkspaceServer::new(workspace());
+    server.register_connection(Connection::new(
+        "comment-writer",
+        "writer-token",
+        "m-guest-1",
+        server.workspace.settings.id.clone(),
+        [Capability::InsertComments],
+    ));
+    let shared = Arc::new(Mutex::new(server));
+    let (base, workspace_id, handle) = start_shared(shared.clone()).await;
+    let (mut socket, _) = connect_owner(&format!("{base}/ws/workspace/{workspace_id}"))
+        .await
+        .expect("connect");
+    assert!(matches!(
+        next_message(&mut socket).await,
+        ServerMessage::Ready { .. }
+    ));
+    let response = shared.lock().unwrap().handle(&common::v2_request_as(
+        "writer-token",
+        Method::Post,
+        "/api/v2/comments",
+        Some(
+            serde_json::json!({
+            "parent": { "type": "page_id", "page_id": "p-home" },
+                "rich_text": [ion_of_notes::model::RichText::text("A comment")]
+            })
+            .to_string(),
+        ),
+    ));
+    assert_eq!(response.status, 201, "{}", response.body);
+    let comment: ion_of_notes::model::CommentDto = common::data(&response);
+    let message = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        next_of(&mut socket, |item| {
+            matches!(item, ServerMessage::CommentCreated { .. })
+        }),
+    )
+    .await
+    .expect("receive live notice");
+    assert_eq!(
+        message,
+        ServerMessage::CommentCreated {
+            page_id: "p-home".into(),
+            actor: "m-guest-1".into(),
+            comment_id: comment.id,
+        }
+    );
+    handle.abort();
+}
+
 #[test]
 fn websocket_message_budget_refills_after_the_window() {
     use std::time::{Duration, Instant};

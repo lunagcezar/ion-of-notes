@@ -15,6 +15,9 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   and the default page. Device choices are persisted separately from shared
   workspace data. Desktop controls include comment entry behavior and tab
   visibility while editing.
+- Notification settings control desktop attention and in-app comment banners,
+  with a test action for the banner. Authenticated servers can deliver
+  opt-in mention and reply emails through an optional Resend integration.
 
 ### Comments - spec-183 anchor rebasing, block undo and async local persistence
 

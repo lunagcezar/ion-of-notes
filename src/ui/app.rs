@@ -202,6 +202,7 @@ pub struct NotionApp {
     pub(super) expanded: Arc<HashSet<String>>,
     pub(super) search: SearchState,
     pub(super) settings: SettingsState,
+    pub(super) notifications: super::notifications::Notifications,
     pub(super) onboarding_open: bool,
     pub(super) templates_open: bool,
     pub(super) library_open: bool,
@@ -748,6 +749,7 @@ impl NotionApp {
                 cache: SearchCache::default(),
                 selected: 0,
             },
+            notifications: Default::default(),
             settings: SettingsState {
                 account: Default::default(),
                 device,
@@ -763,6 +765,7 @@ impl NotionApp {
                         | "settings-offline"
                         | "settings-server"
                         | "settings-account"
+                        | "settings-notifications"
                 ),
                 page: match demo.as_str() {
                     "ai" | "ai-error" => "AI assistant".to_string(),
@@ -771,6 +774,7 @@ impl NotionApp {
                     "settings-offline" => "Offline".to_string(),
                     "settings-server" => "Server".to_string(),
                     "settings-account" => "Account".to_string(),
+                    "settings-notifications" => "Notifications".to_string(),
                     _ => "Preferences".to_string(),
                 },
                 query: String::new(),
@@ -1015,6 +1019,9 @@ impl eframe::App for NotionApp {
         self.poll_account(&ctx);
         self.poll_remote(ctx.input(|i| i.time));
         self.sync_crdt();
+        if self.remote.is_remote() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
         if !self.icon_picker_open
             && ctx.input(|input| input.events.is_empty() && !input.pointer.any_down())
         {
@@ -1299,6 +1306,13 @@ impl eframe::App for NotionApp {
         if view.grid_menu_open {
             render_grid_menu(&ctx, &palette, &mut commands);
         }
+        self.notifications.render(
+            &ctx,
+            &self.workspace,
+            &self.settings.device,
+            &palette,
+            &mut commands,
+        );
 
         if frame_before.is_none() && commands.iter().any(Command::forces_undo_snapshot) {
             self.undo_snapshot_at = now;

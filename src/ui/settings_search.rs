@@ -158,6 +158,45 @@ const PREFERENCES_ROWS: &[SettingsRow] = &[
     },
 ];
 
+const NOTIFICATION_ROWS: &[SettingsRow] = &[
+    SettingsRow {
+        id: "push_comments",
+        section: "Desktop alerts",
+        title: "Desktop attention for comments",
+        description: "Ask your operating system to get your attention when a new comment arrives while the window is in the background.",
+    },
+    SettingsRow {
+        id: "in_app",
+        section: "In-app notifications",
+        title: "New comments",
+        description: "Show an in-app banner for new comments and mentions you can access.",
+    },
+    SettingsRow {
+        id: "test_notification",
+        section: "In-app notifications",
+        title: "Send test notification",
+        description: "Preview the banner in this window.",
+    },
+    SettingsRow {
+        id: "email_activity",
+        section: "Email notifications",
+        title: "Replies and mentions",
+        description: "Receive email when someone mentions you or replies to a discussion you participate in.",
+    },
+    SettingsRow {
+        id: "email_pages",
+        section: "Email notifications",
+        title: "Page updates",
+        description: "Page update digests are unavailable on this server version.",
+    },
+    SettingsRow {
+        id: "email_digest",
+        section: "Email notifications",
+        title: "Workspace digest",
+        description: "Scheduled workspace digests are unavailable on this server version.",
+    },
+];
+
 const GENERAL_ROWS: &[SettingsRow] = &[
     SettingsRow {
         id: "workspace_name",
@@ -302,6 +341,7 @@ pub fn rows_for(page: &str) -> &'static [SettingsRow] {
     match page {
         "Account" => ACCOUNT_ROWS,
         "Preferences" => PREFERENCES_ROWS,
+        "Notifications" => NOTIFICATION_ROWS,
         "General" => GENERAL_ROWS,
         "Offline" => OFFLINE_ROWS,
         "People" => PEOPLE_ROWS,

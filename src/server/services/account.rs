@@ -14,6 +14,7 @@ struct AccountInput {
     name: Option<String>,
     email: Option<String>,
     session_id: Option<String>,
+    email_notifications: Option<bool>,
 }
 
 impl WorkspaceServer {
@@ -68,6 +69,9 @@ impl WorkspaceServer {
             return json(
                 200,
                 Envelope::ok(AccountProfile {
+                    email_notifications: signed_in
+                        && self.collab.email_notification_members.contains(&member.id),
+                    email_delivery_available: signed_in && self.notification_emails.is_some(),
                     user_id: member.id,
                     name: member.name,
                     email: if signed_in {
@@ -93,15 +97,46 @@ impl WorkspaceServer {
         };
 
         if request.method == Method::Patch {
-            let name = input.name.as_deref().unwrap_or_default().trim();
-            if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+            let name = input.name.as_deref().map(str::trim);
+            if name.is_some_and(|name| {
+                name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control)
+            }) {
                 return invalid("Enter a name between 1 and 100 characters.");
             }
+            if name.is_none() && input.email_notifications.is_none() {
+                return invalid("Supply a preferred name or email notification preference.");
+            }
+            if input.email_notifications.is_some() && !signed_in {
+                return error(
+                    401,
+                    CODE_UNAUTHORIZED,
+                    "Sign in to manage email notifications.".into(),
+                );
+            }
+            if input.email_notifications == Some(true) && self.notification_emails.is_none() {
+                return error(
+                    409,
+                    CODE_CONFLICT,
+                    "This server has no email provider configured.".into(),
+                );
+            }
             let mut collab = self.collab.clone();
-            if let Some(profile) = collab.members.iter_mut().find(|item| item.id == member.id) {
+            if let Some(name) = name
+                && let Some(profile) = collab.members.iter_mut().find(|item| item.id == member.id)
+            {
                 profile.set_preferred_name(name);
             }
+            match input.email_notifications {
+                Some(true) => {
+                    collab.email_notification_members.insert(member.id.clone());
+                }
+                Some(false) => {
+                    collab.email_notification_members.remove(&member.id);
+                }
+                None => {}
+            }
             collab.version = collab.version.saturating_add(1);
+            self.flush_persistence();
             if let Err(err) = self.persistence.collab_store.persist(&collab) {
                 return internal(err);
             }
@@ -152,6 +187,7 @@ impl WorkspaceServer {
             }
             let mut collab = self.collab.clone();
             collab.members.retain(|item| item.id != member.id);
+            collab.email_notification_members.remove(&member.id);
             let shared_name = collab
                 .members
                 .iter()

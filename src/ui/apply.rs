@@ -585,6 +585,23 @@ impl NotionApp {
                             .collect(),
                     );
                 }
+                ServerMessage::CommentCreated {
+                    page_id,
+                    actor,
+                    comment_id,
+                } => {
+                    if self.remote.is_remote() {
+                        // The server excludes the caller and checks page access before sending.
+                        if let Some(worker) = self.remote.worker.as_ref() {
+                            worker.send(super::remote_worker::RemoteCommand::FetchComment {
+                                id: comment_id,
+                            });
+                        }
+                        self.notifications.comment(page_id);
+                    } else if actor != self.current_member_id() {
+                        self.notifications.comment(page_id);
+                    }
+                }
                 _ => {}
             }
         }
@@ -592,6 +609,7 @@ impl NotionApp {
 
     fn replace_client(&mut self, mut client: Client<crate::app::DesktopApi>, workspace: Workspace) {
         self.settings.account = Default::default();
+        self.notifications = Default::default();
         if let crate::app::DesktopApi::Local(server) = client.api_mut() {
             server.enable_async_persistence();
         }

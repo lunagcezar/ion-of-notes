@@ -54,11 +54,19 @@ macro_rules! authorization_methods {
         /// Direct shares win over page-general rules, which win over the
         /// workspace-general rule. An owner always has full access.
         pub fn page_access(&self, connection: &Connection, page_id: &str) -> crate::collab::Access {
+            self.member_page_access(&connection.member_id, page_id)
+        }
+
+        pub(in crate::server) fn member_page_access(
+            &self,
+            member_id: &str,
+            page_id: &str,
+        ) -> crate::collab::Access {
             let Some(member) = self
                 .collab
                 .members
                 .iter()
-                .find(|member| member.id == connection.member_id)
+                .find(|member| member.id == member_id)
             else {
                 return crate::collab::Access::None;
             };

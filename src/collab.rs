@@ -240,6 +240,7 @@ pub fn realtime_contract() -> RealtimeContract {
         messages: vec![
             "ready".to_string(),
             "change".to_string(),
+            "comment_created".to_string(),
             "presence".to_string(),
             "pong".to_string(),
             "error".to_string(),
@@ -290,6 +291,8 @@ pub struct CollabState {
     /// (spec-155).
     #[serde(default)]
     pub invites: Vec<Invite>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) email_notification_members: std::collections::BTreeSet<String>,
 }
 
 impl Default for CollabState {
@@ -342,6 +345,7 @@ impl CollabState {
             webhook_deliveries: Vec::new(),
             webhook_queue: Vec::new(),
             invites: Vec::new(),
+            email_notification_members: Default::default(),
         }
     }
 

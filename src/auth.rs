@@ -129,6 +129,10 @@ pub struct AccountProfile {
     pub name: String,
     pub email: String,
     pub can_delete: bool,
+    #[serde(default)]
+    pub email_notifications: bool,
+    #[serde(default)]
+    pub email_delivery_available: bool,
     pub sessions: Vec<AccountDevice>,
 }
 

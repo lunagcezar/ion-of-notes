@@ -343,3 +343,21 @@ Then set:
 Without the features the variables are ignored. SQLite remains the default
 zero-service store. Real-time WebSocket fan-out is still per process; running
 multiple server instances needs a shared change feed or sticky routing.
+
+## 13. Optional email notifications
+
+Set `RESEND_API_KEY` in the server's secret environment (or use
+`RESEND_API_KEY_FILE` to read a mounted secret) and
+`ION_OF_NOTES_EMAIL_FROM` to a sender on a verified Resend domain. Restart
+the authenticated server. Each user can then opt in under **Settings →
+Notifications → Replies and mentions**. Their account email receives a
+generic alert when another member mentions them or replies to one of
+their discussions. The provider receives the address and generic message.
+
+The server sends individual alerts through a bounded in-memory queue.
+Queue overflow, provider errors and process shutdown can drop an alert.
+Comment creation remains independent of email delivery. See the
+[Resend send-email API](https://resend.com/docs/api-reference/emails/send-email).
+
+For Compose, add the sender environment setting and mount the optional
+provider secret through a Compose override for the app service.

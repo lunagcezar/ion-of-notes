@@ -43,6 +43,8 @@ pub(super) struct DevicePreferences {
     pub time_zone: DisplayTimeZone,
     pub new_tab_search: bool,
     pub auto_hide_tabs: bool,
+    pub comment_attention: bool,
+    pub comment_banners: bool,
     pub start_page: StartPage,
     pub last_page: Option<(String, String)>,
 }
@@ -60,6 +62,8 @@ impl Default for DevicePreferences {
             time_zone: DisplayTimeZone::default(),
             new_tab_search: true,
             auto_hide_tabs: false,
+            comment_attention: false,
+            comment_banners: true,
             start_page: StartPage::default(),
             last_page: None,
         }
