@@ -53,6 +53,11 @@ async fn real_listener_serves_operational_and_v2_endpoints() {
             .is_some_and(|value| value.starts_with("text/html"))
     );
     assert!(body.contains("/app.js"));
+    assert!(body.contains("id=\"mobile-preferences\""));
+    assert!(body.contains("id=\"text-direction\""));
+    assert!(body.contains("id=\"toggle-pages\""));
+    let (_, _, css) = get(&format!("{base}/app.css"));
+    assert!(css.contains("@media (max-width: 720px)"));
     assert!(
         headers
             .get("content-security-policy")

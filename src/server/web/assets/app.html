@@ -17,7 +17,6 @@
       <label id="invite-row" class="hidden">Invitation token <input id="invite-token" placeholder="inv_..." /></label>
       <div class="actions">
         <button id="login">Sign in</button>
-        <button id="logout" class="secondary hidden">Sign out</button>
       </div>
       <p id="auth-status" class="status" role="status"></p>
     </section>
@@ -32,7 +31,20 @@
         </div>
         <nav id="pages" class="pages"></nav>
         <div id="search-results" class="pages"></div>
+        <details id="mobile-preferences" class="account">
+          <summary>Browser preferences</summary>
+          <label>Text direction
+            <select id="text-direction">
+              <option value="auto">Automatic</option>
+              <option value="ltr">Left to right</option>
+              <option value="rtl">Right to left</option>
+            </select>
+          </label>
+          <label class="row"><input id="compact-editor" type="checkbox" /> Compact editor spacing</label>
+          <label class="row"><input id="close-page-list" type="checkbox" /> Close the page list after selecting a page on mobile</label>
+        </details>
         <section class="account">
+          <button id="logout" class="secondary">Sign out</button>
           <h2>Change password</h2>
           <input id="current-password" type="password" placeholder="Current password" />
           <input id="new-password" type="password" placeholder="New password (8+)" />
@@ -47,6 +59,7 @@
       </aside>
       <article class="content">
         <header>
+          <button id="toggle-pages" class="secondary mobile-navigation" aria-controls="pages" aria-expanded="false">Pages &amp; settings</button>
           <h1 id="page-title">Select a page</h1>
           <span id="page-status" class="status" role="status"></span>
         </header>

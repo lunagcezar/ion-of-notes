@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Mobile browser preferences — spec-189
+
+- Added responsive page navigation and per-device browser preferences for
+  compact editor spacing, navigation and writing direction.
+
 ### Database calendar — spec-188
 
 - Added a month calendar for inline database due dates and a device preference

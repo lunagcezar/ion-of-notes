@@ -100,3 +100,26 @@ button.secondary { background: transparent; color: var(--accent); }
   resize: vertical;
 }
 .block textarea:focus { border-color: var(--border); background: var(--panel); outline: none; }
+
+.mobile-navigation { display: none; }
+.compact-editor .blocks { gap: 2px; }
+.compact-editor .block textarea { min-height: 28px; padding-block: 4px; }
+#text-direction { display: block; margin-block-start: 6px; font: inherit; color: var(--text); }
+
+@media (max-width: 720px) {
+  .auth { margin: 5vh 12px; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .workspace .sidebar { display: none; }
+  .workspace.pages-open .sidebar {
+    display: block;
+    max-height: 50vh;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .mobile-navigation { display: inline-block; }
+  .content { min-width: 0; padding: 14px; }
+  .content header { flex-wrap: wrap; gap: 8px; }
+  .content header h1 { flex-basis: 100%; margin-block: 8px; }
+  .block { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .block textarea, input, select { font-size: 16px; }
+}

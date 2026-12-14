@@ -166,7 +166,7 @@ const PREFERENCES_ROWS: &[SettingsRow] = &[
         id: "mobile",
         section: "Mobile app",
         title: "Mobile preferences",
-        description: "Available when a mobile client is installed.",
+        description: "Choose navigation, spacing and writing direction in the mobile browser client.",
     },
     SettingsRow {
         id: "remember_last_page",

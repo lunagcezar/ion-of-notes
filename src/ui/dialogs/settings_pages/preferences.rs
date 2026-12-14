@@ -7,13 +7,14 @@ use super::super::super::device_preferences::{StartPage, ThemeChoice};
 use super::super::super::format::{DateStyle, DisplayTimeZone};
 use super::super::super::palette::Palette;
 use super::super::super::settings_search::SettingsRow;
-use super::super::super::view::SettingsView;
+use super::super::super::view::{ServerView, SettingsView};
 use super::controls::{choice, setting_row, setting_switch};
 use super::section_heading;
 
 pub(in crate::ui::dialogs) fn render_preferences(
     ui: &mut egui::Ui,
     settings: &SettingsView,
+    server: &ServerView,
     palette: &Palette,
     commands: &mut Vec<Command>,
     rows: &[&SettingsRow],
@@ -196,6 +197,17 @@ pub(in crate::ui::dialogs) fn render_preferences(
                 toggle(ui, row, &mut device.remember_last_page, palette);
                 if !device.remember_last_page {
                     device.last_page = None;
+                }
+            }
+            "mobile" | "text_direction" => {
+                let browser = url::Url::parse(&server.url)
+                    .ok()
+                    .filter(|url| matches!(url.scheme(), "https" | "http"))
+                    .and_then(|url| url.join("/app").ok());
+                if server.connected
+                    && let Some(browser) = browser
+                {
+                    ui.hyperlink_to("Open browser settings", browser.as_str());
                 }
             }
             _ => {}

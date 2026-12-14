@@ -9,6 +9,45 @@
   let searchTimer = null;
   let searchController = null;
   let searchSeq = 0;
+  const narrowViewport = matchMedia("(max-width: 720px)");
+  const preferences = { direction: "auto", compact: false, closePageList: true };
+
+  function setPageList(open) {
+    $("workspace").classList.toggle("pages-open", open);
+    $("toggle-pages").setAttribute("aria-expanded", String(open));
+  }
+
+  function applyPreferences() {
+    $("workspace").classList.toggle("compact-editor", preferences.compact);
+    for (const field of document.querySelectorAll("#blocks textarea")) {
+      field.dir = preferences.direction;
+    }
+  }
+
+  function setupPreferences() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("ion-browser-preferences") || "{}") || {};
+      if (["auto", "ltr", "rtl"].includes(saved.direction)) preferences.direction = saved.direction;
+      if (typeof saved.compact === "boolean") preferences.compact = saved.compact;
+      if (typeof saved.closePageList === "boolean") preferences.closePageList = saved.closePageList;
+    } catch { /* storage can be unavailable */ }
+    $("text-direction").value = preferences.direction;
+    $("compact-editor").checked = preferences.compact;
+    $("close-page-list").checked = preferences.closePageList;
+    applyPreferences();
+    $("mobile-preferences").addEventListener("change", () => {
+      preferences.direction = $("text-direction").value;
+      preferences.compact = $("compact-editor").checked;
+      preferences.closePageList = $("close-page-list").checked;
+      applyPreferences();
+      try {
+        localStorage.setItem("ion-browser-preferences", JSON.stringify(preferences));
+      } catch { /* preferences remain active for this tab */ }
+    });
+    $("toggle-pages").addEventListener("click", () => {
+      setPageList(!$("workspace").classList.contains("pages-open"));
+    });
+  }
 
   function baseUrl() {
     const entered = $("server").value.trim().replace(/\/+$/, "");
@@ -124,6 +163,7 @@
         link.classList.toggle("active", link.textContent === (page.title || "Untitled"));
       }
       renderBlocks(page);
+      if (narrowViewport.matches && preferences.closePageList) setPageList(false);
     } catch (error) {
       status(error.message);
     }
@@ -157,6 +197,7 @@
     kind.className = "kind";
     kind.textContent = (block.kind || "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
     const area = document.createElement("textarea");
+    area.dir = preferences.direction;
     area.value = block.text || "";
     area.rows = Math.max(1, Math.ceil((block.text || "").length / 70));
     area.addEventListener("blur", () => saveBlock(block, area.value));
@@ -273,6 +314,7 @@
   }
 
   $("server").value = location.origin;
+  setupPreferences();
   $("register-mode").addEventListener("change", () => {
     $("invite-row").classList.toggle("hidden", !$("register-mode").checked);
   });

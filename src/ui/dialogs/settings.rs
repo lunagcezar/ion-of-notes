@@ -422,6 +422,7 @@ pub(crate) fn render_settings(
                                     "Preferences" => render_preferences(
                                         ui,
                                         &view.settings,
+                                        &view.server,
                                         palette,
                                         commands,
                                         &rows,
