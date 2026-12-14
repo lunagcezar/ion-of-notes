@@ -121,6 +121,7 @@ impl NotionApp {
             }
             Command::CloseSettings => {
                 self.settings.open = false;
+                self.settings.dictionary_draft = None;
                 self.settings.account.view.confirm_open = false;
                 self.settings.account.view.confirmation.clear();
             }

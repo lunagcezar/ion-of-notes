@@ -1,0 +1,177 @@
+use super::SpellChecker;
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+/// A local Hunspell file pair and its language metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DictionarySource {
+    pub name: String,
+    pub code: String,
+    pub aff: PathBuf,
+    pub dic: PathBuf,
+}
+
+impl DictionarySource {
+    pub fn new(name: &str, code: &str, aff: PathBuf, dic: PathBuf) -> Result<Self, String> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+            return Err("Enter a language name between 1 and 100 characters.".into());
+        }
+        let code = code.trim().to_ascii_lowercase();
+        let mut parts = code.split('-');
+        let language = parts.next().unwrap_or_default();
+        if !(2..=8).contains(&language.len())
+            || !language.bytes().all(|byte| byte.is_ascii_alphabetic())
+            || !parts.all(|part| {
+                (1..=8).contains(&part.len())
+                    && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            })
+        {
+            return Err("Enter a language code such as en-us or pt-br.".into());
+        }
+        for (path, extension) in [(&aff, "aff"), (&dic, "dic")] {
+            if !path
+                .extension()
+                .and_then(|value| value.to_str())
+                .is_some_and(|value| value.eq_ignore_ascii_case(extension))
+            {
+                return Err(format!("Choose a Hunspell .{extension} file."));
+            }
+        }
+        Ok(Self {
+            name: name.into(),
+            code,
+            aff,
+            dic,
+        })
+    }
+
+    fn add_to(&self, checker: &mut SpellChecker) -> Result<(), String> {
+        let aff = read_dictionary(&self.aff)?;
+        let dic = read_dictionary(&self.dic)?;
+        if aff.trim_matches('\u{feff}').trim().is_empty() {
+            return Err("The Hunspell .aff file is empty.".into());
+        }
+        checker.add(&aff, &dic)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DictionaryPreference {
+    pub source: DictionarySource,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct DictionaryPreferences {
+    pub entries: Vec<DictionaryPreference>,
+}
+
+impl<'de> Deserialize<'de> for DictionaryPreferences {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum SavedDictionaries {
+            Entries(Vec<DictionaryPreference>),
+            Legacy(BTreeMap<PathBuf, bool>),
+        }
+        let entries = match SavedDictionaries::deserialize(deserializer)? {
+            SavedDictionaries::Entries(entries) => entries,
+            SavedDictionaries::Legacy(paths) => paths
+                .into_iter()
+                .map(|(aff, enabled)| {
+                    let name = aff
+                        .file_stem()
+                        .unwrap_or(aff.as_os_str())
+                        .to_string_lossy()
+                        .into_owned();
+                    DictionaryPreference {
+                        source: DictionarySource {
+                            name,
+                            code: String::new(),
+                            dic: aff.with_extension("dic"),
+                            aff,
+                        },
+                        enabled,
+                    }
+                })
+                .collect(),
+        };
+        Ok(Self { entries })
+    }
+}
+
+impl DictionaryPreferences {
+    /// Import a valid pair and return the checker for the updated selection.
+    pub fn import(
+        &mut self,
+        source: DictionarySource,
+    ) -> Result<(SpellChecker, Option<String>), String> {
+        let source = DictionarySource::new(&source.name, &source.code, source.aff, source.dic)?;
+        if self
+            .entries
+            .iter()
+            .any(|entry| entry.source.code.eq_ignore_ascii_case(&source.code))
+        {
+            return Err(format!(
+                "A dictionary with language code {} already exists.",
+                source.code
+            ));
+        }
+        let mut checker = SpellChecker::default();
+        source.add_to(&mut checker)?;
+        self.entries.retain(|entry| {
+            !entry.source.code.is_empty()
+                || entry.source.aff != source.aff
+                || entry.source.dic != source.dic
+        });
+        let error = self.load_into(&mut checker);
+        self.entries.insert(
+            0,
+            DictionaryPreference {
+                source,
+                enabled: true,
+            },
+        );
+        Ok((checker, error))
+    }
+
+    pub fn load(&self) -> (SpellChecker, Option<String>) {
+        let mut checker = SpellChecker::default();
+        let error = self.load_into(&mut checker);
+        (checker, error)
+    }
+
+    fn load_into(&self, checker: &mut SpellChecker) -> Option<String> {
+        let failures: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.enabled)
+            .filter_map(|entry| {
+                entry
+                    .source
+                    .add_to(checker)
+                    .err()
+                    .map(|error| format!("{}: {error}", entry.source.name))
+            })
+            .collect();
+        (!failures.is_empty()).then(|| failures.join("\n"))
+    }
+}
+
+fn read_dictionary(path: &Path) -> Result<String, String> {
+    const MAX_BYTES: u64 = 32 * 1024 * 1024;
+    let error = |error: std::io::Error| format!("{}: {error}", path.display());
+    let file = std::fs::File::open(path).map_err(error)?;
+    let mut contents = String::new();
+    file.take(MAX_BYTES + 1)
+        .read_to_string(&mut contents)
+        .map_err(error)?;
+    if contents.len() as u64 > MAX_BYTES {
+        return Err(format!("{} exceeds 32 MiB.", path.display()));
+    }
+    Ok(contents)
+}

@@ -4,6 +4,8 @@ use crate::i18n;
 
 use super::super::app::NotionApp;
 use super::super::commands::{Command, SidebarCmd, WorkspaceDialogMode};
+use super::super::spellcheck::DictionaryAction;
+use crate::spelling::{DictionarySource, SpellChecker};
 impl NotionApp {
     pub(super) fn apply_settings(&mut self, command: Command) {
         match command {
@@ -45,18 +47,7 @@ impl NotionApp {
                 Err(error) => self.settings.status = Some(error.to_string()),
             },
             Command::SetDevicePreferences(device) => self.set_device_preferences(device),
-            Command::PickSpellingDictionaries => {
-                if let Some(files) = rfd::FileDialog::new()
-                    .add_filter("Hunspell dictionaries", &["aff"])
-                    .pick_files()
-                {
-                    let mut device = self.settings.device.clone();
-                    for file in files {
-                        device.dictionaries.insert(file, true);
-                    }
-                    self.set_device_preferences(device);
-                }
-            }
+            Command::Dictionary(action) => self.apply_dictionary(action),
             Command::PreviewNotification => self.notifications.preview(),
             Command::DismissNotification => self.notifications.dismiss(),
             Command::OpenShortcuts => {
@@ -263,17 +254,26 @@ impl NotionApp {
         &mut self,
         device: super::super::device_preferences::DevicePreferences,
     ) {
+        if let Err(error) = self.commit_device_preferences(device, None) {
+            self.settings.status = Some(error);
+        }
+    }
+
+    fn commit_device_preferences(
+        &mut self,
+        device: super::super::device_preferences::DevicePreferences,
+        spelling: Option<(SpellChecker, Option<String>)>,
+    ) -> Result<(), String> {
         if self.screenshot.is_none()
             && let Err(error) = device.save()
         {
-            self.settings.status = Some(format!("Could not save preferences. {error}"));
-            return;
+            return Err(format!("Could not save preferences. {error}"));
         }
         if device.language != self.settings.device.language {
             crate::i18n::set_locale(&device.language);
         }
         if device.dictionaries != self.settings.device.dictionaries {
-            let (spelling, error) = super::super::spellcheck::load(&device.dictionaries);
+            let (spelling, error) = spelling.unwrap_or_else(|| device.dictionaries.load());
             self.settings.spelling = std::sync::Arc::new(spelling);
             self.settings.spelling_error = error;
         }
@@ -281,5 +281,39 @@ impl NotionApp {
             || device.high_contrast != self.settings.device.high_contrast;
         self.settings.device = device;
         self.settings.status = None;
+        Ok(())
+    }
+
+    fn apply_dictionary(&mut self, action: DictionaryAction) {
+        match action {
+            DictionaryAction::Open => self.settings.dictionary_draft = Some(Default::default()),
+            DictionaryAction::Close => self.settings.dictionary_draft = None,
+            DictionaryAction::Edit(draft) => self.settings.dictionary_draft = Some(draft),
+            DictionaryAction::Pick(file) => {
+                if let Some(draft) = &mut self.settings.dictionary_draft
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Hunspell dictionary", &[file.extension()])
+                        .pick_file()
+                {
+                    *file.path(draft) = path;
+                    draft.error = None;
+                }
+            }
+            DictionaryAction::Save(mut draft) => {
+                let mut device = self.settings.device.clone();
+                let result = DictionarySource::new(
+                    &draft.name,
+                    &draft.code,
+                    draft.aff.clone(),
+                    draft.dic.clone(),
+                )
+                .and_then(|source| device.dictionaries.import(source))
+                .and_then(|spelling| self.commit_device_preferences(device, Some(spelling)));
+                self.settings.dictionary_draft = result.err().map(|error| {
+                    draft.error = Some(error);
+                    draft
+                });
+            }
+        }
     }
 }

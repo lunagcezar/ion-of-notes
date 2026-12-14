@@ -73,6 +73,7 @@ pub(super) struct ServerView {
 pub(super) struct SettingsView {
     pub(super) spelling: Arc<crate::spelling::SpellChecker>,
     pub(super) spelling_error: Option<String>,
+    pub(super) dictionary_draft: Option<super::spellcheck::DictionaryDraft>,
     pub(super) account: super::account::AccountView,
     pub(super) device: super::device_preferences::DevicePreferences,
     pub(super) open: bool,

@@ -15,9 +15,9 @@ use super::super::settings_search::{rows_for, section_matches, settings_matches,
 use super::super::view::ViewState;
 use super::super::widgets::section_label;
 use super::settings_pages::{
-    render_account, render_account_confirmation, render_ai_settings, render_notifications,
-    render_offline_settings, render_people_settings, render_preferences, render_server_settings,
-    render_workspace_settings,
+    render_account, render_account_confirmation, render_ai_settings, render_dictionary_dialog,
+    render_notifications, render_offline_settings, render_people_settings, render_preferences,
+    render_server_settings, render_workspace_settings,
 };
 
 use crate::ui::constants::{
@@ -504,6 +504,8 @@ pub(crate) fn render_settings(
         });
     if view.settings.account.confirm_open {
         render_account_confirmation(ctx, &view.settings.account, &ws.name, palette, commands);
+    } else if let Some(draft) = &view.settings.dictionary_draft {
+        render_dictionary_dialog(ctx, draft, palette, commands);
     } else if let Some(inner) = resp
         && ctx.input(|i| i.pointer.any_click())
         && !popup_was_open

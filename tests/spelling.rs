@@ -1,6 +1,8 @@
 #![cfg(feature = "spelling")]
 
-use ion_of_notes::spelling::SpellChecker;
+mod common;
+
+use ion_of_notes::spelling::{DictionaryPreferences, DictionarySource, SpellChecker};
 
 #[test]
 fn multilingual_check_accepts_words_from_either_dictionary_and_reports_byte_ranges() {
@@ -18,4 +20,83 @@ fn multilingual_check_accepts_words_from_either_dictionary_and_reports_byte_rang
             .iter()
             .any(|word| word == "hello")
     );
+}
+
+#[test]
+fn independently_chosen_files_use_affix_rules_in_each_selected_language() {
+    let paths = [
+        common::temp_path("english-rules", "aff"),
+        common::temp_path("english-words", "dic"),
+        common::temp_path("portuguese-rules", "aff"),
+        common::temp_path("portuguese-words", "dic"),
+    ];
+    let aff = "SET UTF-8\nSFX S Y 1\nSFX S 0 s .\n";
+    for (path, contents) in paths
+        .iter()
+        .zip([aff, "1\nnotebook/S\n", aff, "1\namigo/S\n"])
+    {
+        std::fs::write(path, contents).unwrap();
+    }
+    let mut preferences = DictionaryPreferences::default();
+    let english =
+        DictionarySource::new(" English ", " EN-US ", paths[0].clone(), paths[1].clone()).unwrap();
+    let portuguese =
+        DictionarySource::new("Português", "pt-BR", paths[2].clone(), paths[3].clone()).unwrap();
+    assert_eq!(english.name, "English");
+    assert_eq!(english.code, "en-us");
+    preferences.import(english.clone()).unwrap();
+    preferences.import(portuguese).unwrap();
+    assert!(preferences.import(english).is_err());
+    let saved = serde_json::to_string(&preferences).unwrap();
+    let mut preferences: DictionaryPreferences = serde_json::from_str(&saved).unwrap();
+    let (checker, error) = preferences.load();
+    assert!(error.is_none());
+    let text = "notebooks amigos amigoss";
+    let errors: Vec<_> = checker
+        .errors(text)
+        .into_iter()
+        .map(|range| &text[range])
+        .collect();
+    assert_eq!(errors, ["amigoss"]);
+    preferences
+        .entries
+        .iter_mut()
+        .find(|entry| entry.source.code == "en-us")
+        .unwrap()
+        .enabled = false;
+    let (checker, _) = preferences.load();
+    assert_eq!(checker.errors(text), [0..9, 17..24]);
+
+    for path in paths {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
+fn import_rejects_invalid_pairs_and_preserves_legacy_preferences() {
+    let aff = common::temp_path("legacy", "aff");
+    let dic = aff.with_extension("dic");
+    std::fs::write(&aff, "SET UTF-8\n").unwrap();
+    std::fs::write(&dic, "1\nhello\n").unwrap();
+    let mut preferences: DictionaryPreferences =
+        serde_json::from_value(serde_json::json!({ aff.to_string_lossy(): true })).unwrap();
+    assert!(preferences.load().0.errors("hello").is_empty());
+    assert!(DictionarySource::new("English", "en--US", aff.clone(), dic.clone()).is_err());
+    let separate_dic = common::temp_path("broken-words", "dic");
+    let separate_aff = common::temp_path("broken-rules", "aff");
+    std::fs::write(&separate_dic, "invalid header\nhello\n").unwrap();
+    std::fs::write(&separate_aff, "FLAG invalid\n").unwrap();
+    let broken =
+        DictionarySource::new("English", "en-us", aff.clone(), separate_dic.clone()).unwrap();
+    assert!(preferences.import(broken).is_err());
+    let broken =
+        DictionarySource::new("English", "en-us", separate_aff.clone(), dic.clone()).unwrap();
+    assert!(preferences.import(broken).is_err());
+    assert_eq!(preferences.entries.len(), 1);
+    let saved = serde_json::to_string(&preferences).unwrap();
+    let restored: DictionaryPreferences = serde_json::from_str(&saved).unwrap();
+    assert_eq!(restored, preferences);
+    for path in [aff, dic, separate_dic, separate_aff] {
+        std::fs::remove_file(path).unwrap();
+    }
 }

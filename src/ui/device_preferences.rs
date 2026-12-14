@@ -37,7 +37,7 @@ pub(super) struct DevicePreferences {
     pub high_contrast: bool,
     pub enter_new_line: bool,
     pub language: String,
-    pub dictionaries: std::collections::BTreeMap<std::path::PathBuf, bool>,
+    pub dictionaries: crate::spelling::DictionaryPreferences,
     pub number_format: Option<NumberFormat>,
     pub time_format: Option<TimeFormat>,
     pub date_style: DateStyle,

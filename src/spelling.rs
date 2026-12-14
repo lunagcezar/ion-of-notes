@@ -3,6 +3,9 @@
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod preferences;
+pub use preferences::{DictionaryPreferences, DictionarySource};
+
 #[derive(Default)]
 pub struct SpellChecker {
     dictionaries: Vec<spellbook::Dictionary>,

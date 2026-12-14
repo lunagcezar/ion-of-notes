@@ -1,39 +1,48 @@
 //! Connects the local spelling engine to desktop dictionaries and text edits.
 
 use crate::spelling::SpellChecker;
-use std::collections::BTreeMap;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-pub(super) fn load(paths: &BTreeMap<PathBuf, bool>) -> (SpellChecker, Option<String>) {
-    let mut checker = SpellChecker::default();
-    let mut failures = Vec::new();
-    for (path, _) in paths.iter().filter(|(_, enabled)| **enabled) {
-        let result = read_dictionary(path).and_then(|aff| {
-            let dic = read_dictionary(&path.with_extension("dic"))?;
-            checker.add(&aff, &dic)
-        });
-        if let Err(error) = result {
-            failures.push(format!("{}: {error}", path.display()));
-        }
-    }
-    let error = (!failures.is_empty()).then(|| failures.join("\n"));
-    (checker, error)
+#[derive(Debug, Clone, Default)]
+pub(super) struct DictionaryDraft {
+    pub name: String,
+    pub code: String,
+    pub aff: PathBuf,
+    pub dic: PathBuf,
+    pub error: Option<String>,
 }
 
-fn read_dictionary(path: &Path) -> Result<String, String> {
-    use std::io::Read;
-    const MAX_BYTES: u64 = 32 * 1024 * 1024;
-    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut contents = String::new();
-    file.take(MAX_BYTES + 1)
-        .read_to_string(&mut contents)
-        .map_err(|error| error.to_string())?;
-    if contents.len() as u64 > MAX_BYTES {
-        return Err("Dictionary exceeds 32 MiB.".into());
+#[derive(Debug, Clone, Copy)]
+pub(super) enum DictionaryFile {
+    Affix,
+    Words,
+}
+
+impl DictionaryFile {
+    pub(super) fn extension(self) -> &'static str {
+        match self {
+            Self::Affix => "aff",
+            Self::Words => "dic",
+        }
     }
-    Ok(contents)
+
+    pub(super) fn path(self, draft: &mut DictionaryDraft) -> &mut PathBuf {
+        match self {
+            Self::Affix => &mut draft.aff,
+            Self::Words => &mut draft.dic,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) enum DictionaryAction {
+    Open,
+    Close,
+    Edit(DictionaryDraft),
+    Pick(DictionaryFile),
+    Save(DictionaryDraft),
 }
 
 #[derive(Clone)]

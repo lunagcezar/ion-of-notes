@@ -136,6 +136,7 @@ impl NotionApp {
             settings: SettingsView {
                 spelling: self.settings.spelling.clone(),
                 spelling_error: self.settings.spelling_error.clone(),
+                dictionary_draft: self.settings.dictionary_draft.clone(),
                 account: self.settings.account.view.clone(),
                 device: self.settings.device.clone(),
                 open: self.settings.open,
@@ -290,6 +291,7 @@ impl NotionApp {
     fn close_overlays(&mut self) {
         self.search.open = false;
         self.settings.open = false;
+        self.settings.dictionary_draft = None;
         self.sharing.open = false;
         self.inbox_open = false;
         self.slash_for = None;

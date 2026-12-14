@@ -6,6 +6,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Dictionary import dialog — spec-192
+
+- Added a language name, language code and independent Hunspell file
+  selectors for new dictionaries. Validate the affix and word-list pair
+  before saving it, and preserve existing dictionary selections.
+
 ### Weekly workspace digest — spec-191
 
 - Added an independent email opt-in on desktop and web. The server sends a
