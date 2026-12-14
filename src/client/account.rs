@@ -32,6 +32,10 @@ impl<A: RequestTransport> Client<A> {
         )
     }
 
+    pub fn set_weekly_digest(&mut self, enabled: bool) -> Result<(), ClientError> {
+        self.write_account(Method::Patch, ACCOUNT, json!({ "weekly_digest": enabled }))
+    }
+
     pub fn delete_own_account(&mut self, email: &str) -> Result<(), ClientError> {
         self.write_account(Method::Delete, ACCOUNT, json!({ "email": email }))
     }

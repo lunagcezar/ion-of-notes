@@ -114,6 +114,7 @@ fn hub_broadcasts_changes_and_presence() {
     }
 
     let change = Change {
+        occurred_at: None,
         seq: 7,
         page_id: "p-home".to_string(),
         op: ChangeOp::Update,

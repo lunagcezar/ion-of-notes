@@ -134,6 +134,8 @@ pub struct AccountProfile {
     #[serde(default)]
     pub email_notifications: bool,
     #[serde(default)]
+    pub weekly_digest: bool,
+    #[serde(default)]
     pub email_delivery_available: bool,
     pub sessions: Vec<AccountDevice>,
 }

@@ -362,6 +362,15 @@ Comment creation remains independent of email delivery. See the
 For Compose, add the sender environment setting and mount the optional
 provider secret through a Compose override for the app service.
 
+**Workspace digest** is a separate account preference in Notifications and
+in the browser client. On Mondays at 08:00 UTC, it summarizes the number of
+distinct readable pages changed by other members in the retained sync history.
+Empty weeks generate no email. The provider receives a count and the account
+address. The server saves pending digests and retries temporary failures for up
+to 23 hours with the same [Resend idempotency key](https://resend.com/docs/dashboard/emails/idempotency-keys).
+Run the email worker on one server instance per workspace. In a multi-instance
+deployment, set the Resend credentials only on that instance.
+
 ## 14. Optional browser push
 
 Generate a VAPID key pair once with a compatible Web Push utility such as

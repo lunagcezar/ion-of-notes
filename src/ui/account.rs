@@ -13,6 +13,7 @@ pub(super) enum AccountAction {
     Avatar(Option<ProfileAvatar>),
     Revoke(Option<String>),
     EmailNotifications(bool),
+    WeeklyDigest(bool),
     Delete(String),
 }
 
@@ -27,6 +28,7 @@ impl AccountAction {
             Self::Avatar(avatar) => client.set_profile_avatar(avatar)?,
             Self::Revoke(id) => client.revoke_other_sessions(id.as_deref())?,
             Self::EmailNotifications(enabled) => client.set_email_notifications(enabled)?,
+            Self::WeeklyDigest(enabled) => client.set_weekly_digest(enabled)?,
             Self::Delete(email) => {
                 client.delete_own_account(&email)?;
                 return Ok(None);

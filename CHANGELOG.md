@@ -6,6 +6,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Weekly workspace digest — spec-191
+
+- Added an independent email opt-in on desktop and web. The server sends a
+  weekly count of readable pages updated by others and can retry through
+  Resend after a restart.
+
 ### Browser push — spec-190
 
 - Added optional VAPID-backed mention and reply alerts for the browser

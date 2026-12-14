@@ -46,15 +46,25 @@ pub(in crate::ui::dialogs) fn render_notifications(
                     commands.push(Command::PreviewNotification);
                 }
             }
-            "email_activity" => {
-                let enabled = account.is_some_and(|profile| profile.email_notifications);
+            "email_activity" | "email_digest" => {
+                let digest = row.id == "email_digest";
+                let enabled = account.is_some_and(|profile| {
+                    if digest {
+                        profile.weekly_digest
+                    } else {
+                        profile.email_notifications
+                    }
+                });
                 let configured = account.is_some_and(|profile| profile.email_delivery_available);
                 if configured || enabled {
                     ui.add_enabled_ui(!settings.account.busy, |ui| {
                         if setting_switch(ui, row, enabled, palette) {
-                            commands.push(Command::Account(AccountAction::EmailNotifications(
-                                !enabled,
-                            )));
+                            let action = if digest {
+                                AccountAction::WeeklyDigest(!enabled)
+                            } else {
+                                AccountAction::EmailNotifications(!enabled)
+                            };
+                            commands.push(Command::Account(action));
                         }
                     });
                 } else {

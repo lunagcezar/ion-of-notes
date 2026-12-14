@@ -217,7 +217,7 @@ const NOTIFICATION_ROWS: &[SettingsRow] = &[
         id: "email_digest",
         section: "Email notifications",
         title: "Workspace digest",
-        description: "Scheduled workspace digests are unavailable on this server version.",
+        description: "Get a summary of updated pages on Mondays at 08:00 UTC.",
     },
 ];
 

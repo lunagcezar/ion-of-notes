@@ -56,6 +56,7 @@ async fn real_listener_serves_operational_and_v2_endpoints() {
     assert!(body.contains("id=\"mobile-preferences\""));
     assert!(body.contains("id=\"text-direction\""));
     assert!(body.contains("id=\"toggle-pages\""));
+    assert!(body.contains("id=\"weekly-digest\""));
     assert!(body.contains("/app.webmanifest"));
     let (_, _, service_worker) = get(&format!("{base}/push-worker.js"));
     assert!(service_worker.contains("showNotification"));

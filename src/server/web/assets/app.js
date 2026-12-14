@@ -13,6 +13,42 @@
   const preferences = { direction: "auto", compact: false, closePageList: true };
   let pushBrowser = null;
 
+  async function loadDigest() {
+    const token = state.token;
+    const control = $("weekly-digest");
+    control.disabled = true;
+    control.checked = false;
+    try {
+      const account = await api("/api/v2/auth/account");
+      if (state.token !== token) return;
+      control.checked = Boolean(account.weekly_digest);
+      control.disabled = !(account.email_delivery_available || account.weekly_digest);
+      status(account.email_delivery_available ? "Mondays at 08:00 UTC." : "Email delivery is unavailable.", "digest-status");
+    } catch (error) {
+      if (state.token === token) status(error.message, "digest-status");
+    }
+  }
+
+  async function saveDigest() {
+    const token = state.token;
+    const control = $("weekly-digest");
+    const enabled = control.checked;
+    control.disabled = true;
+    try {
+      await api("/api/v2/auth/account", {
+        method: "PATCH",
+        body: JSON.stringify({ weekly_digest: enabled }),
+      });
+      if (state.token === token) await loadDigest();
+    } catch (error) {
+      if (state.token === token) {
+        control.checked = !enabled;
+        control.disabled = false;
+        status(error.message, "digest-status");
+      }
+    }
+  }
+
   async function setupPush() {
     const token = state.token;
     pushBrowser = null;
@@ -158,6 +194,7 @@
     $("workspace").classList.remove("hidden");
     $("logout").classList.remove("hidden");
     setupPush();
+    loadDigest();
   }
 
   async function signIn() {
@@ -395,6 +432,7 @@
   $("logout").addEventListener("click", signOut);
   $("enable-push").addEventListener("click", enablePush);
   $("disable-push").addEventListener("click", disablePush);
+  $("weekly-digest").addEventListener("change", saveDigest);
   $("create").addEventListener("click", createPage);
   $("search").addEventListener("input", search);
   $("change-password").addEventListener("click", changePassword);

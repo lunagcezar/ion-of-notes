@@ -15,6 +15,7 @@ struct AccountInput {
     email: Option<String>,
     session_id: Option<String>,
     email_notifications: Option<bool>,
+    weekly_digest: Option<bool>,
     avatar: Option<String>,
 }
 
@@ -74,6 +75,7 @@ impl WorkspaceServer {
                     email_notifications: signed_in
                         && self.collab.email_notification_members.contains(&member.id),
                     email_delivery_available: signed_in && self.notification_emails.is_some(),
+                    weekly_digest: signed_in && self.collab.weekly_digests.contains_key(&member.id),
                     user_id: member.id,
                     name: member.name,
                     email: if signed_in {
@@ -105,17 +107,24 @@ impl WorkspaceServer {
             }) {
                 return invalid("Enter a name between 1 and 100 characters.");
             }
-            if name.is_none() && input.email_notifications.is_none() && input.avatar.is_none() {
+            if name.is_none()
+                && input.email_notifications.is_none()
+                && input.weekly_digest.is_none()
+                && input.avatar.is_none()
+            {
                 return invalid("Supply a profile or email notification preference.");
             }
-            if input.email_notifications.is_some() && !signed_in {
+            if (input.email_notifications.is_some() || input.weekly_digest.is_some()) && !signed_in
+            {
                 return error(
                     401,
                     CODE_UNAUTHORIZED,
                     "Sign in to manage email notifications.".into(),
                 );
             }
-            if input.email_notifications == Some(true) && self.notification_emails.is_none() {
+            if (input.email_notifications == Some(true) || input.weekly_digest == Some(true))
+                && self.notification_emails.is_none()
+            {
                 return error(
                     409,
                     CODE_CONFLICT,
@@ -145,6 +154,18 @@ impl WorkspaceServer {
                 }
                 Some(false) => {
                     collab.email_notification_members.remove(&member.id);
+                }
+                None => {}
+            }
+            match input.weekly_digest {
+                Some(true) => {
+                    collab
+                        .weekly_digests
+                        .entry(member.id.clone())
+                        .or_insert_with(|| crate::collab::DigestSchedule::new(chrono::Utc::now()));
+                }
+                Some(false) => {
+                    collab.weekly_digests.remove(&member.id);
                 }
                 None => {}
             }
@@ -201,6 +222,7 @@ impl WorkspaceServer {
             let mut collab = self.collab.clone();
             collab.members.retain(|item| item.id != member.id);
             collab.email_notification_members.remove(&member.id);
+            collab.weekly_digests.remove(&member.id);
             collab.profile_avatars.remove(&member.id);
             collab
                 .browser_subscriptions

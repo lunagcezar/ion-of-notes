@@ -76,6 +76,7 @@ mod url;
 mod usecases;
 pub mod web;
 pub mod webhook_sender;
+mod weekly_digest;
 
 pub use authentication::AuthError;
 pub use contract::{
@@ -105,6 +106,7 @@ pub use routes::capabilities::{
 pub use url::url_encode;
 pub use web::serve_axum;
 pub use webhook_sender::{UreqWebhookSender, WebhookSender};
+pub use weekly_digest::DigestDelivery;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Method {

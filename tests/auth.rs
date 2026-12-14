@@ -205,6 +205,137 @@ fn email_activity_requires_opt_in_and_an_authorized_relevant_comment() {
 }
 
 #[test]
+fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
+    use chrono::{Duration, TimeZone, Utc};
+    use ion_of_notes::auth::AccountProfile;
+    use ion_of_notes::collab::{Access, Change, ChangeOp, Share};
+
+    let database = common::temp_path("weekly-digest", "sqlite3");
+    let store = SqliteStore::open(&database).unwrap();
+    let collab = CollabState::new();
+    let guest = collab.members[1].clone();
+    store
+        .upsert_account(&Account {
+            id: "digest-member".into(),
+            member_id: guest.id.clone(),
+            email: guest.email.clone(),
+            password_hash: hash_password("guest-secret").unwrap(),
+            created_at: now_iso(),
+        })
+        .unwrap();
+    let workspace = Workspace::seed("weekly-digest");
+    let make_server = |collab| {
+        WorkspaceServer::with_stores_and_auth(
+            workspace.clone(),
+            collab,
+            store.clone(),
+            store.clone(),
+            store.clone(),
+        )
+    };
+    let mut server = make_server(collab);
+    let session: SessionResponse = common::data(&login(&mut server, &guest.email, "guest-secret"));
+    let update = |server: &mut WorkspaceServer, enabled| {
+        server.handle(&common::v2_request_as(
+            &session.token,
+            Method::Patch,
+            "/api/v2/auth/account",
+            Some(serde_json::json!({ "weekly_digest": enabled }).to_string()),
+        ))
+    };
+    assert_eq!(update(&mut server, true).status, 409);
+    let (sender, _mail) = std::sync::mpsc::sync_channel(2);
+    server.set_notification_email_queue(sender);
+    assert_eq!(update(&mut server, true).status, 200);
+    assert_eq!(update(&mut server, true).status, 200);
+    let profile: AccountProfile = common::data(&server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Get,
+        "/api/v2/auth/account",
+        None,
+    )));
+    assert!(profile.weekly_digest);
+    assert!(!profile.email_notifications);
+
+    let due = Utc.with_ymd_and_hms(2026, 12, 14, 8, 0, 0).unwrap();
+    let mut fixture = serde_json::to_value(store.load_collab().unwrap().unwrap()).unwrap();
+    fixture["weekly_digests"][&guest.id] = serde_json::json!({
+        "start": (due - Duration::days(6)).timestamp(), "due": due.timestamp(),
+    });
+    let mut collab: CollabState = serde_json::from_value(fixture).unwrap();
+    let hidden = workspace
+        .pages
+        .iter()
+        .find(|page| page.id != "p-home")
+        .unwrap()
+        .id
+        .clone();
+    collab.shares = vec![Share {
+        page_id: "p-home".into(),
+        subject: guest.id.clone(),
+        access: Access::View,
+    }];
+    let entry = |seq, page: &str, actor: &str| Change {
+        seq,
+        page_id: page.into(),
+        actor: actor.into(),
+        op: ChangeOp::Update,
+        occurred_at: Some((due - Duration::hours(1)).timestamp()),
+    };
+    collab.changes = [
+        entry(1, "p-home", "m-owner"),
+        entry(2, "p-home", "m-owner"),
+        entry(3, "p-home", &guest.id),
+        entry(4, &hidden, "m-owner"),
+    ]
+    .into();
+    let mut server = make_server(collab);
+    assert!(
+        server
+            .claim_weekly_digest(due - Duration::seconds(1))
+            .unwrap()
+            .is_none()
+    );
+    let first = server.claim_weekly_digest(due).unwrap().unwrap();
+    assert_eq!(first.recipient, guest.email);
+    assert_eq!(first.updated_pages, 1);
+    assert!(server.claim_weekly_digest(due).unwrap().is_none());
+    drop(server);
+
+    let mut server = make_server(store.load_collab().unwrap().unwrap());
+    let retry = server
+        .claim_weekly_digest(due + Duration::minutes(5))
+        .unwrap()
+        .unwrap();
+    assert_eq!(retry.idempotency_key, first.idempotency_key);
+    assert_eq!(retry.updated_pages, first.updated_pages);
+    server.complete_weekly_digest(&retry).unwrap();
+    assert!(
+        server
+            .claim_weekly_digest(due + Duration::hours(1))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        server
+            .claim_weekly_digest(due + Duration::days(7))
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(update(&mut server, false).status, 200);
+    let profile: AccountProfile = common::data(&server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Get,
+        "/api/v2/auth/account",
+        None,
+    )));
+    assert!(!profile.weekly_digest);
+    drop(server);
+    drop(store);
+    let _ = std::fs::remove_file(database);
+}
+
+#[test]
 fn account_settings_confirm_deletion_and_revoke_only_the_callers_sessions() {
     let database = common::temp_path("account-settings", "sqlite3");
     let mut collab = CollabState::new();

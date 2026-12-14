@@ -160,6 +160,8 @@ pub struct Change {
     pub page_id: String,
     pub op: ChangeOp,
     pub actor: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurred_at: Option<i64>,
 }
 
 /// A stored version snapshot of a page (server-side version history).
@@ -298,6 +300,24 @@ pub struct CollabState {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) browser_subscriptions:
         std::collections::BTreeMap<String, crate::auth::BrowserSubscription>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) weekly_digests: std::collections::BTreeMap<String, DigestSchedule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DigestSchedule {
+    pub start: i64,
+    pub due: i64,
+    #[serde(default)]
+    pub attempt: Option<DigestAttempt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DigestAttempt {
+    pub recipient: String,
+    pub pages: Vec<String>,
+    pub expires: i64,
+    pub retry: i64,
 }
 
 impl Default for CollabState {
@@ -353,6 +373,7 @@ impl CollabState {
             email_notification_members: Default::default(),
             profile_avatars: Default::default(),
             browser_subscriptions: Default::default(),
+            weekly_digests: Default::default(),
         }
     }
 
@@ -473,6 +494,7 @@ impl CollabState {
             page_id: page_id.to_string(),
             op,
             actor: actor.to_string(),
+            occurred_at: Some(chrono::Utc::now().timestamp()),
         };
         self.next_seq += 1;
         self.version = self.version.wrapping_add(1);
