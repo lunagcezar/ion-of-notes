@@ -33,6 +33,27 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 #[test]
+fn localization_formats_follow_the_selected_zone_and_reference_date() {
+    use ion_of_notes::ui::{DateStyle, DisplayTimeZone, format_timestamp_at};
+    let reference = "2026-07-01T07:00:00Z".parse().unwrap();
+    let zone = DisplayTimeZone::Named("America/Los_Angeles".parse().unwrap());
+    let render =
+        |value, style| format_timestamp_at(value, TimeFormat::Hour24, style, zone, reference);
+    assert_eq!(
+        render("2026-07-01T06:30:00Z", DateStyle::DayMonthYear),
+        "30/06/2026 23:30"
+    );
+    assert_eq!(
+        render("2026-01-12T06:30:00Z", DateStyle::YearMonthDay),
+        "2026/01/11 22:30"
+    );
+    assert_eq!(
+        render("2026-07-01T06:30:00Z", DateStyle::Relative),
+        "Yesterday 23:30"
+    );
+}
+
+#[test]
 fn personal_settings_center_actions_and_space_the_profile_form() {
     let ctx = egui::Context::default();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());

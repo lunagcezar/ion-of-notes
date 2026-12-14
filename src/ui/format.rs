@@ -3,7 +3,7 @@
 //! These helpers live in the presentation layer because they only turn stored
 //! values into display strings; the domain keeps the raw workspace data.
 
-use chrono::NaiveDateTime;
+use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
 
 use crate::model::{NumberFormat, TimeFormat};
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,12 @@ pub enum DateStyle {
     #[default]
     Readable,
     Iso,
+    Full,
+    Short,
+    MonthDayYear,
+    DayMonthYear,
+    YearMonthDay,
+    Relative,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,8 +26,26 @@ pub enum DisplayTimeZone {
     #[default]
     Device,
     Utc,
+    Named(chrono_tz::Tz),
 }
 
+impl DisplayTimeZone {
+    fn convert(self, timestamp: DateTime<FixedOffset>) -> DateTime<FixedOffset> {
+        match self {
+            Self::Device => timestamp.with_timezone(&chrono::Local).fixed_offset(),
+            Self::Utc => timestamp.with_timezone(&Utc).fixed_offset(),
+            Self::Named(zone) => timestamp.with_timezone(&zone).fixed_offset(),
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Device => "Device time zone",
+            Self::Utc => "UTC",
+            Self::Named(zone) => zone.name(),
+        }
+    }
+}
 /// The separators used by a number format. `Automatic` follows the active
 /// locale in one place instead of scattering locale checks through the UI.
 fn separators(format: NumberFormat) -> (char, char) {
@@ -97,32 +121,53 @@ pub fn format_timestamp_with(
     date: DateStyle,
     zone: DisplayTimeZone,
 ) -> String {
-    let pattern = match (date, format) {
-        (DateStyle::Readable, TimeFormat::Hour24) => "%b %d, %Y %H:%M",
-        (DateStyle::Readable, TimeFormat::Hour12) => "%b %d, %Y %-I:%M %p",
-        (DateStyle::Iso, TimeFormat::Hour24) => "%Y-%m-%d %H:%M",
-        (DateStyle::Iso, TimeFormat::Hour12) => "%Y-%m-%d %-I:%M %p",
-    };
+    format_timestamp_at(value, format, date, zone, Utc::now())
+}
+
+/// Format a timestamp relative to an explicit clock instant.
+pub fn format_timestamp_at(
+    value: &str,
+    format: TimeFormat,
+    date: DateStyle,
+    zone: DisplayTimeZone,
+    now: DateTime<Utc>,
+) -> String {
     let trimmed = value.trim();
     // ISO-8601 from the v2 API carries an offset and sub-second precision.
     // Convert it to the machine's local timezone before formatting.
-    if let Ok(timestamp) = chrono::DateTime::parse_from_rfc3339(trimmed) {
-        return match zone {
-            DisplayTimeZone::Device => timestamp
-                .with_timezone(&chrono::Local)
-                .format(pattern)
-                .to_string(),
-            DisplayTimeZone::Utc => timestamp
-                .with_timezone(&chrono::Utc)
-                .format(pattern)
-                .to_string(),
-        };
-    }
-    let parsed = NaiveDateTime::parse_from_str(trimmed, "%b %d, %Y %H:%M")
+    let parsed = DateTime::parse_from_rfc3339(trimmed)
+        .map(|instant| zone.convert(instant).naive_local())
+        .or_else(|_| NaiveDateTime::parse_from_str(trimmed, "%b %d, %Y %H:%M"))
         .or_else(|_| NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S"))
         .or_else(|_| NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S"));
     let Ok(timestamp) = parsed else {
         return value.to_string();
     };
-    timestamp.format(pattern).to_string()
+    let date_pattern = match date {
+        DateStyle::Readable => "%b %d, %Y",
+        DateStyle::Iso => "%Y-%m-%d",
+        DateStyle::Full => "%B %-d, %Y",
+        DateStyle::Short => "%b %-d",
+        DateStyle::MonthDayYear => "%m/%d/%Y",
+        DateStyle::DayMonthYear => "%d/%m/%Y",
+        DateStyle::YearMonthDay => "%Y/%m/%d",
+        DateStyle::Relative => {
+            let today = zone.convert(now.fixed_offset()).date_naive();
+            match (timestamp.date() - today).num_days() {
+                -1 => "Yesterday",
+                0 => "Today",
+                1 => "Tomorrow",
+                _ => "%b %d, %Y",
+            }
+        }
+    };
+    let clock = match format {
+        TimeFormat::Hour24 => "%H:%M",
+        TimeFormat::Hour12 => "%-I:%M %p",
+    };
+    format!(
+        "{} {}",
+        timestamp.format(date_pattern),
+        timestamp.format(clock)
+    )
 }

@@ -124,19 +124,53 @@ pub(in crate::ui::dialogs) fn render_preferences(
                 row,
                 &mut device.date_style,
                 &[
-                    (DateStyle::Readable, "Month Day, Year"),
-                    (DateStyle::Iso, "YYYY-MM-DD"),
+                    (DateStyle::Full, "Full date"),
+                    (DateStyle::Short, "Short date"),
+                    (DateStyle::MonthDayYear, "Month/Day/Year"),
+                    (DateStyle::DayMonthYear, "Day/Month/Year"),
+                    (DateStyle::YearMonthDay, "Year/Month/Day"),
+                    (DateStyle::Relative, "Relative"),
+                    (DateStyle::Readable, "Abbreviated date and year"),
+                    (DateStyle::Iso, "ISO date"),
                 ],
             ),
-            "time_zone" => pick(
-                ui,
-                row,
-                &mut device.time_zone,
-                &[
-                    (DisplayTimeZone::Device, "Use device time zone"),
-                    (DisplayTimeZone::Utc, "UTC"),
-                ],
-            ),
+            "automatic_time_zone" => {
+                let mut automatic = device.time_zone == DisplayTimeZone::Device;
+                let before = automatic;
+                toggle(ui, row, &mut automatic, palette);
+                if automatic != before {
+                    device.time_zone = if automatic {
+                        DisplayTimeZone::Device
+                    } else {
+                        device
+                            .manual_time_zone
+                            .map(DisplayTimeZone::Named)
+                            .unwrap_or(DisplayTimeZone::Utc)
+                    };
+                }
+            }
+            "time_zone" => {
+                ui.add_enabled_ui(device.time_zone != DisplayTimeZone::Device, |ui| {
+                    egui::ComboBox::from_id_salt(row.id)
+                        .selected_text(device.time_zone.label())
+                        .width(ui.available_width())
+                        .height(320.0)
+                        .show_ui(ui, |ui| {
+                            for &zone in chrono_tz::TZ_VARIANTS.iter() {
+                                if ui
+                                    .selectable_label(
+                                        device.time_zone.label() == zone.name(),
+                                        zone.name(),
+                                    )
+                                    .clicked()
+                                {
+                                    device.manual_time_zone = Some(zone);
+                                    device.time_zone = DisplayTimeZone::Named(zone);
+                                }
+                            }
+                        });
+                });
+            }
             "new_tab_search" => toggle(ui, row, &mut device.new_tab_search, palette),
             "auto_hide_tabs" => toggle(ui, row, &mut device.auto_hide_tabs, palette),
             "default_page" => pick(

@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Localization — spec-187
+
+- Added full, short, numeric and relative date formats and explicit IANA
+  time zones alongside automatic device time.
+
 ### Multilingual spellcheck — spec-186
 
 - Added local Spellbook dictionaries with a multi-select Preferences menu.

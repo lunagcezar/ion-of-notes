@@ -103,6 +103,12 @@ const PREFERENCES_ROWS: &[SettingsRow] = &[
         description: "Choose a 12-hour or 24-hour clock.",
     },
     SettingsRow {
+        id: "text_direction",
+        section: "Language and time",
+        title: "Text direction",
+        description: "The browser editor supports right-to-left writing. The native editor currently uses left-to-right text layout.",
+    },
+    SettingsRow {
         id: "spellchecker",
         section: "Language and time",
         title: "Spellchecker languages",
@@ -121,10 +127,16 @@ const PREFERENCES_ROWS: &[SettingsRow] = &[
         description: "Choose how dates appear throughout the desktop app.",
     },
     SettingsRow {
+        id: "automatic_time_zone",
+        section: "Language and time",
+        title: "Set time zone automatically",
+        description: "Follow your device time zone for dates and times shown in the editor.",
+    },
+    SettingsRow {
         id: "time_zone",
         section: "Language and time",
         title: "Time zone",
-        description: "Use your device time zone or show timestamps in UTC.",
+        description: "Choose the time zone used when automatic detection is off.",
     },
     SettingsRow {
         id: "new_tab_search",

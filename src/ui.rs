@@ -68,7 +68,8 @@ pub use edit_queue::{CommitPlan, PendingEdits, execute_plan, plan_for};
 pub use emoji_categories::{EmojiCategory, category_for, localized_name};
 pub use emoji_picker::emoji_variants;
 pub use format::{
-    DateStyle, DisplayTimeZone, format_number, format_timestamp, format_timestamp_with,
+    DateStyle, DisplayTimeZone, format_number, format_timestamp, format_timestamp_at,
+    format_timestamp_with,
 };
 pub use icon_catalog::{EMOJI, ICON_FONT_FAMILY, ICONS, catalog_matches, warmup_batch};
 pub use icons::page_icon_letter;
