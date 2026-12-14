@@ -9,6 +9,8 @@ use axum::response::{IntoResponse, Response};
 const HTML: &str = include_str!("assets/app.html");
 const JS: &str = include_str!("assets/app.js");
 const CSS: &str = include_str!("assets/app.css");
+const MANIFEST: &str = include_str!("assets/app.webmanifest");
+const PUSH_WORKER: &str = include_str!("assets/push-worker.js");
 
 const CSP: &str = "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
                    style-src 'self'; script-src 'self'; frame-ancestors 'none'";
@@ -23,6 +25,14 @@ pub(super) async fn app_js() -> Response {
 
 pub(super) async fn app_css() -> Response {
     asset("text/css; charset=utf-8", CSS)
+}
+
+pub(super) async fn app_manifest() -> Response {
+    asset("application/manifest+json", MANIFEST)
+}
+
+pub(super) async fn push_worker() -> Response {
+    asset("text/javascript; charset=utf-8", PUSH_WORKER)
 }
 
 fn asset(content_type: &'static str, body: &'static str) -> Response {

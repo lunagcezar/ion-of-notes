@@ -11,6 +11,77 @@
   let searchSeq = 0;
   const narrowViewport = matchMedia("(max-width: 720px)");
   const preferences = { direction: "auto", compact: false, closePageList: true };
+  let pushBrowser = null;
+
+  async function setupPush() {
+    const token = state.token;
+    pushBrowser = null;
+    $("enable-push").disabled = true;
+    $("disable-push").disabled = true;
+    if (!isSecureContext || baseUrl() !== location.origin || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      return status("Browser push requires this workspace on a supported secure browser.", "push-status");
+    }
+    try {
+      const settings = await api("/api/v2/auth/push");
+      if (!settings.public_key) return status("Browser push is not configured on this server.", "push-status");
+      const registration = await navigator.serviceWorker.register("/push-worker.js");
+      await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription();
+      if (state.token !== token) return;
+      const key = Uint8Array.from(atob(settings.public_key.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+      pushBrowser = { registration, key, subscription };
+      $("enable-push").disabled = false;
+      $("disable-push").disabled = !subscription;
+      status("", "push-status");
+    } catch (error) {
+      status(error.message, "push-status");
+    }
+  }
+
+  async function enablePush() {
+    const browser = pushBrowser;
+    if (!browser) return;
+    $("enable-push").disabled = true;
+    try {
+      if (browser.subscription && browser.subscription.options.applicationServerKey
+          && String(new Uint8Array(browser.subscription.options.applicationServerKey)) !== String(browser.key)) {
+        throw new Error("The server push key changed. Disable browser push and enable it again.");
+      }
+      browser.subscription ||= await browser.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: browser.key,
+      });
+      if (pushBrowser !== browser) return;
+      await api("/api/v2/auth/push", {
+        method: "POST",
+        body: JSON.stringify(browser.subscription),
+      });
+      status("Browser push enabled for this session.", "push-status");
+    } catch (error) {
+      status(error.message, "push-status");
+    } finally {
+      if (pushBrowser === browser) {
+        $("enable-push").disabled = false;
+        $("disable-push").disabled = !browser.subscription;
+      }
+    }
+  }
+
+  async function disablePush() {
+    const browser = pushBrowser;
+    if (!browser) return;
+    $("disable-push").disabled = true;
+    try {
+      await api("/api/v2/auth/push", { method: "DELETE" });
+      if (browser.subscription) await browser.subscription.unsubscribe();
+      browser.subscription = null;
+      status("Browser push disabled.", "push-status");
+    } catch (error) {
+      status(error.message, "push-status");
+    } finally {
+      if (pushBrowser === browser) $("disable-push").disabled = !browser.subscription;
+    }
+  }
 
   function setPageList(open) {
     $("workspace").classList.toggle("pages-open", open);
@@ -86,6 +157,7 @@
     $("auth").classList.add("hidden");
     $("workspace").classList.remove("hidden");
     $("logout").classList.remove("hidden");
+    setupPush();
   }
 
   async function signIn() {
@@ -121,6 +193,7 @@
     }
     sessionStorage.removeItem("ion-token");
     state.token = "";
+    pushBrowser = null;
     state.page = null;
     showAuth();
   }
@@ -320,6 +393,8 @@
   });
   $("login").addEventListener("click", signIn);
   $("logout").addEventListener("click", signOut);
+  $("enable-push").addEventListener("click", enablePush);
+  $("disable-push").addEventListener("click", disablePush);
   $("create").addEventListener("click", createPage);
   $("search").addEventListener("input", search);
   $("change-password").addEventListener("click", changePassword);

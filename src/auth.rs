@@ -145,6 +145,13 @@ pub struct AccountDevice {
     pub current: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct BrowserSubscription {
+    pub member: String,
+    pub session: String,
+    pub subscription: webpush::Subscription,
+}
+
 /// Persistence port for accounts and sessions.
 pub trait AuthStore: Send + Sync {
     fn find_account(&self, email: &str) -> io::Result<Option<Account>>;

@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Browser push — spec-190
+
+- Added optional VAPID-backed mention and reply alerts for the browser
+  client. A service worker can show alerts while the workspace is closed.
+
 ### Mobile browser preferences — spec-189
 
 - Added responsive page navigation and per-device browser preferences for

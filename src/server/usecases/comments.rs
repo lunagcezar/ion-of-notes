@@ -94,6 +94,7 @@ pub(in crate::server) fn create_comment(
         data: serde_json::json!({ "page_id": page_id, "parent": comment.parent }).to_string(),
     });
     server.enqueue_comment_email(&page_id, &comment);
+    server.enqueue_comment_push(&page_id, &comment);
     server
         .realtime()
         .publish_comment(page_id, comment.created_by.id.clone(), comment.id.clone());

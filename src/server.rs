@@ -27,6 +27,7 @@ use std::time::Duration;
 
 mod authentication;
 mod authorization;
+mod browser_push;
 pub use authorization::ReadView;
 
 /// Immutable workspace + collaboration pair used by read-only HTTP paths
@@ -293,6 +294,7 @@ pub struct WorkspaceServer {
     runtime: Runtime,
     webhooks: WebhookRuntime,
     notification_emails: Option<std::sync::mpsc::SyncSender<NotificationEmail>>,
+    browser_push: Option<browser_push::BrowserPush>,
     realtime: realtime::RealtimeHub,
     crdt: crdt::CrdtStore,
     /// Published immutable read snapshot; updated by writes (spec-151).
@@ -610,6 +612,7 @@ impl WorkspaceServer {
                 outbox_durable: true,
             },
             notification_emails: None,
+            browser_push: None,
             realtime: realtime::RealtimeHub::new(256),
             crdt: crdt::CrdtStore::new(),
             snapshot_cell: Arc::new(std::sync::RwLock::new(None)),

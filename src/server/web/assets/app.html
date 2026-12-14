@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>ion-of-notes</title>
     <link rel="stylesheet" href="/app.css" />
+    <link rel="manifest" href="/app.webmanifest" />
   </head>
   <body>
     <section id="auth" class="auth">
@@ -42,6 +43,9 @@
           </label>
           <label class="row"><input id="compact-editor" type="checkbox" /> Compact editor spacing</label>
           <label class="row"><input id="close-page-list" type="checkbox" /> Close the page list after selecting a page on mobile</label>
+          <button id="enable-push" type="button" disabled>Enable browser push</button>
+          <button id="disable-push" type="button" class="secondary" disabled>Disable browser push</button>
+          <p id="push-status" class="status" role="status"></p>
         </details>
         <section class="account">
           <button id="logout" class="secondary">Sign out</button>

@@ -30,6 +30,35 @@ impl WorkspaceServer {
         if self.collab.email_notification_members.is_empty() {
             return;
         }
+        let recipients = self.comment_recipients(comment);
+
+        for member in self.collab.members.iter().filter(|member| {
+            recipients.contains(member.id.as_str())
+                && self.collab.email_notification_members.contains(&member.id)
+                && self.member_page_access(&member.id, page_id) != crate::collab::Access::None
+        }) {
+            if sender
+                .try_send(NotificationEmail {
+                    recipient: member.email.clone(),
+                    member_id: member.id.clone(),
+                    page_id: page_id.to_string(),
+                    idempotency_key: crate::auth::hash_token(&format!(
+                        "{}/{}",
+                        comment.id, member.id
+                    )),
+                })
+                .is_err()
+            {
+                tracing::warn!("comment email delivery queue unavailable");
+                break;
+            }
+        }
+    }
+
+    pub(in crate::server) fn comment_recipients<'a>(
+        &'a self,
+        comment: &'a CommentDto,
+    ) -> HashSet<&'a str> {
         let mut recipients: HashSet<&str> = comment
             .rich_text
             .iter()
@@ -54,28 +83,8 @@ impl WorkspaceServer {
                 .map(|previous| previous.created_by.id.as_str()),
         );
 
-        for member in self.collab.members.iter().filter(|member| {
-            recipients.contains(member.id.as_str())
-                && member.id != comment.created_by.id
-                && self.collab.email_notification_members.contains(&member.id)
-                && self.member_page_access(&member.id, page_id) != crate::collab::Access::None
-        }) {
-            if sender
-                .try_send(NotificationEmail {
-                    recipient: member.email.clone(),
-                    member_id: member.id.clone(),
-                    page_id: page_id.to_string(),
-                    idempotency_key: crate::auth::hash_token(&format!(
-                        "{}/{}",
-                        comment.id, member.id
-                    )),
-                })
-                .is_err()
-            {
-                tracing::warn!("comment email delivery queue unavailable");
-                break;
-            }
-        }
+        recipients.remove(comment.created_by.id.as_str());
+        recipients
     }
 }
 

@@ -202,6 +202,9 @@ impl WorkspaceServer {
             collab.members.retain(|item| item.id != member.id);
             collab.email_notification_members.remove(&member.id);
             collab.profile_avatars.remove(&member.id);
+            collab
+                .browser_subscriptions
+                .retain(|_, subscription| subscription.member != member.id);
             let shared_name = collab
                 .members
                 .iter()

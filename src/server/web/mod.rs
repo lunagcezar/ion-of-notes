@@ -113,6 +113,8 @@ pub fn router_with_server(server: Arc<Mutex<WorkspaceServer>>) -> Router {
         .route("/app", get(web_app::app_html))
         .route("/app.js", get(web_app::app_js))
         .route("/app.css", get(web_app::app_css))
+        .route("/app.webmanifest", get(web_app::app_manifest))
+        .route("/push-worker.js", get(web_app::push_worker))
         .route("/ws/workspace/{id}", get(ws_handler))
         .fallback(handle)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
@@ -139,6 +141,7 @@ pub fn serve_axum(addr: &str, server: WorkspaceServer) -> std::io::Result<()> {
         println!("ion-of-notes API listening on http://{local}");
         let shared = Arc::new(Mutex::new(server));
         super::email_notifications::configure_resend(&shared);
+        super::browser_push::configure(&shared);
         spawn_webhook_worker(Arc::clone(&shared));
         axum::serve(
             listener,

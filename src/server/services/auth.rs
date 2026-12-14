@@ -409,6 +409,9 @@ impl WorkspaceServer {
         request_id: &str,
         connection: &Connection,
     ) -> HandlerResult<Option<ApiResponse>> {
+        if path == "/api/v2/auth/push" {
+            return ok(self.handle_browser_push(request, connection, request_id));
+        }
         if path == "/api/v2/auth/account" || path == "/api/v2/auth/account/sessions" {
             return ok(self.handle_account(request, path, request_id, connection));
         }

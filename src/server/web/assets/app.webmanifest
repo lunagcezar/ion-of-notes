@@ -1,0 +1,10 @@
+{
+  "id": "/app",
+  "name": "ion-of-notes",
+  "short_name": "ion-of-notes",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f7f5",
+  "theme_color": "#232323"
+}

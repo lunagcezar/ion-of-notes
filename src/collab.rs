@@ -295,6 +295,9 @@ pub struct CollabState {
     pub(crate) email_notification_members: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) profile_avatars: std::collections::BTreeMap<String, crate::model::ProfileAvatar>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) browser_subscriptions:
+        std::collections::BTreeMap<String, crate::auth::BrowserSubscription>,
 }
 
 impl Default for CollabState {
@@ -349,6 +352,7 @@ impl CollabState {
             invites: Vec::new(),
             email_notification_members: Default::default(),
             profile_avatars: Default::default(),
+            browser_subscriptions: Default::default(),
         }
     }
 

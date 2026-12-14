@@ -61,6 +61,89 @@ fn error(response: &ApiResponse) -> ApiError {
 }
 
 #[test]
+fn push_subscription_uses_an_authenticated_session_and_rejects_private_endpoints() {
+    let (mut server, auth) = server_with_account();
+    server.collab.members[1].role = Role::Member;
+    let guest = server.collab.members[1].clone();
+    auth.upsert_account(&Account {
+        id: "push-writer".into(),
+        member_id: guest.id,
+        email: guest.email.clone(),
+        password_hash: hash_password("guest-secret").unwrap(),
+        created_at: now_iso(),
+    })
+    .unwrap();
+    let session: SessionResponse =
+        common::data(&login(&mut server, "owner@workspace.local", "secret"));
+    let response = server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Post,
+        "/api/v2/auth/push",
+        Some(
+            serde_json::json!({
+                "endpoint": "https://127.0.0.1/private",
+                "keys": {"auth": "invalid", "p256dh": "invalid"}
+            })
+            .to_string(),
+        ),
+    ));
+    assert_eq!(response.status, 400);
+    let settings = server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Get,
+        "/api/v2/auth/push",
+        None,
+    ));
+    let status: serde_json::Value = common::data(&settings);
+    assert!(status["public_key"].is_null());
+
+    let writer: SessionResponse = common::data(&login(&mut server, &guest.email, "guest-secret"));
+    let (send, receive) = std::sync::mpsc::sync_channel(4);
+    let key = webpush::VapidKey::generate();
+    server.set_browser_push_queue(key.public_key().into(), send);
+    let browser = webpush::UserAgent::generate();
+    let subscription = browser.subscription("https://fcm.googleapis.com/fcm/send/test");
+    let registered = server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Post,
+        "/api/v2/auth/push",
+        Some(serde_json::to_string(&subscription).unwrap()),
+    ));
+    assert_eq!(registered.status, 200, "{}", registered.body);
+    let mention = serde_json::json!({
+        "parent": { "type": "page_id", "page_id": "p-home" },
+        "rich_text": [{
+            "type": "mention", "mention": { "type": "user", "id": session.member_id },
+            "annotations": ion_of_notes::model::Annotations::default(), "plain_text": "@owner"
+        }]
+    })
+    .to_string();
+    let post = |server: &mut WorkspaceServer| {
+        server.handle(&common::v2_request_as(
+            &writer.token,
+            Method::Post,
+            "/api/v2/comments",
+            Some(mention.clone()),
+        ))
+    };
+    assert_eq!(post(&mut server).status, 201);
+    assert_eq!(receive.try_recv().unwrap().1, "p-home");
+    assert_eq!(
+        server
+            .handle(&common::v2_request_as(
+                &session.token,
+                Method::Delete,
+                "/api/v2/auth/push",
+                None,
+            ))
+            .status,
+        200
+    );
+    assert_eq!(post(&mut server).status, 201);
+    assert!(receive.try_recv().is_err());
+}
+
+#[test]
 fn email_activity_requires_opt_in_and_an_authorized_relevant_comment() {
     let (mut server, auth) = server_with_account();
     server.collab.members[1].role = Role::Member;

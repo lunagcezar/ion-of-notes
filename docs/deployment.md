@@ -361,3 +361,18 @@ Comment creation remains independent of email delivery. See the
 
 For Compose, add the sender environment setting and mount the optional
 provider secret through a Compose override for the app service.
+
+## 14. Optional browser push
+
+Generate a VAPID key pair once with a compatible Web Push utility such as
+`npx web-push generate-vapid-keys --json`. Store the private Base64URL key
+in an owner-readable file and point `ION_OF_NOTES_VAPID_KEY_FILE` at it.
+Set `ION_OF_NOTES_VAPID_SUBJECT` to an operator contact such as
+`mailto:admin@example.com`. Keep the same key across restarts.
+
+On HTTPS, sign in at `/app` and enable browser push under Browser preferences.
+Use Add to Home Screen on iOS or iPadOS and enable notifications from the
+installed web app. The service worker can display workspace alerts while the
+page is closed, subject to the browser and operating system's permissions.
+Alerts contain generic text and require a live account session. Delivery is
+best effort. [Web Push on iOS and iPadOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
