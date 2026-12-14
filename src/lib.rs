@@ -33,6 +33,8 @@ pub mod remote;
 pub mod screenshot;
 pub mod server;
 pub mod shortcuts;
+#[cfg(feature = "spelling")]
+pub mod spelling;
 pub mod store;
 pub mod templates;
 #[cfg(feature = "desktop")]

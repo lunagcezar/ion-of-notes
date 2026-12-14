@@ -11,6 +11,7 @@ default-run = "ion-of-notes"
 # `--no-default-features` so they do not link eframe/egui/wgpu.
 default = ["desktop"]
 desktop = [
+    "spelling",
     "dep:eframe",
     "dep:egui",
     "dep:egui_material_icons",
@@ -21,6 +22,7 @@ desktop = [
     "dep:arboard",
     "dep:flate2",
 ]
+spelling = ["dep:spellbook", "dep:unicode-segmentation"]
 # Optional external stores (spec-137). Enable with `--features postgres,redis`.
 postgres = ["dep:postgres"]
 redis = ["dep:redis"]
@@ -33,6 +35,8 @@ egui_material_icons = { version = "0.9", default-features = false, features = ["
 emoji = { version = "0.2", features = ["pt"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+spellbook = { version = "0.4.2", optional = true }
+unicode-segmentation = { version = "1.13", optional = true }
 image = { version = "0.25", default-features = false, features = [
     "png",
     "jpeg",

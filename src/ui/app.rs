@@ -152,6 +152,8 @@ impl RemoteState {
 
 /// Settings dialog and preference state.
 pub(super) struct SettingsState {
+    pub spelling: std::sync::Arc<crate::spelling::SpellChecker>,
+    pub spelling_error: Option<String>,
     pub account: super::account::AccountState,
     pub device: super::device_preferences::DevicePreferences,
     pub open: bool,
@@ -683,6 +685,7 @@ impl NotionApp {
         } else {
             PeekMode::default()
         };
+        let (spelling, spelling_error) = super::spellcheck::load(&device.dictionaries);
         Self {
             client,
             last_committed: workspace.clone(),
@@ -751,6 +754,8 @@ impl NotionApp {
             },
             notifications: Default::default(),
             settings: SettingsState {
+                spelling: std::sync::Arc::new(spelling),
+                spelling_error,
                 account: Default::default(),
                 device,
                 open: matches!(

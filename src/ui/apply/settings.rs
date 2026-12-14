@@ -45,6 +45,18 @@ impl NotionApp {
                 Err(error) => self.settings.status = Some(error.to_string()),
             },
             Command::SetDevicePreferences(device) => self.set_device_preferences(device),
+            Command::PickSpellingDictionaries => {
+                if let Some(files) = rfd::FileDialog::new()
+                    .add_filter("Hunspell dictionaries", &["aff"])
+                    .pick_files()
+                {
+                    let mut device = self.settings.device.clone();
+                    for file in files {
+                        device.dictionaries.insert(file, true);
+                    }
+                    self.set_device_preferences(device);
+                }
+            }
             Command::PreviewNotification => self.notifications.preview(),
             Command::DismissNotification => self.notifications.dismiss(),
             Command::OpenShortcuts => {
@@ -259,6 +271,11 @@ impl NotionApp {
         }
         if device.language != self.settings.device.language {
             crate::i18n::set_locale(&device.language);
+        }
+        if device.dictionaries != self.settings.device.dictionaries {
+            let (spelling, error) = super::super::spellcheck::load(&device.dictionaries);
+            self.settings.spelling = std::sync::Arc::new(spelling);
+            self.settings.spelling_error = error;
         }
         self.settings.theme_dirty = device.theme != self.settings.device.theme
             || device.high_contrast != self.settings.device.high_contrast;

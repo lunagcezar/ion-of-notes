@@ -38,6 +38,7 @@ mod render;
 mod search_cache;
 mod settings_search;
 mod sidebar_rows;
+mod spellcheck;
 mod switcher;
 mod undo;
 mod view;

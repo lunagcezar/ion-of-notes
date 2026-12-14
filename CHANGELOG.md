@@ -6,6 +6,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Multilingual spellcheck — spec-186
+
+- Added local Spellbook dictionaries with a multi-select Preferences menu.
+  Import UTF-8 Hunspell `.aff` files with their matching `.dic` files.
+- The desktop marks unrecognized words in editable prose and offers
+  replacements. A word accepted by any selected dictionary is accepted.
+
 ### Personal settings — specs 184–185
 
 - Centered controls against their complete setting descriptions, including

@@ -352,6 +352,7 @@ pub(super) enum Command {
     ConfirmAccountDeletion(bool),
     SetAccountConfirmation(String),
     SetDevicePreferences(super::device_preferences::DevicePreferences),
+    PickSpellingDictionaries,
     PreviewNotification,
     DismissNotification,
     OpenShortcuts,
@@ -755,6 +756,7 @@ impl Command {
             | Command::ConfirmAccountDeletion(_)
             | Command::SetAccountConfirmation(_)
             | Command::SetDevicePreferences(_)
+            | Command::PickSpellingDictionaries
             | Command::PreviewNotification
             | Command::DismissNotification
             | Command::OpenShortcuts

@@ -106,7 +106,7 @@ const PREFERENCES_ROWS: &[SettingsRow] = &[
         id: "spellchecker",
         section: "Language and time",
         title: "Spellchecker languages",
-        description: "Dictionary selection requires a spelling engine.",
+        description: "Choose one or more local dictionaries for multilingual editing.",
     },
     SettingsRow {
         id: "week_start",

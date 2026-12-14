@@ -477,7 +477,7 @@ pub(super) fn render_block(
                 job.wrap.max_width = wrap_width;
                 ui.fonts_mut(|fonts| fonts.layout_job(job))
             };
-            let output = egui::TextEdit::multiline(text)
+            let mut output = egui::TextEdit::multiline(text)
                 .id(edit_id)
                 .font(font.clone())
                 .frame(egui::Frame::NONE)
@@ -488,6 +488,15 @@ pub(super) fn render_block(
                 .text_color(palette.text)
                 .layouter(&mut layouter)
                 .show(ui);
+            if !locked && block.kind != BlockKind::Code {
+                crate::ui::spellcheck::mark_and_suggest(
+                    ui,
+                    &mut output,
+                    text,
+                    &view.settings.spelling,
+                    palette.danger,
+                );
+            }
             let remote: &[&Awareness] = remote_cursors
                 .get(block_id_for_edit.as_str())
                 .map(Vec::as_slice)

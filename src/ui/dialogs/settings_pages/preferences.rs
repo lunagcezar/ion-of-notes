@@ -81,6 +81,44 @@ pub(in crate::ui::dialogs) fn render_preferences(
                 )
                 .or(device.time_format);
             }
+            "spellchecker" => {
+                let enabled = device
+                    .dictionaries
+                    .values()
+                    .filter(|enabled| **enabled)
+                    .count();
+                let label = match enabled {
+                    0 => "Select dictionaries".to_string(),
+                    1 => "1 dictionary selected".to_string(),
+                    count => format!("{count} dictionaries selected"),
+                };
+                egui::ComboBox::from_id_salt(row.id)
+                    .selected_text(label)
+                    .width(ui.available_width())
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .show_ui(ui, |ui| {
+                        for (path, enabled) in &mut device.dictionaries {
+                            let name = path
+                                .file_stem()
+                                .unwrap_or(path.as_os_str())
+                                .to_string_lossy();
+                            ui.checkbox(enabled, name);
+                        }
+                        if ui
+                            .button("Add dictionary files…")
+                            .on_hover_text(
+                                "Choose .aff files with matching .dic files in the same folder",
+                            )
+                            .clicked()
+                        {
+                            ui.close();
+                            commands.push(Command::PickSpellingDictionaries);
+                        }
+                        if let Some(error) = &settings.spelling_error {
+                            ui.colored_label(palette.danger, error);
+                        }
+                    });
+            }
             "date_style" => pick(
                 ui,
                 row,

@@ -134,6 +134,8 @@ impl NotionApp {
                 selected: self.search.selected,
             },
             settings: SettingsView {
+                spelling: self.settings.spelling.clone(),
+                spelling_error: self.settings.spelling_error.clone(),
                 account: self.settings.account.view.clone(),
                 device: self.settings.device.clone(),
                 open: self.settings.open,
