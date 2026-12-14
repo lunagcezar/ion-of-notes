@@ -15,6 +15,16 @@ impl NotionApp {
             // ---- Tabs / "+" switcher ----------------------------------
             Command::OpenNewTab => {
                 self.close_overlays();
+                if !self.settings.device.new_tab_search {
+                    let page = self
+                        .settings
+                        .device
+                        .default_page(&self.workspace, Some(&self.current_page));
+                    if !page.is_empty() {
+                        self.open_in_tab(page);
+                    }
+                    return;
+                }
                 self.refresh_members();
                 self.new_tab_open = true;
                 self.new_tab_query.clear();

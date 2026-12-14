@@ -7,6 +7,7 @@
 
 mod account;
 mod ai;
+mod controls;
 mod offline;
 mod people;
 mod preferences;
@@ -21,5 +22,4 @@ pub(super) use preferences::render_preferences;
 pub(super) use server::render_server_settings;
 pub(super) use workspace::render_workspace_settings;
 
-pub(super) use super::super::widgets::{info_row, section_heading};
-pub(super) use super::settings::display_row;
+pub(super) use super::super::widgets::section_heading;

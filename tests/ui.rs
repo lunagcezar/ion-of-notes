@@ -843,8 +843,10 @@ fn settings_rows_filter_inside_the_open_section() {
     assert_eq!(visible_rows("Preferences", "   ").len(), all.len());
 
     let language = visible_rows("Preferences", "language");
-    assert_eq!(language.len(), 1);
-    assert_eq!(language[0].id, "language");
+    assert_eq!(
+        language.iter().map(|row| row.id).collect::<Vec<_>>(),
+        vec!["language", "spellchecker"]
+    );
 
     let export = visible_rows("General", "export");
     assert!(export.iter().any(|row| row.id == "data_export"));
@@ -1892,4 +1894,27 @@ fn block_undo_patch_restores_only_the_edited_block() {
 fn account_settings_are_searchable_in_their_own_section() {
     assert!(section_matches("user id", "Account", "Manage your profile"));
     assert!(visible_rows("Account", "support access").is_empty());
+}
+
+#[test]
+fn preferences_find_device_controls_and_format_dates_in_utc() {
+    for query in [
+        "spellchecker",
+        "search in new tabs",
+        "mobile",
+        "date format",
+        "time zone",
+    ] {
+        assert!(!visible_rows("Preferences", query).is_empty(), "{query}");
+    }
+    use ion_of_notes::ui::{DateStyle, DisplayTimeZone, format_timestamp_with};
+    assert_eq!(
+        format_timestamp_with(
+            "2026-12-14T21:18:00-03:00",
+            ion_of_notes::model::TimeFormat::Hour24,
+            DateStyle::Iso,
+            DisplayTimeZone::Utc
+        ),
+        "2026-12-15 00:18",
+    );
 }

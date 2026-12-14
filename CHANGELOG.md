@@ -11,6 +11,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Account settings show the active identity, preferred name, user ID and
   signed-in sessions. Members can revoke other sessions and confirm permanent
   account deletion with their email address. The server preserves its owner.
+- Preferences use dropdown menus for theme, language, formatting, time zone
+  and the default page. Device choices are persisted separately from shared
+  workspace data. Desktop controls include comment entry behavior and tab
+  visibility while editing.
 
 ### Comments - spec-183 anchor rebasing, block undo and async local persistence
 

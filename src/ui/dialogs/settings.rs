@@ -19,14 +19,14 @@ use super::settings_pages::{
 };
 
 use crate::ui::constants::{
-    CHIP_HEIGHT, CHIP_WIDTH, DIALOG_INSET, DIALOG_RADIUS, FONT_CAPTION, FONT_CLOSE, FONT_ROW,
-    FONT_TITLE, ICON_SIZE, RADIUS_PILL, ROW_HEIGHT, ROW_RADIUS, SETTINGS_CLOSE_INSET,
-    SETTINGS_CLOSE_SIZE, SETTINGS_CONTENT_MIN_WIDTH, SETTINGS_CONTENT_PADDING, SETTINGS_MAX_HEIGHT,
-    SETTINGS_MAX_WIDTH, SETTINGS_MIN_HEIGHT, SETTINGS_MIN_WIDTH, SETTINGS_NAV_GAP,
-    SETTINGS_NAV_ICON_INSET, SETTINGS_NAV_LABEL_INSET, SETTINGS_PADDING, SETTINGS_RAIL_PADDING_Y,
-    SETTINGS_RAIL_WIDTH, SETTINGS_SEARCH_HEIGHT, SETTINGS_SEARCH_ICON_INSET,
-    SETTINGS_SEARCH_TEXT_INSET, SETTINGS_SEARCH_WIDTH, SIDEBAR_CONTENT_PADDING, SPACE_4, SPACE_8,
-    SPACE_14, SPACE_26, SPACE_32, SPACE_46, SPACE_120, STROKE_HAIRLINE,
+    DIALOG_INSET, DIALOG_RADIUS, FONT_CAPTION, FONT_CLOSE, FONT_ROW, FONT_TITLE, ICON_SIZE,
+    RADIUS_PILL, ROW_HEIGHT, ROW_RADIUS, SETTINGS_CLOSE_INSET, SETTINGS_CLOSE_SIZE,
+    SETTINGS_CONTENT_MIN_WIDTH, SETTINGS_CONTENT_PADDING, SETTINGS_MAX_HEIGHT, SETTINGS_MAX_WIDTH,
+    SETTINGS_MIN_HEIGHT, SETTINGS_MIN_WIDTH, SETTINGS_NAV_GAP, SETTINGS_NAV_ICON_INSET,
+    SETTINGS_NAV_LABEL_INSET, SETTINGS_PADDING, SETTINGS_RAIL_PADDING_Y, SETTINGS_RAIL_WIDTH,
+    SETTINGS_SEARCH_HEIGHT, SETTINGS_SEARCH_ICON_INSET, SETTINGS_SEARCH_TEXT_INSET,
+    SETTINGS_SEARCH_WIDTH, SIDEBAR_CONTENT_PADDING, SPACE_4, SPACE_8, SPACE_26, SPACE_120,
+    STROKE_HAIRLINE,
 };
 
 /// A settings navigation row with a leading glyph, as in the reference
@@ -206,6 +206,7 @@ pub(crate) fn render_settings(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
+    let popup_was_open = egui::Popup::is_any_open(ctx);
     let screen = ctx.viewport_rect();
     let size = Vec2::new(
         (screen.width() - 2.0 * DIALOG_INSET).clamp(SETTINGS_MIN_WIDTH, SETTINGS_MAX_WIDTH),
@@ -410,7 +411,6 @@ pub(crate) fn render_settings(
                                     "Preferences" => render_preferences(
                                         ui,
                                         &view.settings,
-                                        &view.server,
                                         palette,
                                         commands,
                                         &rows,
@@ -424,7 +424,7 @@ pub(crate) fn render_settings(
                                         &rows,
                                     ),
                                     "Offline" => {
-                                        render_offline_settings(ui, ws, palette, &rows)
+                                        render_offline_settings(ui, ws, &view.settings, palette, &rows)
                                     }
                                     "People" => render_people_settings(
                                         ui,
@@ -494,6 +494,7 @@ pub(crate) fn render_settings(
         render_account_confirmation(ctx, &view.settings.account, palette, commands);
     } else if let Some(inner) = resp
         && ctx.input(|i| i.pointer.any_click())
+        && !popup_was_open
         && !egui::Popup::is_any_open(ctx)
         && ctx.input(|i| {
             i.pointer
@@ -503,48 +504,4 @@ pub(crate) fn render_settings(
     {
         commands.push(Command::CloseSettings);
     }
-}
-
-/// A read-only preference row (label, description and a value chip on the
-/// right), matching the two-column rows in the reference preferences window.
-pub(super) fn display_row(
-    ui: &mut egui::Ui,
-    title: &str,
-    description: &str,
-    value: &str,
-    palette: &Palette,
-) {
-    let (rect, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), SPACE_46), Sense::hover());
-    ui.painter().text(
-        rect.min + Vec2::new(0.0, SPACE_14),
-        Align2::LEFT_CENTER,
-        title,
-        FontId::proportional(FONT_CAPTION),
-        palette.text,
-    );
-    ui.painter().text(
-        rect.min + Vec2::new(0.0, SPACE_32),
-        Align2::LEFT_CENTER,
-        description,
-        FontId::proportional(FONT_CAPTION),
-        palette.muted,
-    );
-    let chip = Rect::from_min_size(
-        Pos2::new(rect.max.x - CHIP_WIDTH, rect.min.y + SPACE_8),
-        Vec2::new(CHIP_WIDTH, CHIP_HEIGHT),
-    );
-    ui.painter().rect_stroke(
-        chip,
-        CornerRadius::same(ROW_RADIUS),
-        Stroke::new(STROKE_HAIRLINE, palette.border),
-        egui::StrokeKind::Inside,
-    );
-    ui.painter().text(
-        chip.center(),
-        Align2::CENTER_CENTER,
-        value,
-        FontId::proportional(FONT_CAPTION),
-        palette.text,
-    );
 }

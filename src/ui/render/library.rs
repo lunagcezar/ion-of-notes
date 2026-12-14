@@ -9,7 +9,6 @@ use egui::{Align2, Color32, CornerRadius, FontId, Layout, Rect, Sense, Stroke, V
 use std::collections::HashSet;
 
 use super::super::commands::{Command, NewTabChoice, PeekMode, SidebarCmd};
-use super::super::format::format_timestamp;
 use super::super::icons::{
     draw_arrow_right, draw_close, draw_link, draw_page, draw_star, icon_button,
 };
@@ -292,7 +291,7 @@ fn render_library_table(
                             metrics::LIBRARY_ROW_HEIGHT / 2.0,
                         ),
                     Align2::LEFT_CENTER,
-                    format_timestamp(&page.updated_at, view.settings.time_format),
+                    view.settings.timestamp(&page.updated_at),
                     FontId::proportional(metrics::FONT_CAPTION),
                     palette.muted,
                 );
@@ -374,12 +373,9 @@ fn render_library_table(
                             .color(palette.text),
                     );
                     ui.label(
-                        egui::RichText::new(format_timestamp(
-                            &page.updated_at,
-                            view.settings.time_format,
-                        ))
-                        .size(metrics::FONT_MICRO)
-                        .color(palette.muted),
+                        egui::RichText::new(view.settings.timestamp(&page.updated_at))
+                            .size(metrics::FONT_MICRO)
+                            .color(palette.muted),
                     );
                 });
                 if response.double_clicked() {

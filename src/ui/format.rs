@@ -6,6 +6,21 @@
 use chrono::NaiveDateTime;
 
 use crate::model::{NumberFormat, TimeFormat};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DateStyle {
+    #[default]
+    Readable,
+    Iso,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DisplayTimeZone {
+    #[default]
+    Device,
+    Utc,
+}
 
 /// The separators used by a number format. `Automatic` follows the active
 /// locale in one place instead of scattering locale checks through the UI.
@@ -67,14 +82,40 @@ pub fn format_number(value: f64, format: NumberFormat) -> String {
 /// `Nov 09, 2026 03:00` shape and ISO-8601 are accepted; anything else is
 /// returned unchanged.
 pub fn format_timestamp(value: &str, format: TimeFormat) -> String {
+    format_timestamp_with(
+        value,
+        format,
+        DateStyle::default(),
+        DisplayTimeZone::default(),
+    )
+}
+
+/// Apply the date, clock and time zone preferences to an existing timestamp.
+pub fn format_timestamp_with(
+    value: &str,
+    format: TimeFormat,
+    date: DateStyle,
+    zone: DisplayTimeZone,
+) -> String {
+    let pattern = match (date, format) {
+        (DateStyle::Readable, TimeFormat::Hour24) => "%b %d, %Y %H:%M",
+        (DateStyle::Readable, TimeFormat::Hour12) => "%b %d, %Y %-I:%M %p",
+        (DateStyle::Iso, TimeFormat::Hour24) => "%Y-%m-%d %H:%M",
+        (DateStyle::Iso, TimeFormat::Hour12) => "%Y-%m-%d %-I:%M %p",
+    };
     let trimmed = value.trim();
     // ISO-8601 from the v2 API carries an offset and sub-second precision.
     // Convert it to the machine's local timezone before formatting.
     if let Ok(timestamp) = chrono::DateTime::parse_from_rfc3339(trimmed) {
-        let local = timestamp.with_timezone(&chrono::Local);
-        return match format {
-            TimeFormat::Hour24 => local.format("%b %d, %Y %H:%M").to_string(),
-            TimeFormat::Hour12 => local.format("%b %d, %Y %-I:%M %p").to_string(),
+        return match zone {
+            DisplayTimeZone::Device => timestamp
+                .with_timezone(&chrono::Local)
+                .format(pattern)
+                .to_string(),
+            DisplayTimeZone::Utc => timestamp
+                .with_timezone(&chrono::Utc)
+                .format(pattern)
+                .to_string(),
         };
     }
     let parsed = NaiveDateTime::parse_from_str(trimmed, "%b %d, %Y %H:%M")
@@ -83,8 +124,5 @@ pub fn format_timestamp(value: &str, format: TimeFormat) -> String {
     let Ok(timestamp) = parsed else {
         return value.to_string();
     };
-    match format {
-        TimeFormat::Hour24 => timestamp.format("%b %d, %Y %H:%M").to_string(),
-        TimeFormat::Hour12 => timestamp.format("%b %d, %Y %-I:%M %p").to_string(),
-    }
+    timestamp.format(pattern).to_string()
 }

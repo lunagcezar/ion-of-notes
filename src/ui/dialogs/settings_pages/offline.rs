@@ -4,14 +4,15 @@ use crate::i18n;
 use crate::model::Workspace;
 use crate::ui::constants as metrics;
 
-use super::super::super::format::format_timestamp;
 use super::super::super::palette::Palette;
 use super::super::super::settings_search::SettingsRow;
+use super::super::super::view::SettingsView;
 use super::super::super::widgets::toggle_button;
 use super::section_heading;
 pub(in crate::ui::dialogs) fn render_offline_settings(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
+    settings: &SettingsView,
     palette: &Palette,
     rows: &[&SettingsRow],
 ) {
@@ -55,12 +56,9 @@ pub(in crate::ui::dialogs) fn render_offline_settings(
                         ui.label(egui::RichText::new(&page.title).color(palette.text));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
-                                egui::RichText::new(format_timestamp(
-                                    &page.updated_at,
-                                    ws.settings.time_format,
-                                ))
-                                .size(metrics::FONT_MICRO)
-                                .color(palette.muted),
+                                egui::RichText::new(settings.timestamp(&page.updated_at))
+                                    .size(metrics::FONT_MICRO)
+                                    .color(palette.muted),
                             );
                         });
                     });

@@ -135,14 +135,21 @@ impl NotionApp {
             },
             settings: SettingsView {
                 account: self.settings.account.view.clone(),
+                device: self.settings.device.clone(),
                 open: self.settings.open,
                 page: self.settings.page.clone(),
                 query: self.settings.query.clone(),
                 status: self.settings.status.clone(),
-                language: self.settings.language.clone(),
-                number_format: self.workspace.settings.number_format,
-                time_format: self.workspace.settings.time_format,
-                dark: self.settings.dark,
+                number_format: self
+                    .settings
+                    .device
+                    .number_format
+                    .unwrap_or(self.workspace.settings.number_format),
+                time_format: self
+                    .settings
+                    .device
+                    .time_format
+                    .unwrap_or(self.workspace.settings.time_format),
                 table_view: self.settings.table_view,
                 font_style: self.settings.font_style,
                 full_width: self.settings.full_width,
@@ -593,12 +600,7 @@ impl NotionApp {
         self.workspace = workspace;
         self.comments.borrow_mut().invalidate();
         self.last_committed = self.workspace.clone();
-        self.current_page = self
-            .workspace
-            .pages
-            .first()
-            .map(|page| page.id.clone())
-            .unwrap_or_default();
+        self.current_page = self.settings.device.default_page(&self.workspace, None);
         self.tabs = if self.current_page.is_empty() {
             Vec::new()
         } else {
@@ -632,11 +634,7 @@ impl NotionApp {
         self.workspace = target.clone();
         self.comments.borrow_mut().invalidate();
         self.last_committed = target.clone();
-        self.current_page = target
-            .pages
-            .first()
-            .map(|page| page.id.clone())
-            .unwrap_or_default();
+        self.current_page = self.settings.device.default_page(&target, None);
         self.tabs = if self.current_page.is_empty() {
             Vec::new()
         } else {

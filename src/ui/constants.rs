@@ -88,6 +88,7 @@ pub(crate) const SETTINGS_NAV_ICON_INSET: f32 = SPACE_12;
 pub(crate) const SETTINGS_NAV_LABEL_INSET: f32 = SPACE_38;
 /// Gap between the settings rail search and the navigation list.
 pub(crate) const SETTINGS_NAV_GAP: f32 = SPACE_14;
+pub(crate) const SETTINGS_CONTROL_WIDTH: f32 = 180.0;
 /// Height of the sidebar search field.
 pub(crate) const SIDEBAR_SEARCH_HEIGHT: f32 = SPACE_34;
 /// Height of the settings rail search field.
@@ -129,9 +130,6 @@ pub(crate) const SETTINGS_MIN_HEIGHT: f32 = 420.0;
 pub(crate) const SETTINGS_MAX_HEIGHT: f32 = 720.0;
 pub(crate) const DIALOG_RADIUS: u8 = 10;
 pub(crate) const DIALOG_INSET: f32 = 40.0;
-pub(crate) const CHIP_WIDTH: f32 = 150.0;
-pub(crate) const LANGUAGE_CHIP_WIDTH: f32 = 170.0;
-pub(crate) const CHIP_HEIGHT: f32 = SPACE_26;
 
 // ---- Content page and breadcrumbs ----------------------------------------
 

@@ -151,7 +151,18 @@ pub(crate) fn render_title_bar(
         }
         ui.add_space(SPACE_12);
 
-        for (i, tab_id) in view.tabs.iter().enumerate() {
+        let focus_in_editor = ui.ctx().data(|data| {
+            data.get_temp::<bool>(egui::Id::unique("block_editor_focused"))
+                .unwrap_or(false)
+        });
+        let pointer_on_bar = ui.input(|input| {
+            input
+                .pointer
+                .hover_pos()
+                .is_some_and(|position| position.y <= h)
+        });
+        let hide_tabs = view.settings.device.auto_hide_tabs && focus_in_editor && !pointer_on_bar;
+        for (i, tab_id) in view.tabs.iter().enumerate().filter(|_| !hide_tabs) {
             let active = i == view.active_tab;
             let label = if view.library_open && active {
                 "Library".to_string()

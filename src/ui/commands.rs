@@ -6,7 +6,7 @@
 //! in `ui::app` (SRP, spec-017).
 
 use crate::collab::{Access, Role};
-use crate::model::{BlockKind, NumberFormat, TimeFormat, Workspace};
+use crate::model::{BlockKind, Workspace};
 use egui::Pos2;
 
 use super::block_selection::BlockFormat;
@@ -346,13 +346,11 @@ pub(super) enum Command {
     SetSettingsStatus(String),
     ExportWorkspace,
     ExportMembers,
-    SetLanguage(String),
     Account(super::account::AccountAction),
     SetAccountName(String),
     ConfirmAccountDeletion(bool),
     SetAccountConfirmation(String),
-    SetNumberFormat(NumberFormat),
-    SetTimeFormat(TimeFormat),
+    SetDevicePreferences(super::device_preferences::DevicePreferences),
     OpenShortcuts,
     CloseShortcuts,
     ZoomIn,
@@ -514,6 +512,7 @@ impl Command {
                 | Command::RestorePage(_)
                 | Command::ResetWorkspace
                 | Command::ActivateNewTab(_)
+                | Command::OpenNewTab
                 | Command::ActivateSelectedNewTab
                 | Command::OpenVersionHistory
                 | Command::RestoreVersion(_)
@@ -747,13 +746,11 @@ impl Command {
             | Command::SetSettingsStatus(_)
             | Command::ExportWorkspace
             | Command::ExportMembers
-            | Command::SetLanguage(_)
             | Command::Account(_)
             | Command::SetAccountName(_)
             | Command::ConfirmAccountDeletion(_)
             | Command::SetAccountConfirmation(_)
-            | Command::SetNumberFormat(_)
-            | Command::SetTimeFormat(_)
+            | Command::SetDevicePreferences(_)
             | Command::OpenShortcuts
             | Command::CloseShortcuts
             | Command::ZoomIn

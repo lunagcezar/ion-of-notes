@@ -11,7 +11,6 @@ use egui::{CornerRadius, Pos2, Rect, Sense, Vec2};
 use super::super::super::commands::Command;
 use super::super::super::emoji_categories::EmojiCategory;
 use super::super::super::emoji_picker::picker_content;
-use super::super::super::format::format_timestamp;
 use super::super::super::icons::{
     draw_attachment, draw_close, draw_comment, draw_ellipsis, draw_emoji, draw_mention,
     icon_button, send_button,
@@ -105,8 +104,6 @@ pub(super) fn render_comment_composer(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_12;
         let _ = super::super::super::widgets::avatar(ui, "L", "L", SPACE_32, palette);
-        let has_text =
-            !input.trim().is_empty() || !view.inline_comment_attachment.trim().is_empty();
         let mention_input = input.clone();
         let mut input = input;
         let icons = 1
@@ -115,18 +112,33 @@ pub(super) fn render_comment_composer(
             + 1; // mentions
         let icons_width = icons as f32 * SPACE_32 + SPACE_8;
         let width = (ui.available_width() - icons_width - SPACE_12).max(COMMENT_COMPOSER_MIN_WIDTH);
-        if ui
-            .add(
-                egui::TextEdit::multiline(&mut input)
-                    .desired_rows(1)
-                    .desired_width(width)
-                    .hint_text(context.hint())
-                    .text_color(palette.text)
-                    .frame(egui::Frame::NONE),
-            )
-            .changed()
-        {
+        let newline = if view.settings.device.enter_new_line {
+            egui::Modifiers::NONE
+        } else {
+            egui::Modifiers::SHIFT
+        };
+        let edit = ui.add(
+            egui::TextEdit::multiline(&mut input)
+                .return_key(egui::KeyboardShortcut::new(newline, egui::Key::Enter))
+                .desired_rows(1)
+                .desired_width(width)
+                .hint_text(context.hint())
+                .text_color(palette.text)
+                .frame(egui::Frame::NONE),
+        );
+        let has_text =
+            !input.trim().is_empty() || !view.inline_comment_attachment.trim().is_empty();
+        if edit.changed() {
             commands.push(set_input(input));
+        }
+        let send_with_key = edit.has_focus()
+            && ui.input_mut(|input| {
+                input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)
+                    || (!view.settings.device.enter_new_line
+                        && input.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+            });
+        if send_with_key && has_text {
+            commands.push(send.clone());
         }
         ui.allocate_ui_with_layout(
             Vec2::new(icons_width, SPACE_32),
@@ -404,12 +416,9 @@ fn render_comment_row(
                                 .color(palette.text),
                         );
                         ui.label(
-                            egui::RichText::new(format_timestamp(
-                                &comment.created_at,
-                                view.settings.time_format,
-                            ))
-                            .size(FONT_CAPTION)
-                            .color(palette.muted),
+                            egui::RichText::new(view.settings.timestamp(&comment.created_at))
+                                .size(FONT_CAPTION)
+                                .color(palette.muted),
                         );
                         if comment.resolved {
                             ui.label(

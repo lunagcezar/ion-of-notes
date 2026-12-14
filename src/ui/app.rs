@@ -153,11 +153,11 @@ impl RemoteState {
 /// Settings dialog and preference state.
 pub(super) struct SettingsState {
     pub account: super::account::AccountState,
+    pub device: super::device_preferences::DevicePreferences,
     pub open: bool,
     pub page: String,
     pub query: String,
     pub status: Option<String>,
-    pub language: String,
     pub dark: bool,
     pub theme_dirty: bool,
     pub table_view: bool,
@@ -357,21 +357,24 @@ impl NotionApp {
         catalog: Option<crate::model::WorkspaceCatalog>,
         catalog_path: Option<PathBuf>,
     ) -> Self {
+        let mut device = if screenshot.is_some() {
+            super::device_preferences::DevicePreferences::default()
+        } else {
+            super::device_preferences::DevicePreferences::load()
+        };
         let initial_locale =
-            std::env::var("ION_OF_NOTES_LOCALE").unwrap_or_else(|_| "en".to_string());
+            std::env::var("ION_OF_NOTES_LOCALE").unwrap_or_else(|_| device.language.clone());
         crate::i18n::set_locale(&initial_locale);
         let language = crate::i18n::current_locale();
+        device.language = language.clone();
         if let app::DesktopApi::Local(server) = client.api_mut() {
             // The local transport is still store-backed; keep the debounced
             // page commit off the egui thread (spec-183).
             server.enable_async_persistence();
         }
-        let current_page = workspace
-            .pages
-            .first()
-            .map(|p| p.id.clone())
-            .unwrap_or_default();
-        apply_theme(&cc.egui_ctx, true);
+        let current_page = device.default_page(&workspace, None);
+        let dark = device.theme.is_dark(&cc.egui_ctx);
+        apply_theme(&cc.egui_ctx, dark, device.high_contrast);
         // A harmless demo hook: with ION_OF_NOTES_SHOW set, one of the opened
         // states from the reference pictures is shown on startup. Normal runs
         // (and the rebuild check) never set it.
@@ -747,6 +750,7 @@ impl NotionApp {
             },
             settings: SettingsState {
                 account: Default::default(),
+                device,
                 open: matches!(
                     demo.as_str(),
                     "settings"
@@ -771,8 +775,7 @@ impl NotionApp {
                 },
                 query: String::new(),
                 status: None,
-                language,
-                dark: true,
+                dark,
                 theme_dirty: false,
                 table_view: true,
                 font_style: FontStyle::Default,
@@ -997,8 +1000,10 @@ impl eframe::App for NotionApp {
             egui::TextEdit::store_state(&ctx, edit_id, state);
             ctx.memory_mut(|memory| memory.request_focus(edit_id));
         }
-        if self.settings.theme_dirty {
-            apply_theme(&ctx, self.settings.dark);
+        let dark = self.settings.device.theme.is_dark(&ctx);
+        if self.settings.theme_dirty || dark != self.settings.dark {
+            self.settings.dark = dark;
+            apply_theme(&ctx, dark, self.settings.device.high_contrast);
             self.settings.theme_dirty = false;
         }
         if self.settings.zoom_dirty {
@@ -1031,9 +1036,6 @@ impl eframe::App for NotionApp {
         let block_editor_focused = ctx.data(|data| {
             data.get_temp::<bool>(egui::Id::unique("block_editor_focused"))
                 .unwrap_or(false)
-        });
-        ctx.data_mut(|data| {
-            data.insert_temp(egui::Id::unique("block_editor_focused"), false);
         });
         let (actions, consumed) = collect_shortcuts(&ctx, popup_open, block_editor_focused);
         if !consumed.is_empty() {
@@ -1143,7 +1145,8 @@ impl eframe::App for NotionApp {
             }
         }
 
-        let palette = Palette::for_theme(self.settings.dark);
+        let palette = Palette::for_theme(self.settings.dark)
+            .with_high_contrast(self.settings.device.high_contrast);
         let view = self.view_state();
         let sidebar_t = ctx.animate_bool_with_time(
             egui::Id::unique("sidebar_open_anim"),
@@ -1180,6 +1183,9 @@ impl eframe::App for NotionApp {
                 );
             });
 
+        ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::unique("block_editor_focused"), false);
+        });
         if view.sidebar_open {
             egui::Panel::left("sidebar")
                 .exact_size(SIDEBAR_WIDTH)
@@ -1328,6 +1334,18 @@ impl eframe::App for NotionApp {
         // Screenshot previews are disposable and never touch the real store.
         if self.screenshot.is_none() {
             self.commit_edits(f64::MAX, true);
+            if !self.remote.is_remote()
+                && self.settings.device.start_page
+                    == super::device_preferences::StartPage::LastVisited
+            {
+                self.settings.device.last_page = Some((
+                    self.workspace.settings.id.clone(),
+                    self.current_page.clone(),
+                ));
+                if let Err(error) = self.settings.device.save() {
+                    tracing::warn!(%error, "could not remember the last visited page");
+                }
+            }
         }
     }
 }

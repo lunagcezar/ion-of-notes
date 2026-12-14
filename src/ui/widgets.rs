@@ -208,26 +208,6 @@ pub(super) fn reaction_chip(
     response
 }
 
-/// A compact label/value row used by the workspace summary.
-pub(super) fn info_row(ui: &mut egui::Ui, label: &str, value: &str, palette: &Palette) {
-    ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(label)
-                .size(FONT_CAPTION)
-                .strong()
-                .color(palette.text),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                egui::RichText::new(value)
-                    .size(FONT_CAPTION)
-                    .color(palette.muted),
-            );
-        });
-    });
-    ui.add_space(SPACE_6);
-}
-
 /// A compact window frame shared by the popovers.
 pub(super) fn popover_frame(palette: &Palette) -> egui::Frame {
     egui::Frame::NONE

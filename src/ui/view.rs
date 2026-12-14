@@ -72,18 +72,28 @@ pub(super) struct ServerView {
 #[derive(Clone)]
 pub(super) struct SettingsView {
     pub(super) account: super::account::AccountView,
+    pub(super) device: super::device_preferences::DevicePreferences,
     pub(super) open: bool,
     pub(super) page: String,
     pub(super) query: String,
     pub(super) status: Option<String>,
-    pub(super) language: String,
     pub(super) number_format: crate::model::NumberFormat,
     pub(super) time_format: crate::model::TimeFormat,
-    pub(super) dark: bool,
     pub(super) table_view: bool,
     pub(super) font_style: FontStyle,
     pub(super) full_width: bool,
     pub(super) small_text: bool,
+}
+
+impl SettingsView {
+    pub(super) fn timestamp(&self, value: &str) -> String {
+        super::format::format_timestamp_with(
+            value,
+            self.time_format,
+            self.device.date_style,
+            self.device.time_zone,
+        )
+    }
 }
 
 /// A snapshot of non-workspace app state passed to pure render functions.

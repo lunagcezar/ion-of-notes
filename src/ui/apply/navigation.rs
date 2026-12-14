@@ -5,7 +5,6 @@ use crate::templates;
 
 use super::super::app::NotionApp;
 use super::super::commands::{Command, SidebarCmd};
-use super::super::palette::apply_theme;
 impl NotionApp {
     pub(super) fn apply_navigation(
         &mut self,
@@ -148,9 +147,14 @@ impl NotionApp {
             Command::CloseTemplates => self.templates_open = false,
             Command::ApplyTemplate(id) => self.apply_template(&id),
             Command::ToggleTheme => {
-                self.settings.dark = !self.settings.dark;
-                self.settings.theme_dirty = true;
-                apply_theme(ctx, self.settings.dark);
+                use super::super::device_preferences::ThemeChoice;
+                let mut device = self.settings.device.clone();
+                device.theme = if self.settings.dark {
+                    ThemeChoice::Light
+                } else {
+                    ThemeChoice::Dark
+                };
+                self.set_device_preferences(device);
             }
             Command::Sidebar(SidebarCmd::Toggle) => self.sidebar_open = !self.sidebar_open,
             Command::SetTableView(table) => self.settings.table_view = table,

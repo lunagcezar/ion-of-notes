@@ -43,16 +43,7 @@ impl NotionApp {
                 }
                 Err(error) => self.settings.status = Some(error.to_string()),
             },
-            Command::SetLanguage(locale) => {
-                crate::i18n::set_locale(&locale);
-                self.settings.language = locale;
-            }
-            Command::SetNumberFormat(format) => {
-                self.workspace.settings.number_format = format;
-            }
-            Command::SetTimeFormat(format) => {
-                self.workspace.settings.time_format = format;
-            }
+            Command::SetDevicePreferences(device) => self.set_device_preferences(device),
             Command::OpenShortcuts => {
                 self.close_overlays();
                 self.shortcuts_open = true;
@@ -251,5 +242,24 @@ impl NotionApp {
             Command::SetFontStyle(style) => self.settings.font_style = style,
             other => debug_assert!(false, "unexpected settings command: {other:?}"),
         }
+    }
+
+    pub(super) fn set_device_preferences(
+        &mut self,
+        device: super::super::device_preferences::DevicePreferences,
+    ) {
+        if self.screenshot.is_none()
+            && let Err(error) = device.save()
+        {
+            self.settings.status = Some(format!("Could not save preferences. {error}"));
+            return;
+        }
+        if device.language != self.settings.device.language {
+            crate::i18n::set_locale(&device.language);
+        }
+        self.settings.theme_dirty = device.theme != self.settings.device.theme
+            || device.high_contrast != self.settings.device.high_contrast;
+        self.settings.device = device;
+        self.settings.status = None;
     }
 }

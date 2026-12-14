@@ -80,6 +80,18 @@ impl Palette {
     pub fn for_theme(dark: bool) -> Self {
         if dark { Self::dark() } else { Self::light() }
     }
+
+    pub(super) fn with_high_contrast(mut self, enabled: bool) -> Self {
+        if enabled {
+            self.muted = self.text;
+            self.border = if self.dark {
+                Color32::GRAY
+            } else {
+                Color32::DARK_GRAY
+            };
+        }
+        self
+    }
 }
 
 /// Stable chip colors for the three known statuses plus a neutral fallback.
@@ -244,9 +256,9 @@ pub fn strong_font(size: f32) -> FontId {
     }
 }
 
-pub(super) fn apply_theme(ctx: &egui::Context, dark: bool) {
+pub(super) fn apply_theme(ctx: &egui::Context, dark: bool, high_contrast: bool) {
     install_fonts(ctx);
-    let palette = Palette::for_theme(dark);
+    let palette = Palette::for_theme(dark).with_high_contrast(high_contrast);
     let theme = if dark {
         egui::Theme::Dark
     } else {

@@ -9,7 +9,6 @@ use crate::ui::constants as metrics;
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Sense, Vec2};
 
 use super::super::commands::{Command, FontStyle, SidebarCmd};
-use super::super::format::format_timestamp;
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
 use super::super::widgets::{SurfaceKind, menu_button, surface_frame, toggle_button};
@@ -374,7 +373,7 @@ pub(crate) fn render_version_history(
                             format!(
                                 "{} · {}",
                                 version.actor,
-                                format_timestamp(&version.updated_at, view.settings.time_format)
+                                view.settings.timestamp(&version.updated_at)
                             ),
                             FontId::proportional(metrics::FONT_MICRO),
                             palette.muted,
