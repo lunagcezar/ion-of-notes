@@ -85,4 +85,5 @@ pub use render::{app_bar_left_width, index_cursors, selection_rects};
 pub use search_cache::SearchCache;
 pub use settings_search::{SettingsRow, rows_for, section_matches, settings_matches, visible_rows};
 pub use sidebar_rows::{TreeRow, visible_tree_rows};
+pub use spellcheck::mark_and_suggest;
 pub use undo::{UndoCapture, UndoEntry};

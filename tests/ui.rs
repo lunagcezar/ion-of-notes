@@ -1,5 +1,28 @@
 //! Tests for the UI's public visual helpers (public API only).
 
+#[test]
+fn idle_prose_block_paints_spelling_marks_without_focus_or_hover() {
+    use egui::{Color32, Context, RawInput, TextEdit};
+    use ion_of_notes::spelling::SpellChecker;
+    use std::sync::Arc;
+
+    let mut checker = SpellChecker::default();
+    checker.add("SET UTF-8\n", "1\nhello\n").unwrap();
+    let checker = Arc::new(checker);
+    let mut text = String::from("hello helllo");
+    let ctx = Context::default();
+    let mut output = ctx.run_ui(RawInput::default(), |ui| {
+        let mut edit = TextEdit::singleline(&mut text).show(ui);
+        assert!(!edit.response.has_focus());
+        assert!(!edit.response.hovered());
+        ion_of_notes::ui::mark_and_suggest(ui, &mut edit, &mut text, &checker, Color32::RED, true);
+    });
+    output.textures_delta.clear();
+    assert!(output.shapes.iter().any(|shape| {
+        matches!(shape.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == Color32::RED)
+    }));
+}
+
 use ion_of_notes::client::Client;
 use ion_of_notes::model::{
     Block, BlockKind, BlockReaction, Comment, CommentAnchor, CommentDisplayName, CommentDto,

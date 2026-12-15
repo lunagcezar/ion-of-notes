@@ -488,13 +488,14 @@ pub(super) fn render_block(
                 .text_color(palette.text)
                 .layouter(&mut layouter)
                 .show(ui);
-            if !locked && block.kind != BlockKind::Code {
+            if block.kind != BlockKind::Code {
                 crate::ui::spellcheck::mark_and_suggest(
                     ui,
                     &mut output,
                     text,
                     &view.settings.spelling,
                     palette.danger,
+                    !locked,
                 );
             }
             let remote: &[&Awareness] = remote_cursors

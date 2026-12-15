@@ -52,17 +52,17 @@ struct CheckedText {
     errors: Arc<Vec<Range<usize>>>,
 }
 
-pub(super) fn mark_and_suggest(
+/// Paint spelling marks in a text editor and offer replacements when editable.
+pub fn mark_and_suggest(
     ui: &egui::Ui,
     output: &mut egui::text_edit::TextEditOutput,
     text: &mut String,
     checker: &Arc<SpellChecker>,
     color: egui::Color32,
+    editable: bool,
 ) {
     if checker.is_empty()
-        || (!output.response.has_focus()
-            && !output.response.hovered()
-            && !output.response.context_menu_opened())
+        || (!ui.is_rect_visible(output.text_clip_rect) && !output.response.context_menu_opened())
     {
         return;
     }
@@ -108,6 +108,9 @@ pub(super) fn mark_and_suggest(
         }
     }
 
+    if !editable {
+        return;
+    }
     let target = key.with("target");
     if output.response.secondary_clicked()
         && let Some(pointer) = output.response.interact_pointer_pos()
