@@ -14,7 +14,7 @@ use super::super::view::ViewState;
 use super::super::widgets::{SurfaceKind, menu_button, surface_frame, toggle_button};
 
 fn action_items(view: &ViewState) -> Vec<(String, &'static str, Command)> {
-    vec![
+    let mut items = vec![
         (i18n::t("copy_link"), "Ctrl+L", Command::CopyLink),
         (i18n::t("copy_page_contents"), "", Command::CopyPageContents),
         (i18n::t("duplicate"), "Ctrl+D", Command::DuplicatePage),
@@ -40,11 +40,6 @@ fn action_items(view: &ViewState) -> Vec<(String, &'static str, Command)> {
             Command::SetPageStatus(i18n::t("suggest_unavailable")),
         ),
         (i18n::t("use_with_ai"), "", Command::OpenAiChat),
-        (
-            i18n::t("notify_me"),
-            "Comments",
-            Command::SetPageStatus(i18n::t("notify_unavailable")),
-        ),
         (i18n::t("archive"), "", Command::TogglePageArchive),
         (
             i18n::t("move_to_trash"),
@@ -61,7 +56,30 @@ fn action_items(view: &ViewState) -> Vec<(String, &'static str, Command)> {
             "",
             Command::SetPageStatus(i18n::t("more_unavailable")),
         ),
-    ]
+    ];
+    if let Some(profile) = &view.settings.account.profile
+        && !profile.email.is_empty()
+        && !view.settings.account.busy
+    {
+        let page = view.current_page.clone();
+        let follows = profile.followed_pages.contains(&page);
+        items.insert(
+            9,
+            (
+                if follows {
+                    "Unfollow page"
+                } else {
+                    "Follow page updates"
+                }
+                .to_string(),
+                "Email digest",
+                Command::Account(crate::ui::account::AccountAction::FollowPage(
+                    page, !follows,
+                )),
+            ),
+        );
+    }
+    items
 }
 
 pub(crate) fn render_page_actions(

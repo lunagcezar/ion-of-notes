@@ -304,6 +304,10 @@ pub struct CollabState {
         std::collections::BTreeMap<String, crate::auth::BrowserSubscription>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) weekly_digests: std::collections::BTreeMap<String, DigestSchedule>,
+    #[serde(default)]
+    pub(crate) page_update_digests: std::collections::BTreeMap<String, DigestSchedule>,
+    #[serde(default)]
+    pub(crate) page_follows: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -376,6 +380,8 @@ impl CollabState {
             profile_avatars: Default::default(),
             browser_subscriptions: Default::default(),
             weekly_digests: Default::default(),
+            page_update_digests: Default::default(),
+            page_follows: Default::default(),
         }
     }
 

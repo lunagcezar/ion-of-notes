@@ -14,6 +14,8 @@ pub(super) enum AccountAction {
     Revoke(Option<String>),
     EmailNotifications(bool),
     WeeklyDigest(bool),
+    PageUpdateDigest(bool),
+    FollowPage(String, bool),
     TestEmail,
     Delete(String),
 }
@@ -30,6 +32,8 @@ impl AccountAction {
             Self::Revoke(id) => client.revoke_other_sessions(id.as_deref())?,
             Self::EmailNotifications(enabled) => client.set_email_notifications(enabled)?,
             Self::WeeklyDigest(enabled) => client.set_weekly_digest(enabled)?,
+            Self::PageUpdateDigest(enabled) => client.set_page_update_digest(enabled)?,
+            Self::FollowPage(page, enabled) => client.set_page_follow(&page, enabled)?,
             Self::TestEmail => {
                 client.send_test_email()?;
             }

@@ -16,7 +16,15 @@ struct AccountInput {
     session_id: Option<String>,
     email_notifications: Option<bool>,
     weekly_digest: Option<bool>,
+    page_update_digest: Option<bool>,
+    page_follow: Option<PageFollowInput>,
     avatar: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PageFollowInput {
+    page_id: String,
+    enabled: bool,
 }
 
 impl WorkspaceServer {
@@ -80,6 +88,20 @@ impl WorkspaceServer {
                         .flatten()
                         .map(|test| test.status()),
                     weekly_digest: signed_in && self.collab.weekly_digests.contains_key(&member.id),
+                    page_update_digest: signed_in
+                        && self.collab.page_update_digests.contains_key(&member.id),
+                    followed_pages: if signed_in {
+                        self.collab
+                            .page_follows
+                            .get(&member.id)
+                            .into_iter()
+                            .flatten()
+                            .filter(|id| self.can_read_page(connection, id))
+                            .cloned()
+                            .collect()
+                    } else {
+                        Vec::new()
+                    },
                     user_id: member.id,
                     name: member.name,
                     email: if signed_in {
@@ -114,11 +136,17 @@ impl WorkspaceServer {
             if name.is_none()
                 && input.email_notifications.is_none()
                 && input.weekly_digest.is_none()
+                && input.page_update_digest.is_none()
+                && input.page_follow.is_none()
                 && input.avatar.is_none()
             {
                 return invalid("Supply a profile or email notification preference.");
             }
-            if (input.email_notifications.is_some() || input.weekly_digest.is_some()) && !signed_in
+            if (input.email_notifications.is_some()
+                || input.weekly_digest.is_some()
+                || input.page_update_digest.is_some()
+                || input.page_follow.is_some())
+                && !signed_in
             {
                 return error(
                     401,
@@ -126,7 +154,9 @@ impl WorkspaceServer {
                     "Sign in to manage email notifications.".into(),
                 );
             }
-            if (input.email_notifications == Some(true) || input.weekly_digest == Some(true))
+            if (input.email_notifications == Some(true)
+                || input.weekly_digest == Some(true)
+                || input.page_update_digest == Some(true))
                 && self.notification_emails.is_none()
             {
                 return error(
@@ -136,6 +166,27 @@ impl WorkspaceServer {
                 );
             }
             let mut collab = self.collab.clone();
+            if let Some(follow) = input.page_follow {
+                let pages = collab.page_follows.entry(member.id.clone()).or_default();
+                if follow.enabled {
+                    if !self.can_read_page(connection, &follow.page_id) {
+                        return error(
+                            403,
+                            CODE_UNAUTHORIZED,
+                            "You cannot follow this page.".into(),
+                        );
+                    }
+                    if pages.len() >= 500 && !pages.contains(&follow.page_id) {
+                        return invalid("You can follow up to 500 pages.");
+                    }
+                    pages.insert(follow.page_id);
+                } else {
+                    pages.remove(&follow.page_id);
+                }
+                if pages.is_empty() {
+                    collab.page_follows.remove(&member.id);
+                }
+            }
             if let Some(avatar) = input.avatar {
                 if avatar.is_empty() {
                     collab.profile_avatars.remove(&member.id);
@@ -170,6 +221,18 @@ impl WorkspaceServer {
                 }
                 Some(false) => {
                     collab.weekly_digests.remove(&member.id);
+                }
+                None => {}
+            }
+            match input.page_update_digest {
+                Some(true) => {
+                    collab
+                        .page_update_digests
+                        .entry(member.id.clone())
+                        .or_insert_with(|| crate::collab::DigestSchedule::new(chrono::Utc::now()));
+                }
+                Some(false) => {
+                    collab.page_update_digests.remove(&member.id);
                 }
                 None => {}
             }
@@ -227,6 +290,8 @@ impl WorkspaceServer {
             collab.members.retain(|item| item.id != member.id);
             collab.email_notification_members.remove(&member.id);
             collab.weekly_digests.remove(&member.id);
+            collab.page_update_digests.remove(&member.id);
+            collab.page_follows.remove(&member.id);
             collab.profile_avatars.remove(&member.id);
             collab
                 .browser_subscriptions

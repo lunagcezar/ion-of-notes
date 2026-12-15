@@ -12,6 +12,7 @@ use crate::auth::EmailTestStatus;
 pub(in crate::ui::dialogs) fn render_notifications(
     ui: &mut egui::Ui,
     settings: &SettingsView,
+    workspace: &crate::model::WorkspaceSettings,
     palette: &Palette,
     commands: &mut Vec<Command>,
     rows: &[&SettingsRow],
@@ -32,7 +33,7 @@ pub(in crate::ui::dialogs) fn render_notifications(
             "Configured",
         )
     } else if settings.account.busy {
-        ("Checking email delivery on your server.", "Checking?")
+        ("Checking email delivery on your server.", "Checking…")
     } else if account.is_none_or(|profile| profile.email.is_empty()) {
         (
             "Sign in to a self-hosted server to receive notification email.",
@@ -50,7 +51,14 @@ pub(in crate::ui::dialogs) fn render_notifications(
             section_heading(ui, section, palette);
         }
         let email_test = account.and_then(|profile| profile.email_test);
-        let description = if row.id == "email_delivery" {
+        let allowed = match row.id {
+            "email_digest" => workspace.allow_workspace_digest,
+            "email_page_updates" => workspace.allow_page_update_digest,
+            _ => true,
+        };
+        let description = if !allowed {
+            "This digest is paused by your workspace policy."
+        } else if row.id == "email_delivery" {
             delivery.0
         } else if row.id == "email_test" {
             match email_test {
@@ -86,23 +94,20 @@ pub(in crate::ui::dialogs) fn render_notifications(
             "email_delivery" => {
                 ui.colored_label(palette.muted, delivery.1);
             }
-            "email_activity" | "email_digest" => {
-                let digest = row.id == "email_digest";
-                let enabled = account.is_some_and(|profile| {
-                    if digest {
-                        profile.weekly_digest
-                    } else {
-                        profile.email_notifications
-                    }
+            "email_activity" | "email_digest" | "email_page_updates" => {
+                let enabled = account.is_some_and(|profile| match row.id {
+                    "email_digest" => profile.weekly_digest,
+                    "email_page_updates" => profile.page_update_digest,
+                    _ => profile.email_notifications,
                 });
                 let configured = account.is_some_and(|profile| profile.email_delivery_available);
-                if configured || enabled {
+                if (configured && allowed) || enabled {
                     ui.add_enabled_ui(!settings.account.busy, |ui| {
                         if setting_switch(ui, row, enabled, palette) {
-                            let action = if digest {
-                                AccountAction::WeeklyDigest(!enabled)
-                            } else {
-                                AccountAction::EmailNotifications(!enabled)
+                            let action = match row.id {
+                                "email_digest" => AccountAction::WeeklyDigest(!enabled),
+                                "email_page_updates" => AccountAction::PageUpdateDigest(!enabled),
+                                _ => AccountAction::EmailNotifications(!enabled),
                             };
                             commands.push(Command::Account(action));
                         }

@@ -36,6 +36,22 @@ impl<A: RequestTransport> Client<A> {
         self.write_account(Method::Patch, ACCOUNT, json!({ "weekly_digest": enabled }))
     }
 
+    pub fn set_page_update_digest(&mut self, enabled: bool) -> Result<(), ClientError> {
+        self.write_account(
+            Method::Patch,
+            ACCOUNT,
+            json!({ "page_update_digest": enabled }),
+        )
+    }
+
+    pub fn set_page_follow(&mut self, page_id: &str, enabled: bool) -> Result<(), ClientError> {
+        self.write_account(
+            Method::Patch,
+            ACCOUNT,
+            json!({ "page_follow": { "page_id": page_id, "enabled": enabled } }),
+        )
+    }
+
     pub fn send_test_email(&mut self) -> Result<EmailTestStatus, ClientError> {
         let request = self.v2_request(Method::Post, "/api/v2/auth/account/email-test", None)?;
         self.call_v2(request)

@@ -39,6 +39,7 @@ pub(in crate::server) fn create_page(
     let parent = draft.parent;
     let mut page = Page::new(uuid::Uuid::new_v4().to_string(), title, icon);
     page.parent = parent.clone();
+    page.created_by = server.current_actor();
     if let Some(parent_id) = parent.as_deref()
         && let Some(parent_page) = server.workspace.page_mut(parent_id)
     {

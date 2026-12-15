@@ -16,6 +16,7 @@
   const emailSettings = [
     ["email-activity", "email_notifications"],
     ["weekly-digest", "weekly_digest"],
+    ["page-update-digest", "page_update_digest"],
   ];
 
   async function loadEmailSettings() {

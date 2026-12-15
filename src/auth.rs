@@ -136,6 +136,10 @@ pub struct AccountProfile {
     #[serde(default)]
     pub weekly_digest: bool,
     #[serde(default)]
+    pub page_update_digest: bool,
+    #[serde(default)]
+    pub followed_pages: Vec<String>,
+    #[serde(default)]
     pub email_delivery_available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email_test: Option<EmailTestStatus>,

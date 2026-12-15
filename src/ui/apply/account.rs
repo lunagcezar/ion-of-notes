@@ -44,7 +44,7 @@ impl NotionApp {
             self.finish_account_action(result);
         } else if self.settings.account.view.busy {
             ctx.request_repaint_after(std::time::Duration::from_millis(80));
-        } else if self.settings.open
+        } else if (self.settings.open || self.server.connected && self.page_actions_open)
             && self.settings.account.view.profile.is_none()
             && self.settings.account.view.error.is_none()
         {

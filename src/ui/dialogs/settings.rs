@@ -415,7 +415,7 @@ pub(crate) fn render_settings(
                             } else {
                                 match page {
                                     "Account" => render_account(ui, &view.settings.account, palette, commands, &rows),
-                                    "Notifications" => render_notifications(ui, &view.settings, palette, commands, &rows),
+                                    "Notifications" => render_notifications(ui, &view.settings, &ws.settings, palette, commands, &rows),
                                     "AI assistant" => render_ai_settings(
                                         ui,
                                         &view.ai,

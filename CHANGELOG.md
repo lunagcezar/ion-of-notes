@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Page update email ? spec-208
+
+- Resend delivers an optional weekly summary of changes to pages a member created or follows. Workspace owners can disable these summaries without removing member preferences.
+
 ### Workspace imports ? spec-207
 
 - Import files through the file picker or by dropping them into Settings. Exported folders and ZIPs retain page nesting.

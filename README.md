@@ -49,7 +49,7 @@ Everything is written in English and built spec-first (`spec/`) and test-first
 - Yrs CRDT merge for page title and block text, with client-side awareness
   cursors and selections.
 - Optional [Resend email notifications](#set-up-email-notifications-with-resend)
-  for replies, mentions and a weekly workspace digest.
+  for replies, mentions and weekly workspace and page update digests.
 
 ### API and server
 
@@ -331,14 +331,27 @@ Email notifications run on an authenticated server. For Docker Compose:
    at `/app`, choose **Send test email**. Provider acceptance confirms that
    Resend accepted the request. Check the inbox to confirm arrival.
 
-Enable **Replies and mentions** or **Workspace digest** in the same settings.
-The digest runs on Mondays at 08:00 UTC when there is activity to report.
+Enable **Replies and mentions**, **Workspace digest** or **Page updates** in
+the same settings. Weekly digests run on Mondays at 08:00 UTC when there is
+activity to report. **Page updates** covers pages you create and pages you
+follow from their page actions menu. Workspace owners can control both digest
+types in **Settings → Workspace → General → Email policy**.
 
 For a server started directly with `--serve`, set
 `ION_OF_NOTES_EMAIL_FROM` and either `RESEND_API_KEY_FILE` or
 `RESEND_API_KEY` in the server environment, then restart the authenticated
 server. See [optional email notifications](docs/deployment.md#13-optional-email-notifications)
 for sender restrictions and deployment details.
+
+## Import and export workspace content
+
+In the desktop app, open **Settings → Workspace → General → Export** to
+save the Markdown page tree. In **Settings → Workspace → Import**, choose the
+export folder or select or drop one or more files. ZIP archives and exported
+folders preserve the page hierarchy. The importer converts Markdown, UTF-8
+text, CSV, HTML, text-based PDF, DOCX, and EPUB to editable content. PDF import
+requires a text layer. The converted batch must fit the server's 2 MiB
+request limit.
 
 ## Configuration
 

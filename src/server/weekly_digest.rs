@@ -15,6 +15,7 @@ pub struct DigestDelivery {
     pub recipient: String,
     pub idempotency_key: String,
     pub updated_pages: usize,
+    pub page_updates: bool,
     member: String,
     start: i64,
     due: i64,
@@ -50,18 +51,49 @@ impl WorkspaceServer {
         &mut self,
         now: DateTime<Utc>,
     ) -> io::Result<Option<DigestDelivery>> {
-        if !self.workspace.settings.allow_workspace_digest {
-            return Ok(None);
-        }
+        self.claim_digest(now, false)
+    }
+
+    /// Claim a weekly summary limited to pages the recipient created or follows.
+    pub fn claim_page_update_digest(
+        &mut self,
+        now: DateTime<Utc>,
+    ) -> io::Result<Option<DigestDelivery>> {
+        self.claim_digest(now, true)
+    }
+
+    fn claim_digest(
+        &mut self,
+        now: DateTime<Utc>,
+        page_updates: bool,
+    ) -> io::Result<Option<DigestDelivery>> {
+        let (allowed, schedules) = if page_updates {
+            (
+                self.workspace.settings.allow_page_update_digest,
+                &self.collab.page_update_digests,
+            )
+        } else {
+            (
+                self.workspace.settings.allow_workspace_digest,
+                &self.collab.weekly_digests,
+            )
+        };
         let now = now.timestamp();
-        if !self.collab.weekly_digests.values().any(|schedule| {
-            schedule.due <= now && schedule.attempt.as_ref().is_none_or(|job| job.retry <= now)
-        }) {
+        if !allowed
+            || !schedules.values().any(|schedule| {
+                schedule.due <= now && schedule.attempt.as_ref().is_none_or(|job| job.retry <= now)
+            })
+        {
             return Ok(None);
         }
         let mut collab = self.collab.clone();
+        let schedules = if page_updates {
+            &mut collab.page_update_digests
+        } else {
+            &mut collab.weekly_digests
+        };
         let mut changed = false;
-        for (member_id, schedule) in &mut collab.weekly_digests {
+        for (member_id, schedule) in schedules {
             if schedule.due > now {
                 continue;
             }
@@ -73,9 +105,20 @@ impl WorkspaceServer {
             else {
                 continue;
             };
-            let can_read = |page: &str| {
-                self.workspace.page(page).is_some()
-                    && self.member_page_access(member_id, page) != Access::None
+            let eligible = |id: &str| {
+                self.workspace.page(id).is_some_and(|page| {
+                    !page.trashed
+                        && self.member_page_access(member_id, id) != Access::None
+                        && (!page_updates
+                            || page.created_by == *member_id
+                            || (member.role == crate::collab::Role::Owner
+                                && page.created_by == "Workspace Owner")
+                            || self
+                                .collab
+                                .page_follows
+                                .get(member_id)
+                                .is_some_and(|pages| pages.contains(id)))
+                })
             };
             if let Some(attempt) = &schedule.attempt {
                 if attempt.retry > now {
@@ -83,7 +126,7 @@ impl WorkspaceServer {
                 }
                 if now >= attempt.expires
                     || attempt.recipient != member.email
-                    || !attempt.pages.iter().all(|page| can_read(page))
+                    || !attempt.pages.iter().all(|page| eligible(page))
                 {
                     schedule.advance();
                     changed = true;
@@ -106,7 +149,7 @@ impl WorkspaceServer {
                             && change
                                 .occurred_at
                                 .is_some_and(|when| schedule.start <= when && when < schedule.due)
-                            && can_read(&change.page_id)
+                            && eligible(&change.page_id)
                     })
                     .map(|change| change.page_id.clone())
                     .collect();
@@ -130,10 +173,18 @@ impl WorkspaceServer {
             let delivery = DigestDelivery {
                 recipient: attempt.recipient.clone(),
                 idempotency_key: crate::auth::hash_token(&format!(
-                    "digest/{}/{member_id}/{}/{}",
-                    self.workspace.settings.id, schedule.start, schedule.due
+                    "{}/{}/{member_id}/{}/{}",
+                    if page_updates {
+                        "page-update-digest"
+                    } else {
+                        "digest"
+                    },
+                    self.workspace.settings.id,
+                    schedule.start,
+                    schedule.due
                 )),
                 updated_pages: attempt.pages.len(),
+                page_updates,
                 member: member_id.clone(),
                 start: schedule.start,
                 due: schedule.due,
@@ -150,7 +201,12 @@ impl WorkspaceServer {
     /// Advance the schedule after a successful or permanently rejected delivery.
     pub fn complete_weekly_digest(&mut self, delivery: &DigestDelivery) -> io::Result<()> {
         let mut collab = self.collab.clone();
-        if let Some(schedule) = collab.weekly_digests.get_mut(&delivery.member)
+        let schedules = if delivery.page_updates {
+            &mut collab.page_update_digests
+        } else {
+            &mut collab.weekly_digests
+        };
+        if let Some(schedule) = schedules.get_mut(&delivery.member)
             && schedule.due == delivery.due
             && schedule.start == delivery.start
             && schedule.attempt.is_some()

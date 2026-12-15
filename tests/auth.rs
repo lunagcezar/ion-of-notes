@@ -266,7 +266,10 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
             created_at: now_iso(),
         })
         .unwrap();
-    let workspace = Workspace::seed("weekly-digest");
+    let mut workspace = Workspace::seed("weekly-digest");
+    let mut authored = ion_of_notes::model::Page::new("guest-page", "Guest page", "");
+    authored.created_by = guest.id.clone();
+    workspace.add_page(authored).unwrap();
     let make_server_for = |workspace: Workspace, collab| {
         WorkspaceServer::with_stores_and_auth(
             workspace,
@@ -292,6 +295,19 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
     server.set_notification_email_queue(sender);
     assert_eq!(update(&mut server, true).status, 200);
     assert_eq!(update(&mut server, true).status, 200);
+    let follow = server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Patch,
+        "/api/v2/auth/account",
+        Some(
+            serde_json::json!({
+                "page_update_digest": true,
+                "page_follow": { "page_id": "p-home", "enabled": true }
+            })
+            .to_string(),
+        ),
+    ));
+    assert_eq!(follow.status, 200);
     let profile: AccountProfile = common::data(&server.handle(&common::v2_request_as(
         &session.token,
         Method::Get,
@@ -299,6 +315,8 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
         None,
     )));
     assert!(profile.weekly_digest);
+    assert!(profile.page_update_digest);
+    assert_eq!(profile.followed_pages, ["p-home"]);
     assert!(!profile.email_notifications);
 
     let due = Utc.with_ymd_and_hms(2026, 12, 14, 8, 0, 0).unwrap();
@@ -306,19 +324,16 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
     fixture["weekly_digests"][&guest.id] = serde_json::json!({
         "start": (due - Duration::days(6)).timestamp(), "due": due.timestamp(),
     });
+    fixture["page_update_digests"][&guest.id] = fixture["weekly_digests"][&guest.id].clone();
     let mut collab: CollabState = serde_json::from_value(fixture).unwrap();
-    let hidden = workspace
-        .pages
-        .iter()
-        .find(|page| page.id != "p-home")
-        .unwrap()
-        .id
-        .clone();
-    collab.shares = vec![Share {
-        page_id: "p-home".into(),
-        subject: guest.id.clone(),
-        access: Access::View,
-    }];
+    collab.shares = ["p-home", "p-projects", "guest-page"]
+        .into_iter()
+        .map(|page| Share {
+            page_id: page.into(),
+            subject: guest.id.clone(),
+            access: Access::View,
+        })
+        .collect();
     let entry = |seq, page: &str, actor: &str| Change {
         seq,
         page_id: page.into(),
@@ -330,11 +345,20 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
         entry(1, "p-home", "m-owner"),
         entry(2, "p-home", "m-owner"),
         entry(3, "p-home", &guest.id),
-        entry(4, &hidden, "m-owner"),
+        entry(4, "p-tasks", "m-owner"),
+        entry(5, "p-projects", "m-owner"),
+        entry(6, "guest-page", "m-owner"),
     ]
     .into();
     let mut disabled = workspace.clone();
     disabled.settings.allow_workspace_digest = false;
+    disabled.settings.allow_page_update_digest = false;
+    assert!(
+        make_server_for(disabled.clone(), collab.clone())
+            .claim_page_update_digest(due)
+            .unwrap()
+            .is_none()
+    );
     assert!(
         make_server_for(disabled, collab.clone())
             .claim_weekly_digest(due)
@@ -350,7 +374,12 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
     );
     let first = server.claim_weekly_digest(due).unwrap().unwrap();
     assert_eq!(first.recipient, guest.email);
-    assert_eq!(first.updated_pages, 1);
+    assert_eq!(first.updated_pages, 3);
+    let pages = server.claim_page_update_digest(due).unwrap().unwrap();
+    assert_eq!(pages.updated_pages, 2);
+    assert_ne!(pages.idempotency_key, first.idempotency_key);
+    server.complete_weekly_digest(&pages).unwrap();
+
     assert!(server.claim_weekly_digest(due).unwrap().is_none());
     drop(server);
 

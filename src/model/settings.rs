@@ -268,6 +268,8 @@ pub struct WorkspaceSettings {
     pub allowed_domains: Vec<String>,
     #[serde(default = "default_true")]
     pub allow_workspace_digest: bool,
+    #[serde(default = "default_true")]
+    pub allow_page_update_digest: bool,
     #[serde(default)]
     pub groups: Vec<WorkspaceGroup>,
     #[serde(default)]
@@ -316,6 +318,7 @@ impl Default for WorkspaceSettings {
             landing_page: None,
             allowed_domains: Vec::new(),
             allow_workspace_digest: true,
+            allow_page_update_digest: true,
             groups: Vec::new(),
             onboarding_completed: false,
             workspace_purpose: None,

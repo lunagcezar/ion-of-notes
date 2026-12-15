@@ -121,6 +121,7 @@ pub(in crate::ui::dialogs) fn render_workspace_settings(
             _ => {
                 let value = match row.id {
                     "workspace_digest" => &mut ws.settings.allow_workspace_digest,
+                    "allow_page_update_digest" => &mut ws.settings.allow_page_update_digest,
                     "people_directory" => &mut ws.settings.people_directory,
                     "recent_activity" => &mut ws.settings.recent_activity,
                     "hover_cards" => &mut ws.settings.hover_cards,

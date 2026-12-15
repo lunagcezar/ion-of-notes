@@ -233,17 +233,29 @@ pub(in crate::server) fn configure_resend(server: &Arc<Mutex<WorkspaceServer>>) 
                 break;
             };
             if std::time::Instant::now() >= check_at {
-                let delivery = server.lock_or_log().claim_weekly_digest(chrono::Utc::now());
+                let delivery = {
+                    let mut server = server.lock_or_log();
+                    let now = chrono::Utc::now();
+                    match server.claim_weekly_digest(now) {
+                        Ok(None) => server.claim_page_update_digest(now),
+                        delivery => delivery,
+                    }
+                };
                 match delivery {
                     Ok(Some(delivery)) => {
                         let count = delivery.updated_pages;
                         let pages = if count == 1 { "page was" } else { "pages were" };
+                        let (subject, scope) = if delivery.page_updates {
+                            ("Updates to your ion-of-notes pages", " among the pages you created or follow")
+                        } else {
+                            ("Your weekly ion-of-notes digest", "")
+                        };
                         let message = format!(
-                            "{count} {pages} updated by others this week. Open your workspace to see the activity."
+                            "{count} {pages} updated by others this week{scope}. Open your workspace to see the activity."
                         );
                         let result = resend.send(
                             &delivery.recipient, &delivery.idempotency_key,
-                            "Your weekly ion-of-notes digest", &message,
+                            subject, &message,
                         );
                         if result != DeliveryResult::Accepted {
                             tracing::warn!("weekly digest email could not be sent");

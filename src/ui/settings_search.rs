@@ -214,6 +214,12 @@ const NOTIFICATION_ROWS: &[SettingsRow] = &[
         description: "Receive email when someone mentions you or replies to a discussion you participate in.",
     },
     SettingsRow {
+        id: "email_page_updates",
+        section: "Email notifications",
+        title: "Page updates",
+        description: "Get a weekly summary for pages you create or follow.",
+    },
+    SettingsRow {
         id: "email_digest",
         section: "Email notifications",
         title: "Workspace digest",
@@ -251,6 +257,12 @@ const GENERAL_ROWS: &[SettingsRow] = &[
         section: "Email policy",
         title: "Allow workspace digest emails",
         description: "Members can opt in from their own Notifications settings.",
+    },
+    SettingsRow {
+        id: "allow_page_update_digest",
+        section: "Email policy",
+        title: "Allow page update digest emails",
+        description: "Let members receive weekly updates about pages they create or follow.",
     },
     SettingsRow {
         id: "sidebar_options",
