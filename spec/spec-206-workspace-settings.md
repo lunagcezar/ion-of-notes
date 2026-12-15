@@ -1,4 +1,4 @@
-# Spec 206 — Workspace settings
+# Spec 206 â€” Workspace settings
 
 Given a workspace administrator, General exposes workspace identity, a searchable landing-page picker, digest policy, sidebar shortcuts, allowed email domains, content export, directory preferences, workspace ID and a name challenge for local deletion. Server registrations still require an invitation. Remote workspace lifecycle is managed by the server operator.
 Given People settings, choosing Guests, Members or Groups shows the corresponding roster. Workspace groups are stored in settings.

@@ -1,4 +1,4 @@
-# Spec 207 — Workspace imports
+# Spec 207 â€” Workspace imports
 
 Given files or an exported workspace folder, Import converts supported content to pages and resolves the exported parent-child hierarchy. Given a malformed file, a size limit, or an unsupported archive, the workspace remains unchanged. Given a successful import, its page count shows in Completed.
 

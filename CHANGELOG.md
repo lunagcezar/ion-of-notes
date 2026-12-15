@@ -10,22 +10,22 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 - Choose an emoji or upload an image directly from the workspace icon. The uploaded asset is shared by General, the workspace menu and the page header.
 
-### Page update email ? spec-208
+### Page update email — spec-208
 
 - Resend delivers an optional weekly summary of changes to pages a member created or follows. Workspace owners can disable these summaries without removing member preferences.
 
-### Workspace imports ? spec-207
+### Workspace imports — spec-207
 
 - Import files through the file picker or by dropping them into Settings. Exported folders and ZIPs retain page nesting.
 - Markdown, text, CSV, HTML, PDF with selectable text, Word and EPUB are converted on the desktop. The server appends the converted batch and the Import screen reports completed batches.
 
-### Workspace settings ? spec-206
+### Workspace settings — spec-206
 
 - General adds a workspace icon picker, searchable landing page, digest policy, registration domains, content export, directory preferences and a copyable workspace ID.
 - Sidebar settings control existing navigation shortcuts. People lists guests, members and workspace groups.
 - Local workspace removal requires its exact name and keeps at least one workspace on the device.
 
-### Profile photo and email setup ? spec-205
+### Profile photo and email setup — spec-205
 
 - Activate the profile avatar to choose a photo. Its context menu removes an existing photo.
 - Notifications explains the server sign-in and Resend configuration requirements and shows the delivery test when the provider is configured.

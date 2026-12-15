@@ -1,4 +1,4 @@
-# Spec 208 — Page update email
+# Spec 208 â€” Page update email
 
 Given a signed-in member with Resend configured, they can opt in to a weekly page-update summary independent of the workspace digest. They can follow and unfollow a page they can read. The digest selects readable pages they created or follow and excludes the member's own edits.
 Given a workspace owner disabling page updates, pending delivery is suppressed while the member's preference is preserved.

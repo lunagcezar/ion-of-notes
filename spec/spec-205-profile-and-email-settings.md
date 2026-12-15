@@ -1,4 +1,4 @@
-# Spec 205 — Profile photo and email delivery settings
+# Spec 205 â€” Profile photo and email delivery settings
 
 Given a local or server profile, when its avatar is activated, then the photo picker opens.
 Given Resend account capabilities, when Notifications opens, then the panel explains whether delivery is configured or requires a server sign-in and offers only supported email controls.
