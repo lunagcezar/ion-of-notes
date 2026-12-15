@@ -1,6 +1,18 @@
 //! Tests for the UI's public visual helpers (public API only).
 
 #[test]
+fn window_controls_touch_the_top_and_right_edges_of_the_title_bar() {
+    use egui::{Rect, pos2};
+    use ion_of_notes::ui::window_controls_rect;
+    let wide = Rect::from_min_max(pos2(0.0, 0.0), pos2(1280.0, 36.0));
+    let narrow = Rect::from_min_max(pos2(10.0, 5.0), pos2(700.0, 41.0));
+    let controls = window_controls_rect(wide);
+    assert_eq!(controls.right_top(), wide.right_top());
+    assert_eq!(window_controls_rect(narrow).right_top(), narrow.right_top());
+    assert_eq!(window_controls_rect(narrow).size(), controls.size());
+}
+
+#[test]
 fn breadcrumb_chips_follow_proportional_text_and_share_a_centerline() {
     let ctx = egui::Context::default();
     let palette = Palette::for_theme(true);
