@@ -5,10 +5,10 @@ use crate::model::{Block, BlockKind, Workspace};
 use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use std::collections::{HashMap, HashSet};
 
-use super::super::super::commands::{Command, FontStyle, SidebarCmd};
+use super::super::super::commands::{Command, SidebarCmd};
 use super::super::super::icons::{
-    draw_arrow_right, draw_close, draw_ellipsis, draw_lines, draw_link, draw_page_icon, draw_pen,
-    draw_plus, draw_share, draw_star, galley_ink_bounds, glyph_button, page_icon_letter,
+    draw_arrow_right, draw_close, draw_ellipsis, draw_link, draw_page_icon, draw_plus, draw_share,
+    draw_star, galley_ink_bounds, glyph_button, page_icon_letter,
 };
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ViewState;
@@ -28,11 +28,9 @@ use crate::ui::constants::{
     BREADCRUMB_ACTION_GAP, BREADCRUMB_ACTION_HEIGHT, BREADCRUMB_ACTION_SIZE, BREADCRUMB_GAP,
     BREADCRUMB_HEIGHT, BREADCRUMB_ICON_SIZE, BREADCRUMB_LABEL_MAX_WIDTH, BREADCRUMB_PADDING,
     CONTENT_BOTTOM_SPACE, CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN, CONTENT_GUTTER,
-    CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE, FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE,
-    FLOATING_LINES_SIZE, FLOATING_LINES_TOP, FONT_CAPTION, FONT_PAGE_TITLE, FONT_ROW, ICON_RADIUS,
-    ICON_SIZE, PAGE_DISCUSSION_GAP, PAGE_ICON_ACTION_GAP, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM,
-    PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_18, SPACE_20,
-    SPACE_24, SPACE_26, SPACE_36, STROKE_HAIRLINE,
+    CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE, FONT_PAGE_TITLE, FONT_ROW, ICON_RADIUS, ICON_SIZE,
+    PAGE_DISCUSSION_GAP, PAGE_ICON_ACTION_GAP, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM, SPACE_2, SPACE_4,
+    SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_18, SPACE_20, SPACE_24, SPACE_26, STROKE_HAIRLINE,
 };
 pub(crate) fn render_content(
     ui: &mut egui::Ui,
@@ -42,67 +40,48 @@ pub(crate) fn render_content(
     commands: &mut Vec<Command>,
 ) {
     let _span = tracing::trace_span!("ui.render_content").entered();
-    // Compact breadcrumb bar (spec-013).
+    render_page_bar(ui, ws, view, palette, commands);
+    if view.library_open {
+        render_library(ui, ws, view, palette, commands);
+    } else {
+        super::super::library::render_with_peek(ui, ws, view, palette, commands, render_document);
+    }
+}
+
+fn render_document(
+    ui: &mut egui::Ui,
+    ws: &mut Workspace,
+    view: &ViewState,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
     let full_width = ui.available_width();
-    let column_width = if view.settings.full_width {
+    let column_width = if view.settings.appearance.full_width {
         (full_width - CONTENT_SIDE_MARGIN).max(CONTENT_COLUMN_MIN)
     } else {
         (full_width - CONTENT_SIDE_MARGIN).clamp(CONTENT_COLUMN_MIN, CONTENT_COLUMN_MAX)
     };
-    let gutter = CONTENT_GUTTER;
+    let gutter = CONTENT_GUTTER.min(full_width / 4.0);
+    let column_width = column_width.min((full_width - gutter * 2.0).max(1.0));
     let pad = ((full_width - column_width) / 2.0 - gutter).max(0.0);
-    render_page_bar(ui, ws, view, palette, commands);
-
-    if view.library_open {
-        render_library(ui, ws, view, palette, commands);
-    } else {
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                let cover = ws.page(&view.current_page).and_then(|page| {
-                    crate::ui::cover::render_cover(ui, page, &ws.settings.id, palette, commands)
-                });
-                ui.horizontal_top(|ui| {
-                    ui.add_space(pad);
-                    ui.vertical(|ui| {
-                        ui.set_width(column_width + gutter);
-                        if cover.is_none() {
-                            ui.add_space(CONTENT_TOP_SPACE);
-                        }
-                        render_page(ui, ws, view, column_width, gutter, cover, palette, commands);
-                        ui.add_space(CONTENT_BOTTOM_SPACE);
-                    });
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let cover = ws.page(&view.current_page).and_then(|page| {
+                crate::ui::cover::render_cover(ui, page, &ws.settings.id, palette, commands)
+            });
+            ui.horizontal_top(|ui| {
+                ui.add_space(pad);
+                ui.vertical(|ui| {
+                    ui.set_width(column_width + gutter);
+                    if cover.is_none() {
+                        ui.add_space(CONTENT_TOP_SPACE);
+                    }
+                    render_page(ui, ws, view, column_width, gutter, cover, palette, commands);
+                    ui.add_space(CONTENT_BOTTOM_SPACE);
                 });
             });
-    }
-
-    // Floating controls on the right edge of the content, as in the pictures.
-    let screen = ui.ctx().viewport_rect();
-    let lines_center = Pos2::new(
-        screen.right() - FLOATING_CONTROL_INSET,
-        screen.top() + FLOATING_LINES_TOP,
-    );
-    draw_lines(
-        ui.painter(),
-        Rect::from_center_size(lines_center, Vec2::splat(FLOATING_LINES_SIZE)),
-        palette.muted,
-    );
-    let button_center = Pos2::new(
-        screen.right() - FLOATING_CONTROL_INSET,
-        screen.bottom() - FLOATING_CONTROL_INSET,
-    );
-    ui.painter()
-        .circle_filled(button_center, FLOATING_CONTROL_SIZE, palette.hover);
-    ui.painter().circle_stroke(
-        button_center,
-        FLOATING_CONTROL_SIZE,
-        Stroke::new(STROKE_HAIRLINE, palette.border),
-    );
-    draw_pen(
-        ui.painter(),
-        Rect::from_center_size(button_center, Vec2::splat(FLOATING_CONTROL_SIZE)),
-        palette.text,
-    );
+        });
 }
 
 fn render_page_bar(
@@ -250,10 +229,10 @@ fn render_page_bar(
             view.current_page.clone(),
         )));
     }
-    if glyph_button(&mut actions_ui, size, palette, draw_ellipsis)
-        .on_hover_text("Page settings and actions")
-        .clicked()
-    {
+    let more =
+        glyph_button(&mut actions_ui, size, palette, draw_ellipsis).on_hover_text(i18n::t("more"));
+    ui.data_mut(|data| data.insert_temp(egui::Id::unique("page_actions_anchor"), more.rect));
+    if more.clicked() {
         commands.push(Command::OpenPageActions);
     }
 }
@@ -304,7 +283,7 @@ fn breadcrumb_menu(
         data.insert_temp(state, button.hovered());
         button.hovered() && !was_hovered && !button.clicked()
     });
-    egui::Popup::menu(button)
+    super::super::super::widgets::menu_popup(button, palette)
         .open_memory(entered.then_some(egui::SetOpenCommand::Bool(true)))
         .align(egui::RectAlign::BOTTOM_START)
         .width(BREADCRUMB_MENU_WIDTH)
@@ -443,15 +422,15 @@ fn breadcrumb_menu_row(
 
 /// Body font for a block, honouring the Appearance & layout choices (spec-013).
 pub(super) fn body_font(view: &ViewState, size: f32) -> FontId {
-    let size = if view.settings.small_text {
+    let size = if view.settings.appearance.small_text {
         size * 0.85
     } else {
         size
     };
-    match view.settings.font_style {
-        FontStyle::Default => FontId::proportional(size),
-        FontStyle::Serif => FontId::new(size, FontFamily::Name("Serif".into())),
-        FontStyle::Mono => FontId::monospace(size),
+    match view.settings.appearance.font {
+        crate::model::PageFont::Default => FontId::proportional(size),
+        crate::model::PageFont::Serif => FontId::new(size, FontFamily::Name("Serif".into())),
+        crate::model::PageFont::Mono => FontId::monospace(size),
     }
 }
 
@@ -650,6 +629,7 @@ pub(in crate::ui::render) fn render_page(
 
     // Big page icon and the very large bold title, aligned with the body text.
     // Clicking the icon opens the emoji / icon / upload picker (spec-013).
+    let mut title_top = ui.cursor().top();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(gutter);
@@ -754,6 +734,7 @@ pub(in crate::ui::render) fn render_page(
                     .text_color(palette.text)
                     .hint_text("Untitled"),
             );
+            title_top = title.rect.top();
             let top = cover.map_or(origin.y - CONTENT_TOP_SPACE, |cover| {
                 cover.bottom() - PAGE_ICON_SIZE / 2.0
             });
@@ -787,50 +768,6 @@ pub(in crate::ui::render) fn render_page(
         });
     }
 
-    if page.show_toc {
-        let headings: Vec<(String, BlockKind)> = page
-            .headings()
-            .into_iter()
-            .map(|block| (block.text.clone(), block.kind))
-            .collect();
-        ui.horizontal(|ui| {
-            ui.add_space(gutter);
-            ui.vertical(|ui| {
-                ui.set_width(width);
-                ui.label(
-                    egui::RichText::new(i18n::t("table_of_contents"))
-                        .size(FONT_CAPTION)
-                        .strong()
-                        .color(palette.muted),
-                );
-                if headings.is_empty() {
-                    ui.label(
-                        egui::RichText::new("Add a heading to build the table of contents.")
-                            .size(FONT_CAPTION)
-                            .color(palette.muted),
-                    );
-                }
-                for (text, kind) in &headings {
-                    let indent = match kind {
-                        BlockKind::Heading2 => SPACE_12,
-                        BlockKind::Heading3 => SPACE_24,
-                        BlockKind::Heading4 => SPACE_36,
-                        _ => 0.0,
-                    };
-                    ui.horizontal(|ui| {
-                        ui.add_space(indent);
-                        ui.label(
-                            egui::RichText::new(text)
-                                .size(FONT_CAPTION)
-                                .color(palette.accent),
-                        );
-                    });
-                }
-            });
-        });
-        ui.add_space(PAGE_TOC_GAP);
-    }
-
     let mut numbered: usize = 0;
     let press_id = super::selection::text_press_id(&page.id);
     if ui.input(|input| input.pointer.primary_pressed()) {
@@ -850,6 +787,14 @@ pub(in crate::ui::render) fn render_page(
         && view.slash_for.is_none()
         && view.page_selection.is_empty();
     let mut index = HeightIndex::sync(ui.ctx(), &page.id, &page.blocks);
+    if page.show_toc {
+        render_heading_rail(ui, page, &index, title_top, palette);
+    }
+    let content_right = ui.cursor().left() + width + gutter;
+    ui.set_clip_rect(viewport.intersect(Rect::from_min_max(
+        viewport.min,
+        Pos2::new(content_right, viewport.bottom()),
+    )));
     let start = if virtualized {
         index.start_index(viewport.top() - overscan - ui.cursor().top())
     } else {
@@ -925,6 +870,7 @@ pub(in crate::ui::render) fn render_page(
     if trailing > 0.0 {
         ui.add_space(trailing);
     }
+    ui.set_clip_rect(viewport);
     index.save(ui.ctx());
     if !ui.input(|input| input.pointer.primary_down()) {
         ui.data_mut(|data| data.remove::<(egui::Id, usize)>(press_id));
@@ -1135,6 +1081,125 @@ pub(in crate::ui::render) fn render_page(
 
     if !page.rows.is_empty() || page.title == "Tasks" {
         ui.add_space(PAGE_DISCUSSION_GAP);
-        render_database(ui, page, view, width, gutter, palette, commands);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add_space(gutter);
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                ui.set_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(
+                    Pos2::new(ui.cursor().left(), ui.clip_rect().top()),
+                    Pos2::new(ui.cursor().left() + width, ui.clip_rect().bottom()),
+                )));
+                render_database(ui, page, view, width, palette, commands);
+            });
+        });
+    }
+}
+
+fn render_heading_rail(
+    ui: &mut egui::Ui,
+    page: &crate::model::Page,
+    heights: &HeightIndex,
+    title_top: f32,
+    palette: &Palette,
+) {
+    let headings: Vec<_> = page
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| block.kind.is_heading() && !block.text.trim().is_empty())
+        .collect();
+    if headings.is_empty() {
+        return;
+    }
+    let viewport = ui.clip_rect();
+    let body_top = ui.cursor().top();
+    let top = title_top.max(viewport.top() + SPACE_8);
+    let steps = ((viewport.bottom() - top) / SPACE_12).floor().max(0.0) as usize;
+    let visible = headings.len().min(steps);
+    if visible == 0 {
+        return;
+    }
+    let right = viewport.right() - SPACE_8;
+    let rect = Rect::from_min_size(
+        Pos2::new(right - SPACE_24, top),
+        Vec2::new(SPACE_24, visible as f32 * SPACE_12),
+    );
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with(("heading_rail", &page.id)),
+        Sense::click(),
+    );
+    let active = headings
+        .iter()
+        .rposition(|(i, _)| body_top + heights.prefix(*i) <= viewport.top() + SPACE_20)
+        .unwrap_or(0);
+    let first = active.saturating_sub(visible - 1);
+    for (line, (_, block)) in headings.iter().enumerate().skip(first).take(visible) {
+        let indent = heading_depth(block.kind) as f32 * SPACE_2;
+        ui.painter().hline(
+            (right - SPACE_20 + indent)..=right,
+            top + ((line - first) as f32 + 0.5) * SPACE_12,
+            Stroke::new(
+                STROKE_HAIRLINE,
+                if line == active {
+                    palette.accent
+                } else {
+                    palette.muted
+                },
+            ),
+        );
+    }
+    let key = response.id.with("hover");
+    let entered = ui.data_mut(|data| {
+        let previous = data.get_temp::<bool>(key).unwrap_or_default();
+        data.insert_temp(key, response.hovered());
+        response.hovered() && !previous && !response.clicked()
+    });
+    if let Some(selected) = super::super::super::widgets::menu_popup(&response, palette)
+        .open_memory(entered.then_some(egui::SetOpenCommand::Bool(true)))
+        .align(egui::RectAlign::LEFT_START)
+        .show(|ui| {
+            ui.set_width(BREADCRUMB_MENU_WIDTH);
+            egui::ScrollArea::vertical()
+                .max_height(viewport.height() / 2.0)
+                .show(ui, |ui| {
+                    let mut selected = None;
+                    for (ordinal, (index, block)) in headings.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.add_space(heading_depth(block.kind) as f32 * SPACE_6);
+                            if super::super::super::widgets::menu_button(
+                                ui,
+                                block.text.trim(),
+                                if ordinal == active { "✓" } else { "" },
+                                palette,
+                            )
+                            .clicked()
+                            {
+                                selected = Some(*index);
+                                ui.close();
+                            }
+                        });
+                    }
+                    selected
+                })
+                .inner
+        })
+        .and_then(|popup| popup.inner)
+    {
+        let y = body_top + heights.prefix(selected);
+        ui.scroll_to_rect(
+            Rect::from_min_size(Pos2::new(rect.left(), y), Vec2::splat(1.0)),
+            Some(egui::Align::TOP),
+        );
+    }
+}
+
+fn heading_depth(kind: BlockKind) -> usize {
+    match kind {
+        BlockKind::Heading2 => 1,
+        BlockKind::Heading3 => 2,
+        BlockKind::Heading4 => 3,
+        _ => 0,
     }
 }

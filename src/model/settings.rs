@@ -43,6 +43,16 @@ pub enum SidebarSectionSource {
     Private,
 }
 
+/// How a page shortcut opens its target.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShortcutOpen {
+    #[default]
+    FullPage,
+    SidePeek,
+    CenterPeek,
+}
+
 /// One shortcut inside a custom sidebar section.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SidebarShortcut {
@@ -54,6 +64,10 @@ pub struct SidebarShortcut {
     pub label: String,
     #[serde(default)]
     pub hidden: bool,
+    #[serde(default)]
+    pub open_in: ShortcutOpen,
+    #[serde(default)]
+    pub settings_panel: Option<String>,
 }
 
 /// One sidebar section (a group inside a tab).
@@ -71,6 +85,8 @@ pub struct SidebarSection {
     pub hidden: bool,
     #[serde(default = "default_tab_id")]
     pub tab: String,
+    #[serde(default)]
+    pub entry_limit: Option<usize>,
 }
 
 fn default_tab_id() -> String {
@@ -95,6 +111,8 @@ pub struct SidebarLayout {
     pub active_tab: String,
     #[serde(default)]
     pub sections: Vec<SidebarSection>,
+    #[serde(default)]
+    pub shortcuts_initialized: bool,
 }
 
 fn default_tabs() -> Vec<SidebarTab> {
@@ -108,6 +126,7 @@ impl Default for SidebarLayout {
     fn default() -> Self {
         Self {
             tabs: default_tabs(),
+            shortcuts_initialized: false,
             active_tab: "workspace".to_string(),
             sections: vec![
                 SidebarSection {
@@ -117,6 +136,7 @@ impl Default for SidebarLayout {
                     shortcuts: Vec::new(),
                     hidden: false,
                     tab: "workspace".to_string(),
+                    entry_limit: None,
                 },
                 SidebarSection {
                     id: "private".to_string(),
@@ -125,6 +145,7 @@ impl Default for SidebarLayout {
                     shortcuts: Vec::new(),
                     hidden: false,
                     tab: "workspace".to_string(),
+                    entry_limit: None,
                 },
             ],
         }
@@ -143,13 +164,112 @@ impl SidebarLayout {
     }
 
     pub fn add_tab(&mut self) {
-        let id = format!("tab-{}", self.tabs.len());
+        let mut number = self.tabs.len();
+        while self
+            .tabs
+            .iter()
+            .any(|tab| tab.id == format!("tab-{number}"))
+        {
+            number += 1;
+        }
+        let id = format!("tab-{number}");
         let title = format!("Tab {}", self.tabs.len());
         self.tabs.push(SidebarTab {
             id: id.clone(),
             title,
         });
         self.active_tab = id;
+    }
+
+    pub fn initialize_shortcuts(&mut self) {
+        if self.shortcuts_initialized {
+            return;
+        }
+        let active = std::mem::replace(&mut self.active_tab, default_tab_id());
+        if !self.tabs.iter().any(|tab| tab.id == self.active_tab) {
+            self.active_tab.clone_from(&active);
+        }
+        let tab = self.active_tab.clone();
+        let section = format!("shortcuts-{tab}");
+        let index = self.sections.iter().position(|item| item.id == section);
+        if index.is_none() {
+            self.sections.insert(
+                0,
+                SidebarSection {
+                    id: section.clone(),
+                    title: "Shortcuts".to_owned(),
+                    source: SidebarSectionSource::Custom,
+                    shortcuts: Vec::new(),
+                    hidden: false,
+                    tab: tab.clone(),
+                    entry_limit: None,
+                },
+            );
+        }
+        for (target, label) in [
+            ("nav:home", "Home"),
+            ("nav:library", "Library"),
+            ("nav:settings", "Settings"),
+        ] {
+            if !self
+                .sections
+                .iter()
+                .filter(|item| item.tab == tab)
+                .flat_map(|item| &item.shortcuts)
+                .any(|item| item.page_id == target)
+            {
+                if let Some(destination) = self.section_mut(&section) {
+                    destination.shortcuts.push(SidebarShortcut {
+                        id: target.to_owned(),
+                        page_id: target.to_owned(),
+                        label: label.to_owned(),
+                        hidden: false,
+                        open_in: ShortcutOpen::default(),
+                        settings_panel: None,
+                    });
+                }
+            }
+        }
+        self.active_tab = active;
+        self.shortcuts_initialized = true;
+    }
+
+    pub fn move_to_tab(&mut self, section: &str, shortcut: Option<&str>, tab: Option<&str>) {
+        if !self.sections.iter().any(|item| {
+            item.id == section
+                && shortcut.is_none_or(|id| item.shortcuts.iter().any(|item| item.id == id))
+        }) {
+            return;
+        }
+        let tab = match tab {
+            Some(id) if self.tabs.iter().any(|tab| tab.id == id) => id.to_owned(),
+            Some(_) => return,
+            None => {
+                let active = self.active_tab.clone();
+                self.add_tab();
+                std::mem::replace(&mut self.active_tab, active)
+            }
+        };
+        if let Some(shortcut) = shortcut {
+            let destination = format!("shortcuts-{tab}");
+            if !self.sections.iter().any(|item| item.id == destination) {
+                self.sections.insert(
+                    0,
+                    SidebarSection {
+                        id: destination.clone(),
+                        title: "Shortcuts".to_owned(),
+                        source: SidebarSectionSource::Custom,
+                        shortcuts: Vec::new(),
+                        hidden: false,
+                        tab,
+                        entry_limit: None,
+                    },
+                );
+            }
+            self.move_shortcut(section, shortcut, &destination, None);
+        } else if let Some(section) = self.section_mut(section) {
+            section.tab = tab;
+        }
     }
 
     pub fn switch_tab(&mut self, id: &str) -> bool {
@@ -183,7 +303,9 @@ impl SidebarLayout {
     pub fn add_shortcut(&mut self, page_id: &str, label: &str) {
         let tab = self.active_tab.clone();
         let index = self.sections.iter().position(|section| {
-            section.tab == tab && section.source == SidebarSectionSource::Custom
+            section.tab == tab
+                && section.source == SidebarSectionSource::Custom
+                && (!self.shortcuts_initialized || section.id == format!("shortcuts-{tab}"))
         });
         let index = index.unwrap_or_else(|| {
             self.sections.push(SidebarSection {
@@ -193,6 +315,7 @@ impl SidebarLayout {
                 shortcuts: Vec::new(),
                 hidden: false,
                 tab: tab.clone(),
+                entry_limit: None,
             });
             self.sections.len() - 1
         });
@@ -200,16 +323,34 @@ impl SidebarLayout {
         if section.shortcuts.iter().any(|item| item.page_id == page_id) {
             return;
         }
+        let mut number = section.shortcuts.len();
+        while section
+            .shortcuts
+            .iter()
+            .any(|item| item.id == format!("{page_id}-{number}"))
+        {
+            number += 1;
+        }
         section.shortcuts.push(SidebarShortcut {
-            id: format!("{page_id}-{}", section.shortcuts.len()),
+            id: format!("{page_id}-{number}"),
             page_id: page_id.to_string(),
             label: label.to_string(),
             hidden: false,
+            open_in: ShortcutOpen::default(),
+            settings_panel: None,
         });
     }
 
     pub fn add_section(&mut self, title: &str, source: SidebarSectionSource) {
-        let id = format!("section-{}", self.sections.len());
+        let mut number = self.sections.len();
+        while self
+            .sections
+            .iter()
+            .any(|section| section.id == format!("section-{number}"))
+        {
+            number += 1;
+        }
+        let id = format!("section-{number}");
         let tab = self.active_tab.clone();
         self.sections.push(SidebarSection {
             id,
@@ -218,6 +359,7 @@ impl SidebarLayout {
             shortcuts: Vec::new(),
             hidden: false,
             tab,
+            entry_limit: None,
         });
     }
 
@@ -237,7 +379,7 @@ impl SidebarLayout {
         if !self.sections.iter().any(|section| section.id == to) {
             return;
         }
-        let Some(shortcut) = self.section_mut(from).and_then(|section| {
+        let Some(mut shortcut) = self.section_mut(from).and_then(|section| {
             let index = section
                 .shortcuts
                 .iter()
@@ -249,6 +391,9 @@ impl SidebarLayout {
         let Some(section) = self.section_mut(to) else {
             return;
         };
+        if section.shortcuts.iter().any(|item| item.id == shortcut.id) {
+            shortcut.id = uuid::Uuid::new_v4().to_string();
+        }
         let target = index.unwrap_or(section.shortcuts.len());
         let target = target.min(section.shortcuts.len());
         section.shortcuts.insert(target, shortcut);

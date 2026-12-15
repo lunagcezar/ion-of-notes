@@ -42,13 +42,11 @@ pub(super) fn surface_frame(palette: &Palette, kind: SurfaceKind) -> egui::Frame
 pub(super) fn picker_cell(
     ui: &mut egui::Ui,
     selected: bool,
+    width: f32,
     palette: &Palette,
 ) -> (Rect, egui::Response) {
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(
-            crate::ui::constants::PICKER_CELL_WIDTH,
-            crate::ui::constants::PICKER_CELL_HEIGHT,
-        ),
+        Vec2::new(width, crate::ui::constants::PICKER_CELL_HEIGHT),
         Sense::click(),
     );
     if selected {
@@ -59,6 +57,130 @@ pub(super) fn picker_cell(
             .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.hover);
     }
     (rect, response)
+}
+
+/// Distribute a full row over the usable scroll area width.
+pub(super) fn picker_cell_width(ui: &egui::Ui) -> f32 {
+    let columns = super::constants::ICON_PICKER_COLUMNS as f32;
+    ((ui.available_width() - (columns - 1.0) * super::constants::PICKER_CELL_GAP) / columns)
+        .max(1.0)
+}
+
+/// An inset single-line field with optional room for a clear action.
+pub(super) fn input_field(
+    ui: &mut egui::Ui,
+    query: &mut String,
+    hint: &str,
+    width: f32,
+    clearable: bool,
+    limit: usize,
+    palette: &Palette,
+) -> egui::Response {
+    let width = width.min(ui.available_width()).max(0.0);
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(width, super::constants::PICKER_FILTER_HEIGHT),
+        Sense::hover(),
+    );
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.hover);
+    let text_rect = Rect::from_min_max(
+        rect.min + Vec2::new(SPACE_8, 0.0),
+        Pos2::new(
+            (rect.right()
+                - if clearable {
+                    super::constants::SPACE_24
+                } else {
+                    SPACE_8
+                })
+            .max(rect.left() + SPACE_8),
+            rect.bottom(),
+        ),
+    );
+    let mut response = ui.put(
+        text_rect,
+        egui::TextEdit::singleline(query)
+            .frame(egui::Frame::NONE)
+            .font(FontId::proportional(FONT_ROW))
+            .hint_text(hint)
+            .char_limit(limit)
+            .margin(egui::Margin::ZERO)
+            .min_size(text_rect.size())
+            .desired_width(text_rect.width())
+            .align(Align2::LEFT_CENTER)
+            .text_color(palette.text),
+    );
+    if !clearable {
+        return response;
+    }
+    let clear_rect = Rect::from_center_size(
+        Pos2::new(rect.right() - SPACE_12, rect.center().y),
+        Vec2::splat(SPACE_12),
+    );
+    let clear = ui.interact(clear_rect, response.id.with("clear"), Sense::click());
+    if clear.hovered() {
+        ui.painter()
+            .rect_filled(clear_rect, CornerRadius::same(ROW_RADIUS), palette.selected);
+    }
+    super::icons::draw_material_icon(
+        ui.painter(),
+        clear_rect,
+        egui_material_icons::icons::ICON_CLOSE,
+        palette.muted,
+    );
+    if clear.clicked() && !query.is_empty() {
+        query.clear();
+        response.mark_changed();
+        response.request_focus();
+    }
+    response
+}
+
+/// Identity text centered against the avatar, with an optional second line.
+pub(super) fn identity_row(
+    ui: &mut egui::Ui,
+    name: &str,
+    detail: Option<&str>,
+    width: f32,
+    sense: Sense,
+    palette: &Palette,
+) -> egui::Response {
+    let name_font = strong_font(FONT_ROW);
+    let detail_font = FontId::proportional(FONT_CAPTION);
+    let name_height = ui.fonts_mut(|fonts| fonts.row_height(&name_font));
+    let detail_height = detail.map_or(0.0, |_| {
+        ui.fonts_mut(|fonts| fonts.row_height(&detail_font)) + super::constants::SPACE_2
+    });
+    let height = SPACE_28.max(name_height + detail_height);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width.max(1.0), height), sense);
+    if sense.senses_click() && (response.hovered() || response.has_focus()) {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.hover);
+    }
+    let avatar = Rect::from_center_size(
+        Pos2::new(rect.left() + SPACE_14, rect.center().y),
+        Vec2::splat(SPACE_28),
+    );
+    avatar_in_rect(ui.painter(), avatar, name, "?", FONT_BODY, palette);
+    let left = avatar.right() + SPACE_8;
+    let top = rect.center().y - (name_height + detail_height) / 2.0;
+    let painter = ui.painter().with_clip_rect(rect);
+    let line = |text: &str, font: FontId, color, y| {
+        let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+        job.wrap.max_width = (rect.right() - left).max(1.0);
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        painter.galley(Pos2::new(left, y), painter.layout_job(job), color);
+    };
+    line(name, name_font, palette.text, top);
+    if let Some(detail) = detail {
+        line(
+            detail,
+            detail_font,
+            palette.muted,
+            top + name_height + super::constants::SPACE_2,
+        );
+    }
+    response
 }
 
 /// Title, optional count and a close button. Shared by the comment popup and
@@ -242,6 +364,50 @@ pub(super) fn section_label(ui: &mut egui::Ui, text: &str, palette: &Palette) {
     );
 }
 
+/// Menu section text shares the inset of its action rows.
+pub(super) fn menu_heading(ui: &mut egui::Ui, label: &str, palette: &Palette) {
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), SPACE_22), Sense::hover());
+    ui.painter().text(
+        rect.left_center() + Vec2::new(SPACE_10, 0.0),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(FONT_CAPTION),
+        palette.muted,
+    );
+}
+
+pub(super) fn menu_popup<'a>(button: &egui::Response, palette: &Palette) -> egui::Popup<'a> {
+    egui::Popup::menu(button)
+        .frame(popover_frame_compact(palette))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+}
+
+/// A padded row opening an adjacent submenu anchored to its own rectangle.
+pub(super) fn menu_branch(
+    ui: &mut egui::Ui,
+    label: &str,
+    align: egui::RectAlign,
+    palette: &Palette,
+    contents: impl FnOnce(&mut egui::Ui),
+) {
+    let row = menu_button(ui, label, " ", palette);
+    let icon = Rect::from_center_size(
+        row.rect.right_center() - Vec2::new(SPACE_14, 0.0),
+        Vec2::splat(SPACE_12),
+    );
+    super::icons::draw_material_icon(
+        ui.painter(),
+        icon,
+        egui_material_icons::icons::ICON_CHEVRON_RIGHT,
+        palette.muted,
+    );
+    menu_popup(&row, palette).align(align).show(|ui| {
+        ui.set_width(super::constants::POPOVER_GRID_WIDTH);
+        contents(ui);
+    });
+}
+
 /// A clickable row with a label and an optional shortcut hint.
 pub(super) fn menu_button(
     ui: &mut egui::Ui,
@@ -257,11 +423,22 @@ pub(super) fn menu_button(
         ui.painter()
             .rect_filled(rect, CornerRadius::same(MENU_ROW_RADIUS), palette.hover);
     }
-    ui.painter().text(
-        rect.min + Vec2::new(SPACE_10, MENU_ROW_HEIGHT / 2.0),
-        Align2::LEFT_CENTER,
-        label,
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        label.to_owned(),
         FontId::proportional(MENU_TEXT_SIZE),
+        palette.text,
+    );
+    let reserve = if hint.is_empty() { SPACE_10 } else { SPACE_40 };
+    job.wrap.max_width = (rect.width() - SPACE_10 - reserve).max(1.0);
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(
+        Pos2::new(
+            rect.left() + SPACE_10,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
         palette.text,
     );
     if !hint.is_empty() {
@@ -309,6 +486,7 @@ pub(super) fn toggle_button(
 pub(super) enum ButtonStyle {
     Tab(bool),
     Small,
+    Danger,
     Primary,
 }
 
@@ -367,7 +545,7 @@ fn button_with_detail(
         SMALL_BUTTON_PAD_X, SMALL_BUTTON_PAD_Y, TAB_BUTTON_HEIGHT, TAB_BUTTON_PAD_X,
         TAB_BUTTON_PAD_Y,
     };
-    let compact = matches!(style, ButtonStyle::Small);
+    let compact = matches!(style, ButtonStyle::Small | ButtonStyle::Danger);
     let primary = matches!(style, ButtonStyle::Primary);
     let selected = matches!(style, ButtonStyle::Tab(true));
     let (height, padding, size, font_size) = if compact {
@@ -387,6 +565,8 @@ fn button_with_detail(
     };
     let color = if primary {
         Color32::WHITE
+    } else if matches!(style, ButtonStyle::Danger) {
+        palette.danger
     } else if selected {
         palette.text
     } else {

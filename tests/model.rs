@@ -925,3 +925,54 @@ fn text_edits_rebase_comment_anchors_in_every_direction() {
     assert_eq!(comments[0].anchor.as_ref().unwrap().start, 0);
     assert_eq!(comments[1].anchor.as_ref().unwrap().start, 2);
 }
+
+#[test]
+fn page_appearance_is_persisted_on_each_page_and_defaults_for_older_data() {
+    use ion_of_notes::model::PageFont;
+
+    let mut first = Page::new("first", "First", "");
+    let second = Page::new("second", "Second", "");
+    first.appearance.font = PageFont::Mono;
+    first.appearance.full_width = true;
+    let mut encoded = serde_json::to_value(&first).unwrap();
+    assert_eq!(
+        serde_json::from_value::<Page>(encoded.clone()).unwrap(),
+        first
+    );
+    encoded.as_object_mut().unwrap().remove("appearance");
+    let older = serde_json::from_value::<Page>(encoded).unwrap();
+    assert_eq!(older.appearance, second.appearance);
+}
+
+#[test]
+fn customizable_sidebar_shortcuts_can_move_to_another_tab_with_their_options() {
+    use ion_of_notes::model::{ShortcutOpen, SidebarLayout};
+
+    let mut layout = SidebarLayout::default();
+    layout.initialize_shortcuts();
+    let shortcut = layout
+        .sections
+        .iter_mut()
+        .flat_map(|section| &mut section.shortcuts)
+        .find(|entry| entry.page_id == "nav:settings")
+        .unwrap();
+    shortcut.settings_panel = Some("People".into());
+    shortcut.open_in = ShortcutOpen::CenterPeek;
+    let id = shortcut.id.clone();
+    layout.move_to_tab("shortcuts-workspace", Some(&id), None);
+    assert_eq!(layout.active_tab, "workspace");
+    let tab = layout.tabs.last().unwrap().id.clone();
+    assert!(layout.switch_tab(&tab));
+    let moved = layout
+        .visible_sections()
+        .flat_map(|section| &section.shortcuts)
+        .find(|shortcut| shortcut.id == id)
+        .unwrap();
+    assert_eq!(moved.settings_panel.as_deref(), Some("People"));
+    assert_eq!(moved.open_in, ShortcutOpen::CenterPeek);
+    let saved = serde_json::to_string(&layout).unwrap();
+    assert_eq!(
+        serde_json::from_str::<SidebarLayout>(&saved).unwrap(),
+        layout
+    );
+}

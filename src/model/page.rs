@@ -25,6 +25,30 @@ const fn center_cover() -> u16 {
     500
 }
 
+/// Typography choices saved with a page.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageFont {
+    #[default]
+    Default,
+    Serif,
+    Mono,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PageAppearance {
+    pub font: PageFont,
+    pub small_text: bool,
+    pub full_width: bool,
+}
+
+impl PageAppearance {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// A page in the workspace tree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page {
@@ -39,6 +63,8 @@ pub struct Page {
     pub available_offline: bool,
     #[serde(default)]
     pub show_toc: bool,
+    #[serde(default, skip_serializing_if = "PageAppearance::is_default")]
+    pub appearance: PageAppearance,
     #[serde(default)]
     pub discussions: bool,
     #[serde(default)]
@@ -85,6 +111,7 @@ impl Page {
             locked: false,
             available_offline: false,
             show_toc: false,
+            appearance: PageAppearance::default(),
             discussions: false,
             inline_comments: false,
             archived: false,

@@ -166,12 +166,7 @@ pub(crate) const PAGE_ICON_SIZE: f32 = SPACE_72;
 pub(crate) const PAGE_COVER_HEIGHT: f32 = 260.0;
 pub(crate) const PAGE_ICON_ACTION_GAP: f32 = SPACE_6;
 pub(crate) const PAGE_TITLE_BOTTOM: f32 = SPACE_16;
-pub(crate) const PAGE_TOC_GAP: f32 = SPACE_20;
 pub(crate) const PAGE_DISCUSSION_GAP: f32 = SPACE_26;
-pub(crate) const FLOATING_CONTROL_INSET: f32 = SPACE_44;
-pub(crate) const FLOATING_CONTROL_SIZE: f32 = SPACE_24;
-pub(crate) const FLOATING_LINES_TOP: f32 = 280.0;
-pub(crate) const FLOATING_LINES_SIZE: f32 = SPACE_20;
 
 // ---- Blocks ---------------------------------------------------------------
 
@@ -299,9 +294,6 @@ pub(crate) const AVATAR_RADIUS: f32 = SPACE_14;
 pub(crate) const LIBRARY_ROW_HEIGHT: f32 = SPACE_34;
 pub(crate) const LIBRARY_COLUMN_GAP: f32 = SPACE_12;
 pub(crate) const DATABASE_ROW_HEIGHT: f32 = SPACE_28;
-pub(crate) const DATABASE_NAME_MIN_WIDTH: f32 = 170.0;
-pub(crate) const DATABASE_STATUS_MIN_WIDTH: f32 = 110.0;
-pub(crate) const DATABASE_ASSIGNEE_MIN_WIDTH: f32 = 80.0;
 pub(crate) const DATABASE_CELL_WIDTH_PAD: f32 = SPACE_6;
 pub(crate) const DATABASE_CELL_MIN_WIDTH: f32 = SPACE_40;
 pub(crate) const DATABASE_CELL_HEIGHT: f32 = SPACE_20;
@@ -337,7 +329,6 @@ pub(crate) const ONBOARDING_DESC_Y: f32 = SPACE_52;
 pub(crate) const FONT_ONBOARDING_ICON: f32 = SPACE_24;
 pub(crate) const PAGE_ACTIONS_WIDTH: f32 = 300.0;
 pub(crate) const PAGE_ACTIONS_HEIGHT: f32 = 620.0;
-pub(crate) const PAGE_ACTIONS_RIGHT_INSET: f32 = 316.0;
 pub(crate) const PAGE_ACTIONS_TOP: f32 = 76.0;
 pub(crate) const FONT_VERSION_TITLE: f32 = SPACE_20;
 pub(crate) const VERSION_DIALOG_WIDTH: f32 = 560.0;

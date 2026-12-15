@@ -36,8 +36,8 @@ use super::render::{
 use super::search_cache::SearchCache;
 
 pub(super) use super::commands::{
-    BlockToolbarPanel, Command, FontStyle, IconTab, NewTabChoice, PeekMode, SidebarMenu,
-    WorkspaceDialogMode, frame_may_mutate,
+    BlockToolbarPanel, Command, IconTab, NewTabChoice, PeekMode, SidebarMenu, WorkspaceDialogMode,
+    frame_may_mutate,
 };
 use super::input::collect_shortcuts;
 pub(super) use super::view::ViewState;
@@ -168,9 +168,6 @@ pub(super) struct SettingsState {
     pub dark: bool,
     pub theme_dirty: bool,
     pub database_display: super::commands::DatabaseDisplay,
-    pub font_style: FontStyle,
-    pub full_width: bool,
-    pub small_text: bool,
     pub zoom: f32,
     pub zoom_dirty: bool,
 }
@@ -397,6 +394,16 @@ impl NotionApp {
             cc.egui_ctx.data_mut(|data| {
                 data.insert_temp(egui::Id::unique("app_menu_active"), 2_usize);
             });
+        }
+        let sidebar_customize = matches!(
+            demo.as_str(),
+            "customize-sidebar"
+                | "customize-shortcut"
+                | "customize-section"
+                | "customize-row-settings"
+        );
+        if sidebar_customize {
+            workspace.settings.sidebar_layout.initialize_shortcuts();
         }
         if demo == "customize-section" {
             workspace
@@ -796,9 +803,6 @@ impl NotionApp {
                 dark,
                 theme_dirty: false,
                 database_display: Default::default(),
-                font_style: FontStyle::Default,
-                full_width: false,
-                small_text: false,
                 zoom: 1.0,
                 zoom_dirty: false,
             },
@@ -839,13 +843,7 @@ impl NotionApp {
                 String::new()
             },
             slash_dismissed: None,
-            sidebar_customize: matches!(
-                demo.as_str(),
-                "customize-sidebar"
-                    | "customize-shortcut"
-                    | "customize-section"
-                    | "customize-row-settings"
-            ),
+            sidebar_customize,
             sidebar_menu: match demo.as_str() {
                 "customize-shortcut" => Some(SidebarMenu::Shortcut),
                 "customize-section" => Some(SidebarMenu::Section),

@@ -4,7 +4,7 @@
 //! read it. Keeping the shape separate from the state machine keeps rendering
 //! independent of command handling (SRP, spec-017).
 
-use super::commands::{FontStyle, IconTab, PeekMode, SidebarMenu, WorkspaceDialogMode};
+use super::commands::{IconTab, PeekMode, SidebarMenu, WorkspaceDialogMode};
 use crate::collab::{Access, Member, PageVersion};
 use crate::model::{ImageAsset, SearchResult, WorkspaceSummary};
 use crate::server::realtime::Awareness;
@@ -86,10 +86,8 @@ pub(super) struct SettingsView {
     pub(super) status: Option<String>,
     pub(super) number_format: crate::model::NumberFormat,
     pub(super) time_format: crate::model::TimeFormat,
+    pub(super) appearance: crate::model::PageAppearance,
     pub(super) database_display: super::commands::DatabaseDisplay,
-    pub(super) font_style: FontStyle,
-    pub(super) full_width: bool,
-    pub(super) small_text: bool,
 }
 
 impl SettingsView {

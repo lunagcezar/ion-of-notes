@@ -42,6 +42,7 @@ pub(super) fn icon_grid(
             for row in range {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::splat(PICKER_CELL_GAP);
+                    let cell = super::widgets::picker_cell_width(ui);
                     for column in 0..ICON_PICKER_COLUMNS {
                         let slot = row * ICON_PICKER_COLUMNS + column;
                         let Some(&index) = indices.get(slot) else {
@@ -49,7 +50,8 @@ pub(super) fn icon_grid(
                         };
                         let entry = &ICONS[index];
                         let selected = selected_icon.strip_prefix("icon:") == Some(entry.name);
-                        let (rect, response) = super::widgets::picker_cell(ui, selected, palette);
+                        let (rect, response) =
+                            super::widgets::picker_cell(ui, selected, cell, palette);
                         let color = if response.hovered() || selected {
                             palette.text
                         } else {
@@ -57,7 +59,14 @@ pub(super) fn icon_grid(
                         };
                         super::icons::draw_material_icon(
                             ui.painter(),
-                            rect.shrink(PICKER_ICON_INSET),
+                            egui::Rect::from_center_size(
+                                rect.center(),
+                                Vec2::new(
+                                    rect.width().min(super::constants::PICKER_CELL_WIDTH),
+                                    rect.height(),
+                                ),
+                            )
+                            .shrink(PICKER_ICON_INSET),
                             entry.icon,
                             color,
                         );

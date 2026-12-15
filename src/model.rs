@@ -46,7 +46,8 @@ pub use dto::{
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
 pub use image_asset::{ImageAsset, ImageAssetKind};
 pub use page::{
-    CoverDesign, CoverGradient, Page, PageDraft, PageSummary, SearchResult, WorkspaceError,
+    CoverDesign, CoverGradient, Page, PageAppearance, PageDraft, PageFont, PageSummary,
+    SearchResult, WorkspaceError,
 };
 pub use property::{
     DateValue, FileRef, FormulaResult, OptionRef, PageProperty, PageRef, Property, PropertyConfig,
@@ -54,8 +55,9 @@ pub use property::{
 };
 pub use rich_text::{Annotations, Equation, Mention, RichText, TextContent, TextLink};
 pub use settings::{
-    NumberFormat, SidebarLayout, SidebarSection, SidebarSectionSource, SidebarShortcut, SidebarTab,
-    TimeFormat, WorkspaceGroup, WorkspaceSettings, normalize_email_domain,
+    NumberFormat, ShortcutOpen, SidebarLayout, SidebarSection, SidebarSectionSource,
+    SidebarShortcut, SidebarTab, TimeFormat, WorkspaceGroup, WorkspaceSettings,
+    normalize_email_domain,
 };
 pub use text_edit::{
     TextEdit, rebase_comment_anchor, rebase_comments_between_pages, rebase_comments_for_block,

@@ -83,6 +83,45 @@ pub fn block_text_ranges(
     .collect()
 }
 
+/// Text and structural changes from deleting a continuous block range.
+pub struct BlockRangeDeletion {
+    pub structure_changed: bool,
+    pub changed_text: Vec<(String, String)>,
+}
+
+/// Trim the endpoints, removing text rows covered completely across a boundary.
+pub fn delete_cross_block_ranges(
+    blocks: &mut Vec<Block>,
+    ranges: Vec<(usize, Range<usize>)>,
+) -> BlockRangeDeletion {
+    let mut deletion = BlockRangeDeletion {
+        structure_changed: false,
+        changed_text: Vec::new(),
+    };
+    let across_blocks = ranges.len() > 1;
+    let mut ranges = ranges.into_iter().peekable();
+    let mut index = 0;
+    blocks.retain_mut(|block| {
+        let current = index;
+        index += 1;
+        let Some((_, range)) = ranges.next_if(|(target, _)| *target == current) else {
+            return true;
+        };
+        if across_blocks && range.start == 0 && range.end == block.text.chars().count() {
+            deletion.structure_changed = true;
+            return false;
+        }
+        if !range.is_empty() {
+            delete_block_text_range(block, range);
+            deletion
+                .changed_text
+                .push((block.id.clone(), block.text.clone()));
+        }
+        true
+    });
+    deletion
+}
+
 /// Resolve drag endpoints to an inclusive range in document order.
 pub fn block_drag_range<'a>(
     ids: impl IntoIterator<Item = &'a str>,

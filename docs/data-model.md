@@ -81,7 +81,7 @@ activates the first remaining entry.
 `SidebarSection` has `id`, `title`, `source` (`favorites`, `private` or
 `custom`), `shortcuts`, and `hidden`. `SidebarShortcut` has `id`, `page_id`,
 `label` and `hidden`. The default layout contains Favorites and Private; a
-custom section owns an explicit shortcut list (spec-062).
+custom section owns an explicit shortcut list (spec-062). Each shortcut also stores an opening mode or a Settings destination when applicable. Sections can cap their visible entries. Older layouts get movable built-in shortcuts when customization is first opened.
 
 ## Entity: Page
 
@@ -91,6 +91,7 @@ custom section owns an explicit shortcut list (spec-062).
 | `title`             | `String`            | Editable page title                              |
 | `icon`              | `String`            | Glyph/emoji or image reference                   |
 | `parent`            | `Option<String>`    | Parent page id, `None` for a root page           |
+| `appearance`        | `PageAppearance`    | Page-local font, small text, and full width. Absent values use default typography. |
 | `favorite`          | `bool`              | Shown in the Favorites sidebar section           |
 | `locked`            | `bool`              | Prevents editing when true (serde default false) |
 | `available_offline` | `bool`              | Marks page for offline listing (serde default)   |

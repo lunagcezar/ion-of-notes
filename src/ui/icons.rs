@@ -316,10 +316,6 @@ pub(super) fn draw_share(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_IOS_SHARE, color);
 }
 
-pub(super) fn draw_lines(painter: &egui::Painter, rect: Rect, color: Color32) {
-    draw_material_icon(painter, rect, icons::ICON_SUBJECT, color);
-}
-
 pub(super) fn draw_menu(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_MENU, color);
 }

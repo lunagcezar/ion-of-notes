@@ -32,6 +32,55 @@ enum SidebarDrag {
     Shortcut { section: String, shortcut: String },
 }
 
+fn is_shortcut_group(section: &crate::model::SidebarSection) -> bool {
+    section.source == SidebarSectionSource::Custom
+        && section.id == format!("shortcuts-{}", section.tab)
+}
+
+fn shortcut_title(
+    shortcut: &crate::model::SidebarShortcut,
+    ws: &Workspace,
+    nav: Option<NavShortcut>,
+) -> String {
+    if let Some(panel) = &shortcut.settings_panel {
+        return panel.clone();
+    }
+    if let Some(nav) = nav {
+        return nav.label();
+    }
+    ws.page(&shortcut.page_id)
+        .map_or_else(|| shortcut.label.clone(), |page| page.title.clone())
+}
+
+fn open_shortcut(
+    shortcut: &crate::model::SidebarShortcut,
+    nav: Option<NavShortcut>,
+    ws: &Workspace,
+    commands: &mut Vec<Command>,
+) {
+    if let Some(nav) = nav {
+        if let Some(command) = nav.command(ws) {
+            commands.push(command);
+            if let Some(panel) = &shortcut.settings_panel {
+                commands.push(Command::SetSettingsPage(panel.clone()));
+            }
+        }
+        return;
+    }
+    let id = shortcut.page_id.clone();
+    match shortcut.open_in {
+        crate::model::ShortcutOpen::FullPage => commands.push(Command::SelectPage(id)),
+        crate::model::ShortcutOpen::SidePeek => commands.push(Command::OpenShortcutPeek(
+            id,
+            super::super::commands::PeekMode::Side,
+        )),
+        crate::model::ShortcutOpen::CenterPeek => commands.push(Command::OpenShortcutPeek(
+            id,
+            super::super::commands::PeekMode::Center,
+        )),
+    }
+}
+
 /// One drop candidate recorded while the customize list is laid out.
 #[derive(Clone)]
 struct SidebarDropTarget {
@@ -42,7 +91,6 @@ struct SidebarDropTarget {
 #[derive(Clone)]
 enum SidebarDropKind {
     Section {
-        id: String,
         index: usize,
     },
     Shortcut {
@@ -127,7 +175,10 @@ fn nearest_drop_target<'a>(
             matches!(
                 (drag, &target.kind),
                 (SidebarDrag::Section(_), SidebarDropKind::Section { .. })
-                    | (SidebarDrag::Shortcut { .. }, _)
+                    | (
+                        SidebarDrag::Shortcut { .. },
+                        SidebarDropKind::Shortcut { .. }
+                    )
             )
         })
         .min_by(|a, b| {
@@ -273,6 +324,7 @@ fn customize_row_actions(
     draw_settings(ui.painter(), gear, palette.muted);
     draw_close(ui.painter(), exclude, palette.muted);
     if gear_resp.clicked() {
+        ui.data_mut(|data| data.insert_temp(egui::Id::unique("sidebar_row_anchor"), gear));
         commands.push(Command::OpenSidebarMenu(SidebarMenu::RowSettings {
             section: section.to_string(),
             shortcut: shortcut.map(str::to_string),
@@ -482,91 +534,59 @@ fn render_sidebar_customize(
     ui.ctx().data_mut(|data| {
         data.insert_temp(targets_id, Vec::<SidebarDropTarget>::new());
     });
-    let home_id = ws
-        .pages
-        .iter()
-        .find(|page| page.title == "Home")
-        .or_else(|| ws.pages.first())
-        .map(|page| page.id.clone());
-    let home = customize_row_actions(
-        ui,
-        width,
-        "Home",
-        home_id.as_deref() == Some(view.current_page.as_str()) && !view.library_open,
-        palette,
-        draw_page,
-        "nav:home",
-        None,
-        commands,
-    );
-    if home.clicked()
-        && let Some(id) = home_id
-    {
-        commands.push(Command::SelectPage(id));
-    }
-    if customize_row_actions(
-        ui,
-        width,
-        &i18n::t("library"),
-        view.library_open,
-        palette,
-        draw_library,
-        "nav:library",
-        None,
-        commands,
-    )
-    .clicked()
-    {
-        commands.push(Command::OpenLibrary);
-    }
-    if customize_row_actions(
-        ui,
-        width,
-        &i18n::t("settings"),
-        view.settings.open,
-        palette,
-        draw_settings,
-        "nav:settings",
-        None,
-        commands,
-    )
-    .clicked()
-    {
-        commands.push(Command::OpenSettings);
-    }
-    if let Some(page) = ws.page(&view.current_page)
-        && page.title != "Home"
-    {
-        customize_row_actions(
-            ui,
-            width,
-            &page.title,
-            !view.library_open,
-            palette,
-            draw_page,
-            "nav:page",
-            None,
-            commands,
-        );
+    let active_sections = || {
+        view.sidebar_layout
+            .sections
+            .iter()
+            .enumerate()
+            .filter(|(_, section)| section.tab == view.sidebar_layout.active_tab)
+    };
+    for (_, section) in active_sections() {
+        for (index, shortcut) in section.shortcuts.iter().enumerate() {
+            let nav = shortcut
+                .page_id
+                .strip_prefix("nav:")
+                .and_then(NavShortcut::from_id);
+            let label = shortcut_title(shortcut, ws, nav);
+            let row = customize_row_actions(
+                ui,
+                width,
+                &label,
+                false,
+                palette,
+                nav.map_or(draw_page, NavShortcut::draw),
+                &section.id,
+                Some(&shortcut.id),
+                commands,
+            );
+            if row.drag_started() {
+                ui.data_mut(|data| {
+                    data.insert_temp(
+                        drag_id,
+                        SidebarDrag::Shortcut {
+                            section: section.id.clone(),
+                            shortcut: shortcut.id.clone(),
+                        },
+                    )
+                });
+            }
+            record_drop_target(
+                ui,
+                targets_id,
+                row.rect,
+                SidebarDropKind::Shortcut {
+                    section: section.id.clone(),
+                    shortcut: shortcut.id.clone(),
+                    index,
+                },
+            );
+        }
     }
     if customize_row(ui, width, "Add shortcut", false, palette, draw_plus).clicked() {
         commands.push(Command::OpenSidebarMenu(SidebarMenu::Shortcut));
     }
-
     ui.add_space(SECTION_GAP);
-    for (index, section) in view
-        .sidebar_layout
-        .sections
-        .iter()
-        .filter(|section| section.tab == view.sidebar_layout.active_tab)
-        .enumerate()
-    {
-        let section_index = view
-            .sidebar_layout
-            .sections
-            .iter()
-            .position(|item| item.id == section.id)
-            .unwrap_or(index);
+    for (index, section) in active_sections().filter(|(_, section)| !is_shortcut_group(section)) {
         let title = if section.hidden {
             format!("{} (hidden)", section.title)
         } else {
@@ -584,96 +604,14 @@ fn render_sidebar_customize(
             commands,
         );
         if header.drag_started() {
-            ui.ctx().data_mut(|data| {
-                data.insert_temp(drag_id, SidebarDrag::Section(section.id.clone()));
-            });
+            ui.data_mut(|data| data.insert_temp(drag_id, SidebarDrag::Section(section.id.clone())));
         }
         record_drop_target(
             ui,
             targets_id,
             header.rect,
-            SidebarDropKind::Section {
-                id: section.id.clone(),
-                index: section_index,
-            },
+            SidebarDropKind::Section { index },
         );
-        if section.source == crate::model::SidebarSectionSource::Favorites {
-            for page in ws.favorites() {
-                if customize_row_actions(
-                    ui,
-                    width,
-                    &page.title,
-                    view.current_page == page.id && !view.library_open,
-                    palette,
-                    draw_page,
-                    "favorites",
-                    Some(&page.id),
-                    commands,
-                )
-                .clicked()
-                {
-                    commands.push(Command::SelectPage(page.id.clone()));
-                }
-            }
-        } else if section.source == crate::model::SidebarSectionSource::Custom {
-            for (shortcut_index, shortcut) in section.shortcuts.iter().enumerate() {
-                let nav = shortcut
-                    .page_id
-                    .strip_prefix("nav:")
-                    .and_then(NavShortcut::from_id);
-                let (label, draw): (String, fn(&egui::Painter, Rect, Color32)) =
-                    if let Some(nav) = nav {
-                        (nav.label(), nav.draw())
-                    } else {
-                        let label = ws
-                            .page(&shortcut.page_id)
-                            .map(|page| page.title.clone())
-                            .unwrap_or_else(|| shortcut.label.clone());
-                        (label, draw_page)
-                    };
-                let row = customize_row_actions(
-                    ui,
-                    width,
-                    &label,
-                    !shortcut.hidden,
-                    palette,
-                    draw,
-                    &section.id,
-                    Some(&shortcut.id),
-                    commands,
-                );
-                if row.drag_started() {
-                    ui.ctx().data_mut(|data| {
-                        data.insert_temp(
-                            drag_id,
-                            SidebarDrag::Shortcut {
-                                section: section.id.clone(),
-                                shortcut: shortcut.id.clone(),
-                            },
-                        );
-                    });
-                }
-                record_drop_target(
-                    ui,
-                    targets_id,
-                    row.rect,
-                    SidebarDropKind::Shortcut {
-                        section: section.id.clone(),
-                        shortcut: shortcut.id.clone(),
-                        index: shortcut_index,
-                    },
-                );
-                if row.clicked() {
-                    if let Some(nav) = nav {
-                        if let Some(command) = nav.command(ws) {
-                            commands.push(command);
-                        }
-                    } else if let Some(page) = ws.page(&shortcut.page_id) {
-                        commands.push(Command::SelectPage(page.id.clone()));
-                    }
-                }
-            }
-        }
     }
     if customize_row(ui, width, "Add section", false, palette, draw_plus).clicked() {
         commands.push(Command::OpenSidebarMenu(SidebarMenu::Section));
@@ -696,19 +634,6 @@ fn render_sidebar_customize(
                             id.clone(),
                             *index,
                         )));
-                    }
-                    (
-                        SidebarDrag::Shortcut { section, shortcut },
-                        SidebarDropKind::Section { id, .. },
-                    ) => {
-                        if section != id {
-                            commands.push(Command::Sidebar(SidebarCmd::MoveShortcut(
-                                section.clone(),
-                                shortcut.clone(),
-                                id.clone(),
-                                None,
-                            )));
-                        }
                     }
                     (
                         SidebarDrag::Shortcut { section, shortcut },
@@ -752,7 +677,8 @@ fn render_sidebar_default(
     commands: &mut Vec<Command>,
     width: f32,
 ) {
-    if ws.settings.sidebar_library
+    if !view.sidebar_layout.shortcuts_initialized
+        && ws.settings.sidebar_library
         && nav_row(
             ui,
             width,
@@ -765,7 +691,8 @@ fn render_sidebar_default(
     {
         commands.push(Command::OpenLibrary);
     }
-    if ws.settings.sidebar_settings
+    if !view.sidebar_layout.shortcuts_initialized
+        && ws.settings.sidebar_settings
         && nav_row(
             ui,
             width,
@@ -779,7 +706,16 @@ fn render_sidebar_default(
         commands.push(Command::OpenSettings);
     }
 
-    for section in view.sidebar_layout.visible_sections() {
+    for section in view
+        .sidebar_layout
+        .visible_sections()
+        .filter(|section| is_shortcut_group(section))
+        .chain(
+            view.sidebar_layout
+                .visible_sections()
+                .filter(|section| !is_shortcut_group(section)),
+        )
+    {
         match section.source {
             SidebarSectionSource::Favorites if ws.settings.sidebar_favorites => {
                 ui.add_space(SECTION_GAP);
@@ -788,7 +724,10 @@ fn render_sidebar_default(
                 if favorites.is_empty() {
                     section_label(ui, &i18n::t("no_favorites"), palette);
                 } else {
-                    for page in favorites {
+                    for page in favorites
+                        .into_iter()
+                        .take(section.entry_limit.unwrap_or(usize::MAX))
+                    {
                         let selected = view.current_page == page.id && !view.library_open;
                         let (rect, response) = nav_row_rect(ui, width, selected, palette);
                         draw_sidebar_page_icon(
@@ -816,7 +755,7 @@ fn render_sidebar_default(
             SidebarSectionSource::Private if ws.settings.sidebar_private => {
                 ui.add_space(SECTION_GAP);
                 section_label(ui, &i18n::t("private"), palette);
-                render_tree(ui, ws, None, 0, width, view, palette, commands);
+                render_tree(ui, ws, width, view, palette, commands, section.entry_limit);
             }
             SidebarSectionSource::Custom => {
                 ui.add_space(SECTION_GAP);
@@ -825,8 +764,22 @@ fn render_sidebar_default(
                 } else {
                     &section.title
                 };
-                section_label(ui, title, palette);
-                for shortcut in section.shortcuts.iter().filter(|shortcut| !shortcut.hidden) {
+                if !is_shortcut_group(section) {
+                    section_label(ui, title, palette);
+                }
+                for shortcut in section
+                    .shortcuts
+                    .iter()
+                    .filter(|shortcut| {
+                        !shortcut.hidden
+                            && match shortcut.page_id.as_str() {
+                                "nav:library" => ws.settings.sidebar_library,
+                                "nav:settings" => ws.settings.sidebar_settings,
+                                _ => true,
+                            }
+                    })
+                    .take(section.entry_limit.unwrap_or(usize::MAX))
+                {
                     let nav = shortcut
                         .page_id
                         .strip_prefix("nav:")
@@ -861,14 +814,12 @@ fn render_sidebar_default(
                         ui.painter().text(
                             rect.min + Vec2::new(ROW_LABEL_INSET, SPACE_14),
                             Align2::LEFT_CENTER,
-                            nav.label(),
+                            shortcut_title(shortcut, ws, Some(nav)),
                             FontId::proportional(FONT_ROW),
                             palette.text,
                         );
-                        if response.clicked()
-                            && let Some(command) = nav.command(ws)
-                        {
-                            commands.push(command);
+                        if response.clicked() {
+                            open_shortcut(shortcut, Some(nav), ws, commands);
                         }
                     } else if let Some(page) = ws.page(&shortcut.page_id) {
                         draw_sidebar_page_icon(
@@ -883,12 +834,12 @@ fn render_sidebar_default(
                         ui.painter().text(
                             rect.min + Vec2::new(ROW_LABEL_INSET, SPACE_14),
                             Align2::LEFT_CENTER,
-                            &page.title,
+                            shortcut_title(shortcut, ws, None),
                             FontId::proportional(FONT_ROW),
                             palette.text,
                         );
                         if response.clicked() {
-                            commands.push(Command::SelectPage(page.id.clone()));
+                            open_shortcut(shortcut, None, ws, commands);
                         }
                     } else {
                         ui.painter().text(
@@ -1147,14 +1098,13 @@ fn draw_sidebar_page_icon(
 fn render_tree(
     ui: &mut egui::Ui,
     ws: &Workspace,
-    _parent: Option<&str>,
-    _depth: usize,
     width: f32,
     view: &ViewState,
     palette: &Palette,
     commands: &mut Vec<Command>,
+    limit: Option<usize>,
 ) {
-    let rows = &view.tree_rows;
+    let rows = &view.tree_rows[..limit.unwrap_or(usize::MAX).min(view.tree_rows.len())];
     let clip = ui.clip_rect();
     let row_height = SIDEBAR_SHORTCUT_HEIGHT;
     let mut index = 0;

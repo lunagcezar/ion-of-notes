@@ -5,7 +5,7 @@ use crate::model::{Workspace, WorkspaceGroup};
 use crate::ui::commands::Command;
 use crate::ui::constants::{
     PEOPLE_ACTION_WIDTH, PEOPLE_DIALOG_WIDTH, PEOPLE_SEARCH_WIDTH, SPACE_6, SPACE_8, SPACE_12,
-    SPACE_16, SPACE_24, SPACE_28, TAB_BUTTON_HEIGHT,
+    SPACE_16, SPACE_24, TAB_BUTTON_HEIGHT,
 };
 use crate::ui::invite::parse_invite_emails;
 use crate::ui::palette::Palette;
@@ -13,8 +13,8 @@ use crate::ui::people::{InviteDraft, PeopleAction, PeopleDialog, PeopleOperation
 use crate::ui::settings_search::SettingsRow;
 use crate::ui::view::{SharingView, ViewState};
 use crate::ui::widgets::{
-    ButtonStyle, action_button, avatar, popover_frame, primary_button, tab_button,
-    tab_button_with_detail, tab_strip,
+    ButtonStyle, action_button, identity_row, input_field, popover_frame, primary_button,
+    tab_button, tab_button_with_detail, tab_strip,
 };
 use egui_material_icons::icons::{ICON_GROUP, ICON_MORE_HORIZ, ICON_PERSON_ADD};
 
@@ -117,13 +117,7 @@ pub(in crate::ui::dialogs) fn render_people_settings(
             } else {
                 "Search by name or email"
             };
-            ui.add(
-                egui::TextEdit::singleline(&mut query)
-                    .hint_text(hint)
-                    .desired_width(width)
-                    .margin(egui::Margin::symmetric(SPACE_12 as i8, SPACE_6 as i8))
-                    .min_size(egui::vec2(width, TAB_BUTTON_HEIGHT)),
-            );
+            input_field(ui, &mut query, hint, width, true, 256, palette);
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 if tab != "groups"
                     && ws.settings.people_directory
@@ -170,29 +164,28 @@ pub(in crate::ui::dialogs) fn render_people_settings(
         ui.push_id(&member.id, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
-                avatar(ui, &member.name, "?", SPACE_28, palette);
                 let width = (ui.available_width() - PEOPLE_ACTION_WIDTH).max(0.0);
                 ui.allocate_ui_with_layout(
                     egui::vec2(width, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_max_width(width);
-                        let name = ui.add(
-                            egui::Label::new(egui::RichText::new(&member.name).strong()).truncate(),
+                        let identity = identity_row(
+                            ui,
+                            &member.name,
+                            Some(&member.email),
+                            width,
+                            egui::Sense::hover(),
+                            palette,
                         );
                         if ws.settings.hover_cards {
-                            name.on_hover_ui(|ui| {
-                                ui.strong(&member.name);
-                                ui.label(&member.email);
-                                ui.colored_label(palette.muted, member.role.label());
-                            });
+                            identity.on_hover_text(format!(
+                                "{}\n{}\n{}",
+                                member.name,
+                                member.email,
+                                member.role.label()
+                            ));
                         }
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(&member.email).color(palette.muted),
-                            )
-                            .truncate(),
-                        );
                         if directory && ws.settings.recent_activity {
                             let mut pages: Vec<_> = ws
                                 .pages
@@ -358,10 +351,7 @@ fn member_menu(
                     )));
                     ui.close();
                 }
-                if ui
-                    .button(egui::RichText::new("Remove guest").color(palette.danger))
-                    .clicked()
-                {
+                if action_button(ui, "Remove guest", ButtonStyle::Danger, None, palette).clicked() {
                     commands.push(Command::People(PeopleAction::Open(PeopleDialog::Remove(
                         member.clone(),
                     ))));
@@ -435,8 +425,7 @@ pub(in crate::ui::dialogs) fn render_people_dialog(
                                 member.email
                             ));
                             ui.add_space(SPACE_16);
-                            if ui
-                                .button(egui::RichText::new("Remove guest").color(palette.danger))
+                            if action_button(ui, "Remove guest", ButtonStyle::Danger, None, palette)
                                 .clicked()
                             {
                                 commands.push(Command::People(PeopleAction::Run(
@@ -520,13 +509,17 @@ fn invite_form(
     let width = ui.available_width();
     let margin = egui::Margin::symmetric(SPACE_12 as i8, SPACE_6 as i8);
     ui.label("Enter email addresses separated by commas.");
-    let addresses = ui.add(
-        egui::TextEdit::singleline(&mut draft.addresses)
-            .hint_text("Search names or emails")
-            .desired_width(width)
-            .margin(margin)
-            .char_limit(5100),
+    ui.add_space(SPACE_8);
+    let addresses = input_field(
+        ui,
+        &mut draft.addresses,
+        "Search names or emails",
+        width,
+        true,
+        5100,
+        palette,
     );
+    ui.add_space(SPACE_8);
     let mut changed = addresses.changed();
     let (entered, term) = draft
         .addresses
@@ -551,15 +544,15 @@ fn invite_form(
             })
             .take(5)
         {
-            if ui
-                .horizontal(|ui| {
-                    avatar(ui, &person.name, "?", SPACE_24, palette);
-                    let response =
-                        action_button(ui, &person.email, ButtonStyle::Small, None, palette);
-                    ui.colored_label(palette.muted, person.role.label());
-                    response.clicked()
-                })
-                .inner
+            if identity_row(
+                ui,
+                &person.email,
+                Some(person.role.label()),
+                width,
+                egui::Sense::click(),
+                palette,
+            )
+            .clicked()
             {
                 draft.addresses = if entered.is_empty() {
                     format!("{}, ", person.email)
@@ -574,6 +567,7 @@ fn invite_form(
     }
     ui.add_space(SPACE_12);
     ui.label("Select role");
+    ui.add_space(SPACE_6);
     let previous_role = draft.role;
     egui::ComboBox::from_id_salt("invite_role")
         .width(width)
@@ -586,6 +580,7 @@ fn invite_form(
     changed |= previous_role != draft.role;
     ui.add_space(SPACE_12);
     ui.label("Message");
+    ui.add_space(SPACE_6);
     changed |= ui
         .add(
             egui::TextEdit::multiline(&mut draft.message)

@@ -21,6 +21,10 @@ impl NotionApp {
                 self.peek_page = Some(id);
                 self.peek_mode = PeekMode::Side;
             }
+            Command::OpenShortcutPeek(id, mode) => {
+                self.peek_page = Some(id);
+                self.peek_mode = mode;
+            }
             Command::ClosePeek => {
                 self.peek_page = None;
                 self.peek_mode = PeekMode::default();

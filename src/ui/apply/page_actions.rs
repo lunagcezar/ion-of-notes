@@ -215,6 +215,21 @@ impl NotionApp {
                     self.page_status = Some(i18n::t("copied_contents"));
                 }
             }
+            Command::ToggleFullWidth => {
+                if let Some(page) = self.current_page_mut() {
+                    page.appearance.full_width = !page.appearance.full_width;
+                }
+            }
+            Command::ToggleSmallText => {
+                if let Some(page) = self.current_page_mut() {
+                    page.appearance.small_text = !page.appearance.small_text;
+                }
+            }
+            Command::SetFontStyle(font) => {
+                if let Some(page) = self.current_page_mut() {
+                    page.appearance.font = font;
+                }
+            }
             Command::TogglePageToc => {
                 if let Some(page) = self.current_page_mut() {
                     page.show_toc = !page.show_toc;

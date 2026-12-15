@@ -16,12 +16,10 @@ pub(super) fn render_database(
     page: &mut Page,
     view: &ViewState,
     width: f32,
-    gutter: f32,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
     ui.horizontal(|ui| {
-        ui.add_space(gutter);
         for (display, title) in [
             (DatabaseDisplay::Table, "Table"),
             (DatabaseDisplay::Board, "Board"),
@@ -53,7 +51,7 @@ pub(super) fn render_database(
     ui.separator();
 
     match view.settings.database_display {
-        DatabaseDisplay::Table => render_table(ui, page, width, gutter, palette, commands),
+        DatabaseDisplay::Table => render_table(ui, page, width, palette, commands),
         DatabaseDisplay::Board => render_board(ui, page, width, palette),
         DatabaseDisplay::Calendar => {
             let today = view
@@ -63,7 +61,6 @@ pub(super) fn render_database(
                 .convert(chrono::Utc::now().fixed_offset())
                 .date_naive();
             ui.horizontal_top(|ui| {
-                ui.add_space(gutter);
                 ui.vertical(|ui| {
                     ui.set_width(width);
                     crate::ui::calendar::render(
@@ -95,20 +92,19 @@ fn render_table(
     ui: &mut egui::Ui,
     page: &mut Page,
     width: f32,
-    gutter: f32,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let name_w = (width * 0.40).max(metrics::DATABASE_NAME_MIN_WIDTH);
-    let status_w = (width * 0.22).max(metrics::DATABASE_STATUS_MIN_WIDTH);
-    let assignee_w = (width * 0.16).max(metrics::DATABASE_ASSIGNEE_MIN_WIDTH);
-    let due_w = (width * 0.16).max(metrics::DATABASE_ASSIGNEE_MIN_WIDTH);
+    let usable = (width - ui.spacing().item_spacing.x * 3.0 - metrics::SPACE_8).max(1.0);
+    let name_w = usable * 0.40;
+    let status_w = usable * 0.24;
+    let assignee_w = usable * 0.18;
+    let due_w = usable * 0.18;
     let viewport = ui.clip_rect();
     let interactive = ui.memory(|memory| memory.focused().is_some())
         || ui.input(|input| input.pointer.any_down());
 
     ui.horizontal(|ui| {
-        ui.add_space(gutter);
         header_cell(ui, name_w, "Name", palette);
         header_cell(ui, status_w, "Status", palette);
         header_cell(ui, assignee_w, "Assignee", palette);
@@ -142,15 +138,15 @@ fn render_table(
             .show(ui, |ui| {
                 let mut status_clicked = false;
                 ui.horizontal(|ui| {
-                    ui.add_space(gutter);
                     ui.add_sized(
                         Vec2::new(name_w, 24.0),
                         egui::TextEdit::singleline(&mut row.name)
+                            .desired_width(name_w)
                             .frame(egui::Frame::NONE)
                             .text_color(palette.text),
                     );
                     let (rect, response) = ui.allocate_exact_size(
-                        Vec2::new(status_w - metrics::SPACE_12, metrics::SPACE_22),
+                        Vec2::new(status_w, metrics::SPACE_22),
                         Sense::click(),
                     );
                     let chip = Rect::from_min_size(
@@ -181,12 +177,14 @@ fn render_table(
                     ui.add_sized(
                         Vec2::new(assignee_w, 24.0),
                         egui::TextEdit::singleline(&mut row.assignee)
+                            .desired_width(assignee_w)
                             .frame(egui::Frame::NONE)
                             .text_color(palette.text),
                     );
                     ui.add_sized(
                         Vec2::new(due_w, 24.0),
                         egui::TextEdit::singleline(&mut row.due)
+                            .desired_width(due_w)
                             .frame(egui::Frame::NONE)
                             .text_color(palette.text),
                     );

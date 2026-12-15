@@ -162,10 +162,11 @@ impl NotionApp {
                     .device
                     .time_format
                     .unwrap_or(self.workspace.settings.time_format),
+                appearance: self
+                    .workspace
+                    .page(&self.current_page)
+                    .map_or_default(|page| page.appearance),
                 database_display: self.settings.database_display,
-                font_style: self.settings.font_style,
-                full_width: self.settings.full_width,
-                small_text: self.settings.small_text,
             },
             onboarding_open: self.onboarding_open,
             templates_open: self.templates_open,

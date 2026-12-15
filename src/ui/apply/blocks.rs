@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use super::super::app::NotionApp;
 use super::super::block_selection::{
-    clear_text_format, delete_block_text_range, mark_text_equation, selected_block_ranges,
-    set_text_color, set_text_link, toggle_block_reaction, toggle_text_format,
+    clear_text_format, mark_text_equation, selected_block_ranges, set_text_color, set_text_link,
+    toggle_block_reaction, toggle_text_format,
 };
 use super::super::commands::{BlockToolbarPanel, Command};
 impl NotionApp {
@@ -506,29 +506,42 @@ impl NotionApp {
             return;
         };
         let ranges = selection.ranges(&page.blocks);
-        let mut edits = Vec::new();
-        for (index, range) in ranges.into_iter().filter(|(_, range)| !range.is_empty()) {
-            let block = &mut page.blocks[index];
-            if edits.is_empty() {
-                let id = egui::Id::unique(("block_edit", &block.id, index));
-                let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
-                state
-                    .cursor
-                    .set_char_range(Some(egui::text::CCursorRange::one(
-                        egui::text::CCursor::new(range.start),
-                    )));
-                state.store(ctx, id);
-                ctx.memory_mut(|memory| memory.request_focus(id));
-            }
-            delete_block_text_range(block, range);
-            edits.push(Command::CrdtTextChanged {
+        let Some((first, first_range)) = ranges.first() else {
+            return;
+        };
+        let first_index = *first;
+        let caret = first_range.start;
+        let result =
+            super::super::block_selection::delete_cross_block_ranges(&mut page.blocks, ranges);
+        if page.blocks.is_empty() {
+            page.blocks.push(Block::new(
+                Uuid::new_v4().to_string(),
+                BlockKind::Paragraph,
+                "",
+            ));
+        }
+        let index = first_index.min(page.blocks.len() - 1);
+        let block = &page.blocks[index];
+        if !block.kind.is_child_page() && !block.kind.is_divider() {
+            let id = egui::Id::unique(("block_edit", &block.id, index));
+            let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(
+                    egui::text::CCursor::new(caret.min(block.text.chars().count())),
+                )));
+            state.store(ctx, id);
+            ctx.memory_mut(|memory| memory.request_focus(id));
+        }
+        for (block_id, text) in result.changed_text {
+            self.apply_crdt(Command::CrdtTextChanged {
                 page_id: page_id.clone(),
-                block_id: block.id.clone(),
-                text: block.text.clone(),
+                block_id,
+                text,
             });
         }
-        for edit in edits {
-            self.apply_crdt(edit);
+        if result.structure_changed {
+            self.sync_crdt_structure();
         }
     }
 }

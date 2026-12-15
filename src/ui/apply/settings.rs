@@ -122,6 +122,10 @@ impl NotionApp {
             }
             Command::CloseWorkspaceMenu => self.workspace_menu_open = false,
             Command::SetSidebarCustomize(on) => {
+                if on {
+                    let settings = &mut self.workspace.settings;
+                    settings.sidebar_layout.initialize_shortcuts();
+                }
                 self.sidebar_customize = on;
                 self.sidebar_menu = None;
             }
@@ -194,6 +198,51 @@ impl NotionApp {
                         .find(|shortcut| shortcut.id == shortcut_id)
                 {
                     shortcut.label = title;
+                }
+            }
+            Command::Sidebar(SidebarCmd::MoveToTab(section, shortcut, tab)) => {
+                self.workspace.settings.sidebar_layout.move_to_tab(
+                    &section,
+                    shortcut.as_deref(),
+                    tab.as_deref(),
+                );
+            }
+            Command::Sidebar(SidebarCmd::SectionLimit(section, limit)) => {
+                if let Some(section) = self.workspace.settings.sidebar_layout.section_mut(&section)
+                {
+                    section.entry_limit = limit;
+                }
+            }
+            Command::Sidebar(SidebarCmd::ShortcutOpen(section, shortcut, mode)) => {
+                if let Some(shortcut) = self
+                    .workspace
+                    .settings
+                    .sidebar_layout
+                    .section_mut(&section)
+                    .and_then(|section| {
+                        section
+                            .shortcuts
+                            .iter_mut()
+                            .find(|item| item.id == shortcut)
+                    })
+                {
+                    shortcut.open_in = mode;
+                }
+            }
+            Command::Sidebar(SidebarCmd::ShortcutPanel(section, shortcut, panel)) => {
+                if let Some(shortcut) = self
+                    .workspace
+                    .settings
+                    .sidebar_layout
+                    .section_mut(&section)
+                    .and_then(|section| {
+                        section
+                            .shortcuts
+                            .iter_mut()
+                            .find(|item| item.id == shortcut)
+                    })
+                {
+                    shortcut.settings_panel = panel;
                 }
             }
             Command::Sidebar(SidebarCmd::MoveSection(id, index)) => {
@@ -296,9 +345,6 @@ impl NotionApp {
                 self.grid_menu_open = open;
             }
             Command::CloseGridMenu => self.grid_menu_open = false,
-            Command::ToggleFullWidth => self.settings.full_width = !self.settings.full_width,
-            Command::ToggleSmallText => self.settings.small_text = !self.settings.small_text,
-            Command::SetFontStyle(style) => self.settings.font_style = style,
             other => debug_assert!(false, "unexpected settings command: {other:?}"),
         }
     }

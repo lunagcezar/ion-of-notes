@@ -182,17 +182,22 @@ fn landing_picker(
         if button.clicked() {
             remember_text(ui, id, String::new());
         }
-        egui::Popup::menu(&button)
+        super::super::super::widgets::menu_popup(&button, palette)
             .align(egui::RectAlign::BOTTOM_END)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 ui.set_width(260.0);
                 let mut query = temporary_text(ui, id, "");
-                let search = ui.add(
-                    egui::TextEdit::singleline(&mut query)
-                        .hint_text("Filter pages…")
-                        .desired_width(f32::INFINITY),
+                let search = super::super::super::widgets::input_field(
+                    ui,
+                    &mut query,
+                    "Filter pages…",
+                    ui.available_width(),
+                    true,
+                    usize::MAX,
+                    palette,
                 );
+                ui.add_space(crate::ui::constants::SPACE_6);
                 if button.clicked() {
                     search.request_focus();
                 }

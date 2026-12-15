@@ -39,6 +39,27 @@ pub(super) fn render_library(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
+    render_with_peek(
+        ui,
+        ws,
+        view,
+        palette,
+        commands,
+        |ui, ws, view, palette, commands| {
+            render_library_table(ui, ws, view, palette, commands);
+        },
+    );
+    render_rename_window(ui, view, commands);
+}
+
+pub(super) fn render_with_peek(
+    ui: &mut egui::Ui,
+    ws: &mut Workspace,
+    view: &ViewState,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+    body: impl FnOnce(&mut egui::Ui, &mut Workspace, &ViewState, &Palette, &mut Vec<Command>),
+) {
     if view
         .peek_page
         .as_deref()
@@ -60,7 +81,7 @@ pub(super) fn render_library(
                         .layout(layout),
                 );
                 table_ui.set_clip_rect(ui.clip_rect().intersect(table));
-                render_library_table(&mut table_ui, ws, view, palette, commands);
+                body(&mut table_ui, ws, view, palette, commands);
                 ui.painter().vline(
                     split + divider / 2.0,
                     bounds.y_range(),
@@ -76,17 +97,16 @@ pub(super) fn render_library(
                 render_peek_pane(&mut peek_ui, ws, view, palette, commands, peek.width());
             }
             PeekMode::Center => {
-                render_library_table(ui, ws, view, palette, commands);
+                body(ui, ws, view, palette, commands);
                 render_center_peek(ui, ws, view, palette, commands);
             }
             PeekMode::FullPage | PeekMode::NewTab => {
-                render_library_table(ui, ws, view, palette, commands);
+                body(ui, ws, view, palette, commands);
             }
         }
     } else {
-        render_library_table(ui, ws, view, palette, commands);
+        body(ui, ws, view, palette, commands);
     }
-    render_rename_window(ui, view, commands);
 }
 
 fn render_rename_window(ui: &mut egui::Ui, view: &ViewState, commands: &mut Vec<Command>) {
@@ -546,6 +566,9 @@ fn render_peek_pane(
     ui.separator();
     let mut peek_view = view.clone();
     peek_view.current_page = id;
+    peek_view.settings.appearance = ws
+        .page(&peek_view.current_page)
+        .map_or_default(|page| page.appearance);
     peek_view.peek_page = None;
     let width = (pane_width - 48.0).max(1.0);
     egui::ScrollArea::vertical()

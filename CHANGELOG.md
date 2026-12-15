@@ -6,6 +6,14 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Desktop editor and shared surfaces - spec-215
+
+- Align avatars and two-line identities, reuse inset inputs and action sizing, and distribute emoji and icon cells across their available width.
+- Customize the order and destination of sidebar shortcuts, choose how pages open, link Settings panels, and limit visible section entries.
+- Provide a sticky, clickable heading rail and keep database views within the document column.
+- Group page actions into anchored submenus and save typography and width on each page.
+- Remove fully selected text blocks during cross-block deletion while preserving partial endpoints.
+
 ### Workspace People and shared tabs - spec-214
 
 - Show roster counts on People tabs, filter by name or email, and place Add members at the trailing edge.

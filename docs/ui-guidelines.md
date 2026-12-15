@@ -251,6 +251,28 @@ right padding explicitly with `ui.add_space(...)`.
   including for headings and wrapped text. Use the laid-out line box so
   font, wrapping and container padding are reflected in the position.
 
+### Shared identity rows, fields, and menus
+
+- Use `identity_row` for an avatar with a name and optional secondary line.
+  Center the avatar against the complete text stack, reserve an 8 px gap,
+  and truncate long identity text inside the available column.
+- Use `input_field` for inset single-line fields in compact forms and menus.
+  Reserve the clear button's width only for the clearable variant. Give a
+  field at least 8 px of breathing room from instructions or suggestions.
+- Use the compact popover frame for action menus, breadcrumb levels, and
+  dropdowns. Align section labels with action text and reuse the shared menu
+  row for uniform height, hover, truncation, and keyboard focus. Anchor a
+  submenu beside its trigger and keep the native viewport fallback.
+- Give full emoji and icon rows the scroll container's usable width. Keep
+  the grid gaps constant and separate icon art dimensions from hit widths.
+- Align database views and their dividers with the document column. Clip
+  overwide content at the column edge and keep the cover full bleed.
+- Place the heading rail at the title's top edge and clamp it to the top of
+  the scroll viewport as the title moves offscreen. Marker widths encode the
+  heading level, and selecting a heading scrolls within the current page.
+- In sidebar customization, show shortcut rows above section definitions.
+  Display the section's live entries in browse mode, respecting its limit.
+
 ### 3.6 Block selection toolbar
 
 - The toolbar is one row inside a `POPOVER_RADIUS` frame. A text selection
@@ -390,7 +412,7 @@ scrollbar.
 | ------- | ----- | ----- |
 | Picker dialog | `PICKER_DIALOG_WIDTH` x `PICKER_DIALOG_HEIGHT` | 404 x 344 |
 | Picker padding | `PICKER_DIALOG_PADDING` | 12 |
-| Picker cell | `PICKER_CELL_WIDTH` x `PICKER_CELL_HEIGHT` | 34 x 30 |
+| Picker cell | Available grid width per column x `PICKER_CELL_HEIGHT` | Flexible x 30 |
 | Picker cell gap | `PICKER_CELL_GAP` | 2 |
 | Picker emoji | `PICKER_EMOJI_SIZE` | 20 |
 | Picker icon inset | `PICKER_ICON_INSET` | 6 |

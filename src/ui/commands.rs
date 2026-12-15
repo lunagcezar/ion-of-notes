@@ -37,14 +37,6 @@ pub(super) enum BlockToolbarPanel {
     More,
 }
 
-/// Page body font style chosen from Appearance & layout (spec-013).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum FontStyle {
-    Default,
-    Serif,
-    Mono,
-}
-
 /// The popover opened from the customize-sidebar rows (spec-062).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum SidebarMenu {
@@ -150,6 +142,10 @@ pub(super) enum SidebarCmd {
     ToggleSectionHidden(String),
     ToggleShortcutHidden(String, String),
     MoveSection(String, usize),
+    MoveToTab(String, Option<String>, Option<String>),
+    SectionLimit(String, Option<usize>),
+    ShortcutOpen(String, String, crate::model::ShortcutOpen),
+    ShortcutPanel(String, String, Option<String>),
     MoveShortcut(String, String, String, Option<usize>),
     SetShowExcluded(bool),
     ToggleNav(String),
@@ -180,6 +176,7 @@ pub(super) enum Command {
     CloseLibrary,
     SetLibraryTab(String),
     OpenPeek(String),
+    OpenShortcutPeek(String, PeekMode),
     ClosePeek,
     SetPeekMode(PeekMode),
     MovePage {
@@ -471,7 +468,7 @@ pub(super) enum Command {
     CloseGridMenu,
     ToggleFullWidth,
     ToggleSmallText,
-    SetFontStyle(FontStyle),
+    SetFontStyle(crate::model::PageFont),
     ToggleAvailableOffline,
     ToggleLockPage,
     // Search / new-tab window panes (spec-013).
@@ -575,6 +572,9 @@ impl Command {
                     super::cover::CoverAction::Change(_, _)
                         | super::cover::CoverAction::Focus(_, _)
                 )
+                | Command::ToggleFullWidth
+                | Command::ToggleSmallText
+                | Command::SetFontStyle(_)
                 | Command::TogglePageToc
                 | Command::TogglePageDiscussions
                 | Command::TogglePageArchive
@@ -673,6 +673,7 @@ impl Command {
             | Command::CloseLibrary
             | Command::SetLibraryTab(_)
             | Command::OpenPeek(_)
+            | Command::OpenShortcutPeek(_, _)
             | Command::ClosePeek
             | Command::SetPeekMode(_) => Library,
             Command::OpenShare
@@ -796,6 +797,10 @@ impl Command {
             | Command::RenameSidebarSection(_, _)
             | Command::RenameSidebarShortcut(_, _, _)
             | Command::Sidebar(SidebarCmd::MoveSection(_, _))
+            | Command::Sidebar(SidebarCmd::MoveToTab(_, _, _))
+            | Command::Sidebar(SidebarCmd::SectionLimit(_, _))
+            | Command::Sidebar(SidebarCmd::ShortcutOpen(_, _, _))
+            | Command::Sidebar(SidebarCmd::ShortcutPanel(_, _, _))
             | Command::Sidebar(SidebarCmd::MoveShortcut(_, _, _, _))
             | Command::Sidebar(SidebarCmd::SetShowExcluded(_))
             | Command::Sidebar(SidebarCmd::ToggleNav(_))
@@ -815,10 +820,7 @@ impl Command {
             | Command::ToggleComposeMenu
             | Command::CloseComposeMenu
             | Command::ToggleGridMenu
-            | Command::CloseGridMenu
-            | Command::ToggleFullWidth
-            | Command::ToggleSmallText
-            | Command::SetFontStyle(_) => Settings,
+            | Command::CloseGridMenu => Settings,
             Command::OpenIconPicker
             | Command::CloseIconPicker
             | Command::SetIconTab(_)
@@ -858,6 +860,9 @@ impl Command {
             | Command::OpenPageActions
             | Command::ClosePageActions
             | Command::CopyPageContents
+            | Command::ToggleFullWidth
+            | Command::ToggleSmallText
+            | Command::SetFontStyle(_)
             | Command::TogglePageToc
             | Command::TogglePageDiscussions
             | Command::TogglePageInlineComments

@@ -8,13 +8,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use egui::{Align2, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
-use egui_material_icons::icons;
+use egui::{Align2, CornerRadius, FontId, Sense, Vec2};
 
 use super::constants::{
-    FONT_CAPTION, FONT_ROW, ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT, ICON_RADIUS,
-    PICKER_CELL_GAP, PICKER_EMOJI_SIZE, PICKER_FILTER_HEIGHT, ROW_RADIUS, SPACE_4, SPACE_6,
-    SPACE_8, SPACE_12, SPACE_24,
+    FONT_CAPTION, ICON_PICKER_COLUMNS, ICON_PICKER_ROW_HEIGHT, PICKER_CELL_GAP, PICKER_EMOJI_SIZE,
+    ROW_RADIUS, SPACE_4, SPACE_6, SPACE_24,
 };
 use super::emoji_categories::{EmojiCategory, category_for_parts, localized_name_parts};
 use super::icon_catalog::{EMOJI, catalog_matches_normalized};
@@ -231,9 +229,7 @@ fn grid_entries(ctx: &egui::Context) -> Arc<Vec<GridEmoji>> {
     entries
 }
 
-/// Paint a scrollable emoji grid and return the glyph the user clicked.
-/// The rounded search field shared by the page-icon picker and the comment
-/// reaction menu (one component, one look).
+/// Filter variant used by the emoji and icon pickers.
 pub(super) fn filter_field(
     ui: &mut egui::Ui,
     query: &mut String,
@@ -241,52 +237,7 @@ pub(super) fn filter_field(
     width: f32,
     palette: &Palette,
 ) -> bool {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, PICKER_FILTER_HEIGHT), Sense::hover());
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.hover);
-    let text_rect = Rect::from_min_max(
-        rect.min + Vec2::new(SPACE_8, 0.0),
-        Pos2::new(
-            (rect.right() - SPACE_24).max(rect.left() + SPACE_8),
-            rect.bottom(),
-        ),
-    );
-    let mut changed = ui
-        .put(
-            text_rect,
-            egui::TextEdit::singleline(query)
-                .frame(egui::Frame::NONE)
-                .font(FontId::proportional(FONT_ROW))
-                .hint_text(hint)
-                .margin(egui::Margin::ZERO)
-                .min_size(text_rect.size())
-                .desired_width(text_rect.width())
-                .align(Align2::LEFT_CENTER)
-                .text_color(palette.text),
-        )
-        .changed();
-    let clear_rect = Rect::from_center_size(
-        Pos2::new(rect.right() - SPACE_12, rect.center().y),
-        Vec2::splat(SPACE_12),
-    );
-    let clear = ui.interact(
-        clear_rect,
-        egui::Id::unique(("filter_clear", rect.min.x as i32, rect.min.y as i32)),
-        Sense::click(),
-    );
-    if clear.hovered() {
-        ui.painter().rect_filled(
-            clear_rect,
-            CornerRadius::same(ICON_RADIUS),
-            palette.selected,
-        );
-    }
-    draw_material_icon(ui.painter(), clear_rect, icons::ICON_CLOSE, palette.muted);
-    if clear.clicked() && !query.is_empty() {
-        query.clear();
-        changed = true;
-    }
-    changed
+    super::widgets::input_field(ui, query, hint, width, true, usize::MAX, palette).changed()
 }
 
 /// The category footer shared by the page-icon picker and the reaction menu.
@@ -533,11 +484,12 @@ pub(super) fn emoji_grid_sections(
                 SectionRow::Cells(indices) => {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::splat(PICKER_CELL_GAP);
+                        let cell = super::widgets::picker_cell_width(ui);
                         for &index in indices {
                             let entry = &entries[index];
                             let is_selected = selected == Some(entry.glyph.as_str());
                             let (rect, response) =
-                                super::widgets::picker_cell(ui, is_selected, palette);
+                                super::widgets::picker_cell(ui, is_selected, cell, palette);
                             super::icons::draw_glyph_centered(
                                 ui.painter(),
                                 rect,
@@ -555,12 +507,13 @@ pub(super) fn emoji_grid_sections(
                 SectionRow::CustomAssets(indices) => {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::splat(PICKER_CELL_GAP);
+                        let cell = super::widgets::picker_cell_width(ui);
                         for &index in indices {
                             let asset = &assets[index];
                             let value = format!("asset:{}", asset.id);
                             let is_selected = selected == Some(value.as_str());
                             let (rect, response) =
-                                super::widgets::picker_cell(ui, is_selected, palette);
+                                super::widgets::picker_cell(ui, is_selected, cell, palette);
                             super::image_asset::paint(ui.painter(), rect.shrink(2.0), asset);
                             if response.clicked() {
                                 picked = Some(value);
@@ -572,7 +525,9 @@ pub(super) fn emoji_grid_sections(
                 SectionRow::CustomAdd => {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::splat(PICKER_CELL_GAP);
-                        let (rect, response) = super::widgets::picker_cell(ui, false, palette);
+                        let cell = super::widgets::picker_cell_width(ui);
+                        let (rect, response) =
+                            super::widgets::picker_cell(ui, false, cell, palette);
                         super::icons::draw_material_icon(
                             ui.painter(),
                             rect,

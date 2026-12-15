@@ -945,7 +945,6 @@ fn picker_avatar_template_and_toolbar_metrics_are_shared() {
         "LIBRARY_ROW_HEIGHT",
         "LIBRARY_COLUMN_GAP",
         "DATABASE_ROW_HEIGHT",
-        "DATABASE_STATUS_MIN_WIDTH",
         "DATABASE_CELL_WIDTH_PAD",
         "DATABASE_CELL_MIN_WIDTH",
         "DATABASE_CELL_HEIGHT",
@@ -971,13 +970,13 @@ fn picker_avatar_template_and_toolbar_metrics_are_shared() {
             page_icon,
             vec!["PICKER_DIALOG_WIDTH", "PICKER_SHUFFLE_SIZE"],
         ),
-        (icon_picker, vec!["PICKER_ICON_INSET"]),
+        (icon_picker, vec!["PICKER_ICON_INSET", "PICKER_CELL_WIDTH"]),
         (emoji, vec!["PICKER_EMOJI_SIZE"]),
         (templates, vec!["TEMPLATE_ICON_WELL", "TEMPLATE_ICON_SIZE"]),
         (sharing, vec!["AVATAR_SIZE"]),
         (
             widgets,
-            vec!["PICKER_CELL_WIDTH", "PICKER_CELL_HEIGHT", "AVATAR_RADIUS"],
+            vec!["picker_cell_width", "PICKER_CELL_HEIGHT", "AVATAR_RADIUS"],
         ),
         (
             toolbar,
@@ -1423,13 +1422,10 @@ fn emoji_grid_offers_gender_and_skin_tone_variants() {
 #[test]
 fn picker_filter_field_fills_and_centers_its_container() {
     let picker = include_str!("../src/ui/emoji_picker.rs");
-    let start = picker
-        .find("pub(super) fn filter_field")
-        .expect("the shared filter field exists");
-    let field = &picker[start..];
-    let field = &field[..field
-        .find("pub(super) fn category_bar")
-        .unwrap_or(field.len())];
+    assert!(picker.contains("widgets::input_field"));
+    let widgets = include_str!("../src/ui/widgets.rs");
+    let start = widgets.find("pub(super) fn input_field").unwrap();
+    let field = &widgets[start..];
     assert!(
         field.contains(".min_size(text_rect.size())")
             && field.contains("rect.min + Vec2::new(SPACE_8, 0.0)"),
@@ -3128,4 +3124,121 @@ fn people_places_the_invite_action_after_counted_tabs_and_opens_its_own_dialog()
     click_preview(&mut render, preview_text(&form, "Send invite"));
     let confirmation = render(vec![]);
     preview_text(&confirmation, "Workspace access saved");
+}
+
+#[test]
+fn deleting_cross_block_text_removes_covered_rows_and_keeps_partial_edges() {
+    let mut page = ion_of_notes::model::Page::new("p", "Page", "");
+    page.blocks = [
+        ("a", "before selected"),
+        ("b", "fully selected"),
+        ("c", ""),
+        ("d", "selected after"),
+    ]
+    .into_iter()
+    .map(|(id, text)| Block::new(id, BlockKind::Paragraph, text))
+    .collect();
+    let ranges = ion_of_notes::ui::block_text_ranges(&page.blocks, ("a", 7), ("d", 9));
+    let deletion = ion_of_notes::ui::delete_cross_block_ranges(&mut page.blocks, ranges);
+    assert!(deletion.structure_changed);
+    assert_eq!(
+        page.blocks
+            .iter()
+            .map(|b| b.text.as_str())
+            .collect::<Vec<_>>(),
+        ["before ", "after"]
+    );
+}
+
+#[test]
+fn appearance_opens_as_a_submenu_and_updates_only_the_current_document() {
+    let mut workspace = Workspace::seed("Appearance fixture");
+    let first = workspace.page_mut("p-home").unwrap();
+    first.blocks = vec![Block::new("body-a", BlockKind::Paragraph, "Body sample A")];
+    let second = workspace.page_mut("p-start").unwrap();
+    second.blocks = vec![Block::new("body-b", BlockKind::Paragraph, "Body sample B")];
+    let (_, mut render) = desktop_preview(workspace, 930.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let more = preview_text(&frame, "\u{e5d3}");
+    click_preview(&mut render, more);
+    let menu = render(vec![]);
+    let appearance = ion_of_notes::i18n::t("appearance_layout");
+    click_preview(&mut render, preview_text(&menu, &appearance));
+    let submenu = render(vec![]);
+    click_preview(&mut render, preview_text(&submenu, "Small text"));
+    let frame = render(vec![]);
+    let sample = |output: &egui::FullOutput, label| {
+        text_shape(output.shapes.iter().map(|shape| &shape.shape), label)
+            .unwrap()
+            .galley
+            .mesh_bounds
+            .height()
+    };
+    let smaller = sample(&frame, "Body sample A");
+    click_preview(&mut render, preview_text(&frame, "Getting Started"));
+    let second = render(vec![]);
+    assert!(sample(&second, "Body sample B") > smaller);
+}
+
+#[test]
+fn heading_rail_uses_distinct_markers_and_sticks_after_the_title_scrolls() {
+    let mut workspace = Workspace::seed("Outline fixture");
+    let page = workspace.page_mut("p-home").unwrap();
+    page.show_toc = true;
+    page.blocks = vec![
+        Block::new("first", BlockKind::Heading1, "Topic"),
+        Block::new("nested", BlockKind::Heading3, "Nested topic"),
+    ];
+    page.blocks.extend((0..45).map(|index| {
+        Block::new(
+            format!("paragraph-{index}"),
+            BlockKind::Paragraph,
+            "Scrollable body",
+        )
+    }));
+    let (_, mut render) = desktop_preview(workspace, 760.0);
+    render(vec![]);
+    let before = render(vec![]);
+    let markers = |frame: &egui::FullOutput| {
+        frame
+            .shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::LineSegment {
+                    points: [start, end],
+                    ..
+                } = clipped.shape
+                    && start.x >= 1280.0
+                    && end.x > start.x
+                    && end.x - start.x <= 20.0
+                    && (start.y - end.y).abs() < 0.1
+                    && start.y > 90.0
+                {
+                    Some((start.y, end.x - start.x))
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = markers(&before);
+    assert_eq!(before.len(), 2);
+    assert!(before[0].1 > before[1].1);
+    render(vec![
+        egui::Event::PointerMoved(egui::pos2(800.0, 400.0)),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -400.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]);
+    for _ in 0..12 {
+        render(vec![]);
+    }
+    let after = markers(&render(vec![]));
+    assert_eq!(after.len(), 2);
+    assert!(after[0].0 + 16.0 < before[0].0);
 }

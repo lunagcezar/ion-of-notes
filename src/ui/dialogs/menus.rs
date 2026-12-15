@@ -7,7 +7,7 @@ use egui::{Align2, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
 use super::super::commands::{Command, SidebarCmd, SidebarMenu};
 use super::super::palette::Palette;
 use super::super::view::ViewState;
-use super::super::widgets::{menu_button, popover_frame, popover_frame_compact};
+use super::super::widgets::{menu_button, menu_heading, popover_frame, popover_frame_compact};
 use crate::model::{BlockKind, Workspace};
 use crate::ui::constants::{
     APP_MENU_HINT_WIDTH, APP_MENU_LABEL_WIDTH, APP_MENU_WIDTH, COMPOSE_MENU_LEFT, COMPOSE_MENU_TOP,
@@ -220,6 +220,7 @@ pub(crate) fn render_workspace_menu(
         .default_width(POPOVER_WORKSPACE_WIDTH)
         .frame(popover_frame_compact(palette))
         .show(ctx, |ui| {
+            ui.set_width(POPOVER_WORKSPACE_WIDTH);
             let active = view.workspaces.iter().find(|workspace| workspace.active);
             let active_name = active.map_or("Workspace", |workspace| workspace.name.as_str());
             let icon = crate::ui::icons::page_icon_letter(
@@ -261,11 +262,7 @@ pub(crate) fn render_workspace_menu(
             ui.add_space(SPACE_4);
             ui.separator();
             ui.add_space(SPACE_2);
-            ui.label(
-                egui::RichText::new("Workspaces")
-                    .size(FONT_MICRO)
-                    .color(palette.muted),
-            );
+            menu_heading(ui, "Workspaces", palette);
             for workspace in &view.workspaces {
                 let hint = if workspace.active { "✓" } else { "" };
                 if menu_button(ui, &workspace.name, hint, palette).clicked() {
@@ -315,20 +312,32 @@ pub(crate) fn render_sidebar_menu(
     commands: &mut Vec<Command>,
 ) {
     let screen = ctx.viewport_rect();
-    let y = match menu {
-        SidebarMenu::Shortcut => screen.top() + SIDEBAR_MENU_SHORTCUT_Y,
-        SidebarMenu::Section => screen.top() + SIDEBAR_MENU_SECTION_Y,
-        SidebarMenu::RowSettings { .. } => screen.top() + SIDEBAR_MENU_ROW_Y,
+    let anchor = ctx.data(|data| data.get_temp::<Rect>(egui::Id::unique("sidebar_row_anchor")));
+    let submenu_open = egui::Popup::is_any_open(ctx);
+    let pos = match menu {
+        SidebarMenu::Shortcut => Pos2::new(
+            screen.left() + SPACE_12,
+            screen.top() + SIDEBAR_MENU_SHORTCUT_Y,
+        ),
+        SidebarMenu::Section => Pos2::new(
+            screen.left() + SPACE_12,
+            screen.top() + SIDEBAR_MENU_SECTION_Y,
+        ),
+        SidebarMenu::RowSettings { .. } => anchor.map_or(
+            Pos2::new(screen.left() + SPACE_12, screen.top() + SIDEBAR_MENU_ROW_Y),
+            |rect| Pos2::new(rect.right() + SPACE_4, rect.top()),
+        ),
     };
     let query_id = egui::Id::unique(("sidebar_menu_query", menu));
     let resp = egui::Window::new("sidebar_menu")
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .fixed_pos(Pos2::new(screen.left() + SPACE_12, y))
+        .fixed_pos(pos)
         .default_width(POPOVER_SIDEBAR_WIDTH)
-        .frame(popover_frame(palette))
+        .frame(popover_frame_compact(palette))
         .show(ctx, |ui| {
+            ui.set_width(POPOVER_SIDEBAR_WIDTH);
             let title = match menu {
                 SidebarMenu::Shortcut => "Add shortcut",
                 SidebarMenu::Section => "Add section",
@@ -345,14 +354,16 @@ pub(crate) fn render_sidebar_menu(
                 SidebarMenu::Shortcut => {
                     let mut query: String =
                         ctx.data(|data| data.get_temp(query_id).unwrap_or_default());
-                    if ui
-                        .add(
-                            egui::TextEdit::singleline(&mut query)
-                                .desired_width(f32::INFINITY)
-                                .hint_text("Search shortcuts...")
-                                .text_color(palette.text),
-                        )
-                        .changed()
+                    if crate::ui::widgets::input_field(
+                        ui,
+                        &mut query,
+                        "Search shortcuts...",
+                        ui.available_width(),
+                        true,
+                        256,
+                        palette,
+                    )
+                    .changed()
                     {
                         ctx.data_mut(|data| data.insert_temp(query_id, query.clone()));
                     }
@@ -403,14 +414,16 @@ pub(crate) fn render_sidebar_menu(
                 SidebarMenu::Section => {
                     let mut query: String =
                         ctx.data(|data| data.get_temp(query_id).unwrap_or_default());
-                    if ui
-                        .add(
-                            egui::TextEdit::singleline(&mut query)
-                                .desired_width(f32::INFINITY)
-                                .hint_text("Search sections...")
-                                .text_color(palette.text),
-                        )
-                        .changed()
+                    if crate::ui::widgets::input_field(
+                        ui,
+                        &mut query,
+                        "Search sections...",
+                        ui.available_width(),
+                        true,
+                        256,
+                        palette,
+                    )
+                    .changed()
                     {
                         ctx.data_mut(|data| data.insert_temp(query_id, query.clone()));
                     }
@@ -451,102 +464,13 @@ pub(crate) fn render_sidebar_menu(
                     );
                 }
                 SidebarMenu::RowSettings { section, shortcut } => {
-                    let rename_id = egui::Id::unique(("sidebar_rename", section, shortcut));
-                    let current = if let Some(shortcut_id) = shortcut {
-                        ws.settings
-                            .sidebar_layout
-                            .sections
-                            .iter()
-                            .find(|item| &item.id == section)
-                            .and_then(|item| {
-                                item.shortcuts
-                                    .iter()
-                                    .find(|item| &item.id == shortcut_id)
-                                    .map(|item| item.label.clone())
-                            })
-                            .unwrap_or_default()
-                    } else {
-                        ws.settings
-                            .sidebar_layout
-                            .sections
-                            .iter()
-                            .find(|item| &item.id == section)
-                            .map(|item| item.title.clone())
-                            .unwrap_or_default()
-                    };
-                    let mut rename: String =
-                        ctx.data(|data| data.get_temp(rename_id).unwrap_or(current));
-                    ui.label(
-                        egui::RichText::new("Name")
-                            .size(FONT_MICRO)
-                            .color(palette.muted),
-                    );
-                    if ui
-                        .add(
-                            egui::TextEdit::singleline(&mut rename)
-                                .desired_width(f32::INFINITY)
-                                .text_color(palette.text),
-                        )
-                        .changed()
-                    {
-                        ctx.data_mut(|data| data.insert_temp(rename_id, rename.clone()));
-                    }
-                    if ui.button("Apply name").clicked() {
-                        if let Some(shortcut_id) = shortcut {
-                            commands.push(Command::RenameSidebarShortcut(
-                                section.clone(),
-                                shortcut_id.clone(),
-                                rename.clone(),
-                            ));
-                        } else {
-                            commands.push(Command::RenameSidebarSection(
-                                section.clone(),
-                                rename.clone(),
-                            ));
-                        }
-                        commands.push(Command::CloseSidebarMenu);
-                    }
-                    ui.separator();
-                    let hide_label = if shortcut.is_some() {
-                        "Hide / show shortcut"
-                    } else {
-                        "Hide / show section"
-                    };
-                    if menu_button(ui, hide_label, "", palette).clicked() {
-                        if let Some(shortcut_id) = shortcut {
-                            commands.push(Command::Sidebar(SidebarCmd::ToggleShortcutHidden(
-                                section.clone(),
-                                shortcut_id.clone(),
-                            )));
-                        } else if let Some(nav) = section.strip_prefix("nav:") {
-                            commands.push(Command::Sidebar(SidebarCmd::ToggleNav(nav.to_string())));
-                        } else {
-                            commands.push(Command::Sidebar(SidebarCmd::ToggleSectionHidden(
-                                section.clone(),
-                            )));
-                        }
-                        commands.push(Command::CloseSidebarMenu);
-                    }
-                    if let Some(shortcut_id) = shortcut
-                        && menu_button(ui, "Remove shortcut", "", palette).clicked()
-                    {
-                        commands.push(Command::RemoveSidebarShortcut(
-                            section.clone(),
-                            shortcut_id.clone(),
-                        ));
-                        commands.push(Command::CloseSidebarMenu);
-                    }
-                    if shortcut.is_none()
-                        && !section.starts_with("nav:")
-                        && menu_button(ui, "Remove section", "", palette).clicked()
-                    {
-                        commands.push(Command::RemoveSidebarSection(section.clone()));
-                        commands.push(Command::CloseSidebarMenu);
-                    }
+                    sidebar_row_menu(ui, ws, section, shortcut.as_deref(), palette, commands);
                 }
             }
         });
     if let Some(inner) = resp
+        && !submenu_open
+        && !egui::Popup::is_any_open(ctx)
         && ctx.input(|i| i.pointer.any_click())
         && ctx.input(|i| {
             i.pointer
@@ -555,6 +479,279 @@ pub(crate) fn render_sidebar_menu(
         })
     {
         commands.push(Command::CloseSidebarMenu);
+    }
+}
+
+fn sidebar_row_menu(
+    ui: &mut egui::Ui,
+    ws: &Workspace,
+    section_id: &str,
+    shortcut_id: Option<&str>,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    use crate::model::ShortcutOpen;
+    use crate::ui::widgets::{input_field, menu_branch, menu_heading};
+
+    let layout = &ws.settings.sidebar_layout;
+    let Some((index, section)) = layout
+        .sections
+        .iter()
+        .enumerate()
+        .find(|(_, section)| section.id == section_id)
+    else {
+        return;
+    };
+    let shortcut =
+        shortcut_id.and_then(|id| section.shortcuts.iter().find(|shortcut| shortcut.id == id));
+    let right = egui::RectAlign::RIGHT_START;
+    let make = || section_id.to_owned();
+    let mut perform = |command| {
+        commands.push(command);
+        commands.push(Command::CloseSidebarMenu);
+    };
+    match shortcut {
+        Some(shortcut) if shortcut.page_id == "nav:settings" => {
+            menu_branch(ui, "Settings panel", right, palette, |ui| {
+                let id = ui.scope_id().with("panel_query");
+                let mut query = ui.data(|data| data.get_temp::<String>(id).unwrap_or_default());
+                if input_field(
+                    ui,
+                    &mut query,
+                    "Search panels…",
+                    ui.available_width(),
+                    true,
+                    100,
+                    palette,
+                )
+                .changed()
+                {
+                    ui.data_mut(|data| data.insert_temp(id, query.clone()));
+                }
+                let needle = query.trim().to_lowercase();
+                if menu_button(
+                    ui,
+                    "Default panel",
+                    if shortcut.settings_panel.is_none() {
+                        "✓"
+                    } else {
+                        ""
+                    },
+                    palette,
+                )
+                .clicked()
+                {
+                    perform(Command::Sidebar(SidebarCmd::ShortcutPanel(
+                        make(),
+                        shortcut.id.clone(),
+                        None,
+                    )));
+                }
+                for (group, entries) in super::settings::SETTINGS_NAV {
+                    let panels = entries
+                        .iter()
+                        .filter(|(label, _)| label.to_lowercase().contains(&needle))
+                        .filter(|(label, _)| {
+                            !matches!(
+                                *label,
+                                "Requests"
+                                    | "Meeting notes"
+                                    | "Connections"
+                                    | "Automation"
+                                    | "Analytics"
+                            )
+                        });
+                    let mut panels = panels.peekable();
+                    if panels.peek().is_some() {
+                        menu_heading(ui, group, palette);
+                    }
+                    for (label, _) in panels {
+                        let current = shortcut.settings_panel.as_deref() == Some(*label);
+                        if menu_button(ui, label, if current { "✓" } else { "" }, palette).clicked()
+                        {
+                            perform(Command::Sidebar(SidebarCmd::ShortcutPanel(
+                                make(),
+                                shortcut.id.clone(),
+                                Some((*label).to_owned()),
+                            )));
+                        }
+                    }
+                }
+            });
+        }
+        Some(shortcut) if !shortcut.page_id.starts_with("nav:") => {
+            menu_branch(ui, "Open in", right, palette, |ui| {
+                for (label, mode) in [
+                    ("Full page", ShortcutOpen::FullPage),
+                    ("Side peek", ShortcutOpen::SidePeek),
+                    ("Center peek", ShortcutOpen::CenterPeek),
+                ] {
+                    if menu_button(
+                        ui,
+                        label,
+                        if mode == shortcut.open_in { "✓" } else { "" },
+                        palette,
+                    )
+                    .clicked()
+                    {
+                        perform(Command::Sidebar(SidebarCmd::ShortcutOpen(
+                            make(),
+                            shortcut.id.clone(),
+                            mode,
+                        )));
+                    }
+                }
+            });
+        }
+        None => {
+            menu_branch(ui, "Show entries", right, palette, |ui| {
+                for limit in [
+                    Some(5),
+                    Some(10),
+                    Some(15),
+                    Some(20),
+                    Some(50),
+                    Some(100),
+                    None,
+                ] {
+                    let label =
+                        limit.map_or_else(|| "All entries".to_owned(), |n| format!("{n} entries"));
+                    if menu_button(
+                        ui,
+                        &label,
+                        if section.entry_limit == limit {
+                            "✓"
+                        } else {
+                            ""
+                        },
+                        palette,
+                    )
+                    .clicked()
+                    {
+                        perform(Command::Sidebar(SidebarCmd::SectionLimit(make(), limit)));
+                    }
+                }
+            });
+        }
+        _ => {}
+    }
+    let moves = if let Some(shortcut) = shortcut {
+        let siblings: Vec<_> = layout
+            .sections
+            .iter()
+            .filter(|item| item.tab == section.tab)
+            .flat_map(|group| {
+                group
+                    .shortcuts
+                    .iter()
+                    .enumerate()
+                    .map(move |(index, row)| (group, index, row))
+            })
+            .collect();
+        let current = siblings
+            .iter()
+            .position(|(group, _, row)| group.id == section_id && row.id == shortcut.id);
+        [false, true].map(|down| {
+            let current = current?;
+            let target = if down {
+                current + 1
+            } else {
+                current.checked_sub(1)?
+            };
+            let (group, at, _) = siblings.get(target)?;
+            let insert = if down && group.id != section_id {
+                at + 1
+            } else {
+                *at
+            };
+            Some(SidebarCmd::MoveShortcut(
+                make(),
+                shortcut.id.clone(),
+                group.id.clone(),
+                Some(insert),
+            ))
+        })
+    } else {
+        let peer = |i: usize| {
+            layout.sections[i].tab == section.tab
+                && !layout.sections[i].id.starts_with("shortcuts-")
+        };
+        [
+            (0..index).rev().find(|i| peer(*i)),
+            (index + 1..layout.sections.len()).find(|i| peer(*i)),
+        ]
+        .map(|neighbor| neighbor.map(|index| SidebarCmd::MoveSection(make(), index)))
+    };
+    for (label, command) in ["Move up", "Move down"].into_iter().zip(moves) {
+        if let Some(command) = command
+            && menu_button(ui, label, "", palette).clicked()
+        {
+            perform(Command::Sidebar(command));
+        }
+    }
+    menu_branch(ui, "Move to tab", right, palette, |ui| {
+        for tab in &layout.tabs {
+            let active = tab.id == section.tab;
+            if menu_button(ui, &tab.title, if active { "✓" } else { "" }, palette).clicked()
+                && !active
+            {
+                perform(Command::Sidebar(SidebarCmd::MoveToTab(
+                    make(),
+                    shortcut_id.map(str::to_owned),
+                    Some(tab.id.clone()),
+                )));
+            }
+        }
+        if menu_button(ui, "New tab", "", palette).clicked() {
+            perform(Command::Sidebar(SidebarCmd::MoveToTab(
+                make(),
+                shortcut_id.map(str::to_owned),
+                None,
+            )));
+        }
+    });
+    ui.separator();
+    let rename_id = ui.scope_id().with(("rename", section_id, shortcut_id));
+    let mut rename = ui
+        .data(|data| data.get_temp::<String>(rename_id))
+        .unwrap_or_else(|| {
+            shortcut.map_or_else(|| section.title.clone(), |shortcut| shortcut.label.clone())
+        });
+    if input_field(
+        ui,
+        &mut rename,
+        "Name",
+        ui.available_width(),
+        false,
+        80,
+        palette,
+    )
+    .changed()
+    {
+        ui.data_mut(|data| data.insert_temp(rename_id, rename.clone()));
+    }
+    if !rename.trim().is_empty() && menu_button(ui, "Apply name", "", palette).clicked() {
+        perform(match shortcut_id {
+            Some(shortcut) => Command::RenameSidebarShortcut(make(), shortcut.to_owned(), rename),
+            None => Command::RenameSidebarSection(make(), rename),
+        });
+    }
+    if menu_button(
+        ui,
+        if shortcut.is_some() {
+            "Remove shortcut"
+        } else {
+            "Remove section"
+        },
+        "",
+        palette,
+    )
+    .clicked()
+    {
+        perform(match shortcut_id {
+            Some(shortcut) => Command::RemoveSidebarShortcut(make(), shortcut.to_owned()),
+            None => Command::RemoveSidebarSection(make()),
+        });
     }
 }
 

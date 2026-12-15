@@ -272,6 +272,7 @@ pub(super) fn apply_theme(ctx: &egui::Context, dark: bool, high_contrast: bool) 
     };
     visuals.panel_fill = palette.content;
     visuals.window_fill = palette.content;
+    visuals.menu_corner_radius = egui::CornerRadius::same(crate::ui::constants::POPOVER_RADIUS);
     visuals.override_text_color = Some(palette.text);
     visuals.weak_text_color = Some(palette.muted);
     visuals.faint_bg_color = palette.hover;
@@ -281,4 +282,7 @@ pub(super) fn apply_theme(ctx: &egui::Context, dark: bool, high_contrast: bool) 
     visuals.widgets.active.weak_bg_fill = palette.selected;
     visuals.widgets.noninteractive.bg_stroke.color = palette.border;
     ctx.set_visuals_of(theme, visuals);
+    ctx.style_mut_of(theme, |style| {
+        style.spacing.menu_margin = egui::Margin::same(crate::ui::constants::POPOVER_PADDING as i8);
+    });
 }

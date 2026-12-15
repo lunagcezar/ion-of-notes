@@ -6,81 +6,15 @@
 use crate::i18n;
 use crate::model::{Page, Workspace};
 use crate::ui::constants as metrics;
-use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Sense, Vec2};
+use egui::{Align2, CornerRadius, FontId, Pos2, Sense, Vec2};
 
-use super::super::commands::{Command, FontStyle, SidebarCmd};
+use super::super::commands::{Command, SidebarCmd};
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
-use super::super::widgets::{SurfaceKind, menu_button, surface_frame, toggle_button};
-
-fn action_items(view: &ViewState) -> Vec<(String, &'static str, Command)> {
-    let mut items = vec![
-        (i18n::t("copy_link"), "Ctrl+L", Command::CopyLink),
-        (i18n::t("copy_page_contents"), "", Command::CopyPageContents),
-        (i18n::t("duplicate"), "Ctrl+D", Command::DuplicatePage),
-        (
-            i18n::t("add_subpage"),
-            "",
-            Command::NewPage(Some(view.current_page.clone())),
-        ),
-        (
-            i18n::t("move_to"),
-            "Ctrl+Shift+P",
-            Command::SetPageStatus(i18n::t("move_unavailable")),
-        ),
-        (i18n::t("version_history"), "", Command::OpenVersionHistory),
-        (
-            i18n::t("updates_analytics"),
-            "",
-            Command::SetPageStatus(i18n::t("updates_unavailable")),
-        ),
-        (
-            i18n::t("suggest_edits"),
-            "",
-            Command::SetPageStatus(i18n::t("suggest_unavailable")),
-        ),
-        (i18n::t("use_with_ai"), "", Command::OpenAiChat),
-        (i18n::t("archive"), "", Command::TogglePageArchive),
-        (
-            i18n::t("move_to_trash"),
-            "",
-            Command::DeletePage(view.current_page.clone()),
-        ),
-        (
-            i18n::t("show_hide_sidebar"),
-            "Ctrl+\\",
-            Command::Sidebar(SidebarCmd::Toggle),
-        ),
-        (
-            i18n::t("more"),
-            "",
-            Command::SetPageStatus(i18n::t("more_unavailable")),
-        ),
-    ];
-    if let Some(profile) = &view.settings.account.profile
-        && !profile.email.is_empty()
-        && !view.settings.account.busy
-    {
-        let page = view.current_page.clone();
-        let follows = profile.followed_pages.contains(&page);
-        items.insert(
-            9,
-            (
-                if follows {
-                    "Unfollow page"
-                } else {
-                    "Follow page updates"
-                }
-                .to_string(),
-                "Email digest",
-                Command::Account(crate::ui::account::AccountAction::FollowPage(
-                    page, !follows,
-                )),
-            ),
-        );
-    }
-    items
-}
+use super::super::widgets::{
+    SurfaceKind, input_field, menu_branch, menu_button, menu_heading, popover_frame_compact,
+    surface_frame, tab_button, toggle_button,
+};
 
 pub(crate) fn render_page_actions(
     ctx: &egui::Context,
@@ -89,196 +23,327 @@ pub(crate) fn render_page_actions(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
+    let Some(page) = ws.page(&view.current_page) else {
+        return;
+    };
     let screen = ctx.viewport_rect();
-    let resp = egui::Window::new("page_actions")
+    let submenu_open = egui::Popup::is_any_open(ctx);
+    let anchor =
+        ctx.data(|data| data.get_temp::<egui::Rect>(egui::Id::unique("page_actions_anchor")));
+    let position = anchor.map_or(
+        Pos2::new(
+            screen.right() - metrics::SPACE_8,
+            screen.top() + metrics::PAGE_ACTIONS_TOP,
+        ),
+        |anchor| Pos2::new(anchor.right(), anchor.bottom() + metrics::POPOVER_GAP),
+    );
+    let response = egui::Window::new(("page_actions", page.id.as_str()))
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(Vec2::new(
-            metrics::PAGE_ACTIONS_WIDTH,
-            metrics::PAGE_ACTIONS_HEIGHT,
-        ))
-        .fixed_pos(Pos2::new(
-            screen.right() - metrics::PAGE_ACTIONS_RIGHT_INSET,
-            screen.top() + metrics::PAGE_ACTIONS_TOP,
-        ))
-        .frame(surface_frame(palette, SurfaceKind::Dialog))
+        .pivot(Align2::RIGHT_TOP)
+        .fixed_pos(position)
+        .frame(popover_frame_compact(palette))
         .show(ctx, |ui| {
-            // Search actions field (filters the list below).
-            let id = egui::Id::unique("page_actions_query");
-            let mut query: String = ctx.data(|d| d.get_temp(id).unwrap_or_default());
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut query)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Search actions...")
-                    .text_color(palette.text),
-            );
-            if field.changed() {
-                ctx.data_mut(|d| d.insert_temp(id, query.clone()));
+            ui.set_width(metrics::PAGE_ACTIONS_WIDTH);
+            let id = ui.scope_id().with("query");
+            let mut query = ctx.data(|data| data.get_temp::<String>(id).unwrap_or_default());
+            if input_field(
+                ui,
+                &mut query,
+                "Search actions…",
+                ui.available_width(),
+                true,
+                256,
+                palette,
+            )
+            .changed()
+            {
+                ctx.data_mut(|data| data.insert_temp(id, query.clone()));
             }
-            ui.add_space(metrics::SPACE_8);
-
+            ui.add_space(metrics::SPACE_6);
             egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
+                .max_height(
+                    (screen.height() - metrics::PAGE_ACTIONS_TOP - metrics::SPACE_24)
+                        .clamp(metrics::SPACE_24, metrics::PAGE_ACTIONS_HEIGHT),
+                )
                 .show(ui, |ui| {
-                    let q = query.trim().to_lowercase();
-                    for (label, hint, command) in action_items(view) {
-                        if !q.is_empty() && !label.to_lowercase().contains(&q) {
-                            continue;
-                        }
-                        if menu_button(ui, &label, hint, palette).clicked() {
-                            let keep_open = matches!(
-                                command,
-                                Command::SetPageStatus(_)
-                                    | Command::CopyPageContents
-                                    | Command::TogglePageArchive
-                            );
-                            commands.push(command);
-                            if !keep_open {
-                                commands.push(Command::ClosePageActions);
-                            }
+                    let query = query.trim().to_lowercase();
+                    let visible =
+                        |label: &str| query.is_empty() || label.to_lowercase().contains(&query);
+                    for (key, hint, cmd) in [
+                        ("copy_link", "Ctrl+L", Command::CopyLink),
+                        ("copy_page_contents", "", Command::CopyPageContents),
+                        ("duplicate", "Ctrl+D", Command::DuplicatePage),
+                    ] {
+                        let label = i18n::t(key);
+                        if visible(&label) {
+                            run_menu_action(ui, &label, hint, cmd, palette, commands);
                         }
                     }
-                    ui.add_space(metrics::SPACE_8);
-                    ui.separator();
-                    ui.add_space(metrics::SPACE_6);
-
-                    if q.is_empty() {
-                        // Appearance & layout.
-                        ui.label(
-                            egui::RichText::new(i18n::t("appearance_layout"))
-                                .size(metrics::FONT_MICRO)
-                                .color(palette.muted),
+                    let left = egui::RectAlign::LEFT_START;
+                    if visible(&i18n::t("move_to")) && !page.locked {
+                        menu_branch(ui, &i18n::t("move_to"), left, palette, |ui| {
+                            run_menu_action(
+                                ui,
+                                "Workspace root",
+                                "",
+                                Command::MovePage {
+                                    id: page.id.clone(),
+                                    parent: None,
+                                },
+                                palette,
+                                commands,
+                            );
+                            egui::ScrollArea::vertical()
+                                .max_height(screen.height() / 2.0)
+                                .show(ui, |ui| {
+                                    for parent in ws
+                                        .pages
+                                        .iter()
+                                        .filter(|p| p.id != page.id && !p.trashed && !p.archived)
+                                    {
+                                        let mut cursor = parent.parent.as_deref();
+                                        let mut remaining = ws.pages.len();
+                                        while let Some(id) = cursor {
+                                            if id == page.id || remaining == 0 {
+                                                break;
+                                            }
+                                            remaining -= 1;
+                                            cursor = ws.page(id).and_then(|p| p.parent.as_deref());
+                                        }
+                                        if cursor.is_none() {
+                                            run_menu_action(
+                                                ui,
+                                                &parent.title,
+                                                "",
+                                                Command::MovePage {
+                                                    id: page.id.clone(),
+                                                    parent: Some(parent.id.clone()),
+                                                },
+                                                palette,
+                                                commands,
+                                            );
+                                        }
+                                    }
+                                });
+                        });
+                    }
+                    if visible(&i18n::t("version_history")) {
+                        run_menu_action(
+                            ui,
+                            &i18n::t("version_history"),
+                            "",
+                            Command::OpenVersionHistory,
+                            palette,
+                            commands,
                         );
-                        ui.add_space(metrics::SPACE_4);
-                        ui.horizontal(|ui| {
-                            for (label, style) in [
-                                ("Default", FontStyle::Default),
-                                ("Serif", FontStyle::Serif),
-                                ("Mono", FontStyle::Mono),
-                            ] {
-                                let active = view.settings.font_style == style;
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            egui::RichText::new(label)
-                                                .size(metrics::FONT_CAPTION)
-                                                .color(if active {
-                                                    palette.text
-                                                } else {
-                                                    palette.muted
-                                                }),
-                                        )
-                                        .fill(if active {
-                                            palette.selected
-                                        } else {
-                                            Color32::TRANSPARENT
-                                        })
-                                        .corner_radius(CornerRadius::same(5)),
+                    }
+                    let appearance = i18n::t("appearance_layout");
+                    if visible(&appearance)
+                        || [
+                            "font",
+                            "small text",
+                            "full width",
+                            "table of contents",
+                            "comments",
+                        ]
+                        .iter()
+                        .any(|name| visible(name))
+                    {
+                        menu_branch(ui, &appearance, left, palette, |ui| {
+                            menu_heading(ui, "Font style", palette);
+                            ui.horizontal_wrapped(|ui| {
+                                for (label, font) in [
+                                    ("Default", crate::model::PageFont::Default),
+                                    ("Serif", crate::model::PageFont::Serif),
+                                    ("Mono", crate::model::PageFont::Mono),
+                                ] {
+                                    if tab_button(
+                                        ui,
+                                        label,
+                                        page.appearance.font == font,
+                                        None,
+                                        palette,
                                     )
                                     .clicked()
-                                {
-                                    commands.push(Command::SetFontStyle(style));
+                                    {
+                                        commands.push(Command::SetFontStyle(font));
+                                    }
+                                }
+                            });
+                            ui.separator();
+                            for (label, on, command) in [
+                                (
+                                    "Small text".into(),
+                                    page.appearance.small_text,
+                                    Command::ToggleSmallText,
+                                ),
+                                (
+                                    "Full width".into(),
+                                    page.appearance.full_width,
+                                    Command::ToggleFullWidth,
+                                ),
+                                (
+                                    i18n::t("table_of_contents"),
+                                    page.show_toc,
+                                    Command::TogglePageToc,
+                                ),
+                                (
+                                    i18n::t("page_discussions"),
+                                    page.discussions,
+                                    Command::TogglePageDiscussions,
+                                ),
+                            ] {
+                                if toggle_button(ui, &label, on, palette).clicked() {
+                                    commands.push(command);
                                 }
                             }
+                            menu_branch(ui, &i18n::t("inline_comments"), left, palette, |ui| {
+                                for (label, on) in [("Show", true), ("Hide", false)] {
+                                    if menu_button(
+                                        ui,
+                                        label,
+                                        if on == page.inline_comments {
+                                            "✓"
+                                        } else {
+                                            ""
+                                        },
+                                        palette,
+                                    )
+                                    .clicked()
+                                        && on != page.inline_comments
+                                    {
+                                        commands.push(Command::TogglePageInlineComments);
+                                    }
+                                }
+                            });
                         });
-                        ui.add_space(metrics::SPACE_4);
-                        if toggle_button(ui, "Small text", view.settings.small_text, palette)
-                            .clicked()
-                        {
-                            commands.push(Command::ToggleSmallText);
-                        }
-                        if toggle_button(ui, "Full width", view.settings.full_width, palette)
-                            .clicked()
-                        {
-                            commands.push(Command::ToggleFullWidth);
-                        }
-                        let page = ws.page(&view.current_page);
-                        let show_toc = page.map(|p| p.show_toc).unwrap_or(false);
-                        let discussions = page.map(|p| p.discussions).unwrap_or(false);
-                        let inline_comments = page.map(|p| p.inline_comments).unwrap_or(false);
-                        let archived = page.map(|p| p.archived).unwrap_or(false);
-                        if toggle_button(ui, &i18n::t("table_of_contents"), show_toc, palette)
-                            .clicked()
-                        {
-                            commands.push(Command::TogglePageToc);
-                        }
-                        if toggle_button(ui, &i18n::t("page_discussions"), discussions, palette)
-                            .clicked()
-                        {
-                            commands.push(Command::TogglePageDiscussions);
-                        }
-                        if toggle_button(ui, &i18n::t("inline_comments"), inline_comments, palette)
-                            .clicked()
-                        {
-                            commands.push(Command::TogglePageInlineComments);
-                        }
-                        if toggle_button(ui, &i18n::t("archived"), archived, palette).clicked() {
-                            commands.push(Command::TogglePageArchive);
-                        }
-                        if toggle_button(
-                            ui,
-                            &i18n::t("available_offline"),
-                            view.available_offline,
-                            palette,
-                        )
-                        .clicked()
-                        {
-                            commands.push(Command::ToggleAvailableOffline);
-                        }
-                        if toggle_button(ui, &i18n::t("lock_page"), view.lock_page, palette)
-                            .clicked()
-                        {
-                            commands.push(Command::ToggleLockPage);
-                        }
-                        ui.add_space(metrics::SPACE_8);
-                        ui.separator();
-                        ui.add_space(metrics::SPACE_6);
-
-                        // Last edited footer.
-                        let words = ws
-                            .page(&view.current_page)
-                            .map(|p| p.plain_text().split_whitespace().count())
-                            .unwrap_or(0);
-                        ui.label(
-                            egui::RichText::new(i18n::t("last_edited"))
-                                .size(metrics::FONT_MICRO)
-                                .color(palette.muted),
-                        );
-                        ui.add_space(2.0);
-                        let updated = ws
-                            .page(&view.current_page)
-                            .map(|page| page.updated_at.clone())
-                            .unwrap_or_else(|| "just now".to_string());
-                        ui.label(
-                            egui::RichText::new(updated)
-                                .size(metrics::FONT_MICRO)
-                                .color(palette.text),
-                        );
-                        ui.label(
-                            egui::RichText::new(format!("{words} {}", i18n::t("words")))
-                                .size(metrics::FONT_MICRO)
-                                .color(palette.muted),
-                        );
-                        if let Some(status) = &view.page_status {
-                            ui.add_space(metrics::SPACE_4);
-                            ui.label(
-                                egui::RichText::new(status)
-                                    .size(metrics::FONT_MICRO)
-                                    .color(palette.accent),
+                    }
+                    if visible(&i18n::t("use_with_ai")) {
+                        menu_branch(ui, &i18n::t("use_with_ai"), left, palette, |ui| {
+                            run_menu_action(
+                                ui,
+                                "Open AI assistant",
+                                "",
+                                Command::OpenAiChat,
+                                palette,
+                                commands,
                             );
+                        });
+                    }
+                    if visible("Notify me")
+                        && let Some(profile) = &view.settings.account.profile
+                        && !profile.email.is_empty()
+                        && !view.settings.account.busy
+                    {
+                        menu_branch(ui, "Notify me", left, palette, |ui| {
+                            let follows = profile.followed_pages.contains(&page.id);
+                            run_menu_action(
+                                ui,
+                                if follows {
+                                    "Unfollow page updates"
+                                } else {
+                                    "Follow page updates"
+                                },
+                                "",
+                                Command::Account(crate::ui::account::AccountAction::FollowPage(
+                                    page.id.clone(),
+                                    !follows,
+                                )),
+                                palette,
+                                commands,
+                            );
+                        });
+                    }
+                    for (label, current, command) in [
+                        (
+                            i18n::t("available_offline"),
+                            view.available_offline,
+                            Command::ToggleAvailableOffline,
+                        ),
+                        (i18n::t("lock_page"), page.locked, Command::ToggleLockPage),
+                    ] {
+                        if visible(&label) && toggle_button(ui, &label, current, palette).clicked()
+                        {
+                            commands.push(command);
                         }
+                    }
+                    let trash = i18n::t("move_to_trash");
+                    if visible(&trash) && !page.locked {
+                        run_menu_action(
+                            ui,
+                            &trash,
+                            "",
+                            Command::DeletePage(page.id.clone()),
+                            palette,
+                            commands,
+                        );
+                    }
+                    if visible(&i18n::t("more")) {
+                        menu_branch(ui, &i18n::t("more"), left, palette, |ui| {
+                            for (label, command) in [
+                                (
+                                    i18n::t("add_subpage"),
+                                    Command::NewPage(Some(page.id.clone())),
+                                ),
+                                (i18n::t("archive"), Command::TogglePageArchive),
+                                (
+                                    i18n::t("show_hide_sidebar"),
+                                    Command::Sidebar(SidebarCmd::Toggle),
+                                ),
+                            ] {
+                                run_menu_action(ui, &label, "", command, palette, commands);
+                            }
+                        });
+                    }
+                    if query.is_empty() {
+                        ui.separator();
+                        menu_heading(ui, &i18n::t("last_edited"), palette);
+                        ui.label(
+                            egui::RichText::new(&page.updated_at)
+                                .size(metrics::FONT_CAPTION)
+                                .color(palette.muted),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} {}",
+                                page.plain_text().split_whitespace().count(),
+                                i18n::t("words")
+                            ))
+                            .size(metrics::FONT_CAPTION)
+                            .color(palette.muted),
+                        );
+                    }
+                    if let Some(status) = &view.page_status {
+                        ui.colored_label(palette.accent, status);
                     }
                 });
         });
-    if let Some(inner) = resp
-        && ctx.input(|i| i.pointer.any_click())
+    if let Some(response) = response
+        && !submenu_open
+        && !egui::Popup::is_any_open(ctx)
         && ctx.input(|i| {
-            i.pointer
-                .interact_pos()
-                .is_some_and(|p| !inner.response.rect.contains(p))
+            i.pointer.any_click()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|point| !response.response.rect.contains(point))
         })
     {
+        commands.push(Command::ClosePageActions);
+    }
+}
+
+fn run_menu_action(
+    ui: &mut egui::Ui,
+    label: &str,
+    hint: &str,
+    command: Command,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    if menu_button(ui, label, hint, palette).clicked() {
+        commands.push(command);
         commands.push(Command::ClosePageActions);
     }
 }
