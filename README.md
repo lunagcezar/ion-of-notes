@@ -35,6 +35,8 @@ Everything is written in English and built spec-first (`spec/`) and test-first
 - Light/dark themes, full-width and small-text modes, zoom, page icons and
   starter templates.
 - Localization: English, Brazilian Portuguese and Esperanto for core UI copy.
+- Local, multilingual [spell checking](#set-up-spell-checking) with Spellbook
+  and user-provided Hunspell dictionaries.
 - Screenshot mode for reproducible visual checks.
 
 ### Collaboration and sharing
@@ -46,6 +48,8 @@ Everything is written in English and built spec-first (`spec/`) and test-first
 - Real-time change feed with presence, `?since=` resume and ping/pong.
 - Yrs CRDT merge for page title and block text, with client-side awareness
   cursors and selections.
+- Optional [Resend email notifications](#set-up-email-notifications-with-resend)
+  for replies, mentions and a weekly workspace digest.
 
 ### API and server
 
@@ -111,6 +115,22 @@ Data locations:
 
 `workspace.json` and `collab.json` are separate documents, so a corrupt
 collaboration file cannot destroy pages.
+
+### Set up spell checking
+
+1. Get a matching Hunspell `.aff` and `.dic` pair in UTF-8 for each language
+   you want to check. Each file can be up to 32 MiB.
+2. In the desktop app, open **Settings → Features → Dictionaries** and choose
+   **Add dictionary…**. Enter a display name and language code, such as
+   `English` and `en-us`, and choose the two files. The app validates the pair
+   before enabling it. This page also lets you edit or remove dictionaries.
+3. Under **Settings → Preferences → Language and time**, open **Spellchecker
+   languages** and select the dictionaries you want to use together. A word is
+   accepted when any enabled dictionary recognizes it.
+
+Spell checking runs locally. The desktop preferences remember the file paths,
+so keep the dictionary files at those locations or update their paths in
+**Dictionaries** after moving them.
 
 ## Run the API server
 
@@ -281,6 +301,45 @@ starting with `--server` restores it automatically. The password is never
 persisted and is cleared after a successful login. Disconnect removes the saved
 session.
 
+## Set up email notifications with Resend
+
+Email notifications run on an authenticated server. For Docker Compose:
+
+1. Create a Resend sending API key and put it in
+   `secrets/resend_api_key.txt`. Git ignores this file. The app's UID 10001
+   inside the Linux container needs read access to the secret.
+2. Set the sender in `.env` for local Compose or `.env.prod` for production,
+   using an address on a domain you have verified with Resend.
+
+   ```dotenv
+   ION_OF_NOTES_EMAIL_FROM="Ion Notes <notifications@example.com>"
+   ```
+
+3. Start or update the server with the optional `compose.email.yml` override
+   after completing the base stack setup above.
+
+   ```sh
+   # Local stack
+   docker compose -f compose.yml -f compose.email.yml up -d --build
+
+   # Production stack
+   docker compose --env-file .env.prod -f compose.prod.yml -f compose.email.yml up -d --build
+   ```
+
+4. Sign in with an account that uses a real inbox. In the desktop app, open
+   **Settings → Notifications → Test email delivery**. In the browser client
+   at `/app`, choose **Send test email**. Provider acceptance confirms that
+   Resend accepted the request. Check the inbox to confirm arrival.
+
+Enable **Replies and mentions** or **Workspace digest** in the same settings.
+The digest runs on Mondays at 08:00 UTC when there is activity to report.
+
+For a server started directly with `--serve`, set
+`ION_OF_NOTES_EMAIL_FROM` and either `RESEND_API_KEY_FILE` or
+`RESEND_API_KEY` in the server environment, then restart the authenticated
+server. See [optional email notifications](docs/deployment.md#13-optional-email-notifications)
+for sender restrictions and deployment details.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -298,6 +357,9 @@ session.
 | `ION_OF_NOTES_LOCALE` | `en` | Initial locale (`en`, `pt-BR`, `eo`) |
 | `ION_OF_NOTES_OLLAMA_MODEL` | `llama3.2` / detected | Preferred Ollama model |
 | `ION_OF_NOTES_WEBHOOK_INTERVAL_SECS` | `30` | Webhook flush/retry worker interval |
+| `ION_OF_NOTES_EMAIL_FROM` | unset | Resend sender address on the authenticated server |
+| `RESEND_API_KEY_FILE` | unset | Path to the Resend API key file, including the Compose secret |
+| `RESEND_API_KEY` | unset | Optional direct Resend API key on the server, with precedence over the file |
 | `ION_OF_NOTES_DOMAIN` | unset | Public hostname for `compose.prod.yml` / Caddy |
 | `ION_OF_NOTES_IMAGE` | `ion-of-notes-server:local` | Image used by `compose.prod.yml` |
 | `ION_OF_NOTES_CADDYFILE` | `./deploy/Caddyfile` | Caddyfile mounted by `compose.prod.yml` |
