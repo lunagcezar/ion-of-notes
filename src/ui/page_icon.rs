@@ -95,16 +95,24 @@ pub(super) fn render_icon_picker(
         warm_emoji_glyphs(ctx, 48);
     }
     let screen = ctx.viewport_rect();
-    let size = Vec2::new(metrics::PICKER_DIALOG_WIDTH, metrics::PICKER_DIALOG_HEIGHT);
-    let pos = Pos2::new(
-        screen.left() + metrics::PICKER_DIALOG_LEFT,
-        screen.top() + metrics::PICKER_DIALOG_TOP,
-    );
+    let pos = ctx
+        .data(|data| {
+            data.get_temp::<Pos2>(egui::Id::unique(("page_icon_anchor", &view.current_page)))
+        })
+        .map(|anchor| anchor + Vec2::new(0.0, metrics::POPOVER_GAP))
+        .unwrap_or_else(|| {
+            Pos2::new(
+                screen.left() + metrics::PICKER_DIALOG_LEFT,
+                screen.top() + metrics::PICKER_DIALOG_TOP,
+            )
+        });
     let resp = egui::Window::new("page_icon_picker")
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(size)
+        .auto_sized()
+        .default_width(metrics::PICKER_DIALOG_WIDTH)
+        .max_height(metrics::PICKER_DIALOG_HEIGHT)
         .fixed_pos(pos)
         .frame(
             egui::Frame::NONE
@@ -114,6 +122,7 @@ pub(super) fn render_icon_picker(
                 .stroke(Stroke::new(metrics::STROKE_HAIRLINE, palette.border)),
         )
         .show(ctx, |ui| {
+            ui.set_width(metrics::PICKER_DIALOG_WIDTH);
             // Tabs + Remove. The active tab uses the normal selected
             // background; there is no separate underline (spec-057).
             ui.horizontal(|ui| {
@@ -124,7 +133,15 @@ pub(super) fn render_icon_picker(
                     (IconTab::Upload, "Upload"),
                 ] {
                     let active = view.icon_picker_tab == tab;
-                    if super::widgets::tab_button(ui, label, active, None, palette).clicked() {
+                    if super::widgets::tab_button(
+                        ui,
+                        &crate::i18n::ui_text(label),
+                        active,
+                        None,
+                        palette,
+                    )
+                    .clicked()
+                    {
                         commands.push(Command::SetIconTab(tab));
                     }
                 }
@@ -132,7 +149,7 @@ pub(super) fn render_icon_picker(
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("Remove")
+                                egui::RichText::new(crate::i18n::ui_text("Remove"))
                                     .size(metrics::FONT_CAPTION)
                                     .color(palette.muted),
                             )
@@ -192,7 +209,7 @@ pub(super) fn render_icon_picker(
                         if super::emoji_picker::filter_field(
                             ui,
                             &mut query,
-                            "Filter icons…",
+                            &crate::i18n::ui_text("Filter icons…"),
                             width,
                             palette,
                         ) {
@@ -202,7 +219,7 @@ pub(super) fn render_icon_picker(
                             .add_sized(
                                 Vec2::splat(metrics::PICKER_SHUFFLE_SIZE),
                                 egui::Button::new(
-                                    egui::RichText::new("⤨")
+                                    egui::RichText::new("↻")
                                         .size(metrics::PICKER_SHUFFLE_GLYPH)
                                         .color(palette.muted),
                                 )
@@ -233,7 +250,6 @@ pub(super) fn render_icon_picker(
                     }
                 }
             }
-            ui.allocate_space(Vec2::new(0.0, ui.available_height()));
         });
     if !view.custom_emoji_open
         && let Some(inner) = resp

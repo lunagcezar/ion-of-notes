@@ -46,3 +46,29 @@ pub fn t(key: &str) -> String {
 pub fn t_count(key: &str, count: usize) -> String {
     t(key).replace("%{count}", &count.to_string())
 }
+
+/// Translate static desktop UI copy while preserving English fallback.
+pub fn ui_text(source: &str) -> String {
+    let locale = rust_i18n::locale().to_string();
+    if locale == "en" {
+        return source.to_owned();
+    }
+    let key = source
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("_")
+        .to_ascii_lowercase();
+    let key = format!("{locale}.ui_{key}");
+    let translated = crate::_rust_i18n_translate(&locale, &key);
+    if translated == key
+        || translated
+            .strip_prefix(&locale)
+            .and_then(|value| value.strip_prefix('.'))
+            == Some(key.as_str())
+    {
+        source.to_owned()
+    } else {
+        translated.into_owned()
+    }
+}

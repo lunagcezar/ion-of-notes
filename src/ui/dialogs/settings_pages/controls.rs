@@ -1,4 +1,4 @@
-use egui::{Align, Color32, ComboBox, Layout, RichText, Sense, Stroke, Vec2};
+use egui::{Align, Color32, Layout, RichText, Sense, Stroke, Vec2};
 
 use super::super::super::constants::{
     FONT_CAPTION, SETTINGS_CONTROL_WIDTH, SPACE_4, SPACE_8, SPACE_14, SPACE_18, SPACE_28, SPACE_32,
@@ -27,12 +27,12 @@ pub(super) fn setting_row<R>(
         )
     };
     let title = layout_text(
-        RichText::new(title)
+        RichText::new(crate::i18n::ui_text(title))
             .font(strong_font(FONT_CAPTION))
             .color(palette.text),
     );
     let description = layout_text(
-        RichText::new(description)
+        RichText::new(crate::i18n::ui_text(description))
             .size(FONT_CAPTION)
             .color(palette.muted),
     );
@@ -73,32 +73,38 @@ pub(super) fn choice<T: Copy + PartialEq>(
     row: &SettingsRow,
     value: T,
     options: &[(T, &str)],
+    palette: &Palette,
 ) -> Option<T> {
     let selected = options
         .iter()
         .find(|(option, _)| *option == value)
         .map(|(_, label)| *label)
         .unwrap_or_default();
-    ComboBox::from_id_salt(row.id)
-        .selected_text(selected)
-        .width(ui.available_width())
-        .show_ui(ui, |ui| {
-            let mut changed = None;
-            for &(option, label) in options {
-                let current = option == value;
-                let text = if current {
-                    format!("✓  {label}")
-                } else {
-                    format!("     {label}")
-                };
-                if ui.selectable_label(current, text).clicked() && !current {
-                    changed = Some(option);
-                }
-            }
-            changed
-        })
-        .inner
+    ui.push_id(row.id, |ui| {
+        let width = ui.available_width();
+        crate::ui::widgets::select_popup(
+            ui,
+            &crate::i18n::ui_text(selected),
+            Some(width),
+            palette,
+            |ui| {
+                options
+                    .iter()
+                    .find_map(|&(option, label)| {
+                        crate::ui::widgets::select_option(
+                            ui,
+                            &crate::i18n::ui_text(label),
+                            option == value,
+                            palette,
+                        )
+                        .then_some(option)
+                    })
+                    .filter(|option| *option != value)
+            },
+        )
         .flatten()
+    })
+    .inner
 }
 
 pub(super) fn setting_switch(

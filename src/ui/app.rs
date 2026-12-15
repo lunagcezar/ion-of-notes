@@ -1172,7 +1172,7 @@ impl eframe::App for NotionApp {
         let sidebar_t = ctx.animate_bool_with_time(
             egui::Id::unique("sidebar_open_anim"),
             self.sidebar_open,
-            0.15,
+            super::constants::PANE_SLIDE.as_secs_f32(),
         );
         let sidebar_width = SIDEBAR_WIDTH * sidebar_t;
         let app_bar_left = super::render::app_bar_left_width(SIDEBAR_WIDTH, sidebar_t);
@@ -1207,18 +1207,29 @@ impl eframe::App for NotionApp {
         ctx.data_mut(|data| {
             data.insert_temp(egui::Id::unique("block_editor_focused"), false);
         });
-        if view.sidebar_open {
+        if sidebar_width >= 1.0 {
             egui::Panel::left("sidebar")
-                .exact_size(SIDEBAR_WIDTH)
+                .exact_size(sidebar_width)
                 .resizable(false)
                 .show_separator_line(false)
-                .frame(
-                    egui::Frame::NONE
-                        .fill(palette.sidebar)
-                        .inner_margin(egui::Margin::symmetric(10, 6)),
-                )
+                .frame(egui::Frame::NONE.fill(palette.sidebar))
                 .show(ui, |ui| {
-                    render_sidebar(ui, &self.workspace, &view, &palette, &mut commands);
+                    let visible = ui.available_rect_before_wrap();
+                    let mut pane = visible;
+                    pane.min.x = visible.right() - SIDEBAR_WIDTH;
+                    let mut builder = egui::UiBuilder::new()
+                        .id_salt("sidebar_contents")
+                        .max_rect(pane);
+                    if !view.sidebar_open {
+                        builder = builder.disabled();
+                    }
+                    let mut pane_ui = ui.new_child(builder);
+                    pane_ui.set_clip_rect(ui.clip_rect().intersect(visible));
+                    egui::Frame::NONE
+                        .inner_margin(egui::Margin::symmetric(10, 6))
+                        .show(&mut pane_ui, |ui| {
+                            render_sidebar(ui, &self.workspace, &view, &palette, &mut commands);
+                        });
                 });
         }
 

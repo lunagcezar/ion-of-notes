@@ -546,12 +546,11 @@ use ion_of_notes::ui::{
     block_outside_viewport, build_page_comments, catalog_matches, category_for, clear_text_format,
     comment_counts, comment_marks_by_block, comment_ranges_by_block, common_kind, drop_index,
     emoji_variants, estimate_block_height, extension_allowed, frame_may_mutate, index_cursors,
-    inline_action, inline_comment_input, inline_threads, localized_name, mark_text_equation,
-    ordered_comments, page_comment_views, page_icon_letter, search_page_matches, select_all_stage,
-    selection_rects, set_text_color, set_text_link, split_index, text_color, text_has_format,
-    text_has_link, text_is_equation, toggle_block_format, toggle_block_reaction,
-    toggle_text_format, toggle_user_reaction, turn_into_kinds, validate_bytes, visible_tree_rows,
-    warmup_batch,
+    inline_action, inline_comment_input, inline_threads, mark_text_equation, ordered_comments,
+    page_comment_views, page_icon_letter, search_page_matches, select_all_stage, selection_rects,
+    set_text_color, set_text_link, split_index, text_color, text_has_format, text_has_link,
+    text_is_equation, toggle_block_format, toggle_block_reaction, toggle_text_format,
+    toggle_user_reaction, turn_into_kinds, validate_bytes, visible_tree_rows, warmup_batch,
 };
 use ion_of_notes::ui::{
     CommitPlan, Palette, PeekMode, PendingEdits, SearchCache, block_menu_options, execute_plan,
@@ -1110,20 +1109,7 @@ fn image_upload_validation_normalizes_and_rejects_unsafe_svg() {
 }
 
 #[test]
-fn emoji_categories_and_portuguese_descriptions_are_available() {
-    let entry = EMOJI
-        .iter()
-        .find(|entry| entry.glyph == "😍")
-        .expect("heart-eyes emoji");
-    let previous = ion_of_notes::i18n::current_locale();
-    ion_of_notes::i18n::set_locale("en");
-    let english = localized_name(entry);
-    ion_of_notes::i18n::set_locale("pt-BR");
-    let portuguese = localized_name(entry);
-    ion_of_notes::i18n::set_locale(&previous);
-    assert!(!english.is_empty());
-    assert!(!portuguese.is_empty());
-    assert_ne!(portuguese, english);
+fn emoji_entries_have_known_categories() {
     for entry in EMOJI.iter().take(50) {
         assert!(EmojiCategory::all().contains(&category_for(entry)));
     }
@@ -1799,8 +1785,9 @@ fn each_user_keeps_at_most_one_reaction_per_comment() {
 #[test]
 fn hiding_the_sidebar_skips_its_panel_instead_of_using_a_zero_width() {
     let app = include_str!("../src/ui/app.rs");
-    assert!(app.contains("if view.sidebar_open {"));
-    assert!(!app.contains("sidebar_width > 0.5"));
+    assert!(app.contains("if sidebar_width >= 1.0 {"));
+    assert!(app.contains(".exact_size(sidebar_width)"));
+    assert!(app.contains("pane_ui.set_clip_rect("));
 }
 
 #[test]
@@ -2981,7 +2968,11 @@ fn library_side_peek_keeps_column_text_inside_the_table_pane() {
                 .filter(|text| text.pos.x > 280.0 && text.pos.y > 120.0)
         })
         .expect("Library row");
-    let peek = click_preview(&mut render, row.pos + row.galley.rect.center().to_vec2());
+    click_preview(&mut render, row.pos + row.galley.rect.center().to_vec2());
+    for _ in 0..14 {
+        render(vec![]);
+    }
+    let peek = render(vec![]);
     let divider = peek
         .shapes
         .iter()
@@ -3164,7 +3155,7 @@ fn appearance_opens_as_a_submenu_and_updates_only_the_current_document() {
     click_preview(&mut render, more);
     let menu = render(vec![]);
     let appearance = ion_of_notes::i18n::t("appearance_layout");
-    click_preview(&mut render, preview_text(&menu, &appearance));
+    hover_preview(&mut render, preview_text(&menu, &appearance));
     let submenu = render(vec![]);
     click_preview(&mut render, preview_text(&submenu, "Small text"));
     let frame = render(vec![]);
@@ -3241,4 +3232,34 @@ fn heading_rail_uses_distinct_markers_and_sticks_after_the_title_scrolls() {
     let after = markers(&render(vec![]));
     assert_eq!(after.len(), 2);
     assert!(after[0].0 + 16.0 < before[0].0);
+}
+
+#[test]
+fn icon_picker_upload_shrinks_without_moving_its_anchor() {
+    let mut workspace = Workspace::seed("Picker height fixture");
+    workspace.page_mut("p-home").unwrap().icon = "\u{1f680}".to_owned();
+    let (_, mut render) = desktop_preview(workspace, 930.0);
+    render(vec![]);
+    let page = render(vec![]);
+    let icon = page
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "\u{1f680}"))
+        .max_by(|a, b| a.galley.size().y.total_cmp(&b.galley.size().y))
+        .unwrap();
+    click_preview(&mut render, icon.pos + icon.galley.rect.center().to_vec2());
+    let picker = render(vec![]);
+    let tab = preview_text(&picker, "Upload");
+    let expanded = frame_bounds(&picker, tab);
+    click_preview(&mut render, tab);
+    let upload = render(vec![]);
+    let compact = frame_bounds(&upload, preview_text(&upload, "Upload"));
+    assert!(
+        compact.height() + 40.0 < expanded.height(),
+        "{expanded:?} -> {compact:?}"
+    );
+    assert!(
+        compact.min.distance(expanded.min) < 1.0,
+        "{expanded:?} -> {compact:?}"
+    );
 }

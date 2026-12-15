@@ -71,7 +71,7 @@ pub(crate) fn render_workspace_dialog(
             let mut name = view.workspace_name.clone();
             if ui
                 .add(
-                    egui::TextEdit::singleline(&mut name)
+                    crate::ui::widgets::text_field(&mut name)
                         .desired_width(f32::INFINITY)
                         .hint_text("Workspace name")
                         .text_color(palette.text),
@@ -90,7 +90,7 @@ pub(crate) fn render_workspace_dialog(
                 let mut icon = view.workspace_icon.clone();
                 if ui
                     .add(
-                        egui::TextEdit::singleline(&mut icon)
+                        crate::ui::widgets::text_field(&mut icon)
                             .desired_width(56.0)
                             .text_color(palette.text),
                     )

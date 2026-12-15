@@ -11,7 +11,7 @@ pub(in crate::ui::dialogs) fn render_server_settings(
     commands: &mut Vec<Command>,
 ) {
     ui.label(
-        egui::RichText::new("Self-hosted server")
+        egui::RichText::new(crate::i18n::ui_text("Self-hosted server"))
             .font(strong_font(metrics::FONT_SUBTITLE))
             .color(palette.text),
     );
@@ -26,14 +26,14 @@ pub(in crate::ui::dialogs) fn render_server_settings(
     ui.add_space(metrics::SPACE_14);
 
     ui.label(
-        egui::RichText::new("Server URL")
+        egui::RichText::new(crate::i18n::ui_text("Server URL"))
             .size(metrics::FONT_CAPTION)
             .color(palette.text),
     );
     let mut url = server.url.clone();
     if ui
         .add(
-            egui::TextEdit::singleline(&mut url)
+            crate::ui::widgets::text_field(&mut url)
                 .desired_width(360.0)
                 .hint_text("http://127.0.0.1:8787")
                 .text_color(palette.text),
@@ -45,14 +45,14 @@ pub(in crate::ui::dialogs) fn render_server_settings(
     ui.add_space(metrics::SPACE_10);
 
     ui.label(
-        egui::RichText::new("Email")
+        egui::RichText::new(crate::i18n::ui_text("Email"))
             .size(metrics::FONT_CAPTION)
             .color(palette.text),
     );
     let mut email = server.email.clone();
     if ui
         .add(
-            egui::TextEdit::singleline(&mut email)
+            crate::ui::widgets::text_field(&mut email)
                 .desired_width(360.0)
                 .hint_text("owner@workspace.local")
                 .text_color(palette.text),
@@ -64,14 +64,14 @@ pub(in crate::ui::dialogs) fn render_server_settings(
     ui.add_space(metrics::SPACE_10);
 
     ui.label(
-        egui::RichText::new("Password")
+        egui::RichText::new(crate::i18n::ui_text("Password"))
             .size(metrics::FONT_CAPTION)
             .color(palette.text),
     );
     let mut password = server.password.clone();
     if ui
         .add(
-            egui::TextEdit::singleline(&mut password)
+            crate::ui::widgets::text_field(&mut password)
                 .desired_width(360.0)
                 .password(true)
                 .text_color(palette.text),
@@ -85,7 +85,10 @@ pub(in crate::ui::dialogs) fn render_server_settings(
     if !server.connected {
         let mut register = server.register;
         if ui
-            .checkbox(&mut register, "Create an account for an invited email")
+            .checkbox(
+                &mut register,
+                crate::i18n::ui_text("Create an account for an invited email"),
+            )
             .changed()
         {
             commands.push(Command::SetServerRegister(register));
@@ -94,9 +97,9 @@ pub(in crate::ui::dialogs) fn render_server_settings(
             let mut token = server.invite_token.clone();
             if ui
                 .add(
-                    egui::TextEdit::singleline(&mut token)
+                    crate::ui::widgets::text_field(&mut token)
                         .desired_width(360.0)
-                        .hint_text("Invitation token (inv_...)")
+                        .hint_text(crate::i18n::ui_text("Invitation token (inv_...)"))
                         .text_color(palette.text),
                 )
                 .changed()
@@ -109,63 +112,74 @@ pub(in crate::ui::dialogs) fn render_server_settings(
     if server.connected {
         ui.add_space(metrics::SECTION_GAP);
         ui.label(
-            egui::RichText::new("Change password")
+            egui::RichText::new(crate::i18n::ui_text("Change password"))
                 .size(metrics::FONT_CAPTION)
                 .color(palette.text),
         );
         let mut current = server.current_password.clone();
         if ui
             .add(
-                egui::TextEdit::singleline(&mut current)
+                crate::ui::widgets::text_field(&mut current)
                     .desired_width(360.0)
                     .password(true)
-                    .hint_text("Current password")
+                    .hint_text(crate::i18n::ui_text("Current password"))
                     .text_color(palette.text),
             )
             .changed()
         {
             commands.push(Command::SetServerCurrentPassword(current));
         }
+        ui.add_space(metrics::SPACE_8);
         let mut new_password = server.new_password.clone();
         if ui
             .add(
-                egui::TextEdit::singleline(&mut new_password)
+                crate::ui::widgets::text_field(&mut new_password)
                     .desired_width(360.0)
                     .password(true)
-                    .hint_text("New password (8+ characters)")
+                    .hint_text(crate::i18n::ui_text("New password (8+ characters)"))
                     .text_color(palette.text),
             )
             .changed()
         {
             commands.push(Command::SetServerNewPassword(new_password));
         }
+        ui.add_space(metrics::SPACE_8);
         let mut confirm = server.confirm_password.clone();
         if ui
             .add(
-                egui::TextEdit::singleline(&mut confirm)
+                crate::ui::widgets::text_field(&mut confirm)
                     .desired_width(360.0)
                     .password(true)
-                    .hint_text("Repeat the new password")
+                    .hint_text(crate::i18n::ui_text("Repeat the new password"))
                     .text_color(palette.text),
             )
             .changed()
         {
             commands.push(Command::SetServerConfirmPassword(confirm));
         }
-        if ui.button("Change password").clicked() {
+        ui.add_space(metrics::SPACE_8);
+        if crate::ui::widgets::action_button(
+            ui,
+            &crate::i18n::ui_text("Change password"),
+            crate::ui::widgets::ButtonStyle::Primary,
+            None,
+            palette,
+        )
+        .clicked()
+        {
             commands.push(Command::ChangeServerPassword);
         }
 
         ui.add_space(metrics::SECTION_GAP);
         ui.label(
-            egui::RichText::new("Reset a member password (owner)")
+            egui::RichText::new(crate::i18n::ui_text("Reset a member password (owner)"))
                 .size(metrics::FONT_CAPTION)
                 .color(palette.text),
         );
         let mut reset_email = server.reset_email.clone();
         if ui
             .add(
-                egui::TextEdit::singleline(&mut reset_email)
+                crate::ui::widgets::text_field(&mut reset_email)
                     .desired_width(360.0)
                     .hint_text("member@workspace.local")
                     .text_color(palette.text),
@@ -174,31 +188,49 @@ pub(in crate::ui::dialogs) fn render_server_settings(
         {
             commands.push(Command::SetServerResetEmail(reset_email));
         }
+        ui.add_space(metrics::SPACE_8);
         let mut reset_password = server.reset_password.clone();
         if ui
             .add(
-                egui::TextEdit::singleline(&mut reset_password)
+                crate::ui::widgets::text_field(&mut reset_password)
                     .desired_width(360.0)
                     .password(true)
-                    .hint_text("New password (8+ characters)")
+                    .hint_text(crate::i18n::ui_text("New password (8+ characters)"))
                     .text_color(palette.text),
             )
             .changed()
         {
             commands.push(Command::SetServerResetPassword(reset_password));
         }
-        if ui.button("Reset member password").clicked() {
+        ui.add_space(metrics::SPACE_8);
+        if crate::ui::widgets::action_button(
+            ui,
+            &crate::i18n::ui_text("Reset member password"),
+            crate::ui::widgets::ButtonStyle::Primary,
+            None,
+            palette,
+        )
+        .clicked()
+        {
             commands.push(Command::ResetServerPassword);
         }
     }
 
     if server.connected {
         ui.label(
-            egui::RichText::new("Connected")
+            egui::RichText::new(crate::i18n::ui_text("Connected"))
                 .size(metrics::FONT_CAPTION)
                 .color(palette.accent),
         );
-        if ui.button("Disconnect and use local workspace").clicked() {
+        if crate::ui::widgets::action_button(
+            ui,
+            &crate::i18n::ui_text("Disconnect and use local workspace"),
+            crate::ui::widgets::ButtonStyle::Primary,
+            None,
+            palette,
+        )
+        .clicked()
+        {
             commands.push(Command::DisconnectServer);
         }
     } else {
@@ -208,7 +240,16 @@ pub(in crate::ui::dialogs) fn render_server_settings(
             "Connect"
         };
         if ui
-            .add_enabled(!server.busy, egui::Button::new(label))
+            .add_enabled_ui(!server.busy, |ui| {
+                crate::ui::widgets::action_button(
+                    ui,
+                    label,
+                    crate::ui::widgets::ButtonStyle::Primary,
+                    None,
+                    palette,
+                )
+            })
+            .inner
             .clicked()
         {
             commands.push(Command::ConnectServer);

@@ -36,7 +36,7 @@ pub(super) fn icon_grid(
     let rows = indices.len().div_ceil(ICON_PICKER_COLUMNS);
     let mut picked = None;
     egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
+        .auto_shrink([false, true])
         .max_height(max_height)
         .show_rows(ui, ICON_PICKER_ROW_HEIGHT, rows, |ui, range| {
             for row in range {
@@ -118,13 +118,17 @@ pub(super) fn upload_tab(
     commands: &mut Vec<Command>,
 ) {
     let mut source = view.upload_source.clone();
-    if super::emoji_picker::filter_field(
+    if super::widgets::input_field(
         ui,
         &mut source,
         &i18n::t("image_url_or_path"),
         ui.available_width(),
+        false,
+        usize::MAX,
         palette,
-    ) {
+    )
+    .changed()
+    {
         commands.push(Command::SetUploadSource(source));
     }
     ui.add_space(SPACE_8);

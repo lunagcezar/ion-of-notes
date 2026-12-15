@@ -305,7 +305,13 @@ pub(super) fn picker_content(
     palette: &Palette,
     include_custom: bool,
 ) -> EmojiPickerOutput {
-    let query_changed = filter_field(ui, query, "Filter emoji…", ui.available_width(), palette);
+    let query_changed = filter_field(
+        ui,
+        query,
+        &crate::i18n::ui_text("Filter emoji…"),
+        ui.available_width(),
+        palette,
+    );
     ui.add_space(SPACE_6);
     let (picked, visible, custom) = emoji_grid_sections(
         ui,
@@ -460,7 +466,7 @@ pub(super) fn emoji_grid_sections(
     let mut picked = None;
     let mut custom_add = false;
     let mut area = egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
+        .auto_shrink([false, true])
         .max_height(max_height);
     if let Some(offset) = offset {
         area = area.vertical_scroll_offset(offset);

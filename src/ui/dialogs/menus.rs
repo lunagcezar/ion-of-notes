@@ -11,11 +11,11 @@ use super::super::widgets::{menu_button, menu_heading, popover_frame, popover_fr
 use crate::model::{BlockKind, Workspace};
 use crate::ui::constants::{
     APP_MENU_HINT_WIDTH, APP_MENU_LABEL_WIDTH, APP_MENU_WIDTH, COMPOSE_MENU_LEFT, COMPOSE_MENU_TOP,
-    COMPOSE_MENU_WIDTH, FONT_CAPTION, FONT_MICRO, FONT_ROW, MENU_HINT_SIZE, MENU_TEXT_SIZE,
+    COMPOSE_MENU_WIDTH, FONT_CAPTION, FONT_MICRO, MENU_HINT_SIZE, MENU_TEXT_SIZE,
     POPOVER_GRID_WIDTH, POPOVER_SIDEBAR_WIDTH, POPOVER_WORKSPACE_WIDTH, SIDEBAR_ACCOUNT_HEIGHT,
     SIDEBAR_MENU_ROW_Y, SIDEBAR_MENU_SECTION_Y, SIDEBAR_MENU_SHORTCUT_Y, SIDEBAR_WIDTH,
     SLASH_MENU_MAX_HEIGHT, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14,
-    SPACE_18, SPACE_28, SPACE_30, SPACE_32, SPACE_46, TITLE_BAR_HEIGHT,
+    SPACE_18, SPACE_28, SPACE_32, SPACE_46, TITLE_BAR_HEIGHT,
 };
 
 /// One app-menu section: title plus label/hint/command rows.
@@ -227,22 +227,23 @@ pub(crate) fn render_workspace_menu(
                 active.map_or("", |workspace| workspace.icon.as_str()),
                 active_name,
             );
-            ui.horizontal(|ui| {
-                let (avatar, _) = ui.allocate_exact_size(Vec2::splat(SPACE_30), Sense::hover());
-                crate::ui::icons::draw_page_icon(ui.painter(), avatar, &icon, palette, false);
-                ui.vertical(|ui| {
-                    ui.label(
-                        egui::RichText::new(active_name)
-                            .size(FONT_ROW)
-                            .color(palette.text),
-                    );
-                    ui.label(
-                        egui::RichText::new("owner@workspace.local")
-                            .size(FONT_MICRO)
-                            .color(palette.muted),
-                    );
-                });
-            });
+            let detail = view
+                .settings
+                .account
+                .profile
+                .as_ref()
+                .map_or(view.server.email.as_str(), |profile| profile.email.as_str());
+            crate::ui::widgets::identity_row_with_avatar(
+                ui,
+                active_name,
+                (!detail.is_empty()).then_some(detail),
+                ui.available_width(),
+                Sense::hover(),
+                palette,
+                |ui, avatar| {
+                    crate::ui::icons::draw_page_icon(ui.painter(), avatar, &icon, palette, false);
+                },
+            );
             ui.add_space(SPACE_4);
             ui.separator();
             ui.add_space(SPACE_2);
@@ -251,7 +252,7 @@ pub(crate) fn render_workspace_menu(
                 ("Invite members", None, Command::OpenShare),
                 ("Add account", Some("People"), Command::OpenSettings),
             ] {
-                if menu_button(ui, label, "", palette).clicked() {
+                if menu_button(ui, &crate::i18n::ui_text(label), "", palette).clicked() {
                     if let Some(page) = page {
                         commands.push(Command::SetSettingsPage(page.to_string()));
                     }
@@ -262,22 +263,35 @@ pub(crate) fn render_workspace_menu(
             ui.add_space(SPACE_4);
             ui.separator();
             ui.add_space(SPACE_2);
-            menu_heading(ui, "Workspaces", palette);
+            menu_heading(ui, &crate::i18n::ui_text("Workspaces"), palette);
             for workspace in &view.workspaces {
                 let hint = if workspace.active { "✓" } else { "" };
                 if menu_button(ui, &workspace.name, hint, palette).clicked() {
                     commands.push(Command::SwitchWorkspace(workspace.id.clone()));
                 }
             }
-            if menu_button(ui, "Create new workspace", "", palette).clicked() {
+            if menu_button(
+                ui,
+                &crate::i18n::ui_text("Create new workspace"),
+                "",
+                palette,
+            )
+            .clicked()
+            {
                 commands.push(Command::OpenWorkspaceCreate);
             }
-            if menu_button(ui, "Rename workspace", "", palette).clicked() {
+            if menu_button(ui, &crate::i18n::ui_text("Rename workspace"), "", palette).clicked() {
                 commands.push(Command::OpenWorkspaceRename);
             }
             if view.workspaces.len() > 1
                 && !view.server.connected
-                && menu_button(ui, "Manage local workspaces", "", palette).clicked()
+                && menu_button(
+                    ui,
+                    &crate::i18n::ui_text("Manage local workspaces"),
+                    "",
+                    palette,
+                )
+                .clicked()
             {
                 commands.push(Command::OpenSettings);
                 commands.push(Command::SetSettingsPage("General".to_string()));
@@ -285,7 +299,7 @@ pub(crate) fn render_workspace_menu(
             ui.add_space(SPACE_4);
             ui.separator();
             ui.add_space(SPACE_2);
-            if menu_button(ui, "Log out", "", palette).clicked() {
+            if menu_button(ui, &crate::i18n::ui_text("Log out"), "", palette).clicked() {
                 commands.push(Command::DisconnectServer);
                 commands.push(Command::CloseWorkspaceMenu);
             }
@@ -357,9 +371,9 @@ pub(crate) fn render_sidebar_menu(
                     if crate::ui::widgets::input_field(
                         ui,
                         &mut query,
-                        "Search shortcuts...",
+                        &crate::i18n::ui_text("Search shortcuts..."),
                         ui.available_width(),
-                        true,
+                        false,
                         256,
                         palette,
                     )
@@ -417,9 +431,9 @@ pub(crate) fn render_sidebar_menu(
                     if crate::ui::widgets::input_field(
                         ui,
                         &mut query,
-                        "Search sections...",
+                        &crate::i18n::ui_text("Search sections..."),
                         ui.available_width(),
-                        true,
+                        false,
                         256,
                         palette,
                     )
@@ -512,75 +526,82 @@ fn sidebar_row_menu(
     };
     match shortcut {
         Some(shortcut) if shortcut.page_id == "nav:settings" => {
-            menu_branch(ui, "Settings panel", right, palette, |ui| {
-                let id = ui.scope_id().with("panel_query");
-                let mut query = ui.data(|data| data.get_temp::<String>(id).unwrap_or_default());
-                if input_field(
-                    ui,
-                    &mut query,
-                    "Search panels…",
-                    ui.available_width(),
-                    true,
-                    100,
-                    palette,
-                )
-                .changed()
-                {
-                    ui.data_mut(|data| data.insert_temp(id, query.clone()));
-                }
-                let needle = query.trim().to_lowercase();
-                if menu_button(
-                    ui,
-                    "Default panel",
-                    if shortcut.settings_panel.is_none() {
-                        "✓"
-                    } else {
-                        ""
-                    },
-                    palette,
-                )
-                .clicked()
-                {
-                    perform(Command::Sidebar(SidebarCmd::ShortcutPanel(
-                        make(),
-                        shortcut.id.clone(),
-                        None,
-                    )));
-                }
-                for (group, entries) in super::settings::SETTINGS_NAV {
-                    let panels = entries
-                        .iter()
-                        .filter(|(label, _)| label.to_lowercase().contains(&needle))
-                        .filter(|(label, _)| {
-                            !matches!(
-                                *label,
-                                "Requests"
-                                    | "Meeting notes"
-                                    | "Connections"
-                                    | "Automation"
-                                    | "Analytics"
-                            )
-                        });
-                    let mut panels = panels.peekable();
-                    if panels.peek().is_some() {
-                        menu_heading(ui, group, palette);
+            menu_branch(
+                ui,
+                &crate::i18n::ui_text("Settings panel"),
+                right,
+                palette,
+                |ui| {
+                    let id = ui.scope_id().with("panel_query");
+                    let mut query = ui.data(|data| data.get_temp::<String>(id).unwrap_or_default());
+                    if input_field(
+                        ui,
+                        &mut query,
+                        &crate::i18n::ui_text("Search panels…"),
+                        ui.available_width(),
+                        false,
+                        100,
+                        palette,
+                    )
+                    .changed()
+                    {
+                        ui.data_mut(|data| data.insert_temp(id, query.clone()));
                     }
-                    for (label, _) in panels {
-                        let current = shortcut.settings_panel.as_deref() == Some(*label);
-                        if menu_button(ui, label, if current { "✓" } else { "" }, palette).clicked()
-                        {
-                            perform(Command::Sidebar(SidebarCmd::ShortcutPanel(
-                                make(),
-                                shortcut.id.clone(),
-                                Some((*label).to_owned()),
-                            )));
+                    let needle = query.trim().to_lowercase();
+                    if menu_button(
+                        ui,
+                        &crate::i18n::ui_text("Default panel"),
+                        if shortcut.settings_panel.is_none() {
+                            "✓"
+                        } else {
+                            ""
+                        },
+                        palette,
+                    )
+                    .clicked()
+                    {
+                        perform(Command::Sidebar(SidebarCmd::ShortcutPanel(
+                            make(),
+                            shortcut.id.clone(),
+                            None,
+                        )));
+                    }
+                    for (group, entries) in super::settings::SETTINGS_NAV {
+                        let panels = entries
+                            .iter()
+                            .filter(|(label, _)| label.to_lowercase().contains(&needle))
+                            .filter(|(label, _)| {
+                                !matches!(
+                                    *label,
+                                    "Requests"
+                                        | "Meeting notes"
+                                        | "Connections"
+                                        | "Automation"
+                                        | "Analytics"
+                                )
+                            });
+                        let mut panels = panels.peekable();
+                        if panels.peek().is_some() {
+                            menu_heading(ui, group, palette);
+                        }
+                        for (label, _) in panels {
+                            let current = shortcut.settings_panel.as_deref() == Some(*label);
+                            if menu_button(ui, label, if current { "✓" } else { "" }, palette)
+                                .clicked()
+                            {
+                                perform(Command::Sidebar(SidebarCmd::ShortcutPanel(
+                                    make(),
+                                    shortcut.id.clone(),
+                                    Some((*label).to_owned()),
+                                )));
+                            }
                         }
                     }
-                }
-            });
+                },
+            );
         }
         Some(shortcut) if !shortcut.page_id.starts_with("nav:") => {
-            menu_branch(ui, "Open in", right, palette, |ui| {
+            menu_branch(ui, &crate::i18n::ui_text("Open in"), right, palette, |ui| {
                 for (label, mode) in [
                     ("Full page", ShortcutOpen::FullPage),
                     ("Side peek", ShortcutOpen::SidePeek),
@@ -604,34 +625,40 @@ fn sidebar_row_menu(
             });
         }
         None => {
-            menu_branch(ui, "Show entries", right, palette, |ui| {
-                for limit in [
-                    Some(5),
-                    Some(10),
-                    Some(15),
-                    Some(20),
-                    Some(50),
-                    Some(100),
-                    None,
-                ] {
-                    let label =
-                        limit.map_or_else(|| "All entries".to_owned(), |n| format!("{n} entries"));
-                    if menu_button(
-                        ui,
-                        &label,
-                        if section.entry_limit == limit {
-                            "✓"
-                        } else {
-                            ""
-                        },
-                        palette,
-                    )
-                    .clicked()
-                    {
-                        perform(Command::Sidebar(SidebarCmd::SectionLimit(make(), limit)));
+            menu_branch(
+                ui,
+                &crate::i18n::ui_text("Show entries"),
+                right,
+                palette,
+                |ui| {
+                    for limit in [
+                        Some(5),
+                        Some(10),
+                        Some(15),
+                        Some(20),
+                        Some(50),
+                        Some(100),
+                        None,
+                    ] {
+                        let label = limit
+                            .map_or_else(|| "All entries".to_owned(), |n| format!("{n} entries"));
+                        if menu_button(
+                            ui,
+                            &label,
+                            if section.entry_limit == limit {
+                                "✓"
+                            } else {
+                                ""
+                            },
+                            palette,
+                        )
+                        .clicked()
+                        {
+                            perform(Command::Sidebar(SidebarCmd::SectionLimit(make(), limit)));
+                        }
                     }
-                }
-            });
+                },
+            );
         }
         _ => {}
     }
@@ -689,27 +716,33 @@ fn sidebar_row_menu(
             perform(Command::Sidebar(command));
         }
     }
-    menu_branch(ui, "Move to tab", right, palette, |ui| {
-        for tab in &layout.tabs {
-            let active = tab.id == section.tab;
-            if menu_button(ui, &tab.title, if active { "✓" } else { "" }, palette).clicked()
-                && !active
-            {
+    menu_branch(
+        ui,
+        &crate::i18n::ui_text("Move to tab"),
+        right,
+        palette,
+        |ui| {
+            for tab in &layout.tabs {
+                let active = tab.id == section.tab;
+                if menu_button(ui, &tab.title, if active { "✓" } else { "" }, palette).clicked()
+                    && !active
+                {
+                    perform(Command::Sidebar(SidebarCmd::MoveToTab(
+                        make(),
+                        shortcut_id.map(str::to_owned),
+                        Some(tab.id.clone()),
+                    )));
+                }
+            }
+            if menu_button(ui, &crate::i18n::ui_text("New tab"), "", palette).clicked() {
                 perform(Command::Sidebar(SidebarCmd::MoveToTab(
                     make(),
                     shortcut_id.map(str::to_owned),
-                    Some(tab.id.clone()),
+                    None,
                 )));
             }
-        }
-        if menu_button(ui, "New tab", "", palette).clicked() {
-            perform(Command::Sidebar(SidebarCmd::MoveToTab(
-                make(),
-                shortcut_id.map(str::to_owned),
-                None,
-            )));
-        }
-    });
+        },
+    );
     ui.separator();
     let rename_id = ui.scope_id().with(("rename", section_id, shortcut_id));
     let mut rename = ui
@@ -720,7 +753,7 @@ fn sidebar_row_menu(
     if input_field(
         ui,
         &mut rename,
-        "Name",
+        &crate::i18n::ui_text("Name"),
         ui.available_width(),
         false,
         80,
@@ -730,7 +763,9 @@ fn sidebar_row_menu(
     {
         ui.data_mut(|data| data.insert_temp(rename_id, rename.clone()));
     }
-    if !rename.trim().is_empty() && menu_button(ui, "Apply name", "", palette).clicked() {
+    if !rename.trim().is_empty()
+        && menu_button(ui, &crate::i18n::ui_text("Apply name"), "", palette).clicked()
+    {
         perform(match shortcut_id {
             Some(shortcut) => Command::RenameSidebarShortcut(make(), shortcut.to_owned(), rename),
             None => Command::RenameSidebarSection(make(), rename),

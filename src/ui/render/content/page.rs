@@ -668,6 +668,12 @@ pub(in crate::ui::render) fn render_page(
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
                 {
+                    ui.data_mut(|data| {
+                        data.insert_temp(
+                            egui::Id::unique(("page_icon_anchor", &page.id)),
+                            icon_rect.left_bottom(),
+                        )
+                    });
                     commands.push(Command::OpenIconPicker);
                 }
                 ui.add_space(PAGE_ICON_ACTION_GAP);
@@ -686,17 +692,23 @@ pub(in crate::ui::render) fn render_page(
                 };
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_4;
-                    if page.icon.trim().is_empty()
-                        && action_button(
+                    if page.icon.trim().is_empty() {
+                        let add = action_button(
                             ui,
                             &i18n::t("add_icon"),
                             ButtonStyle::Small,
                             Some(ICON_EMOJI_EMOTIONS),
                             palette,
-                        )
-                        .clicked()
-                    {
-                        commands.push(Command::OpenIconPicker);
+                        );
+                        if add.clicked() {
+                            ui.data_mut(|data| {
+                                data.insert_temp(
+                                    egui::Id::unique(("page_icon_anchor", &page.id)),
+                                    add.rect.left_bottom(),
+                                )
+                            });
+                            commands.push(Command::OpenIconPicker);
+                        }
                     }
                     if page.cover.is_none()
                         && page.cover_design.is_none()

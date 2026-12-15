@@ -40,12 +40,14 @@ pub(in crate::ui::dialogs) fn render_preferences(
                     (ThemeChoice::Light, "Light"),
                     (ThemeChoice::Dark, "Dark"),
                 ],
+                palette,
             ),
             "high_contrast" => pick(
                 ui,
                 row,
                 &mut device.high_contrast,
                 &[(false, "Standard"), (true, "High contrast")],
+                palette,
             ),
             "enter_new_line" => toggle(ui, row, &mut device.enter_new_line, palette),
             "language" => {
@@ -54,6 +56,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                     row,
                     settings.device.language.as_str(),
                     crate::i18n::SUPPORTED,
+                    palette,
                 ) {
                     device.language = locale.to_string();
                 }
@@ -68,6 +71,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                         (NumberFormat::CommaThousands, "1,000,000.00"),
                         (NumberFormat::DotThousands, "1.000.000,00"),
                     ],
+                    palette,
                 )
                 .or(device.number_format);
             }
@@ -80,6 +84,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                         (TimeFormat::Hour24, "24-hour"),
                         (TimeFormat::Hour12, "12-hour"),
                     ],
+                    palette,
                 )
                 .or(device.time_format);
             }
@@ -106,6 +111,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                     (DateStyle::Readable, "Abbreviated date and year"),
                     (DateStyle::Iso, "ISO date"),
                 ],
+                palette,
             ),
             "automatic_time_zone" => {
                 let mut automatic = device.time_zone == DisplayTimeZone::Device;
@@ -124,24 +130,30 @@ pub(in crate::ui::dialogs) fn render_preferences(
             }
             "time_zone" => {
                 ui.add_enabled_ui(device.time_zone != DisplayTimeZone::Device, |ui| {
-                    egui::ComboBox::from_id_salt(row.id)
-                        .selected_text(device.time_zone.label())
-                        .width(ui.available_width())
-                        .height(320.0)
-                        .show_ui(ui, |ui| {
-                            for &zone in chrono_tz::TZ_VARIANTS.iter() {
-                                if ui
-                                    .selectable_label(
-                                        device.time_zone.label() == zone.name(),
-                                        zone.name(),
-                                    )
-                                    .clicked()
-                                {
-                                    device.manual_time_zone = Some(zone);
-                                    device.time_zone = DisplayTimeZone::Named(zone);
-                                }
-                            }
-                        });
+                    let width = ui.available_width();
+                    crate::ui::widgets::select_popup(
+                        ui,
+                        device.time_zone.label(),
+                        Some(width),
+                        palette,
+                        |ui| {
+                            egui::ScrollArea::vertical()
+                                .max_height(320.0)
+                                .show(ui, |ui| {
+                                    for zone in chrono_tz::TZ_VARIANTS {
+                                        if crate::ui::widgets::select_option(
+                                            ui,
+                                            zone.name(),
+                                            device.time_zone.label() == zone.name(),
+                                            palette,
+                                        ) {
+                                            device.manual_time_zone = Some(zone);
+                                            device.time_zone = DisplayTimeZone::Named(zone);
+                                        }
+                                    }
+                                });
+                        },
+                    );
                 });
             }
             "new_tab_search" => toggle(ui, row, &mut device.new_tab_search, palette),
@@ -154,6 +166,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                     (StartPage::WorkspaceHome, "Workspace home"),
                     (StartPage::LastVisited, "Current page"),
                 ],
+                palette,
             ),
             "on_startup" => pick(
                 ui,
@@ -163,6 +176,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                     (StartPage::WorkspaceHome, "Workspace home"),
                     (StartPage::LastVisited, "Last visited page"),
                 ],
+                palette,
             ),
             "remember_last_page" => {
                 toggle(ui, row, &mut device.remember_last_page, palette);
@@ -178,7 +192,10 @@ pub(in crate::ui::dialogs) fn render_preferences(
                 if server.connected
                     && let Some(browser) = browser
                 {
-                    ui.hyperlink_to("Open browser settings", browser.as_str());
+                    ui.hyperlink_to(
+                        crate::i18n::ui_text("Open browser settings"),
+                        browser.as_str(),
+                    );
                 }
             }
             _ => {}
@@ -194,8 +211,9 @@ fn pick<T: Copy + PartialEq>(
     row: &SettingsRow,
     value: &mut T,
     options: &[(T, &str)],
+    palette: &Palette,
 ) {
-    if let Some(selected) = choice(ui, row, *value, options) {
+    if let Some(selected) = choice(ui, row, *value, options, palette) {
         *value = selected;
     }
 }

@@ -52,7 +52,7 @@ pub(in crate::ui::dialogs) fn render_people_settings(
                 let invite = ui.add_enabled_ui(!people.busy, |ui| {
                     action_button(
                         ui,
-                        "Add members",
+                        &crate::i18n::ui_text("Add members"),
                         ButtonStyle::Primary,
                         Some(ICON_PERSON_ADD),
                         palette,
@@ -81,7 +81,7 @@ pub(in crate::ui::dialogs) fn render_people_settings(
                         .to_string();
                         if tab_button_with_detail(
                             ui,
-                            row.title,
+                            &crate::i18n::ui_text(row.title),
                             tab == row.id,
                             None,
                             Some(&detail),
@@ -117,11 +117,26 @@ pub(in crate::ui::dialogs) fn render_people_settings(
             } else {
                 "Search by name or email"
             };
-            input_field(ui, &mut query, hint, width, true, 256, palette);
+            input_field(
+                ui,
+                &mut query,
+                &crate::i18n::ui_text(hint),
+                width,
+                false,
+                256,
+                palette,
+            );
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 if tab != "groups"
                     && ws.settings.people_directory
-                    && tab_button(ui, "Directory", directory, Some(ICON_GROUP), palette).clicked()
+                    && tab_button(
+                        ui,
+                        &crate::i18n::ui_text("Directory"),
+                        directory,
+                        Some(ICON_GROUP),
+                        palette,
+                    )
+                    .clicked()
                 {
                     directory = !directory;
                 }
@@ -142,7 +157,7 @@ pub(in crate::ui::dialogs) fn render_people_settings(
         render_status(ui, people, palette);
     }
     ui.horizontal(|ui| {
-        ui.colored_label(palette.muted, "Person");
+        ui.colored_label(palette.muted, crate::i18n::ui_text("Person"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add(
                 egui::Label::new(
@@ -220,7 +235,7 @@ pub(in crate::ui::dialogs) fn render_people_settings(
         ui.separator();
     }
     if count == 0 {
-        ui.colored_label(palette.muted, "No matching people.");
+        ui.colored_label(palette.muted, crate::i18n::ui_text("No matching people."));
     }
 }
 
@@ -238,8 +253,8 @@ fn groups(
         .unwrap_or_default();
     ui.horizontal_wrapped(|ui| {
         ui.add(
-            egui::TextEdit::singleline(&mut name)
-                .hint_text("Group name")
+            crate::ui::widgets::text_field(&mut name)
+                .hint_text(crate::i18n::ui_text("Group name"))
                 .margin(egui::Margin::symmetric(SPACE_12 as i8, SPACE_6 as i8))
                 .min_size(egui::vec2(0.0, TAB_BUTTON_HEIGHT))
                 .char_limit(65),
@@ -253,7 +268,13 @@ fn groups(
                 .any(|group| group.name.eq_ignore_ascii_case(value));
         if ui
             .add_enabled_ui(available, |ui| {
-                action_button(ui, "Create group", ButtonStyle::Primary, None, palette)
+                action_button(
+                    ui,
+                    &crate::i18n::ui_text("Create group"),
+                    ButtonStyle::Primary,
+                    None,
+                    palette,
+                )
             })
             .inner
             .clicked()
@@ -289,7 +310,15 @@ fn groups(
                         }
                     }
                 }
-                if action_button(ui, "Remove group", ButtonStyle::Small, None, palette).clicked() {
+                if action_button(
+                    ui,
+                    &crate::i18n::ui_text("Remove group"),
+                    ButtonStyle::Small,
+                    None,
+                    palette,
+                )
+                .clicked()
+                {
                     remove = Some(group.id.clone());
                 }
             });
@@ -343,8 +372,14 @@ fn member_menu(
         .show(|ui| {
             if guest {
                 if actor.can_manage(Role::Admin)
-                    && action_button(ui, "Promote to admin", ButtonStyle::Small, None, palette)
-                        .clicked()
+                    && action_button(
+                        ui,
+                        &crate::i18n::ui_text("Promote to admin"),
+                        ButtonStyle::Small,
+                        None,
+                        palette,
+                    )
+                    .clicked()
                 {
                     commands.push(Command::People(PeopleAction::Run(
                         PeopleOperation::SetRole(member.id.clone(), Role::Admin),
@@ -358,7 +393,7 @@ fn member_menu(
                     ui.close();
                 }
             } else {
-                ui.colored_label(palette.muted, "Select role");
+                ui.colored_label(palette.muted, crate::i18n::ui_text("Select role"));
                 for role in assignable_roles(actor) {
                     if ui
                         .selectable_label(role == member.role, role.label())
@@ -409,10 +444,10 @@ pub(in crate::ui::dialogs) fn render_people_dialog(
                 .max_height((ctx.viewport_rect().height() - 2.0 * SPACE_24).max(0.0))
                 .show(ui, |ui| {
                     ui.vertical_centered(|ui| {
-                        ui.heading(match dialog {
+                        ui.heading(crate::i18n::ui_text(match dialog {
                             PeopleDialog::Invite(_) => "Add members",
                             PeopleDialog::Remove(_) => "Remove guest?",
-                        });
+                        }));
                     });
                     ui.add_space(SPACE_12);
                     ui.add_enabled_ui(!state.busy, |ui| match dialog {
@@ -447,7 +482,7 @@ pub(in crate::ui::dialogs) fn render_people_dialog(
                     if ui
                         .add_enabled(
                             !state.busy,
-                            egui::Button::new(label)
+                            egui::Button::new(crate::i18n::ui_text(label))
                                 .min_size(egui::vec2(ui.available_width(), TAB_BUTTON_HEIGHT)),
                         )
                         .clicked()
@@ -480,11 +515,11 @@ fn invite_form(
                     } else {
                         "Workspace access saved"
                     };
-                    ui.colored_label(palette.muted, status);
+                    ui.colored_label(palette.muted, crate::i18n::ui_text(status));
                     if let Some(token) = &invitation.token
                         && action_button(
                             ui,
-                            "Copy invitation token",
+                            &crate::i18n::ui_text("Copy invitation token"),
                             ButtonStyle::Small,
                             None,
                             palette,
@@ -508,14 +543,16 @@ fn invite_form(
     let mut draft = draft.clone();
     let width = ui.available_width();
     let margin = egui::Margin::symmetric(SPACE_12 as i8, SPACE_6 as i8);
-    ui.label("Enter email addresses separated by commas.");
+    ui.label(crate::i18n::ui_text(
+        "Enter email addresses separated by commas.",
+    ));
     ui.add_space(SPACE_8);
     let addresses = input_field(
         ui,
         &mut draft.addresses,
-        "Search names or emails",
+        &crate::i18n::ui_text("Search names or emails"),
         width,
-        true,
+        false,
         5100,
         palette,
     );
@@ -547,7 +584,7 @@ fn invite_form(
             if identity_row(
                 ui,
                 &person.email,
-                Some(person.role.label()),
+                Some(&crate::i18n::ui_text(person.role.label())),
                 width,
                 egui::Sense::click(),
                 palette,
@@ -566,25 +603,30 @@ fn invite_form(
         }
     }
     ui.add_space(SPACE_12);
-    ui.label("Select role");
+    ui.label(crate::i18n::ui_text("Select role"));
     ui.add_space(SPACE_6);
     let previous_role = draft.role;
-    egui::ComboBox::from_id_salt("invite_role")
-        .width(width)
-        .selected_text(draft.role.label())
-        .show_ui(ui, |ui| {
-            for role in assignable_roles(actor) {
-                ui.selectable_value(&mut draft.role, role, role.label());
+    let role_label = crate::i18n::ui_text(draft.role.label());
+    super::super::super::widgets::select_popup(ui, &role_label, Some(width), palette, |ui| {
+        for role in assignable_roles(actor) {
+            if super::super::super::widgets::select_option(
+                ui,
+                role.label(),
+                draft.role == role,
+                palette,
+            ) {
+                draft.role = role;
             }
-        });
+        }
+    });
     changed |= previous_role != draft.role;
     ui.add_space(SPACE_12);
-    ui.label("Message");
+    ui.label(crate::i18n::ui_text("Message"));
     ui.add_space(SPACE_6);
     changed |= ui
         .add(
             egui::TextEdit::multiline(&mut draft.message)
-                .hint_text("Add a note to your invite")
+                .hint_text(crate::i18n::ui_text("Add a note to your invite"))
                 .desired_width(width)
                 .margin(margin)
                 .desired_rows(3)
@@ -602,7 +644,7 @@ fn invite_form(
         .add_enabled_ui(inputs.is_some(), |ui| {
             primary_button(
                 ui,
-                "Send invite",
+                &crate::i18n::ui_text("Send invite"),
                 egui::vec2(width, TAB_BUTTON_HEIGHT),
                 palette,
             )

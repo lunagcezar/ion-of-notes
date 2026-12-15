@@ -36,12 +36,38 @@ fn translations_switch_with_the_locale() {
     assert_eq!(i18n::t("library"), "Library");
     assert_eq!(i18n::current_locale(), "en");
 
+    #[cfg(feature = "desktop")]
+    let english_emoji = {
+        let emoji = ion_of_notes::ui::EMOJI
+            .iter()
+            .find(|entry| entry.glyph == "😍")
+            .unwrap();
+        (emoji, ion_of_notes::ui::localized_name(emoji))
+    };
     i18n::set_locale("pt-BR");
+    #[cfg(feature = "desktop")]
+    assert_ne!(
+        ion_of_notes::ui::localized_name(english_emoji.0),
+        english_emoji.1
+    );
     assert_eq!(i18n::t("library"), "Biblioteca");
     assert_eq!(i18n::label_for("pt-BR"), "Português (Brasil)");
+    assert_eq!(
+        i18n::ui_text("Choose a theme for this device."),
+        "Escolha um tema para este dispositivo."
+    );
+    assert_eq!(i18n::ui_text("Server URL"), "URL do servidor");
+    assert_eq!(
+        i18n::ui_text("Unknown application copy"),
+        "Unknown application copy"
+    );
 
     i18n::set_locale("eo");
     assert_eq!(i18n::t("library"), "Biblioteko");
+    assert_eq!(
+        i18n::ui_text("Spellchecker languages"),
+        "Lingvoj de la literumilo"
+    );
 
     i18n::set_locale("unknown");
     assert_eq!(i18n::current_locale(), "en");

@@ -256,13 +256,25 @@ right padding explicitly with `ui.add_space(...)`.
 - Use `identity_row` for an avatar with a name and optional secondary line.
   Center the avatar against the complete text stack, reserve an 8 px gap,
   and truncate long identity text inside the available column.
-- Use `input_field` for inset single-line fields in compact forms and menus.
-  Reserve the clear button's width only for the clearable variant. Give a
-  field at least 8 px of breathing room from instructions or suggestions.
+- Use `text_field` for native single-line form controls, including passwords.
+  Use `input_field` for inset filters. Keep the clear control opt-in for
+  picker queries, display it only for a populated field, and give the field
+  at least 8 px of space from instructions or suggestions.
 - Use the compact popover frame for action menus, breadcrumb levels, and
-  dropdowns. Align section labels with action text and reuse the shared menu
-  row for uniform height, hover, truncation, and keyboard focus. Anchor a
-  submenu beside its trigger and keep the native viewport fallback.
+  dropdowns. Its 12 px inset leaves space around the rows. Align section
+  labels with action text and reuse the shared menu row for height and
+  truncation. Reveal adjacent submenus on pointer hover, keeping them
+  reachable from the parent row and using the native viewport fallback.
+- Use `dropdown_button` and `select_popup` for dropdown controls. The
+  button includes a centered trailing chevron. Use regular menu rows for
+  selection and reserve checkbox rows for multiple-selection controls.
+- Anchor picker tabs to one trigger and size the popup to the active
+  contents. Bound long grids with a scroll area and let short tabs shrink.
+- Animate the sidebar and side peek using the shared pane duration. Keep
+  the sliding pane at its natural width and clip it to the visible area.
+- Translate desktop copy using stable catalog keys or `i18n::ui_text` for
+  static labels shared with the settings search catalog. Match settings
+  searches against the selected locale and the canonical English text.
 - Give full emoji and icon rows the scroll container's usable width. Keep
   the grid gaps constant and separate icon art dimensions from hit widths.
 - Align database views and their dividers with the document column. Clip

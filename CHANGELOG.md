@@ -6,6 +6,14 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Desktop control consistency and motion - spec-216
+
+- Give shared menus more inset space, reveal submenus on hover, and align dropdown chevrons through the shared button.
+- Fit the anchored icon picker to its active tab, keep clear controls on nonempty picker queries, and migrate form fields and selection menus.
+- Align the workspace identity header, space the Import tabs and peek controls, and give version history separate scroll state for its list and preview.
+- Animate the sidebar and side peek while keeping their contents at natural width.
+- Expand the Portuguese and Esperanto desktop catalogs and match localized settings search terms.
+
 ### Desktop editor and shared surfaces - spec-215
 
 - Align avatars and two-line identities, reuse inset inputs and action sizing, and distribute emoji and icon cells across their available width.

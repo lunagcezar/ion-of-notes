@@ -37,7 +37,7 @@ pub(in crate::ui::dialogs) fn render_offline_settings(
                     .ctx()
                     .data(|data| data.get_temp(search_id).unwrap_or_default());
                 let edit = ui.add(
-                    egui::TextEdit::singleline(&mut query)
+                    crate::ui::widgets::text_field(&mut query)
                         .desired_width(280.0)
                         .hint_text(i18n::t("search_offline"))
                         .text_color(palette.text),

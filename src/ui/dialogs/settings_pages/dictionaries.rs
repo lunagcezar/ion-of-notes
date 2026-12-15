@@ -17,12 +17,23 @@ pub(in crate::ui::dialogs) fn render_dictionaries(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    if ui.button("Add dictionary…").clicked() {
+    if crate::ui::widgets::action_button(
+        ui,
+        "Add dictionary…",
+        crate::ui::widgets::ButtonStyle::Small,
+        None,
+        palette,
+    )
+    .clicked()
+    {
         commands.push(Command::Dictionary(DictionaryAction::Open));
     }
     ui.add_space(SPACE_16);
     if settings.device.dictionaries.entries.is_empty() {
-        ui.colored_label(palette.muted, "No dictionaries added.");
+        ui.colored_label(
+            palette.muted,
+            crate::i18n::ui_text("No dictionaries added."),
+        );
     }
     for (index, entry) in settings.device.dictionaries.entries.iter().enumerate() {
         ui.push_id(index, |ui| {
@@ -33,10 +44,26 @@ pub(in crate::ui::dialogs) fn render_dictionaries(
                 format!("{} · {state}", entry.source.code)
             };
             setting_row(ui, &entry.source.name, &description, palette, |ui| {
-                if ui.button("Remove").clicked() {
+                if crate::ui::widgets::action_button(
+                    ui,
+                    &crate::i18n::ui_text("Remove"),
+                    crate::ui::widgets::ButtonStyle::Small,
+                    None,
+                    palette,
+                )
+                .clicked()
+                {
                     commands.push(Command::Dictionary(DictionaryAction::Remove(index)));
                 }
-                if ui.button("Edit").clicked() {
+                if crate::ui::widgets::action_button(
+                    ui,
+                    &crate::i18n::ui_text("Edit"),
+                    crate::ui::widgets::ButtonStyle::Small,
+                    None,
+                    palette,
+                )
+                .clicked()
+                {
                     commands.push(Command::Dictionary(DictionaryAction::EditEntry(index)));
                 }
             });
@@ -71,11 +98,9 @@ pub(super) fn render_dictionary_picker(
         1 => "1 dictionary selected".to_string(),
         count => format!("{count} dictionaries selected"),
     };
-    egui::ComboBox::from_id_salt(row.id)
-        .selected_text(label)
-        .width(ui.available_width())
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show_ui(ui, |ui| {
+    let width = ui.available_width();
+    ui.push_id(row.id, |ui| {
+        crate::ui::widgets::select_popup(ui, &label, Some(width), palette, |ui| {
             for (index, entry) in dictionaries.entries.iter_mut().enumerate() {
                 let source = &entry.source;
                 let label = if source.code.is_empty() {
@@ -85,7 +110,15 @@ pub(super) fn render_dictionary_picker(
                 };
                 ui.push_id(index, |ui| ui.checkbox(&mut entry.enabled, label));
             }
-            if ui.button("Add dictionary…").clicked() {
+            if crate::ui::widgets::action_button(
+                ui,
+                "Add dictionary…",
+                crate::ui::widgets::ButtonStyle::Small,
+                None,
+                palette,
+            )
+            .clicked()
+            {
                 ui.close();
                 commands.push(Command::Dictionary(DictionaryAction::Open));
             }
@@ -93,6 +126,7 @@ pub(super) fn render_dictionary_picker(
                 ui.colored_label(palette.danger, error);
             }
         });
+    });
 }
 
 pub(in crate::ui::dialogs) fn render_dictionary_dialog(
@@ -142,10 +176,26 @@ pub(in crate::ui::dialogs) fn render_dictionary_dialog(
             }
             ui.add_space(SPACE_16);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(save).clicked() {
+                if crate::ui::widgets::action_button(
+                    ui,
+                    save,
+                    crate::ui::widgets::ButtonStyle::Small,
+                    None,
+                    palette,
+                )
+                .clicked()
+                {
                     commands.push(Command::Dictionary(DictionaryAction::Save(draft)));
                 }
-                if ui.button("Cancel").clicked() {
+                if crate::ui::widgets::action_button(
+                    ui,
+                    &crate::i18n::ui_text("Cancel"),
+                    crate::ui::widgets::ButtonStyle::Small,
+                    None,
+                    palette,
+                )
+                .clicked()
+                {
                     commands.push(Command::Dictionary(DictionaryAction::Close));
                 }
             });
@@ -158,7 +208,7 @@ pub(in crate::ui::dialogs) fn render_dictionary_dialog(
 fn text_field(ui: &mut egui::Ui, label: &str, hint: &str, value: &mut String) -> bool {
     let label = ui.label(label);
     ui.add(
-        egui::TextEdit::singleline(value)
+        crate::ui::widgets::text_field(value)
             .hint_text(hint)
             .desired_width(f32::INFINITY),
     )
@@ -181,7 +231,16 @@ fn file_field(
         filename.as_deref().unwrap_or("No file selected"),
         palette,
         |ui| {
-            if ui.button("Choose file…").on_hover_text(title).clicked() {
+            if crate::ui::widgets::action_button(
+                ui,
+                &crate::i18n::ui_text("Choose file…"),
+                crate::ui::widgets::ButtonStyle::Small,
+                None,
+                palette,
+            )
+            .on_hover_text(title)
+            .clicked()
+            {
                 commands.push(Command::Dictionary(DictionaryAction::Pick(file)));
             }
         },

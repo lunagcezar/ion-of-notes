@@ -67,7 +67,7 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                 let mut endpoint = ai.endpoint.clone();
                 if ui
                     .add(
-                        egui::TextEdit::singleline(&mut endpoint)
+                        crate::ui::widgets::text_field(&mut endpoint)
                             .desired_width(f32::INFINITY)
                             .text_color(palette.text),
                     )
@@ -96,7 +96,7 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                 let mut model = ai.model.clone();
                 if ui
                     .add(
-                        egui::TextEdit::singleline(&mut model)
+                        crate::ui::widgets::text_field(&mut model)
                             .desired_width(f32::INFINITY)
                             .text_color(palette.text),
                     )

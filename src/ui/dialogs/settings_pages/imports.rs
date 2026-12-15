@@ -15,10 +15,16 @@ pub(in crate::ui::dialogs) fn render_import(
     let mut completed = ui
         .ctx()
         .data(|data| data.get_temp::<bool>(id).unwrap_or_default());
-    ui.horizontal(|ui| {
+    crate::ui::widgets::tab_strip(ui, |ui| {
         for (value, label) in [(false, "Import files"), (true, "Completed")] {
-            if crate::ui::widgets::tab_button(ui, label, completed == value, None, palette)
-                .clicked()
+            if crate::ui::widgets::tab_button(
+                ui,
+                &crate::i18n::ui_text(label),
+                completed == value,
+                None,
+                palette,
+            )
+            .clicked()
             {
                 completed = value;
             }
@@ -46,13 +52,29 @@ pub(in crate::ui::dialogs) fn render_import(
             .inner_margin(16)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.strong("Drop documents here");
+                ui.strong(crate::i18n::ui_text("Drop documents here"));
                 ui.label("ZIP, CSV, Markdown, text, HTML, PDF, Word or EPUB");
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Choose files…").clicked() {
+                    if crate::ui::widgets::action_button(
+                        ui,
+                        &crate::i18n::ui_text("Choose files…"),
+                        crate::ui::widgets::ButtonStyle::Small,
+                        None,
+                        palette,
+                    )
+                    .clicked()
+                    {
                         commands.push(Command::ImportWorkspace(ImportSource::Files));
                     }
-                    if ui.button("Choose exported folder…").clicked() {
+                    if crate::ui::widgets::action_button(
+                        ui,
+                        &crate::i18n::ui_text("Choose exported folder…"),
+                        crate::ui::widgets::ButtonStyle::Small,
+                        None,
+                        palette,
+                    )
+                    .clicked()
+                    {
                         commands.push(Command::ImportWorkspace(ImportSource::Folder));
                     }
                 });
@@ -78,7 +100,7 @@ pub(in crate::ui::dialogs) fn render_import(
         }
     });
     ui.add_space(12.0);
-    ui.colored_label(palette.muted, "The importer creates pages from text and preserves the hierarchy of exported folders and ZIP files.");
+    ui.colored_label(palette.muted, crate::i18n::ui_text("The importer creates pages from text and preserves the hierarchy of exported folders and ZIP files."));
     if settings.importing {
         ui.horizontal(|ui| {
             ui.spinner();

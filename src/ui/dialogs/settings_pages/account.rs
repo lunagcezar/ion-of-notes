@@ -1,4 +1,4 @@
-use egui::{Button, Color32, RichText, TextEdit};
+use egui::{Button, Color32, RichText};
 
 use super::super::super::account::{AccountAction, AccountView, paint_avatar};
 use super::super::super::commands::Command;
@@ -21,7 +21,15 @@ pub(in crate::ui::dialogs) fn render_account(
 ) {
     if let Some(error) = account.error.as_deref().filter(|_| !account.confirm_open) {
         ui.colored_label(palette.danger, error);
-        if ui.button("Reload account").clicked() {
+        if crate::ui::widgets::action_button(
+            ui,
+            &crate::i18n::ui_text("Reload account"),
+            crate::ui::widgets::ButtonStyle::Small,
+            None,
+            palette,
+        )
+        .clicked()
+        {
             commands.push(Command::Account(AccountAction::Load));
         }
     }
@@ -48,30 +56,43 @@ pub(in crate::ui::dialogs) fn render_account(
                         );
                         let form = ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing = egui::Vec2::splat(SPACE_8);
-                            ui.label(
-                                RichText::new(row.title)
+                            let label = ui.label(
+                                RichText::new(crate::i18n::ui_text(row.title))
                                     .size(FONT_CAPTION)
                                     .color(palette.muted),
                             );
                             let mut name = account.name.clone();
-                            if ui
-                                .add(TextEdit::singleline(&mut name).desired_width(
+                            let field =
+                                ui.add(crate::ui::widgets::text_field(&mut name).desired_width(
                                     SETTINGS_CONTROL_WIDTH.min(ui.available_width()),
-                                ))
-                                .changed()
-                            {
+                                ));
+                            if field.changed() {
                                 commands.push(Command::SetAccountName(name.clone()));
                             }
                             if name.trim() != profile.name
                                 && ui
-                                    .add_enabled(!name.trim().is_empty(), Button::new("Save name"))
+                                    .add_enabled_ui(!name.trim().is_empty(), |ui| {
+                                        crate::ui::widgets::action_button(
+                                            ui,
+                                            &crate::i18n::ui_text("Save name"),
+                                            crate::ui::widgets::ButtonStyle::Small,
+                                            None,
+                                            palette,
+                                        )
+                                    })
+                                    .inner
                                     .clicked()
                             {
                                 commands.push(Command::Account(AccountAction::Rename(name)));
                             }
+                            let line_height = ui.fonts_mut(|fonts| {
+                                fonts.row_height(&egui::FontId::proportional(
+                                    crate::ui::constants::FONT_ROW,
+                                ))
+                            });
+                            (label.rect.top() + field.rect.center().y + line_height / 2.0) / 2.0
                         });
-                        let center =
-                            egui::pos2(slot.left() + SPACE_46 / 2.0, form.response.rect.center().y);
+                        let center = egui::pos2(slot.left() + SPACE_46 / 2.0, form.inner);
                         let avatar =
                             egui::Rect::from_center_size(center, egui::Vec2::splat(SPACE_46));
                         paint_avatar(account, ui.painter(), avatar, &profile.name, palette);
@@ -104,7 +125,15 @@ pub(in crate::ui::dialogs) fn render_account(
                         }
                         if profile.avatar.is_some() {
                             action.context_menu(|ui| {
-                                if ui.button("Remove photo").clicked() {
+                                if crate::ui::widgets::action_button(
+                                    ui,
+                                    &crate::i18n::ui_text("Remove photo"),
+                                    crate::ui::widgets::ButtonStyle::Small,
+                                    None,
+                                    palette,
+                                )
+                                .clicked()
+                                {
                                     commands.push(Command::Account(AccountAction::Avatar(None)));
                                     ui.close();
                                 }
@@ -149,7 +178,14 @@ pub(in crate::ui::dialogs) fn render_account(
                     };
                     setting_row(ui, row.title, description, palette, |ui| {
                         if profile.sessions.iter().any(|session| !session.current)
-                            && ui.button("Sign out other sessions").clicked()
+                            && crate::ui::widgets::action_button(
+                                ui,
+                                &crate::i18n::ui_text("Sign out other sessions"),
+                                crate::ui::widgets::ButtonStyle::Small,
+                                None,
+                                palette,
+                            )
+                            .clicked()
                         {
                             commands.push(Command::Account(AccountAction::Revoke(None)));
                         }
@@ -165,7 +201,16 @@ pub(in crate::ui::dialogs) fn render_account(
                             crate::model::TimeFormat::Hour24,
                         );
                         setting_row(ui, title, &signed_in_at, palette, |ui| {
-                            if !session.current && ui.button("Sign out").clicked() {
+                            if !session.current
+                                && crate::ui::widgets::action_button(
+                                    ui,
+                                    &crate::i18n::ui_text("Sign out"),
+                                    crate::ui::widgets::ButtonStyle::Small,
+                                    None,
+                                    palette,
+                                )
+                                .clicked()
+                            {
                                 commands.push(Command::Account(AccountAction::Revoke(Some(
                                     session.id.clone(),
                                 ))));
@@ -176,7 +221,15 @@ pub(in crate::ui::dialogs) fn render_account(
                 }
                 "user_id" => {
                     setting_row(ui, row.title, &profile.user_id, palette, |ui| {
-                        if ui.button("Copy").clicked() {
+                        if crate::ui::widgets::action_button(
+                            ui,
+                            &crate::i18n::ui_text("Copy"),
+                            crate::ui::widgets::ButtonStyle::Small,
+                            None,
+                            palette,
+                        )
+                        .clicked()
+                        {
                             ui.ctx().copy_text(profile.user_id.clone());
                         }
                     });
@@ -222,7 +275,7 @@ pub(in crate::ui::dialogs) fn render_account_confirmation(
         ui.add_enabled_ui(!account.busy, |ui| {
             ui.label("Enter your email address to confirm");
             let mut email = account.confirmation.clone();
-            if ui.add(TextEdit::singleline(&mut email).hint_text(&profile.email).desired_width(f32::INFINITY)).changed() {
+            if ui.add(crate::ui::widgets::text_field(&mut email).hint_text(&profile.email).desired_width(f32::INFINITY)).changed() {
                 commands.push(Command::SetAccountConfirmation(email.clone()));
             }
             if let Some(error) = &account.error {
@@ -236,7 +289,7 @@ pub(in crate::ui::dialogs) fn render_account_confirmation(
                 commands.push(Command::Account(AccountAction::Delete(email)));
             }
             ui.vertical_centered(|ui| {
-                if ui.add(Button::new("Cancel").frame(false)).clicked() {
+                if ui.add(Button::new(crate::i18n::ui_text("Cancel")).frame(false)).clicked() {
                     commands.push(Command::ConfirmAccountDeletion(false));
                 }
             });

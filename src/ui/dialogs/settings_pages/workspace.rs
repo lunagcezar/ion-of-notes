@@ -36,7 +36,7 @@ pub(in crate::ui::dialogs) fn render_workspace_settings(
                 let id = ui.scope_id().with("workspace_name");
                 let mut draft = temporary_text(ui, id, &ws.name);
                 let response = ui.add(
-                    egui::TextEdit::singleline(&mut draft)
+                    crate::ui::widgets::text_field(&mut draft)
                         .desired_width(crate::ui::constants::SETTINGS_FIELD_WIDTH)
                         .char_limit(65),
                 );
@@ -75,7 +75,7 @@ pub(in crate::ui::dialogs) fn render_workspace_settings(
                             ui.set_width(crate::ui::constants::WORKSPACE_EMOJI_PICKER_WIDTH);
                             if crate::ui::widgets::action_button(
                                 ui,
-                                "Upload image…",
+                                &crate::i18n::ui_text("Upload image…"),
                                 crate::ui::widgets::ButtonStyle::Small,
                                 None,
                                 palette,
@@ -111,14 +111,30 @@ pub(in crate::ui::dialogs) fn render_workspace_settings(
             "allowed_domains" => domains(ui, ws, row, palette),
             "sidebar_options" => {
                 setting_row(ui, row.title, row.description, palette, |ui| {
-                    if ui.button("Manage sidebar").clicked() {
+                    if crate::ui::widgets::action_button(
+                        ui,
+                        &crate::i18n::ui_text("Manage sidebar"),
+                        crate::ui::widgets::ButtonStyle::Small,
+                        None,
+                        palette,
+                    )
+                    .clicked()
+                    {
                         commands.push(Command::SetSettingsPage("Sidebar".to_string()));
                     }
                 });
             }
             "data_export" => {
                 setting_row(ui, row.title, row.description, palette, |ui| {
-                    if ui.button("Export content…").clicked() {
+                    if crate::ui::widgets::action_button(
+                        ui,
+                        &crate::i18n::ui_text("Export content…"),
+                        crate::ui::widgets::ButtonStyle::Small,
+                        None,
+                        palette,
+                    )
+                    .clicked()
+                    {
                         commands.push(Command::ExportWorkspace);
                     }
                 });
@@ -173,27 +189,27 @@ fn landing_picker(
     setting_row(ui, row.title, row.description, palette, |ui| {
         let selected_id = ws.settings.landing_page.clone();
         let current = selected_id.as_deref();
+        let select_page = crate::i18n::ui_text("Select page");
         let title = current
             .and_then(|id| ws.page(id))
             .filter(|page| !page.trashed && !page.archived)
-            .map_or("Select page", |page| &page.title);
-        let button = ui.add(egui::Button::new(format!("{title}  ▾")).truncate());
+            .map_or(select_page.as_str(), |page| &page.title);
+        let button = super::super::super::widgets::dropdown_button(ui, title, None, palette);
         let id = button.id.with("filter");
         if button.clicked() {
             remember_text(ui, id, String::new());
         }
         super::super::super::widgets::menu_popup(&button, palette)
             .align(egui::RectAlign::BOTTOM_END)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 ui.set_width(260.0);
                 let mut query = temporary_text(ui, id, "");
                 let search = super::super::super::widgets::input_field(
                     ui,
                     &mut query,
-                    "Filter pages…",
+                    &crate::i18n::ui_text("Filter pages…"),
                     ui.available_width(),
-                    true,
+                    false,
                     usize::MAX,
                     palette,
                 );
@@ -252,11 +268,28 @@ fn landing_picker(
                         }
                     });
                 ui.separator();
-                if ui.button("Create landing page").clicked() {
+                if crate::ui::widgets::action_button(
+                    ui,
+                    &crate::i18n::ui_text("Create landing page"),
+                    crate::ui::widgets::ButtonStyle::Small,
+                    None,
+                    palette,
+                )
+                .clicked()
+                {
                     commands.push(Command::CreateLandingPage);
                     ui.close();
                 }
-                if current.is_some() && ui.button("Clear selection").clicked() {
+                if current.is_some()
+                    && crate::ui::widgets::action_button(
+                        ui,
+                        &crate::i18n::ui_text("Clear selection"),
+                        crate::ui::widgets::ButtonStyle::Small,
+                        None,
+                        palette,
+                    )
+                    .clicked()
+                {
                     ws.settings.landing_page = None;
                     ui.close();
                 }
@@ -277,7 +310,7 @@ fn domains(ui: &mut egui::Ui, ws: &mut Workspace, row: &SettingsRow, palette: &P
             .add_enabled(normalized.is_some(), egui::Button::new("Add"))
             .clicked();
         let field = ui.add(
-            egui::TextEdit::singleline(&mut draft)
+            crate::ui::widgets::text_field(&mut draft)
                 .hint_text("example.com")
                 .desired_width((ui.available_width() - 8.0).max(20.0)),
         );
@@ -358,7 +391,7 @@ fn deletion(
                 ui.label("This removes its pages and settings from the local workspace catalog.");
                 ui.label(format!("Type {} to confirm.", ws.name));
                 let response =
-                    ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+                    ui.add(crate::ui::widgets::text_field(text).desired_width(f32::INFINITY));
                 if open {
                     response.request_focus();
                 }
@@ -378,7 +411,14 @@ fn deletion(
                         ));
                         return true;
                     }
-                    ui.button("Cancel").clicked()
+                    crate::ui::widgets::action_button(
+                        ui,
+                        &crate::i18n::ui_text("Cancel"),
+                        crate::ui::widgets::ButtonStyle::Small,
+                        None,
+                        palette,
+                    )
+                    .clicked()
                 })
                 .inner
             });

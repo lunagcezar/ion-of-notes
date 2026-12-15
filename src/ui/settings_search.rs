@@ -29,7 +29,10 @@ pub fn settings_matches(query: &str, title: &str, description: &str) -> bool {
         return true;
     }
     let query = query.to_lowercase();
-    title.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
+    [title, description].into_iter().any(|text| {
+        text.to_lowercase().contains(&query)
+            || crate::i18n::ui_text(text).to_lowercase().contains(&query)
+    })
 }
 
 const ACCOUNT_ROWS: &[SettingsRow] = &[

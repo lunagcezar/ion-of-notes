@@ -60,52 +60,70 @@ pub(super) fn render_with_peek(
     commands: &mut Vec<Command>,
     body: impl FnOnce(&mut egui::Ui, &mut Workspace, &ViewState, &Palette, &mut Vec<Command>),
 ) {
-    if view
-        .peek_page
-        .as_deref()
-        .is_some_and(|id| ws.page(id).is_some())
+    let key = ui.scope_id().with("side_peek_slide");
+    let page = view.peek_page.as_ref().filter(|id| ws.page(id).is_some());
+    let side = page.filter(|_| view.peek_mode == PeekMode::Side);
+    if let Some(side) = side {
+        ui.data_mut(|data| data.insert_temp(key, side.clone()));
+    }
+    let progress =
+        ui.ctx()
+            .animate_bool_with_time(key, side.is_some(), metrics::PANE_SLIDE.as_secs_f32());
+    if progress > 0.0
+        && let Some(id) = ui
+            .data(|data| data.get_temp::<String>(key))
+            .filter(|id| ws.page(id).is_some())
     {
-        match view.peek_mode {
-            PeekMode::Side => {
-                let (bounds, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
-                let split = bounds.left() + (bounds.width() * 0.55).round();
-                let divider = metrics::STROKE_HAIRLINE;
-                let table = Rect::from_min_max(bounds.min, egui::pos2(split, bounds.bottom()));
-                let peek =
-                    Rect::from_min_max(egui::pos2(split + divider, bounds.top()), bounds.max);
-                let layout = Layout::top_down(egui::Align::Min);
-                let mut table_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .id_salt("library_table_pane")
-                        .max_rect(table)
-                        .layout(layout),
-                );
-                table_ui.set_clip_rect(ui.clip_rect().intersect(table));
-                body(&mut table_ui, ws, view, palette, commands);
-                ui.painter().vline(
-                    split + divider / 2.0,
-                    bounds.y_range(),
-                    Stroke::new(divider, palette.border),
-                );
-                let mut peek_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .id_salt("library_side_peek")
-                        .max_rect(peek)
-                        .layout(layout),
-                );
-                peek_ui.set_clip_rect(ui.clip_rect().intersect(peek));
-                render_peek_pane(&mut peek_ui, ws, view, palette, commands, peek.width());
-            }
-            PeekMode::Center => {
-                body(ui, ws, view, palette, commands);
-                render_center_peek(ui, ws, view, palette, commands);
-            }
-            PeekMode::FullPage | PeekMode::NewTab => {
-                body(ui, ws, view, palette, commands);
-            }
+        let (bounds, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        let natural_width = (bounds.width() * 0.45).round();
+        let split = bounds.right() - natural_width * progress;
+        let divider = metrics::STROKE_HAIRLINE;
+        let table = Rect::from_min_max(bounds.min, egui::pos2(split, bounds.bottom()));
+        let layout = Layout::top_down(egui::Align::Min);
+        let mut table_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("library_table_pane")
+                .max_rect(table)
+                .layout(layout),
+        );
+        table_ui.set_clip_rect(ui.clip_rect().intersect(table));
+        body(&mut table_ui, ws, view, palette, commands);
+        ui.painter().vline(
+            split + divider / 2.0,
+            bounds.y_range(),
+            Stroke::new(divider, palette.border),
+        );
+        let peek = Rect::from_min_size(
+            egui::pos2(split + divider, bounds.top()),
+            egui::vec2(natural_width, bounds.height()),
+        );
+        let mut builder = egui::UiBuilder::new()
+            .id_salt("library_side_peek")
+            .max_rect(peek)
+            .layout(layout);
+        if side.is_none() {
+            builder = builder.disabled();
         }
+        let mut peek_ui = ui.new_child(builder);
+        peek_ui.set_clip_rect(ui.clip_rect().intersect(peek).intersect(bounds));
+        peek_ui.painter().rect_filled(peek, 0, palette.content);
+        let mut side_view = view.clone();
+        side_view.peek_page = Some(id);
+        side_view.peek_mode = PeekMode::Side;
+        render_peek_pane(
+            &mut peek_ui,
+            ws,
+            &side_view,
+            palette,
+            commands,
+            peek.width(),
+        );
     } else {
+        ui.data_mut(|data| data.remove::<String>(key));
         body(ui, ws, view, palette, commands);
+    }
+    if page.is_some() && view.peek_mode == PeekMode::Center {
+        render_center_peek(ui, ws, view, palette, commands);
     }
 }
 
@@ -123,7 +141,7 @@ fn render_rename_window(ui: &mut egui::Ui, view: &ViewState, commands: &mut Vec<
         .open(&mut open)
         .show(ui.ctx(), |ui| {
             let response = ui.add(
-                egui::TextEdit::singleline(&mut value)
+                crate::ui::widgets::text_field(&mut value)
                     .desired_width(320.0)
                     .hint_text(i18n::t("untitled")),
             );
@@ -513,56 +531,64 @@ fn render_peek_pane(
     let Some(id) = view.peek_page.clone() else {
         return;
     };
-    ui.add_space(metrics::SPACE_8);
-    ui.horizontal(|ui| {
-        if icon_button(ui, metrics::SPACE_24, palette, draw_arrow_right)
-            .on_hover_text("Open full page")
-            .clicked()
-        {
-            commands.push(Command::SetPeekMode(PeekMode::FullPage));
-        }
-        if icon_button(ui, metrics::SPACE_24, palette, draw_close)
-            .on_hover_text("Close peek")
-            .clicked()
-        {
-            commands.push(Command::ClosePeek);
-        }
-        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-            if icon_button(ui, metrics::SPACE_24, palette, draw_star)
-                .on_hover_text("Favorite")
-                .clicked()
-            {
-                commands.push(Command::Sidebar(SidebarCmd::ToggleFavorite(id.clone())));
-            }
-            if icon_button(ui, metrics::SPACE_24, palette, draw_link)
-                .on_hover_text("Copy link")
-                .clicked()
-            {
-                commands.push(Command::CopyPageLink(id.clone()));
-            }
-            ui.menu_button(
-                egui::RichText::new("Switch peek mode")
-                    .size(metrics::FONT_CAPTION)
-                    .color(palette.muted),
-                |ui| {
-                    for mode in [
-                        PeekMode::Side,
-                        PeekMode::Center,
-                        PeekMode::FullPage,
-                        PeekMode::NewTab,
-                    ] {
-                        if ui
-                            .selectable_label(view.peek_mode == mode, mode.label())
-                            .clicked()
-                        {
-                            commands.push(Command::SetPeekMode(mode));
-                            ui.close();
-                        }
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(
+            metrics::SPACE_12 as i8,
+            metrics::SPACE_8 as i8,
+        ))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if icon_button(ui, metrics::SPACE_24, palette, draw_arrow_right)
+                    .on_hover_text(crate::i18n::ui_text("Open full page"))
+                    .clicked()
+                {
+                    commands.push(Command::SetPeekMode(PeekMode::FullPage));
+                }
+                if icon_button(ui, metrics::SPACE_24, palette, draw_close)
+                    .on_hover_text(crate::i18n::ui_text("Close peek"))
+                    .clicked()
+                {
+                    commands.push(Command::ClosePeek);
+                }
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icon_button(ui, metrics::SPACE_24, palette, draw_star)
+                        .on_hover_text(crate::i18n::ui_text("Favorite"))
+                        .clicked()
+                    {
+                        commands.push(Command::Sidebar(SidebarCmd::ToggleFavorite(id.clone())));
                     }
-                },
-            );
+                    if icon_button(ui, metrics::SPACE_24, palette, draw_link)
+                        .on_hover_text(crate::i18n::ui_text("Copy link"))
+                        .clicked()
+                    {
+                        commands.push(Command::CopyPageLink(id.clone()));
+                    }
+                    crate::ui::widgets::select_popup(
+                        ui,
+                        &i18n::ui_text("Switch peek mode"),
+                        None,
+                        palette,
+                        |ui| {
+                            for mode in [
+                                PeekMode::Side,
+                                PeekMode::Center,
+                                PeekMode::FullPage,
+                                PeekMode::NewTab,
+                            ] {
+                                if crate::ui::widgets::select_option(
+                                    ui,
+                                    &i18n::ui_text(mode.label()),
+                                    view.peek_mode == mode,
+                                    palette,
+                                ) {
+                                    commands.push(Command::SetPeekMode(mode));
+                                }
+                            }
+                        },
+                    );
+                });
+            })
         });
-    });
     ui.separator();
     let mut peek_view = view.clone();
     peek_view.current_page = id;
@@ -589,7 +615,7 @@ fn render_center_peek(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    egui::Window::new("Center peek")
+    egui::Window::new(crate::i18n::ui_text("Center peek"))
         .id(egui::Id::unique("center_peek"))
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .collapsible(false)

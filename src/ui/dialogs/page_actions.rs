@@ -12,8 +12,8 @@ use super::super::commands::{Command, SidebarCmd};
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
 use super::super::widgets::{
-    SurfaceKind, input_field, menu_branch, menu_button, menu_heading, popover_frame_compact,
-    surface_frame, tab_button, toggle_button,
+    SurfaceKind, input_field, menu_branch, menu_branch_wide, menu_button, menu_heading,
+    popover_frame_compact, surface_frame, tab_button, toggle_button,
 };
 
 pub(crate) fn render_page_actions(
@@ -51,9 +51,9 @@ pub(crate) fn render_page_actions(
             if input_field(
                 ui,
                 &mut query,
-                "Search actions…",
+                &crate::i18n::ui_text("Search actions…"),
                 ui.available_width(),
-                true,
+                false,
                 256,
                 palette,
             )
@@ -151,74 +151,81 @@ pub(crate) fn render_page_actions(
                         .iter()
                         .any(|name| visible(name))
                     {
-                        menu_branch(ui, &appearance, left, palette, |ui| {
-                            menu_heading(ui, "Font style", palette);
-                            ui.horizontal_wrapped(|ui| {
-                                for (label, font) in [
-                                    ("Default", crate::model::PageFont::Default),
-                                    ("Serif", crate::model::PageFont::Serif),
-                                    ("Mono", crate::model::PageFont::Mono),
+                        menu_branch_wide(
+                            ui,
+                            &appearance,
+                            left,
+                            metrics::PAGE_ACTIONS_WIDTH,
+                            palette,
+                            |ui| {
+                                menu_heading(ui, &i18n::ui_text("Font style"), palette);
+                                ui.horizontal_wrapped(|ui| {
+                                    for (label, font) in [
+                                        ("Default", crate::model::PageFont::Default),
+                                        ("Serif", crate::model::PageFont::Serif),
+                                        ("Mono", crate::model::PageFont::Mono),
+                                    ] {
+                                        if tab_button(
+                                            ui,
+                                            label,
+                                            page.appearance.font == font,
+                                            None,
+                                            palette,
+                                        )
+                                        .clicked()
+                                        {
+                                            commands.push(Command::SetFontStyle(font));
+                                        }
+                                    }
+                                });
+                                ui.separator();
+                                for (label, on, command) in [
+                                    (
+                                        "Small text".into(),
+                                        page.appearance.small_text,
+                                        Command::ToggleSmallText,
+                                    ),
+                                    (
+                                        "Full width".into(),
+                                        page.appearance.full_width,
+                                        Command::ToggleFullWidth,
+                                    ),
+                                    (
+                                        i18n::t("table_of_contents"),
+                                        page.show_toc,
+                                        Command::TogglePageToc,
+                                    ),
+                                    (
+                                        i18n::t("page_discussions"),
+                                        page.discussions,
+                                        Command::TogglePageDiscussions,
+                                    ),
                                 ] {
-                                    if tab_button(
-                                        ui,
-                                        label,
-                                        page.appearance.font == font,
-                                        None,
-                                        palette,
-                                    )
-                                    .clicked()
-                                    {
-                                        commands.push(Command::SetFontStyle(font));
+                                    if toggle_button(ui, &label, on, palette).clicked() {
+                                        commands.push(command);
                                     }
                                 }
-                            });
-                            ui.separator();
-                            for (label, on, command) in [
-                                (
-                                    "Small text".into(),
-                                    page.appearance.small_text,
-                                    Command::ToggleSmallText,
-                                ),
-                                (
-                                    "Full width".into(),
-                                    page.appearance.full_width,
-                                    Command::ToggleFullWidth,
-                                ),
-                                (
-                                    i18n::t("table_of_contents"),
-                                    page.show_toc,
-                                    Command::TogglePageToc,
-                                ),
-                                (
-                                    i18n::t("page_discussions"),
-                                    page.discussions,
-                                    Command::TogglePageDiscussions,
-                                ),
-                            ] {
-                                if toggle_button(ui, &label, on, palette).clicked() {
-                                    commands.push(command);
-                                }
-                            }
-                            menu_branch(ui, &i18n::t("inline_comments"), left, palette, |ui| {
-                                for (label, on) in [("Show", true), ("Hide", false)] {
-                                    if menu_button(
-                                        ui,
-                                        label,
-                                        if on == page.inline_comments {
-                                            "✓"
-                                        } else {
-                                            ""
-                                        },
-                                        palette,
-                                    )
-                                    .clicked()
-                                        && on != page.inline_comments
-                                    {
-                                        commands.push(Command::TogglePageInlineComments);
+                                menu_branch(ui, &i18n::t("inline_comments"), left, palette, |ui| {
+                                    for (label, on) in [("Show", true), ("Hide", false)] {
+                                        if menu_button(
+                                            ui,
+                                            label,
+                                            if on == page.inline_comments {
+                                                "✓"
+                                            } else {
+                                                ""
+                                            },
+                                            palette,
+                                        )
+                                        .clicked()
+                                            && on != page.inline_comments
+                                        {
+                                            commands.push(Command::TogglePageInlineComments);
+                                        }
                                     }
-                                }
-                            });
-                        });
+                                });
+                            },
+                        );
                     }
                     if visible(&i18n::t("use_with_ai")) {
                         menu_branch(ui, &i18n::t("use_with_ai"), left, palette, |ui| {
@@ -237,24 +244,32 @@ pub(crate) fn render_page_actions(
                         && !profile.email.is_empty()
                         && !view.settings.account.busy
                     {
-                        menu_branch(ui, "Notify me", left, palette, |ui| {
-                            let follows = profile.followed_pages.contains(&page.id);
-                            run_menu_action(
-                                ui,
-                                if follows {
-                                    "Unfollow page updates"
-                                } else {
-                                    "Follow page updates"
-                                },
-                                "",
-                                Command::Account(crate::ui::account::AccountAction::FollowPage(
-                                    page.id.clone(),
-                                    !follows,
-                                )),
-                                palette,
-                                commands,
-                            );
-                        });
+                        menu_branch(
+                            ui,
+                            &crate::i18n::ui_text("Notify me"),
+                            left,
+                            palette,
+                            |ui| {
+                                let follows = profile.followed_pages.contains(&page.id);
+                                run_menu_action(
+                                    ui,
+                                    if follows {
+                                        "Unfollow page updates"
+                                    } else {
+                                        "Follow page updates"
+                                    },
+                                    "",
+                                    Command::Account(
+                                        crate::ui::account::AccountAction::FollowPage(
+                                            page.id.clone(),
+                                            !follows,
+                                        ),
+                                    ),
+                                    palette,
+                                    commands,
+                                );
+                            },
+                        );
                     }
                     for (label, current, command) in [
                         (
@@ -415,15 +430,18 @@ pub(crate) fn render_version_history(
 
             if view.versions.is_empty() {
                 ui.label(
-                    egui::RichText::new("No versions have been recorded for this page yet.")
-                        .size(metrics::FONT_ROW)
-                        .color(palette.muted),
+                    egui::RichText::new(crate::i18n::ui_text(
+                        "No versions have been recorded for this page yet.",
+                    ))
+                    .size(metrics::FONT_ROW)
+                    .color(palette.muted),
                 );
                 return;
             }
 
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
+                .id_salt("version_list")
                 .max_height(250.0)
                 .show(ui, |ui| {
                     for (index, version) in view.versions.iter().enumerate() {
@@ -472,7 +490,7 @@ pub(crate) fn render_version_history(
             ui.add_space(metrics::SPACE_8);
             if let Some(version) = view.versions.get(view.version_selected) {
                 ui.label(
-                    egui::RichText::new("Snapshot preview")
+                    egui::RichText::new(crate::i18n::ui_text("Snapshot preview"))
                         .size(metrics::FONT_CAPTION)
                         .strong()
                         .color(palette.text),
@@ -480,6 +498,7 @@ pub(crate) fn render_version_history(
                 ui.add_space(metrics::SPACE_4);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
+                    .id_salt("version_preview")
                     .max_height(metrics::SPACE_120)
                     .show(ui, |ui| {
                         ui.label(
@@ -489,7 +508,12 @@ pub(crate) fn render_version_history(
                         );
                     });
                 ui.add_space(metrics::SPACE_8);
-                if ui.add(egui::Button::new("Restore this version")).clicked() {
+                if ui
+                    .add(egui::Button::new(crate::i18n::ui_text(
+                        "Restore this version",
+                    )))
+                    .clicked()
+                {
                     commands.push(Command::RestoreVersion(view.version_selected));
                 }
             }

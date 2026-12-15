@@ -248,56 +248,63 @@ pub(super) fn render_switcher(
                     {
                         commands.push(Command::ToggleSearchTitleOnly);
                     }
-                    let created = spec.created_by.unwrap_or("Created by");
-                    egui::ComboBox::from_id_salt((spec.id, "created_by"))
-                        .selected_text(egui::RichText::new(created).size(metrics::FONT_CAPTION))
-                        .show_ui(ui, |ui| {
-                            if ui
-                                .selectable_label(spec.created_by.is_none(), "Anyone")
-                                .clicked()
-                            {
-                                commands.push(Command::SetSearchCreatedBy(None));
-                            }
-                            for member in spec.members {
-                                if ui
-                                    .selectable_label(
-                                        spec.created_by == Some(member.name.as_str()),
+                    let created = spec
+                        .created_by
+                        .map_or_else(|| crate::i18n::ui_text("Created by"), str::to_owned);
+                    crate::ui::widgets::select_popup(ui, &created, None, palette, |ui| {
+                        if crate::ui::widgets::select_option(
+                            ui,
+                            &crate::i18n::ui_text("Anyone"),
+                            spec.created_by.is_none(),
+                            palette,
+                        ) {
+                            commands.push(Command::SetSearchCreatedBy(None));
+                        }
+                        egui::ScrollArea::vertical()
+                            .max_height(metrics::SPACE_120 * 2.0)
+                            .show(ui, |ui| {
+                                for member in spec.members {
+                                    if crate::ui::widgets::select_option(
+                                        ui,
                                         &member.name,
-                                    )
-                                    .clicked()
-                                {
-                                    commands.push(Command::SetSearchCreatedBy(Some(
-                                        member.name.clone(),
-                                    )));
+                                        spec.created_by == Some(member.name.as_str()),
+                                        palette,
+                                    ) {
+                                        commands.push(Command::SetSearchCreatedBy(Some(
+                                            member.name.clone(),
+                                        )));
+                                    }
                                 }
-                            }
-                        });
+                            });
+                    });
                     let in_label = spec
                         .in_page
                         .and_then(|id| spec.ws.page(id))
-                        .map(|page| page.title.as_str())
-                        .unwrap_or("In");
-                    egui::ComboBox::from_id_salt((spec.id, "in_page"))
-                        .selected_text(egui::RichText::new(in_label).size(metrics::FONT_CAPTION))
-                        .show_ui(ui, |ui| {
-                            if ui
-                                .selectable_label(spec.in_page.is_none(), "Anywhere")
-                                .clicked()
-                            {
-                                commands.push(Command::SetSearchIn(None));
-                            }
-                            for page in &spec.ws.pages {
-                                if ui
-                                    .selectable_label(
-                                        spec.in_page == Some(page.id.as_str()),
+                        .map_or_else(|| crate::i18n::ui_text("In"), |page| page.title.clone());
+                    crate::ui::widgets::select_popup(ui, &in_label, None, palette, |ui| {
+                        if crate::ui::widgets::select_option(
+                            ui,
+                            &crate::i18n::ui_text("Anywhere"),
+                            spec.in_page.is_none(),
+                            palette,
+                        ) {
+                            commands.push(Command::SetSearchIn(None));
+                        }
+                        egui::ScrollArea::vertical()
+                            .max_height(metrics::SPACE_120 * 2.0)
+                            .show(ui, |ui| {
+                                for page in &spec.ws.pages {
+                                    if crate::ui::widgets::select_option(
+                                        ui,
                                         &page.title,
-                                    )
-                                    .clicked()
-                                {
-                                    commands.push(Command::SetSearchIn(Some(page.id.clone())));
+                                        spec.in_page == Some(page.id.as_str()),
+                                        palette,
+                                    ) {
+                                        commands.push(Command::SetSearchIn(Some(page.id.clone())));
+                                    }
                                 }
-                            }
-                        });
+                            });
+                    });
                     if spec.has_comments {
                         if ui
                             .selectable_label(

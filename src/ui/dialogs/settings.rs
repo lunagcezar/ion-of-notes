@@ -102,7 +102,7 @@ fn settings_label(label: &str) -> String {
         "Analytics" => i18n::t("analytics"),
         "AI assistant" => i18n::t("ai_assistant"),
         "Offline" => i18n::t("offline"),
-        _ => label.to_string(),
+        _ => i18n::ui_text(label),
     }
 }
 
@@ -202,14 +202,7 @@ fn settings_description(label: &str) -> &'static str {
 }
 
 fn page_label(page: &str) -> String {
-    match page {
-        "Preferences" => i18n::t("preferences"),
-        "General" => i18n::t("general"),
-        "People" => i18n::t("people"),
-        "Offline" => i18n::t("offline"),
-        "AI assistant" => i18n::t("ai_assistant"),
-        _ => page.to_string(),
-    }
+    settings_label(page)
 }
 
 pub(crate) fn render_settings(
@@ -293,7 +286,7 @@ pub(crate) fn render_settings(
                                 ui.painter().text(
                                     Pos2::new(search.min.x + SETTINGS_SEARCH_TEXT_INSET, search.center().y),
                                     Align2::LEFT_CENTER,
-                                    "Search settings",
+                                    i18n::ui_text("Search settings"),
                                     FontId::proportional(FONT_ROW),
                                     palette.muted,
                                 );
@@ -303,7 +296,7 @@ pub(crate) fn render_settings(
                                     search.min + Vec2::new(SETTINGS_SEARCH_TEXT_INSET, 0.0),
                                     Vec2::new(SETTINGS_SEARCH_WIDTH - SETTINGS_SEARCH_TEXT_INSET - SETTINGS_SEARCH_ICON_INSET, SETTINGS_SEARCH_HEIGHT),
                                 ),
-                                egui::TextEdit::singleline(&mut query)
+                                crate::ui::widgets::text_field(&mut query)
                                     .frame(egui::Frame::NONE)
                                     .margin(egui::Margin::symmetric(SPACE_4 as i8, SPACE_4 as i8))
                                     .align(egui::Align2::LEFT_CENTER)
@@ -344,7 +337,7 @@ pub(crate) fn render_settings(
                                             if visible.is_empty() {
                                                 continue;
                                             }
-                                            section_label(ui, section, palette);
+                                            section_label(ui, &i18n::ui_text(section), palette);
                                             for (label, _) in visible {
                                                 settings_nav(
                                                     ui, view, label, palette, commands,
@@ -392,7 +385,7 @@ pub(crate) fn render_settings(
                             );
                             ui.add_space(SPACE_4);
                             ui.label(
-                                egui::RichText::new(subtitle)
+                                egui::RichText::new(i18n::ui_text(subtitle))
                                     .size(FONT_ROW)
                                     .color(palette.muted),
                             );

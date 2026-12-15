@@ -99,7 +99,7 @@ pub(crate) fn render_share(
                 let width = (ui.available_width() - metrics::SHARE_INVITE_RESERVE)
                     .max(metrics::SHARE_INVITE_MIN_WIDTH);
                 let edit = ui.add(
-                    egui::TextEdit::singleline(&mut invite)
+                    crate::ui::widgets::text_field(&mut invite)
                         .desired_width(width)
                         .hint_text(i18n::t("email_commas"))
                         .text_color(palette.text),

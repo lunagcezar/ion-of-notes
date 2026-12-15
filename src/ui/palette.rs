@@ -277,7 +277,7 @@ pub(super) fn apply_theme(ctx: &egui::Context, dark: bool, high_contrast: bool) 
     visuals.weak_text_color = Some(palette.muted);
     visuals.faint_bg_color = palette.hover;
     visuals.code_bg_color = palette.code_bg;
-    visuals.text_edit_bg_color = Some(palette.content);
+    visuals.text_edit_bg_color = Some(palette.hover);
     visuals.widgets.hovered.weak_bg_fill = palette.hover;
     visuals.widgets.active.weak_bg_fill = palette.selected;
     visuals.widgets.noninteractive.bg_stroke.color = palette.border;

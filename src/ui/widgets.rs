@@ -12,7 +12,7 @@ use crate::ui::constants::{
     DIALOG_RADIUS, DIALOG_WIDE_PADDING, FONT_BODY, FONT_CAPTION, FONT_ROW, FONT_SUBTITLE,
     MENU_ROW_HEIGHT, MENU_ROW_RADIUS, MENU_TEXT_SIZE, POPOVER_PADDING, POPOVER_RADIUS, ROW_RADIUS,
     SECTION_LABEL_HEIGHT, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16, SPACE_18,
-    SPACE_20, SPACE_22, SPACE_28, SPACE_30, SPACE_40, STROKE_HAIRLINE,
+    SPACE_20, SPACE_22, SPACE_24, SPACE_28, SPACE_30, SPACE_40, STROKE_HAIRLINE,
 };
 
 /// Semantic container surfaces. Components choose the role; the frame owns the
@@ -66,6 +66,15 @@ pub(super) fn picker_cell_width(ui: &egui::Ui) -> f32 {
         .max(1.0)
 }
 
+/// Standard field styling for forms, including password and validation fields.
+pub(super) fn text_field(value: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(value)
+        .font(FontId::proportional(FONT_ROW))
+        .margin(Margin::symmetric(SPACE_10 as i8, SPACE_6 as i8))
+        .min_size(Vec2::new(0.0, super::constants::PICKER_FILTER_HEIGHT))
+        .align(Align2::LEFT_CENTER)
+}
+
 /// An inset single-line field with optional room for a clear action.
 pub(super) fn input_field(
     ui: &mut egui::Ui,
@@ -109,7 +118,7 @@ pub(super) fn input_field(
             .align(Align2::LEFT_CENTER)
             .text_color(palette.text),
     );
-    if !clearable {
+    if !clearable || query.is_empty() {
         return response;
     }
     let clear_rect = Rect::from_center_size(
@@ -144,6 +153,20 @@ pub(super) fn identity_row(
     sense: Sense,
     palette: &Palette,
 ) -> egui::Response {
+    identity_row_with_avatar(ui, name, detail, width, sense, palette, |ui, avatar| {
+        avatar_in_rect(ui.painter(), avatar, name, "?", FONT_BODY, palette);
+    })
+}
+
+pub(super) fn identity_row_with_avatar(
+    ui: &mut egui::Ui,
+    name: &str,
+    detail: Option<&str>,
+    width: f32,
+    sense: Sense,
+    palette: &Palette,
+    paint_avatar: impl FnOnce(&egui::Ui, Rect),
+) -> egui::Response {
     let name_font = strong_font(FONT_ROW);
     let detail_font = FontId::proportional(FONT_CAPTION);
     let name_height = ui.fonts_mut(|fonts| fonts.row_height(&name_font));
@@ -160,7 +183,7 @@ pub(super) fn identity_row(
         Pos2::new(rect.left() + SPACE_14, rect.center().y),
         Vec2::splat(SPACE_28),
     );
-    avatar_in_rect(ui.painter(), avatar, name, "?", FONT_BODY, palette);
+    paint_avatar(ui, avatar);
     let left = avatar.right() + SPACE_8;
     let top = rect.center().y - (name_height + detail_height) / 2.0;
     let painter = ui.painter().with_clip_rect(rect);
@@ -286,7 +309,7 @@ pub(super) fn secondary_button(
 pub(super) fn section_heading(ui: &mut egui::Ui, title: &str, palette: &Palette) {
     ui.add_space(SPACE_20);
     ui.label(
-        egui::RichText::new(title)
+        egui::RichText::new(crate::i18n::ui_text(title))
             .font(strong_font(FONT_SUBTITLE))
             .color(palette.text),
     );
@@ -391,6 +414,24 @@ pub(super) fn menu_branch(
     palette: &Palette,
     contents: impl FnOnce(&mut egui::Ui),
 ) {
+    menu_branch_wide(
+        ui,
+        label,
+        align,
+        super::constants::POPOVER_GRID_WIDTH,
+        palette,
+        contents,
+    );
+}
+
+pub(super) fn menu_branch_wide(
+    ui: &mut egui::Ui,
+    label: &str,
+    align: egui::RectAlign,
+    width: f32,
+    palette: &Palette,
+    contents: impl FnOnce(&mut egui::Ui),
+) {
     let row = menu_button(ui, label, " ", palette);
     let icon = Rect::from_center_size(
         row.rect.right_center() - Vec2::new(SPACE_14, 0.0),
@@ -402,10 +443,77 @@ pub(super) fn menu_branch(
         egui_material_icons::icons::ICON_CHEVRON_RIGHT,
         palette.muted,
     );
-    menu_popup(&row, palette).align(align).show(|ui| {
-        ui.set_width(super::constants::POPOVER_GRID_WIDTH);
-        contents(ui);
-    });
+    let popup_id = row.id.with("branch");
+    let active = ui.scope_id().with("active_menu_branch");
+    let enter = row.hovered() || row.clicked();
+    let previous = ui.data(|data| data.get_temp::<egui::Id>(active));
+    let open =
+        enter && (previous != Some(popup_id) || !egui::Popup::is_id_open(ui.ctx(), popup_id));
+    if open {
+        if let Some(previous) = previous.filter(|id| *id != popup_id) {
+            egui::Popup::close_id(ui.ctx(), previous);
+        }
+        ui.data_mut(|data| data.insert_temp(active, popup_id));
+    }
+    menu_popup(&row, palette)
+        .id(popup_id)
+        .open_memory(open.then_some(egui::SetOpenCommand::Bool(true)))
+        .align(align)
+        .show(|ui| {
+            ui.set_width(
+                width
+                    .min(ui.ctx().viewport_rect().width() - SPACE_24)
+                    .max(1.0),
+            );
+            contents(ui);
+        });
+}
+
+pub(super) fn dropdown_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    width: Option<f32>,
+    palette: &Palette,
+) -> egui::Response {
+    button_with_detail(ui, label, ButtonStyle::Dropdown(width), None, None, palette)
+}
+
+pub(super) fn select_popup<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    width: Option<f32>,
+    palette: &Palette,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    let response = dropdown_button(ui, label, width, palette);
+    let width = response
+        .rect
+        .width()
+        .max(super::constants::POPOVER_GRID_WIDTH);
+    menu_popup(&response, palette)
+        .align(egui::RectAlign::BOTTOM_END)
+        .show(|ui| {
+            ui.set_width(
+                width
+                    .min(ui.ctx().viewport_rect().width() - SPACE_24)
+                    .max(1.0),
+            );
+            contents(ui)
+        })
+        .map(|popup| popup.inner)
+}
+
+pub(super) fn select_option(
+    ui: &mut egui::Ui,
+    text: &str,
+    selected: bool,
+    palette: &Palette,
+) -> bool {
+    let response = menu_button(ui, text, if selected { "✓" } else { "" }, palette);
+    if response.clicked() {
+        ui.close();
+    }
+    response.clicked()
 }
 
 /// A clickable row with a label and an optional shortcut hint.
@@ -488,6 +596,7 @@ pub(super) enum ButtonStyle {
     Small,
     Danger,
     Primary,
+    Dropdown(Option<f32>),
 }
 
 pub(super) fn tab_button(
@@ -567,7 +676,7 @@ fn button_with_detail(
         Color32::WHITE
     } else if matches!(style, ButtonStyle::Danger) {
         palette.danger
-    } else if selected {
+    } else if selected || matches!(style, ButtonStyle::Dropdown(_)) {
         palette.text
     } else {
         palette.muted
@@ -576,23 +685,27 @@ fn button_with_detail(
         ui.spacing_mut().button_padding = padding;
         let text = egui::RichText::new(label).size(font_size).color(color);
         let mut atoms = egui::Atoms::new(());
+        let glyph = |icon| {
+            egui::Atom::from(egui::AtomKind::closure(move |_ui, _args| {
+                egui::IntoSizedResult {
+                    intrinsic_size: Vec2::splat(size),
+                    sized: egui::SizedAtomKind::Paint {
+                        size: Vec2::splat(size),
+                        paint: std::sync::Arc::new(move |ui, args| {
+                            super::icons::draw_material_icon_at_size(
+                                ui.painter(),
+                                args.rect,
+                                icon,
+                                color,
+                                size,
+                            );
+                        }),
+                    },
+                }
+            }))
+        };
         if let Some(icon) = icon {
-            let glyph = egui::AtomKind::closure(move |_ui, _args| egui::IntoSizedResult {
-                intrinsic_size: Vec2::splat(size),
-                sized: egui::SizedAtomKind::Paint {
-                    size: Vec2::splat(size),
-                    paint: std::sync::Arc::new(move |ui, args| {
-                        super::icons::draw_material_icon_at_size(
-                            ui.painter(),
-                            args.rect,
-                            icon,
-                            color,
-                            size,
-                        );
-                    }),
-                },
-            });
-            atoms.push_right(egui::Atom::from(glyph));
+            atoms.push_right(glyph(icon));
         }
         if !label.is_empty() {
             atoms.push_right(text);
@@ -605,6 +718,9 @@ fn button_with_detail(
             );
         }
         let mut button = egui::Button::new(atoms).gap(BUTTON_CONTENT_GAP);
+        if matches!(style, ButtonStyle::Dropdown(_)) {
+            button = button.right_text(glyph(egui_material_icons::icons::ICON_EXPAND_MORE));
+        }
         if primary {
             button = button.fill(palette.accent);
         }
@@ -613,11 +729,17 @@ fn button_with_detail(
         } else {
             ACTION_BUTTON_RADIUS
         };
+        let dropdown = matches!(style, ButtonStyle::Dropdown(_));
+        if let ButtonStyle::Dropdown(Some(width)) = style {
+            button = button.min_size(Vec2::new((width - 2.0 * padding.x).max(0.0), height));
+        } else {
+            button = button.min_size(Vec2::new(0.0, height));
+        }
         ui.add(
             button
-                .min_size(Vec2::new(0.0, height))
+                .truncate()
                 .selected(selected)
-                .frame_when_inactive(primary || selected)
+                .frame_when_inactive(primary || selected || dropdown)
                 .corner_radius(CornerRadius::same(radius)),
         )
     })

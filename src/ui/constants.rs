@@ -203,7 +203,8 @@ pub(crate) const BLOCK_TYPE_MENU_MAX_HEIGHT: f32 = 420.0;
 // ---- Popovers, menus and shared rows -------------------------------------
 
 pub(crate) const POPOVER_RADIUS: u8 = 8;
-pub(crate) const POPOVER_PADDING: f32 = SPACE_6;
+pub(crate) const PANE_SLIDE: std::time::Duration = std::time::Duration::from_millis(180);
+pub(crate) const POPOVER_PADDING: f32 = SPACE_12;
 pub(crate) const POPOVER_GAP: f32 = 0.0;
 pub(crate) const APP_MENU_WIDTH: f32 = 430.0;
 pub(crate) const APP_MENU_LABEL_WIDTH: f32 = 150.0;
