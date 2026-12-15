@@ -15,6 +15,7 @@ pub enum ImageAssetKind {
     PageIcon,
     PageCover,
     ProfilePhoto,
+    WorkspaceIcon,
 }
 
 /// One validated image stored with the workspace.

@@ -7,7 +7,7 @@ use egui::{Align2, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
 use super::super::commands::{Command, SidebarCmd, SidebarMenu};
 use super::super::palette::Palette;
 use super::super::view::ViewState;
-use super::super::widgets::{avatar_in_rect, menu_button, popover_frame, popover_frame_compact};
+use super::super::widgets::{menu_button, popover_frame, popover_frame_compact};
 use crate::model::{BlockKind, Workspace};
 use crate::ui::constants::{
     APP_MENU_HINT_WIDTH, APP_MENU_LABEL_WIDTH, APP_MENU_WIDTH, COMPOSE_MENU_LEFT, COMPOSE_MENU_TOP,
@@ -220,22 +220,15 @@ pub(crate) fn render_workspace_menu(
         .default_width(POPOVER_WORKSPACE_WIDTH)
         .frame(popover_frame_compact(palette))
         .show(ctx, |ui| {
-            let active_name = view
-                .workspaces
-                .iter()
-                .find(|workspace| workspace.active)
-                .map(|workspace| workspace.name.clone())
-                .unwrap_or_else(|| "Workspace".to_string());
+            let active = view.workspaces.iter().find(|workspace| workspace.active);
+            let active_name = active.map_or("Workspace", |workspace| workspace.name.as_str());
+            let icon = crate::ui::icons::page_icon_letter(
+                active.map_or("", |workspace| workspace.icon.as_str()),
+                active_name,
+            );
             ui.horizontal(|ui| {
                 let (avatar, _) = ui.allocate_exact_size(Vec2::splat(SPACE_30), Sense::hover());
-                avatar_in_rect(
-                    ui.painter(),
-                    avatar,
-                    &active_name,
-                    "W",
-                    FONT_CAPTION,
-                    palette,
-                );
+                crate::ui::icons::draw_page_icon(ui.painter(), avatar, &icon, palette, false);
                 ui.vertical(|ui| {
                     ui.label(
                         egui::RichText::new(active_name)

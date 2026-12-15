@@ -47,7 +47,7 @@ pub(in crate::ui::dialogs) fn render_people_settings(
         if ws.settings.people_directory {
             ui.toggle_value(&mut directory, "Directory");
         }
-        if ui.button("Invite people?").clicked() {
+        if ui.button("Invite people…").clicked() {
             commands.push(Command::OpenShare);
         }
         let search_id = id.with("filter");

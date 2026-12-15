@@ -4,7 +4,9 @@ use crate::model::{Workspace, normalize_email_domain};
 use crate::ui::commands::Command;
 use crate::ui::emoji_categories::EmojiCategory;
 use crate::ui::emoji_picker::picker_content;
-use crate::ui::icons::{draw_error, draw_material_icon};
+use crate::ui::icons::{
+    draw_error, draw_material_icon, draw_page_icon, glyph_button, page_icon_letter,
+};
 use crate::ui::palette::Palette;
 use crate::ui::settings_search::SettingsRow;
 use crate::ui::view::ViewState;
@@ -51,22 +53,29 @@ pub(in crate::ui::dialogs) fn render_workspace_settings(
             }
             "icon" => {
                 setting_row(ui, row.title, row.description, palette, |ui| {
-                    let icon = if ws.settings.icon.is_empty() {
-                        "?"
-                    } else {
-                        &ws.settings.icon
-                    };
-                    let button = ui
-                        .add(
-                            egui::Button::new(egui::RichText::new(icon).size(24.0))
-                                .min_size(egui::Vec2::splat(36.0)),
-                        )
+                    let icon = page_icon_letter(&ws.settings.icon, &ws.name);
+                    let button =
+                        glyph_button(ui, egui::Vec2::splat(36.0), palette, |painter, rect, _| {
+                            draw_page_icon(painter, rect.shrink(4.0), &icon, palette, false);
+                        })
                         .on_hover_text("Change workspace icon");
+                    button.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            ui.is_enabled(),
+                            "Change workspace icon",
+                        )
+                    });
                     egui::Popup::menu(&button)
                         .align(egui::RectAlign::BOTTOM_END)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
                             ui.set_width(280.0);
+                            if ui.button("Upload image…").clicked() {
+                                commands.push(Command::PickWorkspaceIcon);
+                                ui.close();
+                            }
+                            ui.separator();
                             let id = button.id.with("filter");
                             let mut query = temporary_text(ui, id, "");
                             let output = picker_content(
@@ -99,7 +108,7 @@ pub(in crate::ui::dialogs) fn render_workspace_settings(
             }
             "data_export" => {
                 setting_row(ui, row.title, row.description, palette, |ui| {
-                    if ui.button("Export content?").clicked() {
+                    if ui.button("Export content…").clicked() {
                         commands.push(Command::ExportWorkspace);
                     }
                 });
@@ -158,7 +167,7 @@ fn landing_picker(
             .and_then(|id| ws.page(id))
             .filter(|page| !page.trashed && !page.archived)
             .map_or("Select page", |page| &page.title);
-        let button = ui.add(egui::Button::new(format!("{title}  ?")).truncate());
+        let button = ui.add(egui::Button::new(format!("{title}  ▾")).truncate());
         let id = button.id.with("filter");
         if button.clicked() {
             remember_text(ui, id, String::new());
@@ -171,7 +180,7 @@ fn landing_picker(
                 let mut query = temporary_text(ui, id, "");
                 let search = ui.add(
                     egui::TextEdit::singleline(&mut query)
-                        .hint_text("Filter pages?")
+                        .hint_text("Filter pages…")
                         .desired_width(f32::INFINITY),
                 );
                 if button.clicked() {
@@ -188,19 +197,41 @@ fn landing_picker(
                             .iter()
                             .filter(|page| !page.archived && !page.trashed)
                         {
-                            let path = ws.breadcrumbs(&page.id).join(" / ");
+                            let mut ancestors = ws.breadcrumbs(&page.id);
+                            ancestors.pop();
+                            let path = std::iter::once(ws.name.as_str())
+                                .chain(ancestors.iter().map(String::as_str))
+                                .collect::<Vec<_>>()
+                                .join(" / ");
                             if !page.title.to_lowercase().contains(&term)
                                 && !path.to_lowercase().contains(&term)
                             {
                                 continue;
                             }
-                            let label = if page.icon.is_empty() {
-                                page.title.clone()
-                            } else {
-                                format!("{}  {}", page.icon, page.title)
-                            };
-                            let response = ui.selectable_label(current == Some(&page.id), label);
-                            if response.on_hover_text(path).clicked() {
+                            let mut label = egui::text::LayoutJob::default();
+                            label.append(
+                                &page.title,
+                                0.0,
+                                egui::TextFormat::simple(
+                                    egui::FontId::proportional(crate::ui::constants::FONT_ROW),
+                                    palette.text,
+                                ),
+                            );
+                            label.append(
+                                &format!("\n{path}"),
+                                0.0,
+                                egui::TextFormat::simple(
+                                    egui::FontId::proportional(crate::ui::constants::FONT_MICRO),
+                                    palette.muted,
+                                ),
+                            );
+                            if ui
+                                .add(
+                                    egui::Button::selectable(current == Some(&page.id), label)
+                                        .min_size(egui::vec2(ui.available_width(), 36.0)),
+                                )
+                                .clicked()
+                            {
                                 selected = Some(page.id.clone());
                             }
                         }
@@ -290,7 +321,7 @@ fn deletion(
     let open = setting_row(ui, row.title, description, palette, |ui| {
         ui.add_enabled(
             enabled,
-            egui::Button::new(egui::RichText::new("Delete workspace?").color(palette.danger)),
+            egui::Button::new(egui::RichText::new("Delete workspace…").color(palette.danger)),
         )
         .clicked()
     });

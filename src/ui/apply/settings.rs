@@ -31,6 +31,28 @@ impl NotionApp {
             Command::SetSettingsQuery(query) => self.settings.query = query,
             Command::SetSettingsStatus(message) => self.settings.status = Some(message),
             Command::ImportWorkspace(source) => self.start_import(source),
+            Command::PickWorkspaceIcon => {
+                use crate::ui::image_asset;
+                if let Some(path) = image_asset::pick_file() {
+                    match image_asset::read_file(&path, image_asset::EMOJI_DIMENSION) {
+                        Ok(image) => {
+                            let name = path
+                                .file_stem()
+                                .and_then(|name| name.to_str())
+                                .unwrap_or("Workspace icon");
+                            let asset = image_asset::asset_from_image(
+                                name,
+                                crate::model::ImageAssetKind::WorkspaceIcon,
+                                image,
+                            );
+                            self.workspace.settings.icon = format!("asset:{}", asset.id);
+                            self.workspace.upsert_asset(asset);
+                            self.settings.status = None;
+                        }
+                        Err(error) => self.settings.status = Some(error),
+                    }
+                }
+            }
             Command::CreateLandingPage => {
                 let draft = crate::model::PageDraft {
                     title: "Landing page".to_string(),

@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Workspace image icon — spec-209
+
+- Choose an emoji or upload an image directly from the workspace icon. The uploaded asset is shared by General, the workspace menu and the page header.
+
 ### Page update email ? spec-208
 
 - Resend delivers an optional weekly summary of changes to pages a member created or follows. Workspace owners can disable these summaries without removing member preferences.

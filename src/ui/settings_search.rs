@@ -244,7 +244,7 @@ const GENERAL_ROWS: &[SettingsRow] = &[
         id: "icon",
         section: "Workspace identity",
         title: "Workspace icon",
-        description: "Choose an emoji for this workspace.",
+        description: "Choose an emoji or upload an image for this workspace.",
     },
     SettingsRow {
         id: "landing_page",

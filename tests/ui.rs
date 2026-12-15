@@ -2617,3 +2617,9 @@ fn workspace_settings_search_exposes_general_people_and_sidebar_controls() {
     assert!(rows_for("People").iter().any(|row| row.id == "groups"));
     assert!(!rows_for("Sidebar").is_empty());
 }
+
+#[test]
+fn workspace_icon_is_searchable_as_an_image_setting() {
+    let rows = ion_of_notes::ui::visible_rows("General", "upload an image");
+    assert!(rows.iter().any(|row| row.id == "icon"));
+}
