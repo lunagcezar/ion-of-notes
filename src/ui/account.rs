@@ -14,6 +14,7 @@ pub(super) enum AccountAction {
     Revoke(Option<String>),
     EmailNotifications(bool),
     WeeklyDigest(bool),
+    TestEmail,
     Delete(String),
 }
 
@@ -29,6 +30,9 @@ impl AccountAction {
             Self::Revoke(id) => client.revoke_other_sessions(id.as_deref())?,
             Self::EmailNotifications(enabled) => client.set_email_notifications(enabled)?,
             Self::WeeklyDigest(enabled) => client.set_weekly_digest(enabled)?,
+            Self::TestEmail => {
+                client.send_test_email()?;
+            }
             Self::Delete(email) => {
                 client.delete_own_account(&email)?;
                 return Ok(None);
@@ -44,6 +48,7 @@ type ResultSlot = Arc<Mutex<Option<Result<Option<AccountProfile>, ClientError>>>
 pub(super) struct AccountState {
     pub view: AccountView,
     pub slot: ResultSlot,
+    pub email_refresh_at: Option<std::time::Instant>,
 }
 
 #[derive(Clone, Default)]

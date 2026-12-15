@@ -1,5 +1,5 @@
 use super::{Client, ClientError, Method, RequestTransport, encode_body};
-use crate::auth::AccountProfile;
+use crate::auth::{AccountProfile, EmailTestStatus};
 use serde_json::json;
 
 const ACCOUNT: &str = "/api/v2/auth/account";
@@ -34,6 +34,11 @@ impl<A: RequestTransport> Client<A> {
 
     pub fn set_weekly_digest(&mut self, enabled: bool) -> Result<(), ClientError> {
         self.write_account(Method::Patch, ACCOUNT, json!({ "weekly_digest": enabled }))
+    }
+
+    pub fn send_test_email(&mut self) -> Result<EmailTestStatus, ClientError> {
+        let request = self.v2_request(Method::Post, "/api/v2/auth/account/email-test", None)?;
+        self.call_v2(request)
     }
 
     pub fn delete_own_account(&mut self, email: &str) -> Result<(), ClientError> {

@@ -75,6 +75,10 @@ impl WorkspaceServer {
                     email_notifications: signed_in
                         && self.collab.email_notification_members.contains(&member.id),
                     email_delivery_available: signed_in && self.notification_emails.is_some(),
+                    email_test: signed_in
+                        .then(|| self.email_tests.get(&member.id))
+                        .flatten()
+                        .map(|test| test.status()),
                     weekly_digest: signed_in && self.collab.weekly_digests.contains_key(&member.id),
                     user_id: member.id,
                     name: member.name,
@@ -248,6 +252,7 @@ impl WorkspaceServer {
                 return internal(err);
             }
             self.collab = collab;
+            self.email_tests.remove(&member.id);
         }
         self.clear_session_caches();
         json(200, Envelope::ok("account_settings_saved"))

@@ -1,26 +1,132 @@
 //! Optional Resend delivery of account notifications and digests.
 
+use crate::auth::EmailTestStatus;
 use crate::lock::LockExt;
 use crate::model::{CommentDto, Mention, RichText};
 use std::collections::HashSet;
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use super::WorkspaceServer;
+use super::contract::{
+    CODE_CONFLICT, CODE_RATE_LIMITED, CODE_UNAUTHORIZED, CODE_VALIDATION_ERROR, ConnectionKind,
+};
+use super::response::{json, v2_error};
+use super::{ApiRequest, ApiResponse, Connection, Envelope, WorkspaceServer};
+
+const TEST_COOLDOWN: Duration = Duration::from_secs(60);
+const TEST_DEADLINE: Duration = Duration::from_secs(120);
+
+pub(super) struct EmailTest {
+    queued_at: Instant,
+    status: Mutex<EmailTestStatus>,
+}
+
+impl EmailTest {
+    pub(in crate::server) fn status(&self) -> EmailTestStatus {
+        let status = *self.status.lock_or_log();
+        if status == EmailTestStatus::Queued && self.queued_at.elapsed() >= TEST_DEADLINE {
+            EmailTestStatus::Unconfirmed
+        } else {
+            status
+        }
+    }
+}
+
+enum EmailPurpose {
+    Comment { page_id: String },
+    Test(Arc<EmailTest>),
+}
 
 /// An opt-in notification for one workspace account.
 pub struct NotificationEmail {
     pub recipient: String,
     pub idempotency_key: String,
     member_id: String,
-    page_id: String,
+    purpose: EmailPurpose,
+}
+
+impl NotificationEmail {
+    /// Report the provider's result for a test delivery.
+    pub fn finish_test(&self, outcome: EmailTestStatus) {
+        if let EmailPurpose::Test(test) = &self.purpose
+            && outcome != EmailTestStatus::Queued
+        {
+            let mut status = test.status.lock_or_log();
+            if *status == EmailTestStatus::Queued {
+                *status = outcome;
+            }
+        }
+    }
 }
 
 impl WorkspaceServer {
     /// Use an out-of-band delivery queue so comment writes never wait on email.
     pub fn set_notification_email_queue(&mut self, sender: SyncSender<NotificationEmail>) {
         self.notification_emails = Some(sender);
+    }
+
+    pub(in crate::server) fn queue_test_email(
+        &mut self,
+        request: &ApiRequest,
+        connection: &Connection,
+        request_id: &str,
+    ) -> ApiResponse {
+        let error = |status, code, message| v2_error(status, code, message, request_id, None);
+        let member = self
+            .collab
+            .members
+            .iter()
+            .find(|member| member.id == connection.member_id);
+        let Some(member) = member.filter(|_| connection.kind == ConnectionKind::Session) else {
+            return error(401, CODE_UNAUTHORIZED, "Sign in to send a test email.");
+        };
+        if request
+            .body
+            .as_ref()
+            .is_some_and(|body| !body.trim().is_empty())
+        {
+            return error(
+                400,
+                CODE_VALIDATION_ERROR,
+                "The test email uses your account address.",
+            );
+        }
+        let Some(sender) = &self.notification_emails else {
+            return error(
+                409,
+                CODE_CONFLICT,
+                "This server has no email provider configured.",
+            );
+        };
+        if self.email_tests.get(&member.id).is_some_and(|test| {
+            test.queued_at.elapsed() < TEST_COOLDOWN || test.status() == EmailTestStatus::Queued
+        }) {
+            return error(
+                429,
+                CODE_RATE_LIMITED,
+                "Wait before sending another test email.",
+            );
+        }
+        let test = Arc::new(EmailTest {
+            queued_at: Instant::now(),
+            status: Mutex::new(EmailTestStatus::Queued),
+        });
+        let notice = NotificationEmail {
+            recipient: member.email.clone(),
+            member_id: member.id.clone(),
+            idempotency_key: format!("test/{}", uuid::Uuid::new_v4()),
+            purpose: EmailPurpose::Test(test.clone()),
+        };
+        if sender.try_send(notice).is_err() {
+            return error(
+                503,
+                crate::server::contract::CODE_SERVICE_UNAVAILABLE,
+                "The email queue is unavailable.",
+            );
+        }
+        self.email_tests.insert(member.id.clone(), test);
+        json(202, Envelope::ok(EmailTestStatus::Queued))
     }
 
     pub(in crate::server) fn enqueue_comment_email(&self, page_id: &str, comment: &CommentDto) {
@@ -41,7 +147,9 @@ impl WorkspaceServer {
                 .try_send(NotificationEmail {
                     recipient: member.email.clone(),
                     member_id: member.id.clone(),
-                    page_id: page_id.to_string(),
+                    purpose: EmailPurpose::Comment {
+                        page_id: page_id.to_string(),
+                    },
                     idempotency_key: crate::auth::hash_token(&format!(
                         "{}/{}",
                         comment.id, member.id
@@ -166,16 +274,40 @@ pub(in crate::server) fn configure_resend(server: &Arc<Mutex<WorkspaceServer>>) 
             };
             let still_allowed = {
                 let server = server.lock_or_log();
-                server.collab.email_notification_members.contains(&notice.member_id)
-                    && server.collab.members.iter().any(|member| member.id == notice.member_id && member.email == notice.recipient)
-                    && server.member_page_access(&notice.member_id, &notice.page_id) != crate::collab::Access::None
+                server.collab.members.iter().any(|member| member.id == notice.member_id && member.email == notice.recipient)
+                    && match &notice.purpose {
+                        EmailPurpose::Test(test) => test.status() == EmailTestStatus::Queued,
+                        EmailPurpose::Comment { page_id } => {
+                            server.collab.email_notification_members.contains(&notice.member_id)
+                                && server.member_page_access(&notice.member_id, page_id) != crate::collab::Access::None
+                        }
+                    }
             };
             drop(server);
-            if still_allowed && resend.send(
-                &notice.recipient, &notice.idempotency_key, "New activity in ion-of-notes",
-                "You were mentioned or received a reply. Open your workspace to see the discussion.",
-            ) != DeliveryResult::Accepted {
-                tracing::warn!("comment notification email could not be sent");
+            if !still_allowed {
+                notice.finish_test(EmailTestStatus::Unconfirmed);
+                continue;
+            }
+            match &notice.purpose {
+                EmailPurpose::Test(_) => {
+                    let outcome = resend.send(
+                        &notice.recipient, &notice.idempotency_key, "Your ion-of-notes test email",
+                        "This is the test email you requested from your notification settings.",
+                    );
+                    notice.finish_test(match outcome {
+                        DeliveryResult::Accepted => EmailTestStatus::Accepted,
+                        DeliveryResult::Retry => EmailTestStatus::Unconfirmed,
+                        DeliveryResult::Rejected => EmailTestStatus::Rejected,
+                    });
+                }
+                EmailPurpose::Comment { .. } => {
+                    if resend.send(
+                        &notice.recipient, &notice.idempotency_key, "New activity in ion-of-notes",
+                        "You were mentioned or received a reply. Open your workspace to see the discussion.",
+                    ) != DeliveryResult::Accepted {
+                        tracing::warn!("comment notification email could not be sent");
+                    }
+                }
             }
         }
     });

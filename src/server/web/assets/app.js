@@ -12,39 +12,70 @@
   const narrowViewport = matchMedia("(max-width: 720px)");
   const preferences = { direction: "auto", compact: false, closePageList: true };
   let pushBrowser = null;
+  let emailPoll = null;
+  const emailSettings = [
+    ["email-activity", "email_notifications"],
+    ["weekly-digest", "weekly_digest"],
+  ];
 
-  async function loadDigest() {
+  async function loadEmailSettings() {
+    clearTimeout(emailPoll);
     const token = state.token;
-    const control = $("weekly-digest");
-    control.disabled = true;
-    control.checked = false;
     try {
       const account = await api("/api/v2/auth/account");
       if (state.token !== token) return;
-      control.checked = Boolean(account.weekly_digest);
-      control.disabled = !(account.email_delivery_available || account.weekly_digest);
+      for (const [id, key] of emailSettings) {
+        const control = $(id);
+        control.checked = Boolean(account[key]);
+        control.disabled = !(account.email_delivery_available || control.checked);
+      }
       status(account.email_delivery_available ? "Mondays at 08:00 UTC." : "Email delivery is unavailable.", "digest-status");
+      $("send-test-email").disabled = !account.email_delivery_available || account.email_test === "queued";
+      const messages = {
+        queued: "Waiting for the email provider.",
+        accepted: "The provider accepted the message. Check your inbox.",
+        rejected: "The provider rejected the message. Check the sender and server credentials.",
+        unconfirmed: "The provider did not confirm the request.",
+      };
+      status(messages[account.email_test] || "", "email-test-status");
+      if (account.email_test === "queued") emailPoll = setTimeout(loadEmailSettings, 2000);
     } catch (error) {
       if (state.token === token) status(error.message, "digest-status");
     }
   }
 
-  async function saveDigest() {
+  async function saveEmailSetting(id, key) {
     const token = state.token;
-    const control = $("weekly-digest");
+    const control = $(id);
     const enabled = control.checked;
     control.disabled = true;
     try {
       await api("/api/v2/auth/account", {
         method: "PATCH",
-        body: JSON.stringify({ weekly_digest: enabled }),
+        body: JSON.stringify({ [key]: enabled }),
       });
-      if (state.token === token) await loadDigest();
+      if (state.token === token) await loadEmailSettings();
     } catch (error) {
       if (state.token === token) {
         control.checked = !enabled;
         control.disabled = false;
         status(error.message, "digest-status");
+      }
+    }
+  }
+
+  async function sendTestEmail() {
+    const token = state.token;
+    const button = $("send-test-email");
+    button.disabled = true;
+    status("Requesting a test email…", "email-test-status");
+    try {
+      await api("/api/v2/auth/account/email-test", { method: "POST" });
+      if (state.token === token) await loadEmailSettings();
+    } catch (error) {
+      if (state.token === token) {
+        button.disabled = false;
+        status(error.message, "email-test-status");
       }
     }
   }
@@ -176,7 +207,7 @@
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = null; }
     if (!response.ok) {
-      const message = (body && (body.error || (body.data && body.data.message))) || text ||
+      const message = (body && (body.message || body.error || (body.data && body.data.message))) || text ||
         `request failed (${response.status})`;
       throw new Error(message);
     }
@@ -194,7 +225,7 @@
     $("workspace").classList.remove("hidden");
     $("logout").classList.remove("hidden");
     setupPush();
-    loadDigest();
+    loadEmailSettings();
   }
 
   async function signIn() {
@@ -230,6 +261,7 @@
     }
     sessionStorage.removeItem("ion-token");
     state.token = "";
+    clearTimeout(emailPoll);
     pushBrowser = null;
     state.page = null;
     showAuth();
@@ -432,7 +464,8 @@
   $("logout").addEventListener("click", signOut);
   $("enable-push").addEventListener("click", enablePush);
   $("disable-push").addEventListener("click", disablePush);
-  $("weekly-digest").addEventListener("change", saveDigest);
+  for (const [id, key] of emailSettings) $(id).addEventListener("change", () => saveEmailSetting(id, key));
+  $("send-test-email").addEventListener("click", sendTestEmail);
   $("create").addEventListener("click", createPage);
   $("search").addEventListener("input", search);
   $("change-password").addEventListener("click", changePassword);

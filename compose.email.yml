@@ -1,0 +1,13 @@
+# Optional notification delivery. Merge this file with compose.yml or
+# compose.prod.yml after configuring the sender and creating the secret file.
+services:
+  ion-of-notes:
+    environment:
+      ION_OF_NOTES_EMAIL_FROM: ${ION_OF_NOTES_EMAIL_FROM:?set a Resend sender}
+      RESEND_API_KEY_FILE: /run/secrets/resend_api_key
+    secrets:
+      - resend_api_key
+
+secrets:
+  resend_api_key:
+    file: ./secrets/resend_api_key.txt

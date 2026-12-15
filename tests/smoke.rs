@@ -10,8 +10,8 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
-async fn start() -> (String, JoinHandle<()>) {
-    let app = router(WorkspaceServer::new(Workspace::seed("smoke")));
+async fn start(server: WorkspaceServer) -> (String, JoinHandle<()>) {
+    let app = router(server);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let handle = tokio::spawn(async move {
@@ -30,7 +30,7 @@ fn get(url: &str) -> (u16, ureq::http::HeaderMap, String) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn real_listener_serves_operational_and_v2_endpoints() {
-    let (base, handle) = start().await;
+    let (base, handle) = start(WorkspaceServer::new(Workspace::seed("smoke"))).await;
 
     let (status, _, body) = get(&format!("{base}/health"));
     assert_eq!(status, 200);
@@ -57,6 +57,7 @@ async fn real_listener_serves_operational_and_v2_endpoints() {
     assert!(body.contains("id=\"text-direction\""));
     assert!(body.contains("id=\"toggle-pages\""));
     assert!(body.contains("id=\"weekly-digest\""));
+    assert!(body.contains("id=\"send-test-email\""));
     assert!(body.contains("/app.webmanifest"));
     let (_, _, service_worker) = get(&format!("{base}/push-worker.js"));
     assert!(service_worker.contains("showNotification"));
@@ -98,6 +99,63 @@ async fn real_listener_serves_operational_and_v2_endpoints() {
 
     // Give the runtime a moment to flush the response, then stop the listener.
     tokio::time::sleep(Duration::from_millis(10)).await;
+    handle.abort();
+    let _ = handle.await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn real_listener_queues_a_test_email_and_reports_the_worker_result() {
+    use ion_of_notes::auth::{
+        Account, AuthStore, EmailTestStatus, MemoryAuthStore, Session, hash_token,
+    };
+    use ion_of_notes::client::Client;
+    use ion_of_notes::collab::CollabState;
+    use ion_of_notes::store::{NoCollabStore, NoStore};
+
+    let collab = CollabState::new();
+    let member = &collab.members[0];
+    let email = member.email.clone();
+    let store = MemoryAuthStore::default();
+    store
+        .upsert_account(&Account {
+            id: "smoke-owner".into(),
+            member_id: member.id.clone(),
+            email: email.clone(),
+            password_hash: String::new(),
+            created_at: "2026-01-01T00:00:00Z".into(),
+        })
+        .unwrap();
+    let token = "test-email-smoke-session";
+    store
+        .save_session(&Session {
+            token_hash: hash_token(token),
+            member_id: member.id.clone(),
+            created_at: "2026-01-01T00:00:00Z".into(),
+            expires_at: ion_of_notes::auth::session_expiry(),
+        })
+        .unwrap();
+    let mut server = WorkspaceServer::with_stores_and_auth(
+        Workspace::seed("email-test-smoke"),
+        collab,
+        NoStore,
+        NoCollabStore,
+        store,
+    );
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    server.set_notification_email_queue(sender);
+    let (base, handle) = start(server).await;
+    let mut client = Client::with_token(
+        ion_of_notes::remote::RemoteRest::connect(&base, token),
+        token,
+    );
+    assert_eq!(client.send_test_email().unwrap(), EmailTestStatus::Queued);
+    let notice = receiver.try_recv().unwrap();
+    assert_eq!(notice.recipient, email);
+    notice.finish_test(EmailTestStatus::Rejected);
+    assert_eq!(
+        client.account_profile().unwrap().email_test,
+        Some(EmailTestStatus::Rejected)
+    );
     handle.abort();
     let _ = handle.await;
 }

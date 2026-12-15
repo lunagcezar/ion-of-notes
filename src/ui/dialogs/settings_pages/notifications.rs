@@ -7,6 +7,7 @@ use super::super::super::settings_search::SettingsRow;
 use super::super::super::view::SettingsView;
 use super::controls::{setting_row, setting_switch};
 use super::section_heading;
+use crate::auth::EmailTestStatus;
 
 pub(in crate::ui::dialogs) fn render_notifications(
     ui: &mut egui::Ui,
@@ -30,7 +31,23 @@ pub(in crate::ui::dialogs) fn render_notifications(
             section = row.section;
             section_heading(ui, section, palette);
         }
-        setting_row(ui, row.title, row.description, palette, |ui| match row.id {
+        let email_test = account.and_then(|profile| profile.email_test);
+        let description = if row.id == "email_test" {
+            match email_test {
+                Some(EmailTestStatus::Queued) => "Waiting for the email provider.",
+                Some(EmailTestStatus::Accepted) => {
+                    "The provider accepted the message. Check your inbox."
+                }
+                Some(EmailTestStatus::Rejected) => {
+                    "The provider rejected the message. Check the sender and server credentials."
+                }
+                Some(EmailTestStatus::Unconfirmed) => "The provider did not confirm the request.",
+                None => row.description,
+            }
+        } else {
+            row.description
+        };
+        setting_row(ui, row.title, description, palette, |ui| match row.id {
             "push_comments" => {
                 if setting_switch(ui, row, device.comment_attention, palette) {
                     device.comment_attention = !device.comment_attention;
@@ -76,6 +93,29 @@ pub(in crate::ui::dialogs) fn render_notifications(
                             "Delivery unavailable"
                         },
                     );
+                }
+            }
+            "email_test" => {
+                if account.is_some_and(|profile| profile.email_delivery_available) {
+                    let queued = email_test == Some(EmailTestStatus::Queued);
+                    let button = if queued {
+                        "Check status"
+                    } else {
+                        "Send test email"
+                    };
+                    if ui
+                        .add_enabled(!settings.account.busy, egui::Button::new(button))
+                        .clicked()
+                    {
+                        let action = if queued {
+                            AccountAction::Load
+                        } else {
+                            AccountAction::TestEmail
+                        };
+                        commands.push(Command::Account(action));
+                    }
+                } else {
+                    ui.colored_label(palette.muted, "Delivery unavailable");
                 }
             }
             _ => {}

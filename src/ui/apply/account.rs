@@ -1,7 +1,8 @@
 use crate::app::DesktopApi;
-use crate::auth::AccountProfile;
+use crate::auth::{AccountProfile, EmailTestStatus};
 use crate::client::{Client, ClientError};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use super::super::account::AccountAction;
 use super::super::app::NotionApp;
@@ -49,6 +50,18 @@ impl NotionApp {
         {
             self.start_account_action(AccountAction::Load);
             ctx.request_repaint();
+        } else if self.settings.open
+            && self.settings.page == "Notifications"
+            && self.settings.account.view.error.is_none()
+            && let Some(refresh_at) = self.settings.account.email_refresh_at
+        {
+            if refresh_at <= Instant::now() {
+                self.settings.account.email_refresh_at = None;
+                self.start_account_action(AccountAction::Load);
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(refresh_at.saturating_duration_since(Instant::now()));
+            }
         }
         let account = &mut self.settings.account.view;
         if account.avatar.is_none()
@@ -62,10 +75,15 @@ impl NotionApp {
     }
 
     fn finish_account_action(&mut self, result: Result<Option<AccountProfile>, ClientError>) {
+        self.settings.account.email_refresh_at = None;
         let account = &mut self.settings.account.view;
         account.busy = false;
         match result {
             Ok(Some(profile)) => {
+                if profile.email_test == Some(EmailTestStatus::Queued) {
+                    self.settings.account.email_refresh_at =
+                        Some(Instant::now() + Duration::from_secs(2));
+                }
                 account.name = profile.name.clone();
                 if account
                     .profile

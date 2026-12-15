@@ -219,6 +219,12 @@ const NOTIFICATION_ROWS: &[SettingsRow] = &[
         title: "Workspace digest",
         description: "Get a summary of updated pages on Mondays at 08:00 UTC.",
     },
+    SettingsRow {
+        id: "email_test",
+        section: "Email notifications",
+        title: "Test email delivery",
+        description: "Send a test email to the address on your account.",
+    },
 ];
 
 const GENERAL_ROWS: &[SettingsRow] = &[

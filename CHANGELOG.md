@@ -6,6 +6,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Test notification email — spec-204
+
+- Verify email delivery from desktop and browser settings using the signed-in
+  account address and the existing Resend worker.
+- Added an optional Compose override that mounts the Resend key as a secret.
+
 ### Selection toolbar submenu placement — spec-203
 
 - Anchor submenus immediately above or below the toolbar using their

@@ -2564,6 +2564,7 @@ fn notifications_find_each_channel_and_the_test_action() {
         "in-app",
         "email",
         "workspace digest",
+        "test email delivery",
     ] {
         assert!(section_matches(query, "Notifications", ""), "{query}");
     }

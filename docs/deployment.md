@@ -359,8 +359,25 @@ Queue overflow, provider errors and process shutdown can drop an alert.
 Comment creation remains independent of email delivery. See the
 [Resend send-email API](https://resend.com/docs/api-reference/emails/send-email).
 
-For Compose, add the sender environment setting and mount the optional
-provider secret through a Compose override for the app service.
+For Compose, store the key in the ignored file `secrets/resend_api_key.txt`.
+The file must be readable by the app's UID 10001 inside the Linux container.
+Set `ION_OF_NOTES_EMAIL_FROM` in the environment file used by the stack and
+include the email override when starting or updating the server.
+
+```sh
+docker compose -f compose.yml -f compose.email.yml up -d --build
+docker compose --env-file .env.prod -f compose.prod.yml -f compose.email.yml up -d --build
+```
+
+Use **Settings → Notifications → Test email delivery** on desktop or
+**Send test email** in the browser client to check the configured sender.
+The test goes to the signed-in account address. Provider acceptance confirms
+the API request, and arrival can be checked in the recipient's inbox. Use a
+member account registered with a real inbox. The seeded
+`owner@workspace.local` address is for local administration. Resend's
+`onboarding@resend.dev` sender can only reach the email address of the Resend
+account. Use a [verified Resend domain](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)
+for other workspace members.
 
 **Workspace digest** is a separate account preference in Notifications and
 in the browser client. On Mondays at 08:00 UTC, it summarizes the number of

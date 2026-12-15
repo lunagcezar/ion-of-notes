@@ -56,6 +56,49 @@ fn login(server: &mut WorkspaceServer, email: &str, password: &str) -> ApiRespon
     ))
 }
 
+#[test]
+fn email_test_queues_only_for_the_signed_in_account_and_reports_acceptance() {
+    let (mut server, _) = server_with_account();
+    let session: SessionResponse =
+        common::data(&login(&mut server, "owner@workspace.local", "secret"));
+    let path = "/api/v2/auth/account/email-test";
+    assert_eq!(
+        server
+            .handle(&common::v2_request(Method::Post, path, None))
+            .status,
+        401
+    );
+    let post = common::v2_request_as(&session.token, Method::Post, path, None);
+    assert_eq!(server.handle(&post).status, 409);
+    let (sender, receiver) = std::sync::mpsc::sync_channel(2);
+    server.set_notification_email_queue(sender);
+    let forged = common::v2_request_as(
+        &session.token,
+        Method::Post,
+        path,
+        Some(r#"{"to":"external@example.com"}"#.into()),
+    );
+    assert_eq!(server.handle(&forged).status, 400);
+    assert!(receiver.try_recv().is_err());
+    let response = server.handle(&post);
+    assert_eq!(response.status, 202, "{}", response.body);
+    let queued: serde_json::Value = common::data(&response);
+    assert_eq!(queued, "queued");
+    let notice = receiver.try_recv().unwrap();
+    assert_eq!(notice.recipient, session.email);
+    assert_eq!(server.handle(&post).status, 429);
+    assert!(receiver.try_recv().is_err());
+    notice.finish_test(ion_of_notes::auth::EmailTestStatus::Accepted);
+    let profile: serde_json::Value = common::data(&server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Get,
+        "/api/v2/auth/account",
+        None,
+    )));
+    assert_eq!(profile["email_test"], "accepted");
+    assert_eq!(profile["email_notifications"], false);
+}
+
 fn error(response: &ApiResponse) -> ApiError {
     serde_json::from_str(&response.body).expect("structured error")
 }

@@ -412,6 +412,9 @@ impl WorkspaceServer {
         if path == "/api/v2/auth/push" {
             return ok(self.handle_browser_push(request, connection, request_id));
         }
+        if path == "/api/v2/auth/account/email-test" && request.method == Method::Post {
+            return ok(self.queue_test_email(request, connection, request_id));
+        }
         if path == "/api/v2/auth/account" || path == "/api/v2/auth/account/sessions" {
             return ok(self.handle_account(request, path, request_id, connection));
         }
