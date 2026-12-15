@@ -1,6 +1,27 @@
 //! Tests for the UI's public visual helpers (public API only).
 
 #[test]
+fn custom_window_has_room_to_resize_edges_and_corners() {
+    use egui::{Rect, ResizeDirection, pos2};
+    use ion_of_notes::ui::window_resize_direction;
+    let bounds = Rect::from_min_max(pos2(10.0, 20.0), pos2(810.0, 620.0));
+    assert_eq!(
+        window_resize_direction(bounds, pos2(17.0, 250.0)),
+        Some(ResizeDirection::West)
+    );
+    assert_eq!(
+        window_resize_direction(bounds, pos2(803.0, 33.0)),
+        Some(ResizeDirection::NorthEast)
+    );
+    assert_eq!(
+        window_resize_direction(bounds, pos2(410.0, 613.0)),
+        Some(ResizeDirection::South)
+    );
+    assert_eq!(window_resize_direction(bounds, pos2(410.0, 28.5)), None);
+    assert_eq!(window_resize_direction(bounds, pos2(9.0, 250.0)), None);
+}
+
+#[test]
 fn window_controls_touch_the_top_and_right_edges_of_the_title_bar() {
     use egui::{Rect, pos2};
     use ion_of_notes::ui::window_controls_rect;

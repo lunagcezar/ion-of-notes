@@ -84,6 +84,7 @@ pub use palette::{
 };
 pub use render::{
     app_bar_left_width, breadcrumb_chip, index_cursors, selection_rects, window_controls_rect,
+    window_resize_direction,
 };
 pub use search_cache::SearchCache;
 pub use settings_search::{SettingsRow, rows_for, section_matches, settings_matches, visible_rows};

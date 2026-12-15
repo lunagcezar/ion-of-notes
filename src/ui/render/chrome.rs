@@ -43,6 +43,67 @@ pub fn window_controls_rect(bar: Rect) -> Rect {
     )
 }
 
+/// Hit-test the inner window edges, including larger diagonal corner targets.
+pub fn window_resize_direction(bounds: Rect, pointer: Pos2) -> Option<egui::ResizeDirection> {
+    use egui::ResizeDirection::*;
+    if !bounds.contains(pointer) {
+        return None;
+    }
+    let west = pointer.x - bounds.left();
+    let east = bounds.right() - pointer.x;
+    let north = pointer.y - bounds.top();
+    let south = bounds.bottom() - pointer.y;
+    let corner = |horizontal: f32, vertical: f32| {
+        horizontal.max(vertical) <= crate::ui::constants::SPACE_16
+            && horizontal.min(vertical) <= SPACE_8
+    };
+    if corner(west, north) {
+        Some(NorthWest)
+    } else if corner(east, north) {
+        Some(NorthEast)
+    } else if corner(west, south) {
+        Some(SouthWest)
+    } else if corner(east, south) {
+        Some(SouthEast)
+    } else if west <= SPACE_8 {
+        Some(West)
+    } else if east <= SPACE_8 {
+        Some(East)
+    } else if north <= SPACE_8 {
+        Some(North)
+    } else if south <= SPACE_8 {
+        Some(South)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn window_resize_target(ctx: &egui::Context) -> Option<egui::ResizeDirection> {
+    let pointer = ctx.input(|input| {
+        let viewport = input.viewport();
+        if viewport.maximized == Some(true) || viewport.fullscreen == Some(true) {
+            return None;
+        }
+        input.pointer.hover_pos()
+    })?;
+    window_resize_direction(ctx.viewport_rect(), pointer)
+}
+
+pub(crate) fn resize_window_from_edges(ctx: &egui::Context) {
+    use egui::{CursorIcon, ResizeDirection::*};
+    if let Some(direction) = window_resize_target(ctx) {
+        ctx.set_cursor_icon(match direction {
+            East | West => CursorIcon::ResizeHorizontal,
+            North | South => CursorIcon::ResizeVertical,
+            NorthEast | SouthWest => CursorIcon::ResizeNeSw,
+            NorthWest | SouthEast => CursorIcon::ResizeNwSe,
+        });
+        if ctx.input(|input| input.pointer.primary_pressed()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direction));
+        }
+    }
+}
+
 pub(crate) fn render_title_bar(
     ui: &mut egui::Ui,
     ws: &Workspace,
@@ -288,14 +349,21 @@ pub(crate) fn render_title_bar(
     );
     controls_ui.set_clip_rect(ui.clip_rect().intersect(controls));
     let ui = &mut controls_ui;
+    let click_resizes = window_resize_target(ui.ctx()).is_some();
     ui.spacing_mut().item_spacing.x = 0.0;
-    if glyph_button(ui, Vec2::new(WINDOW_CONTROL_WIDTH, h), palette, draw_close).clicked() {
+    if glyph_button(ui, Vec2::new(WINDOW_CONTROL_WIDTH, h), palette, draw_close).clicked()
+        && !click_resizes
+    {
         commands.push(Command::WindowClose);
     }
-    if glyph_button(ui, Vec2::new(WINDOW_CONTROL_WIDTH, h), palette, draw_square).clicked() {
+    if glyph_button(ui, Vec2::new(WINDOW_CONTROL_WIDTH, h), palette, draw_square).clicked()
+        && !click_resizes
+    {
         commands.push(Command::WindowMaximize);
     }
-    if glyph_button(ui, Vec2::new(WINDOW_CONTROL_WIDTH, h), palette, draw_minus).clicked() {
+    if glyph_button(ui, Vec2::new(WINDOW_CONTROL_WIDTH, h), palette, draw_minus).clicked()
+        && !click_resizes
+    {
         commands.push(Command::WindowMinimize);
     }
 }

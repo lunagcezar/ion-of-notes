@@ -1184,7 +1184,7 @@ impl eframe::App for NotionApp {
                     egui::Id::unique("custom_title_bar_drag"),
                     egui::Sense::drag(),
                 );
-                if drag.drag_started() {
+                if drag.drag_started() && super::render::window_resize_target(ui.ctx()).is_none() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
                 render_title_bar(
@@ -1328,6 +1328,7 @@ impl eframe::App for NotionApp {
             )));
         }
         self.apply_commands(commands, &ctx, frame_before);
+        super::render::resize_window_from_edges(&ctx);
 
         // --screenshot: draw ~120 frames, capture the window, save a PNG, exit.
         self.frames += 1;
