@@ -267,15 +267,16 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
         })
         .unwrap();
     let workspace = Workspace::seed("weekly-digest");
-    let make_server = |collab| {
+    let make_server_for = |workspace: Workspace, collab| {
         WorkspaceServer::with_stores_and_auth(
-            workspace.clone(),
+            workspace,
             collab,
             store.clone(),
             store.clone(),
             store.clone(),
         )
     };
+    let make_server = |collab| make_server_for(workspace.clone(), collab);
     let mut server = make_server(collab);
     let session: SessionResponse = common::data(&login(&mut server, &guest.email, "guest-secret"));
     let update = |server: &mut WorkspaceServer, enabled| {
@@ -332,6 +333,14 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
         entry(4, &hidden, "m-owner"),
     ]
     .into();
+    let mut disabled = workspace.clone();
+    disabled.settings.allow_workspace_digest = false;
+    assert!(
+        make_server_for(disabled, collab.clone())
+            .claim_weekly_digest(due)
+            .unwrap()
+            .is_none()
+    );
     let mut server = make_server(collab);
     assert!(
         server

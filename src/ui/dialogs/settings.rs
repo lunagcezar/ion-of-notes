@@ -7,8 +7,8 @@ use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec
 use super::super::account::paint_avatar;
 use super::super::commands::Command;
 use super::super::icons::{
-    draw_glyph_centered, draw_grid, draw_help, draw_inbox, draw_link, draw_note,
-    draw_notifications, draw_page, draw_person, draw_search, draw_settings, draw_tune,
+    draw_glyph_centered, draw_help, draw_inbox, draw_link, draw_note, draw_notifications,
+    draw_page, draw_person, draw_search, draw_settings, draw_tune,
 };
 use super::super::palette::{Palette, strong_font};
 use super::super::settings_search::{rows_for, section_matches, settings_matches, visible_rows};
@@ -84,7 +84,7 @@ fn settings_icon(label: &str) -> fn(&egui::Painter, Rect, Color32) {
         "General" => draw_settings,
         "Notifications" => draw_notifications,
         "Requests" => draw_inbox,
-        "Analytics" => draw_grid,
+        "Sidebar" => crate::ui::icons::draw_panel,
         "Import" | "Offline" => draw_note,
         "AI assistant" | "Dictionaries" => draw_help,
         "Connections" | "Automation" | "Server" => draw_link,
@@ -160,7 +160,7 @@ const SETTINGS_NAV: &[(&str, &[(&str, &str)])] = &[
             ("General", "Workspace identity, members and data"),
             ("Requests", "Workspace access requests"),
             ("People", "Manage who can access this workspace"),
-            ("Analytics", "Workspace analytics"),
+            ("Sidebar", "Workspace shortcuts and navigation"),
             ("Import", "Import pages and data"),
         ],
     ),
@@ -432,10 +432,10 @@ pub(crate) fn render_settings(
                                         &rows,
                                     ),
                                     "Dictionaries" => render_dictionaries(ui, &view.settings, palette, commands),
-                                    "General" => render_workspace_settings(
+                                    "General" | "Sidebar" => render_workspace_settings(
                                         ui,
                                         ws,
-                                        &view.settings,
+                                        view,
                                         palette,
                                         commands,
                                         &rows,
@@ -447,7 +447,6 @@ pub(crate) fn render_settings(
                                         ui,
                                         ws,
                                         &view.sharing,
-                                        &view.settings,
                                         palette,
                                         commands,
                                         &rows,

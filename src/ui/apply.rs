@@ -198,7 +198,6 @@ impl NotionApp {
             sidebar_menu: self.sidebar_menu.clone(),
             sidebar_layout: self.workspace.settings.sidebar_layout.clone(),
             workspaces: self.catalog.summaries(),
-            active_workspace: self.workspace.settings.id.clone(),
             workspace_dialog: self.workspace_dialog,
             workspace_name: self.workspace_name.clone(),
             workspace_icon: self.workspace_icon.clone(),

@@ -215,7 +215,9 @@ impl WorkspaceServer {
                 return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
             }
         }
-        if !self.collab.invite_valid(&input.invite_token, &email) {
+        if !self.workspace.settings.allows_registration(&email)
+            || !self.collab.invite_valid(&input.invite_token, &email)
+        {
             return v2_error(
                 403,
                 CODE_UNAUTHORIZED,

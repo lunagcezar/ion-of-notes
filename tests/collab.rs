@@ -283,3 +283,30 @@ fn empty_member_draft_is_rejected_by_the_server() {
     ));
     assert_eq!(response.status, 400);
 }
+
+#[test]
+fn workspace_content_export_uses_portable_page_paths_and_excludes_people() {
+    let mut workspace = ion_of_notes::model::Workspace::new("A/B");
+    workspace
+        .add_page(ion_of_notes::model::Page::new("p", "Ideas: 2027", ""))
+        .unwrap();
+    let files = ion_of_notes::collab::export_workspace_content(&workspace);
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().any(|file| file.path == "A_B/Ideas_ 2027 p.md"));
+}
+
+#[test]
+fn workspace_registration_policy_matches_the_whole_normalized_domain() {
+    use ion_of_notes::model::{WorkspaceSettings, normalize_email_domain};
+    assert_eq!(
+        normalize_email_domain(" EXAMPLE.com ").as_deref(),
+        Some("example.com")
+    );
+    assert_eq!(normalize_email_domain("someone@example.com"), None);
+    let mut settings = WorkspaceSettings::default();
+    assert!(settings.allows_registration("member@elsewhere.test"));
+    settings.allowed_domains = vec!["example.com".to_string()];
+    assert!(settings.allows_registration("member@EXAMPLE.COM"));
+    assert!(!settings.allows_registration("member@notexample.com"));
+    assert!(!settings.allows_registration("member@sub.example.com"));
+}

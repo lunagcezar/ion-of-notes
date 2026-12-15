@@ -266,6 +266,10 @@ pub struct WorkspaceSettings {
     pub landing_page: Option<String>,
     #[serde(default)]
     pub allowed_domains: Vec<String>,
+    #[serde(default = "default_true")]
+    pub allow_workspace_digest: bool,
+    #[serde(default)]
+    pub groups: Vec<WorkspaceGroup>,
     #[serde(default)]
     pub onboarding_completed: bool,
     #[serde(default)]
@@ -311,6 +315,8 @@ impl Default for WorkspaceSettings {
             icon: default_icon(),
             landing_page: None,
             allowed_domains: Vec::new(),
+            allow_workspace_digest: true,
+            groups: Vec::new(),
             onboarding_completed: false,
             workspace_purpose: None,
             sidebar_library: true,
@@ -331,4 +337,40 @@ impl Default for WorkspaceSettings {
             sidebar_layout: SidebarLayout::default(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceGroup {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub members: Vec<String>,
+}
+
+impl WorkspaceSettings {
+    pub fn allows_registration(&self, email: &str) -> bool {
+        self.allowed_domains.is_empty()
+            || email.rsplit_once('@').is_some_and(|(_, domain)| {
+                self.allowed_domains
+                    .iter()
+                    .any(|allowed| allowed.trim().eq_ignore_ascii_case(domain))
+            })
+    }
+}
+
+/// Normalize a domain typed into the workspace access settings.
+pub fn normalize_email_domain(value: &str) -> Option<String> {
+    let value = value.trim();
+    let valid = value.len() <= 253
+        && value.contains('.')
+        && value.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == b'-')
+        });
+    valid.then(|| value.to_ascii_lowercase())
 }

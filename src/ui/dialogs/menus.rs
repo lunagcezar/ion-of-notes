@@ -286,9 +286,11 @@ pub(crate) fn render_workspace_menu(
                 commands.push(Command::OpenWorkspaceRename);
             }
             if view.workspaces.len() > 1
-                && menu_button(ui, "Delete workspace", "", palette).clicked()
+                && !view.server.connected
+                && menu_button(ui, "Manage local workspaces", "", palette).clicked()
             {
-                commands.push(Command::DeleteWorkspace(view.active_workspace.clone()));
+                commands.push(Command::OpenSettings);
+                commands.push(Command::SetSettingsPage("General".to_string()));
             }
             ui.add_space(SPACE_4);
             ui.separator();

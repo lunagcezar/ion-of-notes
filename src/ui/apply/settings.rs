@@ -30,12 +30,37 @@ impl NotionApp {
             }
             Command::SetSettingsQuery(query) => self.settings.query = query,
             Command::SetSettingsStatus(message) => self.settings.status = Some(message),
-            Command::ExportWorkspace => match self.client.export_tree() {
-                Ok(files) => {
-                    self.settings.status = Some(i18n::t_count("exported_files", files.len()))
+            Command::CreateLandingPage => {
+                let draft = crate::model::PageDraft {
+                    title: "Landing page".to_string(),
+                    icon: String::new(),
+                    parent: None,
+                };
+                match self.client.create_page(&draft) {
+                    Ok(page) => {
+                        let id = page.id.clone();
+                        if self.workspace.add_page(page.clone()).is_ok() {
+                            let _ = self.last_committed.add_page(page);
+                            self.workspace.settings.landing_page = Some(id);
+                        }
+                    }
+                    Err(error) => self.settings.status = Some(error.to_string()),
                 }
-                Err(error) => self.settings.status = Some(error.to_string()),
-            },
+            }
+            Command::ExportWorkspace => {
+                if let Some(folder) = rfd::FileDialog::new()
+                    .set_title("Choose export destination")
+                    .pick_folder()
+                {
+                    self.settings.status =
+                        Some(match write_workspace_export(&self.workspace, &folder) {
+                            Ok(path) => {
+                                format!("Workspace content exported to {}.", path.display())
+                            }
+                            Err(error) => format!("Workspace export failed: {error}"),
+                        });
+                }
+            }
             Command::ExportMembers => match self.client.export_tree() {
                 Ok(files) => {
                     let count = files
@@ -221,8 +246,13 @@ impl NotionApp {
                 self.switch_workspace(&id);
                 self.workspace_menu_open = false;
             }
-            Command::DeleteWorkspace(id) => {
-                self.delete_workspace(&id);
+            Command::DeleteWorkspace(id, confirmation) => {
+                if !self.server.connected
+                    && self.workspace.settings.id == id
+                    && self.workspace.name == confirmation
+                {
+                    self.delete_workspace(&id);
+                }
                 self.workspace_menu_open = false;
             }
             Command::OpenAppMenu => {
@@ -341,4 +371,55 @@ impl NotionApp {
             }
         }
     }
+}
+
+fn write_workspace_export(
+    workspace: &crate::model::Workspace,
+    destination: &std::path::Path,
+) -> std::io::Result<std::path::PathBuf> {
+    use std::io::{Error, ErrorKind, Write};
+    use std::path::{Component, Path};
+
+    let files = crate::collab::export_workspace_content(workspace);
+    let safe_paths: Vec<_> = files
+        .iter()
+        .map(|file| {
+            // Export paths use slash as their sole separator. A component from a
+            // workspace title must never be interpreted as a drive or traversal.
+            if file.path.contains(['\\', ':'])
+                || file
+                    .path
+                    .split('/')
+                    .any(|name| name.is_empty() || name == "." || name == "..")
+                || !Path::new(&file.path)
+                    .components()
+                    .all(|part| matches!(part, Component::Normal(_)))
+            {
+                return Err(Error::new(
+                    ErrorKind::InvalidData,
+                    "A page or workspace name cannot be exported as a path",
+                ));
+            }
+            Ok(file)
+        })
+        .collect::<std::io::Result<_>>()?;
+    let base = destination.join("Workspace export");
+    let output = if base.exists() {
+        destination.join(format!("Workspace export {}", uuid::Uuid::new_v4()))
+    } else {
+        base
+    };
+    std::fs::create_dir(&output)?;
+    for file in safe_paths {
+        let path = output.join(&file.path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut handle = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?;
+        handle.write_all(file.content.as_bytes())?;
+    }
+    Ok(output)
 }

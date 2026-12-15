@@ -352,6 +352,7 @@ pub(super) enum Command {
     SetSettingsQuery(String),
     SetSettingsStatus(String),
     ExportWorkspace,
+    CreateLandingPage,
     ExportMembers,
     Account(super::account::AccountAction),
     PickAccountAvatar,
@@ -459,7 +460,7 @@ pub(super) enum Command {
     SetWorkspaceIcon(String),
     ConfirmWorkspaceDialog,
     SwitchWorkspace(String),
-    DeleteWorkspace(String),
+    DeleteWorkspace(String, String),
     OpenAppMenu,
     CloseAppMenu,
     ToggleComposeMenu,
@@ -756,6 +757,7 @@ impl Command {
             | Command::SetSettingsQuery(_)
             | Command::SetSettingsStatus(_)
             | Command::ExportWorkspace
+            | Command::CreateLandingPage
             | Command::ExportMembers
             | Command::Account(_)
             | Command::PickAccountAvatar
@@ -798,7 +800,7 @@ impl Command {
             | Command::SetWorkspaceIcon(_)
             | Command::ConfirmWorkspaceDialog
             | Command::SwitchWorkspace(_)
-            | Command::DeleteWorkspace(_)
+            | Command::DeleteWorkspace(..)
             | Command::OpenAppMenu
             | Command::CloseAppMenu
             | Command::ToggleComposeMenu

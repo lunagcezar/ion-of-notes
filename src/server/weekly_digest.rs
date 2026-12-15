@@ -50,6 +50,9 @@ impl WorkspaceServer {
         &mut self,
         now: DateTime<Utc>,
     ) -> io::Result<Option<DigestDelivery>> {
+        if !self.workspace.settings.allow_workspace_digest {
+            return Ok(None);
+        }
         let now = now.timestamp();
         if !self.collab.weekly_digests.values().any(|schedule| {
             schedule.due <= now && schedule.attempt.as_ref().is_none_or(|job| job.retry <= now)

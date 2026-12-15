@@ -25,7 +25,9 @@ pub const MAX_CHANGES: usize = 10_000;
 
 mod export;
 
-pub use export::{export_tree, page_markdown, people_csv, people_markdown};
+pub use export::{
+    export_tree, export_workspace_content, page_markdown, people_csv, people_markdown,
+};
 
 /// Role of an account inside a workspace. Mirrors the "Membership Type" field
 /// of a People entry (e.g. "Workspace owner").

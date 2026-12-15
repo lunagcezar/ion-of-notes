@@ -639,7 +639,6 @@ fn personal_settings_center_actions_and_space_the_profile_form() {
 
     let label = labels(&output, "Preferred name");
     let name = labels(&output, "Workspace Owner");
-    let photo = labels(&output, "Choose photo…");
     let avatar = output
         .shapes
         .iter()
@@ -653,9 +652,11 @@ fn personal_settings_center_actions_and_space_the_profile_form() {
         })
         .expect("profile avatar");
     assert!(label.left() - (avatar.center.x + avatar.radius) >= 12.0);
-    assert!((avatar.center.y - label.union(photo).center().y).abs() <= 3.0);
+    assert!((avatar.center.y - label.union(name).center().y).abs() <= 3.0);
     assert!(name.top() - label.bottom() >= 8.0);
-    assert!(photo.top() - name.bottom() >= 8.0);
+    assert!(!output.shapes.iter().any(|shape| matches!(
+        &shape.shape, egui::Shape::Text(text) if text.galley.job.text == "Choose photo?"
+    )));
 
     let notifications = labels(&output, "Notifications").center();
     for pressed in [true, false] {
@@ -1510,7 +1511,7 @@ fn settings_rows_filter_inside_the_open_section() {
 
     let export = visible_rows("General", "export");
     assert!(export.iter().any(|row| row.id == "data_export"));
-    assert!(export.iter().all(|row| row.section == "Data export"));
+    assert!(export.iter().all(|row| row.section == "Export"));
 
     assert!(visible_rows("Preferences", "no-such-setting").is_empty());
     assert!(visible_rows("People", "zzz").is_empty());
@@ -2604,4 +2605,15 @@ fn email_settings_expose_delivery_setup_without_placeholder_controls() {
     assert!(rows.iter().any(|row| row.id == "email_delivery"));
     assert!(rows.iter().any(|row| row.id == "email_test"));
     assert!(!rows.iter().any(|row| row.id == "email_pages"));
+}
+
+#[test]
+fn workspace_settings_search_exposes_general_people_and_sidebar_controls() {
+    use ion_of_notes::ui::rows_for;
+    let general = rows_for("General");
+    assert!(general.iter().any(|row| row.id == "workspace_digest"));
+    assert!(general.iter().any(|row| row.id == "danger_zone"));
+    assert!(general.iter().any(|row| row.id == "workspace_id"));
+    assert!(rows_for("People").iter().any(|row| row.id == "groups"));
+    assert!(!rows_for("Sidebar").is_empty());
 }

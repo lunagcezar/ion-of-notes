@@ -230,45 +230,102 @@ const NOTIFICATION_ROWS: &[SettingsRow] = &[
 const GENERAL_ROWS: &[SettingsRow] = &[
     SettingsRow {
         id: "workspace_name",
-        section: "Workspace settings",
+        section: "Workspace identity",
         title: "Workspace name",
-        description: "Rename this workspace",
+        description: "Shown in the workspace menu and sidebar.",
     },
     SettingsRow {
         id: "icon",
-        section: "Workspace settings",
-        title: "Icon",
-        description: "Choose the workspace glyph",
+        section: "Workspace identity",
+        title: "Workspace icon",
+        description: "Choose an emoji for this workspace.",
     },
     SettingsRow {
         id: "landing_page",
-        section: "Workspace settings",
-        title: "Landing page",
-        description: "Choose the first page shown",
+        section: "Workspace identity",
+        title: "Custom landing page",
+        description: "Choose the first page to open when no last-visited page is available.",
+    },
+    SettingsRow {
+        id: "workspace_digest",
+        section: "Email policy",
+        title: "Allow workspace digest emails",
+        description: "Members can opt in from their own Notifications settings.",
+    },
+    SettingsRow {
+        id: "sidebar_options",
+        section: "Navigation",
+        title: "Sidebar shortcuts",
+        description: "Choose which workspace tools appear in the sidebar.",
     },
     SettingsRow {
         id: "allowed_domains",
-        section: "Allowed domains",
-        title: "Allowed domains",
-        description: "Restrict sign-ups to email domains",
-    },
-    SettingsRow {
-        id: "get_started",
-        section: "Allowed domains",
-        title: "Get started",
-        description: "Open the onboarding questions",
-    },
-    SettingsRow {
-        id: "members_access",
-        section: "Members & access",
-        title: "Members & access",
-        description: "Invite people and manage access",
+        section: "Access",
+        title: "Allowed email domains",
+        description: "Restrict registration to invitations for these email domains.",
     },
     SettingsRow {
         id: "data_export",
-        section: "Data export",
-        title: "Data export",
-        description: "Export pages as Markdown and people as CSV",
+        section: "Export",
+        title: "Workspace content",
+        description: "Save pages and their folder structure as Markdown.",
+    },
+    SettingsRow {
+        id: "people_directory",
+        section: "People",
+        title: "People directory",
+        description: "Show the workspace directory.",
+    },
+    SettingsRow {
+        id: "recent_activity",
+        section: "People",
+        title: "Show recent activity",
+        description: "Allow recent activity on workspace profiles.",
+    },
+    SettingsRow {
+        id: "hover_cards",
+        section: "People",
+        title: "Hover cards",
+        description: "Allow profile cards on hover.",
+    },
+    SettingsRow {
+        id: "danger_zone",
+        section: "Danger zone",
+        title: "Delete workspace",
+        description: "Permanently remove a local workspace from this device.",
+    },
+    SettingsRow {
+        id: "workspace_id",
+        section: "Workspace ID",
+        title: "Workspace ID",
+        description: "Copy the identifier for this workspace.",
+    },
+];
+
+const SIDEBAR_ROWS: &[SettingsRow] = &[
+    SettingsRow {
+        id: "sidebar_library",
+        section: "Shortcuts",
+        title: "Library",
+        description: "Show the workspace library.",
+    },
+    SettingsRow {
+        id: "sidebar_favorites",
+        section: "Shortcuts",
+        title: "Favorites",
+        description: "Show favorite pages.",
+    },
+    SettingsRow {
+        id: "sidebar_private",
+        section: "Shortcuts",
+        title: "Private pages",
+        description: "Show private pages and their page tree.",
+    },
+    SettingsRow {
+        id: "sidebar_invite",
+        section: "Shortcuts",
+        title: "Invite members",
+        description: "Show the invitation shortcut.",
     },
 ];
 
@@ -289,40 +346,22 @@ const OFFLINE_ROWS: &[SettingsRow] = &[
 
 const PEOPLE_ROWS: &[SettingsRow] = &[
     SettingsRow {
-        id: "people_directory",
-        section: "Directory",
-        title: "People directory",
-        description: "Show the workspace directory",
-    },
-    SettingsRow {
-        id: "recent_activity",
-        section: "Directory",
-        title: "Show recent activity",
-        description: "Show recent member activity",
-    },
-    SettingsRow {
-        id: "hover_cards",
-        section: "Directory",
-        title: "Hover cards",
-        description: "Show profile cards on hover",
+        id: "guests",
+        section: "Access",
+        title: "Guests",
+        description: "People invited as guests.",
     },
     SettingsRow {
         id: "members",
-        section: "Members",
+        section: "Access",
         title: "Members",
-        description: "People with access to this workspace",
+        description: "Workspace members and owners.",
     },
     SettingsRow {
-        id: "danger_zone",
-        section: "Danger zone",
-        title: "Delete workspace",
-        description: "Permanently delete this workspace",
-    },
-    SettingsRow {
-        id: "workspace_id",
-        section: "Danger zone",
-        title: "Workspace ID",
-        description: "Identifier for this self-hosted workspace",
+        id: "groups",
+        section: "Access",
+        title: "Groups",
+        description: "Organize workspace members and guests into groups.",
     },
 ];
 
@@ -373,6 +412,7 @@ pub fn rows_for(page: &str) -> &'static [SettingsRow] {
         "Preferences" => PREFERENCES_ROWS,
         "Notifications" => NOTIFICATION_ROWS,
         "General" => GENERAL_ROWS,
+        "Sidebar" => SIDEBAR_ROWS,
         "Offline" => OFFLINE_ROWS,
         "People" => PEOPLE_ROWS,
         "AI assistant" => AI_ROWS,

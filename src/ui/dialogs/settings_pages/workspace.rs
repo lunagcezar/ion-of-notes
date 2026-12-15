@@ -1,22 +1,28 @@
-//! Settings page: workspace.
+//! Workspace identity, policies and local lifecycle.
 
-use crate::i18n;
-use crate::model::Workspace;
-use crate::ui::constants as metrics;
+use crate::model::{Workspace, normalize_email_domain};
+use crate::ui::commands::Command;
+use crate::ui::emoji_categories::EmojiCategory;
+use crate::ui::emoji_picker::picker_content;
+use crate::ui::icons::{draw_error, draw_material_icon};
+use crate::ui::palette::Palette;
+use crate::ui::settings_search::SettingsRow;
+use crate::ui::view::ViewState;
+use crate::ui::widgets::popover_frame;
+use egui_material_icons::icons::ICON_CONTENT_COPY;
 
-use super::super::super::commands::Command;
-use super::super::super::palette::Palette;
-use super::super::super::settings_search::SettingsRow;
-use super::super::super::view::SettingsView;
+use super::controls::{setting_row, setting_switch};
 use super::section_heading;
+
 pub(in crate::ui::dialogs) fn render_workspace_settings(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
-    settings: &SettingsView,
+    view: &ViewState,
     palette: &Palette,
     commands: &mut Vec<Command>,
     rows: &[&SettingsRow],
 ) {
+    let sidebar = view.settings.page == "Sidebar";
     let mut section = "";
     for row in rows {
         if row.section != section {
@@ -25,154 +31,326 @@ pub(in crate::ui::dialogs) fn render_workspace_settings(
         }
         match row.id {
             "workspace_name" => {
-                ui.label(
-                    egui::RichText::new(row.title)
-                        .size(metrics::FONT_CAPTION)
-                        .color(palette.text),
+                let id = ui.scope_id().with("workspace_name");
+                let mut draft = temporary_text(ui, id, &ws.name);
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut draft)
+                        .desired_width(crate::ui::constants::SETTINGS_FIELD_WIDTH)
+                        .char_limit(65),
                 );
-                ui.add(
-                    egui::TextEdit::singleline(&mut ws.name)
-                        .desired_width(metrics::SETTINGS_FIELD_WIDTH)
-                        .text_color(palette.text),
-                );
-                ui.add_space(metrics::SPACE_8);
+                if response.changed() {
+                    remember_text(ui, id, draft.clone());
+                    if !draft.trim().is_empty() {
+                        ws.name = draft.trim().to_owned();
+                    }
+                }
+                if response.lost_focus() {
+                    ui.ctx().data_mut(|data| data.remove_temp::<String>(id));
+                }
+                ui.add_space(14.0);
             }
             "icon" => {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(row.title)
-                            .size(metrics::FONT_CAPTION)
-                            .color(palette.text),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut ws.settings.icon)
-                            .desired_width(48.0)
-                            .text_color(palette.text),
-                    );
-                });
-                ui.add_space(metrics::SPACE_8);
-            }
-            "landing_page" => {
-                ui.label(
-                    egui::RichText::new(row.title)
-                        .size(metrics::FONT_CAPTION)
-                        .color(palette.text),
-                );
-                let pages: Vec<(String, String)> = ws
-                    .pages
-                    .iter()
-                    .map(|page| (page.id.clone(), page.title.clone()))
-                    .collect();
-                let first_page = i18n::t("first_page");
-                let selected = ws
-                    .settings
-                    .landing_page
-                    .as_deref()
-                    .and_then(|id| {
-                        pages
-                            .iter()
-                            .find(|(page_id, _)| page_id == id)
-                            .map(|(_, title)| title.as_str())
-                    })
-                    .unwrap_or(&first_page);
-                egui::ComboBox::from_id_salt("landing_page")
-                    .selected_text(selected)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut ws.settings.landing_page, None, &first_page);
-                        for (id, title) in &pages {
-                            ui.selectable_value(
-                                &mut ws.settings.landing_page,
-                                Some(id.clone()),
-                                title,
+                setting_row(ui, row.title, row.description, palette, |ui| {
+                    let icon = if ws.settings.icon.is_empty() {
+                        "?"
+                    } else {
+                        &ws.settings.icon
+                    };
+                    let button = ui
+                        .add(
+                            egui::Button::new(egui::RichText::new(icon).size(24.0))
+                                .min_size(egui::Vec2::splat(36.0)),
+                        )
+                        .on_hover_text("Change workspace icon");
+                    egui::Popup::menu(&button)
+                        .align(egui::RectAlign::BOTTOM_END)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .show(|ui| {
+                            ui.set_width(280.0);
+                            let id = button.id.with("filter");
+                            let mut query = temporary_text(ui, id, "");
+                            let output = picker_content(
+                                ui,
+                                &mut query,
+                                Some(&ws.settings.icon),
+                                &[],
+                                &[],
+                                EmojiCategory::People,
+                                225.0,
+                                palette,
+                                false,
                             );
-                        }
-                    });
-                ui.add_space(metrics::SPACE_8);
+                            remember_text(ui, id, query);
+                            if let Some(emoji) = output.picked {
+                                ws.settings.icon = emoji;
+                                ui.close();
+                            }
+                        });
+                });
             }
-            "allowed_domains" => {
-                let input_id = egui::Id::unique("allowed_domain_input");
-                let mut domain: String = ui
-                    .ctx()
-                    .data(|data| data.get_temp(input_id).unwrap_or_default());
-                ui.horizontal(|ui| {
-                    let edit = ui.add(
-                        egui::TextEdit::singleline(&mut domain)
-                            .desired_width(260.0)
-                            .hint_text("Type an email domain...")
-                            .text_color(palette.text),
-                    );
-                    if edit.changed() {
-                        ui.ctx()
-                            .data_mut(|data| data.insert_temp(input_id, domain.clone()));
-                    }
-                    if ui.button(i18n::t("add_domain")).clicked() {
-                        let value = domain.trim();
-                        if !value.is_empty()
-                            && !ws.settings.allowed_domains.iter().any(|item| item == value)
-                        {
-                            ws.settings.allowed_domains.push(value.to_string());
-                        }
-                        ui.ctx()
-                            .data_mut(|data| data.remove_temp::<String>(input_id));
+            "landing_page" => landing_picker(ui, ws, row, palette, commands),
+            "allowed_domains" => domains(ui, ws, row, palette),
+            "sidebar_options" => {
+                setting_row(ui, row.title, row.description, palette, |ui| {
+                    if ui.button("Manage sidebar").clicked() {
+                        commands.push(Command::SetSettingsPage("Sidebar".to_string()));
                     }
                 });
-                let mut remove = None;
-                for (index, value) in ws.settings.allowed_domains.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(value)
-                                .size(metrics::FONT_CAPTION)
-                                .color(palette.text),
-                        );
-                        if ui.button(i18n::t("remove")).clicked() {
-                            remove = Some(index);
-                        }
-                    });
-                }
-                if let Some(index) = remove {
-                    ws.settings.allowed_domains.remove(index);
-                }
-                ui.add_space(metrics::SPACE_12);
-            }
-            "get_started" => {
-                if ui.button(i18n::t("get_started")).clicked() {
-                    commands.push(Command::OpenOnboarding);
-                }
-                ui.add_space(metrics::SPACE_12);
-            }
-            "members_access" => {
-                if ui
-                    .add(egui::Button::new(i18n::t("invite_members")))
-                    .clicked()
-                {
-                    commands.push(Command::OpenShare);
-                }
-                ui.add_space(metrics::SPACE_12);
             }
             "data_export" => {
-                ui.label(
-                    egui::RichText::new(i18n::t("export_includes"))
-                        .size(metrics::FONT_CAPTION)
-                        .color(palette.muted),
-                );
-                ui.horizontal(|ui| {
-                    if ui.button(i18n::t("export_workspace")).clicked() {
+                setting_row(ui, row.title, row.description, palette, |ui| {
+                    if ui.button("Export content?").clicked() {
                         commands.push(Command::ExportWorkspace);
                     }
-                    if ui.button(i18n::t("export_members")).clicked() {
-                        commands.push(Command::ExportMembers);
-                    }
                 });
-                if let Some(status) = &settings.status {
-                    ui.label(
-                        egui::RichText::new(status)
-                            .size(metrics::FONT_MICRO)
-                            .color(palette.accent),
-                    );
-                }
-                ui.add_space(metrics::SPACE_10);
             }
-            _ => {}
+            "danger_zone" => deletion(ui, ws, view, row, palette, commands),
+            "workspace_id" => {
+                setting_row(ui, row.title, row.description, palette, |ui| {
+                    let (rect, copy) =
+                        ui.allocate_exact_size(egui::Vec2::splat(23.0), egui::Sense::click());
+                    let copy = copy.on_hover_text("Copy workspace ID");
+                    draw_material_icon(ui.painter(), rect, ICON_CONTENT_COPY, palette.text);
+                    if copy.clicked() {
+                        ui.ctx().copy_text(ws.settings.id.clone());
+                    }
+                    ui.add(egui::Label::new(&ws.settings.id).truncate())
+                        .on_hover_text(&ws.settings.id);
+                });
+            }
+            _ => {
+                let value = match row.id {
+                    "workspace_digest" => &mut ws.settings.allow_workspace_digest,
+                    "people_directory" => &mut ws.settings.people_directory,
+                    "recent_activity" => &mut ws.settings.recent_activity,
+                    "hover_cards" => &mut ws.settings.hover_cards,
+                    "sidebar_library" => &mut ws.settings.sidebar_library,
+                    "sidebar_favorites" => &mut ws.settings.sidebar_favorites,
+                    "sidebar_private" => &mut ws.settings.sidebar_private,
+                    "sidebar_invite" => &mut ws.settings.sidebar_invite,
+                    _ => continue,
+                };
+                if setting_row(ui, row.title, row.description, palette, |ui| {
+                    setting_switch(ui, row, *value, palette)
+                }) {
+                    *value = !*value;
+                }
+            }
         }
     }
+    if !sidebar && let Some(status) = &view.settings.status {
+        ui.colored_label(palette.muted, status);
+    }
+}
+
+fn landing_picker(
+    ui: &mut egui::Ui,
+    ws: &mut Workspace,
+    row: &SettingsRow,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    setting_row(ui, row.title, row.description, palette, |ui| {
+        let selected_id = ws.settings.landing_page.clone();
+        let current = selected_id.as_deref();
+        let title = current
+            .and_then(|id| ws.page(id))
+            .filter(|page| !page.trashed && !page.archived)
+            .map_or("Select page", |page| &page.title);
+        let button = ui.add(egui::Button::new(format!("{title}  ?")).truncate());
+        let id = button.id.with("filter");
+        if button.clicked() {
+            remember_text(ui, id, String::new());
+        }
+        egui::Popup::menu(&button)
+            .align(egui::RectAlign::BOTTOM_END)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_width(260.0);
+                let mut query = temporary_text(ui, id, "");
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut query)
+                        .hint_text("Filter pages?")
+                        .desired_width(f32::INFINITY),
+                );
+                if button.clicked() {
+                    search.request_focus();
+                }
+                remember_text(ui, id, query.clone());
+                let term = query.trim().to_lowercase();
+                let mut selected = None;
+                egui::ScrollArea::vertical()
+                    .max_height(220.0)
+                    .show(ui, |ui| {
+                        for page in ws
+                            .pages
+                            .iter()
+                            .filter(|page| !page.archived && !page.trashed)
+                        {
+                            let path = ws.breadcrumbs(&page.id).join(" / ");
+                            if !page.title.to_lowercase().contains(&term)
+                                && !path.to_lowercase().contains(&term)
+                            {
+                                continue;
+                            }
+                            let label = if page.icon.is_empty() {
+                                page.title.clone()
+                            } else {
+                                format!("{}  {}", page.icon, page.title)
+                            };
+                            let response = ui.selectable_label(current == Some(&page.id), label);
+                            if response.on_hover_text(path).clicked() {
+                                selected = Some(page.id.clone());
+                            }
+                        }
+                    });
+                ui.separator();
+                if ui.button("Create landing page").clicked() {
+                    commands.push(Command::CreateLandingPage);
+                    ui.close();
+                }
+                if current.is_some() && ui.button("Clear selection").clicked() {
+                    ws.settings.landing_page = None;
+                    ui.close();
+                }
+                if let Some(id) = selected {
+                    ws.settings.landing_page = Some(id);
+                    ui.close();
+                }
+            });
+    });
+}
+
+fn domains(ui: &mut egui::Ui, ws: &mut Workspace, row: &SettingsRow, palette: &Palette) {
+    setting_row(ui, row.title, row.description, palette, |ui| {
+        let id = ui.scope_id().with("allowed_domains");
+        let mut draft = temporary_text(ui, id, "");
+        let normalized = normalize_email_domain(&draft);
+        let add = ui
+            .add_enabled(normalized.is_some(), egui::Button::new("Add"))
+            .clicked();
+        let field = ui.add(
+            egui::TextEdit::singleline(&mut draft)
+                .hint_text("example.com")
+                .desired_width((ui.available_width() - 8.0).max(20.0)),
+        );
+        let enter = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        if (add || enter)
+            && let Some(domain) = normalize_email_domain(&draft)
+        {
+            if !ws
+                .settings
+                .allowed_domains
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(&domain))
+            {
+                ws.settings.allowed_domains.push(domain);
+            }
+            draft.clear();
+        }
+        remember_text(ui, id, draft);
+    });
+    let mut remove = None;
+    for (index, value) in ws.settings.allowed_domains.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.monospace(value);
+            if ui.small_button("Remove").clicked() {
+                remove = Some(index);
+            }
+        });
+    }
+    if let Some(index) = remove {
+        ws.settings.allowed_domains.remove(index);
+    }
+}
+
+fn deletion(
+    ui: &mut egui::Ui,
+    ws: &Workspace,
+    view: &ViewState,
+    row: &SettingsRow,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    let id = egui::Id::unique(("delete_workspace", &ws.settings.id));
+    let description = if view.server.connected {
+        "Workspace deletion on a self-hosted server is managed by the server operator."
+    } else if view.workspaces.len() <= 1 {
+        "Keep at least one local workspace on this device."
+    } else {
+        row.description
+    };
+    let enabled = !view.server.connected
+        && view.workspaces.len() > 1
+        && view
+            .workspaces
+            .iter()
+            .any(|workspace| workspace.id == ws.settings.id);
+    let open = setting_row(ui, row.title, description, palette, |ui| {
+        ui.add_enabled(
+            enabled,
+            egui::Button::new(egui::RichText::new("Delete workspace?").color(palette.danger)),
+        )
+        .clicked()
+    });
+    let mut draft = if open {
+        Some(String::new())
+    } else {
+        ui.ctx().data(|data| data.get_temp::<String>(id))
+    };
+    let ctx = ui.ctx().clone();
+    if enabled && let Some(text) = &mut draft {
+        let modal = egui::Modal::new(id)
+            .frame(popover_frame(palette))
+            .show(&ctx, |ui| {
+                ui.set_width(340.0_f32.min(ctx.viewport_rect().width() - 28.0));
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::Vec2::splat(24.0), egui::Sense::hover());
+                draw_error(ui.painter(), rect, palette.danger);
+                ui.heading("Delete this workspace?");
+                ui.label("This removes its pages and settings from the local workspace catalog.");
+                ui.label(format!("Type {} to confirm.", ws.name));
+                let response =
+                    ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+                if open {
+                    response.request_focus();
+                }
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            text == &ws.name,
+                            egui::Button::new(
+                                egui::RichText::new("Delete workspace").color(palette.danger),
+                            ),
+                        )
+                        .clicked()
+                    {
+                        commands.push(Command::DeleteWorkspace(
+                            ws.settings.id.clone(),
+                            text.clone(),
+                        ));
+                        return true;
+                    }
+                    ui.button("Cancel").clicked()
+                })
+                .inner
+            });
+        if modal.inner || modal.should_close() {
+            draft = None;
+        }
+    }
+    if let Some(draft) = draft {
+        remember_text(ui, id, draft);
+    } else {
+        ctx.data_mut(|data| data.remove_temp::<String>(id));
+    }
+}
+
+fn temporary_text(ui: &egui::Ui, id: egui::Id, initial: &str) -> String {
+    ui.ctx()
+        .data(|data| data.get_temp(id).unwrap_or_else(|| initial.to_owned()))
+}
+
+fn remember_text(ui: &egui::Ui, id: egui::Id, value: String) {
+    ui.ctx().data_mut(|data| data.insert_temp(id, value));
 }

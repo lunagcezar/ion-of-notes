@@ -6,6 +6,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Workspace settings ? spec-206
+
+- General adds a workspace icon picker, searchable landing page, digest policy, registration domains, content export, directory preferences and a copyable workspace ID.
+- Sidebar settings control existing navigation shortcuts. People lists guests, members and workspace groups.
+- Local workspace removal requires its exact name and keeps at least one workspace on the device.
+
 ### Profile photo and email setup ? spec-205
 
 - Activate the profile avatar to choose a photo. Its context menu removes an existing photo.
