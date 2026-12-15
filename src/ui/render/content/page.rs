@@ -31,9 +31,9 @@ use crate::ui::constants::{
     CONTENT_BOTTOM_SPACE, CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN, CONTENT_GUTTER,
     CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE, FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE,
     FLOATING_LINES_SIZE, FLOATING_LINES_TOP, FONT_CAPTION, FONT_PAGE_TITLE, FONT_ROW, ICON_RADIUS,
-    ICON_SIZE, PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM,
-    PAGE_TITLE_GAP, PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_16,
-    SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36, STROKE_HAIRLINE,
+    ICON_SIZE, PAGE_DISCUSSION_GAP, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM, PAGE_TITLE_GAP,
+    PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_16, SPACE_18,
+    SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36, STROKE_HAIRLINE,
 };
 pub(crate) fn render_content(
     ui: &mut egui::Ui,
@@ -53,7 +53,6 @@ pub(crate) fn render_content(
     let gutter = CONTENT_GUTTER;
     let pad = ((full_width - column_width) / 2.0 - gutter).max(0.0);
     render_page_bar(ui, ws, view, palette, commands);
-    ui.separator();
 
     if view.library_open {
         render_library(ui, ws, view, palette, commands);
@@ -61,15 +60,17 @@ pub(crate) fn render_content(
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                if let Some(page) = ws.page(&view.current_page) {
-                    crate::ui::cover::render_cover(ui, page, &ws.settings.id, palette, commands);
-                }
+                let cover = ws.page(&view.current_page).and_then(|page| {
+                    crate::ui::cover::render_cover(ui, page, &ws.settings.id, palette, commands)
+                });
                 ui.horizontal_top(|ui| {
                     ui.add_space(pad);
                     ui.vertical(|ui| {
                         ui.set_width(column_width + gutter);
-                        ui.add_space(CONTENT_TOP_SPACE);
-                        render_page(ui, ws, view, column_width, gutter, palette, commands);
+                        if cover.is_none() {
+                            ui.add_space(CONTENT_TOP_SPACE);
+                        }
+                        render_page(ui, ws, view, column_width, gutter, cover, palette, commands);
                         ui.add_space(CONTENT_BOTTOM_SPACE);
                     });
                 });
@@ -116,6 +117,12 @@ fn render_page_bar(
         Vec2::new(ui.available_width(), BREADCRUMB_HEIGHT),
         Sense::hover(),
     );
+    ui.painter().hline(
+        bar.x_range(),
+        bar.bottom() - STROKE_HAIRLINE / 2.0,
+        Stroke::new(STROKE_HAIRLINE, palette.border),
+    );
+    // Paint the divider inside the same rectangle used to center the controls.
     let band = bar.shrink2(Vec2::new(
         BREADCRUMB_PADDING,
         (BREADCRUMB_HEIGHT - BREADCRUMB_ACTION_HEIGHT) / 2.0,
@@ -276,6 +283,9 @@ fn crumb_chain<'a>(ws: &'a Workspace, id: &str) -> Vec<&'a crate::model::Page> {
     chain
 }
 
+const BREADCRUMB_MENU_WIDTH: f32 = 224.0;
+const BREADCRUMB_MENU_ROW: f32 = 28.0;
+
 fn breadcrumb_menu(
     button: &egui::Response,
     ws: &Workspace,
@@ -287,11 +297,9 @@ fn breadcrumb_menu(
 ) {
     egui::Popup::menu(button)
         .align(egui::RectAlign::BOTTOM_START)
+        .width(BREADCRUMB_MENU_WIDTH)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| {
-            ui.set_min_width(210.0);
-            breadcrumb_level(ui, ws, view, parent, grouped, palette, commands);
-        });
+        .show(|ui| breadcrumb_level(ui, ws, view, parent, grouped, palette, commands));
 }
 
 fn breadcrumb_level(
@@ -312,6 +320,7 @@ fn breadcrumb_level(
     if grouped {
         pages.sort_by_key(|page| !view.library_shared.contains(&page.id));
     }
+    ui.set_width(BREADCRUMB_MENU_WIDTH);
     let key = ui
         .scope_id()
         .with(("all_breadcrumb_pages", &ws.settings.id, parent));
@@ -337,40 +346,19 @@ fn breadcrumb_level(
                     );
                     headline = Some(shared);
                 }
-                ui.push_id(&page.id, |ui| {
-                    ui.horizontal(|ui| {
-                        let link = breadcrumb_chip(ui, &page.icon, &page.title, palette);
-                        if link.clicked() {
-                            commands.push(Command::SelectPage(page.id.clone()));
-                            egui::Popup::close_all(ui.ctx());
-                        }
-                        let has_children = ws
-                            .children(Some(&page.id))
-                            .into_iter()
-                            .any(|child| !child.trashed && !child.archived);
-                        if has_children {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.menu_button("›", |ui| {
-                                        ui.set_min_width(210.0);
-                                        breadcrumb_level(
-                                            ui,
-                                            ws,
-                                            view,
-                                            Some(&page.id),
-                                            false,
-                                            palette,
-                                            commands,
-                                        );
-                                    })
-                                    .response
-                                    .on_hover_text("Browse subpages");
-                                },
-                            );
-                        }
+                let has_children = ws
+                    .children(Some(&page.id))
+                    .into_iter()
+                    .any(|child| !child.trashed && !child.archived);
+                let response = breadcrumb_menu_row(ui, page, has_children, palette);
+                if response.clicked() {
+                    commands.push(Command::SelectPage(page.id.clone()));
+                    egui::Popup::close_all(ui.ctx());
+                } else if has_children {
+                    egui::containers::menu::SubMenu::new().show(ui, &response, |ui| {
+                        breadcrumb_level(ui, ws, view, Some(&page.id), false, palette, commands);
                     });
-                });
+                }
             }
         });
     if count < pages.len()
@@ -379,6 +367,67 @@ fn breadcrumb_level(
             .clicked()
     {
         ui.ctx().data_mut(|data| data.insert_temp(key, true));
+    }
+}
+
+fn breadcrumb_menu_row(
+    ui: &mut egui::Ui,
+    page: &crate::model::Page,
+    has_children: bool,
+    palette: &Palette,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(
+            ui.available_width().min(BREADCRUMB_MENU_WIDTH),
+            BREADCRUMB_MENU_ROW,
+        ),
+        Sense::click(),
+    );
+    let submenu = egui::containers::menu::SubMenu::id_from_widget_id(response.id);
+    if response.hovered() || response.has_focus() || egui::Popup::is_id_open(ui.ctx(), submenu) {
+        ui.painter().rect_filled(rect, ICON_RADIUS, palette.hover);
+    }
+    let icon_rect = Rect::from_center_size(
+        Pos2::new(rect.left() + SPACE_16, rect.center().y),
+        Vec2::splat(BREADCRUMB_ICON_SIZE),
+    );
+    draw_page_icon(ui.painter(), icon_rect, &page.icon, palette, false);
+    let text_left = icon_rect.right() + SPACE_6;
+    let trailing = if has_children { SPACE_26 } else { SPACE_8 };
+    let label = egui::WidgetText::from(egui::RichText::new(&page.title).size(FONT_ROW))
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            (rect.right() - trailing - text_left).max(1.0),
+            egui::FontSelection::Default,
+        );
+    let truncated = label.elided;
+    paint_bar_label(
+        ui.painter(),
+        label,
+        text_left,
+        rect.center().y,
+        palette.text,
+    );
+    if has_children {
+        let chevron = Rect::from_center_size(
+            Pos2::new(rect.right() - SPACE_12, rect.center().y),
+            Vec2::splat(BREADCRUMB_ICON_SIZE),
+        );
+        crate::ui::icons::draw_material_icon(
+            ui.painter(),
+            chevron,
+            egui_material_icons::icons::ICON_CHEVRON_RIGHT,
+            palette.muted,
+        );
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), &page.title)
+    });
+    if truncated {
+        response.on_hover_text(&page.title)
+    } else {
+        response
     }
 }
 
@@ -602,6 +651,7 @@ pub(in crate::ui::render) fn render_page(
     view: &ViewState,
     width: f32,
     gutter: f32,
+    cover: Option<Rect>,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -641,9 +691,41 @@ pub(in crate::ui::render) fn render_page(
         ui.add_space(gutter);
         ui.vertical(|ui| {
             ui.set_width(width);
+            if !page.icon.trim().is_empty() {
+                let size = Vec2::splat(PAGE_ICON_SIZE);
+                let (icon_rect, icon_response) = if let Some(cover) = cover {
+                    let anchor = ui.next_widget_position();
+                    let rect = Rect::from_center_size(
+                        Pos2::new(anchor.x + PAGE_ICON_SIZE / 2.0, cover.bottom()),
+                        size,
+                    );
+                    ui.add_space((rect.bottom() - anchor.y).max(0.0));
+                    let response = ui.interact(
+                        rect,
+                        ui.scope_id().with("overlapping_page_icon"),
+                        Sense::click(),
+                    );
+                    (rect, response)
+                } else {
+                    ui.allocate_exact_size(size, Sense::click())
+                };
+                draw_page_icon(ui.painter(), icon_rect, &page.icon, palette, false);
+                if icon_response
+                    .on_hover_text("Change icon")
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    commands.push(Command::OpenIconPicker);
+                }
+                ui.add_space(PAGE_TITLE_GAP);
+            } else if cover.is_some() {
+                ui.add_space(SPACE_16);
+            }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_6;
-                if header_action(ui, draw_emoji, i18n::t("add_icon"), palette).clicked() {
+                if page.icon.trim().is_empty()
+                    && header_action(ui, draw_emoji, i18n::t("add_icon"), palette).clicked()
+                {
                     commands.push(Command::OpenIconPicker);
                 }
                 if page.cover.is_none()
@@ -659,29 +741,6 @@ pub(in crate::ui::render) fn render_page(
                 }
             });
             ui.add_space(SPACE_8);
-            if !page.icon.trim().is_empty() {
-                let (icon_rect, icon_response) =
-                    ui.allocate_exact_size(Vec2::splat(PAGE_ICON_SIZE), Sense::click());
-                draw_page_icon(
-                    ui.painter(),
-                    icon_rect,
-                    &page_icon_letter(&page.icon, &page.title),
-                    palette,
-                    true,
-                );
-                if icon_response.hovered() {
-                    ui.painter().rect_stroke(
-                        icon_rect,
-                        CornerRadius::same(PAGE_ICON_RADIUS),
-                        Stroke::new(STROKE_HAIRLINE, palette.border),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-                if icon_response.on_hover_text("Change icon").clicked() {
-                    commands.push(Command::OpenIconPicker);
-                }
-                ui.add_space(PAGE_TITLE_GAP);
-            }
             let _ = ui.add(
                 egui::TextEdit::singleline(&mut page.title)
                     .font(strong_font(FONT_PAGE_TITLE))

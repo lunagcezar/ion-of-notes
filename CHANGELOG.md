@@ -6,6 +6,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Desktop navigation alignment - spec-212
+
+- Center the page controls against the visible header divider.
+- Bound breadcrumb menus, truncate long titles and open child menus on row hover.
+- Keep Library rows inside the table pane and align page icons across the lower cover edge.
+
 ### Desktop page covers — spec-211
 
 - Add full-width covers from a procedural gradient gallery, custom gradients, file and clipboard images, or HTTPS links.

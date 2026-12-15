@@ -46,23 +46,34 @@ pub(super) fn render_library(
     {
         match view.peek_mode {
             PeekMode::Side => {
-                let full = ui.available_width();
-                let height = ui.available_height();
-                let peek_w = (full * 0.42).clamp(360.0, 620.0);
-                let table_w = (full - peek_w - 1.0).max(320.0);
-                ui.horizontal_top(|ui| {
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(table_w, height),
-                        Layout::top_down(egui::Align::Min),
-                        |ui| render_library_table(ui, ws, view, palette, commands),
-                    );
-                    ui.separator();
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(peek_w, height),
-                        Layout::top_down(egui::Align::Min),
-                        |ui| render_peek_pane(ui, ws, view, palette, commands, peek_w),
-                    );
-                });
+                let (bounds, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+                let split = bounds.left() + (bounds.width() * 0.55).round();
+                let divider = metrics::STROKE_HAIRLINE;
+                let table = Rect::from_min_max(bounds.min, egui::pos2(split, bounds.bottom()));
+                let peek =
+                    Rect::from_min_max(egui::pos2(split + divider, bounds.top()), bounds.max);
+                let layout = Layout::top_down(egui::Align::Min);
+                let mut table_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("library_table_pane")
+                        .max_rect(table)
+                        .layout(layout),
+                );
+                table_ui.set_clip_rect(ui.clip_rect().intersect(table));
+                render_library_table(&mut table_ui, ws, view, palette, commands);
+                ui.painter().vline(
+                    split + divider / 2.0,
+                    bounds.y_range(),
+                    Stroke::new(divider, palette.border),
+                );
+                let mut peek_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("library_side_peek")
+                        .max_rect(peek)
+                        .layout(layout),
+                );
+                peek_ui.set_clip_rect(ui.clip_rect().intersect(peek));
+                render_peek_pane(&mut peek_ui, ws, view, palette, commands, peek.width());
             }
             PeekMode::Center => {
                 render_library_table(ui, ws, view, palette, commands);
@@ -294,17 +305,11 @@ fn render_library_table(
                                 FontId::proportional(metrics::FONT_ROW),
                                 palette.text,
                             );
-                        ui.painter().text(
-                            rect.min
-                                + Vec2::new(
-                                    name_w + metrics::LIBRARY_COLUMN_GAP,
-                                    metrics::LIBRARY_ROW_HEIGHT / 2.0,
-                                ),
-                            Align2::LEFT_CENTER,
-                            &view.library_owner,
-                            FontId::proportional(metrics::FONT_CAPTION),
-                            palette.muted,
+                        let created = Rect::from_min_size(
+                            egui::pos2(rect.left() + name_w, rect.top()),
+                            egui::vec2(created_w, rect.height()),
                         );
+                        paint_library_cell(ui, created, &view.library_owner, palette);
                         let source = Rect::from_min_size(
                             egui::pos2(rect.left() + name_w + created_w, rect.top()),
                             egui::vec2(source_w, rect.height()),
@@ -356,16 +361,13 @@ fn render_library_table(
                                 palette.muted,
                             );
                         }
-                        ui.painter().text(
-                            rect.min
-                                + Vec2::new(
-                                    name_w + created_w + source_w + metrics::LIBRARY_COLUMN_GAP,
-                                    metrics::LIBRARY_ROW_HEIGHT / 2.0,
-                                ),
-                            Align2::LEFT_CENTER,
-                            view.settings.timestamp(&page.updated_at),
-                            FontId::proportional(metrics::FONT_CAPTION),
-                            palette.muted,
+                        let edited =
+                            Rect::from_min_max(egui::pos2(source.right(), rect.top()), rect.max);
+                        paint_library_cell(
+                            ui,
+                            edited,
+                            &view.settings.timestamp(&page.updated_at),
+                            palette,
                         );
                         ui.painter().hline(
                             rect.x_range(),
@@ -465,6 +467,21 @@ fn render_library_table(
     });
 }
 
+fn paint_library_cell(ui: &egui::Ui, rect: Rect, text: &str, palette: &Palette) {
+    let left = rect.left() + metrics::LIBRARY_COLUMN_GAP;
+    let galley = egui::WidgetText::from(egui::RichText::new(text).size(metrics::FONT_CAPTION))
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            (rect.right() - left).max(1.0),
+            egui::FontSelection::Default,
+        );
+    let top = rect.center().y - galley.size().y / 2.0;
+    ui.painter()
+        .with_clip_rect(rect)
+        .galley(egui::pos2(left, top), galley, palette.muted);
+}
+
 fn render_peek_pane(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
@@ -530,15 +547,15 @@ fn render_peek_pane(
     let mut peek_view = view.clone();
     peek_view.current_page = id;
     peek_view.peek_page = None;
-    let width = (pane_width - 96.0).max(260.0);
+    let width = (pane_width - 48.0).max(1.0);
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_width(pane_width);
-            if let Some(page) = ws.page(&peek_view.current_page) {
-                crate::ui::cover::render_cover(ui, page, &ws.settings.id, palette, commands);
-            }
-            super::content::render_page(ui, ws, &peek_view, width, 24.0, palette, commands);
+            let cover = ws.page(&peek_view.current_page).and_then(|page| {
+                crate::ui::cover::render_cover(ui, page, &ws.settings.id, palette, commands)
+            });
+            super::content::render_page(ui, ws, &peek_view, width, 24.0, cover, palette, commands);
         });
 }
 

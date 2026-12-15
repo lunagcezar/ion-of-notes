@@ -93,14 +93,14 @@ pub(super) fn render_cover(
     workspace_id: &str,
     palette: &Palette,
     commands: &mut Vec<Command>,
-) {
+) -> Option<Rect> {
     let asset = image(ui.ctx(), page);
     let gradient = match page.cover_design {
         Some(CoverDesign::Gradient(design)) => Some(design),
         _ => None,
     };
     if asset.is_none() && gradient.is_none() && page.cover.is_none() {
-        return;
+        return None;
     }
     let width = ui.available_width();
     let height = (width * 0.26).clamp(120.0, PAGE_COVER_HEIGHT);
@@ -233,4 +233,5 @@ pub(super) fn render_cover(
             data.remove_temp::<f32>(key);
         }
     });
+    Some(rect)
 }

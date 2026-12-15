@@ -99,6 +99,21 @@ fn page_header_aligns_the_ink_and_highlights_the_entire_share_control() {
     for rect in crumbs.into_iter().chain([share, share_icon]).chain(actions) {
         assert!((rect.center().y - y).abs() <= 0.75, "{rect:?} vs {y}");
     }
+    let divider = shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::LineSegment {
+                points: [start, end],
+                ..
+            } if end.x - start.x > 600.0 && start.y > y && start.y == end.y => Some(start.y),
+            _ => None,
+        })
+        .min_by(f32::total_cmp)
+        .expect("bottom edge of page bar");
+    assert!(
+        ((divider - y) - 18.0).abs() <= 1.0,
+        "header center {y}, divider {divider}"
+    );
     for pair in actions.windows(2) {
         assert!(pair[1].center().x - pair[0].center().x >= 34.0);
     }
@@ -2857,4 +2872,134 @@ fn library_disclosure_expands_children_and_the_source_opens_the_parent() {
         text_shape(std::iter::once(&shape.shape), "A library parent")
             .is_some_and(|text| text.pos.x > 250.0 && text.pos.y < 75.0)
     }));
+}
+
+#[test]
+fn breadcrumb_opens_children_on_row_hover_and_click_navigates() {
+    let mut workspace = Workspace::new("Hover menu fixture");
+    let parent = Page::new("hover-parent", "Browse this branch", "");
+    let mut child = Page::new("hover-child", "Nested hover destination", "");
+    child.parent = Some(parent.id.clone());
+    workspace.add_page(parent).unwrap();
+    workspace.add_page(child).unwrap();
+    let (_, mut render) = desktop_preview(workspace, 800.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let menu = click_preview(&mut render, preview_text(&frame, "Hover menu fixture"));
+    let row = menu
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Browse this branch"))
+        .find(|text| (75.0..190.0).contains(&text.pos.y) && text.pos.x > 250.0)
+        .expect("breadcrumb menu row");
+    let point = row.pos + row.galley.rect.center().to_vec2();
+    assert!(frame_bounds(&menu, point).width() < 275.0);
+    render(vec![egui::Event::PointerMoved(point)]);
+    let hovered = render(vec![]);
+    assert!(hovered.shapes.iter().any(|shape| {
+        text_shape(std::iter::once(&shape.shape), "Nested hover destination")
+            .is_some_and(|text| text.pos.x > point.x + 120.0)
+    }));
+    let clicked = click_preview(&mut render, point);
+    assert!(clicked.shapes.iter().any(|shape| {
+        text_shape(std::iter::once(&shape.shape), "Browse this branch")
+            .is_some_and(|text| text.pos.y < 80.0 && text.pos.x > 300.0)
+    }));
+}
+
+#[test]
+fn the_cover_edge_centers_the_icon_above_page_actions() {
+    use ion_of_notes::model::{CoverDesign, CoverGradient};
+    let mut workspace = Workspace::new("Cover edge fixture");
+    let mut page = Page::new("edge", "Icon placement", "X");
+    page.cover_design = Some(CoverDesign::Gradient(CoverGradient {
+        start: [10, 20, 30],
+        end: [100, 110, 120],
+        angle: 0,
+    }));
+    workspace.add_page(page).unwrap();
+    let (_, mut render) = desktop_preview(workspace, 830.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let cover = frame
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Mesh(mesh) if mesh.vertices.len() == 169 => Some(mesh.calc_bounds()),
+            _ => None,
+        })
+        .expect("gradient cover");
+    let icon = frame
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "X"))
+        .find(|text| text.galley.mesh_bounds.height() > 20.0)
+        .expect("page icon");
+    let ink = icon.galley.mesh_bounds.translate(icon.pos.to_vec2());
+    assert!(
+        (ink.center().y - cover.bottom()).abs() <= 2.0,
+        "icon {ink:?}, cover {cover:?}"
+    );
+    assert!(preview_text(&frame, &ion_of_notes::i18n::t("add_comment_action")).y > ink.bottom());
+}
+
+#[test]
+fn library_side_peek_keeps_column_text_inside_the_table_pane() {
+    let mut workspace = Workspace::new("Side peek fixture");
+    let mut page = Page::new("side-page", "Inspect this page", "");
+    page.updated_at = "Long timestamp in the Library row".into();
+    workspace.add_page(page).unwrap();
+    let (_, mut render) = desktop_preview(workspace, 830.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let library = click_preview(
+        &mut render,
+        preview_text(&frame, &ion_of_notes::i18n::t("library")),
+    );
+    let row = library
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            text_shape(std::iter::once(&shape.shape), "Inspect this page")
+                .filter(|text| text.pos.x > 280.0 && text.pos.y > 120.0)
+        })
+        .expect("Library row");
+    let peek = click_preview(&mut render, row.pos + row.galley.rect.center().to_vec2());
+    let divider = peek
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::LineSegment {
+                points: [start, end],
+                ..
+            } if start.x == end.x
+                && (650.0..1000.0).contains(&start.x)
+                && end.y - start.y > 300.0 =>
+            {
+                Some(start.x)
+            }
+            _ => None,
+        })
+        .expect("side peek divider");
+    let timestamp = peek
+        .shapes
+        .iter()
+        .find(|shape| {
+            text_shape(
+                std::iter::once(&shape.shape),
+                "Long timestamp in the Library row",
+            )
+            .is_some()
+        })
+        .expect("Library timestamp");
+    assert!(timestamp.clip_rect.right() <= divider);
+    let title = peek
+        .shapes
+        .iter()
+        .find(|shape| {
+            text_shape(std::iter::once(&shape.shape), "Inspect this page")
+                .is_some_and(|text| text.pos.x > divider && text.galley.mesh_bounds.height() > 18.0)
+        })
+        .expect("side peek page title");
+    assert!(title.clip_rect.left() >= divider);
 }
