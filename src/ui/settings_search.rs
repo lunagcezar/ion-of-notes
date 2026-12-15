@@ -202,16 +202,16 @@ const NOTIFICATION_ROWS: &[SettingsRow] = &[
         description: "Preview the banner in this window.",
     },
     SettingsRow {
+        id: "email_delivery",
+        section: "Email notifications",
+        title: "Delivery status",
+        description: "This workspace sends notification email through Resend.",
+    },
+    SettingsRow {
         id: "email_activity",
         section: "Email notifications",
         title: "Replies and mentions",
         description: "Receive email when someone mentions you or replies to a discussion you participate in.",
-    },
-    SettingsRow {
-        id: "email_pages",
-        section: "Email notifications",
-        title: "Page updates",
-        description: "Page update digests are unavailable on this server version.",
     },
     SettingsRow {
         id: "email_digest",

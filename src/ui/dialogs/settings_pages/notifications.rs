@@ -26,13 +26,33 @@ pub(in crate::ui::dialogs) fn render_notifications(
     let mut section = "";
     let mut device = settings.device.clone();
     let account = settings.account.profile.as_ref();
+    let delivery = if account.is_some_and(|profile| profile.email_delivery_available) {
+        (
+            "Resend is configured on your server. Send a test email to check delivery.",
+            "Configured",
+        )
+    } else if settings.account.busy {
+        ("Checking email delivery on your server.", "Checking?")
+    } else if account.is_none_or(|profile| profile.email.is_empty()) {
+        (
+            "Sign in to a self-hosted server to receive notification email.",
+            "Sign-in required",
+        )
+    } else {
+        (
+            "Ask your server administrator to configure RESEND_API_KEY and ION_OF_NOTES_EMAIL_FROM.",
+            "Setup required",
+        )
+    };
     for row in rows {
         if row.section != section {
             section = row.section;
             section_heading(ui, section, palette);
         }
         let email_test = account.and_then(|profile| profile.email_test);
-        let description = if row.id == "email_test" {
+        let description = if row.id == "email_delivery" {
+            delivery.0
+        } else if row.id == "email_test" {
             match email_test {
                 Some(EmailTestStatus::Queued) => "Waiting for the email provider.",
                 Some(EmailTestStatus::Accepted) => {
@@ -63,6 +83,9 @@ pub(in crate::ui::dialogs) fn render_notifications(
                     commands.push(Command::PreviewNotification);
                 }
             }
+            "email_delivery" => {
+                ui.colored_label(palette.muted, delivery.1);
+            }
             "email_activity" | "email_digest" => {
                 let digest = row.id == "email_digest";
                 let enabled = account.is_some_and(|profile| {
@@ -84,15 +107,6 @@ pub(in crate::ui::dialogs) fn render_notifications(
                             commands.push(Command::Account(action));
                         }
                     });
-                } else {
-                    ui.colored_label(
-                        palette.muted,
-                        if settings.account.busy {
-                            "Loading…"
-                        } else {
-                            "Delivery unavailable"
-                        },
-                    );
                 }
             }
             "email_test" => {
@@ -114,8 +128,6 @@ pub(in crate::ui::dialogs) fn render_notifications(
                         };
                         commands.push(Command::Account(action));
                     }
-                } else {
-                    ui.colored_label(palette.muted, "Delivery unavailable");
                 }
             }
             _ => {}

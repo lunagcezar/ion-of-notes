@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Profile photo and email setup ? spec-205
+
+- Activate the profile avatar to choose a photo. Its context menu removes an existing photo.
+- Notifications explains the server sign-in and Resend configuration requirements and shows the delivery test when the provider is configured.
+
 ### Test notification email — spec-204
 
 - Verify email delivery from desktop and browser settings using the signed-in

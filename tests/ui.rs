@@ -2597,3 +2597,11 @@ fn preferences_find_device_controls_and_format_dates_in_utc() {
         "2026-12-15 00:18",
     );
 }
+
+#[test]
+fn email_settings_expose_delivery_setup_without_placeholder_controls() {
+    let rows = ion_of_notes::ui::rows_for("Notifications");
+    assert!(rows.iter().any(|row| row.id == "email_delivery"));
+    assert!(rows.iter().any(|row| row.id == "email_test"));
+    assert!(!rows.iter().any(|row| row.id == "email_pages"));
+}

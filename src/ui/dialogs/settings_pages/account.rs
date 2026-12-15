@@ -5,7 +5,7 @@ use super::super::super::commands::Command;
 use super::super::super::constants::{
     FONT_CAPTION, SETTINGS_CONTROL_WIDTH, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, SPACE_46,
 };
-use super::super::super::icons::draw_error;
+use super::super::super::icons::{draw_error, draw_pen};
 use super::super::super::palette::Palette;
 use super::super::super::settings_search::SettingsRow;
 use super::super::super::widgets::popover_frame;
@@ -69,20 +69,47 @@ pub(in crate::ui::dialogs) fn render_account(
                             {
                                 commands.push(Command::Account(AccountAction::Rename(name)));
                             }
-                            ui.horizontal_wrapped(|ui| {
-                                if ui.button("Choose photo…").clicked() {
-                                    commands.push(Command::PickAccountAvatar);
-                                }
-                                if profile.avatar.is_some() && ui.button("Remove photo").clicked() {
-                                    commands.push(Command::Account(AccountAction::Avatar(None)));
-                                }
-                            });
                         });
                         let center =
                             egui::pos2(slot.left() + SPACE_46 / 2.0, form.response.rect.center().y);
                         let avatar =
                             egui::Rect::from_center_size(center, egui::Vec2::splat(SPACE_46));
                         paint_avatar(account, ui.painter(), avatar, &profile.name, palette);
+                        let action = ui
+                            .interact(
+                                avatar,
+                                ui.scope_id().with("change_profile_photo"),
+                                egui::Sense::click(),
+                            )
+                            .on_hover_text("Change profile photo")
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        action.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                ui.is_enabled(),
+                                "Change profile photo",
+                            )
+                        });
+                        if action.hovered() || action.has_focus() {
+                            let badge = egui::Rect::from_center_size(
+                                avatar.right_bottom() - egui::Vec2::splat(SPACE_8),
+                                egui::Vec2::splat(SPACE_16),
+                            );
+                            ui.painter()
+                                .circle_filled(badge.center(), SPACE_8, palette.hover);
+                            draw_pen(ui.painter(), badge.shrink(2.0), palette.text);
+                        }
+                        if action.clicked() {
+                            commands.push(Command::PickAccountAvatar);
+                        }
+                        if profile.avatar.is_some() {
+                            action.context_menu(|ui| {
+                                if ui.button("Remove photo").clicked() {
+                                    commands.push(Command::Account(AccountAction::Avatar(None)));
+                                    ui.close();
+                                }
+                            });
+                        }
                     });
                     ui.add_space(SPACE_16);
                 }
