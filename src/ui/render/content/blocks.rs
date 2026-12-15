@@ -607,14 +607,20 @@ pub(super) fn render_block(
                         .galley
                         .pos_from_cursor(range.primary)
                         .translate(output.galley_pos.to_vec2());
+                    let selection_rect =
+                        super::selection_rects(&output.galley, chars.start.0, chars.end.0)
+                            .into_iter()
+                            .map(|rect| rect.translate(output.galley_pos.to_vec2()))
+                            .reduce(Rect::union)
+                            .unwrap_or(cursor_rect);
                     ui.ctx().data_mut(|data| {
-                        data.insert_temp(egui::Id::unique("block_text_anchor"), cursor_rect);
+                        data.insert_temp(egui::Id::unique("block_text_anchor"), selection_rect);
                     });
                     *text_selection.borrow_mut() = Some(TextSelection {
                         block: block_id_for_edit.clone(),
                         start: chars.start.0,
                         end: chars.end.0,
-                        rect: cursor_rect,
+                        rect: selection_rect,
                     });
                     if view.inline_selection.as_ref() != Some(&selection) {
                         pending_commands

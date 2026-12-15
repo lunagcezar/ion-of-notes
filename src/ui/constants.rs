@@ -180,8 +180,6 @@ pub(crate) const DRAG_GHOST_MIN_WIDTH: f32 = 220.0;
 pub(crate) const DRAG_GHOST_MAX_WIDTH: f32 = 420.0;
 /// Height of the floating block-selection toolbar (spec-157).
 pub(crate) const SELECTION_TOOLBAR_HEIGHT: f32 = SPACE_36;
-/// Estimated width used to keep the toolbar inside the viewport.
-pub(crate) const SELECTION_TOOLBAR_WIDTH: f32 = 392.0;
 /// Gap between the selection and the toolbar, and between toolbar groups.
 pub(crate) const SELECTION_TOOLBAR_GAP: f32 = SPACE_10;
 /// Square hit target for one toolbar button.

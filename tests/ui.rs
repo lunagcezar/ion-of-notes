@@ -188,24 +188,28 @@ fn cross_block_text_selection_keeps_character_endpoints_in_both_directions() {
 }
 
 #[test]
-fn block_toolbar_anchors_to_the_selection_inside_the_document() {
+fn selection_toolbar_prefers_the_right_gutter_then_below_the_document_edge() {
     use egui::{Rect, pos2, vec2};
     use ion_of_notes::ui::block_toolbar_position;
     let viewport = Rect::from_min_max(pos2(230.0, 80.0), pos2(1200.0, 720.0));
-    let selection = Rect::from_min_max(pos2(400.0, 180.0), pos2(1110.0, 380.0));
+    let selection = Rect::from_min_max(pos2(400.0, 180.0), pos2(640.0, 380.0));
     let toolbar = vec2(292.0, 36.0);
-    let above = block_toolbar_position(selection, viewport, toolbar);
-    assert_eq!(above.x, selection.left());
-    assert!(above.y + toolbar.y < selection.top());
+    let side = block_toolbar_position(selection, 860.0, viewport, toolbar);
+    assert!(side.x > 860.0);
+    assert_eq!(side.y, selection.top());
 
-    let clipped = Rect::from_min_max(pos2(400.0, 42.0), pos2(1110.0, 380.0));
-    let below = block_toolbar_position(clipped, viewport, toolbar);
-    assert!(below.y > clipped.bottom());
+    let below = block_toolbar_position(selection, 1110.0, viewport, toolbar);
+    assert_eq!(below.x + toolbar.x, 1110.0);
+    assert!(below.y > selection.bottom());
+
+    let near_bottom = Rect::from_min_max(pos2(400.0, 600.0), pos2(640.0, 707.0));
+    let above = block_toolbar_position(near_bottom, 1110.0, viewport, toolbar);
+    assert!(above.y + toolbar.y < near_bottom.top());
 
     let overflowing = Rect::from_min_max(pos2(400.0, 42.0), pos2(1110.0, 900.0));
-    let pinned = block_toolbar_position(overflowing, viewport, toolbar);
+    let pinned = block_toolbar_position(overflowing, 1110.0, viewport, toolbar);
     assert!(viewport.contains_rect(Rect::from_min_size(pinned, toolbar)));
-    assert_eq!(pinned.x, selection.left());
+    assert_eq!(pinned.x + toolbar.x, 1110.0);
 }
 
 #[test]

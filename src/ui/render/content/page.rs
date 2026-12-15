@@ -863,6 +863,7 @@ pub(in crate::ui::render) fn render_page(
         render_block_toolbar(
             ui.ctx(),
             anchor,
+            row_left + width,
             viewport,
             &page.blocks,
             &recent_pages,
