@@ -288,7 +288,7 @@ pub struct NotionApp {
     pub(super) focus_block: Option<String>,
     pub(super) focus_block_at_end: bool,
     pub(super) page_selection: Vec<String>,
-    pub(super) block_selecting: bool,
+    pub(super) block_drag_anchor: Option<String>,
     /// One open selection-toolbar panel (spec-158).
     pub(super) block_toolbar_panel: Option<BlockToolbarPanel>,
     pub(super) inline_link_input: String,
@@ -962,7 +962,7 @@ impl NotionApp {
             focus_block: None,
             focus_block_at_end: false,
             page_selection,
-            block_selecting: false,
+            block_drag_anchor: None,
             block_toolbar_panel: if demo == "selection" || demo == "selection-text" {
                 Some(BlockToolbarPanel::Type)
             } else if demo == "selection-text-color" {

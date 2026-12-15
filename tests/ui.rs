@@ -1,6 +1,16 @@
 //! Tests for the UI's public visual helpers (public API only).
 
 #[test]
+fn block_drag_selects_the_contiguous_range_in_either_direction() {
+    use ion_of_notes::ui::block_drag_range;
+    let page = ["one", "two", "three", "four"];
+    assert_eq!(block_drag_range(page, "one", "four"), Some(0..=3));
+    assert_eq!(block_drag_range(page, "four", "one"), Some(0..=3));
+    assert_eq!(block_drag_range(page, "four", "three"), Some(2..=3));
+    assert_eq!(block_drag_range(page, "two", "missing"), None);
+}
+
+#[test]
 fn idle_prose_block_paints_spelling_marks_without_focus_or_hover() {
     use egui::{Color32, Context, RawInput, TextEdit};
     use ion_of_notes::spelling::SpellChecker;

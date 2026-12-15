@@ -46,6 +46,7 @@ pub(super) struct BlockSelectionState {
     pub page_rect: Option<Rect>,
     /// The inline text selection when this block is focused.
     pub text: Option<TextSelection>,
+    pub crossed_row: bool,
 }
 
 fn backspace_on_empty(ui: &egui::Ui, response: &egui::Response, text: &str) -> bool {
@@ -265,21 +266,13 @@ pub(super) fn render_block(
     let row_min = ui.available_rect_before_wrap().min;
     let row_rect = Rect::from_min_size(row_min, Vec2::new(width + gutter, BLOCK_ROW_HEIGHT));
     let is_selected = view.page_selection.iter().any(|id| id == &block.id);
+    let crossed_row = std::cell::Cell::new(false);
     let hover = ui
         .input(|i| i.pointer.hover_pos())
         .map(|p| row_rect.contains(p))
         .unwrap_or(false);
     let menu_pos = Pos2::new(row_rect.min.x + SPACE_60, row_rect.min.y);
 
-    // Page-level selection is painted after the block layout so the overlay
-    // covers the full multi-line text rect, not just the first line.
-    if view.block_selecting
-        && ui.input(|i| i.pointer.primary_down())
-        && let Some(p) = ui.ctx().pointer_interact_pos()
-        && row_rect.contains(p)
-    {
-        commands.push(Command::ExtendBlockSelection(block.id.clone()));
-    }
     if view.slash_dismissed.as_deref() == Some(block.id.as_str()) && !block.text.starts_with('/') {
         commands.push(Command::ClearSlashDismissed);
     }
@@ -483,7 +476,7 @@ pub(super) fn render_block(
                 .frame(egui::Frame::NONE)
                 .desired_width(w)
                 .desired_rows(1)
-                .interactive(!locked)
+                .interactive(!locked && view.block_drag_anchor.is_none())
                 .hint_text(crate::i18n::t("block_placeholder"))
                 .text_color(palette.text)
                 .layouter(&mut layouter)
@@ -612,16 +605,20 @@ pub(super) fn render_block(
                     selection_end,
                 });
             }
-            if output.response.dragged()
-                && ui.input(|i| i.pointer.primary_down())
+            if view.block_drag_anchor.is_none()
+                && (output.response.dragged_by(egui::PointerButton::Primary)
+                    || output
+                        .response
+                        .drag_stopped_by(egui::PointerButton::Primary))
                 && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| {
                     p.y < output.response.rect.top() - BLOCK_DRAG_OVER
                         || p.y > output.response.rect.bottom() + BLOCK_DRAG_OVER
                 })
             {
-                pending_commands
-                    .borrow_mut()
-                    .push(Command::ExtendBlockSelection(block_id_for_edit.clone()));
+                crossed_row.set(true);
+                output.state.cursor.set_char_range(None);
+                output.state.clone().store(ui.ctx(), edit_id);
+                ui.memory_mut(|memory| memory.surrender_focus(edit_id));
             }
             output
         };
@@ -994,6 +991,7 @@ pub(super) fn render_block(
     BlockSelectionState {
         page_rect: selection_rect,
         text: text_selection.into_inner(),
+        crossed_row: crossed_row.get(),
     }
 }
 

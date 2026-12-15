@@ -49,6 +49,7 @@ pub use app::NotionApp;
 pub use block_ops::{
     backspace_target, block_outside_viewport, drop_index, estimate_block_height, split_index,
 };
+pub use block_selection::block_drag_range;
 pub use block_selection::{
     BlockFormat, InlineAction, SelectAllStage, block_has_format, clear_text_format, common_kind,
     inline_action, mark_text_equation, reaction_counts, select_all_stage, set_text_color,

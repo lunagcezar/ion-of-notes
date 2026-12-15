@@ -3,7 +3,7 @@
 use crate::i18n;
 use crate::model::{Block, BlockKind, Workspace};
 use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::super::super::commands::{Command, FontStyle, SidebarCmd};
 use super::super::super::icons::{
@@ -574,8 +574,9 @@ pub(in crate::ui::render) fn render_page(
     let block_count = page.blocks.len();
     let viewport = ui.clip_rect();
     let overscan = (viewport.height() * 1.5).max(400.0);
-    let interactive = view.block_selecting || view.drag_from.is_some();
-    let selection: HashSet<&str> = view.page_selection.iter().map(String::as_str).collect();
+    let interactive = view.block_drag_anchor.is_some() || view.drag_from.is_some();
+    let mut drag_anchor = view.block_drag_anchor.clone();
+    let mut row_positions = Vec::new();
     let mut selection_rect: Option<Rect> = None;
     let mut text_selection: Option<TextSelection> = None;
     let mut index = HeightIndex::sync(ui.ctx(), &page.id, &page.blocks);
@@ -583,7 +584,7 @@ pub(in crate::ui::render) fn render_page(
     if !interactive
         && view.focus_block.is_none()
         && view.slash_for.is_none()
-        && selection.is_empty()
+        && view.page_selection.is_empty()
     {
         // Normal viewing: jump to the visible window through the height tree,
         // render only that window, and represent the rest with one leading and
@@ -619,6 +620,7 @@ pub(in crate::ui::render) fn render_page(
                     render_add_subpage_row(ui, width, &current_page_id, palette, commands);
                 }
                 let content_height = (ui.cursor().top() - before).max(0.0);
+                row_positions.push((cursor, egui::Rangef::new(before, ui.cursor().top())));
                 index.update(cursor, block, content_height);
                 ui.add_space(SPACE_2);
                 cursor += 1;
@@ -643,6 +645,10 @@ pub(in crate::ui::render) fn render_page(
                 comment_count,
                 block_marks,
             );
+            if selected.crossed_row {
+                drag_anchor = Some(block.id.clone());
+            }
+            row_positions.push((cursor, egui::Rangef::new(before, ui.cursor().top())));
             if let Some(rect) = selected.page_rect {
                 selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
             }
@@ -683,6 +689,7 @@ pub(in crate::ui::render) fn render_page(
                     render_add_subpage_row(ui, width, &current_page_id, palette, commands);
                 }
                 let content_height = (ui.cursor().top() - before).max(0.0);
+                row_positions.push((cursor, egui::Rangef::new(before, ui.cursor().top())));
                 index.update(cursor, block, content_height);
                 ui.add_space(SPACE_2);
                 continue;
@@ -706,6 +713,10 @@ pub(in crate::ui::render) fn render_page(
                 comment_count,
                 block_marks,
             );
+            if selected.crossed_row {
+                drag_anchor = Some(block.id.clone());
+            }
+            row_positions.push((cursor, egui::Rangef::new(before, ui.cursor().top())));
             if let Some(rect) = selected.page_rect {
                 selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
             }
@@ -718,6 +729,44 @@ pub(in crate::ui::render) fn render_page(
         }
     }
     index.save(ui.ctx());
+    if let Some(anchor) = &drag_anchor {
+        let finished = !ui.input(|input| input.pointer.primary_down());
+        let pointer = ui.ctx().pointer_interact_pos();
+        let target = pointer
+            .and_then(|pointer| {
+                let y = viewport.y_range().clamp(pointer.y);
+                row_positions
+                    .iter()
+                    .min_by(|(_, a), (_, b)| {
+                        (a.clamp(y) - y).abs().total_cmp(&(b.clamp(y) - y).abs())
+                    })
+                    .map(|(index, _)| page.blocks[*index].id.clone())
+            })
+            .unwrap_or_else(|| anchor.clone());
+        let changed = view.page_selection.first().is_none_or(|id| {
+            if id == anchor {
+                view.page_selection.last() != Some(&target)
+            } else {
+                id != &target || view.page_selection.last() != Some(anchor)
+            }
+        });
+        if changed || finished || view.block_drag_anchor.is_none() {
+            commands.push(Command::DragBlockSelection {
+                anchor: anchor.clone(),
+                target,
+                finished,
+            });
+        }
+        if !finished && let Some(pointer) = pointer {
+            let edge = egui::Rangef::new(viewport.top() + SPACE_24, viewport.bottom() - SPACE_24);
+            let scroll = (edge.clamp(pointer.y) - pointer.y).clamp(-SPACE_24, SPACE_24);
+            if scroll != 0.0 {
+                ui.scroll_with_delta(Vec2::new(0.0, scroll));
+                ui.ctx().request_repaint();
+            }
+        }
+        text_selection = None;
+    }
 
     if let Some(block_id) = view.open_comment_block.clone()
         && let Some(anchor) = ui.ctx().data(|data| {
@@ -771,6 +820,7 @@ pub(in crate::ui::render) fn render_page(
     .or_else(|| text_selection.as_ref().map(|text| text.rect));
     let toolbar_rect = if let Some(anchor) = anchor
         && !view.lock_page
+        && drag_anchor.is_none()
     {
         render_block_toolbar(
             ui.ctx(),

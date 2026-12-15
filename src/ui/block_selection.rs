@@ -9,6 +9,28 @@ use crate::model::{
     Annotations, Block, BlockKind, BlockReaction, Equation, RichText, TextContent, TextLink,
 };
 
+/// Resolve drag endpoints to an inclusive range in document order.
+pub fn block_drag_range<'a>(
+    ids: impl IntoIterator<Item = &'a str>,
+    anchor: &str,
+    target: &str,
+) -> Option<std::ops::RangeInclusive<usize>> {
+    let mut start = None;
+    let mut end = None;
+    for (index, id) in ids.into_iter().enumerate() {
+        if id == anchor {
+            start = Some(index);
+        }
+        if id == target {
+            end = Some(index);
+        }
+        if let (Some(start), Some(end)) = (start, end) {
+            return Some(start.min(end)..=start.max(end));
+        }
+    }
+    None
+}
+
 /// What `Ctrl+A` should do in the focused block editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectAllStage {

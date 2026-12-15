@@ -209,19 +209,34 @@ impl NotionApp {
                     .page(&self.current_page)
                     .map(|page| page.blocks.iter().map(|b| b.id.clone()).collect())
                     .unwrap_or_default();
-                self.block_selecting = false;
+                self.block_drag_anchor = None;
                 self.block_toolbar_panel = None;
                 self.inline_selection = None;
             }
-            Command::ExtendBlockSelection(id) => {
-                if !self.page_selection.contains(&id) {
-                    self.page_selection.push(id);
+            Command::DragBlockSelection {
+                anchor,
+                target,
+                finished,
+            } => {
+                if let Some(page) = self.workspace.page(&self.current_page)
+                    && let Some(range) = super::super::block_selection::block_drag_range(
+                        page.blocks.iter().map(|block| block.id.as_str()),
+                        &anchor,
+                        &target,
+                    )
+                {
+                    self.page_selection = page.blocks[range]
+                        .iter()
+                        .map(|block| block.id.clone())
+                        .collect();
+                    self.inline_selection = None;
+                    self.block_toolbar_panel = None;
                 }
-                self.block_selecting = true;
+                self.block_drag_anchor = (!finished).then_some(anchor);
             }
             Command::ClearBlockSelection => {
                 self.page_selection.clear();
-                self.block_selecting = false;
+                self.block_drag_anchor = None;
                 self.block_toolbar_panel = None;
                 self.inline_selection = None;
             }
@@ -263,7 +278,7 @@ impl NotionApp {
                 } else {
                     self.page_selection = duplicates;
                 }
-                self.block_selecting = false;
+                self.block_drag_anchor = None;
                 self.block_toolbar_panel = None;
                 self.inline_selection = None;
                 self.sync_crdt_structure();
@@ -292,7 +307,7 @@ impl NotionApp {
                     }
                 }
                 self.page_selection.clear();
-                self.block_selecting = false;
+                self.block_drag_anchor = None;
                 self.block_toolbar_panel = None;
                 self.inline_selection = None;
                 self.sync_crdt_structure();

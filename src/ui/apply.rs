@@ -257,7 +257,7 @@ impl NotionApp {
             focus_block: self.focus_block.clone(),
             focus_block_at_end: self.focus_block_at_end,
             page_selection: self.page_selection.clone(),
-            block_selecting: self.block_selecting,
+            block_drag_anchor: self.block_drag_anchor.clone(),
             block_toolbar_panel: self.block_toolbar_panel,
             inline_link_input: self.inline_link_input.clone(),
             inline_selection: self.inline_selection.clone(),
@@ -305,7 +305,7 @@ impl NotionApp {
         self.drag_from = None;
         self.drag_to = None;
         self.page_selection.clear();
-        self.block_selecting = false;
+        self.block_drag_anchor = None;
         self.block_toolbar_panel = None;
         self.inline_selection = None;
         self.compose_menu_open = false;
@@ -332,7 +332,7 @@ impl NotionApp {
         self.inline_comment_input.clear();
         self.page_status = None;
         self.page_selection.clear();
-        self.block_selecting = false;
+        self.block_drag_anchor = None;
         self.block_toolbar_panel = None;
         self.inline_selection = None;
         self.push_history(id);
@@ -673,7 +673,7 @@ impl NotionApp {
         self.inbox_open = false;
         self.slash_for = None;
         self.page_selection.clear();
-        self.block_selecting = false;
+        self.block_drag_anchor = None;
         self.block_toolbar_panel = None;
         self.inline_selection = None;
         self.pending_edits = PendingEdits::new(0.25);
