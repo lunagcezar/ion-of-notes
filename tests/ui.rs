@@ -2,6 +2,7 @@
 
 fn desktop_preview(
     workspace: Workspace,
+    height: f32,
 ) -> (
     egui::Context,
     impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
@@ -24,7 +25,7 @@ fn desktop_preview(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1320.0, 930.0),
+                    egui::vec2(1320.0, height),
                 )),
                 events,
                 ..Default::default()
@@ -55,7 +56,7 @@ fn page_header_aligns_the_ink_and_highlights_the_entire_share_control() {
     let page = workspace.page_mut("p-home").unwrap();
     page.title = "Page sample".into();
     page.icon = "P".into();
-    let (_, mut render) = desktop_preview(workspace);
+    let (_, mut render) = desktop_preview(workspace, 930.0);
     let _ = render(vec![]);
     let output = render(vec![]);
     let mut shapes = Vec::new();
@@ -112,29 +113,127 @@ fn page_header_aligns_the_ink_and_highlights_the_entire_share_control() {
     )));
 }
 
+fn text_shape<'a>(
+    shapes: impl Iterator<Item = &'a egui::Shape>,
+    text: &str,
+) -> Option<&'a egui::epaint::TextShape> {
+    for shape in shapes {
+        match shape {
+            egui::Shape::Text(candidate) if candidate.galley.text() == text => {
+                return Some(candidate);
+            }
+            egui::Shape::Vec(children) => {
+                if let Some(candidate) = text_shape(children.iter(), text) {
+                    return Some(candidate);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn frame_bounds(output: &egui::FullOutput, point: egui::Pos2) -> egui::Rect {
+    use egui::Shape;
+    fn find(shape: &Shape, point: egui::Pos2) -> Option<egui::Rect> {
+        match shape {
+            Shape::Rect(frame)
+                if frame.stroke.width > 0.0
+                    && frame.rect.width() > 160.0
+                    && frame.rect.contains(point) =>
+            {
+                Some(frame.rect)
+            }
+            Shape::Vec(shapes) => shapes
+                .iter()
+                .filter_map(|shape| find(shape, point))
+                .min_by(|a, b| a.area().total_cmp(&b.area())),
+            _ => None,
+        }
+    }
+    output
+        .shapes
+        .iter()
+        .filter_map(|item| find(&item.shape, point))
+        .min_by(|a, b| a.area().total_cmp(&b.area()))
+        .expect("visible toolbar or submenu frame")
+}
+
+#[test]
+fn short_selection_menu_stays_next_to_the_toolbar_above_or_below() {
+    assert_short_selection_menu_gap(530.0, false);
+    assert_short_selection_menu_gap(930.0, true);
+}
+
+fn assert_short_selection_menu_gap(height: f32, opens_below: bool) {
+    use egui::{Event, Modifiers, PointerButton};
+    let mut workspace = Workspace::seed("compact toolbar menu");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().blocks = vec![Block::new(
+        "only",
+        BlockKind::Paragraph,
+        "Select an example phrase",
+    )];
+    let (_, mut render) = desktop_preview(workspace, height);
+    let _ = render(vec![]);
+    let before = render(vec![]);
+    let text = text_shape(
+        before.shapes.iter().map(|item| &item.shape),
+        "Select an example phrase",
+    )
+    .unwrap();
+    let point = |offset| {
+        text.pos
+            + text
+                .galley
+                .pos_from_cursor(egui::text::CCursor::new(offset))
+                .center()
+                .to_vec2()
+    };
+    let click = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let _ = render(vec![Event::PointerMoved(point(2)), click(point(2), true)]);
+    let _ = render(vec![Event::PointerMoved(point(15))]);
+    let _ = render(vec![click(point(15), false)]);
+    let _ = render(vec![]);
+    let toolbar = render(vec![]);
+    let label = text_shape(toolbar.shapes.iter().map(|item| &item.shape), "Text").unwrap();
+    let toolbar_rect = frame_bounds(
+        &toolbar,
+        label.pos + label.galley.mesh_bounds.center().to_vec2(),
+    );
+    let more_button = egui::pos2(toolbar_rect.right() - 16.0, toolbar_rect.center().y);
+    let _ = render(vec![
+        Event::PointerMoved(more_button),
+        click(more_button, true),
+    ]);
+    let _ = render(vec![click(more_button, false)]);
+    let _ = render(vec![]);
+    let menu = render(vec![]);
+    let label = text_shape(menu.shapes.iter().map(|item| &item.shape), "Delete block").unwrap();
+    let menu_rect = frame_bounds(
+        &menu,
+        label.pos + label.galley.mesh_bounds.center().to_vec2(),
+    );
+    let gap = if opens_below {
+        menu_rect.top() - toolbar_rect.bottom()
+    } else {
+        toolbar_rect.top() - menu_rect.bottom()
+    };
+    assert!(
+        (4.0..=8.0).contains(&gap),
+        "submenu gap {gap}, panel {menu_rect:?}, toolbar {toolbar_rect:?}"
+    );
+    assert!((menu_rect.right() - toolbar_rect.right()).abs() <= 1.0);
+}
+
 #[test]
 fn desktop_drag_highlights_and_cuts_only_the_text_between_its_carets() {
     use egui::{Event, Modifiers, PointerButton, Shape};
-
-    fn text_shape<'a>(
-        shapes: impl Iterator<Item = &'a Shape>,
-        text: &str,
-    ) -> Option<&'a egui::epaint::TextShape> {
-        for shape in shapes {
-            match shape {
-                Shape::Text(candidate) if candidate.galley.text() == text => {
-                    return Some(candidate);
-                }
-                Shape::Vec(children) => {
-                    if let Some(candidate) = text_shape(children.iter(), text) {
-                        return Some(candidate);
-                    }
-                }
-                _ => {}
-            }
-        }
-        None
-    }
 
     fn has_selection_edge(shape: &Shape, color: egui::Color32, x: f32, left: bool) -> bool {
         match shape {
@@ -160,7 +259,7 @@ fn desktop_drag_highlights_and_cuts_only_the_text_between_its_carets() {
         Block::new("second", BlockKind::Callout, "ação intermediária"),
         Block::new("last", BlockKind::Paragraph, "até aqui, depois não"),
     ];
-    let (ctx, mut render) = desktop_preview(workspace);
+    let (ctx, mut render) = desktop_preview(workspace, 930.0);
     let _ = render(vec![]);
     let before = render(vec![]);
     let caret = |text, offset| {
@@ -225,6 +324,18 @@ fn desktop_drag_highlights_and_cuts_only_the_text_between_its_carets() {
         heading.pos.x >= type_control.pos.x,
         "the menu should stay on the right"
     );
+    let toolbar_rect = frame_bounds(&toolbar, type_button);
+    let menu_rect = frame_bounds(
+        &menu,
+        heading.pos + heading.galley.mesh_bounds.center().to_vec2(),
+    );
+    let gap =
+        (toolbar_rect.top() - menu_rect.bottom()).max(menu_rect.top() - toolbar_rect.bottom());
+    assert!(
+        (4.0..=8.0).contains(&gap),
+        "submenu gap {gap}, panel {menu_rect:?}, toolbar {toolbar_rect:?}"
+    );
+    assert!((menu_rect.right() - toolbar_rect.right()).abs() <= 1.0);
 
     let _ = render(vec![Event::PointerMoved(end), click(end, true)]);
     let _ = render(vec![Event::PointerMoved(start), click(start, false)]);

@@ -509,32 +509,64 @@ fn format_button(
 /// panel did not render.
 fn panel_area(
     ctx: &egui::Context,
+    panel: BlockToolbarPanel,
     toolbar: Rect,
     width: f32,
     height: f32,
     palette: &Palette,
     add: impl FnOnce(&mut egui::Ui),
 ) -> Option<Rect> {
+    let id = egui::Id::unique(("block_toolbar_panel", panel));
+    let height_id = id.with("content_height");
+    let viewport = ctx.viewport_rect().shrink(SPACE_8);
     let frame = 2.0 * (SPACE_6 + STROKE_HAIRLINE);
-    let pos = block_toolbar_position(
-        toolbar,
-        toolbar.right(),
-        ctx.viewport_rect(),
-        Vec2::new(width + frame, height + frame),
-    );
-    let response = egui::Area::new(egui::Id::unique("block_toolbar_panel"))
+    let gap = SPACE_6;
+    let above = toolbar.top() - gap;
+    let below = toolbar.bottom() + gap;
+    let above_room = above - viewport.top();
+    let below_room = viewport.bottom() - below;
+    let measured = ctx.data(|data| data.get_temp::<f32>(height_id));
+    let desired_height = measured.unwrap_or(height).min(height) + frame;
+    let open_below =
+        below_room >= desired_height || (above_room < desired_height && below_room >= above_room);
+    let (pivot, y, room) = if open_below {
+        (Align2::RIGHT_TOP, below, below_room)
+    } else {
+        (Align2::RIGHT_BOTTOM, above, above_room)
+    };
+    let inner_height = (room - frame).min(height).max(1.0);
+    let width = width.min((viewport.width() - frame).max(1.0));
+    let outer_width = width + frame;
+    let x = toolbar
+        .right()
+        .max(viewport.left() + outer_width)
+        .min(viewport.right());
+    let response = egui::Area::new(id)
         .order(egui::Order::Tooltip)
-        .fixed_pos(pos)
+        .constrain_to(viewport)
+        .default_size(Vec2::new(outer_width, desired_height.min(room.max(1.0))))
+        .pivot(pivot)
+        .fixed_pos(Pos2::new(x, y))
         .show(ctx, |ui| {
-            egui::Frame::NONE
+            let content_height = egui::Frame::NONE
                 .fill(palette.content)
                 .corner_radius(CornerRadius::same(POPOVER_RADIUS))
                 .stroke(Stroke::new(STROKE_HAIRLINE, palette.border))
                 .inner_margin(Margin::same(SPACE_6 as i8))
                 .show(ui, |ui| {
                     ui.set_width(width);
-                    add(ui);
-                });
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, true])
+                        .max_height(inner_height)
+                        .show(ui, add)
+                        .content_size
+                        .y
+                })
+                .inner;
+            ctx.data_mut(|data| data.insert_temp(height_id, content_height));
+            if measured.is_none_or(|previous| (previous - content_height).abs() > 0.5) {
+                ctx.request_repaint();
+            }
         });
     Some(response.response.rect)
 }
@@ -549,27 +581,21 @@ fn render_type_menu(
 ) -> Option<Rect> {
     panel_area(
         ctx,
+        BlockToolbarPanel::Type,
         toolbar,
         BLOCK_TYPE_MENU_WIDTH,
         BLOCK_TYPE_MENU_MAX_HEIGHT,
         palette,
         |ui| {
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, true])
-                .max_height(BLOCK_TYPE_MENU_MAX_HEIGHT)
-                .show(ui, |ui| {
-                    for kind in turn_into_kinds() {
-                        if type_row(ui, *kind, common == Some(*kind), palette).clicked() {
-                            commands.push(match target {
-                                Target::Blocks(_) => Command::SetSelectedBlocksKind(*kind),
-                                Target::Text(block, _) => {
-                                    Command::SetBlockKind(block.id.clone(), *kind)
-                                }
-                            });
-                            commands.push(Command::CloseBlockToolbarPanel);
-                        }
-                    }
-                });
+            for kind in turn_into_kinds() {
+                if type_row(ui, *kind, common == Some(*kind), palette).clicked() {
+                    commands.push(match target {
+                        Target::Blocks(_) => Command::SetSelectedBlocksKind(*kind),
+                        Target::Text(block, _) => Command::SetBlockKind(block.id.clone(), *kind),
+                    });
+                    commands.push(Command::CloseBlockToolbarPanel);
+                }
+            }
         },
     )
 }
@@ -618,6 +644,7 @@ fn render_color_panel(
     let current = target.color();
     panel_area(
         ctx,
+        BlockToolbarPanel::Color,
         toolbar,
         TOOLBAR_COLOR_PANEL_WIDTH,
         TOOLBAR_COLOR_PANEL_HEIGHT,
@@ -689,6 +716,7 @@ fn render_link_panel(
 ) -> Option<Rect> {
     panel_area(
         ctx,
+        BlockToolbarPanel::Link,
         toolbar,
         TOOLBAR_LINK_PANEL_WIDTH,
         TOOLBAR_LINK_PANEL_HEIGHT,
@@ -751,6 +779,7 @@ fn render_comment_panel(
 ) -> Option<Rect> {
     panel_area(
         ctx,
+        BlockToolbarPanel::Comment,
         toolbar,
         TOOLBAR_COMMENT_PANEL_WIDTH,
         TOOLBAR_COMMENT_PANEL_HEIGHT,
@@ -853,6 +882,7 @@ fn render_react_panel(
 ) -> Option<Rect> {
     panel_area(
         ctx,
+        BlockToolbarPanel::React,
         toolbar,
         TOOLBAR_REACT_PANEL_WIDTH,
         TOOLBAR_REACT_PANEL_HEIGHT,
@@ -909,6 +939,7 @@ fn render_more_panel(
 ) -> Option<Rect> {
     panel_area(
         ctx,
+        BlockToolbarPanel::More,
         toolbar,
         TOOLBAR_MORE_PANEL_WIDTH,
         TOOLBAR_MORE_PANEL_HEIGHT,

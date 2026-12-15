@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Selection toolbar submenu placement — spec-203
+
+- Anchor submenus immediately above or below the toolbar using their
+  measured content height. Scroll the panel when vertical space is limited.
+
 ### Selection toolbar and page header — specs 201–202
 
 - Prefer the right side of the document for selection toolbars. Use the
