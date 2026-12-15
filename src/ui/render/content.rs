@@ -9,6 +9,7 @@ mod cursors;
 mod heights;
 mod page;
 mod page_comments;
+mod selection;
 mod toolbar;
 
 pub use cursors::{index_cursors, selection_rects};

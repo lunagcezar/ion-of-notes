@@ -1,6 +1,193 @@
 //! Tests for the UI's public visual helpers (public API only).
 
 #[test]
+fn desktop_drag_highlights_and_cuts_only_the_text_between_its_carets() {
+    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, Vec2};
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::ui::NotionApp;
+
+    fn text_shape<'a>(
+        shapes: impl Iterator<Item = &'a Shape>,
+        text: &str,
+    ) -> Option<&'a egui::epaint::TextShape> {
+        for shape in shapes {
+            match shape {
+                Shape::Text(candidate) if candidate.galley.text() == text => {
+                    return Some(candidate);
+                }
+                Shape::Vec(children) => {
+                    if let Some(candidate) = text_shape(children.iter(), text) {
+                        return Some(candidate);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    fn has_selection_edge(shape: &Shape, color: egui::Color32, x: f32, left: bool) -> bool {
+        match shape {
+            Shape::Rect(highlight) if highlight.fill == color => {
+                let edge = if left {
+                    highlight.rect.left()
+                } else {
+                    highlight.rect.right()
+                };
+                (edge - x).abs() < 1.0
+            }
+            Shape::Vec(shapes) => shapes
+                .iter()
+                .any(|shape| has_selection_edge(shape, color, x, left)),
+            _ => false,
+        }
+    }
+
+    let ctx = egui::Context::default();
+    let mut workspace = Workspace::seed("drag selection");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().blocks = vec![
+        Block::new("first", BlockKind::Heading2, "Projeto início"),
+        Block::new("second", BlockKind::Callout, "ação intermediária"),
+        Block::new("last", BlockKind::Paragraph, "até aqui, depois não"),
+    ];
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut app = NotionApp::with_client(&creation, Some(Default::default()), client, workspace);
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut render = |events| {
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1320.0, 930.0))),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let _ = render(vec![]);
+    let before = render(vec![]);
+    let caret = |text, offset| {
+        let layout = text_shape(before.shapes.iter().map(|item| &item.shape), text).unwrap();
+        layout.pos
+            + layout
+                .galley
+                .pos_from_cursor(egui::text::CCursor::new(offset))
+                .center()
+                .to_vec2()
+    };
+    let start = caret("Projeto início", 3);
+    let end = caret("até aqui, depois não", 8);
+    let click = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let _ = render(vec![Event::PointerMoved(start), click(start, true)]);
+    let _ = render(vec![Event::PointerMoved(end)]);
+    let painted = render(vec![click(end, false)]);
+    let color = ctx.style_of(ctx.theme()).visuals.selection.bg_fill;
+    assert!(painted.shapes.iter().any(|shape| has_selection_edge(
+        &shape.shape,
+        color,
+        start.x,
+        true
+    )));
+    assert!(painted.shapes.iter().any(|shape| has_selection_edge(
+        &shape.shape,
+        color,
+        end.x,
+        false
+    )));
+    let output = render(vec![Event::Copy]);
+    assert!(
+        output
+            .platform_output
+            .commands
+            .iter()
+            .any(|command| matches!(
+                command, egui::OutputCommand::CopyText(text)
+                    if text == "jeto início\nação intermediária\naté aqui"
+            )),
+        "{:?}",
+        output.platform_output.commands
+    );
+
+    let _ = render(vec![Event::PointerMoved(end), click(end, true)]);
+    let _ = render(vec![Event::PointerMoved(start), click(start, false)]);
+    let cut = render(vec![Event::Cut]);
+    assert!(
+        cut.platform_output.commands.iter().any(|command| matches!(
+            command, egui::OutputCommand::CopyText(text)
+                if text == "jeto início\nação intermediária\naté aqui"
+        )),
+        "{:?}",
+        cut.platform_output.commands
+    );
+    let after = render(vec![]);
+    let shapes = || after.shapes.iter().map(|item| &item.shape);
+    assert!(text_shape(shapes(), "Pro").is_some());
+    assert!(text_shape(shapes(), ", depois não").is_some());
+    assert!(text_shape(shapes(), "ação intermediária").is_none());
+}
+
+#[test]
+fn deleting_selected_characters_preserves_unselected_rich_text() {
+    use ion_of_notes::model::{Annotations, Mention};
+    use ion_of_notes::ui::delete_block_text_range;
+    let mut block = Block::new("note", BlockKind::Paragraph, "Olá @Ana");
+    let mention = RichText::Mention {
+        mention: Mention::User { id: "ana".into() },
+        annotations: Annotations::default(),
+        plain_text: "@Ana".into(),
+        href: None,
+    };
+    block.rich_text = vec![
+        RichText::with_link("Olá ", "https://example.com"),
+        mention.clone(),
+    ];
+    delete_block_text_range(&mut block, 1..3);
+    assert_eq!(block.text, "O @Ana");
+    assert_eq!(block.rich_text[0].link(), Some("https://example.com"));
+    assert_eq!(block.rich_text[1], mention);
+}
+
+#[test]
+fn cross_block_text_selection_keeps_character_endpoints_in_both_directions() {
+    use ion_of_notes::ui::block_text_ranges;
+    let blocks = [
+        Block::new("title", BlockKind::Heading2, "Projeto"),
+        Block::new("body", BlockKind::Paragraph, "ação intermediária"),
+        Block::new("last", BlockKind::Paragraph, "até aqui, depois não"),
+    ];
+    let forward = block_text_ranges(&blocks, ("title", 3), ("last", 8));
+    let reverse = block_text_ranges(&blocks, ("last", 8), ("title", 3));
+    assert_eq!(forward, [(0, 3..7), (1, 0..18), (2, 0..8)]);
+    assert_eq!(reverse, forward);
+    let slices: Vec<String> = forward
+        .iter()
+        .map(|(index, range)| {
+            blocks[*index]
+                .text
+                .chars()
+                .skip(range.start)
+                .take(range.len())
+                .collect()
+        })
+        .collect();
+    assert_eq!(slices, ["jeto", "ação intermediária", "até aqui"]);
+    assert_eq!(
+        block_text_ranges(&blocks, ("title", 4), ("title", 2)),
+        [(0, 2..4)]
+    );
+}
+
+#[test]
 fn block_toolbar_anchors_to_the_selection_inside_the_document() {
     use egui::{Rect, pos2, vec2};
     use ion_of_notes::ui::block_toolbar_position;

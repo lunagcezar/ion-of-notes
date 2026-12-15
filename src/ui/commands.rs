@@ -244,11 +244,7 @@ pub(super) enum Command {
     /// Page-level text selection across blocks (Ctrl+A, Ctrl+C, drag).
     SelectAllBlocks,
     CopyBlockSelection,
-    DragBlockSelection {
-        anchor: String,
-        target: String,
-        finished: bool,
-    },
+    DragBlockSelection(super::block_selection::BlockTextSelection),
     ClearBlockSelection,
     /// Selection toolbar actions that apply to every selected block.
     SetSelectedBlocksKind(BlockKind),
@@ -698,7 +694,7 @@ impl Command {
             | Command::ClearBlockFocus
             | Command::SelectAllBlocks
             | Command::CopyBlockSelection
-            | Command::DragBlockSelection { .. }
+            | Command::DragBlockSelection(_)
             | Command::ClearBlockSelection
             | Command::SetSelectedBlocksKind(_)
             | Command::DuplicateBlockSelection

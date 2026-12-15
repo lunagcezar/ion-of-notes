@@ -10,9 +10,9 @@ use crate::ui::constants::{
     BLOCK_BODY_SIZE, BLOCK_BULLET_SIZE, BLOCK_CALLOUT_PADDING, BLOCK_CODE_PADDING,
     BLOCK_CONTROL_GAP, BLOCK_CONTROL_HEIGHT, BLOCK_CONTROL_WIDTH, BLOCK_DIVIDER_HEIGHT,
     BLOCK_DRAG_OVER, BLOCK_MONO_SIZE, BLOCK_ROW_HEIGHT, BLOCK_SMALL_SIZE, BLOCK_TODO_SIZE,
-    DRAG_GHOST_MAX_WIDTH, DRAG_GHOST_MIN_WIDTH, FONT_CAPTION, FONT_ROW, ROW_RADIUS, SPACE_2,
-    SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20,
-    SPACE_22, SPACE_26, SPACE_40, SPACE_60, SPACE_70, STROKE_EMPHASIS, STROKE_HAIRLINE,
+    DRAG_GHOST_MAX_WIDTH, DRAG_GHOST_MIN_WIDTH, FONT_CAPTION, FONT_ROW, ROW_RADIUS, SPACE_4,
+    SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20, SPACE_22,
+    SPACE_26, SPACE_40, SPACE_60, SPACE_70, STROKE_EMPHASIS, STROKE_HAIRLINE,
 };
 
 use super::super::super::block_selection::{
@@ -42,29 +42,10 @@ pub(super) struct TextSelection {
 /// What one rendered block contributes to the selection toolbar.
 #[derive(Debug, Clone, Default)]
 pub(super) struct BlockSelectionState {
-    /// The page-level selection highlight for this row.
-    pub page_rect: Option<Rect>,
+    pub layout: Option<super::selection::SelectionLayout>,
     /// The inline text selection when this block is focused.
     pub text: Option<TextSelection>,
-    pub crossed_row: bool,
-}
-
-pub(super) fn paint_block_selection(ui: &egui::Ui, rect: Rect, palette: &Palette) {
-    let accent = |alpha| {
-        Color32::from_rgba_unmultiplied(
-            palette.accent.r(),
-            palette.accent.g(),
-            palette.accent.b(),
-            alpha,
-        )
-    };
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(ROW_RADIUS),
-        accent(32),
-        Stroke::new(STROKE_HAIRLINE, accent(150)),
-        egui::StrokeKind::Inside,
-    );
+    pub drag_origin: Option<usize>,
 }
 
 fn backspace_on_empty(ui: &egui::Ui, response: &egui::Response, text: &str) -> bool {
@@ -284,7 +265,12 @@ pub(super) fn render_block(
     let row_min = ui.available_rect_before_wrap().min;
     let row_rect = Rect::from_min_size(row_min, Vec2::new(width + gutter, BLOCK_ROW_HEIGHT));
     let is_selected = view.page_selection.iter().any(|id| id == &block.id);
-    let crossed_row = std::cell::Cell::new(false);
+    let drag_origin = std::cell::Cell::new(None);
+    let selection_layout = std::cell::RefCell::new(None);
+    let dragging_text = view
+        .block_text_selection
+        .as_ref()
+        .is_some_and(|selection| selection.dragging);
     let hover = ui
         .input(|i| i.pointer.hover_pos())
         .map(|p| row_rect.contains(p))
@@ -327,7 +313,6 @@ pub(super) fn render_block(
     }
 
     let mut delete_empty = false;
-    let mut selection_rect: Option<Rect> = None;
     let text_selection: std::cell::RefCell<Option<TextSelection>> = std::cell::RefCell::new(None);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -488,17 +473,42 @@ pub(super) fn render_block(
                 job.wrap.max_width = wrap_width;
                 ui.fonts_mut(|fonts| fonts.layout_job(job))
             };
+            let highlight = ui.painter().add(egui::Shape::Noop);
             let mut output = egui::TextEdit::multiline(text)
                 .id(edit_id)
                 .font(font.clone())
                 .frame(egui::Frame::NONE)
                 .desired_width(w)
                 .desired_rows(1)
-                .interactive(!locked && view.block_drag_anchor.is_none())
+                .interactive(!locked && !dragging_text)
                 .hint_text(crate::i18n::t("block_placeholder"))
                 .text_color(palette.text)
                 .layouter(&mut layouter)
                 .show(ui);
+            *selection_layout.borrow_mut() = Some(super::selection::SelectionLayout {
+                galley: output.galley.clone(),
+                origin: output.galley_pos,
+                clip: ui.clip_rect().intersect(output.text_clip_rect),
+                highlight,
+            });
+            let press_id = super::selection::text_press_id(&page_id_for_edit);
+            if (output.response.is_pointer_button_down_on() || output.response.hovered())
+                && let Some(press) = ui.input(|input| {
+                    input
+                        .pointer
+                        .primary_pressed()
+                        .then(|| input.pointer.press_origin())
+                        .flatten()
+                })
+                && output.response.rect.contains(press)
+            {
+                let offset = output
+                    .galley
+                    .cursor_from_pos(press - output.galley_pos)
+                    .index
+                    .0;
+                ui.data_mut(|data| data.insert_temp(press_id, (edit_id, offset)));
+            }
             if block.kind != BlockKind::Code {
                 crate::ui::spellcheck::mark_and_suggest(
                     ui,
@@ -623,17 +633,16 @@ pub(super) fn render_block(
                     selection_end,
                 });
             }
-            if view.block_drag_anchor.is_none()
-                && (output.response.dragged_by(egui::PointerButton::Primary)
-                    || output
-                        .response
-                        .drag_stopped_by(egui::PointerButton::Primary))
+            // Keep the press caret even if moving and releasing arrive in one frame.
+            if !dragging_text
                 && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| {
-                    p.y < output.response.rect.top() - BLOCK_DRAG_OVER
-                        || p.y > output.response.rect.bottom() + BLOCK_DRAG_OVER
+                    p.y < output.response.rect.top() || p.y > output.response.rect.bottom()
                 })
+                && let Some((owner, offset)) =
+                    ui.data(|data| data.get_temp::<(egui::Id, usize)>(press_id))
+                && owner == edit_id
             {
-                crossed_row.set(true);
+                drag_origin.set(Some(offset));
                 output.state.cursor.set_char_range(None);
                 output.state.clone().store(ui.ctx(), edit_id);
                 ui.memory_mut(|memory| memory.surrender_focus(edit_id));
@@ -827,22 +836,6 @@ pub(super) fn render_block(
 
         commands.append(&mut pending_commands.into_inner());
 
-        if is_selected {
-            let text_rect = edit_response.as_ref().map_or_else(
-                || Rect::from_min_size(row_rect.min, Vec2::new(row_rect.width(), BLOCK_ROW_HEIGHT)),
-                |resp| resp.response.rect,
-            );
-            let rect = Rect::from_min_max(
-                Pos2::new(
-                    row_rect.left() + 2.0 * BLOCK_CONTROL_WIDTH + BLOCK_CONTROL_GAP,
-                    text_rect.top() - SPACE_2,
-                ),
-                Pos2::new(row_rect.right(), text_rect.bottom() + SPACE_2),
-            );
-            paint_block_selection(ui, rect, palette);
-            selection_rect = Some(rect);
-        }
-
         if !locked {
             if let Some(ref resp) = edit_response
                 && backspace_on_empty(ui, &resp.response, &block.text)
@@ -989,9 +982,9 @@ pub(super) fn render_block(
         commands.push(Command::BackspaceEmptyBlock(block.id.clone()));
     }
     BlockSelectionState {
-        page_rect: selection_rect,
+        layout: selection_layout.into_inner(),
         text: text_selection.into_inner(),
-        crossed_row: crossed_row.get(),
+        drag_origin: drag_origin.get(),
     }
 }
 

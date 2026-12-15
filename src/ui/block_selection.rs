@@ -8,6 +8,80 @@
 use crate::model::{
     Annotations, Block, BlockKind, BlockReaction, Equation, RichText, TextContent, TextLink,
 };
+use std::ops::Range;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct BlockTextPoint {
+    pub block: String,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct BlockTextSelection {
+    pub anchor: BlockTextPoint,
+    pub head: BlockTextPoint,
+    pub dragging: bool,
+}
+
+impl BlockTextSelection {
+    pub fn ranges(&self, blocks: &[Block]) -> Vec<(usize, Range<usize>)> {
+        block_text_ranges(
+            blocks,
+            (&self.anchor.block, self.anchor.offset),
+            (&self.head.block, self.head.offset),
+        )
+    }
+}
+
+pub(super) fn selected_block_ranges(
+    blocks: &[Block],
+    selected: &[String],
+    text: Option<&BlockTextSelection>,
+) -> Vec<(usize, Range<usize>)> {
+    if let Some(text) = text {
+        return text.ranges(blocks);
+    }
+    blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, block)| selected.contains(&block.id))
+        .map(|(index, block)| (index, 0..block.text.chars().count()))
+        .collect()
+}
+
+/// Resolve two caret positions to character ranges in document order.
+pub fn block_text_ranges(
+    blocks: &[Block],
+    anchor: (&str, usize),
+    head: (&str, usize),
+) -> Vec<(usize, Range<usize>)> {
+    let Some(rows) = block_drag_range(
+        blocks.iter().map(|block| block.id.as_str()),
+        anchor.0,
+        head.0,
+    ) else {
+        return Vec::new();
+    };
+    let (first, last) = (*rows.start(), *rows.end());
+    let (start, end) = if first == last {
+        (anchor.1.min(head.1), anchor.1.max(head.1))
+    } else if blocks[first].id == anchor.0 {
+        (anchor.1, head.1)
+    } else {
+        (head.1, anchor.1)
+    };
+    rows.filter_map(|index| {
+        let block = &blocks[index];
+        if block.kind.is_child_page() || block.kind.is_divider() {
+            return None;
+        }
+        let len = block.text.chars().count();
+        let start = if index == first { start.min(len) } else { 0 };
+        let end = if index == last { end.min(len) } else { len };
+        Some((index, start..end))
+    })
+    .collect()
+}
 
 /// Resolve drag endpoints to an inclusive range in document order.
 pub fn block_drag_range<'a>(
@@ -311,6 +385,51 @@ fn replace_range(block: &mut Block, start: usize, end: usize, mut edit: impl FnM
         }
     }
     rebuild(block, runs);
+}
+
+/// Delete a character range and preserve unselected text and annotations.
+pub fn delete_block_text_range(block: &mut Block, range: Range<usize>) {
+    let (start, end) = normalize_range(range.start, range.end, block.text.chars().count());
+    if start == end {
+        return;
+    }
+    if block
+        .rich_text
+        .iter()
+        .map(RichText::plain_text)
+        .collect::<String>()
+        != block.text
+    {
+        block.rich_text = vec![RichText::text(block.text.clone())];
+    }
+    let mut offset = 0;
+    block.rich_text.retain_mut(|span| {
+        let text = span.plain_text();
+        let len = text.chars().count();
+        let local_start = start.saturating_sub(offset).min(len);
+        let local_end = end.saturating_sub(offset).min(len);
+        offset += len;
+        if local_start == local_end {
+            return true;
+        }
+        if local_start == 0 && local_end == len {
+            return false;
+        }
+        let rest: String = text
+            .chars()
+            .take(local_start)
+            .chain(text.chars().skip(local_end))
+            .collect();
+        if matches!(span, RichText::Text { .. }) {
+            span.set_plain_text(rest);
+        } else {
+            let annotations = span.annotations().clone();
+            *span = RichText::text(rest);
+            *span.annotations_mut() = annotations;
+        }
+        true
+    });
+    block.sync_text_from_rich_text();
 }
 
 fn all_in_range(

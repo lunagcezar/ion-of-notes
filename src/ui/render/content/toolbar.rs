@@ -6,6 +6,7 @@
 
 use crate::model::{Block, BlockKind};
 use egui::{Align2, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
+use std::ops::Range;
 
 use crate::ui::constants::{
     BLOCK_TYPE_MENU_MAX_HEIGHT, BLOCK_TYPE_MENU_WIDTH, FONT_CAPTION, FONT_MICRO, FONT_ROW,
@@ -20,8 +21,8 @@ use crate::ui::constants::{
 };
 
 use super::super::super::block_selection::{
-    BlockFormat, text_color as range_color, text_has_format, text_has_link, text_is_equation,
-    turn_into_kinds,
+    BlockFormat, selected_block_ranges, text_color as range_color, text_has_format, text_has_link,
+    text_is_equation, turn_into_kinds,
 };
 use super::super::super::commands::{BlockToolbarPanel, Command};
 use super::super::super::emoji_categories::EmojiCategory;
@@ -58,7 +59,7 @@ pub fn block_toolbar_position(selection: Rect, viewport: Rect, toolbar: Vec2) ->
 }
 
 enum Target<'a> {
-    Blocks(Vec<&'a Block>),
+    Blocks(Vec<(&'a Block, Range<usize>)>),
     Text(&'a Block, TextSelection),
 }
 
@@ -73,9 +74,8 @@ impl Target<'_> {
                 range_color(block, text.start, text.end).unwrap_or_else(|| "default".to_string())
             }
             Target::Blocks(blocks) => {
-                let block = blocks[0];
-                let len = block.text.chars().count();
-                range_color(block, 0, len).unwrap_or_else(|| "default".to_string())
+                let (block, range) = &blocks[0];
+                range_color(block, range.start, range.end).unwrap_or_else(|| "default".to_string())
             }
         }
     }
@@ -83,10 +83,9 @@ impl Target<'_> {
     fn has_link(&self) -> bool {
         match self {
             Target::Text(block, text) => text_has_link(block, text.start, text.end),
-            Target::Blocks(blocks) => blocks.iter().all(|block| {
-                let len = block.text.chars().count();
-                text_has_link(block, 0, len)
-            }),
+            Target::Blocks(blocks) => blocks
+                .iter()
+                .all(|(block, range)| text_has_link(block, range.start, range.end)),
         }
     }
 }
@@ -104,10 +103,15 @@ pub(super) fn render_block_toolbar(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) -> Option<Rect> {
-    let selected: Vec<&Block> = blocks
-        .iter()
-        .filter(|block| view.page_selection.iter().any(|id| id == &block.id))
-        .collect();
+    let selected: Vec<_> = selected_block_ranges(
+        blocks,
+        &view.page_selection,
+        view.block_text_selection.as_ref(),
+    )
+    .into_iter()
+    .filter(|(_, range)| view.block_text_selection.is_none() || !range.is_empty())
+    .map(|(index, range)| (&blocks[index], range))
+    .collect();
     // A live text selection always wins over a page-level block selection, so
     // an inline style click can never fall back to "format the whole block".
     // The persisted inline selection is only a fallback when no block rows are
@@ -142,10 +146,10 @@ pub(super) fn render_block_toolbar(
 
     let common = match &target {
         Target::Blocks(blocks) => {
-            let first = blocks[0].kind;
+            let first = blocks[0].0.kind;
             blocks
                 .iter()
-                .all(|block| block.kind == first)
+                .all(|(block, _)| block.kind == first)
                 .then_some(first)
         }
         Target::Text(block, _) => Some(block.kind),
@@ -299,9 +303,14 @@ pub(super) fn render_block_toolbar(
         BlockToolbarPanel::React => {
             render_react_panel(ctx, area.response.rect, &target, palette, commands)
         }
-        BlockToolbarPanel::More => {
-            render_more_panel(ctx, area.response.rect, &target, palette, commands)
-        }
+        BlockToolbarPanel::More => render_more_panel(
+            ctx,
+            area.response.rect,
+            &target,
+            view.block_text_selection.is_some(),
+            palette,
+            commands,
+        ),
     };
 
     let Some(panel_rect) = panel_rect else {
@@ -337,11 +346,11 @@ fn open_text_panel(target: &Target<'_>, panel: BlockToolbarPanel, commands: &mut
             });
         }
         Target::Blocks(blocks) => {
-            let block = blocks[0];
+            let (block, range) = &blocks[0];
             commands.push(Command::SetInlineSelection {
                 block: block.id.clone(),
-                start: 0,
-                end: block.text.chars().count(),
+                start: range.start,
+                end: range.end,
             });
         }
     }
@@ -789,11 +798,11 @@ fn render_comment_panel(
                                 });
                             }
                             Target::Blocks(blocks) => {
-                                if let Some(block) = blocks.first() {
+                                if let Some((block, range)) = blocks.first() {
                                     commands.push(Command::SetInlineSelection {
                                         block: block.id.clone(),
-                                        start: 0,
-                                        end: block.text.chars().count(),
+                                        start: range.start,
+                                        end: range.end,
                                     });
                                 }
                             }
@@ -893,6 +902,7 @@ fn render_more_panel(
     ctx: &egui::Context,
     toolbar: Rect,
     target: &Target<'_>,
+    text_range: bool,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) -> Option<Rect> {
@@ -939,11 +949,18 @@ fn render_more_panel(
             }
             match target {
                 Target::Blocks(_) => {
-                    if row(ui, "Duplicate") {
+                    if !text_range && row(ui, "Duplicate") {
                         commands.push(Command::DuplicateBlockSelection);
                         commands.push(Command::CloseBlockToolbarPanel);
                     }
-                    if row(ui, "Delete") {
+                    if row(
+                        ui,
+                        if text_range {
+                            "Delete selected text"
+                        } else {
+                            "Delete"
+                        },
+                    ) {
                         commands.push(Command::DeleteBlockSelection);
                         commands.push(Command::CloseBlockToolbarPanel);
                     }

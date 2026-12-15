@@ -3,7 +3,7 @@
 use crate::i18n;
 use crate::model::{Block, BlockKind, Workspace};
 use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::super::super::commands::{Command, FontStyle, SidebarCmd};
 use super::super::super::icons::{
@@ -15,13 +15,15 @@ use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ViewState;
 use super::super::database::render_database;
 use super::super::library::render_library;
-use super::blocks::{TextSelection, paint_block_selection, render_block};
+use super::blocks::{TextSelection, render_block};
 use super::heights::HeightIndex;
 use super::page_comments::{
     CommentComposerContext, render_block_comments_popup, render_comment_composer,
     render_comment_rows,
 };
+use super::selection::SelectionLayout;
 use super::toolbar::render_block_toolbar;
+use crate::ui::block_selection::{BlockTextPoint, BlockTextSelection};
 use crate::ui::constants::{
     BLOCK_CONTROL_GAP, BLOCK_CONTROL_WIDTH, BLOCK_GAP, BLOCK_HEADING_GAP, BLOCK_ROW_HEIGHT,
     BREADCRUMB_ACTION_HEIGHT, BREADCRUMB_ACTION_SIZE, BREADCRUMB_GAP, BREADCRUMB_HEIGHT,
@@ -332,10 +334,9 @@ fn render_subpage_row(
     subpages: &HashMap<String, (String, String)>,
     block: &Block,
     width: f32,
-    selected: bool,
     palette: &Palette,
     commands: &mut Vec<Command>,
-) -> Option<Rect> {
+) -> Option<SelectionLayout> {
     let (title, icon) = subpages.get(&block.text)?;
     let indent = 2.0 * BLOCK_CONTROL_WIDTH + BLOCK_CONTROL_GAP;
     let width = width - indent;
@@ -346,9 +347,6 @@ fn render_subpage_row(
         if response.hovered() {
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(ICON_RADIUS), palette.hover);
-        }
-        if selected {
-            paint_block_selection(ui, rect, palette);
         }
         let icon_rect = Rect::from_min_size(
             rect.min + Vec2::new(SPACE_8, (BLOCK_ROW_HEIGHT - ICON_SIZE) / 2.0),
@@ -361,13 +359,17 @@ fn render_subpage_row(
             palette,
             false,
         );
-        ui.painter().text(
-            rect.min + Vec2::new(SPACE_26, BLOCK_ROW_HEIGHT / 2.0),
-            Align2::LEFT_CENTER,
-            title,
+        let galley = ui.painter().layout_no_wrap(
+            title.clone(),
             FontId::proportional(FONT_ROW),
             palette.text,
         );
+        let origin = Pos2::new(
+            rect.left() + SPACE_26,
+            rect.center().y - galley.size().y / 2.0,
+        );
+        let highlight = ui.painter().add(egui::Shape::Noop);
+        ui.painter().galley(origin, galley.clone(), palette.text);
         let delete_rect = Rect::from_center_size(
             Pos2::new(rect.right() - SPACE_12, rect.center().y),
             Vec2::splat(SPACE_18),
@@ -385,7 +387,12 @@ fn render_subpage_row(
         } else if response.clicked() {
             commands.push(Command::SelectPage(block.text.clone()));
         }
-        selected.then_some(rect)
+        Some(SelectionLayout {
+            galley,
+            origin,
+            clip: ui.clip_rect().intersect(rect),
+            highlight,
+        })
     })
     .inner
 }
@@ -601,143 +608,56 @@ pub(in crate::ui::render) fn render_page(
     }
 
     let mut numbered: usize = 0;
+    let press_id = super::selection::text_press_id(&page.id);
+    if ui.input(|input| input.pointer.primary_pressed()) {
+        ui.data_mut(|data| data.remove::<(egui::Id, usize)>(press_id));
+    }
     let block_count = page.blocks.len();
     let viewport = ui.clip_rect();
     let overscan = (viewport.height() * 1.5).max(400.0);
-    let interactive = view.block_drag_anchor.is_some() || view.drag_from.is_some();
-    let mut drag_anchor = view.block_drag_anchor.clone();
-    let mut row_positions = Vec::new();
-    let mut selection_rect: Option<Rect> = None;
-    let mut text_selection: Option<TextSelection> = None;
-    let mut index = HeightIndex::sync(ui.ctx(), &page.id, &page.blocks);
-
-    if !interactive
+    let mut drag_origin = view
+        .block_text_selection
+        .as_ref()
+        .filter(|selection| selection.dragging)
+        .map(|selection| selection.anchor.clone());
+    let virtualized = drag_origin.is_none()
+        && view.drag_from.is_none()
         && view.focus_block.is_none()
         && view.slash_for.is_none()
-        && view.page_selection.is_empty()
-    {
-        // Normal viewing: jump to the visible window through the height tree,
-        // render only that window, and represent the rest with one leading and
-        // one trailing space.
-        let content_top = ui.cursor().top();
-        let target = viewport.top() - overscan - content_top;
-        let start = index.start_index(target);
-        let leading = index.prefix(start);
-        if leading > 0.0 {
-            ui.add_space(leading);
-        }
-        numbered = index.numbered_before(start);
-        let current_page_id = page.id.clone();
-        let mut cursor = start;
-        while cursor < block_count && ui.cursor().top() <= viewport.bottom() + overscan {
-            let first_subpage = cursor == 0 || !page.blocks[cursor - 1].kind.is_child_page();
-            let comment_count = comment_counts
-                .get(&page.blocks[cursor].id)
-                .copied()
-                .unwrap_or(0);
-            let block_marks = comment_marks
-                .get(&page.blocks[cursor].id)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-            let block = &mut page.blocks[cursor];
-            if block.kind.is_child_page() {
-                if first_subpage {
-                    ui.add_space(SPACE_6);
-                }
-                let before = ui.cursor().top();
-                render_subpage_row(ui, &subpages, block, width, false, palette, commands);
-                if cursor + 1 == block_count {
-                    render_add_subpage_row(ui, width, &current_page_id, palette, commands);
-                }
-                let content_height = (ui.cursor().top() - before).max(0.0);
-                row_positions.push((cursor, egui::Rangef::new(before, ui.cursor().top())));
-                index.update(cursor, block, content_height);
-                ui.add_space(SPACE_2);
-                cursor += 1;
-                continue;
-            }
-            if block.kind.is_heading() {
-                ui.add_space(BLOCK_HEADING_GAP);
-            }
-            let before = ui.cursor().top();
-            let selected = render_block(
-                ui,
-                block,
-                cursor,
-                &mut numbered,
-                width,
-                gutter,
-                view,
-                &cursors_by_block,
-                palette,
-                commands,
-                block_count,
-                comment_count,
-                block_marks,
-            );
-            if selected.crossed_row {
-                drag_anchor = Some(block.id.clone());
-            }
-            row_positions.push((cursor, egui::Rangef::new(before, ui.cursor().top())));
-            if let Some(rect) = selected.page_rect {
-                selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
-            }
-            if let Some(text) = selected.text {
-                text_selection = Some(text);
-            }
-            let content_height = (ui.cursor().top() - before).max(0.0);
-            index.update(cursor, block, content_height);
-            ui.add_space(BLOCK_GAP);
-            cursor += 1;
-        }
-        let trailing = index.total() - index.prefix(cursor);
-        if trailing > 0.0 {
-            ui.add_space(trailing);
-        }
+        && view.page_selection.is_empty();
+    let mut index = HeightIndex::sync(ui.ctx(), &page.id, &page.blocks);
+    let start = if virtualized {
+        index.start_index(viewport.top() - overscan - ui.cursor().top())
     } else {
-        // Selection, drag, focus and slash menus need every block present so
-        // interaction targets cannot be skipped.
-        let current_page_id = page.id.clone();
-        for cursor in 0..block_count {
-            let first_subpage = cursor == 0 || !page.blocks[cursor - 1].kind.is_child_page();
-            let comment_count = comment_counts
-                .get(&page.blocks[cursor].id)
-                .copied()
-                .unwrap_or(0);
-            let block_marks = comment_marks
-                .get(&page.blocks[cursor].id)
+        0
+    };
+    if start > 0 {
+        ui.add_space(index.prefix(start));
+        numbered = index.numbered_before(start);
+    }
+    let mut rows = Vec::new();
+    let mut text_selection: Option<TextSelection> = None;
+    let mut cursor = start;
+    while cursor < block_count
+        && (!virtualized || ui.cursor().top() <= viewport.bottom() + overscan)
+    {
+        let first_subpage = cursor == 0 || !page.blocks[cursor - 1].kind.is_child_page();
+        let block = &mut page.blocks[cursor];
+        if block.kind.is_heading() {
+            ui.add_space(BLOCK_HEADING_GAP);
+        }
+        if block.kind.is_child_page() && first_subpage {
+            ui.add_space(SPACE_6);
+        }
+        let before = ui.cursor().top();
+        let layout = if block.kind.is_child_page() {
+            render_subpage_row(ui, &subpages, block, width, palette, commands)
+        } else {
+            let comment_count = comment_counts.get(&block.id).copied().unwrap_or(0);
+            let marks = comment_marks
+                .get(&block.id)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
-            let block = &mut page.blocks[cursor];
-            if block.kind.is_child_page() {
-                if first_subpage {
-                    ui.add_space(SPACE_6);
-                }
-                let before = ui.cursor().top();
-                if let Some(rect) = render_subpage_row(
-                    ui,
-                    &subpages,
-                    block,
-                    width,
-                    view.page_selection.contains(&block.id),
-                    palette,
-                    commands,
-                ) {
-                    selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
-                }
-                if cursor + 1 == block_count {
-                    render_add_subpage_row(ui, width, &current_page_id, palette, commands);
-                }
-                let content_height = (ui.cursor().top() - before).max(0.0);
-                row_positions.push((cursor, egui::Rangef::new(before, ui.cursor().top())));
-                index.update(cursor, block, content_height);
-                ui.add_space(SPACE_2);
-                continue;
-            }
-            if block.kind.is_heading() {
-                ui.add_space(BLOCK_HEADING_GAP);
-            }
-            let before = ui.cursor().top();
             let selected = render_block(
                 ui,
                 block,
@@ -751,54 +671,82 @@ pub(in crate::ui::render) fn render_page(
                 commands,
                 block_count,
                 comment_count,
-                block_marks,
+                marks,
             );
-            if selected.crossed_row {
-                drag_anchor = Some(block.id.clone());
-            }
-            row_positions.push((cursor, egui::Rangef::new(before, ui.cursor().top())));
-            if let Some(rect) = selected.page_rect {
-                selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
+            if let Some(offset) = selected.drag_origin {
+                drag_origin = Some(BlockTextPoint {
+                    block: block.id.clone(),
+                    offset,
+                });
             }
             if let Some(text) = selected.text {
                 text_selection = Some(text);
             }
-            let content_height = (ui.cursor().top() - before).max(0.0);
-            index.update(cursor, block, content_height);
-            ui.add_space(BLOCK_GAP);
+            selected.layout
+        };
+        let bottom = ui.cursor().top();
+        rows.push((cursor, egui::Rangef::new(before, bottom), layout));
+        if block.kind.is_child_page() && cursor + 1 == block_count {
+            render_add_subpage_row(ui, width, &page.id, palette, commands);
         }
+        index.update(cursor, block, (ui.cursor().top() - before).max(0.0));
+        ui.add_space(if block.kind.is_child_page() {
+            SPACE_2
+        } else {
+            BLOCK_GAP
+        });
+        cursor += 1;
+    }
+    let trailing = index.total() - index.prefix(cursor);
+    if trailing > 0.0 {
+        ui.add_space(trailing);
     }
     index.save(ui.ctx());
-    if let Some(anchor) = &drag_anchor {
-        let finished = !ui.input(|input| input.pointer.primary_down());
+    if !ui.input(|input| input.pointer.primary_down()) {
+        ui.data_mut(|data| data.remove::<(egui::Id, usize)>(press_id));
+    }
+
+    let mut live_selection = None;
+    if let Some(anchor) = &drag_origin {
+        let dragging = ui.input(|input| input.pointer.primary_down());
         let pointer = ui.ctx().pointer_interact_pos();
-        let target = pointer
+        let head = pointer
             .and_then(|pointer| {
                 let y = viewport.y_range().clamp(pointer.y);
-                row_positions
-                    .iter()
-                    .min_by(|(_, a), (_, b)| {
-                        (a.clamp(y) - y).abs().total_cmp(&(b.clamp(y) - y).abs())
+                rows.iter()
+                    .filter_map(|(index, bounds, layout)| {
+                        let block = &page.blocks[*index];
+                        let layout = layout.as_ref().filter(|_| !block.kind.is_child_page())?;
+                        let distance = (bounds.clamp(y) - y).abs();
+                        Some((distance, block, layout))
                     })
-                    .map(|(index, _)| page.blocks[*index].id.clone())
+                    .min_by(|(a, _, _), (b, _, _)| a.total_cmp(b))
+                    .map(|(_, block, layout)| BlockTextPoint {
+                        block: block.id.clone(),
+                        offset: layout.offset(Pos2::new(pointer.x, y)),
+                    })
+            })
+            .or_else(|| {
+                view.block_text_selection
+                    .as_ref()
+                    .map(|selection| selection.head.clone())
             })
             .unwrap_or_else(|| anchor.clone());
-        let changed = view.page_selection.first().is_none_or(|id| {
-            if id == anchor {
-                view.page_selection.last() != Some(&target)
-            } else {
-                id != &target || view.page_selection.last() != Some(anchor)
+        let selection = BlockTextSelection {
+            anchor: anchor.clone(),
+            head,
+            dragging,
+        };
+        if view.block_text_selection.as_ref() != Some(&selection) {
+            commands.push(Command::DragBlockSelection(selection.clone()));
+            if !dragging {
+                ui.ctx().request_repaint();
             }
-        });
-        if changed || finished || view.block_drag_anchor.is_none() {
-            commands.push(Command::DragBlockSelection {
-                anchor: anchor.clone(),
-                target,
-                finished,
-            });
         }
-        if !finished && let Some(pointer) = pointer {
-            let edge = egui::Rangef::new(viewport.top() + SPACE_24, viewport.bottom() - SPACE_24);
+        live_selection = Some(selection);
+        if dragging && let Some(pointer) = pointer {
+            let inset = SPACE_24.min(viewport.height() / 2.0);
+            let edge = egui::Rangef::new(viewport.top() + inset, viewport.bottom() - inset);
             let scroll = (edge.clamp(pointer.y) - pointer.y).clamp(-SPACE_24, SPACE_24);
             if scroll != 0.0 {
                 ui.scroll_with_delta(Vec2::new(0.0, scroll));
@@ -808,6 +756,47 @@ pub(in crate::ui::render) fn render_page(
         text_selection = None;
     }
 
+    let selected_text = live_selection
+        .as_ref()
+        .or(view.block_text_selection.as_ref())
+        .map(|selection| {
+            selection
+                .ranges(&page.blocks)
+                .into_iter()
+                .collect::<HashMap<_, _>>()
+        });
+    let whole_blocks: HashSet<_> = view.page_selection.iter().map(String::as_str).collect();
+    let row_left = ui.max_rect().left() + gutter;
+    let mut selection_rect: Option<Rect> = None;
+    for (index, bounds, layout) in rows {
+        let block = &page.blocks[index];
+        let whole = selected_text.is_none() && whole_blocks.contains(block.id.as_str());
+        let range = if let Some(ranges) = &selected_text {
+            ranges.get(&index).cloned()
+        } else if whole {
+            layout.as_ref().map(|layout| 0..layout.galley.end().index.0)
+        } else {
+            None
+        };
+        let highlight = layout
+            .as_ref()
+            .zip(range)
+            .and_then(|(layout, range)| layout.paint(ui, range));
+        let anchor = highlight.or_else(|| {
+            whole
+                .then(|| {
+                    Rect::from_min_max(
+                        Pos2::new(row_left, bounds.min),
+                        Pos2::new(row_left + width, bounds.max),
+                    )
+                    .intersect(viewport)
+                })
+                .filter(|rect| rect.is_positive())
+        });
+        if let Some(rect) = anchor {
+            selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
+        }
+    }
     if let Some(block_id) = view.open_comment_block.clone()
         && let Some(anchor) = ui.ctx().data(|data| {
             data.get_temp::<Rect>(egui::Id::unique((
@@ -828,20 +817,28 @@ pub(in crate::ui::render) fn render_page(
         );
     }
 
-    if !view.page_selection.is_empty()
-        && ui.memory(|memory| memory.focused().is_none())
-        && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::C))
-    {
-        commands.push(Command::CopyBlockSelection);
-    }
-    if !view.page_selection.is_empty()
-        && ui.memory(|memory| memory.focused().is_none())
-        && ui.input_mut(|i| {
-            i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
-                || i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
-        })
-    {
-        commands.push(Command::DeleteBlockSelection);
+    if !view.page_selection.is_empty() && ui.memory(|memory| memory.focused().is_none()) {
+        let (copy, cut, delete) = ui.input_mut(|input| {
+            let mut copy = input.consume_key(egui::Modifiers::COMMAND, egui::Key::C);
+            let mut cut = false;
+            input.events.retain(|event| {
+                match event {
+                    egui::Event::Copy => copy = true,
+                    egui::Event::Cut if view.block_text_selection.is_some() => cut = true,
+                    _ => return true,
+                }
+                false
+            });
+            let delete = input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
+                || input.consume_key(egui::Modifiers::NONE, egui::Key::Delete);
+            (copy, cut, delete)
+        });
+        if copy || cut {
+            commands.push(Command::CopyBlockSelection);
+        }
+        if cut || delete {
+            commands.push(Command::DeleteBlockSelection);
+        }
     }
     let clicked = ui.input(|i| i.pointer.any_click());
     // The caret/selection anchor is authoritative while a text toolbar or one
@@ -861,7 +858,7 @@ pub(in crate::ui::render) fn render_page(
     .or_else(|| text_selection.as_ref().map(|text| text.rect));
     let toolbar_rect = if let Some(anchor) = anchor
         && !view.lock_page
-        && drag_anchor.is_none()
+        && drag_origin.is_none()
     {
         render_block_toolbar(
             ui.ctx(),
@@ -887,6 +884,19 @@ pub(in crate::ui::render) fn render_page(
             .is_some_and(|pointer| toolbar_rect.is_some_and(|rect| rect.contains(pointer)));
     if clicked && !inside_toolbar && text_selection.is_none() && view.inline_selection.is_some() {
         commands.push(Command::ClearInlineSelection);
+    }
+    if !inside_toolbar
+        && !view.page_selection.is_empty()
+        && drag_origin.is_none()
+        && ui.input(|input| {
+            input.pointer.primary_clicked()
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pointer| viewport.contains(pointer))
+        })
+    {
+        commands.push(Command::ClearBlockSelection);
     }
 
     // Clicking the empty space after the last block appends one implicitly.

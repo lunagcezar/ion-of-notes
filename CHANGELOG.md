@@ -6,6 +6,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Character selection across blocks — spec-200
+
+- Keep both caret positions when dragging through multiple blocks. Copy,
+  cut, delete and formatting respect the selected character ranges.
+- Highlight the laid-out text in whole-block selections without drawing
+  an outline around each block.
+
 ### Desktop editing and window layout — specs 193–199
 
 - Show spelling marks across the document and manage local dictionaries

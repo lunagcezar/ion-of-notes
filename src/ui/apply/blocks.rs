@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use super::super::app::NotionApp;
 use super::super::block_selection::{
-    clear_text_format, mark_text_equation, set_text_color, set_text_link, toggle_block_reaction,
-    toggle_text_format,
+    clear_text_format, delete_block_text_range, mark_text_equation, selected_block_ranges,
+    set_text_color, set_text_link, toggle_block_reaction, toggle_text_format,
 };
 use super::super::commands::{BlockToolbarPanel, Command};
 impl NotionApp {
@@ -209,34 +209,31 @@ impl NotionApp {
                     .page(&self.current_page)
                     .map(|page| page.blocks.iter().map(|b| b.id.clone()).collect())
                     .unwrap_or_default();
-                self.block_drag_anchor = None;
+                self.block_text_selection = None;
                 self.block_toolbar_panel = None;
                 self.inline_selection = None;
             }
-            Command::DragBlockSelection {
-                anchor,
-                target,
-                finished,
-            } => {
-                if let Some(page) = self.workspace.page(&self.current_page)
-                    && let Some(range) = super::super::block_selection::block_drag_range(
-                        page.blocks.iter().map(|block| block.id.as_str()),
-                        &anchor,
-                        &target,
-                    )
-                {
-                    self.page_selection = page.blocks[range]
-                        .iter()
-                        .map(|block| block.id.clone())
-                        .collect();
-                    self.inline_selection = None;
-                    self.block_toolbar_panel = None;
-                }
-                self.block_drag_anchor = (!finished).then_some(anchor);
+            Command::DragBlockSelection(selection) => {
+                self.page_selection = self
+                    .workspace
+                    .page(&self.current_page)
+                    .map(|page| {
+                        selection
+                            .ranges(&page.blocks)
+                            .into_iter()
+                            .filter(|(_, range)| !range.is_empty())
+                            .map(|(index, _)| page.blocks[index].id.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.inline_selection = None;
+                self.block_toolbar_panel = None;
+                self.block_text_selection =
+                    (selection.dragging || !self.page_selection.is_empty()).then_some(selection);
             }
             Command::ClearBlockSelection => {
                 self.page_selection.clear();
-                self.block_drag_anchor = None;
+                self.block_text_selection = None;
                 self.block_toolbar_panel = None;
                 self.inline_selection = None;
             }
@@ -278,12 +275,16 @@ impl NotionApp {
                 } else {
                     self.page_selection = duplicates;
                 }
-                self.block_drag_anchor = None;
+                self.block_text_selection = None;
                 self.block_toolbar_panel = None;
                 self.inline_selection = None;
                 self.sync_crdt_structure();
             }
             Command::DeleteBlockSelection => {
+                if let Some(selection) = self.block_text_selection.take() {
+                    self.delete_selected_text(&selection, ctx);
+                    return;
+                }
                 let selection: HashSet<String> = self.page_selection.iter().cloned().collect();
                 let child_pages: Vec<String> = self
                     .workspace
@@ -307,7 +308,7 @@ impl NotionApp {
                     }
                 }
                 self.page_selection.clear();
-                self.block_drag_anchor = None;
+                self.block_text_selection = None;
                 self.block_toolbar_panel = None;
                 self.inline_selection = None;
                 self.sync_crdt_structure();
@@ -344,24 +345,18 @@ impl NotionApp {
                 }
             }
             Command::SetSelectedBlocksTextColor(color) => {
-                let selection: HashSet<String> = self.page_selection.iter().cloned().collect();
+                let ranges = self.selected_text_ranges();
                 if let Some(page) = self.current_page_mut() {
-                    for block in &mut page.blocks {
-                        if selection.contains(&block.id) {
-                            let len = block.text.chars().count();
-                            set_text_color(block, 0, len, &color);
-                        }
+                    for (index, range) in ranges {
+                        set_text_color(&mut page.blocks[index], range.start, range.end, &color);
                     }
                 }
             }
             Command::ClearSelectedBlocksFormatting => {
-                let selection: HashSet<String> = self.page_selection.iter().cloned().collect();
+                let ranges = self.selected_text_ranges();
                 if let Some(page) = self.current_page_mut() {
-                    for block in &mut page.blocks {
-                        if selection.contains(&block.id) {
-                            let len = block.text.chars().count();
-                            clear_text_format(block, 0, len);
-                        }
+                    for (index, range) in ranges {
+                        clear_text_format(&mut page.blocks[index], range.start, range.end);
                     }
                 }
             }
@@ -381,13 +376,10 @@ impl NotionApp {
                 }
             }
             Command::SetSelectedBlocksLink(url) => {
-                let selection: HashSet<String> = self.page_selection.iter().cloned().collect();
+                let ranges = self.selected_text_ranges();
                 if let Some(page) = self.current_page_mut() {
-                    for block in &mut page.blocks {
-                        if selection.contains(&block.id) {
-                            let len = block.text.chars().count();
-                            set_text_link(block, 0, len, &url);
-                        }
+                    for (index, range) in ranges {
+                        set_text_link(&mut page.blocks[index], range.start, range.end, &url);
                     }
                 }
             }
@@ -407,13 +399,20 @@ impl NotionApp {
                 }
             }
             Command::ToggleSelectedBlocksReaction(emoji) => {
-                let selection: HashSet<String> = self.page_selection.iter().cloned().collect();
+                let ranges = self.selected_text_ranges();
+                let text_selection = self.block_text_selection.is_some();
                 if let Some(page) = self.current_page_mut() {
-                    for block in &mut page.blocks {
-                        if selection.contains(&block.id) {
-                            let len = block.text.chars().count();
-                            toggle_block_reaction(block, 0, len, &emoji, "Local user");
-                        }
+                    for (index, range) in ranges
+                        .into_iter()
+                        .filter(|(_, range)| !text_selection || !range.is_empty())
+                    {
+                        toggle_block_reaction(
+                            &mut page.blocks[index],
+                            range.start,
+                            range.end,
+                            &emoji,
+                            "Local user",
+                        );
                     }
                 }
             }
@@ -459,11 +458,17 @@ impl NotionApp {
             }
             Command::CopyBlockSelection => {
                 if let Some(page) = self.workspace.page(&self.current_page) {
-                    let text = page
-                        .blocks
-                        .iter()
-                        .filter(|b| self.page_selection.contains(&b.id))
-                        .map(|b| b.text.as_str())
+                    let text = self
+                        .selected_text_ranges()
+                        .into_iter()
+                        .map(|(index, range)| {
+                            page.blocks[index]
+                                .text
+                                .chars()
+                                .skip(range.start)
+                                .take(range.len())
+                                .collect::<String>()
+                        })
                         .collect::<Vec<_>>()
                         .join("\n");
                     if !text.is_empty() {
@@ -472,6 +477,58 @@ impl NotionApp {
                 }
             }
             other => debug_assert!(false, "unexpected blocks command: {other:?}"),
+        }
+    }
+
+    fn selected_text_ranges(&self) -> Vec<(usize, std::ops::Range<usize>)> {
+        self.workspace
+            .page(&self.current_page)
+            .map(|page| {
+                selected_block_ranges(
+                    &page.blocks,
+                    &self.page_selection,
+                    self.block_text_selection.as_ref(),
+                )
+            })
+            .unwrap_or_default()
+    }
+
+    fn delete_selected_text(
+        &mut self,
+        selection: &super::super::block_selection::BlockTextSelection,
+        ctx: &egui::Context,
+    ) {
+        self.page_selection.clear();
+        self.block_toolbar_panel = None;
+        self.inline_selection = None;
+        let page_id = self.current_page.clone();
+        let Some(page) = self.current_page_mut() else {
+            return;
+        };
+        let ranges = selection.ranges(&page.blocks);
+        let mut edits = Vec::new();
+        for (index, range) in ranges.into_iter().filter(|(_, range)| !range.is_empty()) {
+            let block = &mut page.blocks[index];
+            if edits.is_empty() {
+                let id = egui::Id::unique(("block_edit", &block.id, index));
+                let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+                state
+                    .cursor
+                    .set_char_range(Some(egui::text::CCursorRange::one(
+                        egui::text::CCursor::new(range.start),
+                    )));
+                state.store(ctx, id);
+                ctx.memory_mut(|memory| memory.request_focus(id));
+            }
+            delete_block_text_range(block, range);
+            edits.push(Command::CrdtTextChanged {
+                page_id: page_id.clone(),
+                block_id: block.id.clone(),
+                text: block.text.clone(),
+            });
+        }
+        for edit in edits {
+            self.apply_crdt(edit);
         }
     }
 }

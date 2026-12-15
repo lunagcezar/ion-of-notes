@@ -184,7 +184,7 @@ pub(super) struct ViewState {
     pub(super) focus_block: Option<String>,
     pub(super) focus_block_at_end: bool,
     pub(super) page_selection: Vec<String>,
-    pub(super) block_drag_anchor: Option<String>,
+    pub(super) block_text_selection: Option<super::block_selection::BlockTextSelection>,
     pub(super) block_toolbar_panel: Option<super::commands::BlockToolbarPanel>,
     pub(super) inline_link_input: String,
     pub(super) inline_selection: Option<(String, usize, usize)>,
