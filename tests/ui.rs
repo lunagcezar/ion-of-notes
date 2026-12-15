@@ -81,10 +81,13 @@ fn page_header_aligns_the_ink_and_highlights_the_entire_share_control() {
     let crumbs = [
         ink("W", false),
         ink("Header sample", false),
-        ink(icons::ICON_CHEVRON_RIGHT.codepoint, false),
         ink("P", false),
         ink("Page sample", false),
     ];
+    assert!(!shapes.iter().any(|shape| matches!(shape, Shape::Text(text)
+        if text.galley.text() == icons::ICON_CHEVRON_RIGHT.codepoint
+            && (36.0..72.0).contains(&(text.pos.y + text.galley.mesh_bounds.center().y))
+            && (250.0..900.0).contains(&text.pos.x))));
     let share = ink(&ion_of_notes::i18n::t("share"), true);
     let share_icon = ink(icons::ICON_IOS_SHARE.codepoint, true);
     let actions = [
@@ -877,8 +880,6 @@ fn picker_avatar_template_and_toolbar_metrics_are_shared() {
         "PICKER_DIALOG_WIDTH",
         "PICKER_DIALOG_HEIGHT",
         "PICKER_DIALOG_PADDING",
-        "PICKER_TAB_MIN_WIDTH",
-        "PICKER_TAB_MIN_HEIGHT",
         "PICKER_FILTER_HEIGHT",
         "PICKER_SHUFFLE_SIZE",
         "PICKER_SHUFFLE_GLYPH",
@@ -927,9 +928,6 @@ fn picker_avatar_template_and_toolbar_metrics_are_shared() {
         "FONT_ONBOARDING_ICON",
         "FONT_VERSION_TITLE",
         "LIBRARY_ROW_HEIGHT",
-        "LIBRARY_ROW_RESERVE",
-        "LIBRARY_ICON_INSET_X",
-        "LIBRARY_EDITED_COLUMN",
         "LIBRARY_COLUMN_GAP",
         "DATABASE_ROW_HEIGHT",
         "DATABASE_STATUS_MIN_WIDTH",
@@ -1796,12 +1794,7 @@ fn hiding_the_sidebar_skips_its_panel_instead_of_using_a_zero_width() {
 #[test]
 fn page_header_offers_icon_cover_and_comment_actions() {
     let page = include_str!("../src/ui/render/content/page.rs");
-    for action in [
-        "add_icon",
-        "add_cover",
-        "add_comment_action",
-        "PickPageCover",
-    ] {
+    for action in ["add_icon", "add_cover", "add_comment_action", "add_default"] {
         assert!(page.contains(action), "page header is missing {action}");
     }
 }
@@ -2622,4 +2615,246 @@ fn workspace_settings_search_exposes_general_people_and_sidebar_controls() {
 fn workspace_icon_is_searchable_as_an_image_setting() {
     let rows = ion_of_notes::ui::visible_rows("General", "upload an image");
     assert!(rows.iter().any(|row| row.id == "icon"));
+}
+
+#[test]
+fn library_outline_keeps_filtered_children_visible_and_reveals_nested_rows() {
+    let parent = ion_of_notes::model::Page::new("parent", "Parent", "");
+    let mut child = ion_of_notes::model::Page::new("child", "Child", "");
+    child.parent = Some(parent.id.clone());
+    let pages = [&child, &parent];
+    let mut expanded = std::collections::HashSet::new();
+    let collapsed = ion_of_notes::ui::library_outline(&pages, &expanded);
+    assert_eq!(collapsed.len(), 1);
+    assert_eq!(collapsed[0].page.id, parent.id);
+    assert!(collapsed[0].has_children);
+    expanded.insert(parent.id.clone());
+    let open = ion_of_notes::ui::library_outline(&pages, &expanded);
+    assert_eq!(open[1].page.id, child.id);
+    assert_eq!(open[1].depth, 1);
+    let filtered = ion_of_notes::ui::library_outline(&[&child], &expanded);
+    assert_eq!(filtered[0].depth, 0);
+}
+
+#[test]
+fn cover_crop_preserves_proportions_and_drag_changes_only_vertical_focus() {
+    let region = ion_of_notes::ui::cover_crop([1000, 800], egui::vec2(1000.0, 200.0), 0.5);
+    assert_eq!(region.width(), 1.0);
+    assert_eq!(region.height(), 0.25);
+    assert_eq!(region.center().y, 0.5);
+    let next = ion_of_notes::ui::drag_cover_focus(0.5, -150.0, 600.0);
+    assert_eq!(next, 0.75);
+    assert_eq!(ion_of_notes::ui::drag_cover_focus(next, -900.0, 600.0), 1.0);
+    let wide = ion_of_notes::ui::cover_crop([1600, 200], egui::vec2(500.0, 200.0), 1.0);
+    assert_eq!(wide.height(), 1.0);
+    assert_eq!(wide.center().x, 0.5);
+}
+
+fn click_preview(
+    render: &mut (impl FnMut(Vec<egui::Event>) -> egui::FullOutput + ?Sized),
+    point: egui::Pos2,
+) -> egui::FullOutput {
+    let button = |pressed| egui::Event::PointerButton {
+        pos: point,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    render(vec![egui::Event::PointerMoved(point)]);
+    render(vec![button(true)]);
+    render(vec![button(false)]);
+    render(vec![])
+}
+
+fn preview_text(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
+    let shape = text_shape(output.shapes.iter().map(|s| &s.shape), label)
+        .unwrap_or_else(|| panic!("missing visible text {label}"));
+    shape.pos + shape.galley.rect.center().to_vec2()
+}
+
+#[test]
+fn workspace_breadcrumb_reveals_remaining_pages_on_request() {
+    let mut workspace = Workspace::new("Breadcrumb fixture");
+    for i in 0..7 {
+        workspace
+            .add_page(Page::new(format!("branch-{i}"), format!("Branch {i}"), ""))
+            .unwrap();
+    }
+    workspace.settings.landing_page = Some("branch-0".into());
+    let (_, mut render) = desktop_preview(workspace, 830.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let menu = click_preview(&mut render, preview_text(&frame, "Breadcrumb fixture"));
+    let remaining = preview_text(&menu, "Show 2 more");
+    let open = click_preview(&mut render, remaining);
+    assert!(text_shape(open.shapes.iter().map(|s| &s.shape), "Show 2 more").is_none());
+    assert!(open.shapes.iter().any(|shape| {
+        text_shape(std::iter::once(&shape.shape), "Branch 6")
+            .is_some_and(|text| text.pos.x > remaining.x - 100.0)
+    }));
+}
+
+#[test]
+fn add_cover_inserts_a_gradient_and_change_opens_the_shared_picker_tabs() {
+    let mut workspace = Workspace::new("Cover fixture");
+    workspace
+        .add_page(Page::new("cover-page", "Cover page", ""))
+        .unwrap();
+    workspace.settings.landing_page = Some("cover-page".into());
+    let (_, mut render) = desktop_preview(workspace, 830.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let covered = click_preview(
+        &mut render,
+        preview_text(&frame, &ion_of_notes::i18n::t("add_cover")),
+    );
+    let changed = click_preview(&mut render, preview_text(&covered, "Change cover"));
+    for tab in ["Gallery", "Upload", "Link"] {
+        preview_text(&changed, tab);
+    }
+}
+
+#[test]
+fn dragging_a_cover_previews_the_crop_and_cancel_and_save_are_distinct() {
+    use base64::Engine as _;
+    use egui::{Event, Modifiers, PointerButton, Rect, Shape, TextureId, pos2};
+    use image::ImageEncoder as _;
+    use ion_of_notes::model::{CoverDesign, ImageAsset};
+    fn cover_mesh(shape: &Shape) -> Option<(Rect, Rect)> {
+        match shape {
+            Shape::Mesh(mesh) if mesh.texture_id != TextureId::default() => {
+                let bounds = mesh.calc_bounds();
+                (bounds.width() > 600.0 && bounds.height() > 150.0).then(|| {
+                    let uv = mesh
+                        .vertices
+                        .iter()
+                        .fold(Rect::NOTHING, |mut rect, vertex| {
+                            rect.extend_with(vertex.uv);
+                            rect
+                        });
+                    (bounds, uv)
+                })
+            }
+            Shape::Vec(children) => children.iter().find_map(cover_mesh),
+            _ => None,
+        }
+    }
+
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(&[120_u8; 64], 4, 4, image::ExtendedColorType::Rgba8)
+        .unwrap();
+    let mut workspace = Workspace::new("Crop fixture");
+    let mut page = Page::new("image-page", "Crop page", "");
+    page.cover_design = Some(CoverDesign::Image(Box::new(ImageAsset::custom_emoji(
+        "test-cover",
+        "Test",
+        "image/png",
+        base64::engine::general_purpose::STANDARD.encode(png),
+        4,
+        4,
+    ))));
+    workspace.add_page(page).unwrap();
+    let (_, mut render) = desktop_preview(workspace, 830.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let crop = |output: &egui::FullOutput| {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| cover_mesh(&shape.shape))
+            .expect("cover image mesh")
+    };
+    let (bounds, original) = crop(&frame);
+    let start = pos2(bounds.center().x, bounds.center().y + 40.0);
+    let end = pos2(start.x + 34.0, start.y - 105.0);
+    let drag = |render: &mut dyn FnMut(Vec<egui::Event>) -> egui::FullOutput,
+                frame: &egui::FullOutput| {
+        let editing = click_preview(render, preview_text(frame, "Reposition"));
+        preview_text(&editing, "Save position");
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        render(vec![Event::PointerMoved(start)]);
+        render(vec![button(start, true)]);
+        render(vec![Event::PointerMoved(start - egui::vec2(0.0, 12.0))]);
+        render(vec![Event::PointerMoved(end)]);
+        render(vec![button(end, false)]);
+        render(vec![])
+    };
+    let preview = drag(&mut render, &frame);
+    let (_, moved) = crop(&preview);
+    assert!(
+        moved.top() > original.top() + 0.05,
+        "moved {moved:?}, original {original:?}"
+    );
+    assert_eq!(moved.x_range(), original.x_range());
+    let canceled = click_preview(&mut render, preview_text(&preview, "Cancel"));
+    assert_eq!(crop(&canceled).1, original);
+    let preview = drag(&mut render, &canceled);
+    let saved = click_preview(&mut render, preview_text(&preview, "Save position"));
+    assert!((crop(&saved).1.top() - crop(&preview).1.top()).abs() < 0.002);
+    assert!(crop(&saved).1.top() > original.top() + 0.05);
+}
+
+#[test]
+fn library_disclosure_expands_children_and_the_source_opens_the_parent() {
+    let mut workspace = Workspace::new("Library hierarchy fixture");
+    let parent = Page::new("library-parent", "A library parent", "P");
+    let mut child = Page::new("library-child", "A library child", "C");
+    child.parent = Some(parent.id.clone());
+    workspace.add_page(parent).unwrap();
+    workspace.add_page(child).unwrap();
+    let (_, mut render) = desktop_preview(workspace, 830.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let library = click_preview(
+        &mut render,
+        preview_text(&frame, &ion_of_notes::i18n::t("library")),
+    );
+    let parent_shape = library
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            text_shape(std::iter::once(&shape.shape), "A library parent")
+                .filter(|text| text.pos.x > 280.0)
+        })
+        .expect("Library parent row");
+    assert!(!library.shapes.iter().any(|shape| {
+        text_shape(std::iter::once(&shape.shape), "A library child")
+            .is_some_and(|text| text.pos.x > 280.0)
+    }));
+    let toggle = egui::pos2(
+        parent_shape.pos.x - 32.0,
+        parent_shape.pos.y + parent_shape.galley.rect.center().y,
+    );
+    let expanded = click_preview(&mut render, toggle);
+    let child = expanded
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            text_shape(std::iter::once(&shape.shape), "A library child")
+                .filter(|text| text.pos.x > 280.0)
+        })
+        .expect("Library child row");
+    assert!(child.pos.x > parent_shape.pos.x);
+    let source = expanded
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            text_shape(std::iter::once(&shape.shape), "A library parent")
+                .filter(|text| text.pos.x > 850.0)
+        })
+        .expect("clickable source");
+    let opened = click_preview(
+        &mut render,
+        source.pos + source.galley.rect.center().to_vec2(),
+    );
+    assert!(opened.shapes.iter().any(|shape| {
+        text_shape(std::iter::once(&shape.shape), "A library parent")
+            .is_some_and(|text| text.pos.x > 250.0 && text.pos.y < 75.0)
+    }));
 }

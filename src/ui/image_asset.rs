@@ -186,7 +186,7 @@ fn rasterize_svg(bytes: &[u8], max_dimension: u32) -> Result<ValidatedImage, Str
     })
 }
 
-fn encode_png(rgba: &RgbaImage) -> Result<Vec<u8>, String> {
+pub(super) fn encode_png(rgba: &RgbaImage) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     image::DynamicImage::ImageRgba8(rgba.clone())
         .write_to(

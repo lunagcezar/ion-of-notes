@@ -6,6 +6,17 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Desktop page covers — spec-211
+
+- Add full-width covers from a procedural gradient gallery, custom gradients, file and clipboard images, or HTTPS links.
+- Change and download covers, and preview vertical repositioning before saving or canceling.
+
+### Desktop navigation and Library — spec-210
+
+- Center padded header controls and add breadcrumb menus with nested subpages and an initial five-page limit.
+- Show expandable page trees, document icons and linked parent sources in Library.
+- Share padded tab controls with optional icons across Library, settings and asset pickers.
+
 ### Workspace image icon — spec-209
 
 - Choose an emoji or upload an image directly from the workspace icon. The uploaded asset is shared by General, the workspace menu and the page header.

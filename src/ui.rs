@@ -17,6 +17,7 @@ mod calendar;
 mod commands;
 mod comments;
 mod constants;
+mod cover;
 mod crdt;
 mod device_preferences;
 mod dialogs;
@@ -66,6 +67,7 @@ pub use comments::{
     inline_comment_input, inline_threads, ordered_comments, page_comment_views,
     toggle_user_reaction,
 };
+pub use cover::{cover_crop, drag_cover_focus};
 pub use crdt::CrdtSession;
 pub use dialogs::search_window::page_matches as search_page_matches;
 pub use edit_queue::{CommitPlan, PendingEdits, execute_plan, plan_for};
@@ -79,7 +81,7 @@ pub use icon_catalog::{EMOJI, ICON_FONT_FAMILY, ICONS, catalog_matches, warmup_b
 pub use icons::page_icon_letter;
 pub use image_asset::{extension_allowed, validate_bytes};
 pub use invite::{is_valid_email, member_name_from_email, parse_invite_emails};
-pub use library_filter::pages_for_view;
+pub use library_filter::{LibraryRow, library_outline, pages_for_view};
 pub use palette::{
     Palette, block_menu_options, install_fonts, status_color, strong_font, tab_title,
 };

@@ -335,3 +335,42 @@ fn workspace_import_survives_sqlite_restart() {
     drop(store);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn page_cover_patch_survives_restart_and_legacy_references_still_decode() {
+    use ion_of_notes::model::{CoverDesign, CoverGradient, Page};
+    let path = common::temp_path("page-cover", "sqlite3");
+    let store = SqliteStore::open(&path).unwrap();
+    let mut server = ion_of_notes::WorkspaceServer::with_stores(
+        ion_of_notes::model::Workspace::seed("Cover database"),
+        ion_of_notes::CollabState::new(),
+        store.clone(),
+        store.clone(),
+    );
+    server.use_snapshot_store(store.clone());
+    let mut client = ion_of_notes::Client::new(server);
+    let mut page = client.get_page("p-home").unwrap();
+    let mut legacy = serde_json::to_value(&page).unwrap();
+    legacy.as_object_mut().unwrap().remove("cover_focus");
+    legacy.as_object_mut().unwrap().remove("cover_design");
+    legacy["cover"] = serde_json::json!("asset:old-cover");
+    let legacy: Page = serde_json::from_value(legacy).unwrap();
+    assert_eq!(legacy.cover_focus, 500);
+    assert_eq!(legacy.cover.as_deref(), Some("asset:old-cover"));
+    page.cover_design = Some(CoverDesign::Gradient(CoverGradient {
+        start: [10, 20, 30],
+        end: [180, 160, 140],
+        angle: 45,
+    }));
+    page.cover_focus = 875;
+    client.update_page(&page).unwrap();
+    drop(client);
+    drop(store);
+    let store = SqliteStore::open(&path).unwrap();
+    let workspace = store.load_workspace().unwrap().unwrap();
+    let persisted = workspace.page("p-home").unwrap();
+    assert_eq!(persisted.cover_design, page.cover_design);
+    assert_eq!(persisted.cover_focus, 875);
+    drop(store);
+    common::remove(&path);
+}

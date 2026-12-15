@@ -27,7 +27,8 @@ pub(in crate::ui::dialogs) fn render_people_settings(
     }
     ui.horizontal_wrapped(|ui| {
         for row in rows {
-            if ui.selectable_label(tab == row.id, row.title).clicked() {
+            if crate::ui::widgets::tab_button(ui, row.title, tab == row.id, None, palette).clicked()
+            {
                 tab = row.id.to_owned();
             }
         }

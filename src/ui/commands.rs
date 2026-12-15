@@ -404,9 +404,8 @@ pub(super) enum Command {
     CloseBlockComments,
     OpenPageComment,
     ClosePageComment,
-    PickPageCover,
+    PageCover(super::cover::CoverAction),
     PickCommentAttachment,
-    RemovePageCover,
     ToggleCommentResolved(String),
     ToggleCommentRead(String),
     ToggleCommentMuted(String),
@@ -571,6 +570,10 @@ impl Command {
                 | Command::DuplicatePage
                 | Command::RestoreVersion(_)
                 | Command::SetPageIcon(_)
+                | Command::PageCover(
+                    super::cover::CoverAction::Change(_, _)
+                        | super::cover::CoverAction::Focus(_, _)
+                )
                 | Command::TogglePageToc
                 | Command::TogglePageDiscussions
                 | Command::TogglePageArchive
@@ -838,9 +841,8 @@ impl Command {
             | Command::CloseBlockComments
             | Command::OpenPageComment
             | Command::ClosePageComment
-            | Command::PickPageCover
+            | Command::PageCover(_)
             | Command::PickCommentAttachment
-            | Command::RemovePageCover
             | Command::ToggleCommentResolved(_)
             | Command::ToggleCommentRead(_)
             | Command::ToggleCommentMuted(_)

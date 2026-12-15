@@ -139,6 +139,7 @@ pub(super) fn primary_button_auto(label: &str, palette: &Palette) -> egui::Butto
             .color(Color32::WHITE),
     )
     .fill(palette.accent)
+    .min_size(Vec2::new(0.0, 28.0))
     .corner_radius(CornerRadius::same(ROW_RADIUS))
 }
 
@@ -301,4 +302,44 @@ pub(super) fn toggle_button(
     ui.painter()
         .circle_filled(Pos2::new(knob_x, pill.center().y), SPACE_6, Color32::WHITE);
     response
+}
+
+/// A padded tab with an optional Material glyph. Scope the style change so
+/// compact editor and window chrome controls keep their own hit targets.
+pub(super) fn tab_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    selected: bool,
+    icon: Option<egui_material_icons::MaterialIcon>,
+    palette: &Palette,
+) -> egui::Response {
+    use super::constants::{
+        TAB_BUTTON_HEIGHT, TAB_BUTTON_PAD_X, TAB_BUTTON_PAD_Y, TAB_BUTTON_RADIUS,
+    };
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = Vec2::new(TAB_BUTTON_PAD_X, TAB_BUTTON_PAD_Y);
+        let color = if selected {
+            palette.text
+        } else {
+            palette.muted
+        };
+        let text = egui::RichText::new(label).size(FONT_ROW).color(color);
+        let button = if let Some(icon) = icon {
+            let icon = icon.outlined();
+            let glyph = egui::RichText::new(icon.codepoint.to_string())
+                .font(egui::FontId::new(16.0, icon.font_family()))
+                .color(color);
+            egui::Button::new((glyph, text))
+        } else {
+            egui::Button::new(text)
+        };
+        ui.add(
+            button
+                .min_size(Vec2::new(0.0, TAB_BUTTON_HEIGHT))
+                .selected(selected)
+                .frame_when_inactive(selected)
+                .corner_radius(CornerRadius::same(TAB_BUTTON_RADIUS)),
+        )
+    })
+    .inner
 }

@@ -57,6 +57,7 @@ pub(super) fn setting_row<R>(
                 Layout::right_to_left(Align::Center),
                 |ui| {
                     ui.spacing_mut().interact_size.y = SPACE_28;
+                    ui.spacing_mut().button_padding = Vec2::new(10.0, 5.0);
                     control(ui)
                 },
             )

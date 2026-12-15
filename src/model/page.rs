@@ -8,6 +8,23 @@ use super::comment::Comment;
 use super::database::TableRow;
 use super::now_label;
 use super::property::PageProperty;
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CoverDesign {
+    Image(Box<super::image_asset::ImageAsset>),
+    Gradient(CoverGradient),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoverGradient {
+    pub start: [u8; 3],
+    pub end: [u8; 3],
+    pub angle: u16,
+}
+
+const fn center_cover() -> u16 {
+    500
+}
+
 /// A page in the workspace tree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page {
@@ -33,6 +50,11 @@ pub struct Page {
     /// Optional workspace image asset id for the page cover (spec-170).
     #[serde(default)]
     pub cover: Option<String>,
+    // New covers travel with their page so a regular page edit persists them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_design: Option<CoverDesign>,
+    #[serde(default = "center_cover")]
+    pub cover_focus: u16,
     #[serde(default)]
     pub comments: Vec<Comment>,
     pub blocks: Vec<Block>,
@@ -68,6 +90,8 @@ impl Page {
             archived: false,
             trashed: false,
             cover: None,
+            cover_design: None,
+            cover_focus: center_cover(),
             comments: Vec::new(),
             rows: Vec::new(),
             data_source_id: None,

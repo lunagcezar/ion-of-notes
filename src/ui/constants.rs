@@ -133,13 +133,17 @@ pub(crate) const DIALOG_INSET: f32 = 40.0;
 
 // ---- Content page and breadcrumbs ----------------------------------------
 
-pub(crate) const BREADCRUMB_HEIGHT: f32 = SPACE_28;
+pub(crate) const TAB_BUTTON_HEIGHT: f32 = SPACE_30;
+pub(crate) const TAB_BUTTON_PAD_X: f32 = SPACE_12;
+pub(crate) const TAB_BUTTON_PAD_Y: f32 = SPACE_6;
+pub(crate) const TAB_BUTTON_RADIUS: u8 = 8;
+pub(crate) const BREADCRUMB_HEIGHT: f32 = SPACE_38;
 pub(crate) const BREADCRUMB_GAP: f32 = SPACE_6;
 pub(crate) const BREADCRUMB_PADDING: f32 = SPACE_16;
 pub(crate) const BREADCRUMB_ICON_SIZE: f32 = SPACE_16;
 pub(crate) const BREADCRUMB_LABEL_MAX_WIDTH: f32 = 176.0;
-pub(crate) const BREADCRUMB_ACTION_SIZE: f32 = SPACE_26;
-pub(crate) const BREADCRUMB_ACTION_HEIGHT: f32 = SPACE_24;
+pub(crate) const BREADCRUMB_ACTION_SIZE: f32 = SPACE_32;
+pub(crate) const BREADCRUMB_ACTION_HEIGHT: f32 = SPACE_30;
 pub(crate) const BREADCRUMB_ACTION_GAP: f32 = SPACE_8;
 pub(crate) const CONTENT_SIDE_MARGIN: f32 = SPACE_96;
 pub(crate) const CONTENT_COLUMN_MIN: f32 = 360.0;
@@ -149,7 +153,7 @@ pub(crate) const CONTENT_TOP_SPACE: f32 = SPACE_88;
 pub(crate) const CONTENT_BOTTOM_SPACE: f32 = SPACE_80;
 pub(crate) const PAGE_ICON_SIZE: f32 = SPACE_72;
 /// Page cover strip height (spec-170).
-pub(crate) const PAGE_COVER_HEIGHT: f32 = 160.0;
+pub(crate) const PAGE_COVER_HEIGHT: f32 = 260.0;
 pub(crate) const PAGE_ICON_RADIUS: u8 = 10;
 pub(crate) const PAGE_TITLE_GAP: f32 = SPACE_30;
 pub(crate) const PAGE_TITLE_BOTTOM: f32 = SPACE_16;
@@ -261,9 +265,6 @@ pub(crate) const PICKER_DIALOG_PADDING: f32 = SPACE_12;
 pub(crate) const PICKER_DIALOG_LEFT: f32 = 304.0;
 pub(crate) const PICKER_DIALOG_TOP: f32 = 236.0;
 /// Picker tab hit target and the filter/shuffle row.
-pub(crate) const PICKER_TAB_MIN_WIDTH: f32 = SPACE_48;
-pub(crate) const PICKER_TAB_MIN_HEIGHT: f32 = SPACE_26;
-pub(crate) const PICKER_TAB_RADIUS: u8 = 6;
 pub(crate) const PICKER_FILTER_HEIGHT: f32 = SPACE_30;
 /// Fixed grid area shared by the Emoji and Icons tabs so the dialog does not
 /// jump between tabs.
@@ -287,9 +288,6 @@ pub(crate) const AVATAR_RADIUS: f32 = SPACE_14;
 // ---- Library and inline database ------------------------------------------
 
 pub(crate) const LIBRARY_ROW_HEIGHT: f32 = SPACE_34;
-pub(crate) const LIBRARY_ROW_RESERVE: f32 = 192.0;
-pub(crate) const LIBRARY_ICON_INSET_X: f32 = SPACE_34;
-pub(crate) const LIBRARY_EDITED_COLUMN: f32 = SPACE_120;
 pub(crate) const LIBRARY_COLUMN_GAP: f32 = SPACE_12;
 pub(crate) const DATABASE_ROW_HEIGHT: f32 = SPACE_28;
 pub(crate) const DATABASE_NAME_MIN_WIDTH: f32 = 170.0;

@@ -1030,6 +1030,7 @@ impl eframe::App for NotionApp {
         self.poll_server();
         self.poll_account(&ctx);
         self.poll_import(&ctx);
+        self.poll_cover(&ctx);
         self.poll_remote(ctx.input(|i| i.time));
         self.sync_crdt();
         if self.remote.is_remote() {

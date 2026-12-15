@@ -5,18 +5,17 @@
 use crate::i18n;
 use crate::model::Workspace;
 use crate::ui::constants as metrics;
-use egui::{Align2, Color32, CornerRadius, FontId, Layout, Rect, Sense, Stroke, Vec2};
+use egui::{Align2, CornerRadius, FontId, Layout, Rect, Sense, Stroke, Vec2};
 use std::collections::HashSet;
 
 use super::super::commands::{Command, NewTabChoice, PeekMode, SidebarCmd};
 use super::super::icons::{
-    draw_arrow_right, draw_close, draw_link, draw_page, draw_star, icon_button,
+    draw_arrow_right, draw_close, draw_link, draw_page_icon, draw_star, icon_button,
 };
-use super::super::library_filter::pages_for_view;
+use super::super::library_filter::{library_outline, pages_for_view};
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
 use super::super::widgets::primary_button_auto;
-use super::database::header_cell;
 
 fn tab_label(tab: &str) -> String {
     match tab {
@@ -128,10 +127,12 @@ fn render_library_table(
     commands: &mut Vec<Command>,
 ) {
     let full = ui.available_width();
+    let inset = (full * 0.09).min(96.0);
+    let body_width = (full - 2.0 * inset).max(1.0);
     ui.horizontal_top(|ui| {
-        ui.add_space(96.0);
+        ui.add_space(inset);
         ui.vertical(|ui| {
-            ui.set_width(full - 192.0);
+            ui.set_width(body_width);
             ui.add_space(40.0);
             ui.horizontal(|ui| {
                 ui.label(
@@ -153,66 +154,70 @@ fn render_library_table(
             );
             ui.add_space(metrics::SPACE_22);
 
-            ui.horizontal(|ui| {
-                for tab in ["Recents", "Favorites", "Shared", "Private"] {
-                    let active = view.library_tab == tab;
-                    let btn = ui.add(
-                        egui::Button::new(
-                            egui::RichText::new(tab_label(tab))
-                                .size(metrics::FONT_ROW)
-                                .color(if active { palette.text } else { palette.muted }),
-                        )
-                        .fill(if active {
-                            palette.selected
-                        } else {
-                            Color32::TRANSPARENT
-                        })
-                        .corner_radius(CornerRadius::same(metrics::ROW_RADIUS)),
-                    );
-                    if btn.clicked() {
+            ui.horizontal_wrapped(|ui| {
+                use egui_material_icons::icons::*;
+                for (tab, icon) in [
+                    ("Recents", ICON_SCHEDULE),
+                    ("Favorites", ICON_STAR),
+                    ("Shared", ICON_GROUP),
+                    ("Private", ICON_LOCK),
+                ] {
+                    if super::super::widgets::tab_button(
+                        ui,
+                        &tab_label(tab),
+                        view.library_tab == tab,
+                        Some(icon),
+                        palette,
+                    )
+                    .clicked()
+                    {
                         commands.push(Command::SetLibraryTab(tab.to_string()));
                     }
                 }
-                ui.menu_button(
-                    egui::RichText::new(i18n::t("more"))
-                        .size(metrics::FONT_ROW)
-                        .color(palette.muted),
-                    |ui| {
-                        for tab in [
-                            "AI Meeting Notes",
-                            "Agents",
-                            "Templates",
-                            "Archive",
-                            "Trash",
-                        ] {
-                            if ui.button(tab_label(tab)).clicked() {
-                                if tab == "Templates" {
-                                    commands.push(Command::OpenTemplates);
-                                } else {
-                                    commands.push(Command::SetLibraryTab(tab.to_string()));
-                                }
-                                ui.close();
+                let more =
+                    super::super::widgets::tab_button(ui, &i18n::t("more"), false, None, palette);
+                egui::Popup::menu(&more).show(|ui| {
+                    for tab in [
+                        "AI Meeting Notes",
+                        "Agents",
+                        "Templates",
+                        "Archive",
+                        "Trash",
+                    ] {
+                        if ui.button(tab_label(tab)).clicked() {
+                            if tab == "Templates" {
+                                commands.push(Command::OpenTemplates);
+                            } else {
+                                commands.push(Command::SetLibraryTab(tab.to_string()));
                             }
+                            ui.close();
                         }
-                    },
-                );
+                    }
+                });
             });
             ui.add_space(metrics::SECTION_GAP);
 
-            let name_w = (full - metrics::LIBRARY_ROW_RESERVE) * 0.42;
-            let created_w = (full - metrics::LIBRARY_ROW_RESERVE) * 0.24;
-            let source_w = (full - metrics::LIBRARY_ROW_RESERVE) * 0.20;
-            ui.horizontal(|ui| {
-                header_cell(ui, name_w, &i18n::t("page_name"), palette);
-                header_cell(ui, created_w, &i18n::t("created_by"), palette);
-                header_cell(ui, source_w, &i18n::t("source"), palette);
-                header_cell(
-                    ui,
-                    metrics::LIBRARY_EDITED_COLUMN,
-                    &i18n::t("last_edited_time"),
-                    palette,
+            let name_w = body_width * 0.42;
+            let created_w = body_width * 0.24;
+            let source_w = body_width * 0.20;
+            let (columns, _) = ui.allocate_exact_size(egui::vec2(body_width, 28.0), Sense::hover());
+            for (start, title) in [
+                (0.0, i18n::t("page_name")),
+                (name_w, i18n::t("created_by")),
+                (name_w + created_w, i18n::t("source")),
+                (name_w + created_w + source_w, i18n::t("last_edited_time")),
+            ] {
+                ui.painter().with_clip_rect(columns).text(
+                    egui::pos2(
+                        columns.left() + start + metrics::LIBRARY_COLUMN_GAP,
+                        columns.center().y,
+                    ),
+                    Align2::LEFT_CENTER,
+                    title,
+                    FontId::proportional(metrics::FONT_CAPTION),
+                    palette.muted,
                 );
-            });
+            }
             ui.separator();
 
             let pages = pages_for_view(&ws.pages, &view.library_tab, &view.library_shared);
@@ -224,166 +229,238 @@ fn render_library_table(
                         .color(palette.muted),
                 );
             }
-            for page in pages {
-                let (rect, response) = ui.allocate_exact_size(
-                    Vec2::new(
-                        full - metrics::LIBRARY_ROW_RESERVE,
-                        metrics::LIBRARY_ROW_HEIGHT,
-                    ),
-                    Sense::click(),
-                );
-                if response.hovered() {
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(metrics::ICON_RADIUS),
-                        palette.hover,
-                    );
-                }
-                draw_page(
-                    ui.painter(),
-                    Rect::from_min_size(
-                        rect.min
-                            + Vec2::new(
-                                metrics::SPACE_8,
-                                (metrics::LIBRARY_ROW_HEIGHT - metrics::ICON_SIZE) / 2.0,
-                            ),
-                        Vec2::splat(metrics::ICON_SIZE),
-                    ),
-                    palette.muted,
-                );
-                ui.painter().text(
-                    rect.min
-                        + Vec2::new(
-                            metrics::LIBRARY_ICON_INSET_X,
-                            metrics::LIBRARY_ROW_HEIGHT / 2.0,
-                        ),
-                    Align2::LEFT_CENTER,
-                    &page.title,
-                    FontId::proportional(metrics::FONT_ROW),
-                    palette.text,
-                );
-                ui.painter().text(
-                    rect.min
-                        + Vec2::new(
-                            name_w + metrics::LIBRARY_COLUMN_GAP,
-                            metrics::LIBRARY_ROW_HEIGHT / 2.0,
-                        ),
-                    Align2::LEFT_CENTER,
-                    &view.library_owner,
-                    FontId::proportional(metrics::FONT_CAPTION),
-                    palette.muted,
-                );
-                ui.painter().text(
-                    rect.min
-                        + Vec2::new(
-                            name_w + created_w + metrics::LIBRARY_COLUMN_GAP,
-                            metrics::LIBRARY_ROW_HEIGHT / 2.0,
-                        ),
-                    Align2::LEFT_CENTER,
-                    &ws.name,
-                    FontId::proportional(metrics::FONT_CAPTION),
-                    palette.muted,
-                );
-                ui.painter().text(
-                    rect.min
-                        + Vec2::new(
-                            name_w + created_w + source_w + metrics::LIBRARY_COLUMN_GAP,
-                            metrics::LIBRARY_ROW_HEIGHT / 2.0,
-                        ),
-                    Align2::LEFT_CENTER,
-                    view.settings.timestamp(&page.updated_at),
-                    FontId::proportional(metrics::FONT_CAPTION),
-                    palette.muted,
-                );
-                ui.painter().hline(
-                    rect.x_range(),
-                    rect.max.y,
-                    Stroke::new(metrics::STROKE_HAIRLINE, palette.border),
-                );
-                response.context_menu(|ui| {
-                    let favorite = if page.favorite {
-                        i18n::t("remove_from_favorites")
-                    } else {
-                        i18n::t("add_to_favorites")
-                    };
-                    if ui.button(favorite).clicked() {
-                        commands.push(Command::Sidebar(SidebarCmd::ToggleFavorite(
-                            page.id.clone(),
-                        )));
-                        ui.close();
-                    }
-                    if ui.button(i18n::t("edit_icon")).clicked() {
-                        commands.push(Command::SelectPage(page.id.clone()));
-                        commands.push(Command::OpenIconPicker);
-                        ui.close();
-                    }
-                    if ui.button(i18n::t("rename")).clicked() {
-                        commands.push(Command::BeginRenamePage(page.id.clone()));
-                        ui.close();
-                    }
-                    if ui.button(i18n::t("open_in_new_tab")).clicked() {
-                        commands.push(Command::ActivateNewTab(NewTabChoice::Page(page.id.clone())));
-                        ui.close();
-                    }
-                    if ui.button(i18n::t("open_in_side_peek")).clicked() {
-                        commands.push(Command::OpenPeek(page.id.clone()));
-                        ui.close();
-                    }
-                    if ui.button(i18n::t("copy_link")).clicked() {
-                        commands.push(Command::CopyPageLink(page.id.clone()));
-                        ui.close();
-                    }
-                    ui.menu_button(i18n::t("move_to"), |ui| {
-                        if ui.button(i18n::t("move_to_root")).clicked() {
-                            commands.push(Command::MovePage {
-                                id: page.id.clone(),
-                                parent: None,
-                            });
-                            ui.close();
+            let expansion_id =
+                egui::Id::unique(("library_outline", &ws.settings.id, &view.library_tab));
+            let mut expanded = ui
+                .ctx()
+                .data(|data| data.get_temp::<HashSet<String>>(expansion_id))
+                .unwrap_or_default();
+            egui::ScrollArea::vertical()
+                .id_salt("library_rows")
+                .show(ui, |ui| {
+                    for row in library_outline(&pages, &expanded) {
+                        let page = row.page;
+                        let (rect, response) = ui.allocate_exact_size(
+                            Vec2::new(body_width, metrics::LIBRARY_ROW_HEIGHT),
+                            Sense::click(),
+                        );
+                        if response.hovered() {
+                            ui.painter().rect_filled(
+                                rect,
+                                CornerRadius::same(metrics::ICON_RADIUS),
+                                palette.hover,
+                            );
                         }
-                        let forbidden: HashSet<String> =
-                            ws.subtree_ids(&page.id).into_iter().collect();
-                        for candidate in ws
-                            .pages
-                            .iter()
-                            .filter(|candidate| !forbidden.contains(&candidate.id))
-                        {
-                            if ui.button(&candidate.title).clicked() {
-                                commands.push(Command::MovePage {
-                                    id: page.id.clone(),
-                                    parent: Some(candidate.id.clone()),
-                                });
-                                ui.close();
+                        let start = (rect.left() + row.depth as f32 * 18.0)
+                            .min((rect.left() + name_w - 68.0).max(rect.left()));
+                        let caret = Rect::from_center_size(
+                            egui::pos2(start + 12.0, rect.center().y),
+                            Vec2::splat(24.0),
+                        );
+                        if row.has_children {
+                            let toggle = ui.interact(
+                                caret,
+                                ui.scope_id().with((&page.id, "expand")),
+                                Sense::click(),
+                            );
+                            super::super::icons::draw_chevron(
+                                ui.painter(),
+                                caret.shrink(4.0),
+                                expanded.contains(&page.id),
+                                palette.muted,
+                            );
+                            if toggle
+                                .on_hover_text("Expand or collapse subpages")
+                                .clicked()
+                                && !expanded.remove(&page.id)
+                            {
+                                expanded.insert(page.id.clone());
                             }
                         }
-                    });
-                    if ui.button(i18n::t("move_to_trash")).clicked() {
-                        commands.push(Command::DeletePage(page.id.clone()));
-                        ui.close();
+                        let icon = Rect::from_center_size(
+                            egui::pos2(caret.right() + 8.0, rect.center().y),
+                            Vec2::splat(metrics::ICON_SIZE),
+                        );
+                        draw_page_icon(ui.painter(), icon, &page.icon, palette, false);
+                        ui.painter()
+                            .with_clip_rect(Rect::from_min_max(
+                                rect.min,
+                                egui::pos2(rect.left() + name_w, rect.bottom()),
+                            ))
+                            .text(
+                                egui::pos2(icon.right() + 5.0, rect.center().y),
+                                Align2::LEFT_CENTER,
+                                &page.title,
+                                FontId::proportional(metrics::FONT_ROW),
+                                palette.text,
+                            );
+                        ui.painter().text(
+                            rect.min
+                                + Vec2::new(
+                                    name_w + metrics::LIBRARY_COLUMN_GAP,
+                                    metrics::LIBRARY_ROW_HEIGHT / 2.0,
+                                ),
+                            Align2::LEFT_CENTER,
+                            &view.library_owner,
+                            FontId::proportional(metrics::FONT_CAPTION),
+                            palette.muted,
+                        );
+                        let source = Rect::from_min_size(
+                            egui::pos2(rect.left() + name_w + created_w, rect.top()),
+                            egui::vec2(source_w, rect.height()),
+                        );
+                        let parent = page
+                            .parent
+                            .as_deref()
+                            .and_then(|id| ws.page(id))
+                            .filter(|parent| !parent.trashed && !parent.archived);
+                        if let Some(parent) = parent {
+                            let link = ui.interact(
+                                source,
+                                ui.scope_id().with((&page.id, "source")),
+                                Sense::click(),
+                            );
+                            if link.hovered() {
+                                ui.painter()
+                                    .rect_filled(source.shrink(2.0), 5.0, palette.selected);
+                            }
+                            draw_page_icon(
+                                ui.painter(),
+                                Rect::from_center_size(
+                                    egui::pos2(source.left() + 12.0, source.center().y),
+                                    Vec2::splat(16.0),
+                                ),
+                                &parent.icon,
+                                palette,
+                                false,
+                            );
+                            ui.painter().with_clip_rect(source).text(
+                                egui::pos2(source.left() + 24.0, source.center().y),
+                                Align2::LEFT_CENTER,
+                                &parent.title,
+                                FontId::proportional(metrics::FONT_CAPTION),
+                                palette.text,
+                            );
+                            if link.on_hover_text(&parent.title).clicked() {
+                                commands.push(Command::SelectPage(parent.id.clone()));
+                            }
+                        } else {
+                            ui.painter().with_clip_rect(source).text(
+                                egui::pos2(
+                                    source.left() + metrics::LIBRARY_COLUMN_GAP,
+                                    source.center().y,
+                                ),
+                                Align2::LEFT_CENTER,
+                                &ws.name,
+                                FontId::proportional(metrics::FONT_CAPTION),
+                                palette.muted,
+                            );
+                        }
+                        ui.painter().text(
+                            rect.min
+                                + Vec2::new(
+                                    name_w + created_w + source_w + metrics::LIBRARY_COLUMN_GAP,
+                                    metrics::LIBRARY_ROW_HEIGHT / 2.0,
+                                ),
+                            Align2::LEFT_CENTER,
+                            view.settings.timestamp(&page.updated_at),
+                            FontId::proportional(metrics::FONT_CAPTION),
+                            palette.muted,
+                        );
+                        ui.painter().hline(
+                            rect.x_range(),
+                            rect.max.y,
+                            Stroke::new(metrics::STROKE_HAIRLINE, palette.border),
+                        );
+                        response.context_menu(|ui| {
+                            let favorite = if page.favorite {
+                                i18n::t("remove_from_favorites")
+                            } else {
+                                i18n::t("add_to_favorites")
+                            };
+                            if ui.button(favorite).clicked() {
+                                commands.push(Command::Sidebar(SidebarCmd::ToggleFavorite(
+                                    page.id.clone(),
+                                )));
+                                ui.close();
+                            }
+                            if ui.button(i18n::t("edit_icon")).clicked() {
+                                commands.push(Command::SelectPage(page.id.clone()));
+                                commands.push(Command::OpenIconPicker);
+                                ui.close();
+                            }
+                            if ui.button(i18n::t("rename")).clicked() {
+                                commands.push(Command::BeginRenamePage(page.id.clone()));
+                                ui.close();
+                            }
+                            if ui.button(i18n::t("open_in_new_tab")).clicked() {
+                                commands.push(Command::ActivateNewTab(NewTabChoice::Page(
+                                    page.id.clone(),
+                                )));
+                                ui.close();
+                            }
+                            if ui.button(i18n::t("open_in_side_peek")).clicked() {
+                                commands.push(Command::OpenPeek(page.id.clone()));
+                                ui.close();
+                            }
+                            if ui.button(i18n::t("copy_link")).clicked() {
+                                commands.push(Command::CopyPageLink(page.id.clone()));
+                                ui.close();
+                            }
+                            ui.menu_button(i18n::t("move_to"), |ui| {
+                                if ui.button(i18n::t("move_to_root")).clicked() {
+                                    commands.push(Command::MovePage {
+                                        id: page.id.clone(),
+                                        parent: None,
+                                    });
+                                    ui.close();
+                                }
+                                let forbidden: HashSet<String> =
+                                    ws.subtree_ids(&page.id).into_iter().collect();
+                                for candidate in ws
+                                    .pages
+                                    .iter()
+                                    .filter(|candidate| !forbidden.contains(&candidate.id))
+                                {
+                                    if ui.button(&candidate.title).clicked() {
+                                        commands.push(Command::MovePage {
+                                            id: page.id.clone(),
+                                            parent: Some(candidate.id.clone()),
+                                        });
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            if ui.button(i18n::t("move_to_trash")).clicked() {
+                                commands.push(Command::DeletePage(page.id.clone()));
+                                ui.close();
+                            }
+                            ui.separator();
+                            ui.label(
+                                egui::RichText::new(i18n::t("last_edited"))
+                                    .size(metrics::FONT_MICRO)
+                                    .color(palette.muted),
+                            );
+                            ui.label(
+                                egui::RichText::new(&page.created_by)
+                                    .size(metrics::FONT_CAPTION)
+                                    .color(palette.text),
+                            );
+                            ui.label(
+                                egui::RichText::new(view.settings.timestamp(&page.updated_at))
+                                    .size(metrics::FONT_MICRO)
+                                    .color(palette.muted),
+                            );
+                        });
+                        if response.double_clicked() {
+                            commands.push(Command::SelectPage(page.id.clone()));
+                        } else if response.clicked() {
+                            commands.push(Command::OpenPeek(page.id.clone()));
+                        }
                     }
-                    ui.separator();
-                    ui.label(
-                        egui::RichText::new(i18n::t("last_edited"))
-                            .size(metrics::FONT_MICRO)
-                            .color(palette.muted),
-                    );
-                    ui.label(
-                        egui::RichText::new(&page.created_by)
-                            .size(metrics::FONT_CAPTION)
-                            .color(palette.text),
-                    );
-                    ui.label(
-                        egui::RichText::new(view.settings.timestamp(&page.updated_at))
-                            .size(metrics::FONT_MICRO)
-                            .color(palette.muted),
-                    );
                 });
-                if response.double_clicked() {
-                    commands.push(Command::SelectPage(page.id.clone()));
-                } else if response.clicked() {
-                    commands.push(Command::OpenPeek(page.id.clone()));
-                }
-            }
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(expansion_id, expanded));
         });
     });
 }
@@ -458,6 +535,9 @@ fn render_peek_pane(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_width(pane_width);
+            if let Some(page) = ws.page(&peek_view.current_page) {
+                crate::ui::cover::render_cover(ui, page, &ws.settings.id, palette, commands);
+            }
             super::content::render_page(ui, ws, &peek_view, width, 24.0, palette, commands);
         });
 }

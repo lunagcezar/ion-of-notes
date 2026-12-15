@@ -166,30 +166,7 @@ impl NotionApp {
                     self.inline_comment_attachment = path.to_string_lossy().to_string();
                 }
             }
-            Command::PickPageCover => {
-                if let Some(path) = image_asset::pick_file() {
-                    match image_asset::read_file(&path, image_asset::MAX_DIMENSION) {
-                        Ok(image) => {
-                            let asset = image_asset::asset_from_image(
-                                "Cover",
-                                ImageAssetKind::PageCover,
-                                image,
-                            );
-                            let id = asset.id.clone();
-                            self.workspace.upsert_asset(asset);
-                            if let Some(page) = self.current_page_mut() {
-                                page.cover = Some(format!("asset:{id}"));
-                            }
-                        }
-                        Err(error) => self.page_status = Some(error),
-                    }
-                }
-            }
-            Command::RemovePageCover => {
-                if let Some(page) = self.current_page_mut() {
-                    page.cover = None;
-                }
-            }
+            Command::PageCover(action) => self.apply_cover(action, ctx),
             Command::ToggleCommentResolved(id) => {
                 self.toggle_comment_flag(&id, super::comments::CommentFlag::Resolved);
             }

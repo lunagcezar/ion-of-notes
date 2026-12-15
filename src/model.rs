@@ -45,7 +45,9 @@ pub use dto::{
 };
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
 pub use image_asset::{ImageAsset, ImageAssetKind};
-pub use page::{Page, PageDraft, PageSummary, SearchResult, WorkspaceError};
+pub use page::{
+    CoverDesign, CoverGradient, Page, PageDraft, PageSummary, SearchResult, WorkspaceError,
+};
 pub use property::{
     DateValue, FileRef, FormulaResult, OptionRef, PageProperty, PageRef, Property, PropertyConfig,
     PropertyType, PropertyValue, RollupResult, SelectOption, StatusGroup,

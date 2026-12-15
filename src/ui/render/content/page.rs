@@ -31,10 +31,9 @@ use crate::ui::constants::{
     CONTENT_BOTTOM_SPACE, CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN, CONTENT_GUTTER,
     CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE, FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE,
     FLOATING_LINES_SIZE, FLOATING_LINES_TOP, FONT_CAPTION, FONT_PAGE_TITLE, FONT_ROW, ICON_RADIUS,
-    ICON_SIZE, PAGE_COVER_HEIGHT, PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS, PAGE_ICON_SIZE,
-    PAGE_TITLE_BOTTOM, PAGE_TITLE_GAP, PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10,
-    SPACE_12, SPACE_16, SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36,
-    STROKE_HAIRLINE,
+    ICON_SIZE, PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM,
+    PAGE_TITLE_GAP, PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_16,
+    SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36, STROKE_HAIRLINE,
 };
 pub(crate) fn render_content(
     ui: &mut egui::Ui,
@@ -62,6 +61,9 @@ pub(crate) fn render_content(
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                if let Some(page) = ws.page(&view.current_page) {
+                    crate::ui::cover::render_cover(ui, page, &ws.settings.id, palette, commands);
+                }
                 ui.horizontal_top(|ui| {
                     ui.add_space(pad);
                     ui.vertical(|ui| {
@@ -110,12 +112,14 @@ fn render_page_bar(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    ui.add_space(SPACE_2);
     let (bar, _) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), BREADCRUMB_HEIGHT),
         Sense::hover(),
     );
-    let band = bar.shrink2(Vec2::new(BREADCRUMB_PADDING, 0.0));
+    let band = bar.shrink2(Vec2::new(
+        BREADCRUMB_PADDING,
+        (BREADCRUMB_HEIGHT - BREADCRUMB_ACTION_HEIGHT) / 2.0,
+    ));
     let share_label = i18n::t("share");
     let label = ui.painter().layout_no_wrap(
         share_label.clone(),
@@ -155,24 +159,33 @@ fn render_page_bar(
     {
         commands.push(Command::Sidebar(SidebarCmd::Toggle));
     }
-    let crumbs = if view.library_open {
-        vec![(String::new(), "Library".to_string())]
+    if view.library_open {
+        breadcrumb_chip(&mut crumbs_ui, "", "Library", palette);
     } else {
-        let mut crumbs = crumb_chain(ws, &view.current_page);
-        if crumbs.is_empty() {
-            crumbs.push((String::new(), "Workspace".to_string()));
+        let chain = crumb_chain(ws, &view.current_page);
+        let root = breadcrumb_chip(&mut crumbs_ui, &ws.settings.icon, &ws.name, palette);
+        breadcrumb_menu(&root, ws, view, None, true, palette, commands);
+        for page in chain {
+            let (rect, _) = crumbs_ui
+                .allocate_exact_size(Vec2::new(SPACE_6, BREADCRUMB_ACTION_HEIGHT), Sense::hover());
+            crumbs_ui.painter().line_segment(
+                [
+                    rect.center() + Vec2::new(-2.0, 5.0),
+                    rect.center() + Vec2::new(2.0, -5.0),
+                ],
+                Stroke::new(STROKE_HAIRLINE, palette.border),
+            );
+            let chip = breadcrumb_chip(&mut crumbs_ui, &page.icon, &page.title, palette);
+            breadcrumb_menu(
+                &chip,
+                ws,
+                view,
+                page.parent.as_deref(),
+                false,
+                palette,
+                commands,
+            );
         }
-        if crumbs.len() == 1 {
-            crumbs.insert(0, (ws.settings.icon.clone(), ws.name.clone()));
-        }
-        crumbs
-    };
-    for (index, (icon, title)) in crumbs.iter().enumerate() {
-        if index > 0 {
-            let (rect, _) = crumbs_ui.allocate_exact_size(Vec2::splat(SPACE_12), Sense::hover());
-            draw_arrow_right(crumbs_ui.painter(), rect, palette.muted);
-        }
-        breadcrumb_chip(&mut crumbs_ui, icon, title, palette);
     }
 
     let mut actions_ui = ui.new_child(
@@ -216,8 +229,11 @@ fn render_page_bar(
         commands.push(Command::OpenShare);
     }
     let size = Vec2::new(BREADCRUMB_ACTION_SIZE, BREADCRUMB_ACTION_HEIGHT);
-    if glyph_button(&mut actions_ui, size, palette, draw_link).clicked() {
-        commands.push(Command::OpenShare);
+    if glyph_button(&mut actions_ui, size, palette, draw_link)
+        .on_hover_text("Copy page link")
+        .clicked()
+    {
+        commands.push(Command::CopyPageLink(view.current_page.clone()));
     }
     if !view.library_open && glyph_button(&mut actions_ui, size, palette, draw_star).clicked() {
         commands.push(Command::Sidebar(SidebarCmd::ToggleFavorite(
@@ -230,7 +246,6 @@ fn render_page_bar(
     {
         commands.push(Command::OpenPageActions);
     }
-    ui.add_space(SPACE_2);
 }
 
 fn paint_bar_label(
@@ -247,27 +262,124 @@ fn paint_bar_label(
     );
 }
 
-/// Titles and icons from the root page down to the current page. Keeping the
-/// icons here means breadcrumbs show the same customization as the sidebar.
-fn crumb_chain(ws: &Workspace, id: &str) -> Vec<(String, String)> {
+fn crumb_chain<'a>(ws: &'a Workspace, id: &str) -> Vec<&'a crate::model::Page> {
     let mut chain = Vec::new();
-    let mut cursor = Some(id.to_string());
-    let mut guard = 0;
-    while let Some(current) = cursor {
-        guard += 1;
-        if guard > 32 {
+    let mut cursor = ws.page(id);
+    while let Some(page) = cursor {
+        if chain.len() == 32 {
             break;
         }
-        match ws.page(&current) {
-            Some(page) => {
-                chain.push((page.icon.clone(), page.title.clone()));
-                cursor = page.parent.clone();
-            }
-            None => break,
-        }
+        chain.push(page);
+        cursor = page.parent.as_deref().and_then(|id| ws.page(id));
     }
     chain.reverse();
     chain
+}
+
+fn breadcrumb_menu(
+    button: &egui::Response,
+    ws: &Workspace,
+    view: &ViewState,
+    parent: Option<&str>,
+    grouped: bool,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    egui::Popup::menu(button)
+        .align(egui::RectAlign::BOTTOM_START)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_min_width(210.0);
+            breadcrumb_level(ui, ws, view, parent, grouped, palette, commands);
+        });
+}
+
+fn breadcrumb_level(
+    ui: &mut egui::Ui,
+    ws: &Workspace,
+    view: &ViewState,
+    parent: Option<&str>,
+    grouped: bool,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    const INITIAL_ROWS: usize = 5;
+    let mut pages: Vec<_> = ws
+        .children(parent)
+        .into_iter()
+        .filter(|page| !page.archived && !page.trashed)
+        .collect();
+    if grouped {
+        pages.sort_by_key(|page| !view.library_shared.contains(&page.id));
+    }
+    let key = ui
+        .scope_id()
+        .with(("all_breadcrumb_pages", &ws.settings.id, parent));
+    let expanded = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(key))
+        .unwrap_or_default();
+    let count = if expanded {
+        pages.len()
+    } else {
+        pages.len().min(INITIAL_ROWS)
+    };
+    egui::ScrollArea::vertical()
+        .max_height(330.0)
+        .show(ui, |ui| {
+            let mut headline = None;
+            for page in pages.iter().take(count) {
+                let shared = view.library_shared.contains(&page.id);
+                if grouped && headline != Some(shared) {
+                    ui.label(
+                        egui::RichText::new(if shared { "Shared" } else { "Private" })
+                            .color(palette.muted),
+                    );
+                    headline = Some(shared);
+                }
+                ui.push_id(&page.id, |ui| {
+                    ui.horizontal(|ui| {
+                        let link = breadcrumb_chip(ui, &page.icon, &page.title, palette);
+                        if link.clicked() {
+                            commands.push(Command::SelectPage(page.id.clone()));
+                            egui::Popup::close_all(ui.ctx());
+                        }
+                        let has_children = ws
+                            .children(Some(&page.id))
+                            .into_iter()
+                            .any(|child| !child.trashed && !child.archived);
+                        if has_children {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.menu_button("›", |ui| {
+                                        ui.set_min_width(210.0);
+                                        breadcrumb_level(
+                                            ui,
+                                            ws,
+                                            view,
+                                            Some(&page.id),
+                                            false,
+                                            palette,
+                                            commands,
+                                        );
+                                    })
+                                    .response
+                                    .on_hover_text("Browse subpages");
+                                },
+                            );
+                        }
+                    });
+                });
+            }
+        });
+    if count < pages.len()
+        && ui
+            .button(format!("Show {} more", pages.len() - count))
+            .clicked()
+    {
+        ui.ctx().data_mut(|data| data.insert_temp(key, true));
+    }
 }
 
 /// Body font for a block, honouring the Appearance & layout choices (spec-013).
@@ -317,6 +429,8 @@ pub fn breadcrumb_chip(
         palette,
         false,
     );
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), text));
     let truncated = label.elided;
     paint_bar_label(
         ui.painter(),
@@ -527,28 +641,17 @@ pub(in crate::ui::render) fn render_page(
         ui.add_space(gutter);
         ui.vertical(|ui| {
             ui.set_width(width);
-            if let Some(cover) = page.cover.clone()
-                && let Some(asset) = super::super::super::image_asset::resolve(ui.ctx(), &cover)
-            {
-                let (cover_rect, _) =
-                    ui.allocate_exact_size(Vec2::new(width, PAGE_COVER_HEIGHT), Sense::hover());
-                super::super::super::image_asset::paint(ui.painter(), cover_rect, &asset);
-                if ui.small_button(i18n::t("remove_cover")).clicked() {
-                    commands.push(Command::RemovePageCover);
-                }
-            }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_6;
                 if header_action(ui, draw_emoji, i18n::t("add_icon"), palette).clicked() {
                     commands.push(Command::OpenIconPicker);
                 }
-                let cover_label = if page.cover.is_some() {
-                    i18n::t("change_cover")
-                } else {
-                    i18n::t("add_cover")
-                };
-                if header_action(ui, draw_image, cover_label, palette).clicked() {
-                    commands.push(Command::PickPageCover);
+                if page.cover.is_none()
+                    && page.cover_design.is_none()
+                    && !page.locked
+                    && header_action(ui, draw_image, i18n::t("add_cover"), palette).clicked()
+                {
+                    crate::ui::cover::add_default(page, commands);
                 }
                 if header_action(ui, draw_comment, i18n::t("add_comment_action"), palette).clicked()
                 {

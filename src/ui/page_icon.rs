@@ -124,26 +124,7 @@ pub(super) fn render_icon_picker(
                     (IconTab::Upload, "Upload"),
                 ] {
                     let active = view.icon_picker_tab == tab;
-                    let text = egui::RichText::new(label)
-                        .size(metrics::FONT_ROW)
-                        .color(if active { palette.text } else { palette.muted });
-                    if ui
-                        .add(
-                            egui::Button::new(text)
-                                .frame(false)
-                                .fill(if active {
-                                    palette.selected
-                                } else {
-                                    Color32::TRANSPARENT
-                                })
-                                .corner_radius(CornerRadius::same(metrics::PICKER_TAB_RADIUS))
-                                .min_size(Vec2::new(
-                                    metrics::PICKER_TAB_MIN_WIDTH,
-                                    metrics::PICKER_TAB_MIN_HEIGHT,
-                                )),
-                        )
-                        .clicked()
-                    {
+                    if super::widgets::tab_button(ui, label, active, None, palette).clicked() {
                         commands.push(Command::SetIconTab(tab));
                     }
                 }

@@ -16,8 +16,13 @@ pub(in crate::ui::dialogs) fn render_import(
         .ctx()
         .data(|data| data.get_temp::<bool>(id).unwrap_or_default());
     ui.horizontal(|ui| {
-        ui.selectable_value(&mut completed, false, "Import files");
-        ui.selectable_value(&mut completed, true, "Completed");
+        for (value, label) in [(false, "Import files"), (true, "Completed")] {
+            if crate::ui::widgets::tab_button(ui, label, completed == value, None, palette)
+                .clicked()
+            {
+                completed = value;
+            }
+        }
     });
     ui.ctx().data_mut(|data| data.insert_temp(id, completed));
     ui.separator();
