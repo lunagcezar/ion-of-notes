@@ -13,6 +13,7 @@ mod sidebar;
 
 pub use chrome::app_bar_left_width;
 pub(crate) use chrome::{SIDEBAR_WIDTH, TITLE_BAR_HEIGHT, render_title_bar};
+pub use content::breadcrumb_chip;
 pub use content::{index_cursors, selection_rects};
 pub(crate) use content::{render_content, render_discussion};
 pub(crate) use sidebar::render_sidebar;

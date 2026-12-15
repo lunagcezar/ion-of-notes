@@ -7,8 +7,9 @@ use std::collections::HashMap;
 
 use super::super::super::commands::{Command, FontStyle, SidebarCmd};
 use super::super::super::icons::{
-    draw_close, draw_comment, draw_ellipsis, draw_emoji, draw_image, draw_lines, draw_link,
-    draw_page_icon, draw_pen, draw_plus, draw_share, draw_star, glyph_button, page_icon_letter,
+    draw_arrow_right, draw_close, draw_comment, draw_ellipsis, draw_emoji, draw_image, draw_lines,
+    draw_link, draw_page_icon, draw_pen, draw_plus, draw_share, draw_star, glyph_button,
+    page_icon_letter,
 };
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ViewState;
@@ -24,14 +25,13 @@ use super::toolbar::render_block_toolbar;
 use crate::ui::constants::{
     BLOCK_CONTROL_GAP, BLOCK_CONTROL_WIDTH, BLOCK_GAP, BLOCK_HEADING_GAP, BLOCK_ROW_HEIGHT,
     BREADCRUMB_ACTION_HEIGHT, BREADCRUMB_ACTION_SIZE, BREADCRUMB_GAP, BREADCRUMB_HEIGHT,
-    BREADCRUMB_ICON_INSET, BREADCRUMB_ICON_SIZE, BREADCRUMB_LABEL_INSET, BREADCRUMB_PADDING,
-    CONTENT_BOTTOM_SPACE, CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN, CONTENT_GUTTER,
-    CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE, FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE,
-    FLOATING_LINES_SIZE, FLOATING_LINES_TOP, FONT_CAPTION, FONT_PAGE_TITLE, FONT_ROW, ICON_RADIUS,
-    ICON_SIZE, PAGE_COVER_HEIGHT, PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS, PAGE_ICON_SIZE,
-    PAGE_TITLE_BOTTOM, PAGE_TITLE_GAP, PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10,
-    SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36,
-    STROKE_HAIRLINE,
+    BREADCRUMB_ICON_SIZE, BREADCRUMB_LABEL_MAX_WIDTH, BREADCRUMB_PADDING, CONTENT_BOTTOM_SPACE,
+    CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN, CONTENT_GUTTER, CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE,
+    FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE, FLOATING_LINES_SIZE, FLOATING_LINES_TOP,
+    FONT_CAPTION, FONT_PAGE_TITLE, FONT_ROW, ICON_RADIUS, ICON_SIZE, PAGE_COVER_HEIGHT,
+    PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM, PAGE_TITLE_GAP,
+    PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16,
+    SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36, STROKE_HAIRLINE,
 };
 pub(crate) fn render_content(
     ui: &mut egui::Ui,
@@ -59,7 +59,11 @@ pub(crate) fn render_content(
             |ui| {
                 ui.spacing_mut().item_spacing.x = BREADCRUMB_GAP;
                 ui.add_space(breadcrumb_pad);
-                if !view.sidebar_open && ui.add(egui::Button::new(">").frame(false)).clicked() {
+                if !view.sidebar_open
+                    && glyph_button(ui, Vec2::splat(SPACE_20), palette, draw_arrow_right)
+                        .on_hover_text("Show sidebar")
+                        .clicked()
+                {
                     commands.push(Command::Sidebar(SidebarCmd::Toggle));
                 }
                 let mut crumbs = crumb_chain(ws, &view.current_page);
@@ -74,9 +78,11 @@ pub(crate) fn render_content(
                 }
                 for (i, (icon, title)) in crumbs.iter().enumerate() {
                     if i > 0 {
-                        ui.label(egui::RichText::new("›").color(palette.muted));
+                        let (rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(SPACE_12), Sense::hover());
+                        draw_arrow_right(ui.painter(), rect, palette.muted);
                     }
-                    crumb(ui, icon, title, palette);
+                    breadcrumb_chip(ui, icon, title, palette);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_4;
@@ -227,8 +233,20 @@ pub(super) fn body_font(view: &ViewState, size: f32) -> FontId {
     }
 }
 
-fn crumb(ui: &mut egui::Ui, icon: &str, text: &str, palette: &Palette) -> egui::Response {
-    let width = BREADCRUMB_ICON_SIZE + SPACE_8 + text.chars().count() as f32 * SPACE_8 + SPACE_10;
+/// Render a compact breadcrumb using the laid-out label's width.
+pub fn breadcrumb_chip(
+    ui: &mut egui::Ui,
+    icon: &str,
+    text: &str,
+    palette: &Palette,
+) -> egui::Response {
+    let label = egui::WidgetText::from(egui::RichText::new(text).size(FONT_ROW)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        BREADCRUMB_LABEL_MAX_WIDTH,
+        egui::FontSelection::Default,
+    );
+    let width = BREADCRUMB_ICON_SIZE + label.size().x + 2.0 * SPACE_6 + SPACE_4;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, SPACE_20), Sense::click());
     if response.hovered() {
         ui.painter()
@@ -236,22 +254,31 @@ fn crumb(ui: &mut egui::Ui, icon: &str, text: &str, palette: &Palette) -> egui::
     }
     draw_page_icon(
         ui.painter(),
-        Rect::from_min_size(
-            rect.min + Vec2::new(BREADCRUMB_ICON_INSET, BREADCRUMB_ICON_INSET),
+        Rect::from_center_size(
+            Pos2::new(
+                rect.left() + SPACE_6 + BREADCRUMB_ICON_SIZE / 2.0,
+                rect.center().y,
+            ),
             Vec2::splat(BREADCRUMB_ICON_SIZE),
         ),
         &page_icon_letter(icon, text),
         palette,
         false,
     );
-    ui.painter().text(
-        rect.min + Vec2::new(BREADCRUMB_LABEL_INSET, SPACE_10),
-        Align2::LEFT_CENTER,
-        text,
-        FontId::proportional(FONT_ROW),
+    let truncated = label.elided;
+    ui.painter().galley(
+        Pos2::new(
+            rect.left() + SPACE_6 + BREADCRUMB_ICON_SIZE + SPACE_4,
+            rect.center().y - label.size().y / 2.0,
+        ),
+        label,
         palette.text,
     );
-    response
+    if truncated {
+        response.on_hover_text(text)
+    } else {
+        response
+    }
 }
 
 fn header_action(

@@ -12,6 +12,7 @@ mod page_comments;
 mod toolbar;
 
 pub use cursors::{index_cursors, selection_rects};
+pub use page::breadcrumb_chip;
 pub(crate) use page::render_content;
 pub(super) use page::render_page;
 pub(crate) use page_comments::render_discussion;

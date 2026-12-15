@@ -1,6 +1,21 @@
 //! Tests for the UI's public visual helpers (public API only).
 
 #[test]
+fn breadcrumb_chips_follow_proportional_text_and_share_a_centerline() {
+    let ctx = egui::Context::default();
+    let palette = Palette::for_theme(true);
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ui.horizontal_centered(|ui| {
+            let narrow = ion_of_notes::ui::breadcrumb_chip(ui, "", "iiiiii", &palette);
+            let wide = ion_of_notes::ui::breadcrumb_chip(ui, "", "WWWWWW", &palette);
+            assert!(narrow.rect.width() + 10.0 < wide.rect.width());
+            assert_eq!(narrow.rect.center().y, wide.rect.center().y);
+        });
+    });
+    output.textures_delta.clear();
+}
+
+#[test]
 fn block_drag_selects_the_contiguous_range_in_either_direction() {
     use ion_of_notes::ui::block_drag_range;
     let page = ["one", "two", "three", "four"];
