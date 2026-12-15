@@ -394,7 +394,8 @@ v1 routes stay stable.
   `{email, password, invite_token}` and returns a session. Unknown emails and
   invalid/expired tokens are 403, an existing account is 409, and the password
   needs 8+ characters (spec-152, spec-155). The owner issues the single-use
-  token with `POST /api/v2/members/{id}/invite`.
+  token with `POST /api/v2/members/{id}/invite`. The People invitation route
+  can also issue tokens.
 - `POST /api/v2/auth/password` takes `{current_password, new_password}`, revokes
   every session for the member and returns a fresh session.
 - `POST /api/v2/auth/reset` is owner-only: `{email, new_password}` resets the
@@ -408,6 +409,18 @@ v1 routes stay stable.
   resolve the in-process owner. The SQLite server seeds the owner account from
   `ION_OF_NOTES_OWNER_PASSWORD` (development default documented in ADR-008) and
   requires a session bearer token.
+
+#### Workspace People (spec-214)
+
+- `POST /api/v2/members/invitations` accepts `{email, role, message?}`.
+  The response contains `{member, token, expires_at, email_queued}`. A token is
+  issued for a person who still needs to register on an authenticated server.
+  `email_queued` indicates that the server accepted the email for delivery.
+- `PATCH /api/v2/members/{id}` accepts `{role}` and returns the updated member.
+  Assignable role values are `Admin`, `Member`, and `Guest`.
+- `DELETE /api/v2/members/{id}` removes a guest, their grants and invitations,
+  and revokes their sessions. It returns `"removed"` in the response envelope.
+- Owners manage all assignable roles. Administrators manage members and guests.
 
 ### 8.1.3 WebSocket change feed (implemented, spec-040)
 

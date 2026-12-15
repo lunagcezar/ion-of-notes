@@ -3088,3 +3088,44 @@ fn heading_and_paragraph_gutter_buttons_center_on_the_first_line() {
         }
     }
 }
+
+#[test]
+fn people_places_the_invite_action_after_counted_tabs_and_opens_its_own_dialog() {
+    let (_, mut render) = desktop_preview(Workspace::seed("People fixture"), 930.0);
+    render(vec![]);
+    let modifiers = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    render(vec![
+        egui::Event::PointerMoved(egui::pos2(400.0, 300.0)),
+        egui::Event::ModifiersChanged(modifiers),
+        egui::Event::Key {
+            key: egui::Key::Comma,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        },
+    ]);
+    render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    let settings = render(vec![]);
+    let people = click_preview(
+        &mut render,
+        preview_text(&settings, &ion_of_notes::i18n::t("people")),
+    );
+    let guests = preview_text(&people, "Guests");
+    let members = preview_text(&people, "Members");
+    let groups = preview_text(&people, "Groups");
+    let add_members = preview_text(&people, "Add members");
+    assert!(guests.x < members.x && members.x < groups.x);
+    assert!(add_members.x - groups.x > 90.0);
+    click_preview(&mut render, add_members);
+    let dialog = render(vec![]);
+    preview_text(&dialog, "Select role");
+    preview_text(&dialog, "Message");
+    let input = preview_text(&dialog, "Search names or emails");
+    click_preview(&mut render, input);
+    render(vec![egui::Event::Text("new-person@example.com".into())]);
+    let form = render(vec![]);
+    click_preview(&mut render, preview_text(&form, "Send invite"));
+    let confirmation = render(vec![]);
+    preview_text(&confirmation, "Workspace access saved");
+}

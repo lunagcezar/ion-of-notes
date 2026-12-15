@@ -319,7 +319,28 @@ pub(super) fn tab_button(
     icon: Option<egui_material_icons::MaterialIcon>,
     palette: &Palette,
 ) -> egui::Response {
-    action_button(ui, label, ButtonStyle::Tab(selected), icon, palette)
+    tab_button_with_detail(ui, label, selected, icon, None, palette)
+}
+
+pub(super) fn tab_button_with_detail(
+    ui: &mut egui::Ui,
+    label: &str,
+    selected: bool,
+    icon: Option<egui_material_icons::MaterialIcon>,
+    detail: Option<&str>,
+    palette: &Palette,
+) -> egui::Response {
+    button_with_detail(ui, label, ButtonStyle::Tab(selected), icon, detail, palette)
+}
+
+/// Keep one gap between adjacent tabs and between wrapped rows of tabs.
+pub(super) fn tab_strip<R>(ui: &mut egui::Ui, tabs: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(super::constants::TAB_BUTTON_GAP);
+        ui.spacing_mut().interact_size.y = super::constants::TAB_BUTTON_HEIGHT;
+        ui.horizontal_wrapped(tabs).inner
+    })
+    .inner
 }
 
 /// Share native button interaction, padding and a visually centered glyph.
@@ -330,9 +351,21 @@ pub(super) fn action_button(
     icon: Option<egui_material_icons::MaterialIcon>,
     palette: &Palette,
 ) -> egui::Response {
+    button_with_detail(ui, label, style, icon, None, palette)
+}
+
+fn button_with_detail(
+    ui: &mut egui::Ui,
+    label: &str,
+    style: ButtonStyle,
+    icon: Option<egui_material_icons::MaterialIcon>,
+    detail: Option<&str>,
+    palette: &Palette,
+) -> egui::Response {
     use super::constants::{
-        SMALL_BUTTON_HEIGHT, SMALL_BUTTON_ICON, SMALL_BUTTON_PAD_X, SMALL_BUTTON_PAD_Y,
-        TAB_BUTTON_HEIGHT, TAB_BUTTON_PAD_X, TAB_BUTTON_PAD_Y, TAB_BUTTON_RADIUS,
+        ACTION_BUTTON_RADIUS, BUTTON_CONTENT_GAP, SMALL_BUTTON_HEIGHT, SMALL_BUTTON_ICON,
+        SMALL_BUTTON_PAD_X, SMALL_BUTTON_PAD_Y, TAB_BUTTON_HEIGHT, TAB_BUTTON_PAD_X,
+        TAB_BUTTON_PAD_Y,
     };
     let compact = matches!(style, ButtonStyle::Small);
     let primary = matches!(style, ButtonStyle::Primary);
@@ -362,7 +395,8 @@ pub(super) fn action_button(
     ui.scope(|ui| {
         ui.spacing_mut().button_padding = padding;
         let text = egui::RichText::new(label).size(font_size).color(color);
-        let mut button = if let Some(icon) = icon {
+        let mut atoms = egui::Atoms::new(());
+        if let Some(icon) = icon {
             let glyph = egui::AtomKind::closure(move |_ui, _args| egui::IntoSizedResult {
                 intrinsic_size: Vec2::splat(size),
                 sized: egui::SizedAtomKind::Paint {
@@ -378,23 +412,33 @@ pub(super) fn action_button(
                     }),
                 },
             });
-            if label.is_empty() {
-                egui::Button::new(egui::Atom::from(glyph))
-            } else {
-                egui::Button::new((egui::Atom::from(glyph), text))
-            }
-        } else {
-            egui::Button::new(text)
-        };
+            atoms.push_right(egui::Atom::from(glyph));
+        }
+        if !label.is_empty() {
+            atoms.push_right(text);
+        }
+        if let Some(detail) = detail {
+            atoms.push_right(
+                egui::RichText::new(detail)
+                    .size(FONT_CAPTION)
+                    .color(palette.muted),
+            );
+        }
+        let mut button = egui::Button::new(atoms).gap(BUTTON_CONTENT_GAP);
         if primary {
             button = button.fill(palette.accent);
         }
+        let radius = if matches!(style, ButtonStyle::Tab(_)) {
+            (height / 2.0) as u8
+        } else {
+            ACTION_BUTTON_RADIUS
+        };
         ui.add(
             button
                 .min_size(Vec2::new(0.0, height))
                 .selected(selected)
                 .frame_when_inactive(primary || selected)
-                .corner_radius(CornerRadius::same(TAB_BUTTON_RADIUS)),
+                .corner_radius(CornerRadius::same(radius)),
         )
     })
     .inner

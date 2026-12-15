@@ -145,6 +145,8 @@ impl NotionApp {
                 spelling_error: self.settings.spelling_error.clone(),
                 dictionary_draft: self.settings.dictionary_draft.clone(),
                 account: self.settings.account.view.clone(),
+                people: self.settings.people.clone(),
+                roster_role: self.roster_role(),
                 device: self.settings.device.clone(),
                 open: self.settings.open,
                 page: self.settings.page.clone(),
@@ -619,6 +621,7 @@ impl NotionApp {
 
     fn replace_client(&mut self, mut client: Client<crate::app::DesktopApi>, workspace: Workspace) {
         self.settings.account = Default::default();
+        self.settings.people = Default::default();
         self.notifications = Default::default();
         if let crate::app::DesktopApi::Local(server) = client.api_mut() {
             server.enable_async_persistence();
@@ -658,6 +661,7 @@ impl NotionApp {
 
     /// Replace the visible workspace and reset every per-workspace UI state.
     fn show_workspace(&mut self, target: Workspace) {
+        self.settings.people = Default::default();
         let _ = self.client.replace_workspace(&target);
         self.workspace = target.clone();
         self.comments.borrow_mut().invalidate();

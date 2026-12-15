@@ -286,38 +286,9 @@ impl WorkspaceServer {
                     "The workspace owner account is required to administer this server.".into(),
                 );
             }
-            let mut collab = self.collab.clone();
-            collab.members.retain(|item| item.id != member.id);
-            collab.email_notification_members.remove(&member.id);
-            collab.weekly_digests.remove(&member.id);
-            collab.page_update_digests.remove(&member.id);
-            collab.page_follows.remove(&member.id);
-            collab.profile_avatars.remove(&member.id);
-            collab
-                .browser_subscriptions
-                .retain(|_, subscription| subscription.member != member.id);
-            let shared_name = collab
-                .members
-                .iter()
-                .any(|item| item.share_name() == member.share_name());
-            collab.shares.retain(|share| {
-                share.subject != member.id
-                    && !share.subject.eq_ignore_ascii_case(&member.email)
-                    && (shared_name || share.subject != member.share_name())
-            });
-            collab
-                .invites
-                .retain(|invite| invite.member_id != member.id);
-            collab.version = collab.version.saturating_add(1);
-            if let Err(err) = self
-                .persistence
-                .auth_store
-                .delete_account(&member.id, &collab)
-            {
-                return internal(err);
+            if let Err(error) = self.remove_membership(&member) {
+                return internal(error);
             }
-            self.collab = collab;
-            self.email_tests.remove(&member.id);
         }
         self.clear_session_caches();
         json(200, Envelope::ok("account_settings_saved"))

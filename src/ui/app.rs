@@ -159,6 +159,7 @@ pub(super) struct SettingsState {
     pub spelling_error: Option<String>,
     pub dictionary_draft: Option<super::spellcheck::DictionaryDraft>,
     pub account: super::account::AccountState,
+    pub people: super::people::PeopleState,
     pub device: super::device_preferences::DevicePreferences,
     pub open: bool,
     pub page: String,
@@ -764,6 +765,7 @@ impl NotionApp {
                 spelling_error,
                 dictionary_draft: None,
                 account: Default::default(),
+                people: Default::default(),
                 device,
                 open: matches!(
                     demo.as_str(),

@@ -271,6 +271,7 @@ impl NotionApp {
                 }
                 Err(error) => self.page_status = Some(error),
             },
+            RemoteResult::People(outcome) => self.finish_people_operation(outcome),
             RemoteResult::InviteMembers { invited, errors } => {
                 self.finish_invites(invited, errors);
             }

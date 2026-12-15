@@ -9,6 +9,7 @@ enforcement points in the v1 and v2 adapters.
 | Role | Content read | Content update | Content insert | Comments read | Comments insert | User info |
 | ---- | ------------ | -------------- | -------------- | ------------- | --------------- | --------- |
 | Owner | Yes | Yes | Yes | Yes | Yes | With email |
+| Admin | Yes | Yes | Yes | Yes | Yes | With email |
 | Member | Yes | Yes | Yes | Yes | Yes | With email |
 | Guest | Yes | No | No | Yes | No | Without email |
 
@@ -18,6 +19,11 @@ pipeline). They do **not** replace page-level access checks.
 The demo owner connection (`NoAuthStore`) keeps every capability. Session
 connections derive their capabilities from the member role in
 `connection_for_token`.
+
+Owners can manage the roles and invitations of administrators, members, and
+guests. Administrators can manage members and guests. Only owners can assign
+the administrator role. The owner entry is protected, and guest removal
+revokes sessions and pending invitations and removes the guest's direct grants.
 
 ## 2. Page access resolution
 

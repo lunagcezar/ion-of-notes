@@ -165,7 +165,7 @@ fn render_library_table(
             );
             ui.add_space(metrics::SPACE_22);
 
-            ui.horizontal_wrapped(|ui| {
+            super::super::widgets::tab_strip(ui, |ui| {
                 use egui_material_icons::icons::*;
                 for (tab, icon) in [
                     ("Recents", ICON_SCHEDULE),

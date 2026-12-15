@@ -191,6 +191,7 @@ pub(super) enum Command {
     CommitPageRename,
     CancelPageRename,
     OpenShare,
+    People(super::people::PeopleAction),
     CloseShare,
     SetInviteInput(String),
     SetInviteRole(Role),
@@ -675,6 +676,7 @@ impl Command {
             | Command::ClosePeek
             | Command::SetPeekMode(_) => Library,
             Command::OpenShare
+            | Command::People(_)
             | Command::CloseShare
             | Command::SetInviteInput(_)
             | Command::SetInviteRole(_)

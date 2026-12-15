@@ -1,4 +1,5 @@
 use super::*;
+use crate::collab::{Role, WorkspaceInvitation, WorkspaceInvitationInput};
 
 impl<A: RequestTransport> Client<A> {
     pub fn list_members(&mut self) -> Result<Vec<Member>, ClientError> {
@@ -56,6 +57,34 @@ impl<A: RequestTransport> Client<A> {
         let body = encode_body(draft)?;
         let request = self.v2_request(Method::Post, "/api/v2/members", Some(body))?;
         self.call_v2(request)
+    }
+
+    pub fn invite_to_workspace(
+        &mut self,
+        input: &WorkspaceInvitationInput,
+    ) -> Result<WorkspaceInvitation, ClientError> {
+        let request = self.v2_request(
+            Method::Post,
+            "/api/v2/members/invitations",
+            Some(encode_body(input)?),
+        )?;
+        self.call_v2(request)
+    }
+
+    pub fn set_workspace_role(&mut self, id: &str, role: Role) -> Result<Member, ClientError> {
+        let path = format!("/api/v2/members/{}", url_encode(id));
+        let request = self.v2_request(
+            Method::Patch,
+            path,
+            Some(encode_body(&serde_json::json!({ "role": role }))?),
+        )?;
+        self.call_v2(request)
+    }
+
+    pub fn remove_workspace_guest(&mut self, id: &str) -> Result<(), ClientError> {
+        let path = format!("/api/v2/members/{}", url_encode(id));
+        let request = self.v2_request(Method::Delete, path, None)?;
+        self.call_v2::<String>(request).map(drop)
     }
 
     pub fn list_shares_v2(&mut self, page_id: Option<&str>) -> Result<Vec<Share>, ClientError> {

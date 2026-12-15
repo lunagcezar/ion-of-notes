@@ -67,6 +67,7 @@ mod handlers;
 mod http;
 pub mod limits;
 mod pagination;
+mod people;
 mod rate_limit;
 pub mod realtime;
 mod response;
@@ -1344,7 +1345,7 @@ fn run_persist_job(stores: &PersistStores, job: &PersistJob) -> std::io::Result<
 fn capabilities_for_role(role: Role) -> Vec<Capability> {
     match role {
         Role::Owner => Capability::all(),
-        Role::Member => vec![
+        Role::Admin | Role::Member => vec![
             Capability::ReadContent,
             Capability::UpdateContent,
             Capability::InsertContent,

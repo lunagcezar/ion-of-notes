@@ -120,6 +120,10 @@ impl NotionApp {
                 }
             }
             Command::CloseSettings => {
+                if self.settings.people.busy && self.settings.people.dialog.is_some() {
+                    return;
+                }
+                self.settings.people = Default::default();
                 self.settings.open = false;
                 self.settings.dictionary_draft = None;
                 self.settings.account.view.confirm_open = false;

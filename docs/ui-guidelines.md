@@ -233,10 +233,18 @@ right padding explicitly with `ui.add_space(...)`.
 
 ### 3.5.1 Shared content buttons and editor controls
 
-- Use `tab_button` for view switches, `ButtonStyle::Primary` for the main
-  action in a panel, and `ButtonStyle::Small` for inline actions. Small
-  buttons retain a 28 px hit area and 8 px horizontal padding. Use the
-  optional Material glyph when it helps identify the action.
+- Use `tab_strip` for related view switches. It gives each tab an 8 px gap
+  horizontally and vertically, including when the strip wraps. Place panel
+  actions in their own group at the trailing edge.
+- Use `tab_button` for a tab and `tab_button_with_detail` when the label
+  includes a count or other short secondary text. Tabs use 30 px targets,
+  12 px horizontal and 6 px vertical padding, and pill ends with a radius
+  equal to half the target height. The optional Material icon, label, and
+  muted detail are vertically centered with 6 px gaps.
+- Use `ButtonStyle::Primary` for the main action in a panel and
+  `ButtonStyle::Small` for inline actions. These action buttons have
+  8 px corner radii. Primary actions use the accent fill. Small actions
+  retain a 28 px target with 8 px horizontal and 4 px vertical padding.
 - Page-header actions appear when the pointer enters the icon and title
   region. Reserve the action row's height in both states to keep the title in place. Use the compact button style directly below the icon.
 - Anchor block add and drag controls to the first rendered text line,

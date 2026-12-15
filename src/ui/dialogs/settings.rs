@@ -17,7 +17,8 @@ use super::super::widgets::section_label;
 use super::settings_pages::{
     render_account, render_account_confirmation, render_ai_settings, render_dictionaries,
     render_dictionary_dialog, render_import, render_notifications, render_offline_settings,
-    render_people_settings, render_preferences, render_server_settings, render_workspace_settings,
+    render_people_dialog, render_people_settings, render_preferences, render_server_settings,
+    render_workspace_settings,
 };
 
 use crate::ui::constants::{
@@ -447,7 +448,7 @@ pub(crate) fn render_settings(
                                     "People" => render_people_settings(
                                         ui,
                                         ws,
-                                        &view.sharing,
+                                        view,
                                         palette,
                                         commands,
                                         &rows,
@@ -511,6 +512,8 @@ pub(crate) fn render_settings(
         render_account_confirmation(ctx, &view.settings.account, &ws.name, palette, commands);
     } else if let Some(draft) = &view.settings.dictionary_draft {
         render_dictionary_dialog(ctx, draft, palette, commands);
+    } else if view.settings.people.dialog.is_some() {
+        render_people_dialog(ctx, view, palette, commands);
     } else if let Some(inner) = resp
         && ctx.input(|i| i.pointer.any_click())
         && !popup_was_open

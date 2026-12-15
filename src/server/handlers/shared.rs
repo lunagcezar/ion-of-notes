@@ -71,6 +71,29 @@ impl WorkspaceServer {
                     Err(error) => Err(use_case_error(error)),
                 }
             }
+            (Method::Post, "/api/v2/members/invitations") => {
+                let invitation = self.invite_to_workspace(connection, body(request)?)?;
+                ok(json(201, Envelope::ok(invitation)))
+            }
+            (method @ (Method::Patch | Method::Delete), _)
+                if path.starts_with("/api/v2/members/") =>
+            {
+                let id = path.trim_start_matches("/api/v2/members/");
+                if id.is_empty() || id.contains('/') {
+                    return Ok(None);
+                }
+                if method == Method::Delete {
+                    self.remove_workspace_guest(connection, id)?;
+                    return ok(json(200, Envelope::ok("removed")));
+                }
+                #[derive(serde::Deserialize)]
+                struct RoleUpdate {
+                    role: crate::collab::Role,
+                }
+                let input: RoleUpdate = body(request)?;
+                let member = self.update_workspace_role(connection, id, input.role)?;
+                ok(json(200, Envelope::ok(member)))
+            }
             (Method::Post, _) if path.starts_with("/api/v2/members/") => {
                 let Some(member_id) = path
                     .strip_prefix("/api/v2/members/")

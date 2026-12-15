@@ -34,8 +34,15 @@ impl EmailTest {
 }
 
 enum EmailPurpose {
-    Comment { page_id: String },
+    Comment {
+        page_id: String,
+    },
     Test(Arc<EmailTest>),
+    Invitation {
+        token: String,
+        message: String,
+        workspace: String,
+    },
 }
 
 /// An opt-in notification for one workspace account.
@@ -127,6 +134,28 @@ impl WorkspaceServer {
         }
         self.email_tests.insert(member.id.clone(), test);
         json(202, Envelope::ok(EmailTestStatus::Queued))
+    }
+
+    pub(super) fn enqueue_invitation(
+        &self,
+        member: &crate::collab::Member,
+        token: &str,
+        message: &str,
+    ) -> bool {
+        self.notification_emails.as_ref().is_some_and(|sender| {
+            sender
+                .try_send(NotificationEmail {
+                    recipient: member.email.clone(),
+                    member_id: member.id.clone(),
+                    idempotency_key: crate::auth::hash_token(token),
+                    purpose: EmailPurpose::Invitation {
+                        token: token.to_owned(),
+                        message: message.to_owned(),
+                        workspace: self.workspace.name.clone(),
+                    },
+                })
+                .is_ok()
+        })
     }
 
     pub(in crate::server) fn enqueue_comment_email(&self, page_id: &str, comment: &CommentDto) {
@@ -288,6 +317,8 @@ pub(in crate::server) fn configure_resend(server: &Arc<Mutex<WorkspaceServer>>) 
                 let server = server.lock_or_log();
                 server.collab.members.iter().any(|member| member.id == notice.member_id && member.email == notice.recipient)
                     && match &notice.purpose {
+                        EmailPurpose::Invitation { token, .. } =>
+                            server.collab.invite_valid(token, &notice.recipient),
                         EmailPurpose::Test(test) => test.status() == EmailTestStatus::Queued,
                         EmailPurpose::Comment { page_id } => {
                             server.collab.email_notification_members.contains(&notice.member_id)
@@ -311,6 +342,20 @@ pub(in crate::server) fn configure_resend(server: &Arc<Mutex<WorkspaceServer>>) 
                         DeliveryResult::Retry => EmailTestStatus::Unconfirmed,
                         DeliveryResult::Rejected => EmailTestStatus::Rejected,
                     });
+                }
+                EmailPurpose::Invitation { token, message, workspace } => {
+                    let mut text = format!(
+                        "You were invited to {workspace}. Open ion-of-notes and enter the invitation token when registering with this email address.\n\n{token}"
+                    );
+                    if !message.is_empty() {
+                        text.push_str("\n\nMessage from the inviter\n");
+                        text.push_str(message);
+                    }
+                    if resend.send(
+                        &notice.recipient, &notice.idempotency_key, "Your ion-of-notes workspace invitation", &text,
+                    ) != DeliveryResult::Accepted {
+                        tracing::warn!("workspace invitation email could not be sent");
+                    }
                 }
                 EmailPurpose::Comment { .. } => {
                     if resend.send(

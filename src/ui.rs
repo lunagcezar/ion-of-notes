@@ -36,6 +36,7 @@ mod library_filter;
 mod notifications;
 mod page_icon;
 mod palette;
+mod people;
 mod remote_worker;
 mod render;
 mod search_cache;

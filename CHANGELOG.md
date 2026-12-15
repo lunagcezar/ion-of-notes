@@ -6,6 +6,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Workspace People and shared tabs - spec-214
+
+- Show roster counts on People tabs, filter by name or email, and place Add members at the trailing edge.
+- Invite multiple addresses with an optional note, choose their role, and use Resend or copy a registration token for manual delivery.
+- Manage member roles and promote or remove guests with server-enforced permissions.
+- Use shared pill tabs across People and Library, with consistent gaps and quieter secondary text.
+
 ### Desktop control sizing and hover navigation - spec-213
 
 - Reveal padded page actions on header hover and align editor gutter buttons to the first rendered line.

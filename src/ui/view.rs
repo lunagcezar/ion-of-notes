@@ -77,6 +77,8 @@ pub(super) struct SettingsView {
     pub(super) spelling_error: Option<String>,
     pub(super) dictionary_draft: Option<super::spellcheck::DictionaryDraft>,
     pub(super) account: super::account::AccountView,
+    pub(super) people: super::people::PeopleState,
+    pub(super) roster_role: Option<crate::collab::Role>,
     pub(super) device: super::device_preferences::DevicePreferences,
     pub(super) open: bool,
     pub(super) page: String,

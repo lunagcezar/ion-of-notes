@@ -34,14 +34,25 @@ pub use export::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {
     Owner,
+    Admin,
     Member,
     Guest,
 }
 
 impl Role {
+    /// Whether this role can assign or manage a role in the workspace roster.
+    pub fn can_manage(self, target: Self) -> bool {
+        match self {
+            Self::Owner => target != Self::Owner,
+            Self::Admin => matches!(target, Self::Member | Self::Guest),
+            _ => false,
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Role::Owner => "Workspace owner",
+            Role::Admin => "Workspace admin",
             Role::Member => "Member",
             Role::Guest => "Guest",
         }
@@ -136,6 +147,24 @@ pub struct MemberDraft {
     pub name: String,
     pub email: String,
     pub role: Role,
+}
+
+/// Request to add someone to the roster and, if needed, invite them to register.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceInvitationInput {
+    pub email: String,
+    pub role: Role,
+    #[serde(default)]
+    pub message: String,
+}
+
+/// Result of adding a person to the workspace roster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceInvitation {
+    pub member: Member,
+    pub token: Option<String>,
+    pub expires_at: Option<String>,
+    pub email_queued: bool,
 }
 
 /// A permission grant. `page_id == "*"` is a workspace-wide (general) rule.

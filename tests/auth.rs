@@ -914,3 +914,72 @@ fn invited_member_can_register_change_and_reset_password() {
     let final_login = login(&mut server, "alex@workspace.local", "alexpass3");
     assert_eq!(final_login.status, 200, "{}", final_login.body);
 }
+
+#[test]
+fn people_invitations_and_guest_management_are_scoped_to_the_roster() {
+    let (mut server, _) = server_with_account();
+    let owner: SessionResponse =
+        common::data(&login(&mut server, "owner@workspace.local", "secret"));
+    let (sender, receiver) = std::sync::mpsc::sync_channel(2);
+    server.set_notification_email_queue(sender);
+    let invite = common::v2_request_as(
+        &owner.token,
+        Method::Post,
+        "/api/v2/members/invitations",
+        Some(r#"{"email":"guest@example.com","role":"Guest","message":"Welcome"}"#.into()),
+    );
+    let response = server.handle(&invite);
+    assert_eq!(response.status, 201, "{}", response.body);
+    let data: serde_json::Value = common::data(&response);
+    assert!(data["token"].as_str().is_some());
+    assert_eq!(data["email_queued"], true);
+    assert_eq!(receiver.try_recv().unwrap().recipient, "guest@example.com");
+    let registration = server.handle(&common::v2_request(
+        Method::Post,
+        "/api/v2/auth/register",
+        Some(
+            serde_json::json!({
+                "email": "guest@example.com",
+                "password": "new-password",
+                "invite_token": data["token"],
+            })
+            .to_string(),
+        ),
+    ));
+    assert_eq!(registration.status, 200, "{}", registration.body);
+    let guest: SessionResponse = common::data(&registration);
+    let path = format!("/api/v2/members/{}", data["member"]["id"].as_str().unwrap());
+    let patch = |role: &str| {
+        common::v2_request_as(
+            &owner.token,
+            Method::Patch,
+            &path,
+            Some(serde_json::json!({"role":role}).to_string()),
+        )
+    };
+    let delete = common::v2_request_as(&owner.token, Method::Delete, &path, None);
+    assert_eq!(server.handle(&patch("Admin")).status, 200);
+    let owner_update = common::v2_request_as(
+        &guest.token,
+        Method::Patch,
+        "/api/v2/members/m-owner",
+        Some(r#"{"role":"Guest"}"#.to_owned()),
+    );
+    assert_eq!(server.handle(&owner_update).status, 403);
+    let seeded_guest = |role| {
+        common::v2_request_as(
+            &guest.token,
+            Method::Patch,
+            "/api/v2/members/m-guest-1",
+            Some(serde_json::json!({"role":role}).to_string()),
+        )
+    };
+    assert_eq!(server.handle(&seeded_guest("Admin")).status, 403);
+    assert_eq!(server.handle(&seeded_guest("Member")).status, 200);
+    assert_eq!(server.handle(&delete).status, 403);
+    assert_eq!(server.handle(&patch("Guest")).status, 200);
+    assert_eq!(server.handle(&delete).status, 200);
+    assert_eq!(server.handle(&patch("Admin")).status, 404);
+    let account = common::v2_request_as(&guest.token, Method::Get, "/api/v2/auth/account", None);
+    assert_eq!(server.handle(&account).status, 401);
+}

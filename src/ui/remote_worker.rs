@@ -18,6 +18,7 @@ use std::thread;
 
 /// One blocking remote operation.
 pub(super) enum RemoteCommand {
+    People(super::people::PeopleOperation),
     Search {
         query: String,
     },
@@ -68,6 +69,7 @@ pub(super) enum RemoteCommand {
 
 /// The result of one remote operation.
 pub(super) enum RemoteResult {
+    People(super::people::PeopleOutcome),
     Search {
         query: String,
         result: Result<Vec<SearchResult>, String>,
@@ -185,6 +187,9 @@ fn run(
                     .map_err(|error| error.to_string()),
                 open_in_new_tab,
             },
+            RemoteCommand::People(operation) => {
+                RemoteResult::People(operation.execute(&mut client))
+            }
             RemoteCommand::InviteMembers { drafts } => {
                 let mut invited = 0;
                 let mut errors = Vec::new();

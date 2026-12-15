@@ -23,7 +23,7 @@ pub(super) use dictionaries::{render_dictionaries, render_dictionary_dialog};
 pub(super) use imports::render_import;
 pub(super) use notifications::render_notifications;
 pub(super) use offline::render_offline_settings;
-pub(super) use people::render_people_settings;
+pub(super) use people::{render_people_dialog, render_people_settings};
 pub(super) use preferences::render_preferences;
 pub(super) use server::render_server_settings;
 pub(super) use workspace::render_workspace_settings;

@@ -9,6 +9,7 @@ use super::super::invite::{is_valid_email, member_name_from_email, parse_invite_
 impl NotionApp {
     pub(super) fn apply_sharing(&mut self, command: Command) {
         match command {
+            Command::People(action) => self.apply_people_action(action),
             Command::OpenShare => {
                 self.close_overlays();
                 self.sharing.open = true;

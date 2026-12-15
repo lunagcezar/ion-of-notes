@@ -17,6 +17,7 @@ use super::super::widgets::{avatar_in_rect, popover_frame, primary_button_auto, 
 fn role_label(role: Role) -> String {
     match role {
         Role::Owner => i18n::t("workspace_owner"),
+        Role::Admin => role.label().to_owned(),
         Role::Member => i18n::t("member"),
         Role::Guest => i18n::t("guest"),
     }
