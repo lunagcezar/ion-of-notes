@@ -370,13 +370,17 @@ fn draw_glyph_in_family(
     family: FontFamily,
 ) {
     let galley = painter.layout_no_wrap(label.to_string(), FontId::new(size, family), color);
-    let bounds = if galley.mesh_bounds.width() > 0.0 && galley.mesh_bounds.height() > 0.0 {
+    let bounds = galley_ink_bounds(&galley);
+    let pos = rect.center() - bounds.center().to_vec2();
+    painter.galley(pos, galley, color);
+}
+
+pub(super) fn galley_ink_bounds(galley: &egui::Galley) -> Rect {
+    if galley.mesh_bounds.is_positive() {
         galley.mesh_bounds
     } else {
         Rect::from_min_size(Pos2::ZERO, galley.size())
-    };
-    let pos = rect.center() - bounds.center().to_vec2();
-    painter.galley(pos, galley, color);
+    }
 }
 
 /// Draw a text glyph centered by its tight ink bounds.

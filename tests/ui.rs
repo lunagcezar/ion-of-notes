@@ -1,10 +1,120 @@
 //! Tests for the UI's public visual helpers (public API only).
 
+fn desktop_preview(
+    workspace: Workspace,
+) -> (
+    egui::Context,
+    impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
+) {
+    let ctx = egui::Context::default();
+    let client = Client::new(ion_of_notes::app::DesktopApi::Local(Box::new(
+        WorkspaceServer::new(workspace.clone()),
+    )));
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut app = ion_of_notes::ui::NotionApp::with_client(
+        &creation,
+        Some(Default::default()),
+        client,
+        workspace,
+    );
+    let mut frame = eframe::Frame::_new_kittest();
+    let render_ctx = ctx.clone();
+    let render = move |events| {
+        let mut output = render_ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1320.0, 930.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    (ctx, render)
+}
+
+#[test]
+fn page_header_aligns_the_ink_and_highlights_the_entire_share_control() {
+    use egui::{Event, Rect, Shape};
+    use egui_material_icons::icons;
+
+    fn visit_shapes<'a>(shape: &'a Shape, output: &mut Vec<&'a Shape>) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| visit_shapes(shape, output)),
+            _ => output.push(shape),
+        }
+    }
+
+    let mut workspace = Workspace::seed("Header sample");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.settings.icon = "W".into();
+    let page = workspace.page_mut("p-home").unwrap();
+    page.title = "Page sample".into();
+    page.icon = "P".into();
+    let (_, mut render) = desktop_preview(workspace);
+    let _ = render(vec![]);
+    let output = render(vec![]);
+    let mut shapes = Vec::new();
+    output
+        .shapes
+        .iter()
+        .for_each(|shape| visit_shapes(&shape.shape, &mut shapes));
+    let ink = |label: &str, right: bool| -> Rect {
+        shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text(text) if text.galley.text() == label => {
+                    Some(text.galley.mesh_bounds.translate(text.pos.to_vec2()))
+                }
+                _ => None,
+            })
+            .find(|rect| {
+                (36.0..72.0).contains(&rect.center().y) && (rect.center().x > 900.0) == right
+            })
+            .unwrap_or_else(|| panic!("missing header glyph {label}"))
+    };
+    let crumbs = [
+        ink("W", false),
+        ink("Header sample", false),
+        ink(icons::ICON_CHEVRON_RIGHT.codepoint, false),
+        ink("P", false),
+        ink("Page sample", false),
+    ];
+    let share = ink(&ion_of_notes::i18n::t("share"), true);
+    let share_icon = ink(icons::ICON_IOS_SHARE.codepoint, true);
+    let actions = [
+        ink(icons::ICON_LINK.codepoint, true),
+        ink(icons::ICON_STAR.codepoint, true),
+        ink(icons::ICON_MORE_HORIZ.codepoint, true),
+    ];
+    let y = crumbs[0].center().y;
+    for rect in crumbs.into_iter().chain([share, share_icon]).chain(actions) {
+        assert!((rect.center().y - y).abs() <= 0.75, "{rect:?} vs {y}");
+    }
+    for pair in actions.windows(2) {
+        assert!(pair[1].center().x - pair[0].center().x >= 34.0);
+    }
+
+    let hovered = render(vec![Event::PointerMoved(share.center())]);
+    let mut shapes = Vec::new();
+    hovered
+        .shapes
+        .iter()
+        .for_each(|shape| visit_shapes(&shape.shape, &mut shapes));
+    assert!(shapes.iter().any(|shape| matches!(
+        shape, Shape::Rect(background)
+            if background.fill == Palette::for_theme(true).hover
+                && background.rect.contains_rect(share.union(share_icon))
+    )));
+}
+
 #[test]
 fn desktop_drag_highlights_and_cuts_only_the_text_between_its_carets() {
-    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, Vec2};
-    use ion_of_notes::app::DesktopApi;
-    use ion_of_notes::ui::NotionApp;
+    use egui::{Event, Modifiers, PointerButton, Shape};
 
     fn text_shape<'a>(
         shapes: impl Iterator<Item = &'a Shape>,
@@ -43,7 +153,6 @@ fn desktop_drag_highlights_and_cuts_only_the_text_between_its_carets() {
         }
     }
 
-    let ctx = egui::Context::default();
     let mut workspace = Workspace::seed("drag selection");
     workspace.settings.landing_page = Some("p-home".into());
     workspace.page_mut("p-home").unwrap().blocks = vec![
@@ -51,24 +160,7 @@ fn desktop_drag_highlights_and_cuts_only_the_text_between_its_carets() {
         Block::new("second", BlockKind::Callout, "ação intermediária"),
         Block::new("last", BlockKind::Paragraph, "até aqui, depois não"),
     ];
-    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
-        workspace.clone(),
-    ))));
-    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-    let mut app = NotionApp::with_client(&creation, Some(Default::default()), client, workspace);
-    let mut frame = eframe::Frame::_new_kittest();
-    let mut render = |events| {
-        let mut output = ctx.run_ui(
-            RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1320.0, 930.0))),
-                events,
-                ..Default::default()
-            },
-            |ui| eframe::App::ui(&mut app, ui, &mut frame),
-        );
-        output.textures_delta.clear();
-        output
-    };
+    let (ctx, mut render) = desktop_preview(workspace);
     let _ = render(vec![]);
     let before = render(vec![]);
     let caret = |text, offset| {

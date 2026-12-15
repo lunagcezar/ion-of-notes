@@ -6,6 +6,14 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Selection toolbar and page header — specs 201–202
+
+- Prefer the right side of the document for selection toolbars. Use the
+  space below the selection when the right gutter is too narrow.
+- Align the breadcrumbs and page actions to the same optical centerline.
+  Increase spacing between actions and give the Share icon and label a
+  shared click and hover target.
+
 ### Character selection across blocks — spec-200
 
 - Keep both caret positions when dragging through multiple blocks. Copy,

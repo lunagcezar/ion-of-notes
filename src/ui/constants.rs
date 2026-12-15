@@ -140,6 +140,7 @@ pub(crate) const BREADCRUMB_ICON_SIZE: f32 = SPACE_16;
 pub(crate) const BREADCRUMB_LABEL_MAX_WIDTH: f32 = 176.0;
 pub(crate) const BREADCRUMB_ACTION_SIZE: f32 = SPACE_26;
 pub(crate) const BREADCRUMB_ACTION_HEIGHT: f32 = SPACE_24;
+pub(crate) const BREADCRUMB_ACTION_GAP: f32 = SPACE_8;
 pub(crate) const CONTENT_SIDE_MARGIN: f32 = SPACE_96;
 pub(crate) const CONTENT_COLUMN_MIN: f32 = 360.0;
 pub(crate) const CONTENT_COLUMN_MAX: f32 = 708.0;

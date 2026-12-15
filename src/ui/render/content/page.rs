@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 use super::super::super::commands::{Command, FontStyle, SidebarCmd};
 use super::super::super::icons::{
     draw_arrow_right, draw_close, draw_comment, draw_ellipsis, draw_emoji, draw_image, draw_lines,
-    draw_link, draw_page_icon, draw_pen, draw_plus, draw_share, draw_star, glyph_button,
-    page_icon_letter,
+    draw_link, draw_page_icon, draw_pen, draw_plus, draw_share, draw_star, galley_ink_bounds,
+    glyph_button, page_icon_letter,
 };
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ViewState;
@@ -26,14 +26,15 @@ use super::toolbar::render_block_toolbar;
 use crate::ui::block_selection::{BlockTextPoint, BlockTextSelection};
 use crate::ui::constants::{
     BLOCK_CONTROL_GAP, BLOCK_CONTROL_WIDTH, BLOCK_GAP, BLOCK_HEADING_GAP, BLOCK_ROW_HEIGHT,
-    BREADCRUMB_ACTION_HEIGHT, BREADCRUMB_ACTION_SIZE, BREADCRUMB_GAP, BREADCRUMB_HEIGHT,
-    BREADCRUMB_ICON_SIZE, BREADCRUMB_LABEL_MAX_WIDTH, BREADCRUMB_PADDING, CONTENT_BOTTOM_SPACE,
-    CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN, CONTENT_GUTTER, CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE,
-    FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE, FLOATING_LINES_SIZE, FLOATING_LINES_TOP,
-    FONT_CAPTION, FONT_PAGE_TITLE, FONT_ROW, ICON_RADIUS, ICON_SIZE, PAGE_COVER_HEIGHT,
-    PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM, PAGE_TITLE_GAP,
-    PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16,
-    SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36, STROKE_HAIRLINE,
+    BREADCRUMB_ACTION_GAP, BREADCRUMB_ACTION_HEIGHT, BREADCRUMB_ACTION_SIZE, BREADCRUMB_GAP,
+    BREADCRUMB_HEIGHT, BREADCRUMB_ICON_SIZE, BREADCRUMB_LABEL_MAX_WIDTH, BREADCRUMB_PADDING,
+    CONTENT_BOTTOM_SPACE, CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN, CONTENT_GUTTER,
+    CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE, FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE,
+    FLOATING_LINES_SIZE, FLOATING_LINES_TOP, FONT_CAPTION, FONT_PAGE_TITLE, FONT_ROW, ICON_RADIUS,
+    ICON_SIZE, PAGE_COVER_HEIGHT, PAGE_DISCUSSION_GAP, PAGE_ICON_RADIUS, PAGE_ICON_SIZE,
+    PAGE_TITLE_BOTTOM, PAGE_TITLE_GAP, PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10,
+    SPACE_12, SPACE_16, SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36,
+    STROKE_HAIRLINE,
 };
 pub(crate) fn render_content(
     ui: &mut egui::Ui,
@@ -52,103 +53,7 @@ pub(crate) fn render_content(
     };
     let gutter = CONTENT_GUTTER;
     let pad = ((full_width - column_width) / 2.0 - gutter).max(0.0);
-    let breadcrumb_pad = BREADCRUMB_PADDING;
-    ui.vertical(|ui| {
-        ui.add_space(SPACE_2);
-        ui.allocate_ui_with_layout(
-            Vec2::new(ui.available_width(), BREADCRUMB_HEIGHT),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = BREADCRUMB_GAP;
-                ui.add_space(breadcrumb_pad);
-                if !view.sidebar_open
-                    && glyph_button(ui, Vec2::splat(SPACE_20), palette, draw_arrow_right)
-                        .on_hover_text("Show sidebar")
-                        .clicked()
-                {
-                    commands.push(Command::Sidebar(SidebarCmd::Toggle));
-                }
-                let mut crumbs = crumb_chain(ws, &view.current_page);
-                if crumbs.is_empty() {
-                    crumbs.push((String::new(), "Workspace".to_string()));
-                }
-                if crumbs.len() == 1 {
-                    crumbs.insert(0, (ws.settings.icon.clone(), ws.name.clone()));
-                }
-                if view.library_open {
-                    crumbs = vec![(String::new(), "Library".to_string())];
-                }
-                for (i, (icon, title)) in crumbs.iter().enumerate() {
-                    if i > 0 {
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(SPACE_12), Sense::hover());
-                        draw_arrow_right(ui.painter(), rect, palette.muted);
-                    }
-                    breadcrumb_chip(ui, icon, title, palette);
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_4;
-                    ui.add_space(SPACE_14);
-                    if glyph_button(
-                        ui,
-                        Vec2::new(BREADCRUMB_ACTION_SIZE, BREADCRUMB_ACTION_HEIGHT),
-                        palette,
-                        draw_ellipsis,
-                    )
-                    .on_hover_text("Page settings and actions")
-                    .clicked()
-                    {
-                        commands.push(Command::OpenPageActions);
-                    }
-                    if !view.library_open
-                        && glyph_button(
-                            ui,
-                            Vec2::new(BREADCRUMB_ACTION_SIZE, BREADCRUMB_ACTION_HEIGHT),
-                            palette,
-                            draw_star,
-                        )
-                        .clicked()
-                    {
-                        commands.push(Command::Sidebar(SidebarCmd::ToggleFavorite(
-                            view.current_page.clone(),
-                        )));
-                    }
-                    if glyph_button(
-                        ui,
-                        Vec2::new(BREADCRUMB_ACTION_SIZE, BREADCRUMB_ACTION_HEIGHT),
-                        palette,
-                        draw_link,
-                    )
-                    .clicked()
-                    {
-                        commands.push(Command::OpenShare);
-                    }
-                    let share = ui.add(
-                        egui::Button::new(
-                            egui::RichText::new(i18n::t("share"))
-                                .size(FONT_ROW)
-                                .color(palette.text),
-                        )
-                        .frame(false),
-                    );
-                    if share.clicked() {
-                        commands.push(Command::OpenShare);
-                    }
-                    if glyph_button(
-                        ui,
-                        Vec2::new(SPACE_20, BREADCRUMB_ACTION_HEIGHT),
-                        palette,
-                        draw_share,
-                    )
-                    .clicked()
-                    {
-                        commands.push(Command::OpenShare);
-                    }
-                });
-            },
-        );
-        ui.add_space(SPACE_2);
-    });
+    render_page_bar(ui, ws, view, palette, commands);
     ui.separator();
 
     if view.library_open {
@@ -195,6 +100,150 @@ pub(crate) fn render_content(
         ui.painter(),
         Rect::from_center_size(button_center, Vec2::splat(FLOATING_CONTROL_SIZE)),
         palette.text,
+    );
+}
+
+fn render_page_bar(
+    ui: &mut egui::Ui,
+    ws: &Workspace,
+    view: &ViewState,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    ui.add_space(SPACE_2);
+    let (bar, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), BREADCRUMB_HEIGHT),
+        Sense::hover(),
+    );
+    let band = bar.shrink2(Vec2::new(BREADCRUMB_PADDING, 0.0));
+    let share_label = i18n::t("share");
+    let label = ui.painter().layout_no_wrap(
+        share_label.clone(),
+        FontId::proportional(FONT_ROW),
+        Color32::PLACEHOLDER,
+    );
+    let share_width = BREADCRUMB_ACTION_HEIGHT + SPACE_4 + label.size().x + SPACE_6;
+    let icon_count = if view.library_open { 2.0 } else { 3.0 };
+    let actions_width = share_width + icon_count * (BREADCRUMB_ACTION_SIZE + BREADCRUMB_ACTION_GAP);
+    let split = (band.right() - actions_width).max(band.left());
+    let crumbs_rect = Rect::from_min_max(
+        band.min,
+        Pos2::new(
+            (split - BREADCRUMB_ACTION_GAP).max(band.left()),
+            band.bottom(),
+        ),
+    );
+    let actions_rect = Rect::from_min_max(Pos2::new(split, band.top()), band.max);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut crumbs_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("page_breadcrumbs")
+            .max_rect(crumbs_rect)
+            .layout(layout),
+    );
+    crumbs_ui.set_clip_rect(ui.clip_rect().intersect(crumbs_rect));
+    crumbs_ui.spacing_mut().item_spacing.x = BREADCRUMB_GAP;
+    if !view.sidebar_open
+        && glyph_button(
+            &mut crumbs_ui,
+            Vec2::splat(SPACE_20),
+            palette,
+            draw_arrow_right,
+        )
+        .on_hover_text("Show sidebar")
+        .clicked()
+    {
+        commands.push(Command::Sidebar(SidebarCmd::Toggle));
+    }
+    let crumbs = if view.library_open {
+        vec![(String::new(), "Library".to_string())]
+    } else {
+        let mut crumbs = crumb_chain(ws, &view.current_page);
+        if crumbs.is_empty() {
+            crumbs.push((String::new(), "Workspace".to_string()));
+        }
+        if crumbs.len() == 1 {
+            crumbs.insert(0, (ws.settings.icon.clone(), ws.name.clone()));
+        }
+        crumbs
+    };
+    for (index, (icon, title)) in crumbs.iter().enumerate() {
+        if index > 0 {
+            let (rect, _) = crumbs_ui.allocate_exact_size(Vec2::splat(SPACE_12), Sense::hover());
+            draw_arrow_right(crumbs_ui.painter(), rect, palette.muted);
+        }
+        breadcrumb_chip(&mut crumbs_ui, icon, title, palette);
+    }
+
+    let mut actions_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("page_bar_actions")
+            .max_rect(actions_rect)
+            .layout(layout),
+    );
+    actions_ui.set_clip_rect(ui.clip_rect().intersect(actions_rect));
+    actions_ui.spacing_mut().item_spacing.x = BREADCRUMB_ACTION_GAP;
+    let (share, response) = actions_ui.allocate_exact_size(
+        Vec2::new(share_width, BREADCRUMB_ACTION_HEIGHT),
+        Sense::click(),
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), &share_label)
+    });
+    if response.hovered() {
+        actions_ui
+            .painter()
+            .rect_filled(share, CornerRadius::same(ICON_RADIUS), palette.hover);
+    }
+    let share_icon = Rect::from_min_size(share.min, Vec2::splat(BREADCRUMB_ACTION_HEIGHT));
+    draw_share(
+        actions_ui.painter(),
+        share_icon,
+        if response.hovered() {
+            palette.text
+        } else {
+            palette.muted
+        },
+    );
+    paint_bar_label(
+        actions_ui.painter(),
+        label,
+        share_icon.right() + SPACE_4,
+        share.center().y,
+        palette.text,
+    );
+    if response.clicked() {
+        commands.push(Command::OpenShare);
+    }
+    let size = Vec2::new(BREADCRUMB_ACTION_SIZE, BREADCRUMB_ACTION_HEIGHT);
+    if glyph_button(&mut actions_ui, size, palette, draw_link).clicked() {
+        commands.push(Command::OpenShare);
+    }
+    if !view.library_open && glyph_button(&mut actions_ui, size, palette, draw_star).clicked() {
+        commands.push(Command::Sidebar(SidebarCmd::ToggleFavorite(
+            view.current_page.clone(),
+        )));
+    }
+    if glyph_button(&mut actions_ui, size, palette, draw_ellipsis)
+        .on_hover_text("Page settings and actions")
+        .clicked()
+    {
+        commands.push(Command::OpenPageActions);
+    }
+    ui.add_space(SPACE_2);
+}
+
+fn paint_bar_label(
+    painter: &egui::Painter,
+    label: std::sync::Arc<egui::Galley>,
+    left: f32,
+    center_y: f32,
+    color: Color32,
+) {
+    painter.galley(
+        Pos2::new(left, center_y - galley_ink_bounds(&label).center().y),
+        label,
+        color,
     );
 }
 
@@ -249,7 +298,8 @@ pub fn breadcrumb_chip(
         egui::FontSelection::Default,
     );
     let width = BREADCRUMB_ICON_SIZE + label.size().x + 2.0 * SPACE_6 + SPACE_4;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, SPACE_20), Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, BREADCRUMB_ACTION_HEIGHT), Sense::click());
     if response.hovered() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(ICON_RADIUS), palette.hover);
@@ -268,12 +318,11 @@ pub fn breadcrumb_chip(
         false,
     );
     let truncated = label.elided;
-    ui.painter().galley(
-        Pos2::new(
-            rect.left() + SPACE_6 + BREADCRUMB_ICON_SIZE + SPACE_4,
-            rect.center().y - label.size().y / 2.0,
-        ),
+    paint_bar_label(
+        ui.painter(),
         label,
+        rect.left() + SPACE_6 + BREADCRUMB_ICON_SIZE + SPACE_4,
+        rect.center().y,
         palette.text,
     );
     if truncated {
