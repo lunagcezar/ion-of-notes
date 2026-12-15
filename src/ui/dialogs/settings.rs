@@ -15,9 +15,9 @@ use super::super::settings_search::{rows_for, section_matches, settings_matches,
 use super::super::view::ViewState;
 use super::super::widgets::section_label;
 use super::settings_pages::{
-    render_account, render_account_confirmation, render_ai_settings, render_dictionary_dialog,
-    render_notifications, render_offline_settings, render_people_settings, render_preferences,
-    render_server_settings, render_workspace_settings,
+    render_account, render_account_confirmation, render_ai_settings, render_dictionaries,
+    render_dictionary_dialog, render_notifications, render_offline_settings,
+    render_people_settings, render_preferences, render_server_settings, render_workspace_settings,
 };
 
 use crate::ui::constants::{
@@ -86,7 +86,7 @@ fn settings_icon(label: &str) -> fn(&egui::Painter, Rect, Color32) {
         "Requests" => draw_inbox,
         "Analytics" => draw_grid,
         "Import" | "Offline" => draw_note,
-        "AI assistant" => draw_help,
+        "AI assistant" | "Dictionaries" => draw_help,
         "Connections" | "Automation" | "Server" => draw_link,
         _ => draw_page,
     }
@@ -168,6 +168,10 @@ const SETTINGS_NAV: &[(&str, &[(&str, &str)])] = &[
         "Features",
         &[
             ("AI assistant", "Local AI powered by Ollama"),
+            (
+                "Dictionaries",
+                "Add, edit, or remove local spellchecker dictionaries",
+            ),
             ("Meeting notes", "Meeting notes and transcripts"),
             ("Connections", "Connected services"),
             ("Automation", "Workspace automation"),
@@ -427,6 +431,7 @@ pub(crate) fn render_settings(
                                         commands,
                                         &rows,
                                     ),
+                                    "Dictionaries" => render_dictionaries(ui, &view.settings, palette, commands),
                                     "General" => render_workspace_settings(
                                         ui,
                                         ws,

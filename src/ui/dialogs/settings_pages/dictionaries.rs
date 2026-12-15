@@ -7,8 +7,51 @@ use crate::ui::constants::{SPACE_8, SPACE_16, SPACE_24};
 use crate::ui::palette::Palette;
 use crate::ui::settings_search::SettingsRow;
 use crate::ui::spellcheck::{DictionaryAction, DictionaryDraft, DictionaryFile};
+use crate::ui::view::SettingsView;
 use crate::ui::widgets::popover_frame;
 use std::path::Path;
+
+pub(in crate::ui::dialogs) fn render_dictionaries(
+    ui: &mut egui::Ui,
+    settings: &SettingsView,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    if ui.button("Add dictionary…").clicked() {
+        commands.push(Command::Dictionary(DictionaryAction::Open));
+    }
+    ui.add_space(SPACE_16);
+    if settings.device.dictionaries.entries.is_empty() {
+        ui.colored_label(palette.muted, "No dictionaries added.");
+    }
+    for (index, entry) in settings.device.dictionaries.entries.iter().enumerate() {
+        ui.push_id(index, |ui| {
+            let state = if entry.enabled { "Enabled" } else { "Disabled" };
+            let description = if entry.source.code.is_empty() {
+                state.to_owned()
+            } else {
+                format!("{} · {state}", entry.source.code)
+            };
+            setting_row(ui, &entry.source.name, &description, palette, |ui| {
+                if ui.button("Remove").clicked() {
+                    commands.push(Command::Dictionary(DictionaryAction::Remove(index)));
+                }
+                if ui.button("Edit").clicked() {
+                    commands.push(Command::Dictionary(DictionaryAction::EditEntry(index)));
+                }
+            });
+        });
+    }
+    for error in [
+        settings.status.as_deref(),
+        settings.spelling_error.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        ui.colored_label(palette.danger, error);
+    }
+}
 
 pub(super) fn render_dictionary_picker(
     ui: &mut egui::Ui,
@@ -63,7 +106,12 @@ pub(in crate::ui::dialogs) fn render_dictionary_dialog(
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
             ui.set_width(420.0_f32.min((ctx.viewport_rect().width() - 2.0 * SPACE_24).max(0.0)));
-            ui.heading("Add dictionary");
+            let (heading, save) = if draft.entry.is_some() {
+                ("Edit dictionary", "Save changes")
+            } else {
+                ("Add dictionary", "Add dictionary")
+            };
+            ui.heading(heading);
             ui.add_space(SPACE_16);
             let edited_name = text_field(ui, "Language name", "English", &mut draft.name);
             ui.add_space(SPACE_8);
@@ -94,7 +142,7 @@ pub(in crate::ui::dialogs) fn render_dictionary_dialog(
             }
             ui.add_space(SPACE_16);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Add dictionary").clicked() {
+                if ui.button(save).clicked() {
                     commands.push(Command::Dictionary(DictionaryAction::Save(draft)));
                 }
                 if ui.button("Cancel").clicked() {

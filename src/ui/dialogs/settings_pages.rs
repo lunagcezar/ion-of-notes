@@ -18,7 +18,7 @@ mod workspace;
 
 pub(super) use account::{render_account, render_account_confirmation};
 pub(super) use ai::render_ai_settings;
-pub(super) use dictionaries::render_dictionary_dialog;
+pub(super) use dictionaries::{render_dictionaries, render_dictionary_dialog};
 pub(super) use notifications::render_notifications;
 pub(super) use offline::render_offline_settings;
 pub(super) use people::render_people_settings;

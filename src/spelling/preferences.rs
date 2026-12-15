@@ -105,22 +105,36 @@ impl<'de> Deserialize<'de> for DictionaryPreferences {
 }
 
 impl DictionaryPreferences {
+    /// Update an existing entry while retaining its position and enabled state.
+    pub fn replace(
+        &mut self,
+        index: usize,
+        source: DictionarySource,
+    ) -> Result<(SpellChecker, Option<String>), String> {
+        if index >= self.entries.len() {
+            return Err("This dictionary no longer exists.".into());
+        }
+        let source = self.validate_source(source, Some(index))?;
+        source.add_to(&mut SpellChecker::default())?;
+        self.entries[index].source = source;
+        Ok(self.load())
+    }
+
+    /// Remove the saved reference. The dictionary files belong to the user.
+    pub fn remove(&mut self, index: usize) -> bool {
+        if index >= self.entries.len() {
+            return false;
+        }
+        self.entries.remove(index);
+        true
+    }
+
     /// Import a valid pair and return the checker for the updated selection.
     pub fn import(
         &mut self,
         source: DictionarySource,
     ) -> Result<(SpellChecker, Option<String>), String> {
-        let source = DictionarySource::new(&source.name, &source.code, source.aff, source.dic)?;
-        if self
-            .entries
-            .iter()
-            .any(|entry| entry.source.code.eq_ignore_ascii_case(&source.code))
-        {
-            return Err(format!(
-                "A dictionary with language code {} already exists.",
-                source.code
-            ));
-        }
+        let source = self.validate_source(source, None)?;
         let mut checker = SpellChecker::default();
         source.add_to(&mut checker)?;
         self.entries.retain(|entry| {
@@ -137,6 +151,23 @@ impl DictionaryPreferences {
             },
         );
         Ok((checker, error))
+    }
+
+    fn validate_source(
+        &self,
+        source: DictionarySource,
+        edited: Option<usize>,
+    ) -> Result<DictionarySource, String> {
+        let source = DictionarySource::new(&source.name, &source.code, source.aff, source.dic)?;
+        if self.entries.iter().enumerate().any(|(index, entry)| {
+            Some(index) != edited && entry.source.code.eq_ignore_ascii_case(&source.code)
+        }) {
+            return Err(format!(
+                "A dictionary with language code {} already exists.",
+                source.code
+            ));
+        }
+        Ok(source)
     }
 
     pub fn load(&self) -> (SpellChecker, Option<String>) {

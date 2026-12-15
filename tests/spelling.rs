@@ -5,6 +5,28 @@ mod common;
 use ion_of_notes::spelling::{DictionaryPreferences, DictionarySource, SpellChecker};
 
 #[test]
+fn editing_preserves_selection_and_removing_keeps_the_hunspell_files() {
+    let aff = common::temp_path("managed", "aff");
+    let dic = aff.with_extension("dic");
+    std::fs::write(&aff, "SET UTF-8\n").unwrap();
+    std::fs::write(&dic, "1\nhello\n").unwrap();
+    let mut preferences = DictionaryPreferences::default();
+    let source = |name| DictionarySource::new(name, "en-us", aff.clone(), dic.clone()).unwrap();
+    preferences.import(source("English")).unwrap();
+    preferences.entries[0].enabled = false;
+    let (checker, _) = preferences.replace(0, source("American English")).unwrap();
+    assert!(checker.is_empty());
+    assert_eq!(preferences.entries[0].source.name, "American English");
+    preferences.entries[0].enabled = true;
+    assert!(preferences.load().0.errors("hello").is_empty());
+    assert!(preferences.remove(0));
+    assert!(preferences.load().0.is_empty());
+    assert!(aff.exists() && dic.exists());
+    std::fs::remove_file(aff).unwrap();
+    std::fs::remove_file(dic).unwrap();
+}
+
+#[test]
 fn multilingual_check_accepts_words_from_either_dictionary_and_reports_byte_ranges() {
     let mut checker = SpellChecker::default();
     checker.add("SET UTF-8\n", "2\nhello\nworld\n").unwrap();

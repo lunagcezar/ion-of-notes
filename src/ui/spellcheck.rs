@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct DictionaryDraft {
+    pub entry: Option<usize>,
     pub name: String,
     pub code: String,
     pub aff: PathBuf,
@@ -39,6 +40,8 @@ impl DictionaryFile {
 #[derive(Debug, Clone)]
 pub(super) enum DictionaryAction {
     Open,
+    EditEntry(usize),
+    Remove(usize),
     Close,
     Edit(DictionaryDraft),
     Pick(DictionaryFile),

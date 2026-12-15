@@ -287,6 +287,28 @@ impl NotionApp {
     fn apply_dictionary(&mut self, action: DictionaryAction) {
         match action {
             DictionaryAction::Open => self.settings.dictionary_draft = Some(Default::default()),
+            DictionaryAction::EditEntry(index) => {
+                self.settings.dictionary_draft = self
+                    .settings
+                    .device
+                    .dictionaries
+                    .entries
+                    .get(index)
+                    .map(|entry| super::super::spellcheck::DictionaryDraft {
+                        entry: Some(index),
+                        name: entry.source.name.clone(),
+                        code: entry.source.code.clone(),
+                        aff: entry.source.aff.clone(),
+                        dic: entry.source.dic.clone(),
+                        error: None,
+                    });
+            }
+            DictionaryAction::Remove(index) => {
+                let mut device = self.settings.device.clone();
+                if device.dictionaries.remove(index) {
+                    self.set_device_preferences(device);
+                }
+            }
             DictionaryAction::Close => self.settings.dictionary_draft = None,
             DictionaryAction::Edit(draft) => self.settings.dictionary_draft = Some(draft),
             DictionaryAction::Pick(file) => {
@@ -307,7 +329,10 @@ impl NotionApp {
                     draft.aff.clone(),
                     draft.dic.clone(),
                 )
-                .and_then(|source| device.dictionaries.import(source))
+                .and_then(|source| match draft.entry {
+                    Some(index) => device.dictionaries.replace(index, source),
+                    None => device.dictionaries.import(source),
+                })
                 .and_then(|spelling| self.commit_device_preferences(device, Some(spelling)));
                 self.settings.dictionary_draft = result.err().map(|error| {
                     draft.error = Some(error);
