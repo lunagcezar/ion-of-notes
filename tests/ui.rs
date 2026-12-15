@@ -210,6 +210,22 @@ fn desktop_drag_highlights_and_cuts_only_the_text_between_its_carets() {
         output.platform_output.commands
     );
 
+    let toolbar = render(vec![]);
+    let type_control = text_shape(toolbar.shapes.iter().map(|item| &item.shape), "Mixed").unwrap();
+    let type_button = type_control.pos + type_control.galley.mesh_bounds.center().to_vec2();
+    let _ = render(vec![
+        Event::PointerMoved(type_button),
+        click(type_button, true),
+    ]);
+    let _ = render(vec![click(type_button, false)]);
+    let _ = render(vec![]);
+    let menu = render(vec![]);
+    let heading = text_shape(menu.shapes.iter().map(|item| &item.shape), "Heading 1").unwrap();
+    assert!(
+        heading.pos.x >= type_control.pos.x,
+        "the menu should stay on the right"
+    );
+
     let _ = render(vec![Event::PointerMoved(end), click(end, true)]);
     let _ = render(vec![Event::PointerMoved(start), click(start, false)]);
     let cut = render(vec![Event::Cut]);

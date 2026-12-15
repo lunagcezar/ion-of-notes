@@ -9,7 +9,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 ### Selection toolbar and page header — specs 201–202
 
 - Prefer the right side of the document for selection toolbars. Use the
-  space below the selection when the right gutter is too narrow.
+  space below the selection when the right gutter is too narrow. Keep
+  expanded toolbar menus aligned with the toolbar on narrow layouts.
 - Align the breadcrumbs and page actions to the same optical centerline.
   Increase spacing between actions and give the Share icon and label a
   shared click and hover target.

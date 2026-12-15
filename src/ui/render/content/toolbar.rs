@@ -515,15 +515,12 @@ fn panel_area(
     palette: &Palette,
     add: impl FnOnce(&mut egui::Ui),
 ) -> Option<Rect> {
-    let screen = ctx.viewport_rect();
-    let mut pos = Pos2::new(toolbar.right() + SPACE_8, toolbar.top());
-    if pos.x + width > screen.right() - SPACE_8 {
-        pos.x = toolbar.left() - width - SPACE_8;
-    }
-    pos.x = pos.x.max(screen.left() + SPACE_8);
-    pos.y = pos.y.clamp(
-        screen.top() + SPACE_8,
-        (screen.bottom() - height - SPACE_8).max(screen.top()),
+    let frame = 2.0 * (SPACE_6 + STROKE_HAIRLINE);
+    let pos = block_toolbar_position(
+        toolbar,
+        toolbar.right(),
+        ctx.viewport_rect(),
+        Vec2::new(width + frame, height + frame),
     );
     let response = egui::Area::new(egui::Id::unique("block_toolbar_panel"))
         .order(egui::Order::Tooltip)
