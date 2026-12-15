@@ -15,7 +15,7 @@ use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ViewState;
 use super::super::database::render_database;
 use super::super::library::render_library;
-use super::blocks::{TextSelection, render_block};
+use super::blocks::{TextSelection, paint_block_selection, render_block};
 use super::heights::HeightIndex;
 use super::page_comments::{
     CommentComposerContext, render_block_comments_popup, render_comment_composer,
@@ -332,12 +332,11 @@ fn render_subpage_row(
     subpages: &HashMap<String, (String, String)>,
     block: &Block,
     width: f32,
+    selected: bool,
     palette: &Palette,
     commands: &mut Vec<Command>,
-) -> bool {
-    let Some((title, icon)) = subpages.get(&block.text) else {
-        return false;
-    };
+) -> Option<Rect> {
+    let (title, icon) = subpages.get(&block.text)?;
     let indent = 2.0 * BLOCK_CONTROL_WIDTH + BLOCK_CONTROL_GAP;
     let width = width - indent;
     ui.horizontal(|ui| {
@@ -347,6 +346,9 @@ fn render_subpage_row(
         if response.hovered() {
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(ICON_RADIUS), palette.hover);
+        }
+        if selected {
+            paint_block_selection(ui, rect, palette);
         }
         let icon_rect = Rect::from_min_size(
             rect.min + Vec2::new(SPACE_8, (BLOCK_ROW_HEIGHT - ICON_SIZE) / 2.0),
@@ -383,8 +385,9 @@ fn render_subpage_row(
         } else if response.clicked() {
             commands.push(Command::SelectPage(block.text.clone()));
         }
-    });
-    true
+        selected.then_some(rect)
+    })
+    .inner
 }
 
 /// The trailing "Add a page" row of the last subpage list.
@@ -642,7 +645,7 @@ pub(in crate::ui::render) fn render_page(
                     ui.add_space(SPACE_6);
                 }
                 let before = ui.cursor().top();
-                render_subpage_row(ui, &subpages, block, width, palette, commands);
+                render_subpage_row(ui, &subpages, block, width, false, palette, commands);
                 if cursor + 1 == block_count {
                     render_add_subpage_row(ui, width, &current_page_id, palette, commands);
                 }
@@ -711,7 +714,17 @@ pub(in crate::ui::render) fn render_page(
                     ui.add_space(SPACE_6);
                 }
                 let before = ui.cursor().top();
-                render_subpage_row(ui, &subpages, block, width, palette, commands);
+                if let Some(rect) = render_subpage_row(
+                    ui,
+                    &subpages,
+                    block,
+                    width,
+                    view.page_selection.contains(&block.id),
+                    palette,
+                    commands,
+                ) {
+                    selection_rect = Some(selection_rect.map_or(rect, |union| union.union(rect)));
+                }
                 if cursor + 1 == block_count {
                     render_add_subpage_row(ui, width, &current_page_id, palette, commands);
                 }
@@ -834,7 +847,9 @@ pub(in crate::ui::render) fn render_page(
     // The caret/selection anchor is authoritative while a text toolbar or one
     // of its panels is open (spec-162). The toolbar renders before the outside
     // click is evaluated so a button click can never be lost (spec-177).
-    let anchor = if view.inline_selection.is_some()
+    let anchor = if !view.page_selection.is_empty() {
+        selection_rect.filter(|rect| rect.intersects(viewport))
+    } else if view.inline_selection.is_some()
         || view.block_toolbar_panel.is_some()
         || text_selection.is_some()
     {
@@ -843,7 +858,6 @@ pub(in crate::ui::render) fn render_page(
     } else {
         None
     }
-    .or(selection_rect)
     .or_else(|| text_selection.as_ref().map(|text| text.rect));
     let toolbar_rect = if let Some(anchor) = anchor
         && !view.lock_page
@@ -852,6 +866,7 @@ pub(in crate::ui::render) fn render_page(
         render_block_toolbar(
             ui.ctx(),
             anchor,
+            viewport,
             &page.blocks,
             &recent_pages,
             text_selection.as_ref(),

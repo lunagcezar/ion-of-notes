@@ -49,6 +49,24 @@ pub(super) struct BlockSelectionState {
     pub crossed_row: bool,
 }
 
+pub(super) fn paint_block_selection(ui: &egui::Ui, rect: Rect, palette: &Palette) {
+    let accent = |alpha| {
+        Color32::from_rgba_unmultiplied(
+            palette.accent.r(),
+            palette.accent.g(),
+            palette.accent.b(),
+            alpha,
+        )
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(ROW_RADIUS),
+        accent(32),
+        Stroke::new(STROKE_HAIRLINE, accent(150)),
+        egui::StrokeKind::Inside,
+    );
+}
+
 fn backspace_on_empty(ui: &egui::Ui, response: &egui::Response, text: &str) -> bool {
     response.has_focus() && text.is_empty() && ui.input(|i| i.key_pressed(egui::Key::Backspace))
 }
@@ -821,25 +839,7 @@ pub(super) fn render_block(
                 ),
                 Pos2::new(row_rect.right(), text_rect.bottom() + SPACE_2),
             );
-            let fill = Color32::from_rgba_unmultiplied(
-                palette.accent.r(),
-                palette.accent.g(),
-                palette.accent.b(),
-                32,
-            );
-            let stroke = Color32::from_rgba_unmultiplied(
-                palette.accent.r(),
-                palette.accent.g(),
-                palette.accent.b(),
-                150,
-            );
-            ui.painter().rect(
-                rect,
-                CornerRadius::same(ROW_RADIUS),
-                fill,
-                Stroke::new(STROKE_HAIRLINE, stroke),
-                egui::StrokeKind::Inside,
-            );
+            paint_block_selection(ui, rect, palette);
             selection_rect = Some(rect);
         }
 

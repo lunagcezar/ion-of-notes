@@ -38,6 +38,25 @@ use super::blocks::TextSelection;
 /// A page title/icon pair shown as a recent link target.
 pub(super) type RecentPage = (String, String, String);
 
+/// Place the block toolbar beside the visible selection, within the document.
+pub fn block_toolbar_position(selection: Rect, viewport: Rect, toolbar: Vec2) -> Pos2 {
+    let gap = SELECTION_TOOLBAR_GAP;
+    let left = viewport.left() + gap;
+    let top = viewport.top() + gap;
+    let right = (viewport.right() - toolbar.x - gap).max(left);
+    let bottom = (viewport.bottom() - toolbar.y - gap).max(top);
+    let above = selection.top() - toolbar.y - gap;
+    let below = selection.bottom() + gap;
+    let y = if above >= top && above <= bottom {
+        above
+    } else if below >= top && below <= bottom {
+        below
+    } else {
+        top
+    };
+    Pos2::new(selection.left().clamp(left, right), y)
+}
+
 enum Target<'a> {
     Blocks(Vec<&'a Block>),
     Text(&'a Block, TextSelection),
@@ -77,6 +96,7 @@ impl Target<'_> {
 pub(super) fn render_block_toolbar(
     ctx: &egui::Context,
     anchor: Rect,
+    viewport: Rect,
     blocks: &[Block],
     recent_pages: &[RecentPage],
     text_selection: Option<&TextSelection>,
@@ -149,27 +169,28 @@ pub(super) fn render_block_toolbar(
         Target::Blocks(_) => Vec::new(),
     };
 
-    let screen = ctx.viewport_rect();
-    let prefer_below = matches!(target, Target::Text(_, _));
-    let mut pos = Pos2::new(anchor.right() + SELECTION_TOOLBAR_GAP, anchor.top());
-    if prefer_below {
-        pos.x = (anchor.right() - SELECTION_TOOLBAR_WIDTH)
-            .max(screen.left() + SELECTION_TOOLBAR_GAP)
-            .min(screen.right() - SELECTION_TOOLBAR_WIDTH - SELECTION_TOOLBAR_GAP);
-        pos.y = anchor.bottom() + SELECTION_TOOLBAR_GAP;
-        if pos.y + SELECTION_TOOLBAR_HEIGHT > screen.bottom() - SELECTION_TOOLBAR_GAP {
-            pos.y = anchor.top() - SELECTION_TOOLBAR_HEIGHT - SELECTION_TOOLBAR_GAP;
+    let pos = match &target {
+        Target::Text(_, text) => {
+            let screen = ctx.viewport_rect();
+            let anchor = text.rect;
+            let x = (anchor.right() - SELECTION_TOOLBAR_WIDTH)
+                .max(screen.left() + SELECTION_TOOLBAR_GAP)
+                .min(screen.right() - SELECTION_TOOLBAR_WIDTH - SELECTION_TOOLBAR_GAP);
+            let mut y = anchor.bottom() + SELECTION_TOOLBAR_GAP;
+            if y + SELECTION_TOOLBAR_HEIGHT > screen.bottom() - SELECTION_TOOLBAR_GAP {
+                y = anchor.top() - SELECTION_TOOLBAR_HEIGHT - SELECTION_TOOLBAR_GAP;
+            }
+            let top = screen.top() + SELECTION_TOOLBAR_GAP;
+            let bottom = screen.bottom() - SELECTION_TOOLBAR_HEIGHT - SELECTION_TOOLBAR_GAP;
+            Pos2::new(x, y.clamp(top, bottom.max(top)))
         }
-    } else {
-        if pos.x + SELECTION_TOOLBAR_WIDTH > screen.right() - SELECTION_TOOLBAR_GAP {
-            pos.x = anchor.left() - SELECTION_TOOLBAR_WIDTH - SELECTION_TOOLBAR_GAP;
+        Target::Blocks(_) => {
+            let width = SELECTION_TYPE_WIDTH
+                + 5.0 * (SELECTION_BUTTON_SIZE + SPACE_2)
+                + 2.0 * (SPACE_4 + STROKE_HAIRLINE);
+            block_toolbar_position(anchor, viewport, Vec2::new(width, SELECTION_TOOLBAR_HEIGHT))
         }
-        pos.x = pos.x.max(screen.left() + SELECTION_TOOLBAR_GAP);
-    }
-    pos.y = pos.y.clamp(
-        screen.top() + SELECTION_TOOLBAR_GAP,
-        (screen.bottom() - SELECTION_TOOLBAR_HEIGHT - SELECTION_TOOLBAR_GAP).max(screen.top()),
-    );
+    };
 
     let area = egui::Area::new(egui::Id::unique("block_selection_toolbar"))
         .order(egui::Order::Foreground)

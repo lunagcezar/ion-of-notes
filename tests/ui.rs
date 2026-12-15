@@ -1,6 +1,27 @@
 //! Tests for the UI's public visual helpers (public API only).
 
 #[test]
+fn block_toolbar_anchors_to_the_selection_inside_the_document() {
+    use egui::{Rect, pos2, vec2};
+    use ion_of_notes::ui::block_toolbar_position;
+    let viewport = Rect::from_min_max(pos2(230.0, 80.0), pos2(1200.0, 720.0));
+    let selection = Rect::from_min_max(pos2(400.0, 180.0), pos2(1110.0, 380.0));
+    let toolbar = vec2(292.0, 36.0);
+    let above = block_toolbar_position(selection, viewport, toolbar);
+    assert_eq!(above.x, selection.left());
+    assert!(above.y + toolbar.y < selection.top());
+
+    let clipped = Rect::from_min_max(pos2(400.0, 42.0), pos2(1110.0, 380.0));
+    let below = block_toolbar_position(clipped, viewport, toolbar);
+    assert!(below.y > clipped.bottom());
+
+    let overflowing = Rect::from_min_max(pos2(400.0, 42.0), pos2(1110.0, 900.0));
+    let pinned = block_toolbar_position(overflowing, viewport, toolbar);
+    assert!(viewport.contains_rect(Rect::from_min_size(pinned, toolbar)));
+    assert_eq!(pinned.x, selection.left());
+}
+
+#[test]
 fn custom_window_has_room_to_resize_edges_and_corners() {
     use egui::{Rect, ResizeDirection, pos2};
     use ion_of_notes::ui::window_resize_direction;

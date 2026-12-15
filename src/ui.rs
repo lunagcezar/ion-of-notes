@@ -83,8 +83,8 @@ pub use palette::{
     Palette, block_menu_options, install_fonts, status_color, strong_font, tab_title,
 };
 pub use render::{
-    app_bar_left_width, breadcrumb_chip, index_cursors, selection_rects, window_controls_rect,
-    window_resize_direction,
+    app_bar_left_width, block_toolbar_position, breadcrumb_chip, index_cursors, selection_rects,
+    window_controls_rect, window_resize_direction,
 };
 pub use search_cache::SearchCache;
 pub use settings_search::{SettingsRow, rows_for, section_matches, settings_matches, visible_rows};

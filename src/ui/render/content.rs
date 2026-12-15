@@ -16,3 +16,4 @@ pub use page::breadcrumb_chip;
 pub(crate) use page::render_content;
 pub(super) use page::render_page;
 pub(crate) use page_comments::render_discussion;
+pub use toolbar::block_toolbar_position;

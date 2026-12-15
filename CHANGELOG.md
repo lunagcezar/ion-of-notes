@@ -6,6 +6,15 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Desktop editing and window layout — specs 193–199
+
+- Show spelling marks across the document and manage local dictionaries
+  under Features.
+- Drag through contiguous blocks and keep the block toolbar within the
+  document viewport.
+- Size breadcrumbs to their labels, draw Material chevrons, pin the window
+  controls to the upper-right corner and widen the native resize targets.
+
 ### Dictionary import dialog — spec-192
 
 - Added a language name, language code and independent Hunspell file
