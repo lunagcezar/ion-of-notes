@@ -77,7 +77,7 @@ yrs = "0.28.1"
 base64 = "0.23.1"
 postgres = { version = "0.19", optional = true }
 redis = { version = "0.32", optional = true }
-zip = { version = "6", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 csv = { version = "1.4", optional = true }
 html2text = { version = "0.16", optional = true }
 pdf-extract = { version = "0.10", optional = true }
