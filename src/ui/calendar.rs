@@ -5,6 +5,8 @@ use chrono::{DateTime, Datelike, Days, Months, NaiveDate};
 
 use super::constants::{FONT_CAPTION, SPACE_4, SPACE_8, SPACE_48};
 use super::palette::Palette;
+use super::widgets::{ButtonStyle, action_button};
+use egui_material_icons::icons::{ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT};
 
 /// Visible days in a six-week calendar grid, including adjacent months.
 pub fn calendar_days(date: NaiveDate, monday_first: bool) -> [NaiveDate; 42] {
@@ -40,14 +42,26 @@ pub(super) fn render(
         .data(|data| data.get_temp(id))
         .unwrap_or_else(|| today.with_day(1).unwrap_or(today));
     ui.horizontal(|ui| {
-        if ui.button("‹").on_hover_text("Previous month").clicked() {
+        if action_button(ui, "", ButtonStyle::Small, Some(ICON_CHEVRON_LEFT), palette)
+            .on_hover_text("Previous month")
+            .clicked()
+        {
             month = month.checked_sub_months(Months::new(1)).unwrap_or(month);
         }
-        if ui.button("›").on_hover_text("Next month").clicked() {
+        if action_button(
+            ui,
+            "",
+            ButtonStyle::Small,
+            Some(ICON_CHEVRON_RIGHT),
+            palette,
+        )
+        .on_hover_text("Next month")
+        .clicked()
+        {
             month = month.checked_add_months(Months::new(1)).unwrap_or(month);
         }
         ui.strong(month.format("%B %Y").to_string());
-        if ui.button("Today").clicked() {
+        if action_button(ui, "Today", ButtonStyle::Small, None, palette).clicked() {
             month = today.with_day(1).unwrap_or(today);
         }
     });

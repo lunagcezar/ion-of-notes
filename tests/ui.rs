@@ -1431,7 +1431,8 @@ fn picker_filter_field_fills_and_centers_its_container() {
         .find("pub(super) fn category_bar")
         .unwrap_or(field.len())];
     assert!(
-        field.contains(".min_size(rect.size())"),
+        field.contains(".min_size(text_rect.size())")
+            && field.contains("rect.min + Vec2::new(SPACE_8, 0.0)"),
         "the filter must fill the fixed-height container"
     );
     assert!(
@@ -2681,6 +2682,24 @@ fn click_preview(
     render(vec![])
 }
 
+fn preview_page_title(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
+    let title = output
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), label))
+        .find(|text| text.galley.mesh_bounds.height() > 20.0)
+        .expect("page title");
+    title.pos + title.galley.rect.center().to_vec2()
+}
+
+fn hover_preview(
+    render: &mut impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
+    point: egui::Pos2,
+) -> egui::FullOutput {
+    render(vec![egui::Event::PointerMoved(point)]);
+    render(vec![])
+}
+
 fn preview_text(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
     let shape = text_shape(output.shapes.iter().map(|s| &s.shape), label)
         .unwrap_or_else(|| panic!("missing visible text {label}"));
@@ -2699,7 +2718,7 @@ fn workspace_breadcrumb_reveals_remaining_pages_on_request() {
     let (_, mut render) = desktop_preview(workspace, 830.0);
     render(vec![]);
     let frame = render(vec![]);
-    let menu = click_preview(&mut render, preview_text(&frame, "Breadcrumb fixture"));
+    let menu = hover_preview(&mut render, preview_text(&frame, "Breadcrumb fixture"));
     let remaining = preview_text(&menu, "Show 2 more");
     let open = click_preview(&mut render, remaining);
     assert!(text_shape(open.shapes.iter().map(|s| &s.shape), "Show 2 more").is_none());
@@ -2719,6 +2738,7 @@ fn add_cover_inserts_a_gradient_and_change_opens_the_shared_picker_tabs() {
     let (_, mut render) = desktop_preview(workspace, 830.0);
     render(vec![]);
     let frame = render(vec![]);
+    let frame = hover_preview(&mut render, preview_page_title(&frame, "Cover page"));
     let covered = click_preview(
         &mut render,
         preview_text(&frame, &ion_of_notes::i18n::t("add_cover")),
@@ -2885,7 +2905,7 @@ fn breadcrumb_opens_children_on_row_hover_and_click_navigates() {
     let (_, mut render) = desktop_preview(workspace, 800.0);
     render(vec![]);
     let frame = render(vec![]);
-    let menu = click_preview(&mut render, preview_text(&frame, "Hover menu fixture"));
+    let menu = hover_preview(&mut render, preview_text(&frame, "Hover menu fixture"));
     let row = menu
         .shapes
         .iter()
@@ -2940,6 +2960,7 @@ fn the_cover_edge_centers_the_icon_above_page_actions() {
         (ink.center().y - cover.bottom()).abs() <= 2.0,
         "icon {ink:?}, cover {cover:?}"
     );
+    let frame = hover_preview(&mut render, ink.center());
     assert!(preview_text(&frame, &ion_of_notes::i18n::t("add_comment_action")).y > ink.bottom());
 }
 
@@ -3002,4 +3023,68 @@ fn library_side_peek_keeps_column_text_inside_the_table_pane() {
         })
         .expect("side peek page title");
     assert!(title.clip_rect.left() >= divider);
+}
+
+#[test]
+fn header_actions_are_revealed_by_hover_without_moving_the_title() {
+    let mut workspace = Workspace::new("Header hover fixture");
+    let page = Page::new("quiet-header", "Quiet page title", "X");
+    workspace.add_page(page).unwrap();
+    let (_, mut render) = desktop_preview(workspace, 830.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let action = ion_of_notes::i18n::t("add_comment_action");
+    assert!(text_shape(frame.shapes.iter().map(|s| &s.shape), &action).is_none());
+    let title = frame
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Quiet page title"))
+        .find(|text| text.galley.mesh_bounds.height() > 20.0)
+        .expect("page title");
+    let point = title.pos + title.galley.rect.center().to_vec2();
+    render(vec![egui::Event::PointerMoved(point)]);
+    let hovered = render(vec![]);
+    let icon_action = preview_text(&hovered, &action);
+    assert!(icon_action.y < point.y);
+    let after = hovered
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Quiet page title"))
+        .find(|text| text.galley.mesh_bounds.height() > 20.0)
+        .unwrap();
+    assert_eq!(title.pos, after.pos);
+}
+
+#[test]
+fn heading_and_paragraph_gutter_buttons_center_on_the_first_line() {
+    use egui_material_icons::icons::{ICON_ADD, ICON_MORE_VERT};
+    let heading = "A wrapped heading with multiple lines ".repeat(5);
+    let paragraph = "A wrapped paragraph with a smaller line box ".repeat(6);
+    let mut workspace = Workspace::new("Editor gutter fixture");
+    let mut page = Page::new("gutter-page", "Gutter sample", "");
+    page.blocks = vec![
+        Block::new("wrapped-heading", BlockKind::Heading1, &heading),
+        Block::new("wrapped-paragraph", BlockKind::Paragraph, &paragraph),
+    ];
+    workspace.add_page(page).unwrap();
+    let (_, mut render) = desktop_preview(workspace, 1000.0);
+    render(vec![]);
+    for body in [&heading, &paragraph] {
+        let frame = render(vec![]);
+        let text = text_shape(frame.shapes.iter().map(|s| &s.shape), body).expect("wrapped block");
+        assert!(text.galley.rows.len() > 1);
+        let expected = text.pos.y + text.galley.rows[0].rect().center().y;
+        let hovered = hover_preview(&mut render, egui::pos2(text.pos.x + 6.0, expected));
+        for glyph in [ICON_ADD, ICON_MORE_VERT] {
+            assert!(
+                hovered.shapes.iter().any(|shape| {
+                    text_shape(std::iter::once(&shape.shape), glyph.codepoint).is_some_and(|text| {
+                        ((text.pos.y + text.galley.mesh_bounds.center().y) - expected).abs() <= 1.0
+                            && text.pos.x < 470.0
+                    })
+                }),
+                "missing gutter glyph at line center {expected}"
+            );
+        }
+    }
 }

@@ -6,6 +6,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Desktop control sizing and hover navigation - spec-213
+
+- Reveal padded page actions on header hover and align editor gutter buttons to the first rendered line.
+- Open breadcrumb menus on hover and navigate when a page breadcrumb is clicked.
+- Reuse shared buttons in database views and People settings. Give the workspace emoji chooser a padded frame and a full-width inset search field.
+
 ### Desktop navigation alignment - spec-212
 
 - Center the page controls against the visible header divider.

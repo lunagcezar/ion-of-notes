@@ -8,6 +8,7 @@ use super::super::commands::{Command, DatabaseDisplay};
 use super::super::format::format_number;
 use super::super::palette::{Palette, status_color};
 use super::super::view::ViewState;
+use super::super::widgets::{ButtonStyle, action_button, tab_button};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_database(
@@ -26,9 +27,14 @@ pub(super) fn render_database(
             (DatabaseDisplay::Board, "Board"),
             (DatabaseDisplay::Calendar, "Calendar"),
         ] {
-            if ui
-                .selectable_label(view.settings.database_display == display, title)
-                .clicked()
+            if tab_button(
+                ui,
+                title,
+                view.settings.database_display == display,
+                None,
+                palette,
+            )
+            .clicked()
             {
                 commands.push(Command::SetDatabaseDisplay(display));
             }
@@ -193,9 +199,14 @@ fn render_table(
         }
     }
     ui.add_space(metrics::SPACE_6);
-    if ui
-        .add(egui::Button::new("+ New row").frame(false))
-        .clicked()
+    if action_button(
+        ui,
+        "New row",
+        ButtonStyle::Small,
+        Some(egui_material_icons::icons::ICON_ADD),
+        palette,
+    )
+    .clicked()
     {
         commands.push(Command::AddRow);
     }

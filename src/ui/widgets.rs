@@ -304,8 +304,14 @@ pub(super) fn toggle_button(
     response
 }
 
-/// A padded tab with an optional Material glyph. Scope the style change so
-/// compact editor and window chrome controls keep their own hit targets.
+/// Button sizes and emphasis for content panels and inline toolbars.
+#[derive(Clone, Copy)]
+pub(super) enum ButtonStyle {
+    Tab(bool),
+    Small,
+    Primary,
+}
+
 pub(super) fn tab_button(
     ui: &mut egui::Ui,
     label: &str,
@@ -313,31 +319,81 @@ pub(super) fn tab_button(
     icon: Option<egui_material_icons::MaterialIcon>,
     palette: &Palette,
 ) -> egui::Response {
+    action_button(ui, label, ButtonStyle::Tab(selected), icon, palette)
+}
+
+/// Share native button interaction, padding and a visually centered glyph.
+pub(super) fn action_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    style: ButtonStyle,
+    icon: Option<egui_material_icons::MaterialIcon>,
+    palette: &Palette,
+) -> egui::Response {
     use super::constants::{
+        SMALL_BUTTON_HEIGHT, SMALL_BUTTON_ICON, SMALL_BUTTON_PAD_X, SMALL_BUTTON_PAD_Y,
         TAB_BUTTON_HEIGHT, TAB_BUTTON_PAD_X, TAB_BUTTON_PAD_Y, TAB_BUTTON_RADIUS,
     };
+    let compact = matches!(style, ButtonStyle::Small);
+    let primary = matches!(style, ButtonStyle::Primary);
+    let selected = matches!(style, ButtonStyle::Tab(true));
+    let (height, padding, size, font_size) = if compact {
+        (
+            SMALL_BUTTON_HEIGHT,
+            Vec2::new(SMALL_BUTTON_PAD_X, SMALL_BUTTON_PAD_Y),
+            SMALL_BUTTON_ICON,
+            FONT_CAPTION,
+        )
+    } else {
+        (
+            TAB_BUTTON_HEIGHT,
+            Vec2::new(TAB_BUTTON_PAD_X, TAB_BUTTON_PAD_Y),
+            SPACE_16,
+            FONT_ROW,
+        )
+    };
+    let color = if primary {
+        Color32::WHITE
+    } else if selected {
+        palette.text
+    } else {
+        palette.muted
+    };
     ui.scope(|ui| {
-        ui.spacing_mut().button_padding = Vec2::new(TAB_BUTTON_PAD_X, TAB_BUTTON_PAD_Y);
-        let color = if selected {
-            palette.text
-        } else {
-            palette.muted
-        };
-        let text = egui::RichText::new(label).size(FONT_ROW).color(color);
-        let button = if let Some(icon) = icon {
-            let icon = icon.outlined();
-            let glyph = egui::RichText::new(icon.codepoint.to_string())
-                .font(egui::FontId::new(16.0, icon.font_family()))
-                .color(color);
-            egui::Button::new((glyph, text))
+        ui.spacing_mut().button_padding = padding;
+        let text = egui::RichText::new(label).size(font_size).color(color);
+        let mut button = if let Some(icon) = icon {
+            let glyph = egui::AtomKind::closure(move |_ui, _args| egui::IntoSizedResult {
+                intrinsic_size: Vec2::splat(size),
+                sized: egui::SizedAtomKind::Paint {
+                    size: Vec2::splat(size),
+                    paint: std::sync::Arc::new(move |ui, args| {
+                        super::icons::draw_material_icon_at_size(
+                            ui.painter(),
+                            args.rect,
+                            icon,
+                            color,
+                            size,
+                        );
+                    }),
+                },
+            });
+            if label.is_empty() {
+                egui::Button::new(egui::Atom::from(glyph))
+            } else {
+                egui::Button::new((egui::Atom::from(glyph), text))
+            }
         } else {
             egui::Button::new(text)
         };
+        if primary {
+            button = button.fill(palette.accent);
+        }
         ui.add(
             button
-                .min_size(Vec2::new(0.0, TAB_BUTTON_HEIGHT))
+                .min_size(Vec2::new(0.0, height))
                 .selected(selected)
-                .frame_when_inactive(selected)
+                .frame_when_inactive(primary || selected)
                 .corner_radius(CornerRadius::same(TAB_BUTTON_RADIUS)),
         )
     })

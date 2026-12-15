@@ -213,10 +213,6 @@ pub(super) fn draw_note(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_STICKY_NOTE_2, color);
 }
 
-pub(super) fn draw_image(painter: &egui::Painter, rect: Rect, color: Color32) {
-    draw_material_icon(painter, rect, icons::ICON_IMAGE, color);
-}
-
 pub(super) fn draw_comment(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_CHAT_BUBBLE, color);
 }

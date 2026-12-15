@@ -317,60 +317,19 @@ pub(super) fn render_block(
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         // Keep layout stable regardless of hover to avoid stealing TextEdit focus.
-        let control_h = if block.kind.is_heading() {
-            block.kind.font_size().max(BLOCK_CONTROL_HEIGHT)
-        } else {
-            BLOCK_CONTROL_HEIGHT
-        };
         let plus_rect = ui
-            .allocate_exact_size(Vec2::new(BLOCK_CONTROL_WIDTH, control_h), Sense::hover())
+            .allocate_exact_size(
+                Vec2::new(BLOCK_CONTROL_WIDTH, BLOCK_CONTROL_HEIGHT),
+                Sense::hover(),
+            )
             .0;
         let handle_rect = ui
-            .allocate_exact_size(Vec2::new(BLOCK_CONTROL_WIDTH, control_h), Sense::hover())
+            .allocate_exact_size(
+                Vec2::new(BLOCK_CONTROL_WIDTH, BLOCK_CONTROL_HEIGHT),
+                Sense::hover(),
+            )
             .0;
         ui.add_space(BLOCK_CONTROL_GAP);
-        if hover && !view.lock_page {
-            let plus = ui
-                .interact(
-                    plus_rect,
-                    ui.make_persistent_id(("block_plus", &block.id)),
-                    Sense::click(),
-                )
-                .on_hover_text("Click to add a block below · Alt-click to add above");
-            let handle = ui
-                .interact(
-                    handle_rect,
-                    ui.make_persistent_id(("block_handle", &block.id)),
-                    Sense::click_and_drag(),
-                )
-                .on_hover_text("Drag to move this block");
-            if plus.hovered() {
-                ui.painter()
-                    .rect_filled(plus_rect, CornerRadius::same(4), palette.hover);
-                draw_plus(ui.painter(), plus_rect, palette.text);
-            } else {
-                draw_plus(ui.painter(), plus_rect, palette.muted);
-            }
-            if handle.hovered() || handle.dragged() {
-                ui.painter()
-                    .rect_filled(handle_rect, CornerRadius::same(4), palette.hover);
-                draw_dots(ui.painter(), handle_rect, palette.text);
-            } else {
-                draw_dots(ui.painter(), handle_rect, palette.muted);
-            }
-            if plus.clicked() {
-                let above = ui.input(|i| i.modifiers.alt);
-                commands.push(Command::AddBlock {
-                    block: block.id.clone(),
-                    above,
-                    pos: menu_pos,
-                });
-            }
-            if handle.drag_started() {
-                commands.push(Command::StartBlockDrag(block.id.clone()));
-            }
-        }
-
         let locked = view.lock_page;
         let block_id_for_edit = block.id.clone();
         let page_id_for_edit = view.current_page.clone();
@@ -837,6 +796,70 @@ pub(super) fn render_block(
                     body_font(view, BLOCK_SMALL_SIZE)
                 };
                 edit_response = Some(edit(ui, &mut block.text, font, width));
+            }
+        }
+
+        let hovering_text = edit_response.as_ref().is_some_and(|edit| {
+            ui.input(|input| input.pointer.hover_pos())
+                .is_some_and(|pointer| {
+                    let bounds = Rect::from_min_max(
+                        Pos2::new(plus_rect.left(), edit.response.rect.top()),
+                        edit.response.rect.max,
+                    );
+                    bounds.contains(pointer) && ui.clip_rect().contains(pointer)
+                })
+        });
+        if (hover || hovering_text) && !locked {
+            let center_y = edit_response
+                .as_ref()
+                .and_then(|edit| {
+                    edit.galley
+                        .rows
+                        .first()
+                        .map(|row| edit.galley_pos.y + row.rect().center().y)
+                })
+                .unwrap_or(plus_rect.center().y);
+            let plus_rect = plus_rect.translate(egui::vec2(0.0, center_y - plus_rect.center().y));
+            let handle_rect =
+                handle_rect.translate(egui::vec2(0.0, center_y - handle_rect.center().y));
+            let plus = ui
+                .interact(
+                    plus_rect,
+                    ui.make_persistent_id(("block_plus", &block.id)),
+                    Sense::click(),
+                )
+                .on_hover_text("Click to add a block below · Alt-click to add above");
+            let handle = ui
+                .interact(
+                    handle_rect,
+                    ui.make_persistent_id(("block_handle", &block.id)),
+                    Sense::click_and_drag(),
+                )
+                .on_hover_text("Drag to move this block");
+            if plus.hovered() {
+                ui.painter()
+                    .rect_filled(plus_rect, CornerRadius::same(4), palette.hover);
+                draw_plus(ui.painter(), plus_rect, palette.text);
+            } else {
+                draw_plus(ui.painter(), plus_rect, palette.muted);
+            }
+            if handle.hovered() || handle.dragged() {
+                ui.painter()
+                    .rect_filled(handle_rect, CornerRadius::same(4), palette.hover);
+                draw_dots(ui.painter(), handle_rect, palette.text);
+            } else {
+                draw_dots(ui.painter(), handle_rect, palette.muted);
+            }
+            if plus.clicked() {
+                let above = ui.input(|i| i.modifiers.alt);
+                commands.push(Command::AddBlock {
+                    block: block.id.clone(),
+                    above,
+                    pos: menu_pos,
+                });
+            }
+            if handle.drag_started() {
+                commands.push(Command::StartBlockDrag(block.id.clone()));
             }
         }
 

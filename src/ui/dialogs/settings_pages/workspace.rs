@@ -68,10 +68,20 @@ pub(in crate::ui::dialogs) fn render_workspace_settings(
                     });
                     egui::Popup::menu(&button)
                         .align(egui::RectAlign::BOTTOM_END)
+                        .width(crate::ui::constants::WORKSPACE_EMOJI_PICKER_WIDTH)
+                        .frame(popover_frame(palette))
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
-                            ui.set_width(280.0);
-                            if ui.button("Upload image…").clicked() {
+                            ui.set_width(crate::ui::constants::WORKSPACE_EMOJI_PICKER_WIDTH);
+                            if crate::ui::widgets::action_button(
+                                ui,
+                                "Upload image…",
+                                crate::ui::widgets::ButtonStyle::Small,
+                                None,
+                                palette,
+                            )
+                            .clicked()
+                            {
                                 commands.push(Command::PickWorkspaceIcon);
                                 ui.close();
                             }

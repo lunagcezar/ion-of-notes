@@ -7,9 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::super::commands::{Command, FontStyle, SidebarCmd};
 use super::super::super::icons::{
-    draw_arrow_right, draw_close, draw_comment, draw_ellipsis, draw_emoji, draw_image, draw_lines,
-    draw_link, draw_page_icon, draw_pen, draw_plus, draw_share, draw_star, galley_ink_bounds,
-    glyph_button, page_icon_letter,
+    draw_arrow_right, draw_close, draw_ellipsis, draw_lines, draw_link, draw_page_icon, draw_pen,
+    draw_plus, draw_share, draw_star, galley_ink_bounds, glyph_button, page_icon_letter,
 };
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ViewState;
@@ -31,9 +30,9 @@ use crate::ui::constants::{
     CONTENT_BOTTOM_SPACE, CONTENT_COLUMN_MAX, CONTENT_COLUMN_MIN, CONTENT_GUTTER,
     CONTENT_SIDE_MARGIN, CONTENT_TOP_SPACE, FLOATING_CONTROL_INSET, FLOATING_CONTROL_SIZE,
     FLOATING_LINES_SIZE, FLOATING_LINES_TOP, FONT_CAPTION, FONT_PAGE_TITLE, FONT_ROW, ICON_RADIUS,
-    ICON_SIZE, PAGE_DISCUSSION_GAP, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM, PAGE_TITLE_GAP,
-    PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_16, SPACE_18,
-    SPACE_20, SPACE_22, SPACE_24, SPACE_26, SPACE_36, STROKE_HAIRLINE,
+    ICON_SIZE, PAGE_DISCUSSION_GAP, PAGE_ICON_ACTION_GAP, PAGE_ICON_SIZE, PAGE_TITLE_BOTTOM,
+    PAGE_TOC_GAP, SPACE_2, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_18, SPACE_20,
+    SPACE_24, SPACE_26, SPACE_36, STROKE_HAIRLINE,
 };
 pub(crate) fn render_content(
     ui: &mut egui::Ui,
@@ -192,6 +191,10 @@ fn render_page_bar(
                 palette,
                 commands,
             );
+            if chip.clicked() {
+                egui::Popup::close_all(ui.ctx());
+                commands.push(Command::SelectPage(page.id.clone()));
+            }
         }
     }
 
@@ -295,7 +298,14 @@ fn breadcrumb_menu(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
+    let state = button.id.with("breadcrumb_hover");
+    let entered = button.ctx.data_mut(|data| {
+        let was_hovered = data.get_temp::<bool>(state).unwrap_or_default();
+        data.insert_temp(state, button.hovered());
+        button.hovered() && !was_hovered && !button.clicked()
+    });
     egui::Popup::menu(button)
+        .open_memory(entered.then_some(egui::SetOpenCommand::Bool(true)))
         .align(egui::RectAlign::BOTTOM_START)
         .width(BREADCRUMB_MENU_WIDTH)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -495,52 +505,6 @@ pub fn breadcrumb_chip(
     }
 }
 
-fn header_action(
-    ui: &mut egui::Ui,
-    icon: fn(&egui::Painter, Rect, Color32),
-    label: String,
-    palette: &Palette,
-) -> egui::Response {
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label, FontId::proportional(FONT_CAPTION), palette.muted);
-    let size = Vec2::new(SPACE_18 + SPACE_4 + galley.size().x + SPACE_6, SPACE_22);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(ICON_RADIUS), palette.hover);
-    }
-    let icon_rect = Rect::from_center_size(
-        Pos2::new(rect.left() + SPACE_10, rect.center().y),
-        Vec2::splat(SPACE_16),
-    );
-    icon(
-        ui.painter(),
-        icon_rect,
-        if response.hovered() {
-            palette.text
-        } else {
-            palette.muted
-        },
-    );
-    ui.painter().galley(
-        Pos2::new(
-            rect.left() + SPACE_22,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        if response.hovered() {
-            palette.text
-        } else {
-            palette.muted
-        },
-    );
-    response
-}
-
-// ---- Page -----------------------------------------------------------------
-
-/// One subpage row inside a `ChildPage` marker run.
 fn render_subpage_row(
     ui: &mut egui::Ui,
     subpages: &HashMap<String, (String, String)>,
@@ -691,6 +655,15 @@ pub(in crate::ui::render) fn render_page(
         ui.add_space(gutter);
         ui.vertical(|ui| {
             ui.set_width(width);
+            let origin = ui.next_widget_position();
+            let hover_id = ui.scope_id().with(("page_header_hover", &page.id));
+            let visible = ui.ctx().pointer_hover_pos().is_some_and(|pointer| {
+                ui.clip_rect().contains(pointer)
+                    && ui
+                        .ctx()
+                        .data(|data| data.get_temp::<Rect>(hover_id))
+                        .is_some_and(|region| region.contains(pointer))
+            });
             if !page.icon.trim().is_empty() {
                 let size = Vec2::splat(PAGE_ICON_SIZE);
                 let (icon_rect, icon_response) = if let Some(cover) = cover {
@@ -717,31 +690,63 @@ pub(in crate::ui::render) fn render_page(
                 {
                     commands.push(Command::OpenIconPicker);
                 }
-                ui.add_space(PAGE_TITLE_GAP);
+                ui.add_space(PAGE_ICON_ACTION_GAP);
             } else if cover.is_some() {
                 ui.add_space(SPACE_16);
             }
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_6;
-                if page.icon.trim().is_empty()
-                    && header_action(ui, draw_emoji, i18n::t("add_icon"), palette).clicked()
-                {
-                    commands.push(Command::OpenIconPicker);
-                }
-                if page.cover.is_none()
-                    && page.cover_design.is_none()
-                    && !page.locked
-                    && header_action(ui, draw_image, i18n::t("add_cover"), palette).clicked()
-                {
-                    crate::ui::cover::add_default(page, commands);
-                }
-                if header_action(ui, draw_comment, i18n::t("add_comment_action"), palette).clicked()
-                {
-                    commands.push(Command::OpenPageComment);
-                }
+            let row = if visible {
+                egui::UiBuilder::new()
+            } else {
+                egui::UiBuilder::new().invisible()
+            };
+            ui.scope_builder(row, |ui| {
+                use crate::ui::widgets::{ButtonStyle, action_button};
+                use egui_material_icons::icons::{
+                    ICON_CHAT_BUBBLE, ICON_EMOJI_EMOTIONS, ICON_IMAGE,
+                };
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_4;
+                    if page.icon.trim().is_empty()
+                        && action_button(
+                            ui,
+                            &i18n::t("add_icon"),
+                            ButtonStyle::Small,
+                            Some(ICON_EMOJI_EMOTIONS),
+                            palette,
+                        )
+                        .clicked()
+                    {
+                        commands.push(Command::OpenIconPicker);
+                    }
+                    if page.cover.is_none()
+                        && page.cover_design.is_none()
+                        && !page.locked
+                        && action_button(
+                            ui,
+                            &i18n::t("add_cover"),
+                            ButtonStyle::Small,
+                            Some(ICON_IMAGE),
+                            palette,
+                        )
+                        .clicked()
+                    {
+                        crate::ui::cover::add_default(page, commands);
+                    }
+                    if action_button(
+                        ui,
+                        &i18n::t("add_comment_action"),
+                        ButtonStyle::Small,
+                        Some(ICON_CHAT_BUBBLE),
+                        palette,
+                    )
+                    .clicked()
+                    {
+                        commands.push(Command::OpenPageComment);
+                    }
+                });
             });
             ui.add_space(SPACE_8);
-            let _ = ui.add(
+            let title = ui.add(
                 egui::TextEdit::singleline(&mut page.title)
                     .font(strong_font(FONT_PAGE_TITLE))
                     .frame(egui::Frame::NONE)
@@ -749,6 +754,14 @@ pub(in crate::ui::render) fn render_page(
                     .text_color(palette.text)
                     .hint_text("Untitled"),
             );
+            let top = cover.map_or(origin.y - CONTENT_TOP_SPACE, |cover| {
+                cover.bottom() - PAGE_ICON_SIZE / 2.0
+            });
+            let region = Rect::from_min_max(
+                Pos2::new(origin.x - SPACE_8, top),
+                Pos2::new(origin.x + width, title.rect.bottom() + SPACE_4),
+            );
+            ui.ctx().data_mut(|data| data.insert_temp(hover_id, region));
             ui.add_space(PAGE_TITLE_BOTTOM);
         });
     });

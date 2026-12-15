@@ -244,20 +244,23 @@ pub(super) fn filter_field(
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, PICKER_FILTER_HEIGHT), Sense::hover());
     ui.painter()
         .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.hover);
+    let text_rect = Rect::from_min_max(
+        rect.min + Vec2::new(SPACE_8, 0.0),
+        Pos2::new(
+            (rect.right() - SPACE_24).max(rect.left() + SPACE_8),
+            rect.bottom(),
+        ),
+    );
     let mut changed = ui
         .put(
-            rect,
+            text_rect,
             egui::TextEdit::singleline(query)
                 .frame(egui::Frame::NONE)
                 .font(FontId::proportional(FONT_ROW))
                 .hint_text(hint)
-                .margin(egui::Margin {
-                    left: SPACE_8 as i8,
-                    right: SPACE_24 as i8,
-                    top: 0,
-                    bottom: 0,
-                })
-                .min_size(rect.size())
+                .margin(egui::Margin::ZERO)
+                .min_size(text_rect.size())
+                .desired_width(text_rect.width())
                 .align(Align2::LEFT_CENTER)
                 .text_color(palette.text),
         )

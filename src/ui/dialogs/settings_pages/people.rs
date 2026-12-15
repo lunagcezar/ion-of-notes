@@ -3,9 +3,12 @@
 use crate::collab::Role;
 use crate::model::{Workspace, WorkspaceGroup};
 use crate::ui::commands::Command;
+use crate::ui::constants::{SPACE_6, SPACE_8, SPACE_12, TAB_BUTTON_HEIGHT};
 use crate::ui::palette::Palette;
 use crate::ui::settings_search::SettingsRow;
 use crate::ui::view::SharingView;
+use crate::ui::widgets::{ButtonStyle, action_button, tab_button};
+use egui_material_icons::icons::{ICON_GROUP, ICON_PERSON_ADD};
 
 pub(in crate::ui::dialogs) fn render_people_settings(
     ui: &mut egui::Ui,
@@ -27,8 +30,7 @@ pub(in crate::ui::dialogs) fn render_people_settings(
     }
     ui.horizontal_wrapped(|ui| {
         for row in rows {
-            if crate::ui::widgets::tab_button(ui, row.title, tab == row.id, None, palette).clicked()
-            {
+            if tab_button(ui, row.title, tab == row.id, None, palette).clicked() {
                 tab = row.id.to_owned();
             }
         }
@@ -44,22 +46,40 @@ pub(in crate::ui::dialogs) fn render_people_settings(
         && ui
             .ctx()
             .data(|data| data.get_temp::<bool>(directory_id).unwrap_or_default());
+    ui.add_space(SPACE_8);
     ui.horizontal_wrapped(|ui| {
-        if ws.settings.people_directory {
-            ui.toggle_value(&mut directory, "Directory");
-        }
-        if ui.button("Invite people…").clicked() {
-            commands.push(Command::OpenShare);
+        ui.spacing_mut().item_spacing.x = SPACE_8;
+        if ws.settings.people_directory
+            && tab_button(ui, "Directory", directory, Some(ICON_GROUP), palette).clicked()
+        {
+            directory = !directory;
         }
         let search_id = id.with("filter");
         let mut search = ui
             .ctx()
             .data(|data| data.get_temp::<String>(search_id))
             .unwrap_or_default();
-        ui.add(egui::TextEdit::singleline(&mut search).hint_text("Filter by name or email"));
+        ui.add(
+            egui::TextEdit::singleline(&mut search)
+                .hint_text("Filter by name or email")
+                .margin(egui::Margin::symmetric(SPACE_12 as i8, SPACE_6 as i8))
+                .min_size(egui::vec2(0.0, TAB_BUTTON_HEIGHT)),
+        );
         ui.ctx()
             .data_mut(|data| data.insert_temp(search_id, search));
+        if action_button(
+            ui,
+            "Invite people…",
+            ButtonStyle::Primary,
+            Some(ICON_PERSON_ADD),
+            palette,
+        )
+        .clicked()
+        {
+            commands.push(Command::OpenShare);
+        }
     });
+    ui.add_space(SPACE_8);
     ui.ctx()
         .data_mut(|data| data.insert_temp(directory_id, directory));
     let search = ui
@@ -98,7 +118,9 @@ pub(in crate::ui::dialogs) fn render_people_settings(
                         .collect();
                     pages.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
                     for page in pages.into_iter().take(3) {
-                        if ui.small_button(&page.title).clicked() {
+                        if action_button(ui, &page.title, ButtonStyle::Small, None, palette)
+                            .clicked()
+                        {
                             commands.push(Command::SelectPage(page.id.clone()));
                         }
                     }
@@ -125,6 +147,8 @@ fn groups(ui: &mut egui::Ui, ws: &mut Workspace, sharing: &SharingView, palette:
         ui.add(
             egui::TextEdit::singleline(&mut name)
                 .hint_text("Group name")
+                .margin(egui::Margin::symmetric(SPACE_12 as i8, SPACE_6 as i8))
+                .min_size(egui::vec2(0.0, TAB_BUTTON_HEIGHT))
                 .char_limit(65),
         );
         let value = name.trim();
@@ -135,7 +159,10 @@ fn groups(ui: &mut egui::Ui, ws: &mut Workspace, sharing: &SharingView, palette:
                 .iter()
                 .any(|group| group.name.eq_ignore_ascii_case(value));
         if ui
-            .add_enabled(available, egui::Button::new("Create group"))
+            .add_enabled_ui(available, |ui| {
+                action_button(ui, "Create group", ButtonStyle::Primary, None, palette)
+            })
+            .inner
             .clicked()
         {
             ws.settings.groups.push(WorkspaceGroup {
@@ -162,7 +189,7 @@ fn groups(ui: &mut egui::Ui, ws: &mut Workspace, sharing: &SharingView, palette:
                         }
                     }
                 }
-                if ui.small_button("Remove group").clicked() {
+                if action_button(ui, "Remove group", ButtonStyle::Small, None, palette).clicked() {
                     remove = Some(group.id.clone());
                 }
             });

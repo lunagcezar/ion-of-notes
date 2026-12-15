@@ -133,6 +133,11 @@ pub(crate) const DIALOG_INSET: f32 = 40.0;
 
 // ---- Content page and breadcrumbs ----------------------------------------
 
+pub(crate) const SMALL_BUTTON_HEIGHT: f32 = SPACE_28;
+pub(crate) const SMALL_BUTTON_PAD_X: f32 = SPACE_8;
+pub(crate) const SMALL_BUTTON_PAD_Y: f32 = SPACE_4;
+pub(crate) const SMALL_BUTTON_ICON: f32 = SPACE_14;
+pub(crate) const WORKSPACE_EMOJI_PICKER_WIDTH: f32 = 344.0;
 pub(crate) const TAB_BUTTON_HEIGHT: f32 = SPACE_30;
 pub(crate) const TAB_BUTTON_PAD_X: f32 = SPACE_12;
 pub(crate) const TAB_BUTTON_PAD_Y: f32 = SPACE_6;
@@ -154,7 +159,7 @@ pub(crate) const CONTENT_BOTTOM_SPACE: f32 = SPACE_80;
 pub(crate) const PAGE_ICON_SIZE: f32 = SPACE_72;
 /// Page cover strip height (spec-170).
 pub(crate) const PAGE_COVER_HEIGHT: f32 = 260.0;
-pub(crate) const PAGE_TITLE_GAP: f32 = SPACE_30;
+pub(crate) const PAGE_ICON_ACTION_GAP: f32 = SPACE_6;
 pub(crate) const PAGE_TITLE_BOTTOM: f32 = SPACE_16;
 pub(crate) const PAGE_TOC_GAP: f32 = SPACE_20;
 pub(crate) const PAGE_DISCUSSION_GAP: f32 = SPACE_26;

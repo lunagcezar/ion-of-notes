@@ -14,7 +14,7 @@ document explains the rules around them.
 | Layout metrics (spacing, sizes, padding, radii, font sizes) | `src/ui/constants.rs` | Use a named constant; never hardcode a layout number in a UI module. |
 | Colors, text styles and theming | `src/ui/palette.rs` | Use `Palette`; colors do not belong in the constants file. |
 | Icon artwork and path coordinates | `src/ui/icons.rs` | Artwork coordinates stay with the drawing functions. |
-| Shared rows, popovers and labels | `src/ui/widgets.rs` | Reuse `menu_button`, `section_label`, `surface_frame`, `panel_header`, `avatar`, `picker_cell`, `primary_button` and `secondary_button`. |
+| Shared rows, popovers, labels and buttons | `src/ui/widgets.rs` | Reuse `menu_button`, `section_label`, `surface_frame`, `panel_header`, `avatar`, `picker_cell`, `primary_button` and `secondary_button`. Use `tab_button` and `action_button` in content toolbars. |
 | Visual evidence | `reference/` and `screenshots/` | Compare with the pictures when a surface changes. |
 
 The constants module is private to `ui`. It contains only documentation and
@@ -159,9 +159,9 @@ Do not add a constant for:
 - Do not use `horizontal_centered` for a full-height row: it allocates the
   whole available height and makes the strip taller than intended.
 - Placeholder text is centered on the input box center, not on a guessed
-  baseline. A single-line `TextEdit` placed into a fixed-height rect needs
-  `min_size(rect.size())` plus `Align2::LEFT_CENTER`; otherwise the widget
-  keeps its intrinsic height and hugs the top of the container.
+  baseline. Give a fixed-height single-line `TextEdit` the height of its input
+  rect and use `Align2::LEFT_CENTER`. Define horizontal text insets separately
+  when the field reserves space for a leading or trailing control.
 
 ### 3.1.1 Icons
 
@@ -210,6 +210,10 @@ right padding explicitly with `ui.add_space(...)`.
   popovers.
 - Menu rows use `MENU_ROW_HEIGHT` (30), `MENU_ROW_RADIUS` (6), `MENU_TEXT_SIZE`
   (14) and `MENU_HINT_SIZE` (12).
+- Breadcrumb menus open on hover and let a click select the page. Child menus
+  anchor to their full row. Bound the menu width and truncate long labels.
+- In a picker, apply padding at the surface edge and size the filter to the
+  content width. Keep a separate text inset and leave room for the clear button.
 
 ### 3.5 Glyph and icon centering
 
@@ -226,6 +230,18 @@ right padding explicitly with `ui.add_space(...)`.
   `SIDEBAR_INVITE_GAP` (the frame adds its bottom margin below the layout
   cursor), and its labels use `Label::selectable(false)` so the card behaves as
   one button.
+
+### 3.5.1 Shared content buttons and editor controls
+
+- Use `tab_button` for view switches, `ButtonStyle::Primary` for the main
+  action in a panel, and `ButtonStyle::Small` for inline actions. Small
+  buttons retain a 28 px hit area and 8 px horizontal padding. Use the
+  optional Material glyph when it helps identify the action.
+- Page-header actions appear when the pointer enters the icon and title
+  region. Reserve the action row's height in both states to keep the title in place. Use the compact button style directly below the icon.
+- Anchor block add and drag controls to the first rendered text line,
+  including for headings and wrapped text. Use the laid-out line box so
+  font, wrapping and container padding are reflected in the position.
 
 ### 3.6 Block selection toolbar
 
@@ -314,19 +330,18 @@ scrollbar.
 
 | Element | Token | Value |
 | ------- | ----- | ----- |
-| Breadcrumb height | `BREADCRUMB_HEIGHT` | 28 |
+| Breadcrumb height | `BREADCRUMB_HEIGHT` | 38 |
 | Breadcrumb padding | `BREADCRUMB_PADDING` | 16 |
 | Breadcrumb gap | `BREADCRUMB_GAP` | 6 |
 | Breadcrumb icon | `BREADCRUMB_ICON_SIZE` | 16 |
-| Breadcrumb label inset | `BREADCRUMB_LABEL_INSET` | 24 |
-| Breadcrumb action | `BREADCRUMB_ACTION_SIZE` × `BREADCRUMB_ACTION_HEIGHT` | 26 × 24 |
+| Breadcrumb action | `BREADCRUMB_ACTION_SIZE` × `BREADCRUMB_ACTION_HEIGHT` | 32 × 30 |
 | Side margin | `CONTENT_SIDE_MARGIN` | 96 |
 | Column min/max | `CONTENT_COLUMN_MIN`, `CONTENT_COLUMN_MAX` | 360, 708 |
 | Gutter | `CONTENT_GUTTER` | 48 |
 | Top/bottom space | `CONTENT_TOP_SPACE`, `CONTENT_BOTTOM_SPACE` | 88, 80 |
 | Page icon | `PAGE_ICON_SIZE` | 72 |
 | Page title | `FONT_PAGE_TITLE` | 44 |
-| Title gap | `PAGE_TITLE_GAP` | 30 |
+| Page icon to action spacing | `PAGE_ICON_ACTION_GAP` | 6 |
 
 ### 4.5 Blocks
 
@@ -375,7 +390,7 @@ scrollbar.
 | Avatar | `AVATAR_SIZE`, `AVATAR_RADIUS` | 28, 14 |
 | Dialog size | `WORKSPACE_DIALOG_*`, `TEMPLATE_DIALOG_*`, `HELP_DIALOG_*`, `ONBOARDING_DIALOG_*`, `PAGE_ACTIONS_*`, `VERSION_DIALOG_*`, `SHARE_DIALOG_*`, `INBOX_WIDTH` | per dialog |
 | Dialog padding | `DIALOG_PADDING`, `DIALOG_WIDE_PADDING` | 12, 16 |
-| Library row | `LIBRARY_ROW_HEIGHT`, `LIBRARY_ROW_RESERVE` | 34, 192 |
+| Library row | `LIBRARY_ROW_HEIGHT` | 34 |
 | Database row/cell | `DATABASE_ROW_HEIGHT`, `DATABASE_CELL_HEIGHT` | 28, 20 |
 | Toolbar panels | `TOOLBAR_*_PANEL_WIDTH/HEIGHT` | per panel |
 
