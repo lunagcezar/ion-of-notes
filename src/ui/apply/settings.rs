@@ -30,6 +30,7 @@ impl NotionApp {
             }
             Command::SetSettingsQuery(query) => self.settings.query = query,
             Command::SetSettingsStatus(message) => self.settings.status = Some(message),
+            Command::ImportWorkspace(source) => self.start_import(source),
             Command::CreateLandingPage => {
                 let draft = crate::model::PageDraft {
                     title: "Landing page".to_string(),

@@ -97,6 +97,26 @@ async fn real_listener_serves_operational_and_v2_endpoints() {
     assert!(profile.sessions.is_empty());
     assert!(!profile.can_delete);
 
+    let root = ion_of_notes::model::Page::new("import-parent", "Imported heading", "");
+    let mut nested = ion_of_notes::model::Page::new("import-child", "Imported child", "");
+    nested.parent = Some(root.id.clone());
+    assert_eq!(
+        client.import_pages(&[root.clone(), nested]).unwrap().len(),
+        2
+    );
+    let mut invalid = ion_of_notes::model::Page::new("invalid-import", "Invalid child", "");
+    invalid.parent = Some("missing-import-parent".to_string());
+    let unused = ion_of_notes::model::Page::new("unused-import", "Unused", "");
+    assert!(client.import_pages(&[unused, invalid]).is_err());
+    assert!(client.import_pages(&[root]).is_err());
+    let snapshot = client.workspace().unwrap();
+    assert!(snapshot.page("p-home").is_some());
+    assert!(snapshot.page("unused-import").is_none());
+    assert_eq!(
+        snapshot.page("import-child").unwrap().parent.as_deref(),
+        Some("import-parent")
+    );
+
     // Give the runtime a moment to flush the response, then stop the listener.
     tokio::time::sleep(Duration::from_millis(10)).await;
     handle.abort();

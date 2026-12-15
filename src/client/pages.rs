@@ -27,6 +27,18 @@ impl<A: RequestTransport> Client<A> {
         self.call(ApiRequest::new(Method::Post, "/api/pages", Some(body)))
     }
 
+    /// Publish a complete import without replacing existing pages.
+    pub fn import_pages(&mut self, pages: &[Page]) -> Result<Vec<Page>, ClientError> {
+        let body = encode_body(&pages)?;
+        if body.len() > 2 * 1024 * 1024 {
+            return Err(ClientError::Encode(
+                "The converted pages exceed the 2 MiB request limit. Import fewer pages at once."
+                    .to_string(),
+            ));
+        }
+        self.call(ApiRequest::new(Method::Post, "/api/import", Some(body)))
+    }
+
     pub fn update_page(&mut self, page: &Page) -> Result<Page, ClientError> {
         let body = encode_body(page)?;
         self.call(ApiRequest::new(

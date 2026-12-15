@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Workspace imports ? spec-207
+
+- Import files through the file picker or by dropping them into Settings. Exported folders and ZIPs retain page nesting.
+- Markdown, text, CSV, HTML, PDF with selectable text, Word and EPUB are converted on the desktop. The server appends the converted batch and the Import screen reports completed batches.
+
 ### Workspace settings ? spec-206
 
 - General adds a workspace icon picker, searchable landing page, digest policy, registration domains, content export, directory preferences and a copyable workspace ID.

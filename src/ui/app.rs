@@ -152,6 +152,9 @@ impl RemoteState {
 
 /// Settings dialog and preference state.
 pub(super) struct SettingsState {
+    pub import_job: Option<super::imports::ImportJob>,
+    pub imported_batches: std::collections::HashMap<String, Vec<usize>>,
+
     pub spelling: std::sync::Arc<crate::spelling::SpellChecker>,
     pub spelling_error: Option<String>,
     pub dictionary_draft: Option<super::spellcheck::DictionaryDraft>,
@@ -755,6 +758,8 @@ impl NotionApp {
             },
             notifications: Default::default(),
             settings: SettingsState {
+                import_job: None,
+                imported_batches: Default::default(),
                 spelling: std::sync::Arc::new(spelling),
                 spelling_error,
                 dictionary_draft: None,
@@ -1024,6 +1029,7 @@ impl eframe::App for NotionApp {
         self.poll_ai();
         self.poll_server();
         self.poll_account(&ctx);
+        self.poll_import(&ctx);
         self.poll_remote(ctx.input(|i| i.time));
         self.sync_crdt();
         if self.remote.is_remote() {

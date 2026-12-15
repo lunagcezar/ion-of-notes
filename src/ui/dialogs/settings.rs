@@ -16,7 +16,7 @@ use super::super::view::ViewState;
 use super::super::widgets::section_label;
 use super::settings_pages::{
     render_account, render_account_confirmation, render_ai_settings, render_dictionaries,
-    render_dictionary_dialog, render_notifications, render_offline_settings,
+    render_dictionary_dialog, render_import, render_notifications, render_offline_settings,
     render_people_settings, render_preferences, render_server_settings, render_workspace_settings,
 };
 
@@ -440,6 +440,7 @@ pub(crate) fn render_settings(
                                         commands,
                                         &rows,
                                     ),
+                                    "Import" => render_import(ui, &view.settings, palette, commands),
                                     "Offline" => {
                                         render_offline_settings(ui, ws, &view.settings, palette, &rows)
                                     }

@@ -28,6 +28,7 @@ mod icon_catalog;
 mod icon_picker;
 mod icons;
 mod image_asset;
+mod imports;
 mod input;
 mod invite;
 mod library_filter;

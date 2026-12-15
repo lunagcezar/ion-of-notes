@@ -18,4 +18,4 @@ pub(super) use pages::{create_page, delete_page, get_page, page_versions, update
 pub(super) use sharing::{
     export, invite_member, issue_invite, list_members, list_shares, realtime_contract, set_share,
 };
-pub(super) use workspace::replace_workspace;
+pub(super) use workspace::{import_pages, replace_workspace};

@@ -22,6 +22,11 @@ desktop = [
     "dep:rfd",
     "dep:arboard",
     "dep:flate2",
+    "dep:zip",
+    "dep:csv",
+    "dep:html2text",
+    "dep:pdf-extract",
+    "dep:quick-xml",
 ]
 spelling = ["dep:spellbook", "dep:unicode-segmentation"]
 # Optional external stores (spec-137). Enable with `--features postgres,redis`.
@@ -72,6 +77,11 @@ yrs = "0.28.1"
 base64 = "0.23.1"
 postgres = { version = "0.19", optional = true }
 redis = { version = "0.32", optional = true }
+zip = { version = "6", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
+csv = { version = "1.4", optional = true }
+html2text = { version = "0.16", optional = true }
+pdf-extract = { version = "0.10", optional = true }
+quick-xml = { version = "0.39", optional = true }
 
 # Windows-only: explicit DACL for the remembered session token (spec-127).
 [target.'cfg(windows)'.dependencies]

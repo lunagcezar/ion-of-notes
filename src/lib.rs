@@ -40,6 +40,8 @@ pub mod templates;
 #[cfg(feature = "desktop")]
 pub mod ui;
 pub mod webhooks;
+#[cfg(feature = "desktop")]
+pub mod workspace_import;
 
 pub use app::{
     DesktopApi, build_desktop, build_desktop_at, build_desktop_at_paths, build_desktop_catalog,

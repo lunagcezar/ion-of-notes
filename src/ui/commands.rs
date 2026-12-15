@@ -353,6 +353,7 @@ pub(super) enum Command {
     SetSettingsStatus(String),
     ExportWorkspace,
     CreateLandingPage,
+    ImportWorkspace(super::imports::ImportSource),
     ExportMembers,
     Account(super::account::AccountAction),
     PickAccountAvatar,
@@ -758,6 +759,7 @@ impl Command {
             | Command::SetSettingsStatus(_)
             | Command::ExportWorkspace
             | Command::CreateLandingPage
+            | Command::ImportWorkspace(_)
             | Command::ExportMembers
             | Command::Account(_)
             | Command::PickAccountAvatar

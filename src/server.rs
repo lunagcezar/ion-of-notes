@@ -1256,10 +1256,11 @@ impl WorkspaceServer {
         let actor = self.current_actor();
         let change = self.collab.record(op, page_id, &actor);
         let page = (page_id != "*").then(|| page_id.to_string());
-        let scheduled = self.schedule_persist(page, block_id.map(str::to_string));
+        let scheduled = page_id != "*" && self.schedule_persist(page, block_id.map(str::to_string));
         if !scheduled {
             let persisted = match block_id {
                 Some(block_id) => self.persist_block(page_id, block_id),
+                None if page_id == "*" => self.persist(),
                 None => self.persist_page(page_id),
             };
             if let Err(error) = persisted {

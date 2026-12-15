@@ -134,6 +134,13 @@ impl NotionApp {
                 selected: self.search.selected,
             },
             settings: SettingsView {
+                importing: self.settings.import_job.is_some(),
+                imported_batches: self
+                    .settings
+                    .imported_batches
+                    .get(&self.workspace.settings.id)
+                    .cloned()
+                    .unwrap_or_default(),
                 spelling: self.settings.spelling.clone(),
                 spelling_error: self.settings.spelling_error.clone(),
                 dictionary_draft: self.settings.dictionary_draft.clone(),
@@ -641,7 +648,7 @@ impl NotionApp {
     }
 
     /// Save the active workspace snapshot and catalog to disk (spec-058).
-    fn persist_catalog(&mut self) {
+    pub(super) fn persist_catalog(&mut self) {
         self.catalog.replace(self.workspace.clone());
         self.catalog.active_id = self.workspace.settings.id.clone();
         if let Some(path) = &self.catalog_path {

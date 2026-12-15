@@ -39,6 +39,7 @@ impl WorkspaceServer {
                 | (Method::Post, "/api/members")
                 | (Method::Put, "/api/shares")
                 | (Method::Get, "/api/export")
+                | (Method::Post, "/api/import")
         ) && !self.is_owner(&connection)
         {
             return forbidden("owner access required");
@@ -74,6 +75,13 @@ impl WorkspaceServer {
                 Err(message) => bad(&message),
             },
 
+            (Method::Post, "/api/import") => match parse_body::<Vec<Page>>(request) {
+                Ok(pages) => match usecases::import_pages(self, pages) {
+                    Ok(pages) => json(201, Envelope::ok(pages)),
+                    Err(error) => v1_error(error),
+                },
+                Err(message) => bad(&message),
+            },
             (Method::Get, "/api/pages") => {
                 json(200, Envelope::ok(self.visible_page_summaries(&connection)))
             }

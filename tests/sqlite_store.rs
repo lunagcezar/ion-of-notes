@@ -308,3 +308,30 @@ fn empty_sqlite_database_migrates_json_documents() {
     common::remove(&workspace_path);
     common::remove(&collab_path);
 }
+
+#[test]
+fn workspace_import_survives_sqlite_restart() {
+    let path = common::temp_path("workspace-import", "sqlite3");
+    let store = SqliteStore::open(&path).unwrap();
+    let mut server = ion_of_notes::WorkspaceServer::with_stores(
+        ion_of_notes::model::Workspace::seed("Import database"),
+        ion_of_notes::CollabState::new(),
+        store.clone(),
+        store.clone(),
+    );
+    server.use_snapshot_store(store.clone());
+    let mut client = ion_of_notes::Client::new(server);
+    let page = ion_of_notes::model::Page::new("import-restart", "Persisted import", "");
+    client.import_pages(&[page]).unwrap();
+    drop(client);
+    drop(store);
+    let store = SqliteStore::open(&path).unwrap();
+    let workspace = store.load_workspace().unwrap().unwrap();
+    assert!(workspace.page("p-home").is_some());
+    assert_eq!(
+        workspace.page("import-restart").unwrap().title,
+        "Persisted import"
+    );
+    drop(store);
+    std::fs::remove_file(path).unwrap();
+}

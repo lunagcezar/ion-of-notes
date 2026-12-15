@@ -71,6 +71,8 @@ pub(super) struct ServerView {
 /// Settings dialog and preference presentation data.
 #[derive(Clone)]
 pub(super) struct SettingsView {
+    pub(super) importing: bool,
+    pub(super) imported_batches: Vec<usize>,
     pub(super) spelling: Arc<crate::spelling::SpellChecker>,
     pub(super) spelling_error: Option<String>,
     pub(super) dictionary_draft: Option<super::spellcheck::DictionaryDraft>,
