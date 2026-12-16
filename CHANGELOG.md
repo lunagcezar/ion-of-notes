@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 258: Measure snapshot cloning, first mutation, later edits and allocation costs for large documents and retained history.
+
 - Spec 257: Add a desktop layout matrix across themes, locales and scales, plus opt-in capture from the native executable.
 
 - Spec 256: Expose shared tab names and selected states, keep Enter available to focused controls, and label and focus clearable fields.

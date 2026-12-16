@@ -17,7 +17,9 @@
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
 use ion_of_notes::server::WorkspaceServer;
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// Build `pages` pages of `blocks_per_page` paragraph blocks.
@@ -156,4 +158,146 @@ fn perf_harness_reports_load_search_and_crdt() {
     measure(10, 100);
     measure(100, 100);
     measure(500, 100);
+    for blocks in [100, 5_000, 50_000] {
+        measure_page_mutations(blocks);
+    }
+    measure_retained_snapshots();
+}
+
+/// Count bytes requested from the system allocator in this benchmark binary.
+struct MeasuredAllocator;
+
+static LIVE_BYTES: AtomicUsize = AtomicUsize::new(0);
+static ALLOCATED_BYTES: AtomicUsize = AtomicUsize::new(0);
+
+#[global_allocator]
+static ALLOCATOR: MeasuredAllocator = MeasuredAllocator;
+
+impl MeasuredAllocator {
+    fn allocated(bytes: usize) {
+        LIVE_BYTES.fetch_add(bytes, Ordering::Relaxed);
+        ALLOCATED_BYTES.fetch_add(bytes, Ordering::Relaxed);
+    }
+}
+
+// SAFETY: Every operation forwards the identical pointer and layout to
+// System. The counters only observe successful allocations and releases.
+unsafe impl GlobalAlloc for MeasuredAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let ptr = unsafe { System.alloc(layout) };
+        if !ptr.is_null() {
+            Self::allocated(layout.size());
+        }
+        ptr
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        let ptr = unsafe { System.alloc_zeroed(layout) };
+        if !ptr.is_null() {
+            Self::allocated(layout.size());
+        }
+        ptr
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        LIVE_BYTES.fetch_sub(layout.size(), Ordering::Relaxed);
+        unsafe { System.dealloc(ptr, layout) };
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        let result = unsafe { System.realloc(ptr, layout, size) };
+        if !result.is_null() {
+            LIVE_BYTES.fetch_sub(layout.size(), Ordering::Relaxed);
+            Self::allocated(size);
+        }
+        result
+    }
+}
+
+fn measure_mutation<T, R>(
+    label: &str,
+    mut prepare: impl FnMut() -> T,
+    mut mutate: impl FnMut(&mut T, usize) -> R,
+) {
+    const SAMPLES: usize = 40;
+    black_box(mutate(&mut prepare(), SAMPLES));
+    let mut latency = [Duration::ZERO; SAMPLES];
+    let mut requested = [0; SAMPLES];
+    for index in 0..SAMPLES {
+        let mut edit = prepare();
+        let previous_bytes = ALLOCATED_BYTES.load(Ordering::Relaxed);
+        let start = Instant::now();
+        let result = black_box(mutate(&mut edit, index));
+        latency[index] = start.elapsed();
+        requested[index] = ALLOCATED_BYTES.load(Ordering::Relaxed) - previous_bytes;
+        drop(result);
+        black_box(edit);
+    }
+    latency.sort_unstable();
+    requested.sort_unstable();
+    let micros = |index: usize| latency[index].as_secs_f64() * 1_000_000.0;
+    println!(
+        "{label}: p50 {:.1} us, p95 {:.1} us, p99 {:.1} us, p95 {} allocated bytes",
+        micros(19),
+        micros(37),
+        micros(39),
+        requested[37]
+    );
+}
+
+fn change_body(workspace: &mut Workspace, index: usize) {
+    workspace.page_mut("page-0").unwrap().blocks[0].apply_plain_text(if index.is_multiple_of(2) {
+        "one edit"
+    } else {
+        "two edits"
+    });
+}
+
+fn measure_page_mutations(blocks: usize) {
+    println!("--- single page / {blocks} blocks ---");
+    let original = workspace_with_blocks(1, blocks);
+    measure_mutation("snapshot clone", || (), |_, _| original.clone());
+    measure_mutation("first text write", || original.clone(), change_body);
+
+    let mut editing = original.clone();
+    change_body(&mut editing, 1);
+    measure_mutation(
+        "steady text write",
+        || (),
+        |_, index| change_body(&mut editing, index),
+    );
+    assert_eq!(
+        original.pages[0].blocks[0].text,
+        "page 0 block 0 searchable token0"
+    );
+}
+
+fn measure_retained_snapshots() {
+    const REVISIONS: usize = 32;
+    let original = workspace_with_blocks(1, 5_000);
+    let measure = |label, make_snapshot: &dyn Fn(usize) -> Workspace| {
+        let before = LIVE_BYTES.load(Ordering::Relaxed);
+        let retained: Vec<_> = (0..REVISIONS).map(make_snapshot).collect();
+        let added = LIVE_BYTES.load(Ordering::Relaxed).saturating_sub(before);
+        println!("{label}: {added} additional requested bytes retained");
+        black_box(retained)
+    };
+    let unchanged = measure("32 unchanged snapshots", &|_| original.clone());
+    let edited = measure("32 edited snapshots", &|index| {
+        let mut workspace = original.clone();
+        change_body(&mut workspace, index);
+        workspace
+    });
+    assert_eq!(
+        unchanged[0].pages[0].blocks[0].text,
+        "page 0 block 0 searchable token0"
+    );
+    assert_eq!(edited[REVISIONS - 1].pages[0].blocks[0].text, "two edits");
+
+    let mut history = CollabState::new();
+    measure_mutation(
+        "history append",
+        || (),
+        |_, _| history.record_version(&original.pages[0], "m-owner"),
+    );
 }

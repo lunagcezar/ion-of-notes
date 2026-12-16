@@ -163,7 +163,34 @@ serialization and I/O still run in the worker. Metadata outside the shared
 page data and history bodies is copied as before. The comparison is a local
 test-profile run and does not measure a single page containing 50,000 blocks.
 
-### 3.4 Tracing spans
+### 3.4 First mutation and retained memory (spec-258)
+
+The opt-in performance suite includes a single-page workload with 100,
+5,000 and 50,000 blocks. It retains the pre-edit workspace for each first
+write. The steady series alternates two strings on an already detached page.
+The allocator reports requested bytes, including new sizes on reallocations.
+These figures describe Rust allocations in the test binary and exclude
+allocator overhead, renderer memory and process resident size.
+
+| Blocks in one page | Clone p95 | First edit p50 | First edit p95 | First edit p99 | First edit allocated bytes p95 | Steady edit p95 |
+| ------------------ | --------- | -------------- | -------------- | -------------- | ------------------------------ | --------------- |
+| 100 | 7.1 µs | 0.13 ms | 0.21 ms | 0.22 ms | 61,803 | 2.3 µs |
+| 5,000 | 4.8 µs | 7.63 ms | 11.39 ms | 12.39 ms | 3,122,903 | 3.5 µs |
+| 50,000 | 4.6 µs | 71.89 ms | 89.49 ms | 94.31 ms | 31,572,903 | 3.4 µs |
+
+Across 32 retained snapshots of the 5,000-block page, the unchanged copies
+added 42,624 live bytes. Editing the page in every revision added 99,967,824
+live bytes. Serializing a history entry for that page measured 229.21 ms p95
+and 8,390,349 requested allocation bytes p95.
+
+Use the existing 16.7 ms p95 investigation threshold for foreground work.
+The 50,000-block first edit and 5,000-block history append exceed that threshold
+in this test-profile run. Profile them in a release desktop session before
+changing page ownership or when deciding where to serialize page history.
+For memory investigations, record both the snapshot count and the number of
+distinct page revisions so the two retention workloads are comparable.
+
+### 3.5 Tracing spans
 
 The UI emits structured `tracing` spans at the main frame boundaries, so a
 profile can separate rendering, command dispatch, persistence and I/O:
