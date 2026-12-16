@@ -1,5 +1,7 @@
 //! Tests for the UI's public visual helpers (public API only).
 
+mod common;
+
 fn desktop_preview(
     workspace: Workspace,
     height: f32,
@@ -4383,4 +4385,95 @@ fn icon_picker_exposes_tabs_and_restores_filter_focus_after_clearing() {
             .iter()
             .any(|(id, node)| *id == upload && node.is_selected() == Some(true))
     );
+}
+
+#[test]
+fn temporary_editor_keeps_unsaved_changes_available_when_closing() {
+    use ion_of_notes::app::desktop_session::DesktopSession;
+    use ion_of_notes::ui::NotionApp;
+
+    let directory = common::temp_dir("temporary-editor");
+    let workspace_path = directory.join("workspace.json");
+    std::fs::write(&workspace_path, b"preserve me").unwrap();
+    let session = DesktopSession::new(workspace_path.clone(), directory.join("collab.json"));
+    let (_, fallback, _) = ion_of_notes::app::fallback_desktop();
+    let ctx = egui::Context::default();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut desktop = NotionApp::with_desktop_session(&creation, None, session);
+    let mut now = 0.0;
+    let mut render = |events: Vec<egui::Event>, close: bool| {
+        now += 0.5;
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1060.0, 700.0),
+            )),
+            time: Some(now),
+            events,
+            ..Default::default()
+        };
+        if close {
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .events
+                .push(egui::ViewportEvent::Close);
+        }
+        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut desktop, ui, &mut frame));
+        output.textures_delta.clear();
+        output
+    };
+
+    render(vec![], false);
+    let initial = render(vec![], false);
+    preview_text(&initial, "Temporary workspace. Changes are only in memory.");
+    let title = &fallback.pages[0].title;
+    let position = preview_page_title(&initial, title);
+    for pressed in [true, false] {
+        render(
+            vec![
+                egui::Event::PointerMoved(position),
+                egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            false,
+        );
+    }
+    render(
+        vec![
+            egui::Event::Key {
+                key: egui::Key::End,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::Text(" note".into()),
+        ],
+        false,
+    );
+    let changed = render(vec![], false);
+    preview_page_title(&changed, &format!("{title} note"));
+    assert!(
+        text_shape(
+            changed.shapes.iter().map(|shape| &shape.shape),
+            "Local changes saved."
+        )
+        .is_none()
+    );
+    let close = render(vec![], true);
+    let commands = &close.viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!commands.contains(&egui::ViewportCommand::Close));
+    preview_text(&close, "Temporary changes will be lost.");
+    preview_text(&close, "Export recovery copy");
+    assert_eq!(std::fs::read(&workspace_path).unwrap(), b"preserve me");
+    common::remove(&workspace_path);
+    std::fs::remove_dir(directory).unwrap();
 }

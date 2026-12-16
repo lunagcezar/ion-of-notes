@@ -24,6 +24,25 @@ pub struct LocalSession {
     pub error: Option<io::Error>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DesktopStorageMode {
+    Persistent,
+    Temporary { reason: String },
+    Remote,
+}
+
+impl LocalSession {
+    pub fn storage_mode(&self) -> DesktopStorageMode {
+        self.error
+            .as_ref()
+            .map_or(DesktopStorageMode::Persistent, |error| {
+                DesktopStorageMode::Temporary {
+                    reason: error.to_string(),
+                }
+            })
+    }
+}
+
 /// Published local workspace catalog and optional durable target.
 pub struct DesktopCatalog {
     published: WorkspaceCatalog,
@@ -115,7 +134,9 @@ impl DesktopSession {
                     (client, workspace, catalog, None, Some(error))
                 }
             };
-        Self::prepare(&mut client);
+        if error.is_none() {
+            Self::prepare(&mut client);
+        }
         LocalSession {
             client,
             workspace,
@@ -123,6 +144,26 @@ impl DesktopSession {
             catalog_path,
             error,
         }
+    }
+
+    /// Write a portable recovery copy to a new file without replacing a profile.
+    pub fn export_recovery_copy(
+        &self,
+        workspace: &Workspace,
+        destination: &Path,
+    ) -> io::Result<()> {
+        use std::io::Write;
+        let bytes = serde_json::to_vec_pretty(workspace).map_err(io::Error::other)?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(destination)?;
+        let result = file.write_all(&bytes).and_then(|()| file.sync_all());
+        drop(file);
+        if result.is_err() {
+            let _ = std::fs::remove_file(destination);
+        }
+        result
     }
 
     pub(crate) fn prepare(client: &mut Client<DesktopApi>) {

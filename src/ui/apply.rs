@@ -685,6 +685,12 @@ impl NotionApp {
 
     /// Save the active workspace snapshot and catalog to disk (spec-058).
     pub(super) fn persist_catalog(&mut self) {
+        if matches!(
+            self.storage_mode,
+            crate::app::desktop_session::DesktopStorageMode::Temporary { .. }
+        ) {
+            return;
+        }
         let result = self.catalog.persist_active(&self.workspace);
         self.catalog_save_failed = result.is_err();
         if let Err(error) = result {
@@ -707,6 +713,15 @@ impl NotionApp {
         if self.remote.is_remote() {
             self.page_status = Some(crate::i18n::ui_text(
                 "Local workspaces are available after disconnecting from the server.",
+            ));
+            return None;
+        }
+        if matches!(
+            self.storage_mode,
+            crate::app::desktop_session::DesktopStorageMode::Temporary { .. }
+        ) {
+            self.page_status = Some(crate::i18n::ui_text(
+                "Restore local storage before changing workspaces.",
             ));
             return None;
         }

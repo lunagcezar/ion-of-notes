@@ -20,6 +20,7 @@ pub(super) enum Shutdown {
         result: Receiver<std::io::Result<Option<DurableRevision>>>,
     },
     Failed(String),
+    ConfirmTemporaryDiscard,
     Ready,
 }
 
@@ -34,7 +35,11 @@ impl NotionApp {
         if self.screenshot.is_some() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if !self.shutdown.is_active() {
-            self.shutdown = Shutdown::Saving(Instant::now() + SAVE_DEADLINE);
+            self.shutdown = if self.has_unexported_temporary_edits() {
+                Shutdown::ConfirmTemporaryDiscard
+            } else {
+                Shutdown::Saving(Instant::now() + SAVE_DEADLINE)
+            };
             ctx.request_repaint();
         }
     }
@@ -60,6 +65,32 @@ impl NotionApp {
         self.advance_shutdown(now);
         match &self.shutdown {
             Shutdown::Ready => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Shutdown::ConfirmTemporaryDiscard => {
+                use crate::i18n::ui_text;
+                let (keep_editing, export, discard) = egui::CentralPanel::default()
+                    .show(ui, |ui| {
+                        ui.heading(ui_text("Temporary changes will be lost."));
+                        let keep = ui.button(ui_text("Keep editing")).clicked();
+                        let export = ui.button(ui_text("Export recovery copy")).clicked();
+                        let discard = ui
+                            .button(ui_text("Close and discard temporary changes"))
+                            .clicked();
+                        (keep, export, discard)
+                    })
+                    .inner;
+                if keep_editing || export {
+                    self.shutdown = Shutdown::Idle;
+                    if export {
+                        self.apply_recovery_action(
+                            super::temporary_workspace::RecoveryAction::Export,
+                        );
+                    }
+                    ctx.request_repaint();
+                } else if discard {
+                    self.shutdown = Shutdown::Ready;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
             Shutdown::Failed(detail) => {
                 let keep_editing = egui::CentralPanel::default()
                     .show(ui, |ui| {
@@ -86,6 +117,13 @@ impl NotionApp {
         match &self.shutdown {
             Shutdown::Saving(deadline) => {
                 let deadline = *deadline;
+                if matches!(
+                    self.storage_mode,
+                    crate::app::desktop_session::DesktopStorageMode::Temporary { .. }
+                ) {
+                    self.shutdown = Shutdown::Ready;
+                    return;
+                }
                 if !self.check_shutdown_deadline(deadline) {
                     return;
                 }

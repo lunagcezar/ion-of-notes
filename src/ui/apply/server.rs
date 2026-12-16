@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::super::app::NotionApp;
 use super::super::commands::ServerCommand;
-use crate::app::desktop_session::DesktopSession;
+use crate::app::desktop_session::{DesktopSession, DesktopStorageMode};
 use crate::ui::server_status::ServerStatus;
 
 impl NotionApp {
@@ -98,8 +98,18 @@ impl NotionApp {
         self.server.busy = false;
         match result {
             Ok(connection) => {
+                if self.has_unexported_temporary_edits() {
+                    self.recovery_message = Some(crate::i18n::ui_text(
+                        "Export your temporary changes before retrying storage or connecting.",
+                    ));
+                    return;
+                }
                 let remembered = self.desktop_session.remember(&connection);
-                self.replace_client(connection.client, connection.workspace);
+                self.replace_client(
+                    connection.client,
+                    connection.workspace,
+                    DesktopStorageMode::Remote,
+                );
                 self.server.connected = true;
                 self.server.status = Some(ServerStatus::Connected(connection.url));
                 if let Err(error) = remembered {
@@ -210,14 +220,7 @@ impl NotionApp {
             ServerCommand::DisconnectServer => {
                 let session_error = self.desktop_session.forget().err();
                 let local = self.desktop_session.open_local();
-                if let Some(error) = local.error {
-                    tracing::warn!(%error, "could not reload the local workspace");
-                }
-                self.catalog = crate::app::desktop_session::DesktopCatalog::new(
-                    local.catalog,
-                    local.catalog_path,
-                );
-                self.replace_client(local.client, local.workspace);
+                self.install_local_session(local);
                 self.server.busy = false;
                 self.server.connected = false;
                 self.server.credentials.password.clear();

@@ -772,3 +772,9 @@ the session. A failed catalog save leaves the published selection intact.
 Directory-backed surfaces distinguish an in-flight request, a detected
 failure and a successful empty directory. A failed refresh leaves the
 last roster available and offers retry.
+
+If an existing local profile cannot be opened, the desktop offers a
+temporary workspace, explains that edits are in memory and offers a
+recovery export to a new file. Closing with unexported changes requires
+an explicit discard. Retrying storage cannot replace those edits until
+they have been exported.

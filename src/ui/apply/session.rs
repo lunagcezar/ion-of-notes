@@ -1,6 +1,9 @@
 //! State shared by workspace and client transitions.
 
-use crate::app::{DesktopApi, desktop_session::DesktopSession};
+use crate::app::{
+    DesktopApi,
+    desktop_session::{DesktopCatalog, DesktopSession, DesktopStorageMode, LocalSession},
+};
 use crate::client::Client;
 use crate::collab::{Access, Role};
 use crate::model::Workspace;
@@ -12,9 +15,27 @@ use super::super::crdt::CrdtSession;
 use super::super::edit_queue::PendingEdits;
 
 impl NotionApp {
-    pub(super) fn replace_client(&mut self, mut client: Client<DesktopApi>, workspace: Workspace) {
+    pub(in crate::ui) fn install_local_session(&mut self, local: LocalSession) {
+        let storage_mode = local.storage_mode();
+        self.catalog = DesktopCatalog::new(local.catalog, local.catalog_path);
+        self.replace_client(local.client, local.workspace, storage_mode);
+        self.server.connected = false;
+    }
+
+    pub(super) fn replace_client(
+        &mut self,
+        mut client: Client<DesktopApi>,
+        workspace: Workspace,
+        storage_mode: DesktopStorageMode,
+    ) {
         let keep_server_settings = self.settings.open && self.settings.page == "Server";
-        DesktopSession::prepare(&mut client);
+        if storage_mode == DesktopStorageMode::Persistent {
+            DesktopSession::prepare(&mut client);
+        }
+        self.recovery_baseline =
+            matches!(storage_mode, DesktopStorageMode::Temporary { .. }).then(|| workspace.clone());
+        self.recovery_message = None;
+        self.storage_mode = storage_mode;
         self.remote = RemoteState::for_client(&client);
         self.client = client;
         self.local_save = Default::default();

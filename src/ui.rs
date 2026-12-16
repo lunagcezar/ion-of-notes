@@ -49,6 +49,7 @@ mod shutdown;
 mod sidebar_rows;
 mod spellcheck;
 mod switcher;
+mod temporary_workspace;
 mod undo;
 mod view;
 mod widgets;

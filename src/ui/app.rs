@@ -44,7 +44,9 @@ pub(super) use super::commands::{
 use super::input::collect_shortcuts;
 pub(super) use super::view::ViewState;
 
-use crate::app::desktop_session::{DesktopCatalog, DesktopSession, ServerConnection};
+use crate::app::desktop_session::{
+    DesktopCatalog, DesktopSession, DesktopStorageMode, ServerConnection,
+};
 
 pub(super) type ServerConnectResult = Result<ServerConnection, String>;
 pub(super) type ServerSlot = Arc<Mutex<Option<ServerConnectResult>>>;
@@ -295,6 +297,9 @@ pub struct NotionApp {
     pub(super) compose_menu_open: bool,
     pub(super) catalog: DesktopCatalog,
     pub(super) desktop_session: DesktopSession,
+    pub(super) storage_mode: DesktopStorageMode,
+    pub(super) recovery_baseline: Option<Workspace>,
+    pub(super) recovery_message: Option<String>,
     pub(super) workspace_dialog: Option<WorkspaceDialogMode>,
     pub(super) workspace_name: String,
     pub(super) workspace_icon: String,
@@ -329,18 +334,27 @@ pub struct NotionApp {
 
 impl NotionApp {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> Self {
-        let local = DesktopSession::default().open_local();
-        if let Some(error) = local.error {
-            tracing::warn!(%error, "could not load the local workspace");
-        }
-        Self::with_client_catalog(
+        Self::with_desktop_session(cc, screenshot, DesktopSession::default())
+    }
+
+    pub fn with_desktop_session(
+        cc: &eframe::CreationContext<'_>,
+        screenshot: Option<PathBuf>,
+        desktop_session: DesktopSession,
+    ) -> Self {
+        let local = desktop_session.open_local();
+        let storage_mode = local.storage_mode();
+        let mut app = Self::with_storage(
             cc,
             screenshot,
             local.client,
             local.workspace,
             Some(local.catalog),
             local.catalog_path,
-        )
+            storage_mode,
+        );
+        app.desktop_session = desktop_session;
+        app
     }
 
     /// Open the Server settings page with a prefilled URL (startup prompt).
@@ -372,10 +386,34 @@ impl NotionApp {
     pub fn with_client_catalog(
         cc: &eframe::CreationContext<'_>,
         screenshot: Option<PathBuf>,
+        client: Client<app::DesktopApi>,
+        workspace: Workspace,
+        catalog: Option<crate::model::WorkspaceCatalog>,
+        catalog_path: Option<PathBuf>,
+    ) -> Self {
+        let storage_mode = match client.api() {
+            app::DesktopApi::Local(_) => DesktopStorageMode::Persistent,
+            app::DesktopApi::Remote(_) => DesktopStorageMode::Remote,
+        };
+        Self::with_storage(
+            cc,
+            screenshot,
+            client,
+            workspace,
+            catalog,
+            catalog_path,
+            storage_mode,
+        )
+    }
+
+    fn with_storage(
+        cc: &eframe::CreationContext<'_>,
+        screenshot: Option<PathBuf>,
         mut client: Client<app::DesktopApi>,
         mut workspace: Workspace,
         catalog: Option<crate::model::WorkspaceCatalog>,
         catalog_path: Option<PathBuf>,
+        storage_mode: DesktopStorageMode,
     ) -> Self {
         let mut device = if screenshot.is_some() {
             super::device_preferences::DevicePreferences::default()
@@ -387,7 +425,9 @@ impl NotionApp {
         crate::i18n::set_locale(&initial_locale);
         let language = crate::i18n::current_locale();
         device.language = language.clone();
-        DesktopSession::prepare(&mut client);
+        if storage_mode == DesktopStorageMode::Persistent {
+            DesktopSession::prepare(&mut client);
+        }
         let current_page = device.default_page(&workspace, None);
         let dark = device.theme.is_dark(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx, dark, device.high_contrast);
@@ -722,6 +762,10 @@ impl NotionApp {
         let (spelling, spelling_error) = device.dictionaries.load();
         Self {
             client,
+            recovery_baseline: matches!(storage_mode, DesktopStorageMode::Temporary { .. })
+                .then(|| workspace.clone()),
+            recovery_message: None,
+            storage_mode,
             last_committed: workspace.clone(),
             pending_edits: PendingEdits::new(0.25),
             comments: std::cell::RefCell::new(crate::ui::comments::CommentCache::default()),
@@ -1021,6 +1065,7 @@ impl eframe::App for NotionApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if self.screenshot.is_none()
+            && self.storage_mode == DesktopStorageMode::Persistent
             && let crate::app::DesktopApi::Local(server) = self.client.api()
         {
             self.local_save.poll(server, &ctx);
@@ -1253,6 +1298,7 @@ impl eframe::App for NotionApp {
                 });
         }
 
+        let mut recovery_action = None;
         let workspace_mut = &mut self.workspace;
         if let Some(page_id) = view.discussion_page.clone() {
             egui::Panel::right("discussion_peek")
@@ -1278,6 +1324,12 @@ impl eframe::App for NotionApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.content))
             .show(ui, |ui| {
+                recovery_action = super::temporary_workspace::render_banner(
+                    ui,
+                    &palette,
+                    &self.storage_mode,
+                    self.recovery_message.as_deref(),
+                );
                 self.local_save.render(
                     ui,
                     &palette,
@@ -1388,6 +1440,9 @@ impl eframe::App for NotionApp {
         }
         super::autoscroll::finish(&ctx);
         self.apply_commands(commands, &ctx, frame_before);
+        if let Some(action) = recovery_action {
+            self.apply_recovery_action(action);
+        }
         super::render::resize_window_from_edges(&ctx);
 
         // --screenshot: draw ~120 frames, capture the window, save a PNG, exit.

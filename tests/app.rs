@@ -190,3 +190,58 @@ fn desktop_catalog_publishes_the_snapshot_only_after_the_store_accepts_it() {
     std::fs::remove_dir(parent).unwrap();
     std::fs::remove_dir(directory).unwrap();
 }
+
+#[test]
+fn failed_local_storage_is_temporary_and_never_acknowledges_durability() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::app::desktop_session::{DesktopSession, DesktopStorageMode};
+
+    for corrupt_name in ["workspace.json", "workspaces.json", "collab.json"] {
+        let directory = common::temp_dir("temporary-local-workspace");
+        let session = DesktopSession::new(
+            directory.join("workspace.json"),
+            directory.join("collab.json"),
+        );
+        drop(session.open_local());
+
+        let corrupt = directory.join(corrupt_name);
+        std::fs::write(&corrupt, b"unreadable profile data").unwrap();
+        let mut local = session.open_local();
+        assert!(matches!(
+            local.storage_mode(),
+            DesktopStorageMode::Temporary { .. }
+        ));
+        assert!(local.catalog_path.is_none());
+        let mut page = local.client.get_page("p-home").unwrap();
+        page.title = "Recover this edit".into();
+        local.client.update_page(&page).unwrap();
+        let DesktopApi::Local(server) = local.client.api() else {
+            panic!("temporary session must be local")
+        };
+        assert_eq!(server.flush_persistence().unwrap(), None);
+
+        let recovery = directory.join("recover.json");
+        let workspace = local.client.workspace().unwrap();
+        session.export_recovery_copy(&workspace, &recovery).unwrap();
+        assert_eq!(
+            ion_of_notes::store::load(&recovery)
+                .unwrap()
+                .page("p-home")
+                .unwrap()
+                .title,
+            "Recover this edit"
+        );
+        assert!(session.export_recovery_copy(&workspace, &corrupt).is_err());
+        assert_eq!(std::fs::read(&corrupt).unwrap(), b"unreadable profile data");
+        drop(local);
+        for name in [
+            "workspace.json",
+            "workspaces.json",
+            "collab.json",
+            "recover.json",
+        ] {
+            remove(&directory.join(name));
+        }
+        std::fs::remove_dir(directory).unwrap();
+    }
+}
