@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 262: Retain failed catalog snapshots and retry publication independently of document edits.
+
 - Spec 261: Wait for pending edits and local durability before changing the desktop connection.
 
 - Spec 260: Identify memory-only sessions and offer retry, recovery export and explicit discard during close.

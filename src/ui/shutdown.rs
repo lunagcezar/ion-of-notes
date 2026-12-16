@@ -111,11 +111,16 @@ impl NotionApp {
                 }
             }
             Shutdown::Failed(detail) => {
-                let keep_editing = egui::CentralPanel::default()
+                let (keep_editing, retry_catalog) = egui::CentralPanel::default()
                     .show(ui, |ui| {
                         ui.heading(crate::i18n::ui_text("Could not finish saving."));
                         ui.label(detail);
-                        ui.button(crate::i18n::ui_text("Keep editing")).clicked()
+                        let keep = ui.button(crate::i18n::ui_text("Keep editing")).clicked();
+                        let retry = self.catalog.save_error().is_some()
+                            && ui
+                                .button(crate::i18n::ui_text("Retry catalog save"))
+                                .clicked();
+                        (keep, retry)
                     })
                     .inner;
                 if keep_editing {
@@ -123,6 +128,9 @@ impl NotionApp {
                         self.cancel_client_transition_status();
                     }
                     self.shutdown = Shutdown::Idle;
+                    ctx.request_repaint();
+                } else if retry_catalog {
+                    self.shutdown = Shutdown::Saving(Instant::now() + SAVE_DEADLINE);
                     ctx.request_repaint();
                 }
             }
@@ -164,10 +172,10 @@ impl NotionApp {
                     self.shutdown = Shutdown::Failed(error.clone());
                     return;
                 }
-                if self.catalog_save_failed {
-                    self.shutdown = Shutdown::Failed(crate::i18n::ui_text(
-                        "Could not save the local workspace catalog.",
-                    ));
+                if let Err(error) = self.catalog.retry() {
+                    let summary =
+                        crate::i18n::ui_text("Could not save the local workspace catalog.");
+                    self.shutdown = Shutdown::Failed(format!("{summary} {error}"));
                     return;
                 }
                 if self.remote_commit_busy()

@@ -602,7 +602,7 @@ impl NotionApp {
             self.save_error = None;
             self.last_committed = self.workspace.clone();
             self.pending_edits.flushed();
-            if matches!(plan, CommitPlan::Replace) || self.catalog_save_failed {
+            if matches!(plan, CommitPlan::Replace) {
                 self.persist_catalog();
             }
         }
@@ -691,9 +691,7 @@ impl NotionApp {
         ) {
             return;
         }
-        let result = self.catalog.persist_active(&self.workspace);
-        self.catalog_save_failed = result.is_err();
-        if let Err(error) = result {
+        if let Err(error) = self.catalog.persist_active(&self.last_committed) {
             tracing::warn!(%error, "could not save the local workspace catalog");
         }
     }

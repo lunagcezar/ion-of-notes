@@ -176,9 +176,13 @@ fn desktop_catalog_publishes_the_snapshot_only_after_the_store_accepts_it() {
     let mut catalog = DesktopCatalog::new(WorkspaceCatalog::new(old.clone()), Some(path.clone()));
     assert!(catalog.persist_active(&updated).is_err());
     assert_eq!(catalog.active(), Some(&old));
+    assert!(catalog.save_error().is_some());
+    assert!(catalog.retry().is_err());
+    assert_eq!(catalog.active(), Some(&old));
     remove(&parent);
 
-    catalog.persist_active(&updated).unwrap();
+    catalog.retry().unwrap();
+    assert!(catalog.save_error().is_none());
     assert_eq!(catalog.active(), Some(&updated));
     assert_eq!(
         store::load_catalog_or_seed(&path, &directory.join("unused.json"))

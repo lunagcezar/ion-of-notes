@@ -616,3 +616,5 @@ pt-BR:
   ui_close_and_discard_temporary_changes: "Fechar e descartar alterações temporárias"
   ui_saving_before_changing_connection: "Salvando antes de trocar de conexão…"
   ui_connection_change_canceled_your_current_workspace_is_still_open: "Troca de conexão cancelada. Seu workspace continua aberto."
+
+"Retry catalog save": "Tentar salvar o catálogo novamente"

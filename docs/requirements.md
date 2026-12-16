@@ -782,3 +782,7 @@ they have been exported.
 The desktop waits for the current workspace's save acknowledgment before
 connecting to another server or returning to the local profile. A failed
 acknowledgment keeps the current connection available for recovery.
+
+A failed catalog write retains the last published selection and the accepted
+snapshot awaiting publication. The editor offers a catalog retry without a
+new document edit. Close and connection changes also retry the catalog.

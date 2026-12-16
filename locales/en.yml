@@ -616,3 +616,5 @@ en:
   ui_close_and_discard_temporary_changes: "Close and discard temporary changes"
   ui_saving_before_changing_connection: "Saving before changing connection…"
   ui_connection_change_canceled_your_current_workspace_is_still_open: "Connection change canceled. Your current workspace is still open."
+
+"Retry catalog save": "Retry catalog save"

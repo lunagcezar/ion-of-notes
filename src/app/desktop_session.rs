@@ -47,11 +47,21 @@ impl LocalSession {
 pub struct DesktopCatalog {
     published: WorkspaceCatalog,
     path: Option<PathBuf>,
+    failed: Option<FailedCatalogSave>,
+}
+
+struct FailedCatalogSave {
+    proposed: WorkspaceCatalog,
+    message: String,
 }
 
 impl DesktopCatalog {
     pub fn new(published: WorkspaceCatalog, path: Option<PathBuf>) -> Self {
-        Self { published, path }
+        Self {
+            published,
+            path,
+            failed: None,
+        }
     }
 
     pub fn active(&self) -> Option<&Workspace> {
@@ -70,11 +80,33 @@ impl DesktopCatalog {
     }
 
     pub fn persist_active(&mut self, workspace: &Workspace) -> io::Result<()> {
-        let proposed = self.with_active(workspace);
-        if let Some(path) = &self.path {
-            store::save_catalog(path, &proposed)?;
+        self.publish(self.with_active(workspace))
+    }
+
+    pub fn save_error(&self) -> Option<&str> {
+        self.failed.as_ref().map(|failed| failed.message.as_str())
+    }
+
+    /// Retry the most recent accepted workspace without reading editor state.
+    pub fn retry(&mut self) -> io::Result<()> {
+        match self.failed.take() {
+            Some(failed) => self.publish(failed.proposed),
+            None => Ok(()),
+        }
+    }
+
+    fn publish(&mut self, proposed: WorkspaceCatalog) -> io::Result<()> {
+        if let Some(path) = &self.path
+            && let Err(error) = store::save_catalog(path, &proposed)
+        {
+            self.failed = Some(FailedCatalogSave {
+                proposed,
+                message: error.to_string(),
+            });
+            return Err(error);
         }
         self.published = proposed;
+        self.failed = None;
         Ok(())
     }
 
@@ -90,6 +122,7 @@ impl DesktopCatalog {
             ));
         };
         server.flush_persistence()?;
+        self.retry()?;
         transition_local_workspace(client, &mut self.published, proposed, self.path.as_deref())
     }
 }

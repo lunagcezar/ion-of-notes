@@ -616,3 +616,5 @@ eo:
   ui_close_and_discard_temporary_changes: "Fermi kaj forĵeti provizorajn ŝanĝojn"
   ui_saving_before_changing_connection: "Konservante antaŭ ŝanĝo de konekto…"
   ui_connection_change_canceled_your_current_workspace_is_still_open: "Ŝanĝo de konekto nuligita. Via nuna laborspaco restas malfermita."
+
+"Retry catalog save": "Reprovi konservi la katalogon"

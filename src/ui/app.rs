@@ -283,7 +283,6 @@ pub struct NotionApp {
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
     pub(super) save_error: Option<String>,
-    pub(super) catalog_save_failed: bool,
     pub(super) local_save: super::local_save::LocalSave,
     pub(super) comment_input: String,
     pub(super) reply_to: Option<String>,
@@ -1013,7 +1012,6 @@ impl NotionApp {
             page_actions_open: demo == "pageactions",
             page_status: None,
             save_error: None,
-            catalog_save_failed: false,
             local_save: Default::default(),
             comment_input: String::new(),
             reply_to: None,
@@ -1301,6 +1299,7 @@ impl eframe::App for NotionApp {
         }
 
         let mut recovery_action = None;
+        let mut retry_catalog = false;
         let workspace_mut = &mut self.workspace;
         if let Some(page_id) = view.discussion_page.clone() {
             egui::Panel::right("discussion_peek")
@@ -1335,18 +1334,31 @@ impl eframe::App for NotionApp {
                 self.local_save.render(
                     ui,
                     &palette,
-                    self.save_error.is_none() && !self.catalog_save_failed,
+                    self.save_error.is_none() && self.catalog.save_error().is_none(),
                 );
                 if self.save_error.is_some() {
                     ui.label(crate::i18n::ui_text("Could not save all edits. Retrying."));
                 }
-                if self.catalog_save_failed {
-                    ui.label(crate::i18n::ui_text(
-                        "Could not save the local workspace catalog.",
-                    ));
+                if let Some(error) = self.catalog.save_error() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(crate::i18n::ui_text(
+                            "Could not save the local workspace catalog.",
+                        ));
+                        retry_catalog = ui
+                            .button(crate::i18n::ui_text("Retry catalog save"))
+                            .on_hover_text(error)
+                            .clicked();
+                    });
                 }
                 render_content(ui, workspace_mut, &view, &palette, &mut commands);
             });
+
+        if retry_catalog {
+            if let Err(error) = self.catalog.retry() {
+                tracing::warn!(%error, "could not retry catalog save");
+            }
+            ctx.request_repaint();
+        }
 
         // A block drag ends on pointer release anywhere, not only over the
         // six-dot handle. Releasing outside a block cancels the move.
