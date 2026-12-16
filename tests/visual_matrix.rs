@@ -99,6 +99,122 @@ fn desktop_header_layout_survives_theme_locale_and_scale_changes() {
     }
 }
 
+fn visible_text(output: &egui::FullOutput, screen: Rect, label: &str) -> Rect {
+    output
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            let ink = text_rect(&shape.shape, label)?;
+            (screen.expand(1.0).contains_rect(ink)
+                && shape.clip_rect.expand(1.0).contains_rect(ink))
+            .then_some(ink)
+        })
+        .unwrap_or_else(|| panic!("missing or clipped label {label}"))
+}
+
+#[test]
+fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales() {
+    use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+
+    for (locale, width, scale) in [
+        ("en", 1024.0, 1.0),
+        ("pt-BR", 1000.0, 1.5),
+        ("eo", 1320.0, 1.25),
+    ] {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut workspace = Workspace::seed("Visual matrix");
+        workspace.settings.landing_page = Some("p-home".into());
+        let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+            workspace.clone(),
+        ))));
+        let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+        ion_of_notes::i18n::set_locale(locale);
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 730.0));
+        let mut render = |events| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(scale);
+            let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
+            output.textures_delta.clear();
+            output
+        };
+        let click = |target_node| {
+            Event::AccessKitActionRequest(ActionRequest {
+                action: Action::Click,
+                target_tree: TreeId::ROOT,
+                target_node,
+                data: None,
+            })
+        };
+        render(vec![]);
+        let page = render(vec![]);
+        let sidebar_page = visible_text(&page, screen, "Projects");
+        let editor_heading = visible_text(&page, screen, "Overview");
+        assert!(sidebar_page.right() < editor_heading.left(), "{locale}");
+        let more_label = ion_of_notes::i18n::t("more");
+        let more = page
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .find(|(_, node)| node.role() == Role::Button && node.label() == Some(&more_label))
+            .expect("named page menu trigger")
+            .0;
+        render(vec![click(more)]);
+        render(vec![]);
+        let menu = render(vec![]);
+        visible_text(&menu, screen, &ion_of_notes::i18n::t("copy_link"));
+        render(vec![Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+        render(shortcut(Key::Comma, false));
+        render(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        let settings = render(vec![]);
+        let preferences_label = ion_of_notes::i18n::t("preferences");
+        let preferences = settings
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .find(|(_, node)| node.role() == Role::Tab && node.label() == Some(&preferences_label))
+            .unwrap_or_else(|| panic!("{locale}: missing named Preferences tab"))
+            .0;
+        render(vec![click(preferences)]);
+        let preferences_output = render(vec![]);
+        visible_text(
+            &preferences_output,
+            screen,
+            &ion_of_notes::i18n::ui_text("Appearance"),
+        );
+        assert!(
+            preferences_output
+                .platform_output
+                .accesskit_update
+                .unwrap()
+                .nodes
+                .into_iter()
+                .any(|(id, node)| id == preferences && node.is_selected().unwrap_or(false)),
+            "{locale}"
+        );
+    }
+}
+
 #[cfg(debug_assertions)]
 #[test]
 fn development_gallery_uses_accessible_actions_and_dialogs() {

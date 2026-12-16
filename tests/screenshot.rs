@@ -53,6 +53,10 @@ fn capture_native_desktop_visual_matrix() {
         ("pt-BR", "settings-general"),
         ("eo", "iconpicker"),
         ("en", "customize-sidebar"),
+        ("pt-BR", "settings-people"),
+        ("en", "settings-server"),
+        #[cfg(debug_assertions)]
+        ("eo", "component-gallery"),
     ] {
         let name = format!("{locale}-{surface}");
         let profile = common::temp_dir(&name);

@@ -577,3 +577,18 @@ own demonstration state in a temporary workspace.
 The existing `--screenshot <path>` option can capture the gallery when
 launched from a debug build. Launch the app without the gallery setting
 to open the normal workspace.
+
+
+The headless visual matrix checks document headings, sidebar rows, menu
+items and accessible settings navigation across multiple locales and
+pixel scales. Icon-only actions need an accessible name even when their
+tooltip is visible only on hover. Settings navigation exposes named tabs
+and reports the active tab through the accessibility tree.
+
+The opt-in native matrix captures editor, picker, People, Server and
+sidebar settings surfaces, plus the gallery in debug builds.
+
+```powershell
+$env:ION_OF_NOTES_VISUAL_MATRIX = '1'
+cargo test --locked --test screenshot capture_native_desktop_visual_matrix
+```

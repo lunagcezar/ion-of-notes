@@ -240,8 +240,10 @@ fn render_page_bar(
             view.current_page.clone(),
         )));
     }
+    let more_label = i18n::t("more");
     let more =
-        glyph_button(&mut actions_ui, size, palette, draw_ellipsis).on_hover_text(i18n::t("more"));
+        glyph_button(&mut actions_ui, size, palette, draw_ellipsis).on_hover_text(&more_label);
+    more.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, more.enabled(), &more_label));
     ui.data_mut(|data| data.insert_temp(egui::Id::unique("page_actions_anchor"), more.rect));
     if more.clicked() {
         commands.push(Command::OpenPageActions);

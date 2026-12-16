@@ -74,6 +74,9 @@ pub(super) fn nav_item(
         rect.center().y - galley.size().y / 2.0,
     );
     ui.painter().galley(origin, galley, color);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Tab, response.enabled(), label));
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_selected(selected));
     response.on_hover_text(label)
 }
 

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 272: Cover sidebar, editor, page actions and settings across desktop locales and scale factors.
+
 - Spec 271: Add a debug-only gallery for shared desktop components, interaction states and optional captures.
 
 - Spec 270: Benchmark concurrent collaborative edits and reads against an Axum loopback server and SQLite.
