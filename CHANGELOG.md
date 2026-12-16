@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 243: Add architecture regression checks and report failures during best-effort session cleanup.
+
 - Spec 242: Centralize server persistence coordination and order collaboration-only saves through the same background writer.
 
 - Spec 241: Bound desktop page previews and skip catalog rewrites after ordinary page patches.

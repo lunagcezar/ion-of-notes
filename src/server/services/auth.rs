@@ -70,7 +70,9 @@ impl WorkspaceServer {
             );
         }
         let email = input.email.trim().to_lowercase();
-        let _ = self.persistence.auth_store.prune_sessions(&now_iso());
+        if let Err(error) = self.persistence.auth_store.prune_sessions(&now_iso()) {
+            tracing::warn!(kind = ?error.kind(), "could not prune expired sessions");
+        }
         let account = match self.persistence.auth_store.find_account(&email) {
             Ok(Some(account)) => account,
             Ok(None) => {
@@ -470,7 +472,9 @@ impl WorkspaceServer {
                 }
             };
             if auth::session_is_expired(&session) {
-                let _ = self.persistence.auth_store.delete_session(&token_hash);
+                if let Err(error) = self.persistence.auth_store.delete_session(&token_hash) {
+                    tracing::warn!(kind = ?error.kind(), "could not remove the expired session");
+                }
                 return fail(v2_error(
                     401,
                     CODE_UNAUTHORIZED,
