@@ -815,7 +815,10 @@ departure deadline expires, the viewport stays open and offers recovery.
 Desktop imports flush earlier changes and wait for the workspace request
 off the UI thread. While the write is pending, the window shows progress.
 The import enters the editor only after acknowledgment, and a requested
-close waits for the operation to finish.
+close waits for the operation to finish. Acknowledged pages are applied to
+the local workspace and committed baseline atomically; if local application
+fails, the desktop reloads and rebuilds the projection from the server
+snapshot and reports an explicit status if that reload also fails.
 
 
 Desktop catalog changes drain active edits before running the catalog

@@ -5031,6 +5031,61 @@ fn stopped_workspace_worker_preserves_the_draft_and_reopens_the_profile() {
 }
 
 #[test]
+fn acknowledged_import_rebuilds_the_local_view_from_the_server_when_apply_fails() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::model::Page;
+
+    let folder = common::temp_dir("import-reconciliation");
+    let mut server_workspace = Workspace::seed("Server workspace");
+    server_workspace.settings.landing_page = Some("p-home".into());
+    server_workspace
+        .add_page(Page::new("import-parent", "Imported parent", ""))
+        .unwrap();
+    let mut child = Page::new("import-child", "Imported child", "");
+    child.parent = Some("import-parent".into());
+    server_workspace.add_page(child.clone()).unwrap();
+    let mut stale = Workspace::seed("Local view");
+    stale.settings.landing_page = Some("p-home".into());
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        server_workspace.clone(),
+    ))));
+    let ctx = egui::Context::default();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+        &creation, None, client, stale, None, None,
+    );
+    let mut render = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(960.0, 640.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(vec![]);
+
+    app.apply_acknowledged_import(vec![child]);
+    let recovery = folder.join("reconciled.json");
+    app.export_recovery_copy_to(&recovery).unwrap();
+    let workspace: Workspace = serde_json::from_slice(&std::fs::read(&recovery).unwrap()).unwrap();
+    let imported = workspace
+        .page("import-child")
+        .expect("authoritative server snapshot restored");
+    assert_eq!(imported.parent.as_deref(), Some("import-parent"));
+    assert!(workspace.page("import-parent").is_some());
+    common::remove(&recovery);
+    let _ = std::fs::remove_dir(&folder);
+}
+
+#[test]
 fn importing_workspace_content_keeps_frames_available_until_storage_responds() {
     use ion_of_notes::app::DesktopApi;
     use ion_of_notes::model::WorkspaceCatalog;

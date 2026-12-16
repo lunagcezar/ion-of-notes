@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 283: Apply acknowledged imports atomically and rebuild the local workspace projection from the server when local application fails.
+
 - Spec 282: Return explicit snapshot encoding errors from page history instead of caching and persisting an empty string.
 
 - Spec 280: Model desktop client and catalog ownership explicitly across available, operation and recovery states without placeholder handles.

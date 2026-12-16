@@ -87,17 +87,28 @@ impl NotionApp {
         }
     }
 
+    /// Apply an import result already acknowledged by the active workspace.
+    pub fn apply_acknowledged_import(&mut self, pages: Vec<Page>) {
+        self.finish_import(Ok(pages));
+    }
+
     pub(super) fn finish_import(&mut self, response: Result<Vec<Page>, String>) {
         match response {
             Ok(pages) => {
                 let count = pages.len();
-                for page in pages {
-                    if self.workspace.page(&page.id).is_none() {
-                        let _ = self.workspace.add_page(page.clone());
-                    }
-                    if self.last_committed.page(&page.id).is_none() {
-                        let _ = self.last_committed.add_page(page);
-                    }
+                let failure = match self.apply_imported_pages(&pages) {
+                    Ok(()) => None,
+                    Err(apply_error) => match self.reconcile_workspace_from_server() {
+                        Ok(()) => None,
+                        Err(error) => Some(format!("{apply_error}; {error}")),
+                    },
+                };
+                if let Some(error) = failure {
+                    self.pending_reload = true;
+                    self.settings.status = Some(format!(
+                        "The imported pages were saved, but the local view could not be updated: {error}"
+                    ));
+                    return;
                 }
                 self.settings
                     .imported_batches
@@ -108,6 +119,51 @@ impl NotionApp {
             }
             Err(error) => self.settings.status = Some(format!("Import failed: {error}")),
         }
+    }
+
+    fn apply_imported_pages(&mut self, pages: &[Page]) -> Result<(), String> {
+        let mut workspace = self.workspace.clone();
+        let mut committed = self.last_committed.clone();
+        for page in pages {
+            if workspace.page(&page.id).is_some() || committed.page(&page.id).is_some() {
+                return Err(format!("page {} already exists locally", page.id));
+            }
+            workspace
+                .add_page(page.clone())
+                .map_err(|error| error.to_string())?;
+            committed
+                .add_page(page.clone())
+                .map_err(|error| error.to_string())?;
+        }
+        self.workspace = workspace;
+        self.last_committed = committed;
+        Ok(())
+    }
+
+    fn reconcile_workspace_from_server(&mut self) -> Result<(), String> {
+        let workspace = self
+            .session
+            .client_mut()
+            .workspace()
+            .map_err(|error| error.to_string())?;
+        self.workspace = workspace;
+        self.last_committed = self.workspace.clone();
+        self.pending_edits.flushed();
+        self.comments.borrow_mut().invalidate();
+        *self.sidebar_rows.borrow_mut() = Default::default();
+        self.collaboration.page.clear();
+        if self.workspace.page(&self.current_page).is_none() {
+            self.current_page = self.settings.device.default_page(&self.workspace, None);
+            self.tabs = if self.current_page.is_empty() {
+                Vec::new()
+            } else {
+                vec![self.current_page.clone()]
+            };
+            self.active_tab = 0;
+            self.nav_history.clone_from(&self.tabs);
+            self.nav_pos = 0;
+        }
+        Ok(())
     }
 }
 
