@@ -137,7 +137,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                         Some(width),
                         palette,
                         |ui| {
-                            egui::ScrollArea::vertical()
+                            crate::ui::autoscroll::ScrollArea::vertical()
                                 .max_height(320.0)
                                 .show(ui, |ui| {
                                     for zone in chrono_tz::TZ_VARIANTS {

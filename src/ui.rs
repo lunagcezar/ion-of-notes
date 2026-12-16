@@ -11,6 +11,7 @@
 mod account;
 mod app;
 mod apply;
+mod autoscroll;
 mod block_ops;
 mod block_selection;
 mod calendar;

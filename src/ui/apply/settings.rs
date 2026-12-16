@@ -62,6 +62,9 @@ impl NotionApp {
 
     fn edited_sidebar_mut(&mut self) -> Option<&mut SidebarLayout> {
         if self.settings.open && self.settings.page == "Sidebar" && self.sidebar_preset.is_some() {
+            if !self.can_manage_sidebar_presets() {
+                return None;
+            }
             return self
                 .sidebar_preset
                 .as_mut()
@@ -213,7 +216,9 @@ impl NotionApp {
                 self.sidebar_customize = on;
                 self.sidebar_menu = None;
             }
-            Command::OpenSidebarMenu(menu) => self.sidebar_menu = Some(menu),
+            Command::OpenSidebarMenu(menu) => {
+                self.sidebar_menu = (self.sidebar_menu.as_ref() != Some(&menu)).then_some(menu);
+            }
             Command::CloseSidebarMenu => self.sidebar_menu = None,
             Command::AddSidebarShortcut(page, label) => {
                 self.edit_sidebar(|layout| layout.add_shortcut(&page, &label));
@@ -297,12 +302,15 @@ impl NotionApp {
                     layout.remove_tab(&id);
                 });
             }
-            Command::Sidebar(SidebarCmd::RenameTab(id, title)) => {
+            Command::Sidebar(SidebarCmd::RenameTab(id, title, icon)) => {
                 self.edit_personal_tabs(|layout| {
                     if !title.trim().is_empty()
                         && let Some(tab) = layout.tabs.iter_mut().find(|tab| tab.id == id)
                     {
                         tab.title = title.trim().to_owned();
+                        if tab.id != "workspace" {
+                            tab.icon = icon;
+                        }
                     }
                 })
             }
@@ -345,18 +353,17 @@ impl NotionApp {
                 }
             }
             Command::Sidebar(SidebarCmd::EditPreset(id)) => {
-                if self.can_manage_sidebar_presets() {
-                    self.sidebar_preset = match id {
-                        None => Some(SidebarPreset::new()),
-                        Some(id) => self
-                            .workspace
-                            .settings
-                            .sidebar_presets
-                            .iter()
-                            .find(|preset| preset.id == id)
-                            .cloned(),
-                    };
-                }
+                self.sidebar_preset = match id {
+                    Some(id) => self
+                        .workspace
+                        .settings
+                        .sidebar_presets
+                        .iter()
+                        .find(|preset| preset.id == id)
+                        .cloned(),
+                    None if self.can_manage_sidebar_presets() => Some(SidebarPreset::new()),
+                    None => None,
+                };
             }
             Command::Sidebar(SidebarCmd::DiscardPreset) => {
                 self.sidebar_preset = None;

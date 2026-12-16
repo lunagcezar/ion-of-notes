@@ -49,7 +49,6 @@ pub(super) fn render_library(
             render_library_table(ui, ws, view, palette, commands);
         },
     );
-    render_rename_window(ui, view, commands);
 }
 
 pub(super) fn render_with_peek(
@@ -125,6 +124,7 @@ pub(super) fn render_with_peek(
     if page.is_some() && view.peek_mode == PeekMode::Center {
         render_center_peek(ui, ws, view, palette, commands);
     }
+    render_rename_window(ui, view, commands);
 }
 
 fn render_rename_window(ui: &mut egui::Ui, view: &ViewState, commands: &mut Vec<Command>) {
@@ -284,7 +284,7 @@ fn render_library_table(
                 .ctx()
                 .data(|data| data.get_temp::<HashSet<String>>(expansion_id))
                 .unwrap_or_default();
-            egui::ScrollArea::vertical()
+            crate::ui::autoscroll::ScrollArea::vertical()
                 .id_salt("library_rows")
                 .show(ui, |ui| {
                     for row in library_outline(&pages, &expanded) {
@@ -550,6 +550,18 @@ fn render_peek_pane(
                 {
                     commands.push(Command::ClosePeek);
                 }
+                if view.peek_mode == PeekMode::Center
+                    && let Some(parent) = ws
+                        .page(&id)
+                        .and_then(|page| page.parent.as_deref())
+                        .and_then(|id| ws.page(id))
+                {
+                    ui.add_sized(
+                        [ui.available_width().min(190.0), metrics::SPACE_24],
+                        egui::Label::new(&parent.title).truncate(),
+                    )
+                    .on_hover_text(&parent.title);
+                }
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if icon_button(
                         ui,
@@ -602,7 +614,7 @@ fn render_peek_pane(
         .map_or_default(|page| page.appearance);
     peek_view.peek_page = None;
     let width = (pane_width - 48.0).max(1.0);
-    egui::ScrollArea::vertical()
+    crate::ui::autoscroll::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_width(pane_width);
@@ -620,15 +632,26 @@ fn render_center_peek(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    egui::Window::new(crate::i18n::ui_text("Center peek"))
-        .id(egui::Id::unique("center_peek"))
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-        .collapsible(false)
-        .resizable(false)
-        .title_bar(false)
-        .show(ui.ctx(), |ui| {
-            ui.set_width(680.0);
-            ui.set_height(620.0);
-            render_peek_pane(ui, ws, view, palette, commands, 680.0);
-        });
+    let viewport = ui.ctx().viewport_rect();
+    let width = (viewport.width() - 48.0).clamp(220.0, 720.0);
+    let height = (viewport.height() - 96.0).clamp(200.0, 650.0);
+    let modal = egui::Modal::new(egui::Id::unique("center_peek")).show(ui.ctx(), |ui| {
+        ui.set_width(width);
+        ui.set_height(height);
+        if let Some(page) = view.peek_page.as_deref().and_then(|id| ws.page(id))
+            && page.title == "Untitled"
+        {
+            let first = egui::Id::unique(("center_title_focused", &page.id));
+            ui.data_mut(|data| {
+                if data.get_temp::<bool>(first).is_none() && !ui.is_sizing_pass() {
+                    data.insert_temp(first, true);
+                    data.insert_temp(egui::Id::unique("focus_center_title"), page.id.clone());
+                }
+            });
+        }
+        render_peek_pane(ui, ws, view, palette, commands, width);
+    });
+    if modal.should_close() {
+        commands.push(Command::ClosePeek);
+    }
 }

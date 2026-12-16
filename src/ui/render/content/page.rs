@@ -64,7 +64,7 @@ fn render_document(
     let gutter = CONTENT_GUTTER.min(full_width / 4.0);
     let column_width = column_width.min((full_width - gutter * 2.0).max(1.0));
     let pad = ((full_width - column_width) / 2.0 - gutter).max(0.0);
-    egui::ScrollArea::vertical()
+    crate::ui::autoscroll::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let cover = ws.page(&view.current_page).and_then(|page| {
@@ -369,7 +369,7 @@ fn breadcrumb_level(
     } else {
         pages.len().min(INITIAL_ROWS)
     };
-    egui::ScrollArea::vertical()
+    crate::ui::autoscroll::ScrollArea::vertical()
         .max_height(330.0)
         .show(ui, |ui| {
             let mut headline = None;
@@ -798,6 +798,22 @@ pub(in crate::ui::render) fn render_page(
                     .text_color(palette.text)
                     .hint_text("Untitled"),
             );
+            let focus = egui::Id::unique("focus_center_title");
+            if !ui.is_sizing_pass()
+                && ui.data(|data| data.get_temp::<String>(focus)).as_ref() == Some(&page.id)
+            {
+                title.request_focus();
+                if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), title.id) {
+                    state
+                        .cursor
+                        .set_char_range(Some(egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(0),
+                            egui::text::CCursor::new(page.title.chars().count()),
+                        )));
+                    egui::TextEdit::store_state(ui.ctx(), title.id, state);
+                }
+                ui.data_mut(|data| data.remove::<String>(focus));
+            }
             title_top = title.rect.top();
             let top = cover.map_or(origin.y - CONTENT_TOP_SPACE, |cover| {
                 cover.bottom() - PAGE_ICON_SIZE / 2.0
@@ -1225,7 +1241,7 @@ fn render_heading_rail(
         .align(egui::RectAlign::LEFT_START)
         .show(|ui| {
             ui.set_width(BREADCRUMB_MENU_WIDTH);
-            egui::ScrollArea::vertical()
+            crate::ui::autoscroll::ScrollArea::vertical()
                 .max_height(viewport.height() / 2.0)
                 .show(ui, |ui| {
                     let mut selected = None;

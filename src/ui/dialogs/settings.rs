@@ -313,7 +313,7 @@ pub(crate) fn render_settings(
                         });
                         ui.add_space(SETTINGS_NAV_GAP);
                         let rail_height = ui.available_height().max(SPACE_120);
-                        egui::ScrollArea::vertical()
+                        crate::ui::autoscroll::ScrollArea::vertical()
                             .id_salt("settings_rail_scroll")
                             .max_height(rail_height)
                             .auto_shrink([false, false])
@@ -357,7 +357,7 @@ pub(crate) fn render_settings(
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width().max(SETTINGS_CONTENT_MIN_WIDTH));
                     let content_height = ui.available_height().max(SPACE_120);
-                    egui::ScrollArea::vertical()
+                    crate::ui::autoscroll::ScrollArea::vertical()
                         .id_salt(("settings_content", &view.settings.page))
                         .max_height(content_height)
                         .auto_shrink([false, false])
@@ -373,6 +373,8 @@ pub(crate) fn render_settings(
                                 "Manage your profile and active sessions"
                             } else if page == "Notifications" {
                                 "Choose how to receive workspace activity"
+                            } else if page == "Sidebar" {
+                                "Choose which workspace tools appear in the sidebar."
                             } else if page == "AI assistant" {
                                 "Local AI powered by Ollama"
                             } else {

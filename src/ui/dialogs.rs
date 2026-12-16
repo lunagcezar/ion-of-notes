@@ -22,7 +22,9 @@ pub(super) use menus::{
     render_workspace_menu,
 };
 pub(super) use onboarding::render_onboarding;
-pub(super) use page_actions::{render_page_actions, render_version_history};
+pub(super) use page_actions::{
+    render_move_destinations, render_page_actions, render_version_history,
+};
 pub(super) use search_window::{render_new_tab, render_search};
 pub(super) use settings::render_settings;
 pub(super) use sharing::{render_inbox, render_share};

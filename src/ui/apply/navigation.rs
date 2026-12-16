@@ -4,8 +4,51 @@ use crate::model::PageDraft;
 use crate::templates;
 
 use super::super::app::NotionApp;
-use super::super::commands::{Command, SidebarCmd};
+use super::super::commands::{Command, PeekMode, SidebarCmd};
 impl NotionApp {
+    fn create_page(&mut self, parent: Option<String>, open: PeekMode) {
+        let draft = PageDraft {
+            title: "Untitled".to_owned(),
+            icon: String::new(),
+            parent,
+        };
+        if self.remote.is_remote() && self.dispatch_create_page(draft.clone(), open) {
+            return;
+        }
+        match self.client.create_page(&draft) {
+            Ok(page) => self.finish_created_page(page, open),
+            Err(error) => self.page_status = Some(error.to_string()),
+        }
+    }
+
+    pub(super) fn finish_created_page(&mut self, page: crate::model::Page, open: PeekMode) {
+        let id = page.id.clone();
+        match open {
+            PeekMode::NewTab => self.open_in_tab(id),
+            PeekMode::Center => {
+                if let Some(parent) = &page.parent {
+                    std::sync::Arc::make_mut(&mut self.expanded).insert(parent.clone());
+                }
+                if self.workspace.page(&id).is_none() {
+                    let _ = self.workspace.add_page(page.clone());
+                    let _ = self.last_committed.add_page(page);
+                }
+                self.peek_page = Some(id);
+                self.peek_mode = PeekMode::Center;
+            }
+            _ => {
+                self.current_page = id.clone();
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    *tab = id.clone();
+                }
+                self.library_open = false;
+                self.close_overlays();
+                self.push_history(id);
+            }
+        }
+        self.pending_reload = true;
+    }
+
     pub(super) fn apply_navigation(
         &mut self,
         command: Command,
@@ -24,24 +67,14 @@ impl NotionApp {
                 self.page_status = None;
                 self.push_history(id);
             }
-            Command::NewPage(parent) => {
-                let draft = PageDraft {
-                    title: "Untitled".to_string(),
-                    icon: String::new(),
-                    parent,
-                };
-                if self.remote.is_remote() && self.dispatch_create_page(draft.clone(), false) {
-                    return;
-                }
-                if let Ok(page) = self.client.create_page(&draft) {
-                    self.current_page = page.id.clone();
-                    if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                        *tab = page.id.clone();
-                    }
-                    self.library_open = false;
-                    self.close_overlays();
-                    self.push_history(page.id);
-                    self.pending_reload = true;
+            Command::NewPage(parent) => self.create_page(parent, PeekMode::FullPage),
+            Command::NewSidebarChild(parent) => {
+                if self
+                    .workspace
+                    .page(&parent)
+                    .is_some_and(|page| !page.locked && !page.trashed && !page.archived)
+                {
+                    self.create_page(Some(parent), PeekMode::Center);
                 }
             }
             Command::DeletePage(id) => {

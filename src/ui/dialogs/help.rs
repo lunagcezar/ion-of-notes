@@ -50,7 +50,7 @@ pub(crate) fn render_shortcuts(
             });
             ui.add_space(metrics::SPACE_6);
             ui.separator();
-            egui::ScrollArea::vertical()
+            crate::ui::autoscroll::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     for doc in SHORTCUT_TABLE {

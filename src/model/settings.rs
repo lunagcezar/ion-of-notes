@@ -41,6 +41,7 @@ pub enum SidebarSectionSource {
     Custom,
     Favorites,
     Private,
+    Shared,
 }
 
 /// How a page shortcut opens its target.

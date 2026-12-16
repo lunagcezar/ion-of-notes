@@ -56,8 +56,17 @@ impl NotionApp {
                 }
                 had_undo_redo = true;
             }
-            Command::DuplicatePage => {
-                if let Some(page) = self.workspace.page(&self.current_page).cloned() {
+            Command::DuplicatePage | Command::DuplicateSidebarPage(_) => {
+                let source = match &command {
+                    Command::DuplicateSidebarPage(id) => id,
+                    _ => &self.current_page,
+                };
+                if let Some(page) = self
+                    .workspace
+                    .page(source)
+                    .filter(|page| !page.locked && !page.trashed)
+                    .cloned()
+                {
                     let mut copy = page;
                     copy.id = Uuid::new_v4().to_string();
                     copy.title = format!("{} (copy)", copy.title);

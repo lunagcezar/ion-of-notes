@@ -555,7 +555,7 @@ fn panel_area(
                 .inner_margin(Margin::same(SPACE_6 as i8))
                 .show(ui, |ui| {
                     ui.set_width(width);
-                    egui::ScrollArea::vertical()
+                    crate::ui::autoscroll::ScrollArea::vertical()
                         .auto_shrink([false, true])
                         .max_height(inner_height)
                         .show(ui, add)

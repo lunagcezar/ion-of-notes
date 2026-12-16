@@ -465,7 +465,7 @@ pub(super) fn emoji_grid_sections(
 
     let mut picked = None;
     let mut custom_add = false;
-    let mut area = egui::ScrollArea::vertical()
+    let mut area = crate::ui::autoscroll::ScrollArea::vertical()
         .auto_shrink([false, true])
         .max_height(max_height);
     if let Some(offset) = offset {

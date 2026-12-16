@@ -62,7 +62,7 @@ pub(crate) fn render_page_actions(
                 ctx.data_mut(|data| data.insert_temp(id, query.clone()));
             }
             ui.add_space(metrics::SPACE_6);
-            egui::ScrollArea::vertical()
+            crate::ui::autoscroll::ScrollArea::vertical()
                 .max_height(
                     (screen.height() - metrics::PAGE_ACTIONS_TOP - metrics::SPACE_24)
                         .clamp(metrics::SPACE_24, metrics::PAGE_ACTIONS_HEIGHT),
@@ -84,49 +84,7 @@ pub(crate) fn render_page_actions(
                     let left = egui::RectAlign::LEFT_START;
                     if visible(&i18n::t("move_to")) && !page.locked {
                         menu_branch(ui, &i18n::t("move_to"), left, palette, |ui| {
-                            run_menu_action(
-                                ui,
-                                "Workspace root",
-                                "",
-                                Command::MovePage {
-                                    id: page.id.clone(),
-                                    parent: None,
-                                },
-                                palette,
-                                commands,
-                            );
-                            egui::ScrollArea::vertical()
-                                .max_height(screen.height() / 2.0)
-                                .show(ui, |ui| {
-                                    for parent in ws
-                                        .pages
-                                        .iter()
-                                        .filter(|p| p.id != page.id && !p.trashed && !p.archived)
-                                    {
-                                        let mut cursor = parent.parent.as_deref();
-                                        let mut remaining = ws.pages.len();
-                                        while let Some(id) = cursor {
-                                            if id == page.id || remaining == 0 {
-                                                break;
-                                            }
-                                            remaining -= 1;
-                                            cursor = ws.page(id).and_then(|p| p.parent.as_deref());
-                                        }
-                                        if cursor.is_none() {
-                                            run_menu_action(
-                                                ui,
-                                                &parent.title,
-                                                "",
-                                                Command::MovePage {
-                                                    id: page.id.clone(),
-                                                    parent: Some(parent.id.clone()),
-                                                },
-                                                palette,
-                                                commands,
-                                            );
-                                        }
-                                    }
-                                });
+                            render_move_destinations(ui, ws, page, palette, commands);
                         });
                     }
                     if visible(&i18n::t("version_history")) {
@@ -360,6 +318,7 @@ fn run_menu_action(
     if menu_button(ui, label, hint, palette).clicked() {
         commands.push(command);
         commands.push(Command::ClosePageActions);
+        ui.close();
     }
 }
 
@@ -439,7 +398,7 @@ pub(crate) fn render_version_history(
                 return;
             }
 
-            egui::ScrollArea::vertical()
+            crate::ui::autoscroll::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .id_salt("version_list")
                 .max_height(250.0)
@@ -496,7 +455,7 @@ pub(crate) fn render_version_history(
                         .color(palette.text),
                 );
                 ui.add_space(metrics::SPACE_4);
-                egui::ScrollArea::vertical()
+                crate::ui::autoscroll::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .id_salt("version_preview")
                     .max_height(metrics::SPACE_120)
@@ -529,4 +488,57 @@ pub(crate) fn render_version_history(
     {
         commands.push(Command::CloseVersionHistory);
     }
+}
+
+pub(in crate::ui) fn render_move_destinations(
+    ui: &mut egui::Ui,
+    ws: &Workspace,
+    page: &crate::model::Page,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    let screen = ui.ctx().viewport_rect();
+    run_menu_action(
+        ui,
+        "Workspace root",
+        "",
+        Command::MovePage {
+            id: page.id.clone(),
+            parent: None,
+        },
+        palette,
+        commands,
+    );
+    crate::ui::autoscroll::ScrollArea::vertical()
+        .max_height(screen.height() / 2.0)
+        .show(ui, |ui| {
+            for parent in ws
+                .pages
+                .iter()
+                .filter(|p| p.id != page.id && !p.trashed && !p.archived)
+            {
+                let mut cursor = parent.parent.as_deref();
+                let mut remaining = ws.pages.len();
+                while let Some(id) = cursor {
+                    if id == page.id || remaining == 0 {
+                        break;
+                    }
+                    remaining -= 1;
+                    cursor = ws.page(id).and_then(|p| p.parent.as_deref());
+                }
+                if cursor.is_none() {
+                    run_menu_action(
+                        ui,
+                        &parent.title,
+                        "",
+                        Command::MovePage {
+                            id: page.id.clone(),
+                            parent: Some(parent.id.clone()),
+                        },
+                        palette,
+                        commands,
+                    );
+                }
+            }
+        });
 }

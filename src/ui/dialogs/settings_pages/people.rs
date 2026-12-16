@@ -440,7 +440,7 @@ pub(in crate::ui::dialogs) fn render_people_dialog(
             ui.set_width(
                 PEOPLE_DIALOG_WIDTH.min((ctx.viewport_rect().width() - 2.0 * SPACE_24).max(0.0)),
             );
-            egui::ScrollArea::vertical()
+            crate::ui::autoscroll::ScrollArea::vertical()
                 .max_height((ctx.viewport_rect().height() - 2.0 * SPACE_24).max(0.0))
                 .show(ui, |ui| {
                     ui.vertical_centered(|ui| {

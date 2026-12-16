@@ -317,32 +317,12 @@ const GENERAL_ROWS: &[SettingsRow] = &[
     },
 ];
 
-const SIDEBAR_ROWS: &[SettingsRow] = &[
-    SettingsRow {
-        id: "sidebar_library",
-        section: "Shortcuts",
-        title: "Library",
-        description: "Show the workspace library.",
-    },
-    SettingsRow {
-        id: "sidebar_favorites",
-        section: "Shortcuts",
-        title: "Favorites",
-        description: "Show favorite pages.",
-    },
-    SettingsRow {
-        id: "sidebar_private",
-        section: "Shortcuts",
-        title: "Private pages",
-        description: "Show private pages and their page tree.",
-    },
-    SettingsRow {
-        id: "sidebar_invite",
-        section: "Shortcuts",
-        title: "Invite members",
-        description: "Show the invitation shortcut.",
-    },
-];
+const SIDEBAR_ROWS: &[SettingsRow] = &[SettingsRow {
+    id: "sidebar_presets",
+    section: "Tab presets",
+    title: "Tab presets",
+    description: "Manage sidebar tabs, shortcuts, and sections.",
+}];
 
 const OFFLINE_ROWS: &[SettingsRow] = &[
     SettingsRow {

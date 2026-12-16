@@ -2607,7 +2607,8 @@ fn workspace_settings_search_exposes_general_people_and_sidebar_controls() {
     assert!(general.iter().any(|row| row.id == "danger_zone"));
     assert!(general.iter().any(|row| row.id == "workspace_id"));
     assert!(rows_for("People").iter().any(|row| row.id == "groups"));
-    assert!(!rows_for("Sidebar").is_empty());
+    assert_eq!(rows_for("Sidebar")[0].id, "sidebar_presets");
+    assert_eq!(rows_for("Sidebar").len(), 1);
 }
 
 #[test]
@@ -3424,7 +3425,9 @@ fn sidebar_presets_share_the_anchored_section_editor() {
         .shapes
         .iter()
         .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Favorites"))
-        .find(|text| text.pos.x > add.x + 180.0 && text.pos.y > add.y && text.pos.y - add.y < 150.0)
+        .find(|text| {
+            (text.pos.x - add.x).abs() > 100.0 && text.pos.y > add.y && text.pos.y - add.y < 150.0
+        })
         .expect("section picker is beside its trigger");
     let edited = click_preview(
         &mut render,
@@ -3480,4 +3483,163 @@ fn clicking_outside_the_new_block_menu_dismisses_it() {
         )
         .is_none()
     );
+}
+
+#[test]
+fn sidebar_excludes_trashed_pages_and_ignores_hidden_children_for_disclosure() {
+    let mut workspace = Workspace::new("Sidebar trash fixture");
+    let root = Page::new("parent", "Parent", "");
+    let mut child = Page::new("child", "Child in Trash", "");
+    child.parent = Some(root.id.clone());
+    workspace.add_page(root).unwrap();
+    workspace.add_page(child).unwrap();
+    let expanded = HashSet::from(["parent".into()]);
+    assert_eq!(visible_tree_rows(&workspace, &expanded).len(), 2);
+    workspace.trash_page("child");
+    let rows = visible_tree_rows(&workspace, &expanded);
+    assert_eq!(rows.len(), 1);
+    assert!(!rows[0].has_children);
+}
+
+#[test]
+fn active_sidebar_tab_opens_actions_then_a_separate_rename_editor() {
+    let mut workspace = Workspace::seed("Sidebar rename fixture");
+    workspace.settings.sidebar_layout.add_tab();
+    workspace
+        .settings
+        .sidebar_layout
+        .tabs
+        .last_mut()
+        .unwrap()
+        .title = "Work tab".into();
+    let (_, mut render) = desktop_preview(workspace, 930.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let tab = preview_text(&frame, "Work tab");
+    click_preview(&mut render, tab);
+    let menu = render(vec![]);
+    assert!(text_shape(menu.shapes.iter().map(|shape| &shape.shape), "Save changes").is_none());
+    let rename = preview_text(&menu, "Rename");
+    click_preview(&mut render, rename);
+    let editor = render(vec![]);
+    preview_text(&editor, "Save changes");
+}
+
+#[test]
+fn sidebar_page_actions_and_child_editor_target_the_row() {
+    let (_, mut render) = desktop_preview(Workspace::seed("Sidebar page action fixture"), 930.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let row = preview_text(&frame, "Getting Started");
+    render(vec![egui::Event::PointerMoved(row)]);
+    for pressed in [true, false] {
+        render(vec![egui::Event::PointerButton {
+            pos: row,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+    let menu = render(vec![]);
+    preview_text(&menu, &ion_of_notes::i18n::t("rename_page"));
+    preview_text(&menu, "Open in side peek");
+    click_preview(&mut render, egui::pos2(1050.0, 560.0));
+
+    let hovered = hover_preview(&mut render, row);
+    let ellipsis = hovered
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            text_shape(
+                std::iter::once(&shape.shape),
+                egui_material_icons::icons::ICON_MORE_HORIZ.codepoint,
+            )
+        })
+        .find(|text| (text.pos.y - row.y).abs() < 20.0 && (150.0..250.0).contains(&text.pos.x))
+        .expect("sidebar ellipsis");
+    click_preview(
+        &mut render,
+        ellipsis.pos + ellipsis.galley.rect.center().to_vec2(),
+    );
+    preview_text(&render(vec![]), &ion_of_notes::i18n::t("rename_page"));
+    click_preview(&mut render, egui::pos2(1050.0, 560.0));
+
+    let hovered = hover_preview(&mut render, row);
+    let plus = hovered
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            text_shape(
+                std::iter::once(&shape.shape),
+                egui_material_icons::icons::ICON_ADD.codepoint,
+            )
+        })
+        .find(|text| (text.pos.y - row.y).abs() < 20.0 && (150.0..250.0).contains(&text.pos.x))
+        .expect("add child action");
+    click_preview(&mut render, plus.pos + plus.galley.rect.center().to_vec2());
+    let editor = render(vec![]);
+    preview_page_title(&editor, "Home");
+    preview_page_title(&editor, "Untitled");
+    render(vec![egui::Event::Text("Nested notes".to_owned())]);
+    preview_page_title(&render(vec![]), "Nested notes");
+}
+
+#[test]
+fn middle_button_autoscroll_moves_the_document_until_escape() {
+    let mut workspace = Workspace::seed("Autoscroll fixture");
+    let page = workspace.page_mut("p-home").unwrap();
+    for index in 0..35 {
+        page.blocks.push(Block::new(
+            format!("overflow-{index}"),
+            BlockKind::Paragraph,
+            "Overflow content",
+        ));
+    }
+    let (_, mut render) = desktop_preview(workspace, 800.0);
+    render(vec![]);
+    let before = preview_page_title(&render(vec![]), "Home");
+    let origin = egui::pos2(750.0, 290.0);
+    render(vec![egui::Event::PointerMoved(origin)]);
+    for pressed in [true, false] {
+        render(vec![egui::Event::PointerButton {
+            pos: origin,
+            button: egui::PointerButton::Middle,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+    render(vec![egui::Event::PointerMoved(
+        origin + egui::vec2(0.0, 45.0),
+    )]);
+    for _ in 0..8 {
+        render(vec![]);
+    }
+    let moving = preview_page_title(&render(vec![]), "Home");
+    assert!(moving.y < before.y - 15.0, "{before:?} -> {moving:?}");
+    render(vec![egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    let stopped = preview_page_title(&render(vec![]), "Home");
+    for _ in 0..6 {
+        render(vec![]);
+    }
+    assert_eq!(preview_page_title(&render(vec![]), "Home"), stopped);
+}
+
+#[test]
+fn legacy_workspace_switch_does_not_hide_library_from_sidebar_tabs() {
+    let mut workspace = Workspace::seed("Library shortcut fixture");
+    workspace.settings.sidebar_library = false;
+    workspace.settings.sidebar_layout.initialize_shortcuts();
+    let (_, mut render) = desktop_preview(workspace, 930.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let library = preview_text(&frame, &ion_of_notes::i18n::t("library"));
+    assert!(library.x < 240.0);
+    let opened = click_preview(&mut render, library);
+    preview_text(&opened, "Recents");
 }

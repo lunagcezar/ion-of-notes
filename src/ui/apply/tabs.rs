@@ -71,7 +71,12 @@ impl NotionApp {
                         icon: String::new(),
                         parent: None,
                     };
-                    if self.remote.is_remote() && self.dispatch_create_page(draft.clone(), true) {
+                    if self.remote.is_remote()
+                        && self.dispatch_create_page(
+                            draft.clone(),
+                            crate::ui::commands::PeekMode::NewTab,
+                        )
+                    {
                         self.close_overlays();
                         return;
                     }

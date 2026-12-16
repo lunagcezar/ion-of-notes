@@ -35,7 +35,7 @@ pub(super) fn icon_grid(
     }
     let rows = indices.len().div_ceil(ICON_PICKER_COLUMNS);
     let mut picked = None;
-    egui::ScrollArea::vertical()
+    crate::ui::autoscroll::ScrollArea::vertical()
         .auto_shrink([false, true])
         .max_height(max_height)
         .show_rows(ui, ICON_PICKER_ROW_HEIGHT, rows, |ui, range| {

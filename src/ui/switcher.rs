@@ -260,7 +260,7 @@ pub(super) fn render_switcher(
                         ) {
                             commands.push(Command::SetSearchCreatedBy(None));
                         }
-                        egui::ScrollArea::vertical()
+                        crate::ui::autoscroll::ScrollArea::vertical()
                             .max_height(metrics::SPACE_120 * 2.0)
                             .show(ui, |ui| {
                                 for member in spec.members {
@@ -290,7 +290,7 @@ pub(super) fn render_switcher(
                         ) {
                             commands.push(Command::SetSearchIn(None));
                         }
-                        egui::ScrollArea::vertical()
+                        crate::ui::autoscroll::ScrollArea::vertical()
                             .max_height(metrics::SPACE_120 * 2.0)
                             .show(ui, |ui| {
                                 for page in &spec.ws.pages {
@@ -339,7 +339,7 @@ pub(super) fn render_switcher(
                 // Result list.
                 ui.vertical(|ui| {
                     ui.set_width(list_width);
-                    egui::ScrollArea::vertical()
+                    crate::ui::autoscroll::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .max_height(body_height)
                         .show(ui, |ui| {

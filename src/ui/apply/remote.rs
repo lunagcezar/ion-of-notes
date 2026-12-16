@@ -86,14 +86,15 @@ impl NotionApp {
 
     /// Enqueue a page creation. Returns false when the worker is unavailable
     /// or its queue is full, so the caller can fall back to the sync path.
-    pub(crate) fn dispatch_create_page(&mut self, draft: PageDraft, open_in_new_tab: bool) -> bool {
+    pub(crate) fn dispatch_create_page(
+        &mut self,
+        draft: PageDraft,
+        open: crate::ui::commands::PeekMode,
+    ) -> bool {
         let Some(worker) = self.remote.worker.as_ref() else {
             return false;
         };
-        worker.send(RemoteCommand::CreatePage {
-            draft,
-            open_in_new_tab,
-        })
+        worker.send(RemoteCommand::CreatePage { draft, open })
     }
 
     /// Enqueue one invite batch.
@@ -250,27 +251,15 @@ impl NotionApp {
                 }
                 self.finish_remote_commit(now);
             }
-            RemoteResult::CreatePage {
-                result,
-                open_in_new_tab,
-            } => match result {
-                Ok(page) => {
-                    let page = *page;
-                    if open_in_new_tab {
-                        self.open_in_tab(page.id.clone());
-                    } else {
-                        self.current_page = page.id.clone();
-                        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                            *tab = page.id.clone();
-                        }
-                        self.library_open = false;
-                        self.close_overlays();
-                        self.push_history(page.id.clone());
-                    }
-                    self.pending_reload = true;
-                }
+            RemoteResult::CreatePage { result, open } => match result {
+                Ok(page) => self.finish_created_page(*page, open),
                 Err(error) => self.page_status = Some(error),
             },
+            RemoteResult::SidebarShares(result) => {
+                if let Ok(shares) = result {
+                    self.update_sidebar_shares(&shares);
+                }
+            }
             RemoteResult::People(outcome) => self.finish_people_operation(outcome),
             RemoteResult::InviteMembers { invited, errors } => {
                 self.finish_invites(invited, errors);

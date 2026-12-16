@@ -478,7 +478,16 @@ impl NotionApp {
                 (
                     Arc::new(Vec::new()),
                     Access::None,
-                    Arc::new(HashSet::new()),
+                    Arc::new(match client.api() {
+                        crate::app::DesktopApi::Local(_) => client
+                            .list_shares(None)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|share| share.page_id != "*" && share.access != Access::None)
+                            .map(|share| share.page_id)
+                            .collect(),
+                        crate::app::DesktopApi::Remote(_) => HashSet::new(),
+                    }),
                     "Local workspace".to_string(),
                 )
             };
@@ -998,6 +1007,7 @@ impl NotionApp {
 impl eframe::App for NotionApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        super::autoscroll::begin(&ctx);
         super::image_asset::publish(&ctx, &self.workspace.assets);
         if let Some(block_id) = self.demo_text_selection.clone()
             && let Some(page) = self.workspace.page(&self.current_page)
@@ -1359,6 +1369,7 @@ impl eframe::App for NotionApp {
                 self.workspace.clone(),
             )));
         }
+        super::autoscroll::finish(&ctx);
         self.apply_commands(commands, &ctx, frame_before);
         super::render::resize_window_from_edges(&ctx);
 

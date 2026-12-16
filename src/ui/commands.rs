@@ -43,6 +43,7 @@ pub(super) enum SidebarMenu {
     Shortcut,
     Section,
     Tab(String),
+    RenameTab(String),
     AddTab,
     RowSettings {
         section: String,
@@ -155,7 +156,7 @@ pub(super) enum SidebarCmd {
     AddPreset(String),
     RestoreHomeTab,
     ResetPresetTab(String),
-    RenameTab(String, String),
+    RenameTab(String, String, Option<String>),
     EditPreset(Option<String>),
     DiscardPreset,
     SavePreset,
@@ -174,6 +175,7 @@ pub(super) enum SidebarCmd {
 pub(super) enum Command {
     SelectPage(String),
     NewPage(Option<String>),
+    NewSidebarChild(String),
     DeletePage(String),
     RestorePage(String),
     OpenSearch,
@@ -385,6 +387,7 @@ pub(super) enum Command {
     Undo,
     Redo,
     DuplicatePage,
+    DuplicateSidebarPage(String),
     Reload,
     CopyLink,
     CopyPageLink(String),
@@ -483,6 +486,7 @@ pub(super) enum Command {
     ToggleSmallText,
     SetFontStyle(crate::model::PageFont),
     ToggleAvailableOffline,
+    TogglePageOffline(String),
     ToggleLockPage,
     // Search / new-tab window panes (spec-013).
     ToggleHighlightPane,
@@ -531,6 +535,7 @@ impl Command {
                 | Command::OpenLibrary
                 | Command::OpenSettings
                 | Command::Reload
+                | Command::NewSidebarChild(_)
                 | Command::NewPage(_)
                 | Command::DeletePage(_)
                 | Command::RestorePage(_)
@@ -577,7 +582,9 @@ impl Command {
                 | Command::AddRow
                 | Command::DeletePage(_)
                 | Command::MovePage { .. }
+                | Command::NewSidebarChild(_)
                 | Command::NewPage(_)
+                | Command::DuplicateSidebarPage(_)
                 | Command::DuplicatePage
                 | Command::RestoreVersion(_)
                 | Command::SetPageIcon(_)
@@ -647,6 +654,7 @@ impl Command {
         use CommandFamily::*;
         match self {
             Command::SelectPage(_)
+            | Command::NewSidebarChild(_)
             | Command::NewPage(_)
             | Command::DeletePage(_)
             | Command::RestorePage(_)
@@ -748,6 +756,7 @@ impl Command {
             Command::ResetWorkspace
             | Command::Undo
             | Command::Redo
+            | Command::DuplicateSidebarPage(_)
             | Command::DuplicatePage
             | Command::Reload
             | Command::CopyLink
@@ -821,7 +830,7 @@ impl Command {
             | Command::Sidebar(SidebarCmd::AddPreset(_))
             | Command::Sidebar(SidebarCmd::RestoreHomeTab)
             | Command::Sidebar(SidebarCmd::ResetPresetTab(_))
-            | Command::Sidebar(SidebarCmd::RenameTab(_, _))
+            | Command::Sidebar(SidebarCmd::RenameTab(_, _, _))
             | Command::Sidebar(SidebarCmd::EditPreset(_))
             | Command::Sidebar(SidebarCmd::DiscardPreset)
             | Command::Sidebar(SidebarCmd::SavePreset)
@@ -910,6 +919,7 @@ impl Command {
             | Command::CloseVersionHistory
             | Command::SetVersionSelected(_)
             | Command::RestoreVersion(_)
+            | Command::TogglePageOffline(_)
             | Command::ToggleAvailableOffline
             | Command::ToggleLockPage => PageActions,
             Command::CrdtTextChanged { .. } | Command::CrdtCursor { .. } => Crdt,

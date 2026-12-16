@@ -54,7 +54,7 @@ pub(crate) fn render_templates(
             ui.add_space(metrics::SPACE_10);
             ui.separator();
             ui.add_space(metrics::SPACE_10);
-            egui::ScrollArea::vertical()
+            crate::ui::autoscroll::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     for template in templates::catalog() {

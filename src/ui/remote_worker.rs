@@ -18,6 +18,7 @@ use std::thread;
 
 /// One blocking remote operation.
 pub(super) enum RemoteCommand {
+    SidebarShares,
     People(super::people::PeopleOperation),
     Search {
         query: String,
@@ -30,7 +31,7 @@ pub(super) enum RemoteCommand {
     },
     CreatePage {
         draft: PageDraft,
-        open_in_new_tab: bool,
+        open: crate::ui::commands::PeekMode,
     },
     InviteMembers {
         drafts: Vec<MemberDraft>,
@@ -69,6 +70,7 @@ pub(super) enum RemoteCommand {
 
 /// The result of one remote operation.
 pub(super) enum RemoteResult {
+    SidebarShares(Result<Vec<Share>, String>),
     People(super::people::PeopleOutcome),
     Search {
         query: String,
@@ -83,7 +85,7 @@ pub(super) enum RemoteResult {
     },
     CreatePage {
         result: Result<Box<Page>, String>,
-        open_in_new_tab: bool,
+        open: crate::ui::commands::PeekMode,
     },
     InviteMembers {
         invited: usize,
@@ -177,16 +179,16 @@ fn run(
                         .map_err(|error| error.to_string()),
                 ),
             },
-            RemoteCommand::CreatePage {
-                draft,
-                open_in_new_tab,
-            } => RemoteResult::CreatePage {
+            RemoteCommand::CreatePage { draft, open } => RemoteResult::CreatePage {
                 result: client
                     .create_page(&draft)
                     .map(Box::new)
                     .map_err(|error| error.to_string()),
-                open_in_new_tab,
+                open,
             },
+            RemoteCommand::SidebarShares => RemoteResult::SidebarShares(
+                client.list_shares(None).map_err(|error| error.to_string()),
+            ),
             RemoteCommand::People(operation) => {
                 RemoteResult::People(operation.execute(&mut client))
             }

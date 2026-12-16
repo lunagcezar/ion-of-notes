@@ -453,6 +453,11 @@ impl NotionApp {
                 }
                 self.version_history_open = false;
             }
+            Command::TogglePageOffline(id) => {
+                if let Some(page) = self.workspace.page_mut(&id) {
+                    page.available_offline = !page.available_offline;
+                }
+            }
             Command::ToggleAvailableOffline => {
                 if let Some(page) = self.current_page_mut() {
                     page.available_offline = !page.available_offline;

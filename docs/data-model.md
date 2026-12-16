@@ -80,8 +80,8 @@ activates the first remaining entry.
 | `active_tab` | `String` | Selected sidebar tab |
 | `sections` | `Vec<SidebarSection>` | Sections assigned to sidebar tabs |
 
-`SidebarSection` has `id`, `title`, `source` (`favorites`, `private` or
-`custom`), `shortcuts`, and `hidden`. `SidebarShortcut` has `id`, `page_id`,
+`SidebarSection` has `id`, `title`, `source` (`favorites`, `private`,
+`shared`, or `custom`), `shortcuts`, and `hidden`. `SidebarShortcut` has `id`, `page_id`,
 `label` and `hidden`. The default layout contains Favorites and Private; a
 custom section owns an explicit shortcut list (spec-062). Each shortcut also stores an opening mode or a Settings destination when applicable. Sections can cap their visible entries. Older layouts get movable built-in shortcuts when customization is first opened.
 

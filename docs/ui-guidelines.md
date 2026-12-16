@@ -218,11 +218,21 @@ right padding explicitly with `ui.add_space(...)`.
   tab an animated label and keep every tab icon visible. Include the
   keyboard shortcut in the tooltip for the first nine tabs.
 - Separate shortcuts from sections with a divider in the sidebar layout editor.
-  Reuse that editor for workspace presets and personal tabs.
+  Reuse that editor for workspace presets and personal tabs. Place the preset
+  catalog beside its layout editor. Sidebar sections and shortcuts own the
+  navigation contents.
+- A click on an inactive sidebar tab selects it. A click on the active tab
+  opens actions. Put name and icon editing in a separate popup.
+- Give sidebar page rows one action menu. Open it through the ellipsis or
+  secondary click. Make the adjacent plus open the child page editor.
 - Use one vertical centerline for window controls, navigation, document tabs
   and the new-tab button. Center each icon inside its own control.
 - In a picker, apply padding at the surface edge and size the filter to the
   content width. Keep a separate text inset and leave room for the clear button.
+
+- Use the desktop autoscroll wrapper for native overflow areas. Middle click
+  anchors the innermost scrollable surface. Pointer distance sets direction
+  and speed. A click, Escape, or focus loss ends autoscroll.
 
 ### 3.5 Glyph and icon centering
 

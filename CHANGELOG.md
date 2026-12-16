@@ -6,6 +6,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Sidebar interaction and autoscroll - spec-218
+
+- Put the sidebar preset catalog beside the reusable layout editor and remove the legacy navigation switches from Settings.
+- Open tab actions from the selected tab and edit its name and Material icon in a separate popup.
+- Exclude trash from sidebar listings and share page actions between the row ellipsis and secondary click. Open new child pages in the centered editor.
+- Enable middle-button autoscroll across desktop overflow areas and stop scrolling on a click, Escape, or focus loss.
+
 ### Sidebar presets and desktop navigation - spec-217
 
 - Show animated sidebar tabs with Material icons and Alt+1 through Alt+9. Customize, rename, and remove personal tabs or add a copy of a published preset.

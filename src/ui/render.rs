@@ -20,4 +20,4 @@ pub use content::{index_cursors, selection_rects};
 pub(crate) use content::{render_content, render_discussion};
 pub(crate) use sidebar::render_sidebar;
 
-pub(in crate::ui) use sidebar::{render_sidebar_customize, sidebar_tab_icon};
+pub(in crate::ui) use sidebar::{render_sidebar_customize, sidebar_icon_picker, sidebar_tab_icon};

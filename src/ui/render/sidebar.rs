@@ -16,9 +16,9 @@ use crate::ui::constants::{
 
 use super::super::commands::{Command, SidebarCmd, SidebarMenu};
 use super::super::icons::{
-    draw_chevron, draw_close, draw_dots, draw_glyph_centered, draw_grid, draw_help, draw_inbox,
-    draw_library, draw_page, draw_page_icon, draw_page_state, draw_person, draw_plus, draw_search,
-    draw_settings, draw_sliders, page_icon_letter,
+    draw_chevron, draw_close, draw_dots, draw_ellipsis, draw_glyph_centered, draw_grid, draw_help,
+    draw_inbox, draw_library, draw_page, draw_page_icon, draw_page_state, draw_person, draw_plus,
+    draw_search, draw_settings, draw_sliders, page_icon_letter,
 };
 use super::super::palette::Palette;
 use super::super::sidebar_rows::TreeRow;
@@ -457,7 +457,7 @@ pub(crate) fn render_sidebar(
     // fixed bottom group (spec-013: sidebar overflow).
     let bottom_reserve = SIDEBAR_BOTTOM_RESERVE;
     let scroll_height = (ui.available_height() - bottom_reserve).max(SIDEBAR_MIN_SCROLL_HEIGHT);
-    egui::ScrollArea::vertical()
+    crate::ui::autoscroll::ScrollArea::vertical()
         .auto_shrink([false, false])
         .max_height(scroll_height)
         .show(ui, |ui| {
@@ -491,6 +491,61 @@ pub(in crate::ui) fn sidebar_tab_icon(tab: &SidebarTab) -> MaterialIcon {
         .map_or(ICON_CLOCK_LOADER_10, |entry| entry.icon)
 }
 
+/// Shared Material icon picker for preset and personal tab metadata.
+pub(in crate::ui) fn sidebar_icon_picker(
+    ui: &mut egui::Ui,
+    tab: &SidebarTab,
+    palette: &Palette,
+) -> Option<Option<String>> {
+    use crate::ui::widgets::{input_field, menu_popup, select_option};
+    let icon = action_button(
+        ui,
+        "",
+        ButtonStyle::Small,
+        Some(sidebar_tab_icon(tab)),
+        palette,
+    )
+    .on_hover_text(i18n::ui_text("Choose tab icon"));
+    if tab.id == "workspace" {
+        return None;
+    }
+    menu_popup(&icon, palette)
+        .show(|ui| {
+            ui.set_width(crate::ui::constants::WORKSPACE_EMOJI_PICKER_WIDTH);
+            let id = ui.scope_id().with("tab_icon_filter");
+            let mut query: String = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+            if input_field(
+                ui,
+                &mut query,
+                &i18n::ui_text("Filter icons..."),
+                ui.available_width(),
+                true,
+                128,
+                palette,
+            )
+            .changed()
+            {
+                ui.data_mut(|data| data.insert_temp(id, query.clone()));
+            }
+            if let Some(icon) = crate::ui::icon_picker::icon_grid(
+                ui,
+                &query,
+                tab.icon.as_deref().unwrap_or_default(),
+                palette,
+                220.0,
+            ) {
+                ui.close();
+                return Some(Some(icon));
+            }
+            if tab.icon.is_some() && select_option(ui, &i18n::ui_text("Reset icon"), false, palette)
+            {
+                return Some(None);
+            }
+            None
+        })
+        .and_then(|popup| popup.inner)
+}
+
 fn render_sidebar_tabs(
     ui: &mut egui::Ui,
     layout: &SidebarLayout,
@@ -520,14 +575,16 @@ fn render_sidebar_tabs(
             };
             let response = response.on_hover_text(tooltip);
             if response.clicked() {
-                commands.push(Command::Sidebar(SidebarCmd::SwitchTab(tab.id.clone())));
-                if customize {
+                if active {
                     open_sidebar_menu(
                         ui,
                         response.rect,
                         SidebarMenu::Tab(tab.id.clone()),
                         commands,
                     );
+                } else {
+                    commands.push(Command::CloseSidebarMenu);
+                    commands.push(Command::Sidebar(SidebarCmd::SwitchTab(tab.id.clone())));
                 }
             }
         }
@@ -712,7 +769,6 @@ fn render_sidebar_default(
     let legacy_home =
         view.sidebar_layout.active_tab == "workspace" && !view.sidebar_layout.shortcuts_initialized;
     if legacy_home
-        && ws.settings.sidebar_library
         && nav_row(
             ui,
             width,
@@ -726,7 +782,6 @@ fn render_sidebar_default(
         commands.push(Command::OpenLibrary);
     }
     if legacy_home
-        && ws.settings.sidebar_settings
         && nav_row(
             ui,
             width,
@@ -751,42 +806,48 @@ fn render_sidebar_default(
         )
     {
         match section.source {
-            SidebarSectionSource::Favorites if ws.settings.sidebar_favorites => {
+            SidebarSectionSource::Favorites | SidebarSectionSource::Shared => {
                 ui.add_space(SECTION_GAP);
-                section_label(ui, &i18n::t("favorites"), palette);
-                let favorites = ws.favorites();
-                if favorites.is_empty() {
-                    section_label(ui, &i18n::t("no_favorites"), palette);
+                let (heading, empty) = if section.source == SidebarSectionSource::Favorites {
+                    ("favorites", Some("no_favorites"))
                 } else {
-                    for page in favorites
-                        .into_iter()
-                        .take(section.entry_limit.unwrap_or(usize::MAX))
-                    {
-                        let selected = view.current_page == page.id && !view.library_open;
-                        let (rect, response) = nav_row_rect(ui, width, selected, palette);
-                        draw_sidebar_page_icon(
-                            ui.painter(),
-                            Rect::from_min_size(
-                                rect.min + Vec2::new(ROW_ICON_INSET, SPACE_8),
-                                Vec2::splat(ICON_SIZE),
-                            ),
-                            page,
-                            palette,
-                        );
-                        ui.painter().text(
-                            rect.min + Vec2::new(ROW_LABEL_INSET, ROW_HEIGHT / 2.0),
-                            Align2::LEFT_CENTER,
-                            &page.title,
-                            FontId::proportional(FONT_ROW),
-                            palette.text,
-                        );
-                        if response.clicked() {
-                            commands.push(Command::SelectPage(page.id.clone()));
-                        }
-                    }
+                    ("shared", None)
+                };
+                section_label(ui, &i18n::t(heading), palette);
+                let pages: Vec<_> = if section.source == SidebarSectionSource::Favorites {
+                    ws.favorites()
+                } else {
+                    ws.pages
+                        .iter()
+                        .filter(|page| {
+                            !page.archived
+                                && !page.trashed
+                                && view.library_shared.contains(&page.id)
+                        })
+                        .collect()
+                };
+                if pages.is_empty()
+                    && let Some(empty) = empty
+                {
+                    section_label(ui, &i18n::t(empty), palette);
+                }
+                for page in pages
+                    .into_iter()
+                    .take(section.entry_limit.unwrap_or(usize::MAX))
+                {
+                    render_sidebar_page_row(
+                        ui,
+                        ws,
+                        page,
+                        PageRowKind::Listed,
+                        width,
+                        view,
+                        palette,
+                        commands,
+                    );
                 }
             }
-            SidebarSectionSource::Private if ws.settings.sidebar_private => {
+            SidebarSectionSource::Private => {
                 ui.add_space(SECTION_GAP);
                 section_label(ui, &i18n::t("private"), palette);
                 render_tree(ui, ws, width, view, palette, commands, section.entry_limit);
@@ -806,11 +867,9 @@ fn render_sidebar_default(
                     .iter()
                     .filter(|shortcut| {
                         !shortcut.hidden
-                            && match shortcut.page_id.as_str() {
-                                "nav:library" => ws.settings.sidebar_library,
-                                "nav:settings" => ws.settings.sidebar_settings,
-                                _ => true,
-                            }
+                            && ws
+                                .page(&shortcut.page_id)
+                                .is_none_or(|page| !page.archived && !page.trashed)
                     })
                     .take(section.entry_limit.unwrap_or(usize::MAX))
                 {
@@ -818,6 +877,21 @@ fn render_sidebar_default(
                         .page_id
                         .strip_prefix("nav:")
                         .and_then(NavShortcut::from_id);
+                    if nav.is_none()
+                        && let Some(page) = ws.page(&shortcut.page_id)
+                    {
+                        render_sidebar_page_row(
+                            ui,
+                            ws,
+                            page,
+                            PageRowKind::Shortcut(shortcut),
+                            width,
+                            view,
+                            palette,
+                            commands,
+                        );
+                        continue;
+                    }
                     let (rect, response) = ui.allocate_exact_size(
                         Vec2::new(width, SIDEBAR_SHORTCUT_HEIGHT),
                         Sense::click(),
@@ -855,26 +929,6 @@ fn render_sidebar_default(
                         if response.clicked() {
                             open_shortcut(shortcut, Some(nav), ws, commands);
                         }
-                    } else if let Some(page) = ws.page(&shortcut.page_id) {
-                        draw_sidebar_page_icon(
-                            ui.painter(),
-                            Rect::from_min_size(
-                                rect.min + Vec2::new(ROW_ICON_INSET, SPACE_6),
-                                Vec2::splat(ICON_SIZE),
-                            ),
-                            page,
-                            palette,
-                        );
-                        ui.painter().text(
-                            rect.min + Vec2::new(ROW_LABEL_INSET, SPACE_14),
-                            Align2::LEFT_CENTER,
-                            shortcut_title(shortcut, ws, None),
-                            FontId::proportional(FONT_ROW),
-                            palette.text,
-                        );
-                        if response.clicked() {
-                            open_shortcut(shortcut, None, ws, commands);
-                        }
                     } else {
                         ui.painter().text(
                             rect.min + Vec2::new(ROW_LABEL_INSET, SPACE_14),
@@ -886,7 +940,6 @@ fn render_sidebar_default(
                     }
                 }
             }
-            _ => {}
         }
     }
 }
@@ -1138,7 +1191,23 @@ fn render_tree(
     commands: &mut Vec<Command>,
     limit: Option<usize>,
 ) {
-    let rows = &view.tree_rows[..limit.unwrap_or(usize::MAX).min(view.tree_rows.len())];
+    let private_rows: Vec<_> = {
+        let mut shared_depth = None;
+        view.tree_rows
+            .iter()
+            .filter(|row| {
+                if shared_depth.is_some_and(|depth| row.depth <= depth) {
+                    shared_depth = None;
+                }
+                if shared_depth.is_none() && view.library_shared.contains(&row.page_id) {
+                    shared_depth = Some(row.depth);
+                }
+                shared_depth.is_none()
+            })
+            .take(limit.unwrap_or(usize::MAX))
+            .collect()
+    };
+    let rows = private_rows.as_slice();
     let clip = ui.clip_rect();
     let row_height = SIDEBAR_SHORTCUT_HEIGHT;
     let mut index = 0;
@@ -1154,63 +1223,230 @@ fn render_tree(
             ui.allocate_space(Vec2::new(width, (rows.len() - index) as f32 * row_height));
             break;
         }
-        let row = &rows[index];
+        let row = rows[index];
         if let Some(page) = ws.page(&row.page_id) {
-            render_tree_row(ui, page, row, width, view, palette, commands);
+            render_sidebar_page_row(
+                ui,
+                ws,
+                page,
+                PageRowKind::Tree(row),
+                width,
+                view,
+                palette,
+                commands,
+            );
         }
         index += 1;
     }
 }
 
+enum PageRowKind<'a> {
+    Listed,
+    Tree(&'a TreeRow),
+    Shortcut(&'a crate::model::SidebarShortcut),
+}
+
 #[allow(clippy::too_many_arguments)]
-fn render_tree_row(
+fn render_sidebar_page_row(
     ui: &mut egui::Ui,
+    ws: &Workspace,
     page: &crate::model::Page,
-    row: &TreeRow,
+    kind: PageRowKind<'_>,
     width: f32,
     view: &ViewState,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let indent = ROW_ICON_INSET + row.depth as f32 * ICON_SIZE;
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(width, SIDEBAR_SHORTCUT_HEIGHT), Sense::click());
-    let fill = if view.current_page == page.id && !view.library_open {
-        palette.selected
-    } else if response.hovered() {
-        palette.hover
-    } else {
-        Color32::TRANSPARENT
+    use crate::ui::widgets::{menu_popup, popover_frame};
+
+    let tree = match kind {
+        PageRowKind::Tree(row) => Some(row),
+        _ => None,
     };
-    if fill != Color32::TRANSPARENT {
+    let has_children = tree.is_some_and(|row| row.has_children)
+        && ws.children(Some(&page.id)).iter().any(|child| {
+            !child.archived && !child.trashed && !view.library_shared.contains(&child.id)
+        });
+    let title = match kind {
+        PageRowKind::Shortcut(shortcut) => {
+            std::borrow::Cow::Owned(shortcut_title(shortcut, ws, None))
+        }
+        _ => std::borrow::Cow::Borrowed(page.title.as_str()),
+    };
+    let (rect, row) =
+        ui.allocate_exact_size(Vec2::new(width, SIDEBAR_SHORTCUT_HEIGHT), Sense::click());
+    let pointed = ui.rect_contains_pointer(rect);
+    let shown = pointed || row.has_focus();
+    if view.current_page == page.id && !view.library_open || pointed {
+        let fill = if view.current_page == page.id && !view.library_open {
+            palette.selected
+        } else {
+            palette.hover
+        };
         ui.painter()
             .rect_filled(rect, CornerRadius::same(ROW_RADIUS), fill);
     }
-    let glyph_rect = Rect::from_min_size(
-        rect.min + Vec2::new(indent, SPACE_6),
+    let trailing = if shown { SPACE_46 } else { SPACE_8 };
+    let indent = (ROW_ICON_INSET + tree.map_or(0, |row| row.depth) as f32 * ICON_SIZE)
+        .min((width - trailing - SPACE_24).max(ROW_ICON_INSET));
+    let glyph = Rect::from_center_size(
+        Pos2::new(rect.left() + indent + ICON_SIZE / 2.0, rect.center().y),
         Vec2::splat(ICON_SIZE),
     );
-    if row.has_children {
-        draw_chevron(ui.painter(), glyph_rect, row.open, palette.muted);
+    if let Some(branch) = tree.filter(|_| has_children) {
+        draw_chevron(ui.painter(), glyph, branch.open, palette.muted);
     } else {
-        draw_sidebar_page_icon(ui.painter(), glyph_rect, page, palette);
+        draw_sidebar_page_icon(ui.painter(), glyph, page, palette);
     }
-    ui.painter().text(
-        rect.min + Vec2::new(indent + SPACE_24, SPACE_14),
-        Align2::LEFT_CENTER,
-        &page.title,
-        FontId::proportional(FONT_ROW),
+    let left = rect.left() + indent + SPACE_24;
+    let label = egui::WidgetText::from(egui::RichText::new(title.as_ref()).size(FONT_ROW))
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            (rect.right() - trailing - left).max(1.0),
+            egui::FontSelection::Default,
+        );
+    ui.painter().galley(
+        Pos2::new(left, rect.center().y - label.size().y / 2.0),
+        label,
         palette.text,
     );
-    if response.clicked() {
-        let on_chevron = response
-            .interact_pointer_pos()
-            .map(|pos| glyph_rect.contains(pos))
-            .unwrap_or(false);
-        if row.has_children && on_chevron {
+    row.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, row.enabled(), title.as_ref())
+    });
+
+    let button_rect = |offset: f32| {
+        Rect::from_center_size(
+            Pos2::new(rect.right() - offset, rect.center().y),
+            Vec2::splat(SPACE_22),
+        )
+    };
+    let more_rect = button_rect(SPACE_12);
+    let plus_rect = button_rect(SPACE_34);
+    // Register the ellipsis while its popup is open so its anchor survives
+    // moving the cursor away from the row into the popup.
+    let more = ui.interact(more_rect, row.id.with("actions"), Sense::click());
+    let menu_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
+    if shown || more.has_focus() || menu_open {
+        let more = more.on_hover_text(i18n::t("more"));
+        draw_ellipsis(ui.painter(), more_rect.shrink(SPACE_4), palette.muted);
+        menu_popup(&more, palette)
+            .align(egui::RectAlign::RIGHT_START)
+            .show(|ui| {
+                sidebar_page_actions(ui, ws, page, palette, commands);
+            });
+    }
+    if shown && !page.locked {
+        let plus = ui
+            .interact(plus_rect, row.id.with("add_child"), Sense::click())
+            .on_hover_text(i18n::t("add_subpage"));
+        draw_plus(ui.painter(), plus_rect.shrink(SPACE_4), palette.muted);
+        if plus.clicked() {
+            commands.push(Command::NewSidebarChild(page.id.clone()));
+        }
+    }
+    egui::Popup::context_menu(&row)
+        .frame(popover_frame(palette))
+        .show(|ui| {
+            sidebar_page_actions(ui, ws, page, palette, commands);
+        });
+    if row.clicked() {
+        if has_children
+            && row
+                .interact_pointer_pos()
+                .is_some_and(|pos| glyph.contains(pos))
+        {
             commands.push(Command::Sidebar(SidebarCmd::ToggleExpand(page.id.clone())));
+        } else if ui.input(|input| input.modifiers.alt) {
+            commands.push(Command::OpenShortcutPeek(
+                page.id.clone(),
+                super::super::commands::PeekMode::Side,
+            ));
+        } else if let PageRowKind::Shortcut(shortcut) = kind {
+            open_shortcut(shortcut, None, ws, commands);
         } else {
             commands.push(Command::SelectPage(page.id.clone()));
+        }
+    }
+}
+
+fn sidebar_page_actions(
+    ui: &mut egui::Ui,
+    ws: &Workspace,
+    page: &crate::model::Page,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    use crate::ui::commands::{NewTabChoice, PeekMode};
+    use crate::ui::widgets::{menu_branch, menu_button, menu_heading, toggle_button};
+    ui.set_width(220.0);
+    menu_heading(ui, &page.title, palette);
+    let id = &page.id;
+    let favorite = i18n::t(if page.favorite {
+        "remove_from_favorites"
+    } else {
+        "add_to_favorites"
+    });
+    if menu_button(ui, &favorite, "", palette).clicked() {
+        commands.push(Command::Sidebar(SidebarCmd::ToggleFavorite(id.clone())));
+        ui.close();
+    }
+    if toggle_button(
+        ui,
+        &i18n::t("available_offline"),
+        page.available_offline,
+        palette,
+    )
+    .clicked()
+    {
+        commands.push(Command::TogglePageOffline(id.clone()));
+    }
+    ui.separator();
+    let mut actions = vec![(i18n::t("copy_link"), Command::CopyPageLink(id.clone()))];
+    if !page.locked {
+        actions.extend([
+            (
+                i18n::t("duplicate"),
+                Command::DuplicateSidebarPage(id.clone()),
+            ),
+            (i18n::t("rename_page"), Command::BeginRenamePage(id.clone())),
+        ]);
+    }
+    for (label, command) in actions {
+        if menu_button(ui, &label, "", palette).clicked() {
+            commands.push(command);
+            ui.close();
+        }
+    }
+    if !page.locked {
+        menu_branch(
+            ui,
+            &i18n::t("move_to"),
+            egui::RectAlign::RIGHT_START,
+            palette,
+            |ui| {
+                crate::ui::dialogs::render_move_destinations(ui, ws, page, palette, commands);
+            },
+        );
+        if menu_button(ui, &i18n::t("move_to_trash"), "", palette).clicked() {
+            commands.push(Command::DeletePage(id.clone()));
+            ui.close();
+        }
+    }
+    ui.separator();
+    for (label, command) in [
+        (
+            "Open in new tab",
+            Command::ActivateNewTab(NewTabChoice::Page(id.clone())),
+        ),
+        (
+            "Open in side peek",
+            Command::OpenShortcutPeek(id.clone(), PeekMode::Side),
+        ),
+    ] {
+        if menu_button(ui, &i18n::ui_text(label), "", palette).clicked() {
+            commands.push(command);
+            ui.close();
         }
     }
 }

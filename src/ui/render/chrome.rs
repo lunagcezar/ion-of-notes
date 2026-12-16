@@ -247,7 +247,7 @@ pub(crate) fn render_title_bar(
         if !hide_tabs && available > 0.0 && !view.tabs.is_empty() {
             let tab_width =
                 (view.tabs.len() as f32 * (TAB_WIDTH + TAB_GAP + SPACE_2)).min(available);
-            egui::ScrollArea::horizontal()
+            crate::ui::autoscroll::ScrollArea::horizontal()
                 .id_salt("title_tabs")
                 .max_width(tab_width)
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)

@@ -43,6 +43,7 @@ fn tree_fingerprint(workspace: &Workspace, expanded: &HashSet<String>) -> u64 {
         page.id.hash(&mut hasher);
         page.parent.hash(&mut hasher);
         page.archived.hash(&mut hasher);
+        page.trashed.hash(&mut hasher);
     }
     let mut expanded: Vec<&str> = expanded.iter().map(String::as_str).collect();
     expanded.sort_unstable();
@@ -52,7 +53,7 @@ fn tree_fingerprint(workspace: &Workspace, expanded: &HashSet<String>) -> u64 {
     hasher.finish()
 }
 
-/// Flatten the expanded, non-archived page tree in display order.
+/// Flatten the expanded, active page tree in display order.
 pub fn visible_tree_rows(workspace: &Workspace, expanded: &HashSet<String>) -> Vec<TreeRow> {
     let mut rows = Vec::new();
     collect(workspace, None, 0, expanded, &mut rows);
@@ -67,10 +68,13 @@ fn collect(
     rows: &mut Vec<TreeRow>,
 ) {
     for page in workspace.children(parent) {
-        if page.archived {
+        if page.archived || page.trashed {
             continue;
         }
-        let has_children = !workspace.children(Some(&page.id)).is_empty();
+        let has_children = workspace
+            .children(Some(&page.id))
+            .iter()
+            .any(|child| !child.archived && !child.trashed);
         let open = expanded.contains(&page.id);
         rows.push(TreeRow {
             page_id: page.id.clone(),

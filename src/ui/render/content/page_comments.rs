@@ -338,7 +338,7 @@ pub(super) fn render_block_comments_popup(
                             .color(palette.muted),
                     );
                 } else {
-                    egui::ScrollArea::vertical()
+                    crate::ui::autoscroll::ScrollArea::vertical()
                         .max_height(COMMENT_POPOVER_MAX_HEIGHT)
                         .show(ui, |ui| {
                             for thread in &block_threads {
@@ -690,7 +690,7 @@ pub(crate) fn render_discussion(
     // edge so a discussion can always be answered in the side peek (spec-173).
     let list_height =
         (ui.available_height() - DISCUSSION_LIST_RESERVE).max(DISCUSSION_LIST_MIN_HEIGHT);
-    egui::ScrollArea::vertical()
+    crate::ui::autoscroll::ScrollArea::vertical()
         .max_height(list_height)
         .auto_shrink([false, true])
         .show(ui, |ui| {

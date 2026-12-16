@@ -336,10 +336,20 @@ pub(crate) fn render_sidebar_menu(
     let pos = anchor.map_or(
         Pos2::new(screen.left() + SPACE_12, screen.top() + fallback_y),
         |rect| {
-            if matches!(menu, SidebarMenu::Tab(_) | SidebarMenu::AddTab) {
+            if matches!(
+                menu,
+                SidebarMenu::Tab(_) | SidebarMenu::RenameTab(_) | SidebarMenu::AddTab
+            ) {
                 Pos2::new(rect.left(), rect.bottom() + SPACE_4)
             } else {
-                Pos2::new(rect.right() + SPACE_4, rect.top())
+                let popup_width = POPOVER_SIDEBAR_WIDTH + SPACE_18;
+                let right = rect.right() + SPACE_4;
+                let x = if right + popup_width <= screen.right() {
+                    right
+                } else {
+                    (rect.left() - popup_width - SPACE_4).max(screen.left())
+                };
+                Pos2::new(x, rect.top())
             }
         },
     );
@@ -357,211 +367,241 @@ pub(crate) fn render_sidebar_menu(
         .collapsible(false)
         .resizable(false)
         .fixed_pos(pos)
-        .max_height((screen.bottom() - pos.y - SPACE_14).max(150.0))
-        .vscroll(true)
         .default_width(POPOVER_SIDEBAR_WIDTH)
         .frame(popover_frame_compact(palette))
         .show(ctx, |ui| {
-            ui.set_width(POPOVER_SIDEBAR_WIDTH);
-            let title = match menu {
-                SidebarMenu::Shortcut => "Add shortcut",
-                SidebarMenu::Section => "Add section",
-                SidebarMenu::RowSettings { .. } => "Row settings",
-                SidebarMenu::Tab(_) => "Sidebar tab",
-                SidebarMenu::AddTab => "Add tab",
-            };
-            ui.label(
-                egui::RichText::new(title)
-                    .size(FONT_CAPTION)
-                    .strong()
-                    .color(palette.text),
-            );
-            ui.add_space(SPACE_4);
-            match menu {
-                SidebarMenu::Shortcut => {
-                    let mut query: String =
-                        ctx.data(|data| data.get_temp(query_id).unwrap_or_default());
-                    if crate::ui::widgets::input_field(
-                        ui,
-                        &mut query,
-                        &crate::i18n::ui_text("Search shortcuts..."),
-                        ui.available_width(),
-                        false,
-                        256,
-                        palette,
-                    )
-                    .changed()
-                    {
-                        ctx.data_mut(|data| data.insert_temp(query_id, query.clone()));
-                    }
-                    let query = query.trim().to_lowercase();
-                    let matches =
-                        |label: &str| query.is_empty() || label.to_lowercase().contains(&query);
-                    if matches("New page")
-                        && menu_button(ui, "New page", "Ctrl+N", palette).clicked()
-                    {
-                        commands.push(Command::NewPage(None));
-                        commands.push(Command::CloseSidebarMenu);
-                    }
-                    for label in ["New chat", "New meeting note", "New database", "New agent"] {
-                        if matches(label) {
-                            menu_button(ui, label, "soon", palette);
-                        }
-                    }
-                    ui.separator();
-                    for (label, id) in [
-                        ("Settings", "nav:settings"),
-                        ("Library", "nav:library"),
-                        ("Inbox", "nav:inbox"),
-                    ] {
-                        if matches(label) && menu_button(ui, label, "", palette).clicked() {
-                            commands.push(Command::AddSidebarShortcut(
-                                id.to_string(),
-                                label.to_string(),
-                            ));
-                            commands.push(Command::CloseSidebarMenu);
-                        }
-                    }
-                    ui.separator();
+            crate::ui::autoscroll::ScrollArea::vertical()
+                .max_height((screen.bottom() - pos.y - SPACE_14).max(150.0))
+                .show(ui, |ui| {
+                    ui.set_width(POPOVER_SIDEBAR_WIDTH);
+                    let title = match menu {
+                        SidebarMenu::Shortcut => "Add shortcut",
+                        SidebarMenu::Section => "Add section",
+                        SidebarMenu::RowSettings { .. } => "Row settings",
+                        SidebarMenu::Tab(_) => "Sidebar tab",
+                        SidebarMenu::RenameTab(_) => "Rename tab",
+                        SidebarMenu::AddTab => "Add tab",
+                    };
                     ui.label(
-                        egui::RichText::new("Pages")
-                            .size(FONT_MICRO)
-                            .color(palette.muted),
+                        egui::RichText::new(title)
+                            .size(FONT_CAPTION)
+                            .strong()
+                            .color(palette.text),
                     );
-                    for page in ws.pages.iter().filter(|page| matches(&page.title)) {
-                        if menu_button(ui, &page.title, "", palette).clicked() {
-                            commands.push(Command::AddSidebarShortcut(
-                                page.id.clone(),
-                                page.title.clone(),
-                            ));
-                            commands.push(Command::CloseSidebarMenu);
-                        }
-                    }
-                }
-                SidebarMenu::Section => {
-                    let mut query: String =
-                        ctx.data(|data| data.get_temp(query_id).unwrap_or_default());
-                    if crate::ui::widgets::input_field(
-                        ui,
-                        &mut query,
-                        &crate::i18n::ui_text("Search sections..."),
-                        ui.available_width(),
-                        false,
-                        256,
-                        palette,
-                    )
-                    .changed()
-                    {
-                        ctx.data_mut(|data| data.insert_temp(query_id, query.clone()));
-                    }
-                    let query = query.trim().to_lowercase();
-                    let matches =
-                        |label: &str| query.is_empty() || label.to_lowercase().contains(&query);
-                    let items: &[(&str, crate::model::SidebarSectionSource)] = &[
-                        ("Favorites", crate::model::SidebarSectionSource::Favorites),
-                        ("Private", crate::model::SidebarSectionSource::Private),
-                        ("Blank section", crate::model::SidebarSectionSource::Custom),
-                        ("Recents", crate::model::SidebarSectionSource::Custom),
-                        ("Shared", crate::model::SidebarSectionSource::Custom),
-                        ("Pinned", crate::model::SidebarSectionSource::Custom),
-                        ("Chats", crate::model::SidebarSectionSource::Custom),
-                        ("Agents", crate::model::SidebarSectionSource::Custom),
-                        (
-                            "Upcoming events",
-                            crate::model::SidebarSectionSource::Custom,
-                        ),
-                        (
-                            "AI Meeting Notes",
-                            crate::model::SidebarSectionSource::Custom,
-                        ),
-                        ("Developer", crate::model::SidebarSectionSource::Custom),
-                    ];
-                    for (label, source) in items {
-                        if matches(label) && menu_button(ui, label, "", palette).clicked() {
-                            commands
-                                .push(Command::AddSidebarSection((*label).to_string(), *source));
-                            commands.push(Command::CloseSidebarMenu);
-                        }
-                    }
-                }
-                SidebarMenu::RowSettings { section, shortcut } => {
-                    sidebar_row_menu(
-                        ui,
-                        layout,
-                        preset.is_some(),
-                        section,
-                        shortcut.as_deref(),
-                        palette,
-                        commands,
-                    );
-                }
-                SidebarMenu::Tab(id) => {
-                    if let Some(tab) = layout.tabs.iter().find(|tab| &tab.id == id) {
-                        sidebar_tab_menu(
-                            ui,
-                            tab,
-                            layout.tabs.len() > 1,
-                            &ws.settings.sidebar_presets,
-                            palette,
-                            commands,
-                        );
-                    }
-                }
-                SidebarMenu::AddTab => {
-                    if menu_button(ui, &crate::i18n::ui_text("New personal tab"), "", palette)
-                        .clicked()
-                    {
-                        commands.extend([
-                            Command::Sidebar(SidebarCmd::AddTab),
-                            Command::CloseSidebarMenu,
-                        ]);
-                    }
-                    if !layout.tabs.iter().any(|tab| tab.id == "workspace")
-                        && menu_button(ui, &crate::i18n::ui_text("Restore Home tab"), "", palette)
-                            .clicked()
-                    {
-                        commands.extend([
-                            Command::Sidebar(SidebarCmd::RestoreHomeTab),
-                            Command::CloseSidebarMenu,
-                        ]);
-                    }
-                    let mut available = ws
-                        .settings
-                        .sidebar_presets
-                        .iter()
-                        .filter(|preset| {
-                            !layout
-                                .tabs
-                                .iter()
-                                .any(|tab| tab.preset_id.as_deref() == Some(&preset.id))
-                        })
-                        .peekable();
-                    if available.peek().is_some() {
-                        ui.separator();
-                        menu_heading(ui, &crate::i18n::ui_text("Workspace presets"), palette);
-                    }
-                    for preset in available {
-                        if let Some(tab) = preset.tab()
-                            && menu_button(
+                    ui.add_space(SPACE_4);
+                    match menu {
+                        SidebarMenu::Shortcut => {
+                            let mut query: String =
+                                ctx.data(|data| data.get_temp(query_id).unwrap_or_default());
+                            if crate::ui::widgets::input_field(
                                 ui,
-                                &tab.title,
-                                if preset.is_default {
-                                    "Default"
-                                } else {
-                                    "Optional"
-                                },
+                                &mut query,
+                                &crate::i18n::ui_text("Search shortcuts..."),
+                                ui.available_width(),
+                                false,
+                                256,
+                                palette,
+                            )
+                            .changed()
+                            {
+                                ctx.data_mut(|data| data.insert_temp(query_id, query.clone()));
+                            }
+                            let query = query.trim().to_lowercase();
+                            let matches = |label: &str| {
+                                query.is_empty() || label.to_lowercase().contains(&query)
+                            };
+                            if matches("New page")
+                                && menu_button(ui, "New page", "Ctrl+N", palette).clicked()
+                            {
+                                commands.push(Command::NewPage(None));
+                                commands.push(Command::CloseSidebarMenu);
+                            }
+                            for label in
+                                ["New chat", "New meeting note", "New database", "New agent"]
+                            {
+                                if matches(label) {
+                                    menu_button(ui, label, "soon", palette);
+                                }
+                            }
+                            ui.separator();
+                            for (label, id) in [
+                                ("Settings", "nav:settings"),
+                                ("Library", "nav:library"),
+                                ("Inbox", "nav:inbox"),
+                            ] {
+                                if matches(label) && menu_button(ui, label, "", palette).clicked() {
+                                    commands.push(Command::AddSidebarShortcut(
+                                        id.to_string(),
+                                        label.to_string(),
+                                    ));
+                                    commands.push(Command::CloseSidebarMenu);
+                                }
+                            }
+                            ui.separator();
+                            ui.label(
+                                egui::RichText::new("Pages")
+                                    .size(FONT_MICRO)
+                                    .color(palette.muted),
+                            );
+                            for page in ws.pages.iter().filter(|page| {
+                                !page.trashed && !page.archived && matches(&page.title)
+                            }) {
+                                if menu_button(ui, &page.title, "", palette).clicked() {
+                                    commands.push(Command::AddSidebarShortcut(
+                                        page.id.clone(),
+                                        page.title.clone(),
+                                    ));
+                                    commands.push(Command::CloseSidebarMenu);
+                                }
+                            }
+                        }
+                        SidebarMenu::Section => {
+                            let mut query: String =
+                                ctx.data(|data| data.get_temp(query_id).unwrap_or_default());
+                            if crate::ui::widgets::input_field(
+                                ui,
+                                &mut query,
+                                &crate::i18n::ui_text("Search sections..."),
+                                ui.available_width(),
+                                false,
+                                256,
+                                palette,
+                            )
+                            .changed()
+                            {
+                                ctx.data_mut(|data| data.insert_temp(query_id, query.clone()));
+                            }
+                            let query = query.trim().to_lowercase();
+                            let matches = |label: &str| {
+                                query.is_empty() || label.to_lowercase().contains(&query)
+                            };
+                            let items: &[(&str, crate::model::SidebarSectionSource)] = &[
+                                ("Favorites", crate::model::SidebarSectionSource::Favorites),
+                                ("Private", crate::model::SidebarSectionSource::Private),
+                                ("Blank section", crate::model::SidebarSectionSource::Custom),
+                                ("Recents", crate::model::SidebarSectionSource::Custom),
+                                ("Shared", crate::model::SidebarSectionSource::Shared),
+                                ("Pinned", crate::model::SidebarSectionSource::Custom),
+                                ("Chats", crate::model::SidebarSectionSource::Custom),
+                                ("Agents", crate::model::SidebarSectionSource::Custom),
+                                (
+                                    "Upcoming events",
+                                    crate::model::SidebarSectionSource::Custom,
+                                ),
+                                (
+                                    "AI Meeting Notes",
+                                    crate::model::SidebarSectionSource::Custom,
+                                ),
+                                ("Developer", crate::model::SidebarSectionSource::Custom),
+                            ];
+                            for (label, source) in items {
+                                if matches(label) && menu_button(ui, label, "", palette).clicked() {
+                                    commands.push(Command::AddSidebarSection(
+                                        (*label).to_string(),
+                                        *source,
+                                    ));
+                                    commands.push(Command::CloseSidebarMenu);
+                                }
+                            }
+                        }
+                        SidebarMenu::RowSettings { section, shortcut } => {
+                            sidebar_row_menu(
+                                ui,
+                                layout,
+                                preset.is_some(),
+                                section,
+                                shortcut.as_deref(),
+                                palette,
+                                commands,
+                            );
+                        }
+                        SidebarMenu::Tab(id) => {
+                            if let Some(tab) = layout.tabs.iter().find(|tab| &tab.id == id) {
+                                sidebar_tab_menu(
+                                    ui,
+                                    tab,
+                                    layout.tabs.len() > 1,
+                                    &ws.settings.sidebar_presets,
+                                    palette,
+                                    commands,
+                                );
+                            }
+                        }
+                        SidebarMenu::RenameTab(id) => {
+                            if let Some(tab) = layout.tabs.iter().find(|tab| &tab.id == id) {
+                                sidebar_rename_tab(ui, tab, palette, commands);
+                            }
+                        }
+                        SidebarMenu::AddTab => {
+                            if menu_button(
+                                ui,
+                                &crate::i18n::ui_text("New personal tab"),
+                                "",
                                 palette,
                             )
                             .clicked()
-                        {
-                            commands.extend([
-                                Command::Sidebar(SidebarCmd::AddPreset(preset.id.clone())),
-                                Command::CloseSidebarMenu,
-                            ]);
+                            {
+                                commands.extend([
+                                    Command::Sidebar(SidebarCmd::AddTab),
+                                    Command::CloseSidebarMenu,
+                                ]);
+                            }
+                            if !layout.tabs.iter().any(|tab| tab.id == "workspace")
+                                && menu_button(
+                                    ui,
+                                    &crate::i18n::ui_text("Restore Home tab"),
+                                    "",
+                                    palette,
+                                )
+                                .clicked()
+                            {
+                                commands.extend([
+                                    Command::Sidebar(SidebarCmd::RestoreHomeTab),
+                                    Command::CloseSidebarMenu,
+                                ]);
+                            }
+                            let mut available = ws
+                                .settings
+                                .sidebar_presets
+                                .iter()
+                                .filter(|preset| {
+                                    !layout
+                                        .tabs
+                                        .iter()
+                                        .any(|tab| tab.preset_id.as_deref() == Some(&preset.id))
+                                })
+                                .peekable();
+                            if available.peek().is_some() {
+                                ui.separator();
+                                menu_heading(
+                                    ui,
+                                    &crate::i18n::ui_text("Workspace presets"),
+                                    palette,
+                                );
+                            }
+                            for preset in available {
+                                if let Some(tab) = preset.tab()
+                                    && menu_button(
+                                        ui,
+                                        &tab.title,
+                                        if preset.is_default {
+                                            "Default"
+                                        } else {
+                                            "Optional"
+                                        },
+                                        palette,
+                                    )
+                                    .clicked()
+                                {
+                                    commands.extend([
+                                        Command::Sidebar(SidebarCmd::AddPreset(preset.id.clone())),
+                                        Command::CloseSidebarMenu,
+                                    ]);
+                                }
+                            }
                         }
                     }
-                }
-            }
+                });
         });
     if let Some(inner) = resp
         && !commands
@@ -571,9 +611,9 @@ pub(crate) fn render_sidebar_menu(
         && !egui::Popup::is_any_open(ctx)
         && ctx.input(|i| i.pointer.any_click())
         && ctx.input(|i| {
-            i.pointer
-                .interact_pos()
-                .is_some_and(|p| !inner.response.rect.contains(p))
+            i.pointer.interact_pos().is_some_and(|p| {
+                !inner.response.rect.contains(p) && anchor.is_none_or(|anchor| !anchor.contains(p))
+            })
         })
     {
         commands.push(Command::CloseSidebarMenu);
@@ -588,30 +628,11 @@ fn sidebar_tab_menu(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let rename_id = ui.scope_id().with(("rename_tab", &tab.id));
-    let mut name = ui
-        .data(|data| data.get_temp(rename_id))
-        .unwrap_or_else(|| tab.title.clone());
-    let response = crate::ui::widgets::input_field(
-        ui,
-        &mut name,
-        &crate::i18n::ui_text("Tab name"),
-        ui.available_width(),
-        false,
-        80,
-        palette,
-    );
-    if response.changed() {
-        ui.data_mut(|data| data.insert_temp(rename_id, name.clone()));
-    }
-    if menu_button(ui, &crate::i18n::ui_text("Rename"), "", palette).clicked()
-        || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)))
-    {
-        commands.extend([
-            Command::Sidebar(SidebarCmd::RenameTab(tab.id.clone(), name)),
-            Command::CloseSidebarMenu,
-        ]);
-        ui.data_mut(|data| data.remove_temp::<String>(rename_id));
+    if menu_button(ui, &crate::i18n::ui_text("Rename"), "", palette).clicked() {
+        ui.data_mut(|data| data.remove::<crate::model::SidebarTab>(rename_draft_id(&tab.id)));
+        commands.push(Command::OpenSidebarMenu(SidebarMenu::RenameTab(
+            tab.id.clone(),
+        )));
     }
     if can_delete && menu_button(ui, &crate::i18n::ui_text("Delete tab"), "", palette).clicked() {
         commands.extend([
@@ -643,6 +664,65 @@ fn sidebar_tab_menu(
                 id.to_owned(),
             ))));
         }
+    }
+}
+
+fn rename_draft_id(id: &str) -> egui::Id {
+    egui::Id::unique(("sidebar_rename_draft", id))
+}
+
+fn sidebar_rename_tab(
+    ui: &mut egui::Ui,
+    tab: &crate::model::SidebarTab,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    use crate::i18n::ui_text;
+    use crate::ui::widgets::{ButtonStyle, action_button, input_field};
+
+    let key = rename_draft_id(&tab.id);
+    let saved = ui.data(|data| data.get_temp::<crate::model::SidebarTab>(key));
+    let first_frame = saved.is_none();
+    let mut draft = saved.unwrap_or_else(|| tab.clone());
+    let response = ui
+        .horizontal(|ui| {
+            if let Some(icon) = crate::ui::render::sidebar_icon_picker(ui, &draft, palette) {
+                draft.icon = icon;
+            }
+            input_field(
+                ui,
+                &mut draft.title,
+                &ui_text("Tab name"),
+                ui.available_width(),
+                false,
+                80,
+                palette,
+            )
+        })
+        .inner;
+    if first_frame {
+        response.request_focus();
+    }
+    ui.data_mut(|data| data.insert_temp(key, draft.clone()));
+    let save = ui
+        .add_enabled_ui(!draft.title.trim().is_empty(), |ui| {
+            action_button(
+                ui,
+                &ui_text("Save changes"),
+                ButtonStyle::Primary,
+                None,
+                palette,
+            )
+        })
+        .inner;
+    if !draft.title.trim().is_empty()
+        && (save.clicked()
+            || response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)))
+    {
+        commands.extend([
+            Command::Sidebar(SidebarCmd::RenameTab(draft.id, draft.title, draft.icon)),
+            Command::CloseSidebarMenu,
+        ]);
     }
 }
 
@@ -1148,7 +1228,7 @@ pub(crate) fn render_slash(
         .default_width(POPOVER_SIDEBAR_WIDTH)
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
-            egui::ScrollArea::vertical()
+            crate::ui::autoscroll::ScrollArea::vertical()
                 .auto_shrink([false, true])
                 .max_height(SLASH_MENU_MAX_HEIGHT)
                 .show(ui, |ui| {

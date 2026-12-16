@@ -489,14 +489,26 @@ impl NotionApp {
     }
 
     /// Refresh the Library filters and owner label (spec-024).
+    fn update_sidebar_shares(&mut self, shares: &[crate::collab::Share]) {
+        self.library_shared = Arc::new(
+            shares
+                .iter()
+                .filter(|share| share.page_id != "*" && share.access != crate::collab::Access::None)
+                .map(|share| share.page_id.clone())
+                .collect(),
+        );
+    }
+
+    fn refresh_sidebar_shares(&mut self) {
+        if let Some(worker) = &self.remote.worker {
+            worker.send(super::remote_worker::RemoteCommand::SidebarShares);
+        } else if let Ok(shares) = self.client.list_shares(None) {
+            self.update_sidebar_shares(&shares);
+        }
+    }
+
     fn refresh_library(&mut self) {
-        let shares = self.client.list_shares(None).unwrap_or_default();
-        let shared: HashSet<String> = shares
-            .iter()
-            .filter(|share| share.page_id != "*")
-            .map(|share| share.page_id.clone())
-            .collect();
-        self.library_shared = Arc::new(shared);
+        self.refresh_sidebar_shares();
         let members = self.client.list_members().unwrap_or_default();
         self.library_owner = members
             .iter()
@@ -642,6 +654,8 @@ impl NotionApp {
         self.client = client;
         self.remote = RemoteState::for_client(&self.client);
         self.workspace = workspace;
+        self.library_shared = Arc::new(HashSet::new());
+        self.refresh_sidebar_shares();
         self.comments.borrow_mut().invalidate();
         self.last_committed = self.workspace.clone();
         self.current_page = self.settings.device.default_page(&self.workspace, None);

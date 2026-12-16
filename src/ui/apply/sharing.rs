@@ -97,6 +97,7 @@ impl NotionApp {
                 self.sharing.general_access = share.access;
                 self.sharing.invite_error = None;
                 self.sharing.invite_status = Some(i18n::t("general_updated"));
+                self.refresh_sidebar_shares();
             }
             Err(error) => self.sharing.invite_error = Some(error),
         }
