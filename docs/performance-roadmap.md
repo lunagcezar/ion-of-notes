@@ -319,3 +319,31 @@ All edit markers remained visible through the API and the reopened SQLite
 store. This is a single-process loopback workload using HTTP CRDT
 requests. WebSocket fan-out, network latency and multi-instance operation
 are outside the measured workload.
+
+### 3.9 Real save-path history persistence (spec-285)
+
+The release command from section 3.5 also runs
+`perf_history_persistence_save_path`: 32 distinct revisions of a 5,000-block
+page are saved through `WorkspaceServer::persist` with the JSON and SQLite
+adapters. Append latency is unchanged from section 3.7; this table reports
+only the first (cold) and repeated (warm) whole-document history saves and
+the bytes retained after the first encoding.
+
+| Operation | Result |
+| --- | ---: |
+| History append (spec-269 baseline) | 1.0 µs p95 |
+| Retained cached bytes after first encoding | 111,173,483 B |
+| JSON collab document | 120,730,193 B |
+| JSON save path cold history persist | 916.2 ms |
+| JSON save path warm history persist | 541.1 ms |
+| SQLite database | 125,235,200 B |
+| SQLite save path cold history persist | 3,124.8 ms |
+| SQLite save path warm history persist | 837.4 ms |
+| SQLite history load | 645.9 ms |
+
+This is a single release run on the same Windows host. Cold and warm JSON
+saves include the workspace document, and SQLite saves include the
+normalized workspace rows plus the single collaboration JSON column. The
+difference between cold and warm measures the deferred snapshot encoding
+and caching cost; incremental version storage remains a separate decision
+because it requires a migration and compatibility contract.

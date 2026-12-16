@@ -19,6 +19,7 @@ mod common;
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
 use ion_of_notes::server::WorkspaceServer;
+use ion_of_notes::store::{CollabStore, JsonCollabStore, JsonStore, SqliteStore};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -357,6 +358,110 @@ fn measure_history_retention() {
             .unwrap()
     });
     assert_eq!(latest, live);
+}
+
+fn history_with_revisions(blocks: usize, revisions: usize) -> CollabState {
+    let original = workspace_with_blocks(1, blocks);
+    let mut history = CollabState::new();
+    for index in 0..revisions {
+        let mut workspace = original.clone();
+        workspace.page_mut("page-0").unwrap().blocks[0]
+            .apply_plain_text(format!("distinct revision {index}"));
+        history.record_version(&workspace.pages[0], "m-owner");
+    }
+    history
+}
+
+fn measure_history_save_path() {
+    const BLOCKS: usize = 5_000;
+    const REVISIONS: usize = 32;
+    let history = history_with_revisions(BLOCKS, REVISIONS);
+    let baseline = LIVE_BYTES.load(Ordering::Relaxed);
+    println!("--- history save path: {REVISIONS} revisions of {BLOCKS} blocks ---");
+    let workspace = workspace_with_blocks(1, BLOCKS);
+    let json_workspace = common::temp_path("perf-history-workspace", "json");
+    let json_collab = common::temp_path("perf-history-collab", "json");
+    let json_server = WorkspaceServer::with_stores(
+        workspace.clone(),
+        history.clone(),
+        JsonStore::new(&json_workspace),
+        JsonCollabStore::new(&json_collab),
+    );
+    timed("JSON save path cold history persist", || {
+        json_server.persist().unwrap()
+    });
+    let retained = LIVE_BYTES.load(Ordering::Relaxed).saturating_sub(baseline);
+    println!("retained after first history encoding: {retained} requested bytes");
+    let collab_bytes = std::fs::metadata(&json_collab)
+        .map(|meta| meta.len())
+        .unwrap_or(0);
+    println!("JSON collab document: {collab_bytes} bytes");
+    let cold_archive = serde_json::to_vec_pretty(&history).unwrap();
+    assert_eq!(cold_archive.len() as u64, collab_bytes);
+    timed("JSON save path warm history persist", || {
+        json_server.persist().unwrap()
+    });
+    let loaded = JsonCollabStore::new(&json_collab).load().unwrap().unwrap();
+    assert_eq!(loaded.versions.len(), REVISIONS);
+    assert_eq!(
+        loaded
+            .versions
+            .last()
+            .unwrap()
+            .snapshot
+            .restore_page()
+            .unwrap()
+            .blocks[0]
+            .text,
+        "distinct revision 31"
+    );
+    drop(json_server);
+    common::remove(&json_workspace);
+    common::remove(&json_collab);
+
+    let sqlite_path = common::temp_path("perf-history", "sqlite3");
+    let store = SqliteStore::open(&sqlite_path).unwrap();
+    let sqlite_history = history_with_revisions(BLOCKS, REVISIONS);
+    let mut sqlite_server =
+        WorkspaceServer::with_stores(workspace, sqlite_history, store.clone(), store.clone());
+    sqlite_server.use_snapshot_store(store.clone());
+    timed("SQLite save path cold history persist", || {
+        sqlite_server.persist().unwrap()
+    });
+    let database_bytes = std::fs::metadata(&sqlite_path)
+        .map(|meta| meta.len())
+        .unwrap_or(0);
+    println!("SQLite database: {database_bytes} bytes");
+    timed("SQLite save path warm history persist", || {
+        sqlite_server.persist().unwrap()
+    });
+    let loaded = timed("SQLite history load", || store.load().unwrap().unwrap());
+    assert_eq!(loaded.versions.len(), REVISIONS);
+    assert_eq!(
+        loaded
+            .versions
+            .last()
+            .unwrap()
+            .snapshot
+            .restore_page()
+            .unwrap()
+            .blocks[0]
+            .text,
+        "distinct revision 31"
+    );
+    drop(sqlite_server);
+    drop(store);
+    common::remove(&sqlite_path);
+    common::remove(&sqlite_path.with_extension("sqlite3-wal"));
+    common::remove(&sqlite_path.with_extension("sqlite3-shm"));
+}
+
+#[test]
+fn perf_history_persistence_save_path() {
+    if std::env::var("ION_OF_NOTES_PERF").ok().as_deref() != Some("1") {
+        return;
+    }
+    measure_history_save_path();
 }
 
 const COLLAB_EDITS: usize = 16;
