@@ -157,35 +157,35 @@ fn background_persistence_flushes_a_page_commit_off_the_caller_thread() {
     page.title = "Async title".to_string();
     client.update_page(&page).unwrap();
     assert_eq!(client.api().async_persistence_failures(), 0);
-    client.api().flush_persistence();
+    assert!(client.api().flush_persistence().unwrap().is_some());
     let loaded = JsonStore::new(&path).load().unwrap().unwrap();
     assert_eq!(loaded.page("p-home").unwrap().title, "Async title");
     common::remove(&path);
+}
+
+struct GatedStore {
+    inner: MemorySnapshotStore,
+    first_write: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    started: std::sync::mpsc::Sender<String>,
+}
+
+impl WorkspaceStore for GatedStore {
+    fn persist(&self, workspace: &Workspace) -> io::Result<()> {
+        let gate = self.first_write.lock().unwrap().take();
+        self.started
+            .send(workspace.page("p-home").unwrap().title.clone())
+            .unwrap();
+        if let Some(gate) = gate {
+            gate.recv().unwrap();
+        }
+        WorkspaceStore::persist(&self.inner, workspace)
+    }
 }
 
 #[test]
 fn saturated_persistence_preserves_edit_order_through_shutdown() {
     use std::sync::mpsc::{channel, sync_channel};
     use std::time::Duration;
-
-    struct GatedStore {
-        inner: MemorySnapshotStore,
-        first_write: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
-        started: std::sync::mpsc::Sender<String>,
-    }
-
-    impl WorkspaceStore for GatedStore {
-        fn persist(&self, workspace: &Workspace) -> io::Result<()> {
-            let gate = self.first_write.lock().unwrap().take();
-            self.started
-                .send(workspace.page("p-home").unwrap().title.clone())
-                .unwrap();
-            if let Some(gate) = gate {
-                gate.recv().unwrap();
-            }
-            WorkspaceStore::persist(&self.inner, workspace)
-        }
-    }
 
     let workspace = Workspace::seed("ordered");
     let collab = CollabState::new();
@@ -231,4 +231,61 @@ fn saturated_persistence_preserves_edit_order_through_shutdown() {
         Client::new(restarted).get_page("p-home").unwrap().title,
         "Edit 65"
     );
+}
+
+#[test]
+fn background_flush_reports_failed_writes_until_a_full_snapshot_recovers() {
+    let (mut server, store) =
+        server_with_snapshot_store(Workspace::seed("failed-worker"), CollabState::new());
+    server.enable_async_persistence();
+    let mut client = Client::new(server);
+    let mut page = client.get_page("p-home").unwrap();
+    store.set_fail(true);
+    page.title = "Background edit".into();
+    client.update_page(&page).unwrap();
+
+    let error = client.api().flush_persistence().unwrap_err();
+    assert!(error.to_string().contains("injected snapshot failure"));
+    assert_eq!(client.api().async_persistence_failures(), 1);
+
+    store.set_fail(false);
+    page.title = "Later partial edit".into();
+    client.update_page(&page).unwrap();
+    assert!(client.api().flush_persistence().is_err());
+
+    client.api().persist().unwrap();
+    let revision = client.api().flush_persistence().unwrap().unwrap();
+    let (saved, _) = store.state();
+    assert_eq!(revision.workspace_version, saved.version);
+    assert_eq!(saved.page("p-home").unwrap().title, "Later partial edit");
+}
+
+#[test]
+fn background_flush_times_out_while_storage_is_paused() {
+    use std::sync::mpsc::{channel, sync_channel};
+    use std::time::Duration;
+
+    let workspace = Workspace::seed("paused");
+    let collab = CollabState::new();
+    let durable = MemorySnapshotStore::new(workspace.clone(), collab.clone());
+    let (release, paused) = sync_channel(0);
+    let (started, writes) = channel();
+    let store = GatedStore {
+        inner: durable.clone(),
+        first_write: Mutex::new(Some(paused)),
+        started,
+    };
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store, durable);
+    server.enable_async_persistence();
+    let mut client = Client::new(server);
+    let mut page = client.get_page("p-home").unwrap();
+    page.title = "Paused edit".into();
+    client.update_page(&page).unwrap();
+    let started = writes.recv_timeout(Duration::from_secs(5));
+    let flush = client.api().flush_persistence_with_timeout(Duration::ZERO);
+    release.send(()).unwrap();
+
+    assert_eq!(started.unwrap(), "Paused edit");
+    assert_eq!(flush.unwrap_err().kind(), io::ErrorKind::TimedOut);
+    assert!(client.api().flush_persistence().unwrap().is_some());
 }

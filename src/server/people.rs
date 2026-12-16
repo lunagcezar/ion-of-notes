@@ -147,7 +147,7 @@ impl WorkspaceServer {
     }
 
     fn commit_roster(&mut self, mut collab: CollabState) -> std::io::Result<()> {
-        self.flush_persistence();
+        self.flush_persistence()?;
         collab.version = collab.version.saturating_add(1);
         self.persistence.collab_store.persist(&collab)?;
         self.collab = collab;
@@ -156,7 +156,7 @@ impl WorkspaceServer {
     }
 
     pub(super) fn remove_membership(&mut self, member: &Member) -> std::io::Result<()> {
-        self.flush_persistence();
+        self.flush_persistence()?;
         let mut collab = self.collab.clone();
         collab.members.retain(|item| item.id != member.id);
         collab.email_notification_members.remove(&member.id);

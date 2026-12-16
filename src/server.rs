@@ -324,13 +324,24 @@ struct PersistStores {
     snapshot: Option<Arc<dyn crate::store::SnapshotStore>>,
 }
 
-struct PersistJob {
+/// Workspace version confirmed by a successful background write.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DurableRevision {
+    pub workspace_version: u64,
+}
+
+type FlushResult = std::io::Result<Option<DurableRevision>>;
+
+enum PersistJob {
+    Write(Box<PersistWrite>, Option<SyncSender<std::io::Result<()>>>),
+    Flush(SyncSender<FlushResult>),
+}
+
+struct PersistWrite {
     workspace: Workspace,
     collab: CollabState,
     page_id: Option<String>,
     block_id: Option<String>,
-    ack: Option<SyncSender<std::io::Result<()>>>,
-    barrier: bool,
 }
 
 struct AsyncPersist {
@@ -341,14 +352,49 @@ struct AsyncPersist {
 
 impl AsyncPersist {
     fn send(&self, job: PersistJob) -> std::io::Result<()> {
-        let stopped =
-            || std::io::Error::new(std::io::ErrorKind::BrokenPipe, "persistence worker stopped");
-        self.tx
-            .as_ref()
-            .ok_or_else(stopped)?
+        self.sender()?
             .send(job)
-            .map_err(|_| stopped())
+            .map_err(|_| persistence_worker_stopped())
     }
+
+    fn sender(&self) -> std::io::Result<&SyncSender<PersistJob>> {
+        self.tx.as_ref().ok_or_else(persistence_worker_stopped)
+    }
+
+    fn flush(&self, timeout: Duration) -> FlushResult {
+        use mpsc::{RecvTimeoutError, TrySendError};
+        let start = std::time::Instant::now();
+        let (ack, wait) = mpsc::sync_channel(1);
+        let mut job = PersistJob::Flush(ack);
+        let sender = self.sender()?;
+        loop {
+            match sender.try_send(job) {
+                Ok(()) => break,
+                Err(TrySendError::Disconnected(_)) => return Err(persistence_worker_stopped()),
+                Err(TrySendError::Full(pending)) => {
+                    let remaining = timeout.saturating_sub(start.elapsed());
+                    if remaining.is_zero() {
+                        return Err(persistence_flush_timeout());
+                    }
+                    thread::sleep(remaining.min(Duration::from_millis(5)));
+                    job = pending;
+                }
+            }
+        }
+        wait.recv_timeout(timeout.saturating_sub(start.elapsed()))
+            .map_err(|error| match error {
+                RecvTimeoutError::Timeout => persistence_flush_timeout(),
+                RecvTimeoutError::Disconnected => persistence_worker_stopped(),
+            })?
+    }
+}
+
+fn persistence_worker_stopped() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::BrokenPipe, "persistence worker stopped")
+}
+
+fn persistence_flush_timeout() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::TimedOut, "persistence flush timed out")
 }
 
 impl Drop for AsyncPersist {
@@ -1111,8 +1157,8 @@ impl WorkspaceServer {
     pub fn persist(&self) -> std::io::Result<()> {
         if let Some(writer) = &self.persistence.async_writer {
             let (ack, wait) = mpsc::sync_channel(1);
-            writer.send(self.persist_job(None, None, Some(ack), false))?;
-            return wait.recv().map_err(std::io::Error::other)?;
+            writer.send(PersistJob::Write(self.persist_write(None, None), Some(ack)))?;
+            return wait.recv().map_err(|_| persistence_worker_stopped())?;
         }
         if let Some(store) = &self.persistence.snapshot_store {
             return store.persist_snapshots(&self.workspace, &self.collab);
@@ -1137,18 +1183,42 @@ impl WorkspaceServer {
         let failures = Arc::new(AtomicU64::new(0));
         let worker_failures = Arc::clone(&failures);
         let handle = thread::spawn(move || {
+            let mut durable = None;
+            let mut failure = None;
             while let Ok(job) = rx.recv() {
-                let result = if job.barrier {
-                    Ok(())
-                } else {
-                    run_persist_job(&stores, &job)
-                };
-                if let Err(error) = &result {
-                    worker_failures.fetch_add(1, Ordering::Relaxed);
-                    tracing::error!(%error, "background persistence failed");
-                }
-                if let Some(ack) = job.ack {
-                    let _ = ack.send(result);
+                match job {
+                    PersistJob::Write(write, ack) => {
+                        let result = run_persist_job(&stores, &write);
+                        match &result {
+                            Ok(()) => {
+                                if write.page_id.is_none() {
+                                    failure = None;
+                                }
+                                if failure.is_none() {
+                                    durable = Some(DurableRevision {
+                                        workspace_version: write.workspace.version,
+                                    });
+                                }
+                            }
+                            Err(error) => {
+                                failure = Some((error.kind(), error.to_string()));
+                                worker_failures.fetch_add(1, Ordering::Relaxed);
+                                tracing::error!(%error, "background persistence failed");
+                            }
+                        }
+                        if let Some(ack) = ack {
+                            let _ = ack.send(result);
+                        }
+                    }
+                    PersistJob::Flush(ack) => {
+                        let result = match &failure {
+                            Some((kind, message)) => {
+                                Err(std::io::Error::new(*kind, message.clone()))
+                            }
+                            None => Ok(durable),
+                        };
+                        let _ = ack.send(result);
+                    }
                 }
             }
         });
@@ -1159,17 +1229,17 @@ impl WorkspaceServer {
         });
     }
 
-    /// Wait for queued background writes, then let the caller read the file.
-    pub fn flush_persistence(&self) {
-        let Some(writer) = &self.persistence.async_writer else {
-            return;
-        };
-        let (ack, wait) = mpsc::sync_channel(1);
-        if writer
-            .send(self.persist_job(None, None, Some(ack), true))
-            .is_ok()
-        {
-            let _ = wait.recv_timeout(Duration::from_secs(30));
+    /// Confirm writes ahead of this barrier. Returns no revision if the worker
+    /// has not confirmed a write or background persistence is disabled.
+    pub fn flush_persistence(&self) -> FlushResult {
+        self.flush_persistence_with_timeout(Duration::from_secs(30))
+    }
+
+    /// Apply one deadline to both admission of the barrier and its acknowledgment.
+    pub fn flush_persistence_with_timeout(&self, timeout: Duration) -> FlushResult {
+        match &self.persistence.async_writer {
+            Some(writer) => writer.flush(timeout),
+            None => Ok(None),
         }
     }
 
@@ -1184,11 +1254,9 @@ impl WorkspaceServer {
 
     fn schedule_persist(&self, page_id: &str, block_id: Option<&str>) -> std::io::Result<()> {
         if let Some(writer) = &self.persistence.async_writer {
-            return writer.send(self.persist_job(
-                Some(page_id.to_string()),
-                block_id.map(str::to_string),
+            return writer.send(PersistJob::Write(
+                self.persist_write(Some(page_id.to_string()), block_id.map(str::to_string)),
                 None,
-                false,
             ));
         }
         match block_id {
@@ -1197,21 +1265,17 @@ impl WorkspaceServer {
         }
     }
 
-    fn persist_job(
+    fn persist_write(
         &self,
         page_id: Option<String>,
         block_id: Option<String>,
-        ack: Option<SyncSender<std::io::Result<()>>>,
-        barrier: bool,
-    ) -> PersistJob {
-        PersistJob {
+    ) -> Box<PersistWrite> {
+        Box::new(PersistWrite {
             workspace: self.workspace.clone(),
             collab: self.collab.clone(),
             page_id,
             block_id,
-            ack,
-            barrier,
-        }
+        })
     }
 
     /// Use an adapter that can commit workspace and collaboration state
@@ -1345,7 +1409,7 @@ impl WorkspaceServer {
     }
 }
 
-fn run_persist_job(stores: &PersistStores, job: &PersistJob) -> std::io::Result<()> {
+fn run_persist_job(stores: &PersistStores, job: &PersistWrite) -> std::io::Result<()> {
     if let Some(store) = &stores.snapshot {
         return match (&job.block_id, &job.page_id) {
             (Some(block_id), Some(page_id)) => {

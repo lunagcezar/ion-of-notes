@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Durability acknowledgments - spec-223
+
+- Report the confirmed workspace revision, storage failures, and flush timeouts.
+- Keep failed writes visible until a full snapshot succeeds, and propagate flush errors to callers.
+
 ### Ordered asynchronous persistence - spec-222
 
 - Preserve write order under backpressure and drain accepted edits on shutdown.

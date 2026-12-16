@@ -43,9 +43,13 @@ The desktop app enables one bounded background persistence worker for its
 local in-process transport. Page and block mutations wait for admission when
 the queue is full. The worker writes accepted jobs in order and drains the
 queue on shutdown. Full snapshot commits also use the worker and wait for the
-write result. The flush barrier waits for queued work to finish. Background
-failures increment the persistence failure metric and are logged. Production
-server builds keep synchronous persistence.
+write result. A flush confirms the last durable workspace revision ahead of
+the barrier. No revision is returned before the worker confirms a write.
+The deadline covers admission and acknowledgment. A stopped worker, an
+expired deadline, or a storage failure returns an error. Storage failures
+are logged and counted. A successful full snapshot restores durability
+confirmation after a background write failure. Production server builds
+keep synchronous persistence.
 
 Collaboration state follows the same rule as the workspace: only a missing file
 is seeded. A corrupt, unreadable or permission-denied `collab.json` makes

@@ -218,7 +218,7 @@ impl WorkspaceServer {
     }
 
     fn persist_digest_schedule(&mut self, collab: CollabState) -> io::Result<()> {
-        self.flush_persistence();
+        self.flush_persistence()?;
         self.persistence.collab_store.persist(&collab)?;
         self.collab = collab;
         Ok(())

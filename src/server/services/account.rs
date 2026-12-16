@@ -237,7 +237,9 @@ impl WorkspaceServer {
                 None => {}
             }
             collab.version = collab.version.saturating_add(1);
-            self.flush_persistence();
+            if let Err(error) = self.flush_persistence() {
+                return internal(error);
+            }
             if let Err(err) = self.persistence.collab_store.persist(&collab) {
                 return internal(err);
             }
