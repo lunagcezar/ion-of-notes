@@ -2,7 +2,7 @@
 //! the fixed bottom account / invite / customize group.
 
 use crate::i18n;
-use crate::model::{SidebarSectionSource, Workspace};
+use crate::model::{SidebarLayout, SidebarSectionSource, SidebarTab, Workspace};
 use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::ui::constants::{
@@ -23,7 +23,9 @@ use super::super::icons::{
 use super::super::palette::Palette;
 use super::super::sidebar_rows::TreeRow;
 use super::super::view::ViewState;
-use super::super::widgets::section_label;
+use super::super::widgets::{ButtonStyle, action_button, section_label, tab_strip};
+use egui_material_icons::MaterialIcon;
+use egui_material_icons::icons::{ICON_ADD, ICON_CLOCK_LOADER_10, ICON_HOME};
 
 /// One draggable item in customize-sidebar mode.
 #[derive(Clone)]
@@ -460,54 +462,11 @@ pub(crate) fn render_sidebar(
         .max_height(scroll_height)
         .show(ui, |ui| {
             ui.set_width(width);
-            if view.sidebar_customize || view.sidebar_layout.tabs.len() > 1 {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_4;
-                    for tab in &view.sidebar_layout.tabs {
-                        let active = tab.id == view.sidebar_layout.active_tab;
-                        if ui
-                            .selectable_label(
-                                active,
-                                egui::RichText::new(&tab.title).size(FONT_CAPTION),
-                            )
-                            .clicked()
-                        {
-                            commands.push(Command::Sidebar(SidebarCmd::SwitchTab(tab.id.clone())));
-                        }
-                        if view.sidebar_customize
-                            && active
-                            && ui
-                                .add(
-                                    egui::Button::new(
-                                        egui::RichText::new("×")
-                                            .size(FONT_CAPTION)
-                                            .color(palette.muted),
-                                    )
-                                    .frame(false),
-                                )
-                                .clicked()
-                        {
-                            commands.push(Command::Sidebar(SidebarCmd::RemoveTab(tab.id.clone())));
-                        }
-                    }
-                    if view.sidebar_customize
-                        && ui
-                            .add(
-                                egui::Button::new(
-                                    egui::RichText::new("+").size(FONT_ROW).color(palette.muted),
-                                )
-                                .frame(false),
-                            )
-                            .on_hover_text("Add tab")
-                            .clicked()
-                    {
-                        commands.push(Command::Sidebar(SidebarCmd::AddTab));
-                    }
-                });
-                ui.add_space(SPACE_8);
-            }
-            if view.sidebar_customize {
-                render_sidebar_customize(ui, ws, view, palette, commands, width);
+            let customize = view.sidebar_customize && !view.settings.open;
+            render_sidebar_tabs(ui, &view.sidebar_layout, customize, palette, commands);
+            ui.add_space(SPACE_8);
+            if customize {
+                render_sidebar_customize(ui, ws, &view.sidebar_layout, palette, commands, width);
             } else {
                 render_sidebar_default(ui, ws, view, palette, commands, width);
             }
@@ -517,11 +476,80 @@ pub(crate) fn render_sidebar(
     render_sidebar_bottom(ui, ws, view, palette, commands, width);
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_sidebar_customize(
+pub(in crate::ui) fn sidebar_tab_icon(tab: &SidebarTab) -> MaterialIcon {
+    if tab.id == "workspace" {
+        return ICON_HOME;
+    }
+    tab.icon
+        .as_deref()
+        .and_then(|icon| icon.strip_prefix("icon:"))
+        .and_then(|name| {
+            crate::ui::icon_catalog::ICONS
+                .iter()
+                .find(|entry| entry.name == name)
+        })
+        .map_or(ICON_CLOCK_LOADER_10, |entry| entry.icon)
+}
+
+fn render_sidebar_tabs(
+    ui: &mut egui::Ui,
+    layout: &SidebarLayout,
+    customize: bool,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    tab_strip(ui, |ui| {
+        for (index, tab) in layout.tabs.iter().enumerate() {
+            let active = tab.id == layout.active_tab;
+            let label = i18n::ui_text(&tab.title);
+            let id = ui.scope_id().with(("sidebar_tab", &tab.id));
+            // A fully collapsed tab keeps its icon and tooltip interactive.
+            let width_fraction = ui.ctx().animate_bool_with_time(id, active, 0.15);
+            let response = crate::ui::widgets::animated_icon_tab(
+                ui,
+                &label,
+                active,
+                sidebar_tab_icon(tab),
+                width_fraction,
+                palette,
+            );
+            let tooltip = if index < 9 {
+                format!("{label} · Alt+{}", index + 1)
+            } else {
+                label
+            };
+            let response = response.on_hover_text(tooltip);
+            if response.clicked() {
+                commands.push(Command::Sidebar(SidebarCmd::SwitchTab(tab.id.clone())));
+                if customize {
+                    open_sidebar_menu(
+                        ui,
+                        response.rect,
+                        SidebarMenu::Tab(tab.id.clone()),
+                        commands,
+                    );
+                }
+            }
+        }
+        if customize {
+            let add = action_button(ui, "", ButtonStyle::Small, Some(ICON_ADD), palette)
+                .on_hover_text(i18n::ui_text("Add tab"));
+            if add.clicked() {
+                open_sidebar_menu(ui, add.rect, SidebarMenu::AddTab, commands);
+            }
+        }
+    });
+}
+
+fn open_sidebar_menu(ui: &egui::Ui, rect: Rect, menu: SidebarMenu, commands: &mut Vec<Command>) {
+    ui.data_mut(|data| data.insert_temp(egui::Id::unique("sidebar_row_anchor"), rect));
+    commands.push(Command::OpenSidebarMenu(menu));
+}
+
+pub(in crate::ui) fn render_sidebar_customize(
     ui: &mut egui::Ui,
     ws: &Workspace,
-    view: &ViewState,
+    layout: &SidebarLayout,
     palette: &Palette,
     commands: &mut Vec<Command>,
     width: f32,
@@ -529,17 +557,17 @@ fn render_sidebar_customize(
     // Edit mode: every row has a handle, settings and exclude
     // actions; sections and shortcuts can be reordered by dragging
     // (spec-062).
-    let drag_id = egui::Id::unique("sidebar_drag");
-    let targets_id = egui::Id::unique("sidebar_drop_targets");
+    let drag_id = ui.scope_id().with("sidebar_drag");
+    let targets_id = ui.scope_id().with("sidebar_drop_targets");
     ui.ctx().data_mut(|data| {
         data.insert_temp(targets_id, Vec::<SidebarDropTarget>::new());
     });
     let active_sections = || {
-        view.sidebar_layout
+        layout
             .sections
             .iter()
             .enumerate()
-            .filter(|(_, section)| section.tab == view.sidebar_layout.active_tab)
+            .filter(|(_, section)| section.tab == layout.active_tab)
     };
     for (_, section) in active_sections() {
         for (index, shortcut) in section.shortcuts.iter().enumerate() {
@@ -582,10 +610,13 @@ fn render_sidebar_customize(
             );
         }
     }
-    if customize_row(ui, width, "Add shortcut", false, palette, draw_plus).clicked() {
-        commands.push(Command::OpenSidebarMenu(SidebarMenu::Shortcut));
+    let add = customize_row(ui, width, "Add shortcut", false, palette, draw_plus);
+    if add.clicked() {
+        open_sidebar_menu(ui, add.rect, SidebarMenu::Shortcut, commands);
     }
-    ui.add_space(SECTION_GAP);
+    ui.add_space(SPACE_4);
+    ui.separator();
+    ui.add_space(SPACE_4);
     for (index, section) in active_sections().filter(|(_, section)| !is_shortcut_group(section)) {
         let title = if section.hidden {
             format!("{} (hidden)", section.title)
@@ -613,8 +644,9 @@ fn render_sidebar_customize(
             SidebarDropKind::Section { index },
         );
     }
-    if customize_row(ui, width, "Add section", false, palette, draw_plus).clicked() {
-        commands.push(Command::OpenSidebarMenu(SidebarMenu::Section));
+    let add = customize_row(ui, width, "Add section", false, palette, draw_plus);
+    if add.clicked() {
+        open_sidebar_menu(ui, add.rect, SidebarMenu::Section, commands);
     }
 
     let drag = ui.ctx().data(|data| data.get_temp::<SidebarDrag>(drag_id));
@@ -677,7 +709,9 @@ fn render_sidebar_default(
     commands: &mut Vec<Command>,
     width: f32,
 ) {
-    if !view.sidebar_layout.shortcuts_initialized
+    let legacy_home =
+        view.sidebar_layout.active_tab == "workspace" && !view.sidebar_layout.shortcuts_initialized;
+    if legacy_home
         && ws.settings.sidebar_library
         && nav_row(
             ui,
@@ -691,7 +725,7 @@ fn render_sidebar_default(
     {
         commands.push(Command::OpenLibrary);
     }
-    if !view.sidebar_layout.shortcuts_initialized
+    if legacy_home
         && ws.settings.sidebar_settings
         && nav_row(
             ui,

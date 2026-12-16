@@ -239,3 +239,18 @@ fn documented_table_is_complete_and_consistent() {
             .all(|d| !d.keys.is_empty() && !d.source.is_empty())
     );
 }
+
+#[test]
+fn alt_digits_select_sidebar_tabs_in_order() {
+    for (index, key) in ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(
+            lookup(combo(false, false, true, key)),
+            Some(Action::SidebarTab(index))
+        );
+    }
+    assert_eq!(lookup(combo(true, false, true, "1")), None);
+    assert_eq!(lookup(combo(false, false, true, "0")), None);
+}

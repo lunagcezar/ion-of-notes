@@ -206,7 +206,8 @@ impl NotionApp {
             slash_dismissed: self.slash_dismissed.clone(),
             sidebar_customize: self.sidebar_customize,
             sidebar_menu: self.sidebar_menu.clone(),
-            sidebar_layout: self.workspace.settings.sidebar_layout.clone(),
+            sidebar_layout: self.personal_sidebar_layout().clone(),
+            sidebar_preset: self.sidebar_preset.clone(),
             workspaces: self.catalog.summaries(),
             workspace_dialog: self.workspace_dialog,
             workspace_name: self.workspace_name.clone(),
@@ -301,6 +302,8 @@ impl NotionApp {
         self.search.open = false;
         self.settings.open = false;
         self.settings.dictionary_draft = None;
+        self.sidebar_preset = None;
+        self.sidebar_menu = None;
         self.sharing.open = false;
         self.inbox_open = false;
         self.slash_for = None;
@@ -418,6 +421,13 @@ impl NotionApp {
             ToggleFullscreen => Command::ToggleFullscreen,
             GoBack => Command::GoBack,
             GoForward => Command::GoForward,
+            SidebarTab(index) => self
+                .personal_sidebar_layout()
+                .tabs
+                .get(index)
+                .map_or(Command::NoOp, |tab| {
+                    Command::Sidebar(SidebarCmd::SwitchTab(tab.id.clone()))
+                }),
             Minimize => Command::WindowMinimize,
             PreviousTab => Command::PreviousTab,
             NextTab => Command::NextTab,
@@ -621,6 +631,8 @@ impl NotionApp {
     }
 
     fn replace_client(&mut self, mut client: Client<crate::app::DesktopApi>, workspace: Workspace) {
+        self.sidebar_preset = None;
+        self.sidebar_menu = None;
         self.settings.account = Default::default();
         self.settings.people = Default::default();
         self.notifications = Default::default();

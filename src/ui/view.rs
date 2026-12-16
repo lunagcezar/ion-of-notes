@@ -135,6 +135,7 @@ pub(super) struct ViewState {
     pub(super) slash_dismissed: Option<String>,
     pub(super) sidebar_customize: bool,
     pub(super) sidebar_menu: Option<SidebarMenu>,
+    pub(super) sidebar_preset: Option<crate::model::SidebarPreset>,
     pub(super) sidebar_layout: crate::model::SidebarLayout,
     pub(super) workspaces: Vec<WorkspaceSummary>,
     pub(super) workspace_dialog: Option<WorkspaceDialogMode>,

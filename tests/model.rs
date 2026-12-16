@@ -976,3 +976,62 @@ fn customizable_sidebar_shortcuts_can_move_to_another_tab_with_their_options() {
         layout
     );
 }
+
+#[test]
+fn default_sidebar_presets_are_detached_and_optional_presets_can_be_added() {
+    use ion_of_notes::model::{SidebarLayout, SidebarPreset, SidebarSectionSource};
+
+    let mut preset = SidebarPreset::new();
+    preset.is_default = true;
+    preset
+        .layout
+        .add_section("Team", SidebarSectionSource::Custom);
+    let optional = SidebarPreset::new();
+    let mut personal = SidebarLayout::with_presets(
+        &SidebarLayout::default(),
+        &[preset.clone(), optional.clone()],
+    );
+    assert_eq!(personal.tabs.len(), 2);
+    let added = personal.tabs.last().unwrap().id.clone();
+    assert!(personal.switch_tab(&added));
+    personal.add_shortcut("p-new", "Personal");
+    assert!(
+        preset
+            .layout
+            .sections
+            .iter()
+            .all(|section| section.shortcuts.is_empty())
+    );
+    assert!(personal.add_preset(&optional));
+    assert!(!personal.add_preset(&optional));
+    assert_eq!(
+        serde_json::from_str::<SidebarLayout>(&serde_json::to_string(&personal).unwrap()).unwrap(),
+        personal
+    );
+}
+
+#[test]
+fn sidebar_home_can_be_restored_and_a_preset_tab_can_be_reset() {
+    use ion_of_notes::model::{SidebarLayout, SidebarPreset};
+    let mut layout = SidebarLayout::default();
+    let mut preset = SidebarPreset::new();
+    preset.layout.add_shortcut("nav:library", "Library");
+    assert!(layout.add_preset(&preset));
+    let id = layout.active_tab.clone();
+    layout.add_shortcut("temporary", "Personal edit");
+    assert!(layout.reset_preset_tab(&id, &preset));
+    assert_eq!(layout.active_tab, id);
+    assert_eq!(
+        layout
+            .visible_sections()
+            .flat_map(|section| &section.shortcuts)
+            .map(|item| item.page_id.as_str())
+            .collect::<Vec<_>>(),
+        ["nav:library"]
+    );
+    assert!(layout.remove_tab("workspace"));
+    assert!(layout.restore_home_tab());
+    assert!(!layout.restore_home_tab());
+    assert_eq!(layout.tabs[0].id, "workspace");
+    assert_eq!(layout.active_tab, "workspace");
+}

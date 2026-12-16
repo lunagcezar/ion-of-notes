@@ -203,15 +203,24 @@ right padding explicitly with `ui.add_space(...)`.
   temp data).
 - Use `pivot(Align2::LEFT_BOTTOM)` and `fixed_pos(anchor.left(), anchor.top())`;
   `POPOVER_GAP` documents the zero gap.
-- The app menu and the customize-sidebar add menus sit in fixed chrome, so
-  they use the documented `APP_MENU_*` and `SIDEBAR_MENU_*` offsets instead of
-  a row rect.
+- Use fixed chrome offsets for the app menu. Sidebar add and row menus open
+  beside their triggering rows and scroll within the available viewport height.
+  Sidebar tab menus open below their triggering tabs.
 - Use `popover_frame` for roomy menus and `popover_frame_compact` for context
   popovers.
 - Menu rows use `MENU_ROW_HEIGHT` (30), `MENU_ROW_RADIUS` (6), `MENU_TEXT_SIZE`
   (14) and `MENU_HINT_SIZE` (12).
 - Breadcrumb menus open on hover and let a click select the page. Child menus
   anchor to their full row. Bound the menu width and truncate long labels.
+  Keep the branch open while the pointer is over the trigger or any visible
+  descendant. Close it after 250 ms outside the menu tree.
+- Keep sidebar tabs on the shared pill treatment and gap. Give the selected
+  tab an animated label and keep every tab icon visible. Include the
+  keyboard shortcut in the tooltip for the first nine tabs.
+- Separate shortcuts from sections with a divider in the sidebar layout editor.
+  Reuse that editor for workspace presets and personal tabs.
+- Use one vertical centerline for window controls, navigation, document tabs
+  and the new-tab button. Center each icon inside its own control.
 - In a picker, apply padding at the surface edge and size the filter to the
   content width. Keep a separate text inset and leave room for the clear button.
 

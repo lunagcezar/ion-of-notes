@@ -55,7 +55,7 @@ pub use property::{
 };
 pub use rich_text::{Annotations, Equation, Mention, RichText, TextContent, TextLink};
 pub use settings::{
-    NumberFormat, ShortcutOpen, SidebarLayout, SidebarSection, SidebarSectionSource,
+    NumberFormat, ShortcutOpen, SidebarLayout, SidebarPreset, SidebarSection, SidebarSectionSource,
     SidebarShortcut, SidebarTab, TimeFormat, WorkspaceGroup, WorkspaceSettings,
     normalize_email_domain,
 };

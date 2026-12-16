@@ -42,6 +42,8 @@ pub(super) enum BlockToolbarPanel {
 pub(super) enum SidebarMenu {
     Shortcut,
     Section,
+    Tab(String),
+    AddTab,
     RowSettings {
         section: String,
         shortcut: Option<String>,
@@ -150,6 +152,17 @@ pub(super) enum SidebarCmd {
     SetShowExcluded(bool),
     ToggleNav(String),
     AddTab,
+    AddPreset(String),
+    RestoreHomeTab,
+    ResetPresetTab(String),
+    RenameTab(String, String),
+    EditPreset(Option<String>),
+    DiscardPreset,
+    SavePreset,
+    DeletePreset(String),
+    PresetName(String),
+    PresetIcon(Option<String>),
+    PresetDefault(bool),
     SwitchTab(String),
     RemoveTab(String),
 }
@@ -805,6 +818,17 @@ impl Command {
             | Command::Sidebar(SidebarCmd::SetShowExcluded(_))
             | Command::Sidebar(SidebarCmd::ToggleNav(_))
             | Command::Sidebar(SidebarCmd::AddTab)
+            | Command::Sidebar(SidebarCmd::AddPreset(_))
+            | Command::Sidebar(SidebarCmd::RestoreHomeTab)
+            | Command::Sidebar(SidebarCmd::ResetPresetTab(_))
+            | Command::Sidebar(SidebarCmd::RenameTab(_, _))
+            | Command::Sidebar(SidebarCmd::EditPreset(_))
+            | Command::Sidebar(SidebarCmd::DiscardPreset)
+            | Command::Sidebar(SidebarCmd::SavePreset)
+            | Command::Sidebar(SidebarCmd::DeletePreset(_))
+            | Command::Sidebar(SidebarCmd::PresetName(_))
+            | Command::Sidebar(SidebarCmd::PresetIcon(_))
+            | Command::Sidebar(SidebarCmd::PresetDefault(_))
             | Command::Sidebar(SidebarCmd::SwitchTab(_))
             | Command::Sidebar(SidebarCmd::RemoveTab(_))
             | Command::OpenWorkspaceCreate

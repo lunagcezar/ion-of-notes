@@ -52,6 +52,7 @@ pub(super) struct DevicePreferences {
     pub tab_page: StartPage,
     pub remember_last_page: bool,
     pub last_page: Option<(String, String)>,
+    pub sidebar_layouts: std::collections::BTreeMap<String, crate::model::SidebarLayout>,
 }
 
 impl Default for DevicePreferences {
@@ -76,6 +77,7 @@ impl Default for DevicePreferences {
             tab_page: StartPage::default(),
             remember_last_page: true,
             last_page: None,
+            sidebar_layouts: Default::default(),
         }
     }
 }

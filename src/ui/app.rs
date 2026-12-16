@@ -225,6 +225,7 @@ pub struct NotionApp {
     pub(super) slash_query: String,
     pub(super) slash_dismissed: Option<String>,
     pub(super) sidebar_customize: bool,
+    pub(super) sidebar_preset: Option<crate::model::SidebarPreset>,
     pub(super) sidebar_menu: Option<SidebarMenu>,
     pub(super) pending_reload: bool,
     pub(super) screenshot: Option<PathBuf>,
@@ -844,6 +845,7 @@ impl NotionApp {
             },
             slash_dismissed: None,
             sidebar_customize,
+            sidebar_preset: None,
             sidebar_menu: match demo.as_str() {
                 "customize-shortcut" => Some(SidebarMenu::Shortcut),
                 "customize-section" => Some(SidebarMenu::Section),
@@ -1179,6 +1181,7 @@ impl eframe::App for NotionApp {
 
         let palette = Palette::for_theme(self.settings.dark)
             .with_high_contrast(self.settings.device.high_contrast);
+        self.ensure_personal_sidebar();
         let view = self.view_state();
         let sidebar_t = ctx.animate_bool_with_time(
             egui::Id::unique("sidebar_open_anim"),

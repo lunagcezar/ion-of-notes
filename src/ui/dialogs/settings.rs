@@ -508,6 +508,7 @@ pub(crate) fn render_settings(
     } else if view.settings.people.dialog.is_some() {
         render_people_dialog(ctx, view, palette, commands);
     } else if let Some(inner) = resp
+        && view.sidebar_menu.is_none()
         && ctx.input(|i| i.pointer.any_click())
         && !popup_was_open
         && !egui::Popup::is_any_open(ctx)

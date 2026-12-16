@@ -56,6 +56,7 @@ pub enum Action {
     // History menu (reference/picture-9.png)
     GoBack,
     GoForward,
+    SidebarTab(usize),
     // Window menu (reference/picture-10.png)
     Minimize,
     PreviousTab,
@@ -93,6 +94,15 @@ pub fn lookup(combo: Combo) -> Option<Action> {
         alt,
         key,
     } = combo;
+
+    if alt && !ctrl && !shift {
+        if let Some(index) = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+            .iter()
+            .position(|digit| *digit == key)
+        {
+            return Some(SidebarTab(index));
+        }
+    }
 
     // Ctrl+Shift+<key> (checked before the plain Ctrl variants).
     if ctrl && shift && !alt {

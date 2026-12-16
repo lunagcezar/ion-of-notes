@@ -100,6 +100,10 @@ pub struct SidebarTab {
     pub id: String,
     #[serde(default)]
     pub title: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub preset_id: Option<String>,
 }
 
 /// The persisted sidebar layout.
@@ -118,7 +122,9 @@ pub struct SidebarLayout {
 fn default_tabs() -> Vec<SidebarTab> {
     vec![SidebarTab {
         id: "workspace".to_string(),
-        title: "Workspace".to_string(),
+        title: "Home".to_string(),
+        icon: None,
+        preset_id: None,
     }]
 }
 
@@ -152,7 +158,139 @@ impl Default for SidebarLayout {
     }
 }
 
+/// A workspace-published template. Applying it copies its layout into a personal tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidebarPreset {
+    pub id: String,
+    pub is_default: bool,
+    pub layout: SidebarLayout,
+}
+
+impl Default for SidebarPreset {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SidebarPreset {
+    pub fn new() -> Self {
+        let id = uuid::Uuid::new_v4().to_string();
+        Self {
+            layout: SidebarLayout {
+                tabs: vec![SidebarTab {
+                    id: id.clone(),
+                    title: "New preset".to_owned(),
+                    icon: None,
+                    preset_id: None,
+                }],
+                active_tab: id.clone(),
+                sections: Vec::new(),
+                shortcuts_initialized: true,
+            },
+            id,
+            is_default: false,
+        }
+    }
+
+    pub fn tab(&self) -> Option<&SidebarTab> {
+        self.layout.tabs.iter().find(|tab| tab.id == self.id)
+    }
+}
+
 impl SidebarLayout {
+    pub fn with_presets(legacy: &Self, presets: &[SidebarPreset]) -> Self {
+        let mut layout = legacy.clone();
+        if let Some(home) = layout
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.id == "workspace" && tab.title == "Workspace")
+        {
+            home.title = "Home".to_owned();
+        }
+        let active = layout.active_tab.clone();
+        for preset in presets.iter().filter(|preset| preset.is_default) {
+            layout.add_preset(preset);
+        }
+        layout.switch_tab(&active);
+        layout
+    }
+
+    pub fn add_preset(&mut self, preset: &SidebarPreset) -> bool {
+        if self
+            .tabs
+            .iter()
+            .any(|tab| tab.preset_id.as_deref() == Some(&preset.id))
+        {
+            return false;
+        }
+        let Some(template) = preset.tab() else {
+            return false;
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        self.tabs.push(SidebarTab {
+            id: id.clone(),
+            title: template.title.clone(),
+            icon: template.icon.clone(),
+            preset_id: Some(preset.id.clone()),
+        });
+        self.copy_tab_sections(&preset.layout, &template.id, &id);
+        self.active_tab = id;
+        true
+    }
+
+    pub fn reset_preset_tab(&mut self, id: &str, preset: &SidebarPreset) -> bool {
+        let Some(template) = preset.tab() else {
+            return false;
+        };
+        let Some(tab) = self
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.id == id && tab.preset_id.as_deref() == Some(&preset.id))
+        else {
+            return false;
+        };
+        tab.title.clone_from(&template.title);
+        tab.icon.clone_from(&template.icon);
+        self.sections.retain(|section| section.tab != id);
+        self.copy_tab_sections(&preset.layout, &template.id, id);
+        true
+    }
+
+    pub fn restore_home_tab(&mut self) -> bool {
+        let id = default_tab_id();
+        if self.tabs.iter().any(|tab| tab.id == id) {
+            return false;
+        }
+        let mut home = Self::default();
+        if self.shortcuts_initialized {
+            home.initialize_shortcuts();
+        }
+        self.copy_tab_sections(&home, &id, &id);
+        self.tabs.splice(0..0, home.tabs);
+        self.active_tab = id;
+        true
+    }
+
+    fn copy_tab_sections(&mut self, source: &Self, source_tab: &str, destination: &str) {
+        let shortcuts = format!("shortcuts-{source_tab}");
+        self.sections.extend(
+            source
+                .sections
+                .iter()
+                .filter(|section| section.tab == source_tab)
+                .cloned()
+                .map(|mut section| {
+                    section.id = if section.id == shortcuts {
+                        format!("shortcuts-{destination}")
+                    } else {
+                        uuid::Uuid::new_v4().to_string()
+                    };
+                    section.tab = destination.to_owned();
+                    section
+                }),
+        );
+    }
+
     pub fn visible_sections(&self) -> impl Iterator<Item = &SidebarSection> {
         self.sections
             .iter()
@@ -173,10 +311,12 @@ impl SidebarLayout {
             number += 1;
         }
         let id = format!("tab-{number}");
-        let title = format!("Tab {}", self.tabs.len());
+        let title = "New tab".to_owned();
         self.tabs.push(SidebarTab {
             id: id.clone(),
             title,
+            icon: None,
+            preset_id: None,
         });
         self.active_tab = id;
     }
@@ -453,6 +593,8 @@ pub struct WorkspaceSettings {
     pub time_format: TimeFormat,
     #[serde(default)]
     pub sidebar_layout: SidebarLayout,
+    #[serde(default)]
+    pub sidebar_presets: Vec<SidebarPreset>,
 }
 
 impl Default for WorkspaceSettings {
@@ -483,6 +625,7 @@ impl Default for WorkspaceSettings {
             number_format: NumberFormat::Automatic,
             time_format: TimeFormat::Hour24,
             sidebar_layout: SidebarLayout::default(),
+            sidebar_presets: Vec::new(),
         }
     }
 }

@@ -76,12 +76,25 @@ activates the first remaining entry.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `sections` | `Vec<SidebarSection>` | Ordered sidebar tabs/sections |
+| `tabs` | `Vec<SidebarTab>` | Ordered tabs with a title, optional Material icon and optional source preset ID |
+| `active_tab` | `String` | Selected sidebar tab |
+| `sections` | `Vec<SidebarSection>` | Sections assigned to sidebar tabs |
 
 `SidebarSection` has `id`, `title`, `source` (`favorites`, `private` or
 `custom`), `shortcuts`, and `hidden`. `SidebarShortcut` has `id`, `page_id`,
 `label` and `hidden`. The default layout contains Favorites and Private; a
 custom section owns an explicit shortcut list (spec-062). Each shortcut also stores an opening mode or a Settings destination when applicable. Sections can cap their visible entries. Older layouts get movable built-in shortcuts when customization is first opened.
+
+The desktop stores personal layouts per workspace and account in device
+preferences. The first layout starts from the legacy workspace layout and
+copies the presets marked as default. A member can add other published
+presets through Customize sidebar. Each addition creates a personal copy.
+
+Workspace settings store the published `SidebarPreset` catalog. Each preset
+has a stable ID, a default or optional designation, and a single-tab
+template with its own shortcuts and sections. Workspace owners publish
+changes through the existing workspace settings write. The catalog defaults
+to empty when loading older snapshots.
 
 ## Entity: Page
 

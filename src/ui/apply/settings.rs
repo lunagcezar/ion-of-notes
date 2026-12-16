@@ -1,19 +1,104 @@
 //! Command family: settings.
 
 use crate::i18n;
+use crate::model::{SidebarLayout, SidebarPreset};
 
 use super::super::app::NotionApp;
 use super::super::commands::{Command, SidebarCmd, WorkspaceDialogMode};
 use super::super::spellcheck::DictionaryAction;
 use crate::spelling::{DictionarySource, SpellChecker};
 impl NotionApp {
+    fn can_manage_sidebar_presets(&self) -> bool {
+        self.roster_role() == Some(crate::collab::Role::Owner)
+    }
+
+    fn sidebar_profile_key(&self) -> Option<String> {
+        let workspace = &self.workspace.settings.id;
+        if !self.remote.is_remote() {
+            return Some(format!("local:{workspace}"));
+        }
+        self.settings
+            .account
+            .view
+            .profile
+            .as_ref()
+            .map(|profile| format!("remote:{workspace}:{}", profile.user_id))
+    }
+
+    pub(in crate::ui) fn personal_sidebar_layout(&self) -> &SidebarLayout {
+        self.sidebar_profile_key()
+            .and_then(|key| self.settings.device.sidebar_layouts.get(&key))
+            .unwrap_or(&self.workspace.settings.sidebar_layout)
+    }
+
+    pub(in crate::ui) fn ensure_personal_sidebar(&mut self) {
+        let Some(key) = self.sidebar_profile_key() else {
+            return;
+        };
+        if self.settings.device.sidebar_layouts.contains_key(&key) {
+            return;
+        }
+        let layout = SidebarLayout::with_presets(
+            &self.workspace.settings.sidebar_layout,
+            &self.workspace.settings.sidebar_presets,
+        );
+        self.settings.device.sidebar_layouts.insert(key, layout);
+        self.save_sidebar_preferences();
+    }
+
+    fn save_sidebar_preferences(&mut self) {
+        if self.screenshot.is_none()
+            && let Err(error) = self.settings.device.save()
+        {
+            self.settings.status = Some(format!("Could not save sidebar preferences. {error}"));
+        }
+    }
+
+    fn personal_sidebar_mut(&mut self) -> Option<&mut SidebarLayout> {
+        let key = self.sidebar_profile_key()?;
+        self.ensure_personal_sidebar();
+        self.settings.device.sidebar_layouts.get_mut(&key)
+    }
+
+    fn edited_sidebar_mut(&mut self) -> Option<&mut SidebarLayout> {
+        if self.settings.open && self.settings.page == "Sidebar" && self.sidebar_preset.is_some() {
+            return self
+                .sidebar_preset
+                .as_mut()
+                .map(|preset| &mut preset.layout);
+        }
+        self.personal_sidebar_mut()
+    }
+
+    fn edit_sidebar(&mut self, edit: impl FnOnce(&mut SidebarLayout)) {
+        let editing_preset =
+            self.settings.open && self.settings.page == "Sidebar" && self.sidebar_preset.is_some();
+        if let Some(layout) = self.edited_sidebar_mut() {
+            edit(layout);
+            if !editing_preset {
+                self.save_sidebar_preferences();
+            }
+        }
+    }
+
+    fn edit_personal_tabs(&mut self, edit: impl FnOnce(&mut SidebarLayout)) {
+        if let Some(layout) = self.personal_sidebar_mut() {
+            edit(layout);
+            self.save_sidebar_preferences();
+        }
+    }
+
     pub(super) fn apply_settings(&mut self, command: Command) {
         match command {
             // ---- Settings / help / window ------------------------------
             Command::SetSettingsPage(page) => {
                 self.settings.page = page.clone();
                 self.settings.status = None;
-                if page == "People" {
+                if page != "Sidebar" {
+                    self.sidebar_preset = None;
+                }
+                self.sidebar_menu = None;
+                if page == "People" || page == "Sidebar" {
                     self.refresh_members();
                 }
             }
@@ -123,151 +208,207 @@ impl NotionApp {
             Command::CloseWorkspaceMenu => self.workspace_menu_open = false,
             Command::SetSidebarCustomize(on) => {
                 if on {
-                    let settings = &mut self.workspace.settings;
-                    settings.sidebar_layout.initialize_shortcuts();
+                    self.edit_personal_tabs(SidebarLayout::initialize_shortcuts);
                 }
                 self.sidebar_customize = on;
                 self.sidebar_menu = None;
             }
             Command::OpenSidebarMenu(menu) => self.sidebar_menu = Some(menu),
             Command::CloseSidebarMenu => self.sidebar_menu = None,
-            Command::AddSidebarShortcut(page_id, label) => {
-                self.workspace
-                    .settings
-                    .sidebar_layout
-                    .add_shortcut(&page_id, &label);
+            Command::AddSidebarShortcut(page, label) => {
+                self.edit_sidebar(|layout| layout.add_shortcut(&page, &label));
             }
             Command::AddSidebarSection(title, source) => {
-                self.workspace
-                    .settings
-                    .sidebar_layout
-                    .add_section(&title, source);
-            }
-            Command::Sidebar(SidebarCmd::ToggleSectionHidden(id)) => {
-                if let Some(section) = self.workspace.settings.sidebar_layout.section_mut(&id) {
-                    section.hidden = !section.hidden;
-                }
-            }
-            Command::Sidebar(SidebarCmd::ToggleShortcutHidden(section_id, shortcut_id)) => {
-                if let Some(section) = self
-                    .workspace
-                    .settings
-                    .sidebar_layout
-                    .section_mut(&section_id)
-                    && let Some(shortcut) = section
-                        .shortcuts
-                        .iter_mut()
-                        .find(|shortcut| shortcut.id == shortcut_id)
-                {
-                    shortcut.hidden = !shortcut.hidden;
-                }
+                self.edit_sidebar(|layout| layout.add_section(&title, source));
             }
             Command::RemoveSidebarSection(id) => {
-                self.workspace
-                    .settings
-                    .sidebar_layout
-                    .sections
-                    .retain(|section| section.id != id);
+                self.edit_sidebar(|layout| layout.sections.retain(|section| section.id != id));
             }
-            Command::RemoveSidebarShortcut(section_id, shortcut_id) => {
-                if let Some(section) = self
-                    .workspace
-                    .settings
-                    .sidebar_layout
-                    .section_mut(&section_id)
-                {
-                    section
-                        .shortcuts
-                        .retain(|shortcut| shortcut.id != shortcut_id);
-                }
-            }
-            Command::RenameSidebarSection(id, title) => {
-                if let Some(section) = self.workspace.settings.sidebar_layout.section_mut(&id) {
+            Command::RenameSidebarSection(id, title) => self.edit_sidebar(|layout| {
+                if let Some(section) = layout.section_mut(&id) {
                     section.title = title;
                 }
-            }
-            Command::RenameSidebarShortcut(section_id, shortcut_id, title) => {
-                if let Some(section) = self
-                    .workspace
-                    .settings
-                    .sidebar_layout
-                    .section_mut(&section_id)
-                    && let Some(shortcut) = section
-                        .shortcuts
-                        .iter_mut()
-                        .find(|shortcut| shortcut.id == shortcut_id)
-                {
+            }),
+            Command::RemoveSidebarShortcut(section, id) => self.edit_sidebar(|layout| {
+                if let Some(section) = layout.section_mut(&section) {
+                    section.shortcuts.retain(|item| item.id != id);
+                }
+            }),
+            Command::RenameSidebarShortcut(section, id, title) => self.edit_sidebar(|layout| {
+                if let Some(shortcut) = sidebar_shortcut_mut(layout, &section, &id) {
                     shortcut.label = title;
                 }
+            }),
+            Command::Sidebar(SidebarCmd::ToggleSectionHidden(id)) => self.edit_sidebar(|layout| {
+                if let Some(section) = layout.section_mut(&id) {
+                    section.hidden = !section.hidden;
+                }
+            }),
+            Command::Sidebar(SidebarCmd::ToggleShortcutHidden(section, id)) => {
+                self.edit_sidebar(|layout| {
+                    if let Some(shortcut) = sidebar_shortcut_mut(layout, &section, &id) {
+                        shortcut.hidden = !shortcut.hidden;
+                    }
+                })
             }
             Command::Sidebar(SidebarCmd::MoveToTab(section, shortcut, tab)) => {
-                self.workspace.settings.sidebar_layout.move_to_tab(
-                    &section,
-                    shortcut.as_deref(),
-                    tab.as_deref(),
-                );
+                self.edit_personal_tabs(|layout| {
+                    layout.move_to_tab(&section, shortcut.as_deref(), tab.as_deref())
+                });
             }
             Command::Sidebar(SidebarCmd::SectionLimit(section, limit)) => {
-                if let Some(section) = self.workspace.settings.sidebar_layout.section_mut(&section)
-                {
-                    section.entry_limit = limit;
-                }
+                self.edit_sidebar(|layout| {
+                    if let Some(section) = layout.section_mut(&section) {
+                        section.entry_limit = limit;
+                    }
+                })
             }
-            Command::Sidebar(SidebarCmd::ShortcutOpen(section, shortcut, mode)) => {
-                if let Some(shortcut) = self
-                    .workspace
-                    .settings
-                    .sidebar_layout
-                    .section_mut(&section)
-                    .and_then(|section| {
-                        section
-                            .shortcuts
-                            .iter_mut()
-                            .find(|item| item.id == shortcut)
-                    })
-                {
-                    shortcut.open_in = mode;
-                }
+            Command::Sidebar(SidebarCmd::ShortcutOpen(section, id, mode)) => {
+                self.edit_sidebar(|layout| {
+                    if let Some(shortcut) = sidebar_shortcut_mut(layout, &section, &id) {
+                        shortcut.open_in = mode;
+                    }
+                })
             }
-            Command::Sidebar(SidebarCmd::ShortcutPanel(section, shortcut, panel)) => {
-                if let Some(shortcut) = self
-                    .workspace
-                    .settings
-                    .sidebar_layout
-                    .section_mut(&section)
-                    .and_then(|section| {
-                        section
-                            .shortcuts
-                            .iter_mut()
-                            .find(|item| item.id == shortcut)
-                    })
-                {
-                    shortcut.settings_panel = panel;
-                }
+            Command::Sidebar(SidebarCmd::ShortcutPanel(section, id, panel)) => {
+                self.edit_sidebar(|layout| {
+                    if let Some(shortcut) = sidebar_shortcut_mut(layout, &section, &id) {
+                        shortcut.settings_panel = panel;
+                    }
+                })
             }
             Command::Sidebar(SidebarCmd::MoveSection(id, index)) => {
-                self.workspace
-                    .settings
-                    .sidebar_layout
-                    .move_section(&id, index);
+                self.edit_sidebar(|layout| layout.move_section(&id, index));
             }
-            Command::Sidebar(SidebarCmd::MoveShortcut(from, shortcut_id, to, index)) => {
-                self.workspace.settings.sidebar_layout.move_shortcut(
-                    &from,
-                    &shortcut_id,
-                    &to,
-                    index,
-                );
+            Command::Sidebar(SidebarCmd::MoveShortcut(from, id, to, index)) => {
+                self.edit_sidebar(|layout| layout.move_shortcut(&from, &id, &to, index));
             }
             Command::Sidebar(SidebarCmd::SetShowExcluded(_)) => {}
             Command::Sidebar(SidebarCmd::AddTab) => {
-                self.workspace.settings.sidebar_layout.add_tab()
+                self.edit_personal_tabs(SidebarLayout::add_tab);
             }
             Command::Sidebar(SidebarCmd::SwitchTab(id)) => {
-                self.workspace.settings.sidebar_layout.switch_tab(&id);
+                self.edit_personal_tabs(|layout| {
+                    layout.switch_tab(&id);
+                });
             }
             Command::Sidebar(SidebarCmd::RemoveTab(id)) => {
-                self.workspace.settings.sidebar_layout.remove_tab(&id);
+                self.edit_personal_tabs(|layout| {
+                    layout.remove_tab(&id);
+                });
+            }
+            Command::Sidebar(SidebarCmd::RenameTab(id, title)) => {
+                self.edit_personal_tabs(|layout| {
+                    if !title.trim().is_empty()
+                        && let Some(tab) = layout.tabs.iter_mut().find(|tab| tab.id == id)
+                    {
+                        tab.title = title.trim().to_owned();
+                    }
+                })
+            }
+            Command::Sidebar(SidebarCmd::RestoreHomeTab) => self.edit_personal_tabs(|layout| {
+                layout.restore_home_tab();
+            }),
+            Command::Sidebar(SidebarCmd::ResetPresetTab(id)) => {
+                let preset = self
+                    .personal_sidebar_layout()
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.id == id)
+                    .and_then(|tab| tab.preset_id.as_deref())
+                    .and_then(|preset_id| {
+                        self.workspace
+                            .settings
+                            .sidebar_presets
+                            .iter()
+                            .find(|preset| preset.id == preset_id)
+                    })
+                    .cloned();
+                if let Some(preset) = preset {
+                    self.edit_personal_tabs(|layout| {
+                        layout.reset_preset_tab(&id, &preset);
+                    });
+                }
+            }
+            Command::Sidebar(SidebarCmd::AddPreset(id)) => {
+                if let Some(preset) = self
+                    .workspace
+                    .settings
+                    .sidebar_presets
+                    .iter()
+                    .find(|preset| preset.id == id)
+                    .cloned()
+                {
+                    self.edit_personal_tabs(|layout| {
+                        layout.add_preset(&preset);
+                    });
+                }
+            }
+            Command::Sidebar(SidebarCmd::EditPreset(id)) => {
+                if self.can_manage_sidebar_presets() {
+                    self.sidebar_preset = match id {
+                        None => Some(SidebarPreset::new()),
+                        Some(id) => self
+                            .workspace
+                            .settings
+                            .sidebar_presets
+                            .iter()
+                            .find(|preset| preset.id == id)
+                            .cloned(),
+                    };
+                }
+            }
+            Command::Sidebar(SidebarCmd::DiscardPreset) => {
+                self.sidebar_preset = None;
+                self.sidebar_menu = None;
+            }
+            Command::Sidebar(SidebarCmd::SavePreset) => {
+                if self.can_manage_sidebar_presets()
+                    && self
+                        .sidebar_preset
+                        .as_ref()
+                        .and_then(SidebarPreset::tab)
+                        .is_some_and(|tab| !tab.title.trim().is_empty())
+                    && let Some(preset) = self.sidebar_preset.take()
+                {
+                    let presets = &mut self.workspace.settings.sidebar_presets;
+                    if let Some(saved) = presets.iter_mut().find(|saved| saved.id == preset.id) {
+                        *saved = preset;
+                    } else {
+                        presets.push(preset);
+                    }
+                }
+            }
+            Command::Sidebar(SidebarCmd::DeletePreset(id)) => {
+                if self.can_manage_sidebar_presets() {
+                    self.workspace
+                        .settings
+                        .sidebar_presets
+                        .retain(|preset| preset.id != id);
+                }
+            }
+            Command::Sidebar(SidebarCmd::PresetName(name)) => {
+                if let Some(tab) = self
+                    .sidebar_preset
+                    .as_mut()
+                    .and_then(|preset| preset.layout.tabs.first_mut())
+                {
+                    tab.title = name;
+                }
+            }
+            Command::Sidebar(SidebarCmd::PresetIcon(icon)) => {
+                if let Some(tab) = self
+                    .sidebar_preset
+                    .as_mut()
+                    .and_then(|preset| preset.layout.tabs.first_mut())
+                {
+                    tab.icon = icon;
+                }
+            }
+            Command::Sidebar(SidebarCmd::PresetDefault(default)) => {
+                if let Some(preset) = &mut self.sidebar_preset {
+                    preset.is_default = default;
+                }
             }
             Command::Sidebar(SidebarCmd::ToggleNav(id)) => match id.as_str() {
                 "library" => {
@@ -491,4 +632,16 @@ fn write_workspace_export(
         handle.write_all(file.content.as_bytes())?;
     }
     Ok(output)
+}
+
+fn sidebar_shortcut_mut<'a>(
+    layout: &'a mut SidebarLayout,
+    section: &str,
+    id: &str,
+) -> Option<&'a mut crate::model::SidebarShortcut> {
+    layout
+        .section_mut(section)?
+        .shortcuts
+        .iter_mut()
+        .find(|item| item.id == id)
 }

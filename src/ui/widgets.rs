@@ -593,6 +593,7 @@ pub(super) fn toggle_button(
 #[derive(Clone, Copy)]
 pub(super) enum ButtonStyle {
     Tab(bool),
+    AnimatedTab { selected: bool, label_fraction: f32 },
     Small,
     Danger,
     Primary,
@@ -618,6 +619,27 @@ pub(super) fn tab_button_with_detail(
     palette: &Palette,
 ) -> egui::Response {
     button_with_detail(ui, label, ButtonStyle::Tab(selected), icon, detail, palette)
+}
+
+/// Keep the icon fixed as the space available to the label expands.
+pub(super) fn animated_icon_tab(
+    ui: &mut egui::Ui,
+    label: &str,
+    selected: bool,
+    icon: egui_material_icons::MaterialIcon,
+    label_fraction: f32,
+    palette: &Palette,
+) -> egui::Response {
+    action_button(
+        ui,
+        label,
+        ButtonStyle::AnimatedTab {
+            selected,
+            label_fraction,
+        },
+        Some(icon),
+        palette,
+    )
 }
 
 /// Keep one gap between adjacent tabs and between wrapped rows of tabs.
@@ -656,7 +678,10 @@ fn button_with_detail(
     };
     let compact = matches!(style, ButtonStyle::Small | ButtonStyle::Danger);
     let primary = matches!(style, ButtonStyle::Primary);
-    let selected = matches!(style, ButtonStyle::Tab(true));
+    let selected = matches!(
+        style,
+        ButtonStyle::Tab(true) | ButtonStyle::AnimatedTab { selected: true, .. }
+    );
     let (height, padding, size, font_size) = if compact {
         (
             SMALL_BUTTON_HEIGHT,
@@ -707,7 +732,40 @@ fn button_with_detail(
         if let Some(icon) = icon {
             atoms.push_right(glyph(icon));
         }
-        if !label.is_empty() {
+        if let ButtonStyle::AnimatedTab { label_fraction, .. } = style {
+            if label_fraction > 0.0 {
+                let galley = ui.painter().layout_no_wrap(
+                    label.to_owned(),
+                    FontId::proportional(font_size),
+                    color,
+                );
+                let intrinsic_size = Vec2::new(
+                    ((galley.size().x + BUTTON_CONTENT_GAP) * label_fraction - BUTTON_CONTENT_GAP)
+                        .max(0.0),
+                    galley.size().y,
+                );
+                if intrinsic_size.x > 0.0 {
+                    atoms.push_right(egui::Atom::from(egui::AtomKind::closure(
+                        move |_ui, _args| {
+                            let galley = galley.clone();
+                            egui::IntoSizedResult {
+                                intrinsic_size,
+                                sized: egui::SizedAtomKind::Paint {
+                                    size: intrinsic_size,
+                                    paint: std::sync::Arc::new(move |ui, args| {
+                                        ui.painter().with_clip_rect(args.rect).galley(
+                                            args.rect.min,
+                                            galley.clone(),
+                                            color,
+                                        );
+                                    }),
+                                },
+                            }
+                        },
+                    )));
+                }
+            }
+        } else if !label.is_empty() {
             atoms.push_right(text);
         }
         if let Some(detail) = detail {
@@ -724,7 +782,7 @@ fn button_with_detail(
         if primary {
             button = button.fill(palette.accent);
         }
-        let radius = if matches!(style, ButtonStyle::Tab(_)) {
+        let radius = if matches!(style, ButtonStyle::Tab(_) | ButtonStyle::AnimatedTab { .. }) {
             (height / 2.0) as u8
         } else {
             ACTION_BUTTON_RADIUS

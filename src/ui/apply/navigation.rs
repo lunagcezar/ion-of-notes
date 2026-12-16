@@ -125,6 +125,8 @@ impl NotionApp {
                 }
                 self.settings.people = Default::default();
                 self.settings.open = false;
+                self.sidebar_preset = None;
+                self.sidebar_menu = None;
                 self.settings.dictionary_draft = None;
                 self.settings.account.view.confirm_open = false;
                 self.settings.account.view.confirmation.clear();

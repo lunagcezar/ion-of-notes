@@ -6,6 +6,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Sidebar presets and desktop navigation - spec-217
+
+- Show animated sidebar tabs with Material icons and Alt+1 through Alt+9. Customize, rename, and remove personal tabs or add a copy of a published preset.
+- Publish default or optional tab presets from Settings > Workspace > Sidebar using the same shortcut and section editor. Default presets seed new personal layouts.
+- Align the window chrome, navigate with auxiliary mouse buttons, and fill the favorite star in amber.
+- Dismiss the block picker on outside clicks, close breadcrumb menus after a short pointer-exit delay, and anchor sidebar add menus to their rows.
+
 ### Desktop control consistency and motion - spec-216
 
 - Give shared menus more inset space, reveal submenus on hover, and align dropdown chevrons through the shared button.

@@ -321,33 +321,44 @@ pub(crate) fn render_sidebar_menu(
     ctx: &egui::Context,
     menu: &SidebarMenu,
     ws: &Workspace,
-    _view: &ViewState,
+    view: &ViewState,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
     let screen = ctx.viewport_rect();
     let anchor = ctx.data(|data| data.get_temp::<Rect>(egui::Id::unique("sidebar_row_anchor")));
     let submenu_open = egui::Popup::is_any_open(ctx);
-    let pos = match menu {
-        SidebarMenu::Shortcut => Pos2::new(
-            screen.left() + SPACE_12,
-            screen.top() + SIDEBAR_MENU_SHORTCUT_Y,
-        ),
-        SidebarMenu::Section => Pos2::new(
-            screen.left() + SPACE_12,
-            screen.top() + SIDEBAR_MENU_SECTION_Y,
-        ),
-        SidebarMenu::RowSettings { .. } => anchor.map_or(
-            Pos2::new(screen.left() + SPACE_12, screen.top() + SIDEBAR_MENU_ROW_Y),
-            |rect| Pos2::new(rect.right() + SPACE_4, rect.top()),
-        ),
+    let fallback_y = match menu {
+        SidebarMenu::Shortcut => SIDEBAR_MENU_SHORTCUT_Y,
+        SidebarMenu::Section => SIDEBAR_MENU_SECTION_Y,
+        _ => SIDEBAR_MENU_ROW_Y,
     };
+    let pos = anchor.map_or(
+        Pos2::new(screen.left() + SPACE_12, screen.top() + fallback_y),
+        |rect| {
+            if matches!(menu, SidebarMenu::Tab(_) | SidebarMenu::AddTab) {
+                Pos2::new(rect.left(), rect.bottom() + SPACE_4)
+            } else {
+                Pos2::new(rect.right() + SPACE_4, rect.top())
+            }
+        },
+    );
+    let preset = view
+        .sidebar_preset
+        .as_ref()
+        .filter(|_| view.settings.open && view.settings.page == "Sidebar");
+    let layout = preset.map_or(&view.sidebar_layout, |preset| &preset.layout);
     let query_id = egui::Id::unique(("sidebar_menu_query", menu));
     let resp = egui::Window::new("sidebar_menu")
+        .order(egui::Order::Foreground)
+        .fade_in(false)
+        .fade_out(false)
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
         .fixed_pos(pos)
+        .max_height((screen.bottom() - pos.y - SPACE_14).max(150.0))
+        .vscroll(true)
         .default_width(POPOVER_SIDEBAR_WIDTH)
         .frame(popover_frame_compact(palette))
         .show(ctx, |ui| {
@@ -356,6 +367,8 @@ pub(crate) fn render_sidebar_menu(
                 SidebarMenu::Shortcut => "Add shortcut",
                 SidebarMenu::Section => "Add section",
                 SidebarMenu::RowSettings { .. } => "Row settings",
+                SidebarMenu::Tab(_) => "Sidebar tab",
+                SidebarMenu::AddTab => "Add tab",
             };
             ui.label(
                 egui::RichText::new(title)
@@ -470,19 +483,90 @@ pub(crate) fn render_sidebar_menu(
                             commands.push(Command::CloseSidebarMenu);
                         }
                     }
-                    ui.add_space(SPACE_4);
-                    ui.label(
-                        egui::RichText::new("A section is a sidebar tab with its own shortcuts.")
-                            .size(FONT_MICRO)
-                            .color(palette.muted),
-                    );
                 }
                 SidebarMenu::RowSettings { section, shortcut } => {
-                    sidebar_row_menu(ui, ws, section, shortcut.as_deref(), palette, commands);
+                    sidebar_row_menu(
+                        ui,
+                        layout,
+                        preset.is_some(),
+                        section,
+                        shortcut.as_deref(),
+                        palette,
+                        commands,
+                    );
+                }
+                SidebarMenu::Tab(id) => {
+                    if let Some(tab) = layout.tabs.iter().find(|tab| &tab.id == id) {
+                        sidebar_tab_menu(
+                            ui,
+                            tab,
+                            layout.tabs.len() > 1,
+                            &ws.settings.sidebar_presets,
+                            palette,
+                            commands,
+                        );
+                    }
+                }
+                SidebarMenu::AddTab => {
+                    if menu_button(ui, &crate::i18n::ui_text("New personal tab"), "", palette)
+                        .clicked()
+                    {
+                        commands.extend([
+                            Command::Sidebar(SidebarCmd::AddTab),
+                            Command::CloseSidebarMenu,
+                        ]);
+                    }
+                    if !layout.tabs.iter().any(|tab| tab.id == "workspace")
+                        && menu_button(ui, &crate::i18n::ui_text("Restore Home tab"), "", palette)
+                            .clicked()
+                    {
+                        commands.extend([
+                            Command::Sidebar(SidebarCmd::RestoreHomeTab),
+                            Command::CloseSidebarMenu,
+                        ]);
+                    }
+                    let mut available = ws
+                        .settings
+                        .sidebar_presets
+                        .iter()
+                        .filter(|preset| {
+                            !layout
+                                .tabs
+                                .iter()
+                                .any(|tab| tab.preset_id.as_deref() == Some(&preset.id))
+                        })
+                        .peekable();
+                    if available.peek().is_some() {
+                        ui.separator();
+                        menu_heading(ui, &crate::i18n::ui_text("Workspace presets"), palette);
+                    }
+                    for preset in available {
+                        if let Some(tab) = preset.tab()
+                            && menu_button(
+                                ui,
+                                &tab.title,
+                                if preset.is_default {
+                                    "Default"
+                                } else {
+                                    "Optional"
+                                },
+                                palette,
+                            )
+                            .clicked()
+                        {
+                            commands.extend([
+                                Command::Sidebar(SidebarCmd::AddPreset(preset.id.clone())),
+                                Command::CloseSidebarMenu,
+                            ]);
+                        }
+                    }
                 }
             }
         });
     if let Some(inner) = resp
+        && !commands
+            .iter()
+            .any(|command| matches!(command, Command::OpenSidebarMenu(_)))
         && !submenu_open
         && !egui::Popup::is_any_open(ctx)
         && ctx.input(|i| i.pointer.any_click())
@@ -496,9 +580,76 @@ pub(crate) fn render_sidebar_menu(
     }
 }
 
+fn sidebar_tab_menu(
+    ui: &mut egui::Ui,
+    tab: &crate::model::SidebarTab,
+    can_delete: bool,
+    presets: &[crate::model::SidebarPreset],
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    let rename_id = ui.scope_id().with(("rename_tab", &tab.id));
+    let mut name = ui
+        .data(|data| data.get_temp(rename_id))
+        .unwrap_or_else(|| tab.title.clone());
+    let response = crate::ui::widgets::input_field(
+        ui,
+        &mut name,
+        &crate::i18n::ui_text("Tab name"),
+        ui.available_width(),
+        false,
+        80,
+        palette,
+    );
+    if response.changed() {
+        ui.data_mut(|data| data.insert_temp(rename_id, name.clone()));
+    }
+    if menu_button(ui, &crate::i18n::ui_text("Rename"), "", palette).clicked()
+        || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)))
+    {
+        commands.extend([
+            Command::Sidebar(SidebarCmd::RenameTab(tab.id.clone(), name)),
+            Command::CloseSidebarMenu,
+        ]);
+        ui.data_mut(|data| data.remove_temp::<String>(rename_id));
+    }
+    if can_delete && menu_button(ui, &crate::i18n::ui_text("Delete tab"), "", palette).clicked() {
+        commands.extend([
+            Command::Sidebar(SidebarCmd::RemoveTab(tab.id.clone())),
+            Command::CloseSidebarMenu,
+        ]);
+    }
+    let source = tab
+        .preset_id
+        .as_deref()
+        .filter(|id| presets.iter().any(|preset| preset.id == *id));
+    ui.separator();
+    if source.is_some()
+        && menu_button(ui, &crate::i18n::ui_text("Reset tab"), "", palette).clicked()
+    {
+        commands.extend([
+            Command::Sidebar(SidebarCmd::ResetPresetTab(tab.id.clone())),
+            Command::CloseSidebarMenu,
+        ]);
+    }
+    if menu_button(ui, &crate::i18n::ui_text("Manage preset"), "", palette).clicked() {
+        commands.extend([
+            Command::OpenSettings,
+            Command::SetSettingsQuery(String::new()),
+            Command::SetSettingsPage("Sidebar".to_owned()),
+        ]);
+        if let Some(id) = source {
+            commands.push(Command::Sidebar(SidebarCmd::EditPreset(Some(
+                id.to_owned(),
+            ))));
+        }
+    }
+}
+
 fn sidebar_row_menu(
     ui: &mut egui::Ui,
-    ws: &Workspace,
+    layout: &crate::model::SidebarLayout,
+    editing_preset: bool,
     section_id: &str,
     shortcut_id: Option<&str>,
     palette: &Palette,
@@ -507,7 +658,6 @@ fn sidebar_row_menu(
     use crate::model::ShortcutOpen;
     use crate::ui::widgets::{input_field, menu_branch, menu_heading};
 
-    let layout = &ws.settings.sidebar_layout;
     let Some((index, section)) = layout
         .sections
         .iter()
@@ -716,33 +866,35 @@ fn sidebar_row_menu(
             perform(Command::Sidebar(command));
         }
     }
-    menu_branch(
-        ui,
-        &crate::i18n::ui_text("Move to tab"),
-        right,
-        palette,
-        |ui| {
-            for tab in &layout.tabs {
-                let active = tab.id == section.tab;
-                if menu_button(ui, &tab.title, if active { "✓" } else { "" }, palette).clicked()
-                    && !active
-                {
+    if !editing_preset {
+        menu_branch(
+            ui,
+            &crate::i18n::ui_text("Move to tab"),
+            right,
+            palette,
+            |ui| {
+                for tab in &layout.tabs {
+                    let active = tab.id == section.tab;
+                    if menu_button(ui, &tab.title, if active { "✓" } else { "" }, palette).clicked()
+                        && !active
+                    {
+                        perform(Command::Sidebar(SidebarCmd::MoveToTab(
+                            make(),
+                            shortcut_id.map(str::to_owned),
+                            Some(tab.id.clone()),
+                        )));
+                    }
+                }
+                if menu_button(ui, &crate::i18n::ui_text("New tab"), "", palette).clicked() {
                     perform(Command::Sidebar(SidebarCmd::MoveToTab(
                         make(),
                         shortcut_id.map(str::to_owned),
-                        Some(tab.id.clone()),
+                        None,
                     )));
                 }
-            }
-            if menu_button(ui, &crate::i18n::ui_text("New tab"), "", palette).clicked() {
-                perform(Command::Sidebar(SidebarCmd::MoveToTab(
-                    make(),
-                    shortcut_id.map(str::to_owned),
-                    None,
-                )));
-            }
-        },
-    );
+            },
+        );
+    }
     ui.separator();
     let rename_id = ui.scope_id().with(("rename", section_id, shortcut_id));
     let mut rename = ui

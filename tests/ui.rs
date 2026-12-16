@@ -3249,11 +3249,14 @@ fn icon_picker_upload_shrinks_without_moving_its_anchor() {
         .unwrap();
     click_preview(&mut render, icon.pos + icon.galley.rect.center().to_vec2());
     let picker = render(vec![]);
-    let tab = preview_text(&picker, "Upload");
+    let tab = preview_text(&picker, &ion_of_notes::i18n::ui_text("Upload"));
     let expanded = frame_bounds(&picker, tab);
     click_preview(&mut render, tab);
     let upload = render(vec![]);
-    let compact = frame_bounds(&upload, preview_text(&upload, "Upload"));
+    let compact = frame_bounds(
+        &upload,
+        preview_text(&upload, &ion_of_notes::i18n::ui_text("Upload")),
+    );
     assert!(
         compact.height() + 40.0 < expanded.height(),
         "{expanded:?} -> {compact:?}"
@@ -3261,5 +3264,220 @@ fn icon_picker_upload_shrinks_without_moving_its_anchor() {
     assert!(
         compact.min.distance(expanded.min) < 1.0,
         "{expanded:?} -> {compact:?}"
+    );
+}
+
+#[test]
+fn title_bar_tab_ink_is_centered_vertically() {
+    let mut workspace = Workspace::seed("Chrome fixture");
+    workspace.page_mut("p-home").unwrap().title = "Centered tab".to_owned();
+    let (_, mut render) = desktop_preview(workspace, 800.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let middle = ion_of_notes::ui::window_controls_rect(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(1320.0, 36.0),
+    ))
+    .center()
+    .y;
+    let tab = text_shape(
+        frame.shapes.iter().map(|shape| &shape.shape),
+        "Centered tab",
+    )
+    .unwrap();
+    let ink_y = tab.pos.y + tab.galley.mesh_bounds.center().y;
+    assert!((middle - ink_y).abs() < 2.0, "{middle} vs {ink_y}");
+}
+
+#[test]
+fn breadcrumb_branches_stay_open_under_pointer_and_expire_after_leaving() {
+    let mut workspace = Workspace::new("Exit menu fixture");
+    let root = Page::new("root", "Breadcrumb branch", "");
+    let mut child = Page::new("child", "Open descendant", "");
+    child.parent = Some(root.id.clone());
+    workspace.add_page(root).unwrap();
+    workspace.add_page(child).unwrap();
+    let (_, mut render) = desktop_preview(workspace, 800.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let menu = hover_preview(&mut render, preview_text(&frame, "Exit menu fixture"));
+    let root = menu
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Breadcrumb branch"))
+        .find(|text| (75.0..190.0).contains(&text.pos.y) && text.pos.x > 250.0)
+        .expect("root menu row");
+    let branch = hover_preview(&mut render, root.pos + root.galley.rect.center().to_vec2());
+    let descendant = preview_text(&branch, "Open descendant");
+    let contains_branch = |frame: &egui::FullOutput| {
+        text_shape(
+            frame.shapes.iter().map(|shape| &shape.shape),
+            "Open descendant",
+        )
+        .is_some()
+    };
+    hover_preview(&mut render, descendant);
+    for _ in 0..25 {
+        render(vec![]);
+    }
+    assert!(contains_branch(&render(vec![])));
+    let outside = hover_preview(&mut render, egui::pos2(1100.0, 500.0));
+    assert!(outside.shapes.iter().any(|shape| {
+        text_shape(std::iter::once(&shape.shape), "Private")
+            .is_some_and(|text| text.pos.x > 250.0 && text.pos.y < 190.0)
+    }));
+    for _ in 0..25 {
+        render(vec![]);
+    }
+    assert!(!render(vec![]).shapes.iter().any(|shape| {
+        text_shape(std::iter::once(&shape.shape), "Private")
+            .is_some_and(|text| text.pos.x > 250.0 && text.pos.y < 190.0)
+    }));
+}
+
+#[test]
+fn auxiliary_mouse_buttons_use_the_page_history() {
+    let (_, mut render) = desktop_preview(Workspace::seed("Mouse fixture"), 800.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    click_preview(&mut render, preview_text(&frame, "Getting Started"));
+    let navigate = |render: &mut dyn FnMut(Vec<egui::Event>) -> egui::FullOutput, button| {
+        let pos = egui::pos2(1000.0, 240.0);
+        for pressed in [true, false] {
+            render(vec![egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        render(vec![])
+    };
+    preview_page_title(&navigate(&mut render, egui::PointerButton::Extra1), "Home");
+    preview_page_title(
+        &navigate(&mut render, egui::PointerButton::Extra2),
+        "Getting Started",
+    );
+}
+
+#[test]
+fn a_sidebar_tab_switches_from_icon_to_label_when_selected() {
+    let mut workspace = Workspace::seed("Sidebar tab fixture");
+    workspace.settings.sidebar_layout.add_tab();
+    let second = workspace.settings.sidebar_layout.tabs.last_mut().unwrap();
+    second.title = "Team tab".to_owned();
+    second.icon = Some("icon:settings".to_owned());
+    workspace.settings.sidebar_layout.switch_tab("workspace");
+    let (_, mut render) = desktop_preview(workspace, 930.0);
+    render(vec![]);
+    let first = render(vec![]);
+    assert!(text_shape(first.shapes.iter().map(|shape| &shape.shape), "Team tab").is_none());
+    let tab_icon = first
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            text_shape(
+                std::iter::once(&shape.shape),
+                egui_material_icons::icons::ICON_SETTINGS.codepoint,
+            )
+        })
+        .find(|text| text.pos.x < 240.0 && (65.0..130.0).contains(&text.pos.y))
+        .expect("inactive tab icon");
+    click_preview(
+        &mut render,
+        tab_icon.pos + tab_icon.galley.rect.center().to_vec2(),
+    );
+    for _ in 0..15 {
+        render(vec![]);
+    }
+    let active = render(vec![]);
+    preview_text(&active, "Team tab");
+}
+
+#[test]
+fn sidebar_presets_share_the_anchored_section_editor() {
+    let (_, mut render) = desktop_preview(Workspace::seed("Preset editor fixture"), 930.0);
+    render(vec![]);
+    let modifiers = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    render(vec![
+        egui::Event::PointerMoved(egui::pos2(400.0, 300.0)),
+        egui::Event::ModifiersChanged(modifiers),
+        egui::Event::Key {
+            key: egui::Key::Comma,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        },
+    ]);
+    render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    let settings = render(vec![]);
+    let sidebar = click_preview(
+        &mut render,
+        preview_text(&settings, &ion_of_notes::i18n::t("sidebar")),
+    );
+    let editor = click_preview(&mut render, preview_text(&sidebar, "New preset"));
+    let add = preview_text(&editor, "Add section");
+    click_preview(&mut render, add);
+    let menu = render(vec![]);
+    let favorite = menu
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Favorites"))
+        .find(|text| text.pos.x > add.x + 180.0 && text.pos.y > add.y && text.pos.y - add.y < 150.0)
+        .expect("section picker is beside its trigger");
+    let edited = click_preview(
+        &mut render,
+        favorite.pos + favorite.galley.rect.center().to_vec2(),
+    );
+    assert!(edited.shapes.iter().any(|shape| {
+        text_shape(std::iter::once(&shape.shape), "Favorites")
+            .is_some_and(|text| (add.x - 80.0..add.x + 100.0).contains(&text.pos.x))
+    }));
+    let saved = click_preview(&mut render, preview_text(&edited, "Save changes"));
+    preview_text(&saved, "New preset");
+    preview_text(&saved, "Optional");
+}
+
+#[test]
+fn clicking_outside_the_new_block_menu_dismisses_it() {
+    let mut workspace = Workspace::seed("Menu dismissal fixture");
+    workspace.settings.landing_page = Some("p-home".into());
+    let (_, mut render) = desktop_preview(workspace, 930.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let body = frame
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text().starts_with("Pages are grouped") => {
+                Some(text)
+            }
+            _ => None,
+        })
+        .expect("editable text");
+    let point = body.pos + body.galley.rect.center().to_vec2();
+    let hovered = hover_preview(&mut render, point);
+    let plus = hovered
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            text_shape(
+                std::iter::once(&shape.shape),
+                egui_material_icons::icons::ICON_ADD.codepoint,
+            )
+        })
+        .find(|text| (text.pos.y - point.y).abs() < 20.0 && text.pos.x < point.x)
+        .expect("block gutter plus");
+    click_preview(&mut render, plus.pos + plus.galley.rect.center().to_vec2());
+    preview_text(&render(vec![]), "Basic blocks");
+    click_preview(&mut render, egui::pos2(1220.0, 600.0));
+    let closed = render(vec![]);
+    assert!(
+        text_shape(
+            closed.shapes.iter().map(|shape| &shape.shape),
+            "Basic blocks"
+        )
+        .is_none()
     );
 }
