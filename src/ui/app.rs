@@ -1413,19 +1413,17 @@ impl eframe::App for NotionApp {
 
     fn on_exit(&mut self) {
         // The viewport close handshake finishes saves before eframe exits.
-        if self.screenshot.is_none() {
-            if !self.remote.is_remote()
-                && self.settings.device.remember_last_page
-                && self.settings.device.start_page
-                    == super::device_preferences::StartPage::LastVisited
-            {
-                self.settings.device.last_page = Some((
-                    self.workspace.settings.id.clone(),
-                    self.current_page.clone(),
-                ));
-                if let Err(error) = self.settings.device.save() {
-                    tracing::warn!(%error, "could not remember the last visited page");
-                }
+        if self.screenshot.is_none()
+            && !self.remote.is_remote()
+            && self.settings.device.remember_last_page
+            && self.settings.device.start_page == super::device_preferences::StartPage::LastVisited
+        {
+            self.settings.device.last_page = Some((
+                self.workspace.settings.id.clone(),
+                self.current_page.clone(),
+            ));
+            if let Err(error) = self.settings.device.save() {
+                tracing::warn!(%error, "could not remember the last visited page");
             }
         }
     }

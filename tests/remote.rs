@@ -618,3 +618,171 @@ async fn directory_failure_is_distinct_from_an_empty_successful_retry() {
     server.abort();
     result.unwrap();
 }
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_during_a_remote_write_saves_the_newer_edit() {
+    use axum::{extract::Request, http::Method, middleware::Next};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    use std::time::Instant;
+    use tokio::sync::Notify;
+
+    fn title_center(shape: &egui::Shape, label: &str) -> Option<(f32, egui::Pos2)> {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes
+                .iter()
+                .filter_map(|child| title_center(child, label))
+                .max_by(|a, b| a.0.total_cmp(&b.0)),
+            egui::Shape::Text(text) if text.galley.text() == label => Some((
+                text.galley.size().y,
+                text.pos + text.galley.rect.center().to_vec2(),
+            )),
+            _ => None,
+        }
+    }
+
+    let entered = Arc::new(AtomicBool::new(false));
+    let release = Arc::new(Notify::new());
+    let gate_entered = Arc::clone(&entered);
+    let gate_release = Arc::clone(&release);
+    let mut workspace = Workspace::seed("Remote close");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().title = "Remote close title".into();
+    let app = router(WorkspaceServer::new(workspace.clone())).layer(axum::middleware::from_fn(
+        move |request: Request, next: Next| {
+            let entered = Arc::clone(&gate_entered);
+            let release = Arc::clone(&gate_release);
+            async move {
+                let path = request.uri().path();
+                if (path == "/api/v2/crdt/update"
+                    || path == "/api/pages/p-home" && request.method() == Method::PATCH)
+                    && !entered.swap(true, Ordering::SeqCst)
+                {
+                    release.notified().await;
+                }
+                next.run(request).await
+            }
+        },
+    ));
+    let (base, server) = start_router(app).await;
+    let finished_base = base.clone();
+    let test_release = Arc::clone(&release);
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop = ion_of_notes::ui::NotionApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        let mut time = 0.0;
+        let mut render = |events, close| {
+            time += 0.5;
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1060.0, 700.0),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            if close {
+                input
+                    .viewports
+                    .get_mut(&egui::ViewportId::ROOT)
+                    .unwrap()
+                    .events
+                    .push(egui::ViewportEvent::Close);
+            }
+            let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut desktop, ui, &mut frame));
+            output.textures_delta.clear();
+            output
+        };
+        render(vec![], false);
+        let initial = render(vec![], false);
+        let (_, position) = initial
+            .shapes
+            .iter()
+            .filter_map(|shape| title_center(&shape.shape, "Remote close title"))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .expect("visible title");
+        for pressed in [true, false] {
+            render(
+                vec![
+                    egui::Event::PointerMoved(position),
+                    egui::Event::PointerButton {
+                        pos: position,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                false,
+            );
+        }
+        render(
+            vec![
+                egui::Event::Key {
+                    key: egui::Key::End,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::Text(" first".into()),
+            ],
+            false,
+        );
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !entered.load(Ordering::SeqCst) {
+            render(vec![], false);
+            assert!(Instant::now() < deadline, "the first edit was never sent");
+            std::thread::yield_now();
+        }
+
+        let changed = render(vec![egui::Event::Text(" second".into())], false);
+        assert!(changed.shapes.iter().any(|shape| {
+            title_center(&shape.shape, "Remote close title first second").is_some()
+        }));
+        let closing = render(vec![], true);
+        let commands = &closing.viewport_output[&egui::ViewportId::ROOT].commands;
+        assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+        assert!(!commands.contains(&egui::ViewportCommand::Close));
+        test_release.notify_one();
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let output = render(vec![], false);
+            if output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close)
+            {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "close never received both acknowledgments"
+            );
+            std::thread::yield_now();
+        }
+    })
+    .await;
+    release.notify_waiters();
+    let observed = tokio::task::spawn_blocking(move || {
+        remote_client(&finished_base)
+            .get_page("p-home")
+            .unwrap()
+            .title
+            .clone()
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+    assert_eq!(observed.unwrap(), "Remote close title first second");
+}

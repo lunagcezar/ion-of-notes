@@ -4153,7 +4153,7 @@ fn viewport_close_waits_for_a_queued_local_write() {
 }
 
 #[test]
-fn local_save_failure_can_be_retried_without_another_edit() {
+fn failed_local_close_keeps_the_edit_available_for_retry() {
     use egui::accesskit::{Action, ActionRequest, TreeId};
     use ion_of_notes::app::DesktopApi;
     use ion_of_notes::store::WorkspaceStore;
@@ -4191,31 +4191,75 @@ fn local_save_failure_can_be_retried_without_another_edit() {
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut app = ion_of_notes::ui::NotionApp::with_client(&creation, None, client, workspace);
     let mut frame = eframe::Frame::_new_kittest();
-    let mut render = |events| {
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(960.0, 640.0),
-                )),
-                events,
-                ..Default::default()
-            },
-            |ui| eframe::App::ui(&mut app, ui, &mut frame),
-        );
+    let mut render = |events, close| {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(960.0, 640.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        if close {
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .events
+                .push(egui::ViewportEvent::Close);
+        }
+        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
         output.textures_delta.clear();
-        output.platform_output.accesskit_update
+        output
     };
+
+    let first_close = render(vec![], true);
+    assert!(
+        first_close.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::CancelClose)
+    );
+    let find_button = |output: egui::FullOutput, name| {
+        output
+            .platform_output
+            .accesskit_update?
+            .nodes
+            .into_iter()
+            .find_map(|(id, node)| (node.label() == Some(name)).then_some(id))
+    };
+    let click = |target_node| {
+        egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: None,
+        })
+    };
+
+    let mut output = first_close;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let keep_editing = loop {
+        assert!(
+            !output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close)
+        );
+        if let Some(id) = find_button(output, "Keep editing") {
+            break id;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the failed close did not expose recovery"
+        );
+        output = render(vec![], false);
+        std::thread::yield_now();
+    };
+    render(vec![click(keep_editing)], false);
 
     let deadline = Instant::now() + Duration::from_secs(3);
     let retry = loop {
-        if let Some(update) = render(vec![])
-            && let Some((id, _)) = update
-                .nodes
-                .iter()
-                .find(|(_, node)| node.label() == Some("Retry save"))
-        {
-            break *id;
+        if let Some(id) = find_button(render(vec![], false), "Retry save") {
+            break id;
         }
         assert!(
             Instant::now() < deadline,
@@ -4223,23 +4267,31 @@ fn local_save_failure_can_be_retried_without_another_edit() {
         );
         std::thread::yield_now();
     };
-    render(vec![egui::Event::AccessKitActionRequest(ActionRequest {
-        action: Action::Click,
-        target_tree: TreeId::ROOT,
-        target_node: retry,
-        data: None,
-    })]);
+    render(vec![click(retry)], false);
 
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         if store.saved_title.lock().unwrap().as_deref() == Some("Keep the failed edit") {
             break;
         }
-        render(vec![]);
+        render(vec![], false);
         assert!(
             Instant::now() < deadline,
             "retry did not save the same edit"
         );
+        std::thread::yield_now();
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut output = render(vec![], true);
+    while !output.viewport_output[&egui::ViewportId::ROOT]
+        .commands
+        .contains(&egui::ViewportCommand::Close)
+    {
+        assert!(
+            Instant::now() < deadline,
+            "recovered editor did not allow close"
+        );
+        output = render(vec![], false);
         std::thread::yield_now();
     }
 }

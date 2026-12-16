@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 259: Verify delayed remote saves through the desktop close handshake and exercise failed local close, recovery and subsequent exit.
+
 - Spec 258: Measure snapshot cloning, first mutation, later edits and allocation costs for large documents and retained history.
 
 - Spec 257: Add a desktop layout matrix across themes, locales and scales, plus opt-in capture from the native executable.

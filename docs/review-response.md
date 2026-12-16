@@ -216,3 +216,24 @@ resource authorization slice.
 
 The matrix records repository coverage. Host permissions, TLS deployment and
 backup restores remain operational checks.
+
+## Second desktop review (specs 247–259)
+
+| Finding | Response | Verification |
+| ------- | -------- | ------------ |
+| R-01 interrupted transition | Checkpoint the selected workspace before replacing the active file. | Process interruption and reopen in [persistence tests](../tests/persistence.rs). |
+| R-02 remote close | Recompute and dispatch pending edits after earlier completions. Close waits for acknowledgments. | Gated remote write followed by a second edit and a fresh read in [remote tests](../tests/remote.rs). |
+| R-03 local durability | Observe the local write barrier, retain failed edits and provide ordered retry. | Failed close, recovery and successful close in [desktop UI tests](../tests/ui.rs). |
+| R-04 backpressure | Preserve unadmitted editor diffs and defer reload while edits are pending. | Saturated queue admission and ordering in [persistence tests](../tests/persistence.rs). |
+| R-05 and R-06 directory | Use the remote worker, retain the cached result and distinguish loading, failure and a successful empty list. | Delayed response and failed request followed by retry in [remote tests](../tests/remote.rs). |
+| R-07 catalog ownership | Publish and transition the local catalog through the desktop session. | Real-file publication in [application tests](../tests/app.rs). |
+| R-08 architectural enforcement | Verify locked editing through a real frame and protect the shared widget and catalog seams. | [Architecture tests](../tests/architecture.rs) and [desktop UI tests](../tests/ui.rs). |
+| R-09 session ownership | Detach superseded connection requests and identify imports and cover jobs by editor session. | Delayed endpoint replacement in [remote tests](../tests/remote.rs). |
+| R-10 mutation and memory | Measure the first and later writes and count retained allocation for snapshots and history. | [Performance baseline](performance-roadmap.md). |
+| R-11 shared accessibility and visual coverage | Test tab semantics, keyboard activation and clear-field focus. Exercise a viewport matrix and capture native PNG fixtures. | [UI tests](../tests/ui.rs), [layout matrix](../tests/visual_matrix.rs) and [native capture](../tests/screenshot.rs). |
+
+The synchronous administrative transition remains an explicit durability
+boundary. The benchmarks identify first mutation of a very large page and
+history serialization as remaining performance costs. The interaction
+matrix covers the reviewed control paths and can be expanded as keyboard
+behavior is added to other composite menus.
