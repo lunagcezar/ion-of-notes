@@ -38,7 +38,6 @@ impl NotionApp {
         self.storage_mode = storage_mode;
         self.remote = RemoteState::for_client(&client);
         self.client = client;
-        self.local_save = Default::default();
         self.show_workspace(workspace);
         self.settings.open = keep_server_settings;
     }
@@ -47,6 +46,7 @@ impl NotionApp {
         self.close_overlays();
         self.workspace = workspace;
         self.last_committed = self.workspace.clone();
+        self.saves = Default::default();
         self.reset_session_editor();
         self.reset_session_account();
         self.reset_session_collaboration();

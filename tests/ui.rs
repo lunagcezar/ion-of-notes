@@ -34,14 +34,28 @@ fn desktop_preview_at(
     impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
     std::rc::Rc<std::cell::RefCell<ion_of_notes::ui::NotionApp>>,
 ) {
-    let ctx = egui::Context::default();
     let client = Client::new(ion_of_notes::app::DesktopApi::Local(Box::new(
         WorkspaceServer::new(workspace.clone()),
     )));
+    desktop_test_frame(workspace, size, catalog, client, true)
+}
+
+fn desktop_test_frame(
+    workspace: Workspace,
+    size: egui::Vec2,
+    catalog: Option<ion_of_notes::model::WorkspaceCatalog>,
+    client: Client<ion_of_notes::app::DesktopApi>,
+    preview: bool,
+) -> (
+    egui::Context,
+    impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
+    std::rc::Rc<std::cell::RefCell<ion_of_notes::ui::NotionApp>>,
+) {
+    let ctx = egui::Context::default();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
     let app = ion_of_notes::ui::NotionApp::with_client_catalog(
         &creation,
-        Some(Default::default()),
+        preview.then(Default::default),
         client,
         workspace,
         catalog,
@@ -3761,6 +3775,93 @@ fn switching_from_side_peek_to_center_does_not_draw_the_editor_twice() {
     let modes = click_preview(&mut render, preview_text(&peek, "Switch peek mode"));
     click_preview(&mut render, preview_text(&modes, "Center peek"));
     preview_page_title(&render(vec![]), "Home");
+}
+
+#[test]
+fn switching_workspaces_clears_the_previous_save_confirmation() {
+    use ion_of_notes::model::WorkspaceCatalog;
+    use std::time::{Duration, Instant};
+
+    let mut first = Workspace::seed("Source workspace");
+    first.settings.landing_page = Some("p-home".into());
+    first.page_mut("p-home").unwrap().title = "Source title".into();
+    let mut second = Workspace::seed("Destination workspace");
+    second.settings.id = "save-status-destination".into();
+    second.settings.landing_page = Some("p-home".into());
+    second.page_mut("p-home").unwrap().title = "Destination title".into();
+    let mut catalog = WorkspaceCatalog::new(first.clone());
+    catalog.add(second);
+    assert!(catalog.switch(&first.settings.id));
+
+    let client = Client::new(ion_of_notes::app::DesktopApi::Local(Box::new(
+        WorkspaceServer::new(first.clone()),
+    )));
+    let (_, mut render, app) = desktop_test_frame(
+        first,
+        egui::vec2(1320.0, 930.0),
+        Some(catalog),
+        client,
+        false,
+    );
+    render(vec![]);
+    let first_frame = render(vec![]);
+    click_preview(
+        &mut render,
+        preview_page_title(&first_frame, "Source title"),
+    );
+    let edited = render(vec![
+        egui::Event::Key {
+            key: egui::Key::End,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        },
+        egui::Event::Text(" edited".into()),
+    ]);
+    preview_page_title(&edited, "Source title edited");
+    let reload = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    render(vec![
+        egui::Event::ModifiersChanged(reload),
+        egui::Event::Key {
+            key: egui::Key::R,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: reload,
+        },
+    ]);
+    render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+
+    let shows_saved = |output: &egui::FullOutput| {
+        text_shape(
+            output.shapes.iter().map(|shape| &shape.shape),
+            "Local changes saved.",
+        )
+        .is_some()
+    };
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while !shows_saved(&render(vec![])) {
+        assert!(
+            Instant::now() < deadline,
+            "source workspace never confirmed the write"
+        );
+        std::thread::yield_now();
+    }
+    assert!(
+        app.borrow_mut()
+            .activate_local_workspace("save-status-destination")
+    );
+    let destination = render(vec![]);
+    preview_page_title(&destination, "Destination title");
+    assert!(
+        !shows_saved(&destination),
+        "source workspace confirmation leaked"
+    );
 }
 
 #[test]

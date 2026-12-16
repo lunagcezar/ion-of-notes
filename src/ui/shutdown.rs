@@ -163,12 +163,12 @@ impl NotionApp {
                 if !self.check_shutdown_deadline(deadline) {
                     return;
                 }
-                if let Some(error) = &self.save_error {
+                if let Some(error) = &self.saves.request_error {
                     self.shutdown = Shutdown::Failed(error.clone());
                     return;
                 }
                 self.commit_edits(now, true);
-                if let Some(error) = &self.save_error {
+                if let Some(error) = &self.saves.request_error {
                     self.shutdown = Shutdown::Failed(error.clone());
                     return;
                 }
@@ -204,7 +204,7 @@ impl NotionApp {
                     Ok(Ok(_)) => self.shutdown = Shutdown::Ready,
                     Ok(Err(error)) => {
                         let detail = error.to_string();
-                        self.local_save.remember_failure(detail.clone());
+                        self.saves.local.remember_failure(detail.clone());
                         self.shutdown = Shutdown::Failed(detail);
                     }
                     Err(TryRecvError::Disconnected) => {

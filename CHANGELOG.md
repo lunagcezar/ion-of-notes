@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 263: Reset save errors and completion feedback when installing a new desktop workspace session.
+
 - Spec 262: Retain failed catalog snapshots and retry publication independently of document edits.
 
 - Spec 261: Wait for pending edits and local durability before changing the desktop connection.

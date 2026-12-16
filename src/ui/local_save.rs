@@ -7,6 +7,13 @@ use std::time::Duration;
 
 use super::palette::Palette;
 
+/// Save feedback and outstanding completions for the displayed workspace.
+#[derive(Default)]
+pub(super) struct SessionSaves {
+    pub(super) request_error: Option<String>,
+    pub(super) local: LocalSave,
+}
+
 type Confirmation = io::Result<Option<DurableRevision>>;
 
 #[derive(Default)]

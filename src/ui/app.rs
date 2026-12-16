@@ -282,8 +282,7 @@ pub struct NotionApp {
     pub(super) page_comment_open: bool,
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
-    pub(super) save_error: Option<String>,
-    pub(super) local_save: super::local_save::LocalSave,
+    pub(super) saves: super::local_save::SessionSaves,
     pub(super) comment_input: String,
     pub(super) reply_to: Option<String>,
     pub(super) inline_comment_block: Option<String>,
@@ -1011,8 +1010,7 @@ impl NotionApp {
             page_comment_open: demo == "page-comment",
             page_actions_open: demo == "pageactions",
             page_status: None,
-            save_error: None,
-            local_save: Default::default(),
+            saves: Default::default(),
             comment_input: String::new(),
             reply_to: None,
             inline_comment_block: None,
@@ -1068,7 +1066,7 @@ impl eframe::App for NotionApp {
             && self.storage_mode == DesktopStorageMode::Persistent
             && let crate::app::DesktopApi::Local(server) = self.client.api()
         {
-            self.local_save.poll(server, &ctx);
+            self.saves.local.poll(server, &ctx);
         }
         if self.handle_shutdown(ui) {
             return;
@@ -1331,12 +1329,12 @@ impl eframe::App for NotionApp {
                     &self.storage_mode,
                     self.recovery_message.as_deref(),
                 );
-                self.local_save.render(
+                self.saves.local.render(
                     ui,
                     &palette,
-                    self.save_error.is_none() && self.catalog.save_error().is_none(),
+                    self.saves.request_error.is_none() && self.catalog.save_error().is_none(),
                 );
-                if self.save_error.is_some() {
+                if self.saves.request_error.is_some() {
                     ui.label(crate::i18n::ui_text("Could not save all edits. Retrying."));
                 }
                 if let Some(error) = self.catalog.save_error() {

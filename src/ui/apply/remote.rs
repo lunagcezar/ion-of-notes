@@ -309,7 +309,7 @@ impl NotionApp {
             return;
         }
         if self.last_committed.diff(&self.workspace).is_empty() {
-            self.save_error = None;
+            self.saves.request_error = None;
             self.pending_edits.flushed();
         } else {
             self.pending_edits.mark(now);

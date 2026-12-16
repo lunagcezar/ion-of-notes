@@ -599,7 +599,7 @@ impl NotionApp {
                 self.pending_edits.mark(now);
             }
         } else {
-            self.save_error = None;
+            self.saves.request_error = None;
             self.last_committed = self.workspace.clone();
             self.pending_edits.flushed();
             if matches!(plan, CommitPlan::Replace) {
@@ -698,10 +698,10 @@ impl NotionApp {
 
     pub(super) fn report_save_error(&mut self, error: &impl std::fmt::Display) {
         let message = error.to_string();
-        if self.save_error.as_ref() != Some(&message) {
+        if self.saves.request_error.as_ref() != Some(&message) {
             tracing::warn!(%error, "could not save desktop edits");
         }
-        self.save_error = Some(message);
+        self.saves.request_error = Some(message);
     }
 
     fn transition_workspace(
