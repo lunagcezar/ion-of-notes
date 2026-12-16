@@ -891,3 +891,11 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
 
 
 
+
+### Desktop lifecycle review (ADR-018)
+
+- Test the last edit across close, transport changes and interrupted workspace switches. Distinguish queue admission from durable completion.
+- Preserve a recoverable copy of the departing workspace before replacing its active document. Verify recovery by reopening the actual files.
+- Verify client replacement with the same pending edits as close. Explicitly
+  distinguish temporary storage from durable saves, including after local
+  open failures. See ADR-018.

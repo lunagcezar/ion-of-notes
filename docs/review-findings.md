@@ -458,3 +458,40 @@ stale claims and open limitations are reconciled in `docs/wiki-findings.md`.
 
 No runtime behavior changed in this review; `spec-154` records the
 documentation pass.
+
+## Follow-up review of 0c0a480
+
+Open findings from static inspection. See [ADR-018](adr-018-desktop-lifecycle.md).
+
+- Remote close. Hold a page save, edit again and request close. Verify both
+  revisions reach the server before exit. The busy return in ui/apply.rs
+  can skip the final diff requested by ui/app.rs.
+- Local close. Fail a queued write after admission. Verify the window offers
+  recovery before exit. The worker drains but on_exit does not check durability.
+- Interrupted switch. Edit A without updating the catalog, switch to B and
+  interrupt after replacing the active document but before publishing the
+  catalog in src/app.rs. Reopen and verify the latest A remains recoverable.
+- Member refresh. Delay or fail list_members in ui/apply.rs. Verify navigation
+  remains responsive and failure stays distinct from an empty directory.
+
+## Follow-up review of b3f44ca
+
+Specs 247–259 addressed the four scenarios above. Regression coverage includes
+tests/persistence.rs (interrupted switch), tests/remote.rs (held write on
+close and directory retry), and tests/ui.rs (failed local close). The default
+locked test run passed 560 tests. Native visual capture remains opt-in.
+
+Open findings from source inspection, in priority order
+
+1. Local open errors select an editable memory-only workspace. The ordinary
+   save confirmation path can report success. Test startup and disconnect
+   with an unreadable catalog, then edit, close and reopen.
+2. Client replacement resets the edit baseline without the close flow's
+   completion checks. Repeat the delayed second edit test with disconnect
+   and connection completion, including a full local queue.
+3. Catalog errors block close even after storage recovers. Exercise retry
+   without a new document edit and ensure old errors cannot cross sessions.
+4. Full snapshot acknowledgments still wait synchronously. Pause storage
+   during a structural edit and verify frames and close deadlines advance.
+
+See [ADR-018](adr-018-desktop-lifecycle.md) for the proposed lifecycle rules.
