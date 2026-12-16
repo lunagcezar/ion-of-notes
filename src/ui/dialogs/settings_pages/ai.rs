@@ -2,6 +2,7 @@
 
 use crate::ai_provider::{AiProgress, AiProvider};
 use crate::i18n::ui_text;
+use crate::ui::commands::AiCommand;
 use crate::ui::commands::Command;
 use crate::ui::constants as metrics;
 use crate::ui::palette::Palette;
@@ -36,7 +37,7 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                             if select_option(ui, provider.label(), provider == ai.provider, palette)
                                 && provider != ai.provider
                             {
-                                commands.push(Command::SetAiProvider(provider));
+                                commands.push(Command::Ai(AiCommand::SetAiProvider(provider)));
                             }
                         }
                     });
@@ -75,7 +76,7 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                             })
                             .inner;
                         if refresh.clicked() {
-                            commands.push(Command::RefreshAiStatus);
+                            commands.push(Command::Ai(AiCommand::RefreshAiStatus));
                         }
                     });
                 });
@@ -94,7 +95,7 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                 )
                 .changed()
                 {
-                    commands.push(Command::SetAiEndpoint(endpoint));
+                    commands.push(Command::Ai(AiCommand::SetAiEndpoint(endpoint)));
                 }
                 ui.add_space(metrics::SPACE_16);
             }
@@ -114,7 +115,9 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                                 .show(ui, |ui| {
                                     for model in &ai.models {
                                         if select_option(ui, model, model == &ai.model, palette) {
-                                            commands.push(Command::SetAiModel(model.clone()));
+                                            commands.push(Command::Ai(AiCommand::SetAiModel(
+                                                model.clone(),
+                                            )));
                                         }
                                     }
                                 });
@@ -126,7 +129,7 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                 if setting_row(ui, row.title, row.description, palette, |ui| {
                     setting_switch(ui, row, ai.prefer_cli, palette)
                 }) {
-                    commands.push(Command::ToggleAiCli);
+                    commands.push(Command::Ai(AiCommand::ToggleAiCli));
                 }
             }
             "try_it" => {
@@ -145,9 +148,9 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                     })
                     .inner;
                 if ask.clicked() {
-                    commands.push(Command::AskAi(
+                    commands.push(Command::Ai(AiCommand::AskAi(
                         "Say hello in one short sentence.".to_owned(),
-                    ));
+                    )));
                 }
                 ui.add_space(metrics::SPACE_10);
                 if let Some(progress) = ai.progress {

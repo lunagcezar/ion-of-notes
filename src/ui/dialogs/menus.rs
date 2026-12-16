@@ -2,6 +2,7 @@
 
 //! App, workspace, grid and slash menus.
 
+use crate::ui::commands::ServerCommand;
 use egui::{Align2, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
 
 use super::super::commands::{Command, SidebarCmd, SidebarMenu};
@@ -303,7 +304,7 @@ pub(crate) fn render_workspace_menu(
             ui.separator();
             ui.add_space(SPACE_2);
             if menu_button(ui, &crate::i18n::ui_text("Log out"), "", palette).clicked() {
-                commands.push(Command::DisconnectServer);
+                commands.push(Command::Server(ServerCommand::DisconnectServer));
                 commands.push(Command::CloseWorkspaceMenu);
             }
         });

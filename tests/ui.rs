@@ -3819,3 +3819,24 @@ fn switching_workspaces_clears_search_filters() {
         "the new workspace should match text outside page titles"
     );
 }
+
+#[test]
+fn desktop_routes_owned_command_families_to_typed_handlers() {
+    let commands = include_str!("../src/ui/commands.rs");
+    for (wrapper, ty, module) in [
+        ("Ai", "AiCommand", include_str!("../src/ui/apply/ai.rs")),
+        (
+            "Search",
+            "SearchCommand",
+            include_str!("../src/ui/apply/search.rs"),
+        ),
+        (
+            "Server",
+            "ServerCommand",
+            include_str!("../src/ui/apply/server.rs"),
+        ),
+    ] {
+        assert!(commands.contains(&format!("{wrapper}({ty})")));
+        assert!(module.contains(&format!("command: {ty}")));
+    }
+}

@@ -3,6 +3,7 @@
 use super::super::super::commands::Command;
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ServerView;
+use crate::ui::commands::ServerCommand;
 use crate::ui::constants as metrics;
 pub(in crate::ui::dialogs) fn render_server_settings(
     ui: &mut egui::Ui,
@@ -41,7 +42,7 @@ pub(in crate::ui::dialogs) fn render_server_settings(
         )
         .changed()
     {
-        commands.push(Command::SetServerUrl(url));
+        commands.push(Command::Server(ServerCommand::SetServerUrl(url)));
     }
     ui.add_space(metrics::SPACE_10);
 
@@ -60,7 +61,7 @@ pub(in crate::ui::dialogs) fn render_server_settings(
         )
         .changed()
     {
-        commands.push(Command::SetServerEmail(email));
+        commands.push(Command::Server(ServerCommand::SetServerEmail(email)));
     }
     ui.add_space(metrics::SPACE_10);
 
@@ -81,7 +82,7 @@ pub(in crate::ui::dialogs) fn render_server_settings(
             )
             .changed()
         {
-            commands.push(Command::SetServerRegister(register));
+            commands.push(Command::Server(ServerCommand::SetServerRegister(register)));
         }
         if server.register {
             credential_field(
@@ -130,7 +131,7 @@ pub(in crate::ui::dialogs) fn render_server_settings(
         )
         .clicked()
         {
-            commands.push(Command::ChangeServerPassword);
+            commands.push(Command::Server(ServerCommand::ChangeServerPassword));
         }
 
         ui.add_space(metrics::SECTION_GAP);
@@ -162,7 +163,7 @@ pub(in crate::ui::dialogs) fn render_server_settings(
         )
         .clicked()
         {
-            commands.push(Command::ResetServerPassword);
+            commands.push(Command::Server(ServerCommand::ResetServerPassword));
         }
     }
 
@@ -181,7 +182,7 @@ pub(in crate::ui::dialogs) fn render_server_settings(
         )
         .clicked()
         {
-            commands.push(Command::DisconnectServer);
+            commands.push(Command::Server(ServerCommand::DisconnectServer));
         }
     } else {
         let label = if server.busy {
@@ -202,7 +203,7 @@ pub(in crate::ui::dialogs) fn render_server_settings(
             .inner
             .clicked()
         {
-            commands.push(Command::ConnectServer);
+            commands.push(Command::Server(ServerCommand::ConnectServer));
         }
     }
 

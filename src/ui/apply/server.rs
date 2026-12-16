@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::super::app::NotionApp;
-use super::super::commands::Command;
+use super::super::commands::ServerCommand;
 use crate::app::desktop_session::DesktopSession;
 use crate::i18n::ui_text;
 
@@ -113,21 +113,21 @@ impl NotionApp {
         }
     }
 
-    pub(super) fn apply_server(&mut self, command: Command) {
+    pub(super) fn apply_server(&mut self, command: ServerCommand) {
         match command {
-            Command::SetServerUrl(value) => {
+            ServerCommand::SetServerUrl(value) => {
                 self.server.url = value;
                 self.server.status = None;
             }
-            Command::SetServerEmail(value) => {
+            ServerCommand::SetServerEmail(value) => {
                 self.server.email = value;
                 self.server.status = None;
             }
-            Command::SetServerRegister(value) => {
+            ServerCommand::SetServerRegister(value) => {
                 self.server.register = value;
                 self.server.status = None;
             }
-            Command::ChangeServerPassword => {
+            ServerCommand::ChangeServerPassword => {
                 let Some(url) = self.remote_server_url() else {
                     self.server.status = Some("Connect to a server first.".to_string());
                     return;
@@ -160,7 +160,7 @@ impl NotionApp {
                     Err(error) => self.server.status = Some(error),
                 }
             }
-            Command::ResetServerPassword => {
+            ServerCommand::ResetServerPassword => {
                 let Some(rest) = self.remote_rest() else {
                     self.server.status = Some("Not connected to a server.".to_string());
                     return;
@@ -176,7 +176,7 @@ impl NotionApp {
                     Err(error) => self.server.status = Some(error),
                 }
             }
-            Command::ConnectServer => {
+            ServerCommand::ConnectServer => {
                 if self.server.busy {
                     return;
                 }
@@ -202,7 +202,7 @@ impl NotionApp {
                     self.start_server_connect(url, email, Some(password), None);
                 }
             }
-            Command::DisconnectServer => {
+            ServerCommand::DisconnectServer => {
                 let session_error = self.desktop_session.forget().err();
                 let local = self.desktop_session.open_local();
                 if let Some(error) = local.error {
@@ -226,7 +226,6 @@ impl NotionApp {
                     None => ui_text("Using the local workspace."),
                 });
             }
-            other => debug_assert!(false, "unexpected server command: {other:?}"),
         }
     }
 }

@@ -177,34 +177,6 @@ impl NotionApp {
                     page.favorite = !page.favorite;
                 }
             }
-            Command::OpenSearch => {
-                self.close_overlays();
-                self.refresh_members();
-                self.search.open = true;
-            }
-            Command::ToggleSearch => {
-                if self.search.open {
-                    self.search.open = false;
-                    self.search.query.clear();
-                } else {
-                    self.close_overlays();
-                    self.refresh_members();
-                    self.search.open = true;
-                }
-            }
-            Command::CloseSearch => {
-                self.search.open = false;
-                self.search.query.clear();
-            }
-            Command::SetSearchQuery(query) => self.search.query = query,
-            Command::ToggleSearchTitleOnly => {
-                self.search.title_only = !self.search.title_only;
-            }
-            Command::SetSearchCreatedBy(name) => self.search.created_by = name,
-            Command::SetSearchIn(page) => self.search.in_page = page,
-            Command::ToggleSearchHasComments => {
-                self.search.has_comments = !self.search.has_comments;
-            }
             Command::OpenSettings => {
                 self.close_overlays();
                 self.settings.open = true;
@@ -297,7 +269,6 @@ impl NotionApp {
                 self.fullscreen = !self.fullscreen;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
             }
-            Command::SetSearchSelected(index) => self.search.selected = index,
             Command::ToggleHighlightPane => self.highlight_pane = !self.highlight_pane,
             Command::ToggleFilters => self.filters = !self.filters,
             other => debug_assert!(false, "unexpected navigation command: {other:?}"),

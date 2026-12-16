@@ -116,6 +116,13 @@ pub fn frame_may_mutate(
     !commands_empty || pointer_active || (!popup_open && text_input_active)
 }
 
+mod ai;
+pub(super) use ai::AiCommand;
+mod search;
+pub(super) use search::SearchCommand;
+mod server;
+pub(super) use server::ServerCommand;
+
 /// The command family that owns the transition. `apply_commands` uses this
 /// classification to route one command to one `ui::apply/*` module, so the
 /// state machine is not one giant switch (spec-049).
@@ -128,6 +135,7 @@ pub(super) enum CommandFamily {
     Workspace,
     Tabs,
     Ai,
+    Search,
     Settings,
     PageActions,
     Crdt,
@@ -181,10 +189,6 @@ pub(super) enum Command {
     CancelSidebarChild,
     DeletePage(String),
     RestorePage(String),
-    OpenSearch,
-    ToggleSearch,
-    CloseSearch,
-    SetSearchQuery(String),
     OpenSettings,
     CloseSettings,
     ToggleTheme,
@@ -337,26 +341,11 @@ pub(super) enum Command {
     MoveNewTabSelection(i32),
     ActivateNewTab(NewTabChoice),
     ActivateSelectedNewTab,
-    SetSearchSelected(usize),
-    ToggleSearchTitleOnly,
-    SetSearchCreatedBy(Option<String>),
-    SetSearchIn(Option<String>),
-    ToggleSearchHasComments,
     SelectTab(usize),
     CloseTab(usize),
     PreviousTab,
     NextTab,
     ReopenClosedTab,
-    // AI assistant (Ollama).
-    OpenAiChat,
-    SetAiQuery(String),
-    AskAi(String),
-    ClearAi,
-    SetAiEndpoint(String),
-    SetAiProvider(crate::ai_provider::AiProvider),
-    SetAiModel(String),
-    ToggleAiCli,
-    RefreshAiStatus,
     // Onboarding and templates (spec-027).
     OpenOnboarding,
     CloseOnboarding,
@@ -507,14 +496,9 @@ pub(super) enum Command {
         index: usize,
         selection_end: Option<usize>,
     },
-    // Server login/settings.
-    SetServerUrl(String),
-    SetServerEmail(String),
-    SetServerRegister(bool),
-    ChangeServerPassword,
-    ResetServerPassword,
-    ConnectServer,
-    DisconnectServer,
+    Ai(AiCommand),
+    Search(SearchCommand),
+    Server(ServerCommand),
     NoOp,
 }
 
@@ -547,6 +531,7 @@ impl Command {
                 | Command::RestoreVersion(_)
                 | Command::CloseAll
                 | Command::WindowClose
+                | Command::Server(ServerCommand::ConnectServer | ServerCommand::DisconnectServer)
         )
     }
 
@@ -663,10 +648,6 @@ impl Command {
             | Command::MovePage { .. }
             | Command::Sidebar(SidebarCmd::ToggleExpand(_))
             | Command::Sidebar(SidebarCmd::ToggleFavorite(_))
-            | Command::OpenSearch
-            | Command::ToggleSearch
-            | Command::CloseSearch
-            | Command::SetSearchQuery(_)
             | Command::OpenSettings
             | Command::CloseSettings
             | Command::OpenOnboarding
@@ -685,11 +666,6 @@ impl Command {
             | Command::WindowMaximize
             | Command::WindowClose
             | Command::ToggleFullscreen
-            | Command::SetSearchSelected(_)
-            | Command::ToggleSearchTitleOnly
-            | Command::SetSearchCreatedBy(_)
-            | Command::SetSearchIn(_)
-            | Command::ToggleSearchHasComments
             | Command::ToggleHighlightPane
             | Command::ToggleFilters => Navigation,
             Command::OpenLibrary
@@ -777,15 +753,8 @@ impl Command {
             | Command::PreviousTab
             | Command::NextTab
             | Command::ReopenClosedTab => Tabs,
-            Command::OpenAiChat
-            | Command::SetAiQuery(_)
-            | Command::AskAi(_)
-            | Command::ClearAi
-            | Command::SetAiEndpoint(_)
-            | Command::SetAiProvider(_)
-            | Command::SetAiModel(_)
-            | Command::ToggleAiCli
-            | Command::RefreshAiStatus => Ai,
+            Command::Ai(_) => Ai,
+            Command::Search(_) => Search,
             Command::SetSettingsPage(_)
             | Command::SetSettingsQuery(_)
             | Command::SetSettingsStatus(_)
@@ -927,13 +896,7 @@ impl Command {
             | Command::ToggleAvailableOffline
             | Command::ToggleLockPage => PageActions,
             Command::CrdtTextChanged { .. } | Command::CrdtCursor { .. } => Crdt,
-            Command::SetServerUrl(_)
-            | Command::SetServerEmail(_)
-            | Command::SetServerRegister(_)
-            | Command::ChangeServerPassword
-            | Command::ResetServerPassword
-            | Command::ConnectServer
-            | Command::DisconnectServer => Server,
+            Command::Server(_) => Server,
             Command::NoOp => NoOp,
         }
     }

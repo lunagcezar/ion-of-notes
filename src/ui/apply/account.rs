@@ -1,6 +1,7 @@
 use crate::app::DesktopApi;
 use crate::auth::{AccountProfile, EmailTestStatus};
 use crate::client::{Client, ClientError};
+use crate::ui::commands::ServerCommand;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -96,7 +97,7 @@ impl NotionApp {
                 account.profile = Some(Arc::new(profile));
             }
             Ok(None) => {
-                self.apply_server(Command::DisconnectServer);
+                self.apply_server(ServerCommand::DisconnectServer);
                 self.settings.page = "Server".into();
                 self.server.status = Some("Your account was deleted.".into());
             }

@@ -6,8 +6,43 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::super::app::NotionApp;
+use super::super::commands::SearchCommand;
 
 impl NotionApp {
+    pub(super) fn apply_search(&mut self, command: SearchCommand) {
+        match command {
+            SearchCommand::OpenSearch => {
+                self.close_overlays();
+                self.refresh_members();
+                self.search.open = true;
+            }
+            SearchCommand::ToggleSearch => {
+                if self.search.open {
+                    self.search.open = false;
+                    self.search.query.clear();
+                } else {
+                    self.close_overlays();
+                    self.refresh_members();
+                    self.search.open = true;
+                }
+            }
+            SearchCommand::CloseSearch => {
+                self.search.open = false;
+                self.search.query.clear();
+            }
+            SearchCommand::SetSearchQuery(query) => self.search.query = query,
+            SearchCommand::ToggleSearchTitleOnly => {
+                self.search.title_only = !self.search.title_only;
+            }
+            SearchCommand::SetSearchCreatedBy(name) => self.search.created_by = name,
+            SearchCommand::SetSearchIn(page) => self.search.in_page = page,
+            SearchCommand::ToggleSearchHasComments => {
+                self.search.has_comments = !self.search.has_comments;
+            }
+            SearchCommand::SetSearchSelected(index) => self.search.selected = index,
+        }
+    }
+
     pub(in crate::ui) fn refresh_search(&mut self, ctx: &egui::Context, now: f64) {
         if !self.search.open {
             return;

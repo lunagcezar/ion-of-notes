@@ -5,6 +5,7 @@
 
 use crate::i18n;
 use crate::model::{Page, Workspace};
+use crate::ui::commands::AiCommand;
 use crate::ui::constants as metrics;
 use egui::{Align2, CornerRadius, FontId, Pos2, Sense, Vec2};
 
@@ -191,7 +192,7 @@ pub(crate) fn render_page_actions(
                                 ui,
                                 "Open AI assistant",
                                 "",
-                                Command::OpenAiChat,
+                                Command::Ai(AiCommand::OpenAiChat),
                                 palette,
                                 commands,
                             );

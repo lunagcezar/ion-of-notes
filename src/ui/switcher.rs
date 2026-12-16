@@ -7,6 +7,7 @@
 //! renderer serves both.
 
 use crate::model::Workspace;
+use crate::ui::commands::SearchCommand;
 use egui::{Align2, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::ui::constants as metrics;
@@ -110,7 +111,7 @@ fn activate(row: &SwitcherRow, spec: &SwitcherSpec<'_>, commands: &mut Vec<Comma
         SwitcherMode::Search => {
             if !row.special {
                 commands.push(Command::SelectPage(row.id.clone()));
-                commands.push(Command::CloseSearch);
+                commands.push(Command::Search(SearchCommand::CloseSearch));
             }
         }
     }
@@ -187,7 +188,9 @@ pub(super) fn render_switcher(
                 if field.changed() {
                     match spec.mode {
                         SwitcherMode::NewTab => commands.push(Command::SetNewTabQuery(query)),
-                        SwitcherMode::Search => commands.push(Command::SetSearchQuery(query)),
+                        SwitcherMode::Search => {
+                            commands.push(Command::Search(SearchCommand::SetSearchQuery(query)))
+                        }
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -246,7 +249,7 @@ pub(super) fn render_switcher(
                         )
                         .clicked()
                     {
-                        commands.push(Command::ToggleSearchTitleOnly);
+                        commands.push(Command::Search(SearchCommand::ToggleSearchTitleOnly));
                     }
                     let created = spec
                         .created_by
@@ -258,7 +261,7 @@ pub(super) fn render_switcher(
                             spec.created_by.is_none(),
                             palette,
                         ) {
-                            commands.push(Command::SetSearchCreatedBy(None));
+                            commands.push(Command::Search(SearchCommand::SetSearchCreatedBy(None)));
                         }
                         crate::ui::autoscroll::ScrollArea::vertical()
                             .max_height(metrics::SPACE_120 * 2.0)
@@ -270,9 +273,11 @@ pub(super) fn render_switcher(
                                         spec.created_by == Some(member.name.as_str()),
                                         palette,
                                     ) {
-                                        commands.push(Command::SetSearchCreatedBy(Some(
-                                            member.name.clone(),
-                                        )));
+                                        commands.push(Command::Search(
+                                            SearchCommand::SetSearchCreatedBy(Some(
+                                                member.name.clone(),
+                                            )),
+                                        ));
                                     }
                                 }
                             });
@@ -288,7 +293,7 @@ pub(super) fn render_switcher(
                             spec.in_page.is_none(),
                             palette,
                         ) {
-                            commands.push(Command::SetSearchIn(None));
+                            commands.push(Command::Search(SearchCommand::SetSearchIn(None)));
                         }
                         crate::ui::autoscroll::ScrollArea::vertical()
                             .max_height(metrics::SPACE_120 * 2.0)
@@ -300,7 +305,9 @@ pub(super) fn render_switcher(
                                         spec.in_page == Some(page.id.as_str()),
                                         palette,
                                     ) {
-                                        commands.push(Command::SetSearchIn(Some(page.id.clone())));
+                                        commands.push(Command::Search(SearchCommand::SetSearchIn(
+                                            Some(page.id.clone()),
+                                        )));
                                     }
                                 }
                             });
@@ -313,13 +320,13 @@ pub(super) fn render_switcher(
                             )
                             .clicked()
                         {
-                            commands.push(Command::ToggleSearchHasComments);
+                            commands.push(Command::Search(SearchCommand::ToggleSearchHasComments));
                         }
                     } else if ui
                         .button(egui::RichText::new("+ Filter").size(metrics::FONT_CAPTION))
                         .clicked()
                     {
-                        commands.push(Command::ToggleSearchHasComments);
+                        commands.push(Command::Search(SearchCommand::ToggleSearchHasComments));
                     }
                 });
                 ui.add_space(metrics::SPACE_8);
@@ -417,9 +424,9 @@ pub(super) fn render_switcher(
                                         SwitcherMode::NewTab => {
                                             commands.push(Command::SetNewTabSelected(index))
                                         }
-                                        SwitcherMode::Search => {
-                                            commands.push(Command::SetSearchSelected(index))
-                                        }
+                                        SwitcherMode::Search => commands.push(Command::Search(
+                                            SearchCommand::SetSearchSelected(index),
+                                        )),
                                     }
                                 }
                                 if response.clicked() {
@@ -513,7 +520,7 @@ pub(super) fn render_switcher(
         {
             match spec.mode {
                 SwitcherMode::NewTab => commands.push(Command::CloseNewTab),
-                SwitcherMode::Search => commands.push(Command::CloseSearch),
+                SwitcherMode::Search => commands.push(Command::Search(SearchCommand::CloseSearch)),
             }
         }
     }

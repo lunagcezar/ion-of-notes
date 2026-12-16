@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Feature-owned commands - spec-230
+
+- Give Search, AI, and server connection typed command families with exhaustive handlers.
+- Flush pending edits before explicit connection changes.
+
 ### Search request lifecycle - spec-229
 
 - Cache successful searches by query and workspace version and retry recoverable failures.

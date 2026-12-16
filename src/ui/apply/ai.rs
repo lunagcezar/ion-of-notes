@@ -4,7 +4,7 @@ use crate::ai_provider::{AiProbe, AiProgress};
 use std::sync::Arc;
 
 use super::super::app::{AiEvent, NotionApp};
-use super::super::commands::Command;
+use super::super::commands::AiCommand;
 impl NotionApp {
     fn refresh_ai_status(&mut self) {
         self.ai.status = AiProbe::default();
@@ -21,18 +21,18 @@ impl NotionApp {
         });
     }
 
-    pub(super) fn apply_ai(&mut self, command: Command, _commands: &mut Vec<Command>) {
+    pub(super) fn apply_ai(&mut self, command: AiCommand) {
         match command {
             // ---- AI assistant ------------------------------------------
-            Command::OpenAiChat => {
+            AiCommand::OpenAiChat => {
                 self.close_overlays();
                 self.settings.open = true;
                 self.settings.page = "AI assistant".to_string();
                 self.ai.answer = None;
                 self.ai.error = None;
             }
-            Command::SetAiQuery(query) => self.ai.query = query,
-            Command::AskAi(prompt) => {
+            AiCommand::SetAiQuery(query) => self.ai.query = query,
+            AiCommand::AskAi(prompt) => {
                 if self.ai.can_test() {
                     let config = self.ai.config.clone();
                     let provider = self.ai.provider;
@@ -48,11 +48,11 @@ impl NotionApp {
                     });
                 }
             }
-            Command::ClearAi => {
+            AiCommand::ClearAi => {
                 self.ai.query.clear();
                 self.ai.clear_result();
             }
-            Command::SetAiProvider(provider) => {
+            AiCommand::SetAiProvider(provider) => {
                 if self.ai.provider != provider {
                     let config = self
                         .ai
@@ -66,26 +66,25 @@ impl NotionApp {
                     self.refresh_ai_status();
                 }
             }
-            Command::SetAiEndpoint(endpoint) => {
+            AiCommand::SetAiEndpoint(endpoint) => {
                 self.ai.config.endpoint = endpoint;
                 self.ai.clear_result();
                 self.ai.status = AiProbe::default();
                 self.ai.status_slot = Default::default();
                 self.ai.checking = false;
             }
-            Command::SetAiModel(model) => {
+            AiCommand::SetAiModel(model) => {
                 if self.ai.status.can_generate(&model) && self.ai.config.model != model {
                     self.ai.config.model = model;
                     self.ai.clear_result();
                 }
             }
-            Command::ToggleAiCli => {
+            AiCommand::ToggleAiCli => {
                 self.ai.config.prefer_cli = !self.ai.config.prefer_cli;
                 self.ai.clear_result();
                 self.refresh_ai_status();
             }
-            Command::RefreshAiStatus => self.refresh_ai_status(),
-            other => debug_assert!(false, "unexpected ai command: {other:?}"),
+            AiCommand::RefreshAiStatus => self.refresh_ai_status(),
         }
     }
 }

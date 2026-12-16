@@ -575,3 +575,11 @@ Search reserves at most one request for the current desktop session. A
 successful result is associated with its query and workspace version. When
 either changes, the previous results stay hidden and the latest request is
 eligible as soon as the worker is free. A failed request remains retryable.
+
+
+### Feature-owned desktop commands
+
+Search, AI, and server connection commands are defined as distinct enums
+under [ui/commands](../src/ui/commands). Each feature handles its enum
+exhaustively. The root command retains routing and cross-feature policy, such
+as flushing pending edits before a connection command.

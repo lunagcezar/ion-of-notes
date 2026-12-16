@@ -3,6 +3,7 @@
 
 use crate::i18n;
 use crate::model::{SidebarLayout, SidebarSectionSource, SidebarTab, Workspace};
+use crate::ui::commands::SearchCommand;
 use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::ui::constants::{
@@ -448,7 +449,7 @@ pub(crate) fn render_sidebar(
         palette.muted,
     );
     if search_resp.clicked() {
-        commands.push(Command::OpenSearch);
+        commands.push(Command::Search(SearchCommand::OpenSearch));
     }
 
     ui.add_space(SIDEBAR_CONTENT_PADDING);

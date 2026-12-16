@@ -10,6 +10,7 @@ use crate::model::{Block, Page, Workspace};
 use crate::server::realtime::ServerMessage;
 use crate::shortcuts::Action;
 use crate::templates;
+use crate::ui::commands::{AiCommand, SearchCommand};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use std::sync::Arc;
@@ -415,10 +416,10 @@ impl NotionApp {
             PreviousTab => Command::PreviousTab,
             NextTab => Command::NextTab,
             OpenShortcuts => Command::OpenShortcuts,
-            QuickSearch => Command::ToggleSearch,
-            CommandSearch | FindInPage | MoveTo => Command::OpenSearch,
+            QuickSearch => Command::Search(SearchCommand::ToggleSearch),
+            CommandSearch | FindInPage | MoveTo => Command::Search(SearchCommand::OpenSearch),
             ToggleTheme => Command::ToggleTheme,
-            AskAi => Command::OpenAiChat,
+            AskAi => Command::Ai(AiCommand::OpenAiChat),
             Duplicate => Command::DuplicatePage,
             GoUpLevel => Command::GoUpLevel,
             OpenSettings => Command::OpenSettings,
@@ -794,11 +795,27 @@ impl NotionApp {
                 CommandFamily::Blocks => self.apply_blocks(command, ctx),
                 CommandFamily::Workspace => had_undo_redo |= self.apply_workspace(command, ctx),
                 CommandFamily::Tabs => self.apply_tabs(command, ctx, &mut commands),
-                CommandFamily::Ai => self.apply_ai(command, &mut commands),
+                CommandFamily::Ai => {
+                    let Command::Ai(command) = command else {
+                        unreachable!()
+                    };
+                    self.apply_ai(command);
+                }
+                CommandFamily::Search => {
+                    let Command::Search(command) = command else {
+                        unreachable!()
+                    };
+                    self.apply_search(command);
+                }
                 CommandFamily::Settings => self.apply_settings(command),
                 CommandFamily::PageActions => self.apply_page_actions(command, ctx),
                 CommandFamily::Crdt => self.apply_crdt(command),
-                CommandFamily::Server => self.apply_server(command),
+                CommandFamily::Server => {
+                    let Command::Server(command) = command else {
+                        unreachable!()
+                    };
+                    self.apply_server(command);
+                }
                 CommandFamily::NoOp => {}
             }
             if self.collaboration.session != session {
