@@ -24,7 +24,7 @@ impl NotionApp {
         if outcome == AccountOutcome::Deleted {
             self.apply_server(ServerCommand::DisconnectServer);
             self.settings.page = "Server".into();
-            self.server.status = Some("Your account was deleted.".into());
+            self.server.status = Some(crate::ui::server_status::ServerStatus::AccountDeleted);
         }
     }
 

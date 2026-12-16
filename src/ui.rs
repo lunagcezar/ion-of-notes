@@ -41,6 +41,7 @@ mod people;
 mod remote_worker;
 mod render;
 mod search_cache;
+mod server_status;
 mod settings;
 mod settings_search;
 mod sidebar_rows;

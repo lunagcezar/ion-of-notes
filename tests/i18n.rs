@@ -51,6 +51,14 @@ fn translations_switch_with_the_locale() {
         english_emoji.1
     );
     assert_eq!(i18n::t("library"), "Biblioteca");
+    assert_eq!(
+        i18n::t_arg(
+            "server_status_connected_to",
+            "endpoint",
+            "http://localhost:8787"
+        ),
+        "Conectado a http://localhost:8787"
+    );
     assert_eq!(i18n::label_for("pt-BR"), "Português (Brasil)");
     assert_eq!(
         i18n::ui_text("Choose a theme for this device."),
@@ -65,6 +73,11 @@ fn translations_switch_with_the_locale() {
     i18n::set_locale("eo");
     assert_eq!(i18n::t("library"), "Biblioteko");
     assert_eq!(
+        i18n::t_arg("server_status_connected_to", "endpoint", "%{endpoint}"),
+        "Konektita al %{endpoint}"
+    );
+    assert_eq!(i18n::t("server_status_connecting"), "Konektante…");
+    assert_eq!(
         i18n::ui_text("Spellchecker languages"),
         "Lingvoj de la literumilo"
     );
@@ -72,4 +85,16 @@ fn translations_switch_with_the_locale() {
     i18n::set_locale("unknown");
     assert_eq!(i18n::current_locale(), "en");
     assert_eq!(i18n::t("library"), "Library");
+}
+
+#[test]
+fn connection_statuses_have_explicit_keys_in_the_locale_catalog() {
+    let en = keys("locales/en.yml");
+    let source = include_str!("../src/ui/server_status.rs");
+    for key in source
+        .split('"')
+        .filter(|word| word.starts_with("server_status_"))
+    {
+        assert!(en.contains(key), "missing source locale key {key}");
+    }
 }

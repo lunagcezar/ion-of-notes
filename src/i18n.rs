@@ -44,7 +44,12 @@ pub fn t(key: &str) -> String {
 
 /// Translate a key that contains a `%{count}` placeholder.
 pub fn t_count(key: &str, count: usize) -> String {
-    t(key).replace("%{count}", &count.to_string())
+    t_arg(key, "count", &count.to_string())
+}
+
+/// Substitute one named argument in the translated template.
+pub fn t_arg(key: &str, name: &str, value: &str) -> String {
+    t(key).replace(&format!("%{{{name}}}"), value)
 }
 
 /// Translate static desktop UI copy while preserving English fallback.

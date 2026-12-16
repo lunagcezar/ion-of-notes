@@ -130,7 +130,7 @@ pub(super) struct ServerState {
     pub email: String,
     pub register: bool,
     pub credentials: ServerCredentials,
-    pub status: Option<String>,
+    pub status: Option<super::server_status::ServerStatus>,
     pub connected: bool,
     pub busy: bool,
     pub slot: ServerSlot,
@@ -346,7 +346,7 @@ impl NotionApp {
         self.settings.open = true;
         self.settings.page = "Server".to_string();
         self.server.busy = false;
-        self.server.status = Some("Enter your account and password.".to_string());
+        self.server.status = Some(super::server_status::ServerStatus::LoginRequired);
     }
 
     /// Mark the current transport as a connected remote server.
@@ -354,7 +354,7 @@ impl NotionApp {
         self.server.url = server.clone();
         self.server.connected = true;
         self.server.busy = false;
-        self.server.status = Some(format!("Connected to {server}"));
+        self.server.status = Some(super::server_status::ServerStatus::Connected(server));
     }
 
     pub fn with_client(

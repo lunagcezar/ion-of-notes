@@ -108,7 +108,11 @@ impl NotionApp {
                 url: self.server.url.clone(),
                 email: self.server.email.clone(),
                 register: self.server.register,
-                status: self.server.status.clone(),
+                status: self
+                    .server
+                    .status
+                    .as_ref()
+                    .map(super::server_status::ServerStatus::label),
                 connected: self.server.connected,
                 busy: self.server.busy,
             },

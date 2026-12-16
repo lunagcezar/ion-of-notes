@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::super::app::NotionApp;
 use super::super::commands::ServerCommand;
 use crate::app::desktop_session::DesktopSession;
-use crate::i18n::ui_text;
+use crate::ui::server_status::ServerStatus;
 
 impl NotionApp {
     fn remote_rest(&self) -> Option<crate::remote::RemoteRest> {
@@ -32,11 +32,11 @@ impl NotionApp {
             return;
         }
         if let Err(message) = crate::remote::validate_remote_url(&url) {
-            self.server.status = Some(message);
+            self.server.status = Some(ServerStatus::InvalidEndpoint(message));
             return;
         }
         self.server.busy = true;
-        self.server.status = Some("Connecting...".to_string());
+        self.server.status = Some(ServerStatus::Connecting);
         let slot = Arc::clone(&self.server.slot);
         std::thread::spawn(move || {
             let result = DesktopSession::connect(url, email, password, token);
@@ -69,10 +69,7 @@ impl NotionApp {
             Ok(None) => self.open_server_login(server),
             Err(error) => {
                 self.open_server_login(server);
-                self.server.status = Some(session_storage_error(
-                    "Could not read the remembered session.",
-                    error,
-                ));
+                self.server.status = Some(ServerStatus::ReadRemembered(error.to_string()));
             }
         }
     }
@@ -97,16 +94,13 @@ impl NotionApp {
                 let remembered = self.desktop_session.remember(&connection);
                 self.replace_client(connection.client, connection.workspace);
                 self.server.connected = true;
-                self.server.status = Some(format!("Connected to {}", connection.url));
+                self.server.status = Some(ServerStatus::Connected(connection.url));
                 if let Err(error) = remembered {
-                    self.server.status = Some(session_storage_error(
-                        "Connected. Could not save the remembered session.",
-                        error,
-                    ));
+                    self.server.status = Some(ServerStatus::SaveRemembered(error.to_string()));
                 }
             }
             Err(error) => {
-                self.server.status = Some(error);
+                self.server.status = Some(ServerStatus::RequestFailed(error));
                 self.settings.open = true;
                 self.settings.page = "Server".to_string();
             }
@@ -129,16 +123,16 @@ impl NotionApp {
             }
             ServerCommand::ChangeServerPassword => {
                 let Some(url) = self.remote_server_url() else {
-                    self.server.status = Some("Connect to a server first.".to_string());
+                    self.server.status = Some(ServerStatus::LoginFirst);
                     return;
                 };
                 if self.server.credentials.new_password != self.server.credentials.confirm_password
                 {
-                    self.server.status = Some("The new passwords do not match.".to_string());
+                    self.server.status = Some(ServerStatus::PasswordsDiffer);
                     return;
                 }
                 let Some(rest) = self.remote_rest() else {
-                    self.server.status = Some("Not connected to a server.".to_string());
+                    self.server.status = Some(ServerStatus::Disconnected);
                     return;
                 };
                 match rest.change_password(
@@ -149,20 +143,22 @@ impl NotionApp {
                         let password = std::mem::take(&mut self.server.credentials.new_password);
                         self.server.credentials.current_password.clear();
                         self.server.credentials.confirm_password.clear();
-                        self.server.status = Some("Password changed. Reconnecting...".to_string());
                         self.start_server_connect(
                             url,
                             self.server.email.clone(),
                             Some(password),
                             None,
                         );
+                        if self.server.busy {
+                            self.server.status = Some(ServerStatus::PasswordChanged);
+                        }
                     }
-                    Err(error) => self.server.status = Some(error),
+                    Err(error) => self.server.status = Some(ServerStatus::RequestFailed(error)),
                 }
             }
             ServerCommand::ResetServerPassword => {
                 let Some(rest) = self.remote_rest() else {
-                    self.server.status = Some("Not connected to a server.".to_string());
+                    self.server.status = Some(ServerStatus::Disconnected);
                     return;
                 };
                 match rest.reset_password(
@@ -171,9 +167,9 @@ impl NotionApp {
                 ) {
                     Ok(()) => {
                         self.server.credentials.reset_password.clear();
-                        self.server.status = Some("Member password reset.".to_string());
+                        self.server.status = Some(ServerStatus::PasswordReset);
                     }
-                    Err(error) => self.server.status = Some(error),
+                    Err(error) => self.server.status = Some(ServerStatus::RequestFailed(error)),
                 }
             }
             ServerCommand::ConnectServer => {
@@ -184,8 +180,7 @@ impl NotionApp {
                 let email = self.server.email.trim().to_string();
                 let password = std::mem::take(&mut self.server.credentials.password);
                 if url.is_empty() || email.is_empty() || password.is_empty() {
-                    self.server.status =
-                        Some("Server, email and password are required.".to_string());
+                    self.server.status = Some(ServerStatus::MissingCredentials);
                 } else if self.server.register {
                     match crate::remote::register_account(
                         &url,
@@ -196,7 +191,7 @@ impl NotionApp {
                         Ok(_) => {
                             self.start_server_connect(url, email, Some(password), None);
                         }
-                        Err(error) => self.server.status = Some(error),
+                        Err(error) => self.server.status = Some(ServerStatus::RequestFailed(error)),
                     }
                 } else {
                     self.start_server_connect(url, email, Some(password), None);
@@ -218,18 +213,11 @@ impl NotionApp {
                     Some(error) => {
                         self.settings.open = true;
                         self.settings.page = "Server".into();
-                        session_storage_error(
-                            "Using the local workspace. Could not remove the remembered session.",
-                            error,
-                        )
+                        ServerStatus::RemoveRemembered(error.to_string())
                     }
-                    None => ui_text("Using the local workspace."),
+                    None => ServerStatus::LocalWorkspace,
                 });
             }
         }
     }
-}
-
-fn session_storage_error(message: &str, error: std::io::Error) -> String {
-    format!("{} ({error})", ui_text(message))
 }
