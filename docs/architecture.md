@@ -583,3 +583,10 @@ Search, AI, and server connection commands are defined as distinct enums
 under [ui/commands](../src/ui/commands). Each feature handles its enum
 exhaustively. The root command retains routing and cross-feature policy, such
 as flushing pending edits before a connection command.
+
+
+### Feature rendering data
+
+The icon picker reads its assets from the active workspace. AI settings
+borrow the model catalog, endpoint and response from the assistant state.
+The shared frame view does not own either payload.

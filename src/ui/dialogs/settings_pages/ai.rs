@@ -15,7 +15,7 @@ use super::section_heading;
 
 pub(in crate::ui::dialogs) fn render_ai_settings(
     ui: &mut egui::Ui,
-    ai: &AiView,
+    ai: &AiView<'_>,
     palette: &Palette,
     commands: &mut Vec<Command>,
     rows: &[&SettingsRow],
@@ -49,7 +49,7 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                 } else if ai.status.is_empty() {
                     ui_text("Refresh to discover models.")
                 } else {
-                    ai.status.clone()
+                    ai.status.to_owned()
                 };
                 setting_row(ui, row.title, &status, palette, |ui| {
                     ui.horizontal(|ui| {
@@ -83,7 +83,7 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
             }
             "endpoint" => {
                 ui.label(ui_text(row.title));
-                let mut endpoint = ai.endpoint.clone();
+                let mut endpoint = ai.endpoint.to_owned();
                 if input_field(
                     ui,
                     &mut endpoint,
@@ -109,12 +109,12 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                     setting_row(ui, row.title, message, palette, |_| {});
                 } else {
                     setting_row(ui, row.title, row.description, palette, |ui| {
-                        select_popup(ui, &ai.model, Some(180.0), palette, |ui| {
+                        select_popup(ui, ai.model, Some(180.0), palette, |ui| {
                             crate::ui::autoscroll::ScrollArea::vertical()
                                 .max_height(240.0)
                                 .show(ui, |ui| {
-                                    for model in &ai.models {
-                                        if select_option(ui, model, model == &ai.model, palette) {
+                                    for model in ai.models {
+                                        if select_option(ui, model, model == ai.model, palette) {
                                             commands.push(Command::Ai(AiCommand::SetAiModel(
                                                 model.clone(),
                                             )));
@@ -163,13 +163,13 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                         AiProgress::Generating => "Generating the answer…",
                     };
                     ui.colored_label(palette.accent, ui_text(message));
-                } else if let Some(answer) = &ai.answer {
+                } else if let Some(answer) = ai.answer {
                     egui::Frame::new()
                         .fill(palette.callout)
                         .corner_radius(metrics::MENU_ROW_RADIUS)
                         .inner_margin(metrics::SPACE_10 as i8)
                         .show(ui, |ui| ui.label(answer));
-                } else if let Some(error) = &ai.error {
+                } else if let Some(error) = ai.error {
                     ui.colored_label(palette.danger, error);
                 }
                 ui.add_space(metrics::SECTION_GAP);

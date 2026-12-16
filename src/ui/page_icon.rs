@@ -9,8 +9,8 @@
 //! The Emoji tab searches a named emoji catalog and the Icons tab shows the
 //! curated Material Symbols catalog from `ui::icon_catalog` (spec-164).
 
-use crate::i18n;
 use crate::ui::constants as metrics;
+use crate::{i18n, model::ImageAsset};
 use egui::{Color32, CornerRadius, FontId, Margin, Pos2, Stroke, Vec2};
 
 use super::app::{Command, IconTab, ViewState};
@@ -88,6 +88,7 @@ pub(super) fn warm_emoji_background(ctx: &egui::Context) {
 pub(super) fn render_icon_picker(
     ctx: &egui::Context,
     view: &ViewState,
+    assets: &[ImageAsset],
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -176,7 +177,7 @@ pub(super) fn render_icon_picker(
                         &mut query,
                         Some(view.page_icon.as_str()),
                         &view.icon_recent,
-                        &view.assets,
+                        assets,
                         view.icon_category,
                         metrics::PICKER_GRID_HEIGHT,
                         palette,

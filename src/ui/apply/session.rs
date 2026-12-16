@@ -84,7 +84,6 @@ impl NotionApp {
         self.settings.import_job = None;
         self.settings.imported_batches.clear();
         self.notifications = Default::default();
-        self.ai.query.clear();
         self.ai.clear_result();
         self.server.credentials = Default::default();
         self.server.register = false;

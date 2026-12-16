@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Borrowed rendering projections - spec-231
+
+- Render the icon picker from the workspace asset slice.
+- Borrow the AI model catalog and response from the assistant settings without duplicating them in the shared frame.
+
 ### Feature-owned commands - spec-230
 
 - Give Search, AI, and server connection typed command families with exhaustive handlers.

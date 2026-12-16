@@ -3840,3 +3840,13 @@ fn desktop_routes_owned_command_families_to_typed_handlers() {
         assert!(module.contains(&format!("command: {ty}")));
     }
 }
+
+#[test]
+fn rendering_borrows_assets_and_ai_payloads_outside_the_general_frame_view() {
+    let view = include_str!("../src/ui/view.rs");
+    let picker = include_str!("../src/ui/page_icon.rs");
+    assert!(!view.contains("assets: Arc"));
+    assert!(!view.contains("ai: AiView"));
+    assert!(view.contains("models: &'a [String]"));
+    assert!(picker.contains("assets: &[ImageAsset]"));
+}

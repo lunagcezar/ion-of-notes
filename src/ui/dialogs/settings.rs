@@ -12,7 +12,7 @@ use super::super::icons::{
 };
 use super::super::palette::{Palette, strong_font};
 use super::super::settings_search::{rows_for, section_matches, settings_matches, visible_rows};
-use super::super::view::ViewState;
+use super::super::view::{AiView, ViewState};
 use super::super::widgets::section_label;
 use super::settings_pages::{
     render_account, render_account_confirmation, render_ai_settings, render_dictionaries,
@@ -210,6 +210,7 @@ pub(crate) fn render_settings(
     ws: &mut Workspace,
     view: &ViewState,
     credentials: &mut crate::ui::app::ServerCredentials,
+    ai: &AiView<'_>,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -415,7 +416,7 @@ pub(crate) fn render_settings(
                                     "Notifications" => render_notifications(ui, &view.settings, &ws.settings, palette, commands, &rows),
                                     "AI assistant" => render_ai_settings(
                                         ui,
-                                        &view.ai,
+                                        ai,
                                         palette,
                                         commands,
                                         &rows,

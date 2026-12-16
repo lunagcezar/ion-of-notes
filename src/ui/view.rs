@@ -6,7 +6,7 @@
 
 use super::commands::{IconTab, PeekMode, SidebarMenu, WorkspaceDialogMode};
 use crate::collab::{Access, Member, PageVersion};
-use crate::model::{ImageAsset, SearchResult, WorkspaceSummary};
+use crate::model::{SearchResult, WorkspaceSummary};
 use crate::server::realtime::Awareness;
 use egui::Pos2;
 use std::collections::HashSet;
@@ -36,21 +36,39 @@ pub(super) struct SharingView {
     pub(super) general_access: Access,
 }
 
-/// AI assistant presentation data.
-#[derive(Clone)]
-pub(super) struct AiView {
+/// Borrowed projection used only by the AI assistant settings page.
+pub(super) struct AiView<'a> {
     pub(super) provider: crate::ai_provider::AiProvider,
-    pub(super) models: Vec<String>,
-    pub(super) answer: Option<String>,
-    pub(super) error: Option<String>,
+    pub(super) models: &'a [String],
+    pub(super) answer: Option<&'a str>,
+    pub(super) error: Option<&'a str>,
     pub(super) can_test: bool,
     pub(super) progress: Option<crate::ai_provider::AiProgress>,
-    pub(super) status: String,
+    pub(super) status: &'a str,
     pub(super) checking: bool,
     pub(super) connected: bool,
-    pub(super) endpoint: String,
-    pub(super) model: String,
+    pub(super) endpoint: &'a str,
+    pub(super) model: &'a str,
     pub(super) prefer_cli: bool,
+}
+
+impl<'a> From<&'a super::app::AiState> for AiView<'a> {
+    fn from(ai: &'a super::app::AiState) -> Self {
+        Self {
+            provider: ai.provider,
+            models: &ai.status.models,
+            answer: ai.answer.as_deref(),
+            error: ai.error.as_deref(),
+            can_test: ai.can_test(),
+            progress: ai.progress,
+            status: &ai.status.label,
+            checking: ai.checking,
+            connected: ai.status.connected,
+            endpoint: &ai.config.endpoint,
+            model: &ai.config.model,
+            prefer_cli: ai.config.prefer_cli,
+        }
+    }
 }
 
 /// Server login presentation data.
@@ -141,7 +159,6 @@ pub(super) struct ViewState {
     pub(super) new_tab_open: bool,
     pub(super) new_tab_query: String,
     pub(super) new_tab_selected: usize,
-    pub(super) ai: AiView,
     pub(super) shortcuts_open: bool,
     pub(super) highlight_pane: bool,
     pub(super) filters: bool,
@@ -150,7 +167,6 @@ pub(super) struct ViewState {
     pub(super) icon_picker_query: String,
     pub(super) icon_category: super::emoji_categories::EmojiCategory,
     pub(super) icon_recent: Vec<String>,
-    pub(super) assets: Arc<Vec<ImageAsset>>,
     pub(super) custom_emoji_open: bool,
     pub(super) custom_emoji_name: String,
     pub(super) custom_emoji_source: String,

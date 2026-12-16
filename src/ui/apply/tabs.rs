@@ -63,7 +63,6 @@ impl NotionApp {
                 NewTabChoice::NewChat => {
                     self.close_overlays();
                     self.search.open = true;
-                    self.ai.query.clear();
                     self.ai.answer = None;
                     self.ai.error = None;
                 }

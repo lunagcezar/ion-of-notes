@@ -36,7 +36,7 @@ mod sharing;
 mod tabs;
 mod workspace;
 use super::edit_queue::{execute_plan, plan_for};
-use super::view::{AiView, SearchView, ServerView, SettingsView, SharingView, ViewState};
+use super::view::{SearchView, ServerView, SettingsView, SharingView, ViewState};
 
 pub(super) fn set_block_text(blocks: &mut [Block], block_id: &str, text: &str) -> bool {
     for block in blocks {
@@ -208,20 +208,6 @@ impl NotionApp {
             new_tab_open: self.new_tab_open,
             new_tab_query: self.new_tab_query.clone(),
             new_tab_selected: self.new_tab_selected,
-            ai: AiView {
-                provider: self.ai.provider,
-                models: self.ai.status.models.clone(),
-                answer: self.ai.answer.clone(),
-                error: self.ai.error.clone(),
-                can_test: self.ai.can_test(),
-                progress: self.ai.progress,
-                status: self.ai.status.label.clone(),
-                checking: self.ai.checking,
-                connected: self.ai.status.connected,
-                endpoint: self.ai.config.endpoint.clone(),
-                model: self.ai.config.model.clone(),
-                prefer_cli: self.ai.config.prefer_cli,
-            },
             shortcuts_open: self.shortcuts_open,
             highlight_pane: self.highlight_pane,
             filters: self.filters,
@@ -230,7 +216,6 @@ impl NotionApp {
             icon_picker_query: self.icon_picker_query.clone(),
             icon_category: self.icon_category,
             icon_recent: self.icon_recent.clone(),
-            assets: Arc::new(self.workspace.assets.clone()),
             custom_emoji_open: self.custom_emoji_open,
             custom_emoji_name: self.custom_emoji_name.clone(),
             custom_emoji_source: self.custom_emoji_source.clone(),

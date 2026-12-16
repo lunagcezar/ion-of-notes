@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use super::super::account::AccountAction;
 use super::super::app::NotionApp;
-use super::super::commands::Command;
 
 impl NotionApp {
     pub(super) fn start_account_action(&mut self, action: AccountAction) {

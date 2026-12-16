@@ -31,7 +31,6 @@ impl NotionApp {
                 self.ai.answer = None;
                 self.ai.error = None;
             }
-            AiCommand::SetAiQuery(query) => self.ai.query = query,
             AiCommand::AskAi(prompt) => {
                 if self.ai.can_test() {
                     let config = self.ai.config.clone();
@@ -47,10 +46,6 @@ impl NotionApp {
                         let _ = sender.send(AiEvent::Complete(result));
                     });
                 }
-            }
-            AiCommand::ClearAi => {
-                self.ai.query.clear();
-                self.ai.clear_result();
             }
             AiCommand::SetAiProvider(provider) => {
                 if self.ai.provider != provider {

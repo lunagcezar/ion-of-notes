@@ -99,7 +99,6 @@ pub(super) struct AiState {
     pub status: AiProbe,
     pub checking: bool,
     pub status_slot: Arc<Mutex<Option<AiProbe>>>,
-    pub query: String,
     pub answer: Option<String>,
     pub error: Option<String>,
     pub progress: Option<AiProgress>,
@@ -900,7 +899,6 @@ impl NotionApp {
                 status: ai_status,
                 checking: true,
                 status_slot: ai_status_slot,
-                query: String::new(),
                 answer: None,
                 error: if demo == "ai-error" {
                     Some(
@@ -1307,6 +1305,7 @@ impl eframe::App for NotionApp {
                 &mut self.workspace,
                 &view,
                 &mut self.server.credentials,
+                &super::view::AiView::from(&self.ai),
                 &palette,
                 &mut commands,
             );
@@ -1333,7 +1332,7 @@ impl eframe::App for NotionApp {
             render_slash(&ctx, block, &view, &palette, &mut commands);
         }
         if view.icon_picker_open {
-            render_icon_picker(&ctx, &view, &palette, &mut commands);
+            render_icon_picker(&ctx, &view, &self.workspace.assets, &palette, &mut commands);
         }
         if view.page_actions_open {
             render_page_actions(&ctx, &self.workspace, &view, &palette, &mut commands);
