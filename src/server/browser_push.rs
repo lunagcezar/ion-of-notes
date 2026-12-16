@@ -119,7 +119,7 @@ impl WorkspaceServer {
         collab: crate::collab::CollabState,
         request_id: &str,
     ) -> ApiResponse {
-        if self.persistence.collab_store.persist(&collab).is_err() {
+        if self.persist_collab_state(&collab).is_err() {
             return v2_error(
                 500,
                 CODE_INTERNAL,
@@ -247,7 +247,7 @@ pub(super) fn configure(server: &Arc<Mutex<WorkspaceServer>>) {
                         let mut collab = server.collab.clone();
                         if collab.browser_subscriptions.get(&id) == Some(&saved) {
                             collab.browser_subscriptions.remove(&id);
-                            if server.persistence.collab_store.persist(&collab).is_ok() {
+                            if server.persist_collab_state(&collab).is_ok() {
                                 server.collab = collab;
                             }
                         }

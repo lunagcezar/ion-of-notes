@@ -184,3 +184,34 @@ fn collaboration_persistence_failure_is_reported_as_500() {
 fn no_collab_store_is_a_noop() {
     assert!(NoCollabStore.persist(&CollabState::new()).is_ok());
 }
+
+#[derive(Clone, Default)]
+struct ThreadRecordingCollabStore(std::sync::Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>);
+
+impl CollabStore for ThreadRecordingCollabStore {
+    fn persist(&self, _state: &CollabState) -> std::io::Result<()> {
+        self.0.lock().unwrap().push(std::thread::current().id());
+        Ok(())
+    }
+}
+
+#[test]
+fn collab_only_writes_share_the_worker_without_advancing_workspace_revision() {
+    let store = ThreadRecordingCollabStore::default();
+    let mut server = WorkspaceServer::with_stores(
+        Workspace::new("x"),
+        CollabState::new(),
+        NoStore,
+        store.clone(),
+    );
+    server.enable_async_persistence();
+    server.persist_collab().unwrap();
+    assert_eq!(server.flush_persistence().unwrap(), None);
+    server.persist().unwrap();
+    assert!(server.flush_persistence().unwrap().is_some());
+
+    let threads = store.0.lock().unwrap();
+    assert_eq!(threads.len(), 2);
+    assert_ne!(threads[0], std::thread::current().id());
+    assert_eq!(threads[0], threads[1]);
+}

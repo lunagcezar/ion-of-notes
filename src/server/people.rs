@@ -149,7 +149,7 @@ impl WorkspaceServer {
     fn commit_roster(&mut self, mut collab: CollabState) -> std::io::Result<()> {
         self.flush_persistence()?;
         collab.version = collab.version.saturating_add(1);
-        self.persistence.collab_store.persist(&collab)?;
+        self.persist_collab_state(&collab)?;
         self.collab = collab;
         self.clear_session_caches();
         Ok(())
@@ -185,7 +185,7 @@ impl WorkspaceServer {
                 .auth_store
                 .delete_account(&member.id, &collab)?;
         } else {
-            self.persistence.collab_store.persist(&collab)?;
+            self.persist_collab_state(&collab)?;
         }
         self.collab = collab;
         self.runtime

@@ -240,7 +240,7 @@ impl WorkspaceServer {
             if let Err(error) = self.flush_persistence() {
                 return internal(error);
             }
-            if let Err(err) = self.persistence.collab_store.persist(&collab) {
+            if let Err(err) = self.persist_collab_state(&collab) {
                 return internal(err);
             }
             self.collab = collab;
