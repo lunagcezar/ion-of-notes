@@ -754,3 +754,7 @@ When changing the selected local workspace, the desktop must retain the
 latest departing workspace in the catalog before replacing the active
 document. Reopening after an interruption before publishing the new
 selection must restore the departing workspace and its saved edits.
+
+Desktop close must keep the viewport available until pending remote edits
+are acknowledged or the local persistence worker confirms durability.
+A failed save keeps the workspace available for recovery.

@@ -4079,3 +4079,75 @@ fn commit_report_preserves_acknowledged_pages_and_failed_request() {
             if id == rejected && source.to_string().contains("write rejected")
     ));
 }
+
+#[test]
+fn viewport_close_waits_for_a_queued_local_write() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::store::WorkspaceStore;
+    use std::sync::mpsc::{Receiver, channel};
+    use std::time::{Duration, Instant};
+
+    struct PausedStore(Mutex<Receiver<()>>);
+    impl WorkspaceStore for PausedStore {
+        fn persist(&self, _: &Workspace) -> std::io::Result<()> {
+            self.0
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(3))
+                .map_err(std::io::Error::other)
+        }
+    }
+
+    let (release, blocked) = channel();
+    let workspace = Workspace::seed("Close while saving");
+    let mut server = WorkspaceServer::with_store(workspace, PausedStore(Mutex::new(blocked)));
+    server.enable_async_persistence();
+    let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+    let mut page = client.get_page("p-home").unwrap();
+    page.title = "Last edit before close".into();
+    client.update_page(&page).unwrap();
+    let workspace = client.workspace().unwrap();
+
+    let ctx = egui::Context::default();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut app = ion_of_notes::ui::NotionApp::with_client(&creation, None, client, workspace);
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut render = |close: bool| {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(960.0, 640.0),
+            )),
+            ..Default::default()
+        };
+        if close {
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .events
+                .push(egui::ViewportEvent::Close);
+        }
+        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
+        output.textures_delta.clear();
+        output
+            .viewport_output
+            .remove(&egui::ViewportId::ROOT)
+            .unwrap()
+            .commands
+    };
+
+    let requested = render(true);
+    let still_waiting = render(false);
+    release.send(()).unwrap();
+    assert!(requested.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!still_waiting.contains(&egui::ViewportCommand::Close));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !render(false).contains(&egui::ViewportCommand::Close) {
+        assert!(
+            Instant::now() < deadline,
+            "durable close command was never sent"
+        );
+        std::thread::yield_now();
+    }
+}

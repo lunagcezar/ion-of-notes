@@ -590,3 +590,8 @@ eo:
   server_status_account_deleted: "Via konto estis forigita."
   ui_could_not_save_all_edits_retrying: "Ne eblis konservi ĉiujn redaktojn. Reprovante."
   ui_could_not_save_the_local_workspace_catalog: "Ne eblis konservi la katalogon de la loka laborspaco."
+  ui_could_not_finish_saving: "Ne eblis fini la konservadon."
+  ui_keep_editing: "Daŭrigi redaktadon"
+  ui_saving_before_closing: "Konservante antaŭ fermo…"
+  ui_the_persistence_worker_stopped: "La konservada procezo haltis."
+  ui_saving_did_not_finish_in_time: "La konservado ne finiĝis ĝustatempe."

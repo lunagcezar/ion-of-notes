@@ -530,7 +530,6 @@ impl Command {
                 | Command::OpenVersionHistory
                 | Command::RestoreVersion(_)
                 | Command::CloseAll
-                | Command::WindowClose
                 | Command::Server(ServerCommand::ConnectServer | ServerCommand::DisconnectServer)
         )
     }

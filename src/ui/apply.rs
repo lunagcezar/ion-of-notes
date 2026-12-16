@@ -499,7 +499,11 @@ impl NotionApp {
         if self.remote.is_remote() {
             self.flush_pending_crdt();
         }
-        if self.remote.is_remote() && self.remote_commit_busy() {
+        if self.remote.is_remote()
+            && (self.remote_commit_busy()
+                || (self.shutdown.is_active()
+                    && (self.remote.crdt_updates_in_flight > 0 || !self.pending_crdt.is_empty())))
+        {
             return;
         }
         let diff = self.last_committed.diff(&self.workspace);
@@ -521,7 +525,7 @@ impl NotionApp {
             if self.remote_commit_busy() {
                 return;
             }
-            if self.try_dispatch_crdt_commit(&diff) {
+            if !self.shutdown.is_active() && self.try_dispatch_crdt_commit(&diff) {
                 return;
             }
             self.dispatch_plan(&plan);
@@ -640,7 +644,7 @@ impl NotionApp {
         });
     }
 
-    fn report_save_error(&mut self, error: &impl std::fmt::Display) {
+    pub(super) fn report_save_error(&mut self, error: &impl std::fmt::Display) {
         let message = error.to_string();
         if self.save_error.as_ref() != Some(&message) {
             tracing::warn!(%error, "could not save desktop edits");
@@ -783,7 +787,11 @@ impl NotionApp {
         let _span = tracing::trace_span!("ui.apply_commands").entered();
         let now = ctx.input(|i| i.time);
         let force_flush = commands.iter().any(Command::forces_flush);
-        if force_flush {
+        let closing = commands.iter().any(|command| {
+            matches!(command, Command::WindowClose)
+                || matches!(command, Command::CloseTab(_)) && self.tabs.len() <= 1
+        });
+        if force_flush && !closing {
             self.commit_edits(now, true);
         }
 

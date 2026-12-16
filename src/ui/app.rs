@@ -319,6 +319,7 @@ pub struct NotionApp {
     pub(super) remote: RemoteState,
     /// CRDT updates that could not enter the remote worker queue yet
     /// (spec-141). They are retried from the UI loop, never by blocking it.
+    pub(super) shutdown: super::shutdown::Shutdown,
     pub(super) pending_crdt: Vec<(String, String, String, Vec<u8>)>,
     // Server login/settings.
     pub(super) server: ServerState,
@@ -733,6 +734,7 @@ impl NotionApp {
                 last_awareness: None,
             },
             remote,
+            shutdown: Default::default(),
             pending_crdt: Vec::new(),
             server: ServerState {
                 url: "http://127.0.0.1:8787".to_string(),
@@ -1012,6 +1014,9 @@ impl NotionApp {
 impl eframe::App for NotionApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if self.handle_shutdown(ui) {
+            return;
+        }
         super::autoscroll::begin(&ctx);
         super::image_asset::publish(&ctx, &self.workspace.assets);
         if let Some(block_id) = self.demo_text_selection.clone()
@@ -1390,10 +1395,8 @@ impl eframe::App for NotionApp {
     }
 
     fn on_exit(&mut self) {
-        // Flush pending edits even when the window is closed by the OS.
-        // Screenshot previews are disposable and never touch the real store.
+        // The viewport close handshake finishes saves before eframe exits.
         if self.screenshot.is_none() {
-            self.commit_edits(f64::MAX, true);
             if !self.remote.is_remote()
                 && self.settings.device.remember_last_page
                 && self.settings.device.start_page

@@ -263,7 +263,7 @@ impl NotionApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
             }
             Command::WindowClose => {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.request_close(ctx);
             }
             Command::ToggleFullscreen => {
                 self.fullscreen = !self.fullscreen;

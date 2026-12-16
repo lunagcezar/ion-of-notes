@@ -275,10 +275,13 @@ impl NotionApp {
             } => {
                 self.remote.crdt_updates_in_flight =
                     self.remote.crdt_updates_in_flight.saturating_sub(1);
-                if result.is_ok()
-                    && let Some(page) = self.last_committed.page_mut(&page_id)
-                {
-                    set_block_text(&mut page.blocks, &block_id, &text);
+                match result {
+                    Ok(_) => {
+                        if let Some(page) = self.last_committed.page_mut(&page_id) {
+                            set_block_text(&mut page.blocks, &block_id, &text);
+                        }
+                    }
+                    Err(error) => self.report_save_error(&error),
                 }
             }
             RemoteResult::CommentReceived(Ok(comment)) => self.insert_comment(comment),

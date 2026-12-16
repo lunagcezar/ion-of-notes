@@ -1,0 +1,153 @@
+//! Coordinate save confirmation before the viewport is allowed to close.
+
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+
+use super::app::NotionApp;
+use crate::app::DesktopApi;
+use crate::server::DurableRevision;
+
+const SAVE_DEADLINE: Duration = Duration::from_secs(30);
+const POLL_INTERVAL: Duration = Duration::from_millis(30);
+
+#[derive(Default)]
+pub(super) enum Shutdown {
+    #[default]
+    Idle,
+    Saving(Instant),
+    WaitingForLocal {
+        deadline: Instant,
+        result: Receiver<std::io::Result<Option<DurableRevision>>>,
+    },
+    Failed(String),
+    Ready,
+}
+
+impl Shutdown {
+    pub(super) fn is_active(&self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+}
+
+impl NotionApp {
+    pub(in crate::ui) fn request_close(&mut self, ctx: &egui::Context) {
+        if self.screenshot.is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else if !self.shutdown.is_active() {
+            self.shutdown = Shutdown::Saving(Instant::now() + SAVE_DEADLINE);
+            ctx.request_repaint();
+        }
+    }
+
+    pub(super) fn handle_shutdown(&mut self, ui: &mut egui::Ui) -> bool {
+        if self.screenshot.is_some() {
+            return false;
+        }
+        let ctx = ui.ctx().clone();
+        if matches!(self.shutdown, Shutdown::Ready) {
+            return true;
+        }
+        if ctx.input(|input| input.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.request_close(&ctx);
+        }
+        if !self.shutdown.is_active() {
+            return false;
+        }
+
+        let now = ctx.input(|input| input.time);
+        self.poll_remote(now);
+        self.advance_shutdown(now);
+        match &self.shutdown {
+            Shutdown::Ready => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Shutdown::Failed(detail) => {
+                let keep_editing = egui::CentralPanel::default()
+                    .show(ui, |ui| {
+                        ui.heading(crate::i18n::ui_text("Could not finish saving."));
+                        ui.label(detail);
+                        ui.button(crate::i18n::ui_text("Keep editing")).clicked()
+                    })
+                    .inner;
+                if keep_editing {
+                    self.shutdown = Shutdown::Idle;
+                }
+            }
+            _ => {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.label(crate::i18n::ui_text("Saving before closing…"));
+                });
+                ctx.request_repaint_after(POLL_INTERVAL);
+            }
+        }
+        true
+    }
+
+    fn advance_shutdown(&mut self, now: f64) {
+        match &self.shutdown {
+            Shutdown::Saving(deadline) => {
+                let deadline = *deadline;
+                if !self.check_shutdown_deadline(deadline) {
+                    return;
+                }
+                if let Some(error) = &self.save_error {
+                    self.shutdown = Shutdown::Failed(error.clone());
+                    return;
+                }
+                self.commit_edits(now, true);
+                if let Some(error) = &self.save_error {
+                    self.shutdown = Shutdown::Failed(error.clone());
+                    return;
+                }
+                if self.catalog_save_failed {
+                    self.shutdown = Shutdown::Failed(crate::i18n::ui_text(
+                        "Could not save the local workspace catalog.",
+                    ));
+                    return;
+                }
+                if self.remote_commit_busy()
+                    || self.remote.crdt_updates_in_flight > 0
+                    || !self.pending_crdt.is_empty()
+                    || !self.last_committed.diff(&self.workspace).is_empty()
+                {
+                    return;
+                }
+                let DesktopApi::Local(server) = self.client.api() else {
+                    self.shutdown = Shutdown::Ready;
+                    return;
+                };
+                match server.begin_persistence_barrier() {
+                    Ok(Some(result)) => {
+                        self.shutdown = Shutdown::WaitingForLocal { deadline, result }
+                    }
+                    Ok(None) => self.shutdown = Shutdown::Ready,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(error) => self.shutdown = Shutdown::Failed(error.to_string()),
+                }
+            }
+            Shutdown::WaitingForLocal { deadline, result } => {
+                let deadline = *deadline;
+                match result.try_recv() {
+                    Ok(Ok(_)) => self.shutdown = Shutdown::Ready,
+                    Ok(Err(error)) => self.shutdown = Shutdown::Failed(error.to_string()),
+                    Err(TryRecvError::Disconnected) => {
+                        self.shutdown = Shutdown::Failed(crate::i18n::ui_text(
+                            "The persistence worker stopped.",
+                        ));
+                    }
+                    Err(TryRecvError::Empty) => {
+                        self.check_shutdown_deadline(deadline);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn check_shutdown_deadline(&mut self, deadline: Instant) -> bool {
+        if Instant::now() < deadline {
+            return true;
+        }
+        self.shutdown = Shutdown::Failed(crate::i18n::ui_text("Saving did not finish in time."));
+        false
+    }
+}

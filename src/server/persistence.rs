@@ -37,7 +37,7 @@ pub struct DurableRevision {
     pub workspace_version: u64,
 }
 
-type FlushResult = std::io::Result<Option<DurableRevision>>;
+pub(crate) type FlushResult = std::io::Result<Option<DurableRevision>>;
 
 enum PersistJob {
     Write(Box<PersistWrite>, Option<SyncSender<std::io::Result<()>>>),
@@ -208,6 +208,22 @@ impl WorkspaceServer {
         match &self.persistence.async_writer {
             Some(writer) => writer.flush(timeout),
             None => Ok(None),
+        }
+    }
+
+    /// Request an ordered barrier without waiting for queue capacity or storage.
+    #[cfg(feature = "desktop")]
+    pub(crate) fn begin_persistence_barrier(
+        &self,
+    ) -> io::Result<Option<mpsc::Receiver<FlushResult>>> {
+        let Some(writer) = &self.persistence.async_writer else {
+            return Ok(None);
+        };
+        let (ack, result) = mpsc::sync_channel(1);
+        match writer.sender()?.try_send(PersistJob::Flush(ack)) {
+            Ok(()) => Ok(Some(result)),
+            Err(mpsc::TrySendError::Full(_)) => Err(io::ErrorKind::WouldBlock.into()),
+            Err(mpsc::TrySendError::Disconnected(_)) => Err(persistence_worker_stopped()),
         }
     }
 

@@ -590,3 +590,8 @@ pt-BR:
   server_status_account_deleted: "Sua conta foi excluída."
   ui_could_not_save_all_edits_retrying: "Não foi possível salvar todas as alterações. Tentando novamente."
   ui_could_not_save_the_local_workspace_catalog: "Não foi possível salvar o catálogo do workspace local."
+  ui_could_not_finish_saving: "Não foi possível concluir o salvamento."
+  ui_keep_editing: "Continuar editando"
+  ui_saving_before_closing: "Salvando antes de fechar…"
+  ui_the_persistence_worker_stopped: "O processo de salvamento foi interrompido."
+  ui_saving_did_not_finish_in_time: "O salvamento não foi concluído a tempo."

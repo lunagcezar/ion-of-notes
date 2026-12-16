@@ -44,6 +44,7 @@ mod search_cache;
 mod server_status;
 mod settings;
 mod settings_search;
+mod shutdown;
 mod sidebar_rows;
 mod spellcheck;
 mod switcher;

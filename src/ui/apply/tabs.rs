@@ -114,7 +114,7 @@ impl NotionApp {
                     }
                     self.current_page = self.tabs[self.active_tab].clone();
                 } else if self.tabs.len() <= 1 {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    self.request_close(ctx);
                 }
             }
             Command::PreviousTab => {

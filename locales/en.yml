@@ -590,3 +590,8 @@ en:
   server_status_account_deleted: "Your account was deleted."
   ui_could_not_save_all_edits_retrying: "Could not save all edits. Retrying."
   ui_could_not_save_the_local_workspace_catalog: "Could not save the local workspace catalog."
+  ui_could_not_finish_saving: "Could not finish saving."
+  ui_keep_editing: "Keep editing"
+  ui_saving_before_closing: "Saving before closing…"
+  ui_the_persistence_worker_stopped: "The persistence worker stopped."
+  ui_saving_did_not_finish_in_time: "Saving did not finish in time."

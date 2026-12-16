@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 248: Keep the viewport open while outstanding edits are sent and local durability or remote save completion is confirmed.
+
 - Spec 247: Checkpoint the departing local workspace before installing another workspace, and verify recovery after a process interruption between writes.
 
 - Spec 246: Share unchanged page data, block lookup data and historical JSON bodies across queued persistence snapshots, with the same serialized format and durability checks.
