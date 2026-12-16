@@ -136,3 +136,23 @@ fn desktop_restart_does_not_open_another_workspace_or_overwrite_corrupt_content(
     remove(&catalog);
     std::fs::remove_dir(folder).unwrap();
 }
+
+#[test]
+fn desktop_session_fallback_has_no_catalog_write_target() {
+    use ion_of_notes::app::desktop_session::DesktopSession;
+
+    let directory = common::temp_dir("desktop-session-fallback");
+    let catalog = directory.join("workspaces.json");
+    std::fs::write(&catalog, b"broken catalog").unwrap();
+    let opened = DesktopSession::new(
+        directory.join("workspace.json"),
+        directory.join("collab.json"),
+    )
+    .open_local();
+    assert!(opened.error.is_some());
+    assert!(opened.catalog_path.is_none());
+    assert_eq!(std::fs::read(&catalog).unwrap(), b"broken catalog");
+    assert_eq!(opened.catalog.active(), Some(&opened.workspace));
+    remove(&catalog);
+    std::fs::remove_dir(directory).unwrap();
+}

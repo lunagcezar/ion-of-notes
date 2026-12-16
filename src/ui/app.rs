@@ -43,12 +43,7 @@ pub(super) use super::commands::{
 use super::input::collect_shortcuts;
 pub(super) use super::view::ViewState;
 
-pub(super) struct ServerConnection {
-    pub client: Client<app::DesktopApi>,
-    pub workspace: Workspace,
-    pub url: String,
-    pub remember: Option<crate::remote::RemoteSession>,
-}
+use crate::app::desktop_session::{DesktopSession, ServerConnection};
 
 pub(super) type ServerConnectResult = Result<ServerConnection, String>;
 pub(super) type ServerSlot = Arc<Mutex<Option<ServerConnectResult>>>;
@@ -320,6 +315,7 @@ pub struct NotionApp {
     pub(super) compose_menu_open: bool,
     pub(super) catalog: crate::model::WorkspaceCatalog,
     pub(super) catalog_path: Option<PathBuf>,
+    pub(super) desktop_session: DesktopSession,
     pub(super) workspace_dialog: Option<WorkspaceDialogMode>,
     pub(super) workspace_name: String,
     pub(super) workspace_icon: String,
@@ -353,19 +349,17 @@ pub struct NotionApp {
 
 impl NotionApp {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> Self {
-        let (client, workspace, catalog) = app::build_desktop_catalog().unwrap_or_else(|error| {
-            eprintln!(
-                "could not load the workspace ({error}); starting in memory and leaving the file untouched"
-            );
-            app::fallback_desktop()
-        });
+        let local = DesktopSession::default().open_local();
+        if let Some(error) = local.error {
+            tracing::warn!(%error, "could not load the local workspace");
+        }
         Self::with_client_catalog(
             cc,
             screenshot,
-            client,
-            workspace,
-            Some(catalog),
-            Some(crate::store::catalog_path()),
+            local.client,
+            local.workspace,
+            Some(local.catalog),
+            local.catalog_path,
         )
     }
 
@@ -413,11 +407,7 @@ impl NotionApp {
         crate::i18n::set_locale(&initial_locale);
         let language = crate::i18n::current_locale();
         device.language = language.clone();
-        if let app::DesktopApi::Local(server) = client.api_mut() {
-            // The local transport is still store-backed; keep the debounced
-            // page commit off the egui thread (spec-183).
-            server.enable_async_persistence();
-        }
+        DesktopSession::prepare(&mut client);
         let current_page = device.default_page(&workspace, None);
         let dark = device.theme.is_dark(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx, dark, device.high_contrast);
@@ -1004,6 +994,7 @@ impl NotionApp {
             compose_menu_open: demo == "compose-menu",
             catalog,
             catalog_path,
+            desktop_session: DesktopSession::default(),
             workspace_dialog,
             workspace_name,
             workspace_icon,

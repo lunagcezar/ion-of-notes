@@ -555,6 +555,11 @@ HTTP/1.1 parser. Full detail: `docs/refactoring-roadmap.md`.
 
 ### Desktop session transitions
 
+The [desktop session controller](../src/app/desktop_session.rs) opens the
+local profile, prepares remote connections, and handles remembered-session
+files. Its local fallback has no catalog write target, preserving unreadable
+profile data. The desktop applies the controller's result to the interface.
+
 An acknowledged local workspace switch and a desktop client replacement both
 enter the new workspace through the session reset in
 [ui/apply/session.rs](../src/ui/apply/session.rs). This clears editor history,

@@ -24,6 +24,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub mod desktop_session;
+
 /// The desktop transport: local in-process server or remote HTTP/WebSocket.
 pub enum DesktopApi {
     Local(Box<WorkspaceServer>),

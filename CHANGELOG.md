@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Desktop session controller - spec-228
+
+- Centralize local profile startup, remote connection preparation, and remembered-session storage.
+- Preserve the profile when the desktop falls back to an in-memory workspace.
+
 ### Authentication form and session storage - spec-227
 
 - Keep credential fields in the server form and discard their widget undo history.

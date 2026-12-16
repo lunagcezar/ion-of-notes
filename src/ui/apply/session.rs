@@ -1,6 +1,6 @@
 //! State shared by workspace and client transitions.
 
-use crate::app::DesktopApi;
+use crate::app::{DesktopApi, desktop_session::DesktopSession};
 use crate::client::Client;
 use crate::collab::{Access, Role};
 use crate::model::Workspace;
@@ -14,9 +14,7 @@ use super::super::edit_queue::PendingEdits;
 impl NotionApp {
     pub(super) fn replace_client(&mut self, mut client: Client<DesktopApi>, workspace: Workspace) {
         let keep_server_settings = self.settings.open && self.settings.page == "Server";
-        if let DesktopApi::Local(server) = client.api_mut() {
-            server.enable_async_persistence();
-        }
+        DesktopSession::prepare(&mut client);
         self.remote = RemoteState::for_client(&client);
         self.client = client;
         self.show_workspace(workspace);

@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use super::super::app::{NotionApp, ServerConnection};
+use super::super::app::NotionApp;
 use super::super::commands::Command;
+use crate::app::desktop_session::DesktopSession;
 use crate::i18n::ui_text;
 
 impl NotionApp {
@@ -38,27 +39,7 @@ impl NotionApp {
         self.server.status = Some("Connecting...".to_string());
         let slot = Arc::clone(&self.server.slot);
         std::thread::spawn(move || {
-            let result = (|| {
-                let (token, remember) = match token {
-                    Some(token) => (token, false),
-                    None => {
-                        let password = password.unwrap_or_default();
-                        (crate::remote::login(&url, &email, &password)?.token, true)
-                    }
-                };
-                let (client, workspace) = crate::app::build_remote_desktop(&url, &token)?;
-                let remember = remember.then(|| crate::remote::RemoteSession {
-                    base_url: url.clone(),
-                    email,
-                    token,
-                });
-                Ok(ServerConnection {
-                    client,
-                    workspace,
-                    url,
-                    remember,
-                })
-            })();
+            let result = DesktopSession::connect(url, email, password, token);
             if let Ok(mut guard) = slot.lock() {
                 *guard = Some(result);
             }
@@ -75,7 +56,7 @@ impl NotionApp {
     /// there is none. The actual connection stays off the UI thread.
     pub fn restore_server_session(&mut self, server: String) {
         self.server.url = server.clone();
-        match crate::remote::read_session_at(&crate::remote::session_path(), &server) {
+        match self.desktop_session.read_remembered(&server) {
             Ok(Some(session)) => {
                 self.server.email = session.email;
                 self.start_server_connect(
@@ -113,13 +94,11 @@ impl NotionApp {
         self.server.busy = false;
         match result {
             Ok(connection) => {
+                let remembered = self.desktop_session.remember(&connection);
                 self.replace_client(connection.client, connection.workspace);
                 self.server.connected = true;
                 self.server.status = Some(format!("Connected to {}", connection.url));
-                if let Some(session) = connection.remember
-                    && let Err(error) =
-                        crate::remote::save_session_at(&crate::remote::session_path(), &session)
-                {
+                if let Err(error) = remembered {
                     self.server.status = Some(session_storage_error(
                         "Connected. Could not save the remembered session.",
                         error,
@@ -224,15 +203,14 @@ impl NotionApp {
                 }
             }
             Command::DisconnectServer => {
-                let session_error = crate::remote::clear_session().err();
-                let (client, workspace, catalog) = crate::app::build_desktop_catalog()
-                    .unwrap_or_else(|error| {
-                        eprintln!("could not reload the workspace ({error}); staying in memory");
-                        crate::app::fallback_desktop()
-                    });
-                self.catalog = catalog;
-                self.catalog_path = Some(crate::store::catalog_path());
-                self.replace_client(client, workspace);
+                let session_error = self.desktop_session.forget().err();
+                let local = self.desktop_session.open_local();
+                if let Some(error) = local.error {
+                    tracing::warn!(%error, "could not reload the local workspace");
+                }
+                self.catalog = local.catalog;
+                self.catalog_path = local.catalog_path;
+                self.replace_client(local.client, local.workspace);
                 self.server.busy = false;
                 self.server.connected = false;
                 self.server.credentials.password.clear();

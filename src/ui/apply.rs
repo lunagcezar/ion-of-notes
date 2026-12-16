@@ -649,9 +649,7 @@ impl NotionApp {
             ));
             return None;
         }
-        if let crate::app::DesktopApi::Local(server) = self.client.api()
-            && let Err(error) = server.flush_persistence()
-        {
+        if let Err(error) = crate::app::desktop_session::DesktopSession::flush_local(&self.client) {
             self.page_status = Some(error.to_string());
             return None;
         }
