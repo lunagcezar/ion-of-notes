@@ -6,7 +6,7 @@
 //! path as a mouse click. The AI assistant runs through the `ollama` adapter
 //! on a background thread; the window only polls a shared result slot.
 
-use crate::ai_provider::{AiProbe, AiProvider};
+use crate::ai_provider::{AiProbe, AiProgress, AiProvider};
 use crate::app;
 use crate::client::Client;
 use crate::collab::{Access, Member, PageVersion, Role, general_access};
@@ -100,9 +100,26 @@ pub(super) struct AiState {
     pub query: String,
     pub answer: Option<String>,
     pub error: Option<String>,
-    pub busy: bool,
-    pub started: Option<std::time::Instant>,
-    pub slot: Arc<Mutex<Option<Result<String, String>>>>,
+    pub progress: Option<AiProgress>,
+    pub events: Option<std::sync::mpsc::Receiver<AiEvent>>,
+}
+
+pub(super) enum AiEvent {
+    Progress(AiProgress),
+    Complete(Result<String, String>),
+}
+
+impl AiState {
+    pub fn can_test(&self) -> bool {
+        !self.checking && self.events.is_none() && self.status.can_generate(&self.config.model)
+    }
+
+    pub fn clear_result(&mut self) {
+        self.events = None;
+        self.progress = None;
+        self.answer = None;
+        self.error = None;
+    }
 }
 
 /// Server login state.
@@ -902,9 +919,8 @@ impl NotionApp {
                 } else {
                     None
                 },
-                busy: false,
-                started: None,
-                slot: Arc::new(Mutex::new(None)),
+                progress: None,
+                events: None,
             },
             shortcuts_open: demo == "shortcuts",
             fullscreen: false,
@@ -1053,6 +1069,9 @@ impl eframe::App for NotionApp {
             self.settings.zoom_dirty = false;
         }
         self.poll_ai();
+        if self.ai.checking || self.ai.events.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
         self.poll_server();
         self.poll_account(&ctx);
         self.poll_import(&ctx);

@@ -1,6 +1,6 @@
 //! Connection and model settings for the desktop assistant.
 
-use crate::ai_provider::AiProvider;
+use crate::ai_provider::{AiProgress, AiProvider};
 use crate::i18n::ui_text;
 use crate::ui::commands::Command;
 use crate::ui::constants as metrics;
@@ -100,22 +100,12 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
             }
             "model" => {
                 if ai.models.is_empty() {
-                    ui.label(ui_text(row.title));
-                    let mut model = ai.model.clone();
-                    if input_field(
-                        ui,
-                        &mut model,
-                        &ui_text("Model name"),
-                        ui.available_width(),
-                        false,
-                        256,
-                        palette,
-                    )
-                    .changed()
-                    {
-                        commands.push(Command::SetAiModel(model));
-                    }
-                    ui.add_space(metrics::SPACE_16);
+                    let message = if ai.checking {
+                        "Checking available models…"
+                    } else {
+                        "No models detected. Test questions are unavailable."
+                    };
+                    setting_row(ui, row.title, message, palette, |_| {});
                 } else {
                     setting_row(ui, row.title, row.description, palette, |ui| {
                         select_popup(ui, &ai.model, Some(180.0), palette, |ui| {
@@ -141,7 +131,7 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
             }
             "try_it" => {
                 let ask = ui
-                    .add_enabled_ui(!ai.busy && !ai.model.trim().is_empty(), |ui| {
+                    .add_enabled_ui(ai.can_test, |ui| {
                         ui.horizontal(|ui| {
                             action_button(
                                 ui,
@@ -160,8 +150,16 @@ pub(in crate::ui::dialogs) fn render_ai_settings(
                     ));
                 }
                 ui.add_space(metrics::SPACE_10);
-                if ai.busy {
-                    ui.colored_label(palette.accent, ui_text("Waiting for the model…"));
+                if let Some(progress) = ai.progress {
+                    let message = match progress {
+                        AiProgress::Preparing => "Preparing the test request…",
+                        AiProgress::LoadingModel => "Loading the model…",
+                        AiProgress::WaitingForResponse => {
+                            "Waiting for the model or prompt processing…"
+                        }
+                        AiProgress::Generating => "Generating the answer…",
+                    };
+                    ui.colored_label(palette.accent, ui_text(message));
                 } else if let Some(answer) = &ai.answer {
                     egui::Frame::new()
                         .fill(palette.callout)

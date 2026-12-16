@@ -15,8 +15,8 @@
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-use std::process::Command;
-use std::time::Duration;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 /// Default loopback endpoint of the Ollama service.
 pub const DEFAULT_HOST: &str = "127.0.0.1";
@@ -317,10 +317,15 @@ pub fn models(config: &OllamaConfig) -> Result<Vec<String>, String> {
 
 /// Models from the Ollama daemon used by the local command-line client.
 pub(crate) fn cli_models() -> Result<Vec<String>, String> {
-    let output = Command::new("ollama")
-        .arg("list")
-        .output()
-        .map_err(|error| error.to_string())?;
+    cli_model_list("list")
+}
+
+pub(crate) fn cli_running_models() -> Result<Vec<String>, String> {
+    cli_model_list("ps")
+}
+
+fn cli_model_list(subcommand: &str) -> Result<Vec<String>, String> {
+    let output = run_cli(&[subcommand], Duration::from_secs(4), || {})?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
     }
@@ -346,10 +351,19 @@ pub fn default_model_for(endpoint: &str) -> Option<String> {
 }
 
 pub(crate) fn generate_cli(config: &OllamaConfig, prompt: &str) -> Result<String, String> {
-    let out = Command::new("ollama")
-        .args(["run", &config.model, prompt])
-        .output()
-        .map_err(|e| format!("cannot run ollama: {e}"))?;
+    generate_cli_with_progress(config, prompt, || {})
+}
+
+pub(crate) fn generate_cli_with_progress(
+    config: &OllamaConfig,
+    prompt: &str,
+    on_output: impl FnOnce(),
+) -> Result<String, String> {
+    let out = run_cli(
+        &["run", &config.model, prompt],
+        Duration::from_secs(600),
+        on_output,
+    )?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(if err.is_empty() {
@@ -364,6 +378,82 @@ pub(crate) fn generate_cli(config: &OllamaConfig, prompt: &str) -> Result<String
     } else {
         Ok(text)
     }
+}
+
+fn run_cli(args: &[&str], timeout: Duration, on_output: impl FnOnce()) -> Result<Output, String> {
+    let mut child = Command::new("ollama")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("cannot run ollama: {error}"))?;
+    let mut stdout = child.stdout.take().expect("piped Ollama stdout");
+    let mut stderr = child.stderr.take().expect("piped Ollama stderr");
+    let output_started = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering::Relaxed;
+    let start = Instant::now();
+    std::thread::scope(|scope| {
+        let stdout = scope.spawn(|| {
+            let mut output = Vec::new();
+            let mut chunk = [0; 4096];
+            loop {
+                let read = stdout.read(&mut chunk)?;
+                if read == 0 {
+                    return Ok::<_, std::io::Error>(output);
+                }
+                let bytes = &chunk[..read];
+                if bytes.iter().any(|byte| !byte.is_ascii_whitespace()) {
+                    output_started.store(true, Relaxed);
+                }
+                output.extend_from_slice(bytes);
+            }
+        });
+        let stderr = scope.spawn(|| {
+            let mut output = Vec::new();
+            stderr.read_to_end(&mut output).map(|_| output)
+        });
+        let mut on_output = Some(on_output);
+        let status = loop {
+            if output_started.load(Relaxed)
+                && let Some(report) = on_output.take()
+            {
+                report();
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) if start.elapsed() < timeout => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                state => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err(state.err().map_or_else(
+                        || "Ollama CLI timed out.".to_owned(),
+                        |error| error.to_string(),
+                    ));
+                }
+            }
+        }?;
+        let stdout = stdout
+            .join()
+            .expect("Ollama stdout reader")
+            .map_err(|error| error.to_string())?;
+        let stderr = stderr
+            .join()
+            .expect("Ollama stderr reader")
+            .map_err(|error| error.to_string())?;
+        if output_started.load(Relaxed)
+            && let Some(report) = on_output
+        {
+            report();
+        }
+        Ok(Output {
+            status,
+            stdout,
+            stderr,
+        })
+    })
 }
 
 fn generate_http(config: &OllamaConfig, prompt: &str) -> Result<String, String> {

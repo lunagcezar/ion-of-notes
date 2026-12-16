@@ -221,7 +221,8 @@ impl NotionApp {
                 models: self.ai.status.models.clone(),
                 answer: self.ai.answer.clone(),
                 error: self.ai.error.clone(),
-                busy: self.ai.busy,
+                can_test: self.ai.can_test(),
+                progress: self.ai.progress,
                 status: self.ai.status.label.clone(),
                 checking: self.ai.checking,
                 connected: self.ai.status.connected,
@@ -362,52 +363,33 @@ impl NotionApp {
             .ok()
             .and_then(|mut guard| guard.take())
         {
-            if self.ai.config.model.is_empty() {
-                if let Some(first) = status.models.first() {
-                    self.ai.config.model = first.clone();
-                } else if self.ai.provider == crate::ai_provider::AiProvider::Ollama {
-                    self.ai.config.model = crate::ollama::DEFAULT_MODEL.to_owned();
-                }
+            if !status.can_generate(&self.ai.config.model)
+                && let Some(first) = status.models.first()
+            {
+                self.ai.config.model = first.clone();
             }
             self.ai.status = status;
             self.ai.checking = false;
         }
-        if !self.ai.busy {
-            return;
-        }
-        // The CLI and HTTP transports can block; never leave the settings test
-        // on "Waiting for Ollama" forever (spec-057).
-        if self
-            .ai
-            .started
-            .is_some_and(|started| started.elapsed() > std::time::Duration::from_secs(20))
-        {
-            self.ai.busy = false;
-            self.ai.started = None;
-            self.ai.answer = None;
-            self.ai.error = Some(format!(
-                "{} did not answer within 20 seconds.",
-                self.ai.provider.label()
-            ));
-            if let Ok(mut guard) = self.ai.slot.lock() {
-                *guard = None;
-            }
-            return;
-        }
-        let done = self.ai.slot.lock().ok().and_then(|mut guard| guard.take());
-        if let Some(result) = done {
+        use super::app::AiEvent;
+        use std::sync::mpsc::TryRecvError;
+        while let Some(events) = &self.ai.events {
+            let result = match events.try_recv() {
+                Ok(AiEvent::Progress(progress)) => {
+                    self.ai.progress = Some(progress);
+                    continue;
+                }
+                Ok(AiEvent::Complete(result)) => result,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    Err(crate::i18n::ui_text("The model test stopped unexpectedly."))
+                }
+            };
+            self.ai.clear_result();
             match result {
-                Ok(answer) => {
-                    self.ai.answer = Some(answer);
-                    self.ai.error = None;
-                }
-                Err(error) => {
-                    self.ai.error = Some(error);
-                    self.ai.answer = None;
-                }
+                Ok(answer) => self.ai.answer = Some(answer),
+                Err(error) => self.ai.error = Some(error),
             }
-            self.ai.busy = false;
-            self.ai.started = None;
         }
     }
 

@@ -161,9 +161,16 @@ fn ai_http_fixture(exchanges: Vec<AiExchange>) -> (OllamaConfig, std::thread::Jo
                     assert_eq!(data["prompt"], prompt);
                 }
             }
+            let media_type = if body.starts_with("data:") {
+                "text/event-stream"
+            } else if body.contains("\n{") {
+                "application/x-ndjson"
+            } else {
+                "application/json"
+            };
             write!(
                 reader.get_mut(),
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\nContent-Type: {media_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len(),
             )
             .unwrap();
@@ -259,4 +266,129 @@ fn desktop_provider_defaults_match_the_configured_local_apps() {
         AiProvider::LlamaCpp.default_config().endpoint,
         "http://127.0.0.1:9931"
     );
+}
+
+#[test]
+fn a_test_question_requires_a_discovered_model() {
+    use ion_of_notes::ai_provider::AiProbe;
+    let mut probe = AiProbe {
+        connected: true,
+        ..AiProbe::default()
+    };
+    assert!(!probe.can_generate("stale-model"));
+    probe.models = vec!["current-model".into()];
+    assert!(!probe.can_generate("stale-model"));
+    assert!(probe.can_generate("current-model"));
+}
+use ion_of_notes::ai_provider::{AiProgress, AiProvider};
+
+#[test]
+fn llama_test_waits_for_model_then_reports_streaming() {
+    let (config, server) = ai_http_fixture(vec![
+        (
+            "GET /health HTTP/1.1",
+            "503 Service Unavailable",
+            r#"{"error":{"message":"Loading model"}}"#,
+            None,
+        ),
+        ("GET /health HTTP/1.1", "200 OK", r#"{"status":"ok"}"#, None),
+        (
+            "POST /v1/chat/completions HTTP/1.1",
+            "200 OK",
+            concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"content\":\" there!\"}}]}\n\n",
+                "data: [DONE]\n\n",
+            ),
+            Some("Say hello"),
+        ),
+    ]);
+    let mut phases = Vec::new();
+    let answer = AiProvider::LlamaCpp
+        .generate_with_progress(&config, "Say hello", |phase| phases.push(phase))
+        .unwrap();
+    assert_eq!(answer, "Hello there!");
+    assert_eq!(
+        phases,
+        [
+            AiProgress::Preparing,
+            AiProgress::LoadingModel,
+            AiProgress::WaitingForResponse,
+            AiProgress::Generating
+        ]
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn ollama_test_waits_for_cold_model_and_reads_native_stream() {
+    let (config, server) = ai_http_fixture(vec![
+        ("GET /api/ps HTTP/1.1", "200 OK", r#"{"models":[]}"#, None),
+        (
+            "POST /v1/chat/completions HTTP/1.1",
+            "404 Not Found",
+            "404 page not found",
+            Some("Say hello"),
+        ),
+        (
+            "POST /api/generate HTTP/1.1",
+            "200 OK",
+            concat!(
+                "{\"thinking\":\"thinking\",\"done\":false}\n",
+                "{\"response\":\"Hello!\",\"done\":false}\n",
+                "{\"response\":\"\",\"done\":true}\n",
+            ),
+            Some("Say hello"),
+        ),
+    ]);
+    let mut phases = Vec::new();
+    let answer = AiProvider::Ollama
+        .generate_with_progress(&config, "Say hello", |phase| {
+            phases.push(phase);
+        })
+        .unwrap();
+    assert_eq!(answer, "Hello!");
+    assert_eq!(
+        phases,
+        [
+            AiProgress::Preparing,
+            AiProgress::LoadingModel,
+            AiProgress::Generating
+        ]
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn lm_studio_test_reports_unloaded_model_and_rejects_a_truncated_answer() {
+    let (config, server) = ai_http_fixture(vec![
+        (
+            "GET /api/v1/models HTTP/1.1",
+            "200 OK",
+            r#"{"models":[{"key":"test-model","loaded_instances":[]}]}"#,
+            None,
+        ),
+        (
+            "POST /v1/chat/completions HTTP/1.1",
+            "200 OK",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Partial answer\"}}]}\n\n",
+            Some("Say hello"),
+        ),
+    ]);
+    let mut phases = Vec::new();
+    let error = AiProvider::LmStudio
+        .generate_with_progress(&config, "Say hello", |phase| {
+            phases.push(phase);
+        })
+        .unwrap_err();
+    assert!(error.contains("before it finished"));
+    assert_eq!(
+        phases,
+        [
+            AiProgress::Preparing,
+            AiProgress::LoadingModel,
+            AiProgress::Generating
+        ]
+    );
+    server.join().unwrap();
 }

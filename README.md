@@ -79,8 +79,10 @@ Everything is written in English and built spec-first (`spec/`) and test-first
 ### AI assistant (optional)
 
 In **Settings → AI assistant**, select a provider, configure its endpoint,
-and choose a model. **Refresh** reloads the model list. You can enter a
-model ID when the list is empty.
+and choose a discovered model. **Refresh** reloads the model list.
+**Ask a test question** is available once a model is selected. The test shows
+when the provider reports that the model needs to load and when the response
+starts streaming.
 
 - Assistant requests over HTTP use the same OpenAI-compatible model list and
   chat completion endpoints for all three providers. [Ollama compatibility](https://docs.ollama.com/api/openai-compatibility) · [LM Studio compatibility](https://lmstudio.ai/docs/developer/openai-compat) · [Llama App API](https://llama.app/docs/api)

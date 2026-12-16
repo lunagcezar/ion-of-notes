@@ -138,11 +138,11 @@
   pure table (`shortcuts.rs`) and translated into `Command`s. `F1` opens an
   in-app shortcut sheet; markdown prefixes (`# `, `* `, `[] `, …) change block
   types.
-- FR-49: The AI assistant is integrated with Ollama: either the `ollama` CLI
-  in `PATH` or a service at a network `host:port` (`OLLAMA_HOST`). The adapter
-  (`ollama.rs`) detects the transport, lists models and asks `/api/generate`.
-  The configured model/endpoint and the connection status are shown in the
-  Settings → AI assistant page; requests run on a background thread.
+- FR-49: Settings -> AI assistant shows discovered models for Ollama, LM Studio
+  and llama.cpp. The assistant supports the Ollama CLI and each provider's
+  OpenAI-compatible HTTP API, with a native HTTP fallback for Ollama. The
+  settings test requires a discovered model. It runs in the background and
+  reports known loading states and streamed answer generation.
 - FR-50: The preferences window follows `reference/picture-15..29`: a wider
   navigation rail with glyphs, and the close `×` is a fixed control in the
   top-right corner (in a rounded well), never on the heading row.

@@ -1,9 +1,9 @@
 //! Command family: ai.
 
-use crate::ai_provider::AiProbe;
+use crate::ai_provider::{AiProbe, AiProgress};
 use std::sync::Arc;
 
-use super::super::app::NotionApp;
+use super::super::app::{AiEvent, NotionApp};
 use super::super::commands::Command;
 impl NotionApp {
     fn refresh_ai_status(&mut self) {
@@ -33,29 +33,24 @@ impl NotionApp {
             }
             Command::SetAiQuery(query) => self.ai.query = query,
             Command::AskAi(prompt) => {
-                if !self.ai.busy {
+                if self.ai.can_test() {
                     let config = self.ai.config.clone();
                     let provider = self.ai.provider;
-                    self.ai.slot = Default::default();
-                    let slot = Arc::clone(&self.ai.slot);
-                    self.ai.busy = true;
-                    self.ai.started = Some(std::time::Instant::now());
-                    self.ai.answer = None;
-                    self.ai.error = None;
+                    let (sender, events) = std::sync::mpsc::channel();
+                    self.ai.clear_result();
+                    self.ai.events = Some(events);
+                    self.ai.progress = Some(AiProgress::Preparing);
                     std::thread::spawn(move || {
-                        let result = provider.generate(&config, &prompt);
-                        if let Ok(mut guard) = slot.lock() {
-                            *guard = Some(result);
-                        }
+                        let result = provider.generate_with_progress(&config, &prompt, |phase| {
+                            let _ = sender.send(AiEvent::Progress(phase));
+                        });
+                        let _ = sender.send(AiEvent::Complete(result));
                     });
                 }
             }
             Command::ClearAi => {
                 self.ai.query.clear();
-                self.ai.answer = None;
-                self.ai.error = None;
-                self.ai.busy = false;
-                self.ai.started = None;
+                self.ai.clear_result();
             }
             Command::SetAiProvider(provider) => {
                 if self.ai.provider != provider {
@@ -67,22 +62,26 @@ impl NotionApp {
                     let previous = std::mem::replace(&mut self.ai.config, config);
                     self.ai.other_configs.insert(self.ai.provider, previous);
                     self.ai.provider = provider;
-                    self.ai.answer = None;
-                    self.ai.error = None;
-                    self.ai.busy = false;
-                    self.ai.started = None;
+                    self.ai.clear_result();
                     self.refresh_ai_status();
                 }
             }
             Command::SetAiEndpoint(endpoint) => {
                 self.ai.config.endpoint = endpoint;
+                self.ai.clear_result();
                 self.ai.status = AiProbe::default();
                 self.ai.status_slot = Default::default();
                 self.ai.checking = false;
             }
-            Command::SetAiModel(model) => self.ai.config.model = model,
+            Command::SetAiModel(model) => {
+                if self.ai.status.can_generate(&model) && self.ai.config.model != model {
+                    self.ai.config.model = model;
+                    self.ai.clear_result();
+                }
+            }
             Command::ToggleAiCli => {
                 self.ai.config.prefer_cli = !self.ai.config.prefer_cli;
+                self.ai.clear_result();
                 self.refresh_ai_status();
             }
             Command::RefreshAiStatus => self.refresh_ai_status(),

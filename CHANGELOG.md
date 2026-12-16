@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### AI test readiness and response progress - spec-221
+
+- Require a discovered model before sending a test question and show an empty-catalog message in Settings.
+- Display preparation, model loading, and answer generation during tests. Allow cold models time to start with bounded transport deadlines.
+
 ### Shared local AI transport - spec-220
 
 - Share OpenAI-compatible HTTP discovery and chat across Ollama, LM Studio, and llama.cpp. Preserve the preferred Ollama CLI and the native fallback for missing routes.
