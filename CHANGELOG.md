@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Transactional workspace transitions - spec-225
+
+- Keep the editor and catalog on the current workspace when a local transition fails.
+- Restore the previous server snapshot after a catalog failure and report any failed restoration.
+
 ### Desktop workspace restart recovery - spec-224
 
 - Reopen the latest durable revision of the selected workspace when its catalog snapshot is stale.

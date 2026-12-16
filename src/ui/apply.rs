@@ -681,7 +681,6 @@ impl NotionApp {
     /// Replace the visible workspace and reset every per-workspace UI state.
     fn show_workspace(&mut self, target: Workspace) {
         self.settings.people = Default::default();
-        let _ = self.client.replace_workspace(&target);
         self.workspace = target.clone();
         self.comments.borrow_mut().invalidate();
         self.last_committed = target.clone();
@@ -715,55 +714,99 @@ impl NotionApp {
         self.search.results = Arc::new(Vec::new());
     }
 
-    /// Persist the current workspace, activate `id` and show it.
-    fn switch_workspace(&mut self, id: &str) {
-        self.persist_catalog();
-        if self.catalog.switch(id)
-            && let Some(target) = self.catalog.active().cloned()
-        {
-            self.show_workspace(target);
+    fn transition_workspace(
+        &mut self,
+        proposed: crate::model::WorkspaceCatalog,
+    ) -> Option<Workspace> {
+        if self.remote.is_remote() {
+            self.page_status = Some(crate::i18n::ui_text(
+                "Local workspaces are available after disconnecting from the server.",
+            ));
+            return None;
         }
-        self.persist_catalog();
+        if self.pending_edits.is_pending() {
+            self.page_status = Some(crate::i18n::ui_text(
+                "Finish saving local edits before changing workspaces.",
+            ));
+            return None;
+        }
+        if let crate::app::DesktopApi::Local(server) = self.client.api()
+            && let Err(error) = server.flush_persistence()
+        {
+            self.page_status = Some(error.to_string());
+            return None;
+        }
+        match crate::app::transition_local_workspace(
+            &mut self.client,
+            &mut self.catalog,
+            proposed,
+            self.catalog_path.as_deref(),
+        ) {
+            Ok(workspace) => {
+                self.page_status = None;
+                Some(workspace)
+            }
+            Err(error) => {
+                self.page_status = Some(error.to_string());
+                None
+            }
+        }
     }
 
-    fn create_workspace(&mut self, name: &str, icon: &str) {
+    fn proposed_catalog(&self) -> crate::model::WorkspaceCatalog {
+        let mut proposed = self.catalog.clone();
+        proposed.replace(self.workspace.clone());
+        proposed
+    }
+
+    fn switch_workspace(&mut self, id: &str) -> bool {
+        if self.workspace.settings.id == id {
+            return true;
+        }
+        let mut proposed = self.proposed_catalog();
+        if proposed.switch(id)
+            && let Some(accepted) = self.transition_workspace(proposed)
+        {
+            self.show_workspace(accepted);
+            return true;
+        }
+        false
+    }
+
+    fn create_workspace(&mut self, name: &str, icon: &str) -> bool {
         let mut workspace = Workspace::seed(name);
-        workspace.name = name.to_string();
         workspace.settings.id = Uuid::new_v4().to_string();
         workspace.settings.icon = icon.to_string();
-        let id = workspace.settings.id.clone();
-        self.catalog.add(workspace.clone());
-        self.catalog.switch(&id);
-        self.show_workspace(workspace);
-        self.persist_catalog();
+        let mut proposed = self.proposed_catalog();
+        proposed.add(workspace);
+        if let Some(accepted) = self.transition_workspace(proposed) {
+            self.show_workspace(accepted);
+            return true;
+        }
+        false
     }
 
-    fn rename_workspace(&mut self, name: &str, icon: &str) {
-        let id = self.workspace.settings.id.clone();
-        if let Some(slot) = self
-            .catalog
-            .workspaces
-            .iter_mut()
-            .find(|workspace| workspace.settings.id == id)
-        {
-            slot.name = name.to_string();
-            slot.settings.icon = icon.to_string();
+    fn rename_workspace(&mut self, name: &str, icon: &str) -> bool {
+        let mut workspace = self.workspace.clone();
+        workspace.name = name.to_string();
+        workspace.settings.icon = icon.to_string();
+        let mut proposed = self.proposed_catalog();
+        proposed.replace(workspace);
+        if let Some(accepted) = self.transition_workspace(proposed) {
+            self.workspace = accepted.clone();
+            self.last_committed = accepted;
+            return true;
         }
-        self.workspace.name = name.to_string();
-        self.workspace.settings.icon = icon.to_string();
-        self.persist_catalog();
+        false
     }
 
     fn delete_workspace(&mut self, id: &str) {
-        self.persist_catalog();
-        let was_active = self.workspace.settings.id == id;
-        if !self.catalog.remove(id) {
-            return;
+        let mut proposed = self.proposed_catalog();
+        if proposed.remove(id)
+            && let Some(accepted) = self.transition_workspace(proposed)
+        {
+            self.show_workspace(accepted);
         }
-        if was_active && let Some(target) = self.catalog.active().cloned() {
-            self.show_workspace(target);
-        }
-        self.persist_catalog();
     }
 
     fn project_crdt_page(&mut self) {

@@ -289,3 +289,48 @@ fn background_flush_times_out_while_storage_is_paused() {
     assert_eq!(flush.unwrap_err().kind(), io::ErrorKind::TimedOut);
     assert!(client.api().flush_persistence().unwrap().is_some());
 }
+
+#[test]
+fn workspace_transition_keeps_the_old_selection_when_replacement_fails() {
+    use ion_of_notes::{app::transition_local_workspace, model::WorkspaceCatalog};
+
+    let workspace = Workspace::seed("Original");
+    let (server, store) = server_with_snapshot_store(workspace.clone(), CollabState::new());
+    let mut client = Client::new(server);
+    let mut catalog = WorkspaceCatalog::new(workspace.clone());
+    let mut replacement = Workspace::seed("Replacement");
+    replacement.settings.id = "replacement".into();
+    let mut proposed = catalog.clone();
+    proposed.add(replacement);
+    store.set_fail(true);
+
+    assert!(transition_local_workspace(&mut client, &mut catalog, proposed, None).is_err());
+    assert_eq!(client.workspace().unwrap(), workspace);
+    assert_eq!(catalog.active(), Some(&workspace));
+}
+
+#[test]
+fn workspace_transition_restores_the_previous_workspace_when_catalog_save_fails() {
+    use ion_of_notes::{app::transition_local_workspace, model::WorkspaceCatalog};
+
+    let workspace = Workspace::seed("Original");
+    let (server, store) = server_with_snapshot_store(workspace.clone(), CollabState::new());
+    let mut client = Client::new(server);
+    let mut catalog = WorkspaceCatalog::new(workspace.clone());
+    let mut replacement = Workspace::seed("Replacement");
+    replacement.settings.id = "replacement".into();
+    let mut proposed = catalog.clone();
+    proposed.add(replacement);
+    let blocked = common::temp_path("catalog-save-blocked", "json");
+    std::fs::write(&blocked, b"not a directory").unwrap();
+    let path = blocked.join("workspaces.json");
+
+    let result = transition_local_workspace(&mut client, &mut catalog, proposed, Some(&path));
+    common::remove(&blocked);
+    assert!(result.is_err());
+    assert_eq!(catalog.active(), Some(&workspace));
+    let restored = client.workspace().unwrap();
+    assert_eq!(restored.settings.id, workspace.settings.id);
+    assert_eq!(restored.pages, workspace.pages);
+    assert_eq!(store.state().0, restored);
+}

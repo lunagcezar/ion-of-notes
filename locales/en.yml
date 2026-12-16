@@ -565,3 +565,5 @@ en:
   ui_waiting_for_the_model_or_prompt_processing: "Waiting for the model or prompt processing…"
   ui_generating_the_answer: "Generating the answer…"
   ui_the_model_test_stopped_unexpectedly: "The model test stopped unexpectedly."
+  ui_local_workspaces_are_available_after_disconnecting_from_the_server: "Local workspaces are available after disconnecting from the server."
+  ui_finish_saving_local_edits_before_changing_workspaces: "Finish saving local edits before changing workspaces."

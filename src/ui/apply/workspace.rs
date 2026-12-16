@@ -10,10 +10,13 @@ impl NotionApp {
         let mut had_undo_redo = false;
         match command {
             Command::ResetWorkspace => {
-                let _ = self
+                match self
                     .client
-                    .replace_workspace(&Workspace::seed("ion-of-notes"));
-                self.pending_reload = true;
+                    .replace_workspace(&Workspace::seed("ion-of-notes"))
+                {
+                    Ok(_) => self.pending_reload = true,
+                    Err(error) => self.page_status = Some(error.to_string()),
+                }
             }
             // ---- Editing history / misc --------------------------------
             Command::Undo => {

@@ -565,3 +565,5 @@ eo:
   ui_waiting_for_the_model_or_prompt_processing: "Atendante la modelon aŭ prilaboradon de la demando…"
   ui_generating_the_answer: "Generante la respondon…"
   ui_the_model_test_stopped_unexpectedly: "La modela testo neatendite haltis."
+  ui_local_workspaces_are_available_after_disconnecting_from_the_server: "Lokaj laborspacoj disponeblas post malkonekto de la servilo."
+  ui_finish_saving_local_edits_before_changing_workspaces: "Finu konservi lokajn redaktojn antaŭ ŝanĝi laborspacon."

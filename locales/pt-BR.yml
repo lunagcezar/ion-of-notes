@@ -565,3 +565,5 @@ pt-BR:
   ui_waiting_for_the_model_or_prompt_processing: "Aguardando o modelo ou o processamento da pergunta…"
   ui_generating_the_answer: "Gerando a resposta…"
   ui_the_model_test_stopped_unexpectedly: "O teste do modelo foi interrompido inesperadamente."
+  ui_local_workspaces_are_available_after_disconnecting_from_the_server: "Desconecte-se do servidor para acessar os workspaces locais."
+  ui_finish_saving_local_edits_before_changing_workspaces: "Conclua o salvamento das edições locais antes de trocar de workspace."

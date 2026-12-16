@@ -543,6 +543,9 @@ impl Command {
                 | Command::NewPage(_)
                 | Command::DeletePage(_)
                 | Command::RestorePage(_)
+                | Command::ConfirmWorkspaceDialog
+                | Command::SwitchWorkspace(_)
+                | Command::DeleteWorkspace(..)
                 | Command::ResetWorkspace
                 | Command::ActivateNewTab(_)
                 | Command::OpenNewTab

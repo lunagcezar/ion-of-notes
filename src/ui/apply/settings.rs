@@ -448,12 +448,14 @@ impl NotionApp {
                 _ => {}
             },
             Command::OpenWorkspaceCreate => {
+                self.page_status = None;
                 self.workspace_dialog = Some(WorkspaceDialogMode::Create);
                 self.workspace_name.clear();
                 self.workspace_icon = "N".to_string();
                 self.workspace_menu_open = false;
             }
             Command::OpenWorkspaceRename => {
+                self.page_status = None;
                 self.workspace_dialog = Some(WorkspaceDialogMode::Rename);
                 self.workspace_name = self.workspace.name.clone();
                 self.workspace_icon = self.workspace.settings.icon.clone();
@@ -466,21 +468,20 @@ impl NotionApp {
                 let name = self.workspace_name.trim().to_string();
                 let icon = self.workspace_icon.clone();
                 if !name.is_empty() {
-                    match self.workspace_dialog {
-                        Some(WorkspaceDialogMode::Create) => {
-                            self.create_workspace(&name, &icon);
-                        }
-                        Some(WorkspaceDialogMode::Rename) => {
-                            self.rename_workspace(&name, &icon);
-                        }
-                        None => {}
+                    let committed = match self.workspace_dialog {
+                        Some(WorkspaceDialogMode::Create) => self.create_workspace(&name, &icon),
+                        Some(WorkspaceDialogMode::Rename) => self.rename_workspace(&name, &icon),
+                        None => false,
+                    };
+                    if committed {
+                        self.workspace_dialog = None;
                     }
                 }
-                self.workspace_dialog = None;
             }
             Command::SwitchWorkspace(id) => {
-                self.switch_workspace(&id);
-                self.workspace_menu_open = false;
+                if self.switch_workspace(&id) {
+                    self.workspace_menu_open = false;
+                }
             }
             Command::DeleteWorkspace(id, confirmation) => {
                 if !self.server.connected

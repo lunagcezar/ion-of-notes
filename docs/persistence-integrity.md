@@ -65,6 +65,12 @@ for the same workspace supplies the active content and refreshes the in-memory
 catalog. The version comparison applies only to matching workspace IDs.
 An unreadable workspace file stops persistent startup and is preserved.
 
+Local workspace transitions accept the new server snapshot before publishing a
+new catalog selection. If the catalog cannot be saved, the desktop requests
+restoration of the previous snapshot and surfaces the outcome. This compensates
+for reported write errors across the two JSON files. The startup recovery rule
+still applies after a process interruption.
+
 ### Webhook outbox
 
 Webhook deliveries are part of the collaboration document. The outbox is

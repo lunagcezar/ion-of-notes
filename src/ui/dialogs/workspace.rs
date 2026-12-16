@@ -105,6 +105,9 @@ pub(crate) fn render_workspace_dialog(
                         .color(palette.muted),
                 );
             });
+            if let Some(error) = &view.page_status {
+                ui.colored_label(palette.danger, error);
+            }
             ui.add_space(metrics::SECTION_GAP);
             ui.horizontal(|ui| {
                 if ui.add(primary_button_auto(action, palette)).clicked()

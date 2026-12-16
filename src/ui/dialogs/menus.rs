@@ -264,6 +264,9 @@ pub(crate) fn render_workspace_menu(
             ui.separator();
             ui.add_space(SPACE_2);
             menu_heading(ui, &crate::i18n::ui_text("Workspaces"), palette);
+            if let Some(error) = &view.page_status {
+                ui.colored_label(palette.danger, error);
+            }
             for workspace in &view.workspaces {
                 let hint = if workspace.active { "✓" } else { "" };
                 if menu_button(ui, &workspace.name, hint, palette).clicked() {
