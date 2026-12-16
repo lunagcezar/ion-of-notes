@@ -146,7 +146,7 @@ impl NotionApp {
                     icon: String::new(),
                     parent: None,
                 };
-                match self.client.create_page(&draft) {
+                match self.session.client_mut().create_page(&draft) {
                     Ok(page) => {
                         let id = page.id.clone();
                         if self.workspace.add_page(page.clone()).is_ok() {
@@ -171,7 +171,7 @@ impl NotionApp {
                         });
                 }
             }
-            Command::ExportMembers => match self.client.export_tree() {
+            Command::ExportMembers => match self.session.client_mut().export_tree() {
                 Ok(files) => {
                     let count = files
                         .iter()

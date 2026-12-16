@@ -429,7 +429,8 @@ impl NotionApp {
             Command::OpenVersionHistory => {
                 self.close_overlays();
                 self.versions = Arc::new(
-                    self.client
+                    self.session
+                        .client_mut()
                         .page_versions(&self.current_page)
                         .unwrap_or_default(),
                 );
@@ -447,7 +448,7 @@ impl NotionApp {
                         if self.dispatch_save(page) {
                             self.pending_reload = true;
                         }
-                    } else if self.client.update_page(&page).is_ok() {
+                    } else if self.session.client_mut().update_page(&page).is_ok() {
                         self.pending_reload = true;
                     }
                 }

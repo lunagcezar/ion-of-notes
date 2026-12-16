@@ -81,7 +81,7 @@ impl NotionApp {
                         self.close_overlays();
                         return;
                     }
-                    if let Ok(page) = self.client.create_page(&draft) {
+                    if let Ok(page) = self.session.client_mut().create_page(&draft) {
                         self.open_in_tab(page.id.clone());
                         self.pending_reload = true;
                     }

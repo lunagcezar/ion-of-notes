@@ -206,7 +206,7 @@ impl NotionApp {
             sidebar_menu: self.sidebar_menu.clone(),
             sidebar_layout: self.personal_sidebar_layout().clone(),
             sidebar_preset: self.sidebar_preset.clone(),
-            workspaces: self.catalog.summaries(),
+            workspaces: self.session.catalog().summaries(),
             workspace_dialog: self.workspace_dialog,
             workspace_name: self.workspace_name.clone(),
             workspace_icon: self.workspace_icon.clone(),
@@ -438,7 +438,7 @@ impl NotionApp {
         }
         if let Some(worker) = &self.remote.worker {
             worker.send(super::remote_worker::RemoteCommand::PageShares(page_id));
-        } else if let Ok(shares) = self.client.list_shares(Some(&page_id)) {
+        } else if let Ok(shares) = self.session.client_mut().list_shares(Some(&page_id)) {
             self.sharing.general_access = general_access(&shares, &page_id);
         }
     }
@@ -477,7 +477,8 @@ impl NotionApp {
                 };
         } else {
             let result = self
-                .client
+                .session
+                .client_mut()
                 .list_members()
                 .map_err(|error| error.to_string());
             self.finish_members(result);
@@ -514,7 +515,7 @@ impl NotionApp {
     fn refresh_sidebar_shares(&mut self) {
         if let Some(worker) = &self.remote.worker {
             worker.send(super::remote_worker::RemoteCommand::SidebarShares);
-        } else if let Ok(shares) = self.client.list_shares(None) {
+        } else if let Ok(shares) = self.session.client_mut().list_shares(None) {
             self.update_sidebar_shares(&shares);
         }
     }
@@ -573,7 +574,7 @@ impl NotionApp {
             self.submit_editor_snapshot(now);
             return;
         }
-        let available = match self.client.api() {
+        let available = match self.session.client().api() {
             crate::app::DesktopApi::Local(server) => server.persistence_write_slots(),
             crate::app::DesktopApi::Remote(_) => {
                 unreachable!("the remote edit path returned above")
@@ -590,7 +591,7 @@ impl NotionApp {
             true
         };
 
-        let outcome = execute_plan_report(&mut self.client, &self.workspace, &plan);
+        let outcome = execute_plan_report(self.session.client_mut(), &self.workspace, &plan);
         if outcome.failure.is_some() || !complete {
             for id in outcome.committed {
                 if let (Some(saved), Some(baseline)) = (
@@ -618,7 +619,8 @@ impl NotionApp {
     fn submit_editor_snapshot(&mut self, now: f64) {
         use crate::app::desktop_session::DesktopSession;
 
-        match DesktopSession::submit_workspace_snapshot(&mut self.client, self.workspace.clone()) {
+        let snapshot = self.workspace.clone();
+        match DesktopSession::submit_workspace_snapshot(self.session.client_mut(), snapshot) {
             Ok(accepted) => {
                 self.workspace.version = accepted.version;
                 self.last_committed = accepted.clone();
@@ -643,7 +645,7 @@ impl NotionApp {
             .is_some_and(|candidate| candidate.version <= revision.workspace_version)
             && let Some(snapshot) = self.saves.catalog_candidate.take()
         {
-            self.catalog.submit_active(&snapshot);
+            self.session.catalog_mut().submit_active(&snapshot);
         }
     }
 
@@ -661,7 +663,10 @@ impl NotionApp {
                         .crdt
                         .open_page_with_workspace(&page, &self.workspace);
                 }
-            } else if let Ok((update, _)) = self.client.crdt_sync(&self.current_page, None)
+            } else if let Ok((update, _)) = self
+                .session
+                .client_mut()
+                .crdt_sync(&self.current_page, None)
                 && self.collaboration.crdt.apply_update(&update).is_ok()
             {
                 self.collaboration.crdt.baseline_page(&page);
@@ -730,7 +735,9 @@ impl NotionApp {
         // A synchronous replacement already made this newer
         // baseline durable. An earlier receipt must not republish older data.
         self.saves.catalog_candidate = None;
-        self.catalog.submit_active(&self.last_committed);
+        self.session
+            .catalog_mut()
+            .submit_active(&self.last_committed);
     }
 
     pub(super) fn report_save_error(&mut self, error: &impl std::fmt::Display) {
@@ -860,7 +867,7 @@ impl NotionApp {
         if self.pending_reload {
             self.commit_edits(now, true);
             if !self.pending_edits.is_pending()
-                && let Ok(workspace) = self.client.workspace()
+                && let Ok(workspace) = self.session.client_mut().workspace()
             {
                 self.workspace = workspace;
                 self.comments.borrow_mut().invalidate();

@@ -189,7 +189,7 @@ impl NotionApp {
                         state.status = Some(Err("The server is busy. Try again.".to_owned()));
                     }
                 } else {
-                    let outcome = operation.execute(&mut self.client);
+                    let outcome = operation.execute(self.session.client_mut());
                     self.finish_people_operation(outcome);
                 }
             }

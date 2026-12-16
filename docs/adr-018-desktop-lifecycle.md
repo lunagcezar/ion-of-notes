@@ -39,3 +39,7 @@ explicit delayed-operation state with elapsed time, export and deferred close
 without releasing storage ownership. Spec 279 makes an unexpected worker
 stop enter a recovery view that preserves the visible draft, verifies the
 profile on reopen and reuses the temporary-workspace recovery rules.
+Spec 280 replaces placeholder client/catalog substitution with explicit
+`SessionOwnership` states: workspace operations take and restore the real
+handles, unavailable states fail through one boundary, and a stopped worker
+enters recovery ownership.

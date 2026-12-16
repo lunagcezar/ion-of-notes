@@ -329,6 +329,34 @@ fn catalog_retry_runs_asynchronously_without_replacing_the_published_copy() {
 }
 
 #[test]
+fn session_ownership_represents_unavailable_and_recovery_states_explicitly() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::app::desktop_session::{
+        DesktopCatalog, DesktopSessionHandles, SessionOwnership,
+    };
+    use ion_of_notes::client::Client;
+    use ion_of_notes::model::{Workspace, WorkspaceCatalog};
+    use ion_of_notes::server::WorkspaceServer;
+
+    let workspace = Workspace::seed("Owned session");
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let catalog = DesktopCatalog::new(WorkspaceCatalog::new(workspace), None);
+    let mut ownership = SessionOwnership::Available(DesktopSessionHandles { client, catalog });
+    assert!(ownership.available().is_some());
+    assert_eq!(
+        ownership.client_mut().workspace().unwrap().name,
+        "Owned session"
+    );
+    assert!(ownership.catalog().active().is_some());
+
+    for unavailable in [SessionOwnership::InOperation, SessionOwnership::Recovery] {
+        assert!(unavailable.available().is_none());
+    }
+}
+
+#[test]
 fn failed_local_storage_is_temporary_and_never_acknowledges_durability() {
     use ion_of_notes::app::DesktopApi;
     use ion_of_notes::app::desktop_session::{DesktopSession, DesktopStorageMode};

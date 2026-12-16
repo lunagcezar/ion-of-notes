@@ -2,7 +2,10 @@
 
 use crate::app::{
     DesktopApi,
-    desktop_session::{DesktopCatalog, DesktopSession, DesktopStorageMode, LocalSession},
+    desktop_session::{
+        DesktopCatalog, DesktopSession, DesktopSessionHandles, DesktopStorageMode, LocalSession,
+        SessionOwnership,
+    },
 };
 use crate::client::Client;
 use crate::collab::{Access, Role};
@@ -17,9 +20,23 @@ use super::super::edit_queue::PendingEdits;
 impl NotionApp {
     pub(in crate::ui) fn install_local_session(&mut self, local: LocalSession) {
         let storage_mode = local.storage_mode();
-        self.catalog = DesktopCatalog::new(local.catalog, local.catalog_path);
-        self.replace_client(local.client, local.workspace, storage_mode);
+        let catalog = DesktopCatalog::new(local.catalog, local.catalog_path);
+        self.install_session(local.client, catalog, local.workspace, storage_mode);
         self.server.connected = false;
+    }
+
+    fn install_session(
+        &mut self,
+        mut client: Client<DesktopApi>,
+        catalog: DesktopCatalog,
+        workspace: Workspace,
+        storage_mode: DesktopStorageMode,
+    ) {
+        if storage_mode == DesktopStorageMode::Persistent {
+            DesktopSession::prepare(&mut client);
+        }
+        self.session = SessionOwnership::Available(DesktopSessionHandles { client, catalog });
+        self.activate_session(workspace, storage_mode);
     }
 
     pub(super) fn replace_client(
@@ -28,16 +45,30 @@ impl NotionApp {
         workspace: Workspace,
         storage_mode: DesktopStorageMode,
     ) {
-        let keep_server_settings = self.settings.open && self.settings.page == "Server";
         if storage_mode == DesktopStorageMode::Persistent {
             DesktopSession::prepare(&mut client);
         }
+        match &mut self.session {
+            SessionOwnership::Available(handles) => handles.client = client,
+            SessionOwnership::InOperation | SessionOwnership::Recovery => {
+                let catalog = DesktopCatalog::new(
+                    crate::model::WorkspaceCatalog::new(workspace.clone()),
+                    None,
+                );
+                self.session =
+                    SessionOwnership::Available(DesktopSessionHandles { client, catalog });
+            }
+        }
+        self.activate_session(workspace, storage_mode);
+    }
+
+    fn activate_session(&mut self, workspace: Workspace, storage_mode: DesktopStorageMode) {
+        let keep_server_settings = self.settings.open && self.settings.page == "Server";
         self.recovery_baseline =
             matches!(storage_mode, DesktopStorageMode::Temporary { .. }).then(|| workspace.clone());
         self.recovery_message = None;
         self.storage_mode = storage_mode;
-        self.remote = RemoteState::for_client(&client);
-        self.client = client;
+        self.remote = RemoteState::for_client(self.session.client());
         self.show_workspace(workspace);
         self.settings.open = keep_server_settings;
     }
@@ -137,7 +168,7 @@ impl NotionApp {
         self.pending_crdt.clear();
         self.collaboration.crdt = CrdtSession::new();
         self.collaboration.page.clear();
-        self.collaboration.receiver = self.client.subscribe_realtime();
+        self.collaboration.receiver = self.session.client().subscribe_realtime();
         self.collaboration.remote_awareness = Arc::new(Vec::new());
         self.collaboration.session = Uuid::new_v4().to_string();
         self.collaboration.last_awareness = None;

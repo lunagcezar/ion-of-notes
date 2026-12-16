@@ -821,6 +821,13 @@ catalog update. A rejected transition retains the departing workspace.
 If it also cannot restore the departing storage state, the editor opens
 the departing document in temporary recovery mode.
 
+The desktop owns its client and workspace catalog together behind explicit
+session ownership states. A workspace operation takes those handles instead
+of substituting temporary placeholder objects, and the unavailable states
+reject client or catalog access. Returning handles restores the available
+state; a stopped worker enters recovery ownership until the profile is
+verified and reopened.
+
 A workspace operation that exceeds its delay threshold remains running
 rather than being reported as failed. The editor shows elapsed time and
 offers to keep waiting, export a recovery copy or close after completion

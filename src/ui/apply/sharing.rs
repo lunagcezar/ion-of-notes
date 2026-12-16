@@ -44,7 +44,7 @@ impl NotionApp {
                     let mut invited = 0;
                     let mut errors = Vec::new();
                     for draft in drafts {
-                        match self.client.invite_member(&draft) {
+                        match self.session.client_mut().invite_member(&draft) {
                             Ok(_) => invited += 1,
                             Err(error) => errors.push(error.to_string()),
                         }
@@ -62,7 +62,8 @@ impl NotionApp {
                     return;
                 }
                 let result = self
-                    .client
+                    .session
+                    .client_mut()
                     .set_share(&share)
                     .map_err(|error| error.to_string());
                 self.finish_share(&share, result);

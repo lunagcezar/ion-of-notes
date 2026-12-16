@@ -45,7 +45,8 @@ use super::input::collect_shortcuts;
 pub(super) use super::view::ViewState;
 
 use crate::app::desktop_session::{
-    DesktopCatalog, DesktopSession, DesktopStorageMode, ServerConnection,
+    DesktopCatalog, DesktopSession, DesktopSessionHandles, DesktopStorageMode, ServerConnection,
+    SessionOwnership,
 };
 
 pub(super) type ServerConnectResult = Result<ServerConnection, String>;
@@ -201,7 +202,7 @@ impl Default for SearchState {
 }
 
 pub struct NotionApp {
-    pub(super) client: Client<app::DesktopApi>,
+    pub(super) session: SessionOwnership,
     pub(super) workspace: Workspace,
     pub(super) last_committed: Workspace,
     pub(super) pending_edits: PendingEdits,
@@ -295,7 +296,6 @@ pub struct NotionApp {
     pub(super) workspace_menu_open: bool,
     pub(super) app_menu_open: bool,
     pub(super) compose_menu_open: bool,
-    pub(super) catalog: DesktopCatalog,
     pub(super) desktop_session: DesktopSession,
     pub(super) storage_mode: DesktopStorageMode,
     pub(super) recovery_baseline: Option<Workspace>,
@@ -815,7 +815,10 @@ impl NotionApp {
         };
         let (spelling, spelling_error) = device.dictionaries.load();
         Self {
-            client,
+            session: SessionOwnership::Available(DesktopSessionHandles {
+                client,
+                catalog: DesktopCatalog::with_writer(catalog, catalog_path, catalog_writer),
+            }),
             recovery_baseline: matches!(storage_mode, DesktopStorageMode::Temporary { .. })
                 .then(|| workspace.clone()),
             recovery_message: None,
@@ -1077,7 +1080,6 @@ impl NotionApp {
             workspace_menu_open: demo == "workspace-switcher",
             app_menu_open: demo == "app-menu-file" || demo == "app-menu-view",
             compose_menu_open: demo == "compose-menu",
-            catalog: DesktopCatalog::with_writer(catalog, catalog_path, catalog_writer),
             desktop_session: DesktopSession::default(),
             workspace_dialog,
             workspace_name,
@@ -1146,13 +1148,13 @@ impl eframe::App for NotionApp {
             && !self.shutdown.has_workspace_operation()
             && self.storage_mode == DesktopStorageMode::Persistent
         {
-            if let crate::app::DesktopApi::Local(server) = self.client.api()
+            if let crate::app::DesktopApi::Local(server) = self.session.client().api()
                 && let Some(revision) = self.saves.local.poll(server, &ctx)
             {
                 self.confirm_catalog_revision(revision);
             }
-            self.catalog.poll_publication();
-            if self.catalog.has_pending_publication() {
+            self.session.catalog_mut().poll_publication();
+            if self.session.catalog().has_pending_publication() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(30));
             }
         }
@@ -1430,12 +1432,13 @@ impl eframe::App for NotionApp {
                 self.saves.local.render(
                     ui,
                     &palette,
-                    self.saves.request_error.is_none() && self.catalog.save_error().is_none(),
+                    self.saves.request_error.is_none()
+                        && self.session.catalog().save_error().is_none(),
                 );
                 if self.saves.request_error.is_some() {
                     ui.label(crate::i18n::ui_text("Could not save all edits. Retrying."));
                 }
-                if let Some(error) = self.catalog.save_error() {
+                if let Some(error) = self.session.catalog().save_error() {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(crate::i18n::ui_text(
                             "Could not save the local workspace catalog.",
@@ -1450,7 +1453,7 @@ impl eframe::App for NotionApp {
             });
 
         if retry_catalog {
-            self.catalog.submit_retry();
+            self.session.catalog_mut().submit_retry();
             ctx.request_repaint();
         }
 

@@ -59,15 +59,12 @@ impl WorkspaceOperation {
             Self::Import(pages) => Self::Import(std::mem::take(pages)),
             Self::Catalog(change) => Self::Catalog(change.clone()),
         };
-        let result = start_workspace_operation(
-            &mut app.client,
-            &mut app.catalog,
-            move |client, catalog| match work {
+        let result =
+            start_workspace_operation(&mut app.session, move |client, catalog| match work {
                 Self::Import(pages) => write_import(client, catalog, persistent, candidate, pages)
                     .map(WorkspaceOutcome::Imported),
                 Self::Catalog(change) => change.commit(client, catalog, candidate),
-            },
-        )?;
+            })?;
         app.saves.catalog_candidate = None;
         Ok(result)
     }
@@ -183,7 +180,8 @@ impl NotionApp {
             return true;
         }
         if !self
-            .catalog
+            .session
+            .catalog()
             .summaries()
             .iter()
             .any(|workspace| workspace.id == id)

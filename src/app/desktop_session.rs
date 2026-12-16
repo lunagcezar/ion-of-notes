@@ -364,46 +364,119 @@ impl DesktopCatalog {
     }
 }
 
-#[cfg(feature = "desktop")]
-type WorkspaceHandles = (Client<DesktopApi>, DesktopCatalog);
+/// The active client and catalog owned together by the desktop session.
+pub struct DesktopSessionHandles {
+    pub client: Client<DesktopApi>,
+    pub catalog: DesktopCatalog,
+}
+
+/// Exclusive ownership state of the desktop session handles.
+///
+/// A workspace operation removes the handles from the desktop instead of
+/// replacing them with temporary placeholders. The compiler and the explicit
+/// state make calls that require an available session fail at one boundary.
+pub enum SessionOwnership {
+    Available(DesktopSessionHandles),
+    InOperation,
+    Recovery,
+}
+
+impl SessionOwnership {
+    pub fn available(&self) -> Option<&DesktopSessionHandles> {
+        match self {
+            Self::Available(handles) => Some(handles),
+            Self::InOperation | Self::Recovery => None,
+        }
+    }
+
+    fn available_mut(&mut self) -> Option<&mut DesktopSessionHandles> {
+        match self {
+            Self::Available(handles) => Some(handles),
+            Self::InOperation | Self::Recovery => None,
+        }
+    }
+
+    pub fn client(&self) -> &Client<DesktopApi> {
+        &self
+            .available()
+            .expect("desktop client is unavailable while a workspace operation owns it")
+            .client
+    }
+
+    pub fn client_mut(&mut self) -> &mut Client<DesktopApi> {
+        &mut self
+            .available_mut()
+            .expect("desktop client is unavailable while a workspace operation owns it")
+            .client
+    }
+
+    pub fn catalog(&self) -> &DesktopCatalog {
+        &self
+            .available()
+            .expect("desktop catalog is unavailable while a workspace operation owns it")
+            .catalog
+    }
+
+    pub fn catalog_mut(&mut self) -> &mut DesktopCatalog {
+        &mut self
+            .available_mut()
+            .expect("desktop catalog is unavailable while a workspace operation owns it")
+            .catalog
+    }
+
+    fn take(&mut self) -> Option<DesktopSessionHandles> {
+        let current = std::mem::replace(self, Self::InOperation);
+        match current {
+            Self::Available(handles) => Some(handles),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+
+    pub(crate) fn install(&mut self, handles: DesktopSessionHandles) {
+        *self = Self::Available(handles);
+    }
+
+    pub(crate) fn mark_recovery(&mut self) {
+        *self = Self::Recovery;
+    }
+}
 
 #[cfg(feature = "desktop")]
-pub(crate) type WorkspaceCompletion<T> = (Client<DesktopApi>, DesktopCatalog, Result<T, String>);
+pub(crate) type WorkspaceCompletion<T> = (DesktopSessionHandles, Result<T, String>);
 
 /// Give a workspace operation exclusive use of the client and catalog off the
 /// desktop thread. The caller must suspend use of both until completion.
 #[cfg(feature = "desktop")]
 pub(crate) fn start_workspace_operation<T: Send + 'static>(
-    client: &mut Client<DesktopApi>,
-    catalog: &mut DesktopCatalog,
+    session: &mut SessionOwnership,
     operation: impl FnOnce(&mut Client<DesktopApi>, &mut DesktopCatalog) -> Result<T, String>
     + Send
     + 'static,
 ) -> io::Result<std::sync::mpsc::Receiver<WorkspaceCompletion<T>>> {
-    let (start, work) = std::sync::mpsc::channel::<WorkspaceHandles>();
+    let Some(handles) = session.take() else {
+        return Err(io::Error::other(
+            "a workspace operation already owns the desktop session",
+        ));
+    };
+    let (start, work) = std::sync::mpsc::channel::<DesktopSessionHandles>();
     let (complete, result) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
+    let spawned = std::thread::Builder::new()
         .name("workspace-operation".into())
         .spawn(move || {
-            if let Ok((mut client, mut catalog)) = work.recv() {
-                let outcome = operation(&mut client, &mut catalog);
-                let _ = complete.send((client, catalog, outcome));
+            if let Ok(mut handles) = work.recv() {
+                let outcome = operation(&mut handles.client, &mut handles.catalog);
+                let _ = complete.send((handles, outcome));
             }
-        })?;
-
-    let workspace = Workspace::new("");
-    let placeholder = Client::new(DesktopApi::Local(Box::new(
-        crate::server::WorkspaceServer::new(workspace.clone()),
-    )));
-    let handles = (
-        std::mem::replace(client, placeholder),
-        std::mem::replace(
-            catalog,
-            DesktopCatalog::new(WorkspaceCatalog::new(workspace), None),
-        ),
-    );
+        });
+    if let Err(error) = spawned {
+        session.install(handles);
+        return Err(error);
+    }
     if let Err(error) = start.send(handles) {
-        (*client, *catalog) = error.0;
+        session.install(error.0);
         return Err(io::Error::other("the workspace operation worker stopped"));
     }
     Ok(result)

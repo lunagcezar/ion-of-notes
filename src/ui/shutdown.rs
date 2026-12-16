@@ -227,9 +227,8 @@ impl NotionApp {
                 let progress = working.progress(now);
                 let elapsed = working.elapsed_seconds(now);
                 match working.receiver.try_recv() {
-                    Ok((client, catalog, result)) => {
-                        self.client = client;
-                        self.catalog = catalog;
+                    Ok((handles, result)) => {
+                        self.session.install(handles);
                         let active = self.shutdown.active.take().expect("working departure");
                         if let Departure::Workspace(operation) = active.intent {
                             operation.finish(self, result);
@@ -303,6 +302,7 @@ impl NotionApp {
                     }
                     Err(TryRecvError::Disconnected) => {
                         self.recovery_message = None;
+                        self.session.mark_recovery();
                         self.shutdown
                             .set_phase(Phase::WorkerStopped { exported: false });
                         ctx.request_repaint();
@@ -386,7 +386,7 @@ impl NotionApp {
                         ui.heading(crate::i18n::ui_text("Could not finish saving."));
                         ui.label(detail);
                         let keep = ui.button(crate::i18n::ui_text("Keep editing")).clicked();
-                        let retry = self.catalog.save_error().is_some()
+                        let retry = self.session.catalog().save_error().is_some()
                             && ui
                                 .button(crate::i18n::ui_text("Retry catalog save"))
                                 .clicked();
@@ -434,7 +434,7 @@ impl NotionApp {
         match self.shutdown.phase() {
             Some(Phase::Saving(deadline)) => {
                 let deadline = *deadline;
-                self.catalog.poll_publication();
+                self.session.catalog_mut().poll_publication();
                 if matches!(
                     self.storage_mode,
                     crate::app::desktop_session::DesktopStorageMode::Temporary { .. }
@@ -462,11 +462,11 @@ impl NotionApp {
                     }
                     return;
                 }
-                if self.catalog.has_pending_publication() {
+                if self.session.catalog().has_pending_publication() {
                     return;
                 }
                 if !self.shutdown.has_workspace_operation()
-                    && let Some(error) = self.catalog.save_error().map(str::to_owned)
+                    && let Some(error) = self.session.catalog().save_error().map(str::to_owned)
                 {
                     let retried = self
                         .shutdown
@@ -482,7 +482,7 @@ impl NotionApp {
                         if let Some(active) = &mut self.shutdown.active {
                             active.catalog_retried = true;
                         }
-                        self.catalog.submit_retry();
+                        self.session.catalog_mut().submit_retry();
                     }
                     return;
                 }
@@ -493,17 +493,20 @@ impl NotionApp {
                 {
                     return;
                 }
-                let DesktopApi::Local(server) = self.client.api() else {
-                    self.shutdown.set_phase(Phase::Ready);
-                    return;
+                let barrier = match self.session.client().api() {
+                    DesktopApi::Local(server) => Some(server.begin_persistence_barrier()),
+                    DesktopApi::Remote(_) => None,
                 };
-                match server.begin_persistence_barrier() {
-                    Ok(Some(result)) => self
+                match barrier {
+                    None => self.shutdown.set_phase(Phase::Ready),
+                    Some(Ok(Some(result))) => self
                         .shutdown
                         .set_phase(Phase::WaitingForLocal { deadline, result }),
-                    Ok(None) => self.shutdown.set_phase(Phase::Ready),
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                    Err(error) => self.shutdown.set_phase(Phase::Failed(error.to_string())),
+                    Some(Ok(None)) => self.shutdown.set_phase(Phase::Ready),
+                    Some(Err(error)) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Some(Err(error)) => {
+                        self.shutdown.set_phase(Phase::Failed(error.to_string()));
+                    }
                 }
             }
             Some(Phase::WaitingForLocal { deadline, result }) => {

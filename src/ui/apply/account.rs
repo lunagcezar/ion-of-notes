@@ -5,13 +5,13 @@ use super::super::app::NotionApp;
 
 impl NotionApp {
     pub(super) fn start_account_action(&mut self, action: AccountAction) {
-        let outcome = self.account.start(&mut self.client, action);
+        let outcome = self.account.start(self.session.client_mut(), action);
         self.apply_account_outcome(outcome);
     }
 
     pub(in crate::ui) fn poll_account(&mut self, ctx: &egui::Context) {
         let outcome = self.account.poll(
-            &mut self.client,
+            self.session.client_mut(),
             ctx,
             self.settings.open || self.remote.is_remote(),
             self.settings.open && self.settings.page == "Notifications",

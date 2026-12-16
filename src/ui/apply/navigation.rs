@@ -15,7 +15,7 @@ impl NotionApp {
         if self.remote.is_remote() && self.dispatch_create_page(draft.clone(), open) {
             return;
         }
-        match self.client.create_page(&draft) {
+        match self.session.client_mut().create_page(&draft) {
             Ok(page) => self.finish_created_page(page, open),
             Err(error) => self.page_creation_failed(open, error.to_string()),
         }

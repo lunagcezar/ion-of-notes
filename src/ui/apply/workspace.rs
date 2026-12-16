@@ -11,7 +11,8 @@ impl NotionApp {
         match command {
             Command::ResetWorkspace => {
                 match self
-                    .client
+                    .session
+                    .client_mut()
                     .replace_workspace(&Workspace::seed("ion-of-notes"))
                 {
                     Ok(_) => self.pending_reload = true,

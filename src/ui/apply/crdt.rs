@@ -93,7 +93,7 @@ impl NotionApp {
                         index,
                         selection_end,
                     };
-                    let _ = self.client.publish_awareness(&awareness);
+                    let _ = self.session.client_mut().publish_awareness(&awareness);
                 }
             }
             other => debug_assert!(false, "unexpected crdt command: {other:?}"),

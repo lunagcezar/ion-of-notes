@@ -79,7 +79,8 @@ impl NotionApp {
             }
             return;
         } else {
-            self.client
+            self.session
+                .client_mut()
                 .search(&query)
                 .map_err(|error| error.to_string())
         };

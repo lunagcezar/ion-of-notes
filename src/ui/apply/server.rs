@@ -10,7 +10,7 @@ use crate::ui::shutdown::ClientTransition;
 
 impl NotionApp {
     fn remote_rest(&self) -> Option<crate::remote::RemoteRest> {
-        match self.client.api() {
+        match self.session.client().api() {
             crate::app::DesktopApi::Remote(remote) => Some(remote.rest()),
             crate::app::DesktopApi::Local(_) => None,
         }

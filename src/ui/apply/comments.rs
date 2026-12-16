@@ -57,7 +57,11 @@ impl NotionApp {
             }
             return;
         }
-        match self.client.update_comment_state_v2(id, &input) {
+        match self
+            .session
+            .client_mut()
+            .update_comment_state_v2(id, &input)
+        {
             Ok(comment) => self.replace_comment(comment),
             Err(error) => {
                 self.restore_comment(previous);
@@ -142,7 +146,7 @@ impl NotionApp {
         let mut input = input;
         if let Some(path) = attachment_path {
             match crate::client::upload_comment_attachment(
-                &mut self.client,
+                self.session.client_mut(),
                 Path::new(&path),
                 Some(page_id),
             ) {
@@ -157,7 +161,7 @@ impl NotionApp {
                 }
             }
         }
-        match self.client.create_comment_v2(&input) {
+        match self.session.client_mut().create_comment_v2(&input) {
             Ok(comment) => {
                 self.insert_comment(comment);
                 true
@@ -195,7 +199,7 @@ impl NotionApp {
                 }
                 return;
             }
-            match self.client.delete_comment_v2(id) {
+            match self.session.client_mut().delete_comment_v2(id) {
                 Ok(_) => {
                     self.page_status = Some(crate::i18n::t("comment_deleted"));
                 }

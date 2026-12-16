@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 280: Model desktop client and catalog ownership explicitly across available, operation and recovery states without placeholder handles.
+
 - Spec 279: Preserve the visible draft for export and verified profile reopen when a workspace operation worker stops unexpectedly.
 
 - Spec 278: Show delayed workspace operations with elapsed time, recovery export and deferred close while storage ownership stays with the worker.
