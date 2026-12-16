@@ -261,3 +261,23 @@ The difference between first and steady edits motivates sharing unchanged
 blocks across page snapshots. The history measurements motivate measuring
 append costs, retained bytes and encoding separately after changing history
 representation.
+
+
+### 3.6 Block-level snapshot sharing (spec-268)
+
+The same release workload after introducing copy-on-write block payloads
+gave the following comparisons. A page still copies its vector of block
+handles on the first write.
+
+| Blocks in one page | First edit p95 before | First edit p95 after | Allocated bytes p95 before | Allocated bytes p95 after |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 27.1 µs | 2.4 µs | 61,803 | 2,094 |
+| 5,000 | 4.55 ms | 31.2 µs | 3,122,903 | 41,294 |
+| 50,000 | 24.33 ms | 0.83 ms | 31,572,903 | 401,294 |
+
+Thirty-two edited workspace snapshots retained 1,356,336 B, down from
+99,967,824 B. The 50,000-block steady write was 0.7 µs at p95. The
+single-sample 50,000-block workspace serialization and deserialization
+were slower in this run, at 44.9 ms and 159.1 ms respectively, versus
+31.7 ms and 111.8 ms in the baseline. Encoded sizes stayed the same.
+History retained the same byte count and is measured separately.

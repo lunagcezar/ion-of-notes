@@ -1087,3 +1087,29 @@ fn workspace_snapshot_shares_pages_until_a_page_is_edited() {
         snapshot
     );
 }
+
+#[test]
+fn editing_a_page_snapshot_shares_untouched_block_payloads() {
+    let mut original = Page::new("snapshot", "Snapshot", "");
+    original.blocks = vec![
+        Block::new("changed", BlockKind::Paragraph, "Original first paragraph"),
+        Block::new(
+            "untouched",
+            BlockKind::Paragraph,
+            "Unchanged second paragraph",
+        ),
+    ];
+    let mut edited = original.clone();
+    edited.blocks[0].apply_plain_text("New first paragraph");
+
+    assert_eq!(original.blocks[0].text, "Original first paragraph");
+    assert_eq!(edited.blocks[0].text, "New first paragraph");
+    assert_eq!(original.blocks[1], edited.blocks[1]);
+    assert_eq!(
+        original.blocks[1].text.as_ptr(),
+        edited.blocks[1].text.as_ptr()
+    );
+    let json = serde_json::to_value(&edited).unwrap();
+    assert_eq!(json["blocks"][1]["text"], "Unchanged second paragraph");
+    assert_eq!(serde_json::from_value::<Page>(json).unwrap(), edited);
+}

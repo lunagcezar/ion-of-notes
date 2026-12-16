@@ -359,7 +359,7 @@ pub(super) fn render_block(
         let runs = rich_runs(block);
         let runs_joined: String = runs.iter().map(|run| run.text.as_str()).collect();
         let edit = |ui: &mut egui::Ui,
-                    text: &mut String,
+                    block: &mut Block,
                     font: FontId,
                     w: f32|
          -> egui::widgets::text_edit::TextEditOutput {
@@ -433,7 +433,8 @@ pub(super) fn render_block(
                 ui.fonts_mut(|fonts| fonts.layout_job(job))
             };
             let highlight = ui.painter().add(egui::Shape::Noop);
-            let mut output = egui::TextEdit::multiline(text)
+            let mut text = std::borrow::Cow::Borrowed(block.text.as_str());
+            let mut output = egui::TextEdit::multiline(&mut text)
                 .id(edit_id)
                 .font(font.clone())
                 .frame(egui::Frame::NONE)
@@ -472,7 +473,7 @@ pub(super) fn render_block(
                 crate::ui::spellcheck::mark_and_suggest(
                     ui,
                     &mut output,
-                    text,
+                    &mut text,
                     &view.settings.spelling,
                     palette.danger,
                     !locked,
@@ -529,12 +530,16 @@ pub(super) fn render_block(
                     .push(Command::HoverComment(None));
             }
             if output.response.changed() {
+                let text = text.into_owned();
+                if block.text != text {
+                    block.text.clone_from(&text);
+                }
                 pending_commands
                     .borrow_mut()
                     .push(Command::CrdtTextChanged {
                         page_id: page_id_for_edit.clone(),
                         block_id: block_id_for_edit.clone(),
-                        text: text.clone(),
+                        text,
                     });
             }
             if let Some(range) = output.cursor_range {
@@ -687,7 +692,7 @@ pub(super) fn render_block(
                 ui.add_space(SPACE_6);
                 edit_response = Some(edit(
                     ui,
-                    &mut block.text,
+                    block,
                     body_font(view, BLOCK_SMALL_SIZE),
                     width - SPACE_26,
                 ));
@@ -698,7 +703,7 @@ pub(super) fn render_block(
                 draw_bullet_dot(ui.painter(), rect, palette.accent);
                 edit_response = Some(edit(
                     ui,
-                    &mut block.text,
+                    block,
                     body_font(view, BLOCK_SMALL_SIZE),
                     width - BLOCK_CONTROL_WIDTH,
                 ));
@@ -717,7 +722,7 @@ pub(super) fn render_block(
                 );
                 edit_response = Some(edit(
                     ui,
-                    &mut block.text,
+                    block,
                     body_font(view, BLOCK_SMALL_SIZE),
                     width - BLOCK_CONTROL_WIDTH,
                 ));
@@ -735,7 +740,7 @@ pub(super) fn render_block(
                 ui.add_space(SPACE_8);
                 edit_response = Some(edit(
                     ui,
-                    &mut block.text,
+                    block,
                     body_font(view, BLOCK_BODY_SIZE),
                     width - SPACE_16,
                 ));
@@ -756,7 +761,7 @@ pub(super) fn render_block(
                             ui.add_space(SPACE_8);
                             edit_response = Some(edit(
                                 ui,
-                                &mut block.text,
+                                block,
                                 body_font(view, BLOCK_SMALL_SIZE),
                                 width - SPACE_70,
                             ));
@@ -772,7 +777,7 @@ pub(super) fn render_block(
                         ui.set_width(width - 2.0 * BLOCK_CODE_PADDING);
                         edit_response = Some(edit(
                             ui,
-                            &mut block.text,
+                            block,
                             FontId::monospace(BLOCK_MONO_SIZE),
                             width - 2.0 * BLOCK_CODE_PADDING,
                         ));
@@ -795,7 +800,7 @@ pub(super) fn render_block(
                 } else {
                     body_font(view, BLOCK_SMALL_SIZE)
                 };
-                edit_response = Some(edit(ui, &mut block.text, font, width));
+                edit_response = Some(edit(ui, block, font, width));
             }
         }
 

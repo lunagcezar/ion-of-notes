@@ -401,3 +401,8 @@ The starter template catalog (`src/templates.rs`) is pure data: each
 only the result (a normal page) plus `onboarding_completed` and
 `workspace_purpose` in `WorkspaceSettings`; there is no separate template
 entity in the document.
+
+
+Page snapshots share block payloads until mutation. Editing a block detaches
+that block's data while preserving the previous snapshot and the existing
+JSON shape.

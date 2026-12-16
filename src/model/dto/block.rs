@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::super::{Block, BlockKind, RichText, UserRef, now_iso};
+use super::super::{Block, BlockKind, RichText, UserRef, block::BlockData, now_iso};
 
 /// A block's parent object in the v2 API.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,7 +176,7 @@ impl Block {
                 None
             }
         });
-        Self {
+        Self::from_data(BlockData {
             object: "block".to_string(),
             id,
             kind,
@@ -198,6 +198,6 @@ impl Block {
             cells: input.cells,
             child_page_title: input.child_page_title,
             reactions: Vec::new(),
-        }
+        })
     }
 }

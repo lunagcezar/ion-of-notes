@@ -59,7 +59,7 @@ struct CheckedText {
 pub fn mark_and_suggest(
     ui: &egui::Ui,
     output: &mut egui::text_edit::TextEditOutput,
-    text: &mut String,
+    text: &mut dyn egui::TextBuffer,
     checker: &Arc<SpellChecker>,
     color: egui::Color32,
     editable: bool,
@@ -72,17 +72,17 @@ pub fn mark_and_suggest(
     let key = output.response.id.with("spelling");
     let cached = ui.data(|data| data.get_temp::<CheckedText>(key));
     let errors = match cached {
-        Some(cached) if Arc::ptr_eq(checker, &cached.engine) && cached.text == *text => {
+        Some(cached) if Arc::ptr_eq(checker, &cached.engine) && cached.text == text.as_str() => {
             cached.errors
         }
         _ => {
-            let errors = Arc::new(checker.errors(text));
+            let errors = Arc::new(checker.errors(text.as_str()));
             ui.data_mut(|data| {
                 data.insert_temp(
                     key,
                     CheckedText {
                         engine: Arc::clone(checker),
-                        text: text.clone(),
+                        text: text.as_str().to_owned(),
                         errors: errors.clone(),
                     },
                 )
@@ -94,10 +94,11 @@ pub fn mark_and_suggest(
         return;
     }
     let mut positions = text
+        .as_str()
         .char_indices()
         .map(|(offset, _)| offset)
         .collect::<Vec<_>>();
-    positions.push(text.len());
+    positions.push(text.as_str().len());
     let painter = ui.painter().with_clip_rect(output.text_clip_rect);
     for range in errors.iter() {
         let start = positions.partition_point(|offset| *offset < range.start);
@@ -123,12 +124,12 @@ pub fn mark_and_suggest(
             .cursor_from_pos(pointer - output.galley_pos)
             .index
             .0;
-        let offset = positions.get(index).copied().unwrap_or(text.len());
+        let offset = positions.get(index).copied().unwrap_or(text.as_str().len());
         let range = errors.iter().find(|range| range.contains(&offset)).cloned();
         ui.data_mut(|data| {
             data.insert_temp(
                 target,
-                range.map(|range| (range.clone(), text[range].to_string())),
+                range.map(|range| (range.clone(), text.as_str()[range].to_string())),
             )
         });
     }
@@ -138,7 +139,7 @@ pub fn mark_and_suggest(
     else {
         return;
     };
-    if text.get(range.clone()) != Some(word.as_str()) {
+    if text.as_str().get(range.clone()) != Some(word.as_str()) {
         return;
     }
     let mut replacement = None;
@@ -156,7 +157,11 @@ pub fn mark_and_suggest(
         }
     });
     if let Some(replacement) = replacement {
-        text.replace_range(range, &replacement);
+        let start =
+            egui::text::CharIndex(positions.partition_point(|offset| *offset < range.start));
+        let end = egui::text::CharIndex(positions.partition_point(|offset| *offset < range.end));
+        text.delete_char_range(start..end);
+        text.insert_text(&replacement, start);
         output.response.mark_changed();
     }
 }

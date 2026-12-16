@@ -1,6 +1,8 @@
 //! Block kinds, blocks, block DTOs and the block tree helpers.
 
 use serde::{Deserialize, Serialize};
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
 use super::rich_text::RichText;
 
@@ -160,9 +162,28 @@ pub struct BlockReaction {
     pub created_by: Option<String>,
 }
 
-/// One editable content block.
+/// An editable block whose unchanged payload is shared across snapshots.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Block {
+#[serde(transparent)]
+pub struct Block(Arc<BlockData>);
+
+impl Deref for Block {
+    type Target = BlockData;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for Block {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+/// Serialized fields of a block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockData {
     #[serde(default = "default_block_object")]
     pub object: String,
     pub id: String,
@@ -205,9 +226,13 @@ pub struct Block {
 }
 
 impl Block {
+    pub(super) fn from_data(data: BlockData) -> Self {
+        Self(Arc::new(data))
+    }
+
     pub fn new(id: impl Into<String>, kind: BlockKind, text: impl Into<String>) -> Self {
         let text = text.into();
-        Self {
+        Self::from_data(BlockData {
             object: "block".to_string(),
             id: id.into(),
             kind,
@@ -229,7 +254,7 @@ impl Block {
             cells: Vec::new(),
             child_page_title: None,
             reactions: Vec::new(),
-        }
+        })
     }
 
     pub fn set_kind(&mut self, kind: BlockKind) {
@@ -312,10 +337,13 @@ impl Block {
             && self.rich_text[0].is_plain_text()
             && self.rich_text[0].plain_text() != self.text
         {
-            self.rich_text[0].set_plain_text(self.text.clone());
+            let text = self.text.clone();
+            self.rich_text[0].set_plain_text(text);
         }
-        for child in &mut self.children {
-            child.normalize();
+        if !self.children.is_empty() {
+            for child in &mut self.children {
+                child.normalize();
+            }
         }
     }
 

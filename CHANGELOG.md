@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 268: Share block payloads across page snapshots and reduce first-write allocations on large pages.
+
 - Spec 267: Record release-profile editing, history serialization and retained memory measurements.
 
 - Spec 266: Exercise structural saves with a paused store and verify close recovery after a deterministic deadline.
