@@ -513,3 +513,19 @@ suite reported 578 passes. The following checks remain open from inspection.
   workflow selects the remote suite on Windows only.
 - Exercise first serialization and repeated reads of a retained history in
   the real save path. Report cached bytes and latency separately from append.
+
+### Resolution at specs 277-290
+
+Specs 277-286, 288 and 289 addressed the five inspection checks and the
+fourth-review findings above: catalog publication and retries use an ordered
+background writer; delayed operations show progress and defer close without
+releasing storage; stopped workers preserve the visible draft and verify the
+profile on reopen; explicit session ownership removes substitute placeholders;
+transition state, coordination, presentation and recovery are separated;
+history encoding errors propagate explicitly; imports reconcile local failures
+from the server; localized recovery controls use shared widgets; platform
+session-privacy tests run in the release matrix with a protected Windows DACL;
+the interaction visual matrix expanded; and the real save-path history
+benchmark led to incremental SQLite version rows. Spec 290 consolidates this
+ledger and reorders the performance roadmap. Residual risks and deferred
+items are recorded in `docs/review-response.md`.

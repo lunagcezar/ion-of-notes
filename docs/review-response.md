@@ -237,3 +237,32 @@ boundary. The benchmarks identify first mutation of a very large page and
 history serialization as remaining performance costs. The interaction
 matrix covers the reviewed control paths and can be expanded as keyboard
 behavior is added to other composite menus.
+
+## Consolidated findings ledger
+
+Historical findings are not silently pending after completion and completed
+items keep their residual limitations visible.
+
+| Round | Origin | Covered findings | Status | Evidence | Residual risk |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 2026-11-12 Kimi / ChatGPT / Claude | Architecture, auth, storage, webhooks and UI findings in the tables above | fixed or deferred with a plan | specs 029, 073-076, 101-104, 115-116 | Deferred security/scale items remain in this document and the roadmaps. |
+| 2 | 2026-11-24 convergence | Authorization, CRDT, import, deployment and cleanup findings | fixed or explicitly accepted | specs 115-149 | Accepted long-term items stay linked to the performance roadmap. |
+| 3 | 2026-11-25 third review and desktop lifecycle R3 | Invite/proxy/upload hardening and desktop save/transition findings | fixed; benchmark/gate follow-ups tracked | specs 155-156, 247-259 | Native captures and scheduled benchmark jobs remain operational follow-ups. |
+| 4 | 2026-12-16 at `808b987` | R4-01 through R4-12 | fixed or mitigated; see detail below | specs 277-286, 288-290 | JSON history remains whole-document; transition durability knowledge still spans persistence, catalog and save status. |
+
+### Fourth review at 808b987 (specs 277-290)
+
+| ID | Round | Severity | Status | Spec | Test | Commit | Residual risk |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| R4-01 Catalog publication blocks UI | 4 | High | fixed | 277 | `tests/app.rs` ordered publication/retry; `tests/ui.rs` held catalog write | `211689e` | Catalog JSON is still serialized whole in the background writer. |
+| R4-02 Workspace operations wait indefinitely | 4 | High | fixed | 278 | `tests/ui.rs` delayed workspace operation and deferred close | `48f727e` | No safe cancellation exists while the worker owns storage; user waits, exports or defers close. |
+| R4-03 Unexpected worker stop limits recovery | 4 | High | fixed | 279 | `tests/ui.rs` stopped-worker draft export and profile reopen | `f74b184` | Unreturned in-memory worker state requires the visible draft export; disk is re-read on reopen. |
+| R4-04 History serialization cost | 4 | High | fixed with residual | 285, 286 | `tests/perf.rs` real save-path benchmark; `tests/sqlite_store.rs` incremental version migration | `b589b74`, `cd4dce7` | Cold first encoding remains large and the JSON adapter still writes full history. |
+| R4-05 Durability confirmation distributed | 4 | Medium–High | mitigated | 277, 280, 281 | Ordered catalog writer, explicit session ownership, transition module architecture test | `211689e`, `186fba8`, `def73e8` | Save status, local persistence, catalog and transition coordination still share knowledge through `NotionApp` fields. |
+| R4-06 Worker substitutes placeholder client | 4 | Medium–High | fixed | 280 | `tests/app.rs` session ownership; `tests/ui.rs` switch/import/worker-stop | `186fba8` | Unavailable-state access is checked at one runtime boundary rather than statically removing every call site. |
+| R4-07 Silent history serialization failure | 4 | Medium | fixed | 282 | `tests/collab.rs` cached encoding and legacy restore error | `36c8a4f` | Public `Page` fields cannot cheaply force a `serde_json` failure; the error branch is explicit and propagated. |
+| R4-08 Unix session test outside release gate | 4 | Medium | fixed | 288 | `tests/remote.rs` Unix permissions/Windows ACL; `tests/deployment.rs` step checks | `bbb1660` | Hosted Linux runner execution happens on release tags; the Windows ACL test also fixed protected DACL inheritance. |
+| R4-09 Recent operations not localized | 4 | Medium | fixed | 284 | `tests/i18n.rs` literal coverage and dynamic plural/parameter tests | `78b2d85` | Engine/parser error details passed as parameters remain raw diagnostics. |
+| R4-10 Coordination coupled to presentation | 4 | Medium | fixed | 281 | `tests/architecture.rs` separation guard; desktop transition suites | `def73e8` | State and coordination remain crate-private rather than a public testable service facade. |
+| R4-11 Visual tests lack interaction coverage | 4 | Medium | fixed with residual | 289 | `tests/visual_matrix.rs` resize, Escape focus, locale, save failure, deep tree/scale | `6b8d340` | Native captures stay opt-in and additional composite menus can add the same scenarios incrementally. |
+| R4-12 Historical documentation consolidation | 4 | Low–Medium | fixed | 290 | `tests/docs.rs`; this ledger and reorganized performance roadmap | spec-290 | Older specs remain historical records; current status lives in this ledger and the roadmaps. |

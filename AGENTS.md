@@ -259,6 +259,15 @@ locales/           en.yml, pt-BR.yml, eo.yml key tables
     dialogs/settings.rs  Settings → Server login form (spec-045)
     search_cache.rs pure query/version cache so redraws do not re-query
     settings_search.rs pure settings section/row matcher and row table
+    local_save.rs   save feedback and local durability confirmation
+    imports.rs      off-thread document import and acknowledged-result reconciliation
+    workspace_operation.rs  off-thread workspace import/catalog operations
+    temporary_workspace.rs  recovery banner, export and local storage retry
+    transition/    departure and operation coordination (spec-281)
+      state.rs     intents, phases, delay timing and working progress
+      coordinator.rs  ownership and departure state rules (no egui)
+      presentation.rs shared waiting/recovery rendering with explicit choices
+      recovery.rs  applies recovery and departure choices
 tests/
   common/mod.rs    shared test helpers (DRY; not a test target)
   model.rs         one integration-test crate per module (named after it)
@@ -296,6 +305,9 @@ tests/
   integration.rs   end-to-end client/server/store scenario
   deployment.rs    Docker/Compose/Caddy/build-profile drift tests
   smoke.rs         real-listener HTTP smoke test
+  workspace_import.rs  document import parsing and hierarchy tests
+  visual_matrix.rs headless desktop layout and interaction regressions
+  architecture.rs  layer, widget, catalog and transition boundary guards
 Dockerfile         multi-stage server-only image
 compose.yml        development/self-hosted server stack
 compose.prod.yml   production app + Caddy TLS + optional backup profile
@@ -906,3 +918,10 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
   from queue admission. Keep storage ownership exclusive during recovery.
 - Verify platform-specific release checks on a runner where the test is
   compiled and executed. See ADR-018 and docs/review-findings.md.
+- Fourth-round follow-ups (specs 277-286, 288-290): catalog publication and
+  retry run through one ordered background writer; state, coordination,
+  presentation and recovery choices live under `ui/transition/`; explicit
+  session ownership replaces placeholder handles; history encoding errors
+  propagate; SQLite stores page versions incrementally; platform session
+  privacy tests run in the release matrix; and the consolidated ledger is in
+  `docs/review-response.md`.

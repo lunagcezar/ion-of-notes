@@ -562,6 +562,16 @@ HTTP/1.1 parser. Full detail: `docs/refactoring-roadmap.md`.
 
 ### Desktop session transitions
 
+Departure and workspace-operation coordination live under
+[`ui/transition/`](../src/ui/transition/mod.rs): `state.rs` owns intents,
+phases and delay timing, `coordinator.rs` owns ownership and transition
+rules, `presentation.rs` renders waiting/recovery choices with shared
+controls, and `recovery.rs` applies the chosen side effect. State and
+coordination have no egui or `NotionApp` dependency; the architecture suite
+guards that boundary (spec-281). Session handles use explicit ownership states
+in `desktop_session.rs` (spec-280), and catalog publication runs through one
+ordered writer (spec-277).
+
 The [desktop session controller](../src/app/desktop_session.rs) opens the
 local profile, prepares remote connections, and handles remembered-session
 files. Its local fallback has no catalog write target, preserving unreadable

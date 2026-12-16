@@ -143,7 +143,7 @@ flowchart TD
 | `docs/persistence-integrity.md` | operators, contributors | Atomic snapshots, failure reload, JSON limits and backup/restore |
 | `docs/performance-roadmap.md` | contributors | Deferred performance/scale work and the measurement plan |
 | `docs/performance-improvements.md` | contributors | 2026-11-12 performance pass: what changed and what is staged |
-| `docs/review-response.md` | reviewers, maintainers | Finding → response → spec → evidence map for the 2026-11-12 and 2026-11-24 reviews |
+| `docs/review-response.md` | reviewers, maintainers | Consolidated findings ledger and finding → response → spec/evidence/commit map across all review rounds |
 | `docs/refactoring-roadmap.md` | contributors | Implemented general refactors and the risk-ordered deferred work |
 | `docs/testing.md` | contributors, agents | Test strategy, test crates, fakes, red/green discipline |
 | `docs/glossary.md` | everyone | Shared vocabulary (domain, ports, adapters, DTOs, CRDT, clean room, …) |
