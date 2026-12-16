@@ -50,7 +50,9 @@ impl NotionApp {
                         commands.push(Command::ActivateNewTab(choice));
                     }
                 } else if self.search.open
-                    && let Some(result) = self.search.results.get(self.search.selected)
+                    && let Some(result) = self
+                        .current_search_results()
+                        .and_then(|rows| rows.get(self.search.selected))
                 {
                     let id = result.page_id.clone();
                     self.open_in_tab(id);

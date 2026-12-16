@@ -27,6 +27,7 @@ mod library;
 mod navigation;
 mod page_actions;
 mod remote;
+mod search;
 mod server;
 mod session;
 mod settings;
@@ -116,7 +117,7 @@ impl NotionApp {
             search: SearchView {
                 open: self.search.open,
                 query: self.search.query.clone(),
-                results: Arc::clone(&self.search.results),
+                results: self.current_search_results().cloned().unwrap_or_default(),
                 title_only: self.search.title_only,
                 created_by: self.search.created_by.clone(),
                 in_page: self.search.in_page.clone(),

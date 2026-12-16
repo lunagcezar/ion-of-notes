@@ -2056,13 +2056,22 @@ fn pending_edits_does_not_postpone_the_debounce_for_an_unchanged_diff() {
 }
 
 #[test]
-fn search_cache_only_refreshes_when_query_or_version_changes() {
+fn search_retries_failures_and_only_caches_successful_versions() {
     let mut cache = SearchCache::default();
-    assert!(cache.needs_refresh("road", 1));
-    assert!(!cache.needs_refresh("road", 1));
-    assert!(cache.needs_refresh("roadmap", 1));
-    assert!(cache.needs_refresh("roadmap", 2));
-    assert!(!cache.needs_refresh("roadmap", 2));
+    assert!(cache.begin("road", 1, 0.0));
+    assert!(!cache.begin("road", 1, 0.1));
+    assert!(!cache.begin("latest", 1, 0.1));
+    assert!(!cache.is_ready("road", 1));
+    assert!(!cache.finish("road", 1, false, 0.2));
+    assert!(!cache.begin("road", 1, 0.3));
+    assert!(cache.begin("road", 1, 1.3));
+    assert!(cache.finish("road", 1, true, 1.4));
+    assert!(cache.is_ready("road", 1));
+    assert!(!cache.is_ready("road", 2));
+    assert!(cache.begin("road", 2, 1.5));
+    assert!(!cache.finish("road", 1, true, 1.6));
+    assert!(cache.finish("road", 2, true, 1.7));
+    assert!(cache.is_ready("road", 2));
 }
 
 #[cfg(feature = "desktop")]

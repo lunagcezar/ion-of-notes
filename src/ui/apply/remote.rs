@@ -31,27 +31,6 @@ impl NotionApp {
         self.remote.saves_in_flight > 0 || self.remote.replace_in_flight
     }
 
-    /// Enqueue a search, keeping at most one request in flight and one queued.
-    pub(crate) fn dispatch_search(&mut self, query: String) {
-        if self.remote.search_in_flight.is_some() {
-            self.remote.search_queued = Some(query);
-            return;
-        }
-        let sent = {
-            let Some(worker) = self.remote.worker.as_ref() else {
-                return;
-            };
-            worker.send(RemoteCommand::Search {
-                query: query.clone(),
-            })
-        };
-        if sent {
-            self.remote.search_in_flight = Some(query);
-        } else {
-            self.remote.search_queued = Some(query);
-        }
-    }
-
     /// Enqueue one page save.
     pub(crate) fn dispatch_save(&mut self, page: Page) -> bool {
         let sent = {
@@ -218,20 +197,12 @@ impl NotionApp {
 
     fn apply_remote_result(&mut self, result: RemoteResult, now: f64) {
         match result {
-            RemoteResult::Search { query, result } => {
-                if self.remote.search_in_flight.as_deref() == Some(query.as_str()) {
-                    self.remote.search_in_flight = None;
-                }
-                if self.search.query == query
-                    && let Ok(results) = result
-                {
-                    self.search.results = std::sync::Arc::new(results);
-                }
-                if let Some(queued) = self.remote.search_queued.take()
-                    && queued != query
-                {
-                    self.dispatch_search(queued);
-                }
+            RemoteResult::Search {
+                query,
+                version,
+                result,
+            } => {
+                self.finish_search(&query, version, result, now);
             }
             RemoteResult::SavePage { page_id, result } => {
                 self.remote.saves_in_flight = self.remote.saves_in_flight.saturating_sub(1);

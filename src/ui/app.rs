@@ -150,8 +150,6 @@ pub(super) struct ServerCredentials {
 /// Background remote request state (spec-108).
 pub(super) struct RemoteState {
     pub worker: Option<super::remote_worker::RemoteWorker>,
-    pub search_in_flight: Option<String>,
-    pub search_queued: Option<String>,
     pub saves_in_flight: usize,
     pub replace_in_flight: bool,
     pub crdt_sync_in_flight: Option<String>,
@@ -169,8 +167,6 @@ impl RemoteState {
         };
         Self {
             worker,
-            search_in_flight: None,
-            search_queued: None,
             saves_in_flight: 0,
             replace_in_flight: false,
             crdt_sync_in_flight: None,
@@ -1188,36 +1184,7 @@ impl eframe::App for NotionApp {
             None
         };
 
-        // Search results are fetched through the client before rendering, but
-        // only when the query or the workspace version changed (spec-015).
-        // An unchanged frame is a cache hit and never calls the server.
-        if self
-            .search
-            .cache
-            .needs_refresh(&self.search.query, self.workspace.version)
-        {
-            let results = if self.search.query.trim().is_empty() {
-                self.workspace
-                    .pages
-                    .iter()
-                    .take(6)
-                    .map(|p| SearchResult {
-                        page_id: p.id.clone(),
-                        page_title: p.title.clone(),
-                        snippet: p.plain_text(),
-                        score: 0,
-                    })
-                    .collect()
-            } else if self.remote.is_remote() {
-                self.dispatch_search(self.search.query.clone());
-                Vec::new()
-            } else {
-                self.client.search(&self.search.query).unwrap_or_default()
-            };
-            if !self.remote.is_remote() || self.search.query.trim().is_empty() {
-                self.search.results = Arc::new(results);
-            }
-        }
+        self.refresh_search(&ctx, now);
 
         let palette = Palette::for_theme(self.settings.dark)
             .with_high_contrast(self.settings.device.high_contrast);

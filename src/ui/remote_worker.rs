@@ -22,6 +22,7 @@ pub(super) enum RemoteCommand {
     People(super::people::PeopleOperation),
     Search {
         query: String,
+        version: u64,
     },
     SavePage {
         page: Box<Page>,
@@ -74,6 +75,7 @@ pub(super) enum RemoteResult {
     People(super::people::PeopleOutcome),
     Search {
         query: String,
+        version: u64,
         result: Result<Vec<SearchResult>, String>,
     },
     SavePage {
@@ -160,9 +162,10 @@ fn run(
     let mut client = Client::with_token(rest, token);
     while let Ok(command) = commands.recv() {
         let result = match command {
-            RemoteCommand::Search { query } => RemoteResult::Search {
+            RemoteCommand::Search { query, version } => RemoteResult::Search {
                 result: client.search(&query).map_err(|error| error.to_string()),
                 query,
+                version,
             },
             RemoteCommand::SavePage { page } => {
                 let page_id = page.id.clone();

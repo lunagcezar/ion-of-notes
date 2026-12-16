@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Search request lifecycle - spec-229
+
+- Cache successful searches by query and workspace version and retry recoverable failures.
+- Restrict keyboard and rendered search results to the current query.
+
 ### Desktop session controller - spec-228
 
 - Centralize local profile startup, remote connection preparation, and remembered-session storage.
