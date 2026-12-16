@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Desktop workspace restart recovery - spec-224
+
+- Reopen the latest durable revision of the selected workspace when its catalog snapshot is stale.
+- Preserve unreadable data and keep catalog selection separate from the identity in the workspace file.
+
 ### Durability acknowledgments - spec-223
 
 - Report the confirmed workspace revision, storage failures, and flush timeouts.

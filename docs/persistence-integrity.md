@@ -57,6 +57,14 @@ is seeded. A corrupt, unreadable or permission-denied `collab.json` makes
 `WorkspaceServer::with_paths` fails closed instead of starting with empty
 members/shares.
 
+### Desktop startup recovery
+
+The catalog identifies the selected local workspace. During startup, the
+desktop compares its cached snapshot with the workspace file. A newer file
+for the same workspace supplies the active content and refreshes the in-memory
+catalog. The version comparison applies only to matching workspace IDs.
+An unreadable workspace file stops persistent startup and is preserved.
+
 ### Webhook outbox
 
 Webhook deliveries are part of the collaboration document. The outbox is

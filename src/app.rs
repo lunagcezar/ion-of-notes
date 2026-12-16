@@ -313,11 +313,23 @@ pub fn build_desktop_catalog_at_paths(
     crate::model::WorkspaceCatalog,
 )> {
     let catalog_path = workspace_path.with_file_name("workspaces.json");
-    let catalog = store::load_catalog_or_seed(&catalog_path, &workspace_path)?;
-    let active = match catalog.active().cloned() {
-        Some(active) => active,
-        None => store::load_or_seed(&workspace_path)?,
+    let mut catalog = store::load_catalog_or_seed(&catalog_path, &workspace_path)?;
+    let selected = catalog
+        .active()
+        .expect("validated nonempty workspace catalog");
+    let active = match store::load(&workspace_path) {
+        Ok(durable)
+            if durable.settings.id == selected.settings.id
+                && durable.version > selected.version =>
+        {
+            durable
+        }
+        Ok(_) => selected.clone(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => selected.clone(),
+        Err(error) => return Err(error),
     };
+    catalog.active_id = active.settings.id.clone();
+    catalog.replace(active.clone());
     let mut client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_paths(
         active.clone(),
         workspace_path,

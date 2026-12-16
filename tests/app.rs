@@ -43,7 +43,8 @@ fn replace_workspace_moves_the_local_server_to_the_new_snapshot() {
 
 #[test]
 fn build_desktop_catalog_at_paths_returns_an_active_catalog() {
-    let path = temp_path("bootstrap-catalog", "json");
+    let directory = common::temp_dir("bootstrap-catalog");
+    let path = directory.join("workspace.json");
     let collab = path.with_extension("collab.json");
     let catalog_path = path.with_file_name("workspaces.json");
     remove(&path);
@@ -78,4 +79,60 @@ fn build_server_at_answers_health() {
     assert_eq!(response.status, 200);
     remove(&path);
     remove(&collab);
+}
+
+#[test]
+fn desktop_restart_recovers_the_newer_durable_workspace_after_a_stale_catalog() {
+    let folder = common::temp_dir("catalog-restart");
+    let path = folder.join("workspace.json");
+    let collab = folder.join("collab.json");
+    let (mut client, _, _) = build_desktop_catalog_at_paths(path.clone(), collab.clone()).unwrap();
+
+    let mut page = client.get_page("p-home").unwrap();
+    page.title = "Edited after the catalog was saved".into();
+    client.update_page(&page).unwrap();
+    drop(client);
+
+    let (mut client, restored, catalog) = build_desktop_catalog_at_paths(path, collab).unwrap();
+    assert_eq!(
+        client.get_page("p-home").unwrap().title,
+        "Edited after the catalog was saved"
+    );
+    assert_eq!(catalog.active(), Some(&restored));
+    drop(client);
+    remove(&folder.join("workspace.json"));
+    remove(&folder.join("collab.json"));
+    remove(&folder.join("workspaces.json"));
+    std::fs::remove_dir(folder).unwrap();
+}
+
+#[test]
+fn desktop_restart_does_not_open_another_workspace_or_overwrite_corrupt_content() {
+    use ion_of_notes::{model::Workspace, store};
+
+    let folder = common::temp_dir("catalog-recovery");
+    let path = folder.join("workspace.json");
+    let collab = folder.join("collab.json");
+    let catalog = folder.join("workspaces.json");
+    let (_, selected, _) = build_desktop_catalog_at_paths(path.clone(), collab.clone()).unwrap();
+
+    let mut other = Workspace::seed("Other workspace");
+    other.settings.id = "other-workspace".into();
+    other.bump_version();
+    store::save(&path, &other).unwrap();
+    let (_, restored, _) = build_desktop_catalog_at_paths(path.clone(), collab.clone()).unwrap();
+    assert_eq!(restored, selected);
+    assert_eq!(store::load(&path).unwrap(), other);
+
+    std::fs::write(&path, b"corrupt workspace").unwrap();
+    let Err(error) = build_desktop_catalog_at_paths(path.clone(), collab.clone()) else {
+        panic!("a valid catalog should not mask corrupt workspace data");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(std::fs::read(&path).unwrap(), b"corrupt workspace");
+
+    remove(&path);
+    remove(&collab);
+    remove(&catalog);
+    std::fs::remove_dir(folder).unwrap();
 }
