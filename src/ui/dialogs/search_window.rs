@@ -199,6 +199,7 @@ fn switcher_spec<'a>(
         in_page: view.search.in_page.as_deref(),
         has_comments: view.search.has_comments,
         members: view.sharing.members.as_slice(),
+        directory_status: &view.sharing.directory_status,
         mode,
         ws,
     }

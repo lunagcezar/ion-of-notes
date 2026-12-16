@@ -599,3 +599,7 @@ eo:
   ui_local_changes_could_not_be_saved: "Ne eblis konservi la lokajn ŝanĝojn."
   ui_retry_save: "Reprovi konservadon"
   ui_local_changes_saved: "Lokaj ŝanĝoj konservitaj."
+  ui_loading_workspace_members: "Ŝargante membrojn de la laborspaco…"
+  ui_no_workspace_members: "Neniu membro en la laborspaco."
+  ui_could_not_load_workspace_members: "Ne eblis ŝargi membrojn de la laborspaco."
+  ui_retry_directory: "Reprovi la membraron"

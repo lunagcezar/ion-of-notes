@@ -66,7 +66,7 @@ pub(super) struct SearchState {
 pub(super) struct SharingState {
     pub open: bool,
     pub members: Arc<Vec<Member>>,
-    pub member_refresh_pending: bool,
+    pub directory_status: super::people::DirectoryStatus,
     pub general_access_page: Option<String>,
     pub invite_input: String,
     pub invite_role: Role,
@@ -843,7 +843,7 @@ impl NotionApp {
             sharing: SharingState {
                 open: demo == "share",
                 members: share_members,
-                member_refresh_pending: false,
+                directory_status: Default::default(),
                 general_access_page: None,
                 invite_input: String::new(),
                 invite_role: Role::Guest,

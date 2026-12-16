@@ -1,12 +1,61 @@
 //! Settings People state and operations shared by local and remote transports.
 
 use super::app::NotionApp;
+use super::commands::Command;
 use super::invite::{is_valid_email, parse_invite_emails};
+use super::palette::Palette;
 use super::remote_worker::RemoteCommand;
 use crate::client::Client;
 use crate::collab::{Member, Role, WorkspaceInvitation, WorkspaceInvitationInput};
 use crate::server::RequestTransport;
 use std::sync::Arc;
+
+#[derive(Clone, Default)]
+pub(super) enum DirectoryStatus {
+    #[default]
+    Idle,
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+impl DirectoryStatus {
+    pub(super) fn render(
+        &self,
+        ui: &mut egui::Ui,
+        empty: bool,
+        palette: &Palette,
+        commands: &mut Vec<Command>,
+    ) {
+        let text = crate::i18n::ui_text;
+        match self {
+            Self::Loading => {
+                ui.label(text("Loading workspace members…"));
+            }
+            Self::Ready if empty => {
+                ui.label(text("No workspace members."));
+            }
+            Self::Failed(detail) => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(text("Could not load workspace members."))
+                        .on_hover_text(detail);
+                    if super::widgets::action_button(
+                        ui,
+                        &text("Retry directory"),
+                        super::widgets::ButtonStyle::Small,
+                        None,
+                        palette,
+                    )
+                    .clicked()
+                    {
+                        commands.push(Command::People(PeopleAction::RefreshDirectory));
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(super) struct InviteDraft {
@@ -55,6 +104,7 @@ pub(super) struct PeopleState {
 
 #[derive(Debug, Clone)]
 pub(super) enum PeopleAction {
+    RefreshDirectory,
     Open(PeopleDialog),
     Close,
     Run(PeopleOperation),
@@ -123,6 +173,7 @@ impl NotionApp {
             return;
         }
         match action {
+            PeopleAction::RefreshDirectory => self.refresh_members(),
             PeopleAction::Open(dialog) => {
                 state.status = None;
                 state.invitations = None;

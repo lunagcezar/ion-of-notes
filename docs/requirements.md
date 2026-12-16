@@ -768,3 +768,7 @@ refresh is in flight. A failed refresh preserves the previous directory.
 The desktop session layer owns catalog publication. The editor supplies a
 snapshot or a proposed selection and displays any storage error returned by
 the session. A failed catalog save leaves the published selection intact.
+
+Directory-backed surfaces distinguish an in-flight request, a detected
+failure and a successful empty directory. A failed refresh leaves the
+last roster available and offers retry.

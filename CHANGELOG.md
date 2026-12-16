@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 254: Share loading, failed and empty member directory states across desktop surfaces, with a common retry action.
+
 - Spec 253: Move local catalog publication and workspace transition coordination into the desktop session layer.
 
 - Spec 252: Supersede pending server connections safely and scope document imports and covers to the editor session that initiated them.

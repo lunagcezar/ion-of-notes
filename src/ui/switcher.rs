@@ -50,6 +50,7 @@ pub(super) struct SwitcherSpec<'a> {
     pub in_page: Option<&'a str>,
     pub has_comments: bool,
     pub members: &'a [crate::collab::Member],
+    pub directory_status: &'a super::people::DirectoryStatus,
     pub mode: SwitcherMode,
     pub ws: &'a Workspace,
 }
@@ -238,6 +239,8 @@ pub(super) fn render_switcher(
             });
             ui.add_space(metrics::SPACE_12);
 
+            spec.directory_status
+                .render(ui, spec.members.is_empty(), palette, commands);
             if spec.filters {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = metrics::SPACE_12;

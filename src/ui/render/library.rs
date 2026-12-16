@@ -221,6 +221,12 @@ fn render_library_table(
                     .color(palette.muted),
             );
             ui.add_space(metrics::SPACE_22);
+            view.sharing.directory_status.render(
+                ui,
+                view.sharing.members.is_empty(),
+                palette,
+                commands,
+            );
 
             super::super::widgets::tab_strip(ui, |ui| {
                 use egui_material_icons::icons::*;

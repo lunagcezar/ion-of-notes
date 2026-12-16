@@ -95,7 +95,7 @@ impl NotionApp {
         self.sharing = SharingState {
             open: false,
             members: Default::default(),
-            member_refresh_pending: false,
+            directory_status: Default::default(),
             general_access_page: None,
             invite_input: String::new(),
             invite_role: Role::Guest,

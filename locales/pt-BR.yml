@@ -599,3 +599,7 @@ pt-BR:
   ui_local_changes_could_not_be_saved: "Não foi possível salvar as alterações locais."
   ui_retry_save: "Tentar salvar novamente"
   ui_local_changes_saved: "Alterações locais salvas."
+  ui_loading_workspace_members: "Carregando membros do workspace…"
+  ui_no_workspace_members: "Nenhum membro no workspace."
+  ui_could_not_load_workspace_members: "Não foi possível carregar os membros do workspace."
+  ui_retry_directory: "Tentar carregar o diretório novamente"

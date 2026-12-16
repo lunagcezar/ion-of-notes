@@ -502,3 +502,119 @@ async fn an_explicit_connection_supersedes_a_connection_still_in_flight() {
         "the earlier request blocked the newer connection"
     );
 }
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn directory_failure_is_distinct_from_an_empty_successful_retry() {
+    use axum::{extract::Request, http::StatusCode, middleware::Next, response::IntoResponse};
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+    use ion_of_notes::server::Envelope;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::time::Instant;
+
+    let requests = Arc::new(AtomicUsize::new(0));
+    let workspace = Workspace::seed("Directory retry");
+    let app = router(WorkspaceServer::new(workspace.clone())).layer(axum::middleware::from_fn(
+        move |request: Request, next: Next| {
+            let requests = Arc::clone(&requests);
+            async move {
+                if request.uri().path() != "/api/members" {
+                    return next.run(request).await;
+                }
+                if requests.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return (StatusCode::SERVICE_UNAVAILABLE, "directory unavailable")
+                        .into_response();
+                }
+                axum::Json(Envelope::ok(Vec::<ion_of_notes::collab::Member>::new())).into_response()
+            }
+        },
+    ));
+    let (base, server) = start_router(app).await;
+    let result = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop = ion_of_notes::ui::NotionApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        let mut render = |events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(960.0, 640.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| eframe::App::ui(&mut desktop, ui, &mut frame),
+            );
+            output.textures_delta.clear();
+            output.platform_output.accesskit_update
+        };
+        let shortcut = egui::Modifiers {
+            ctrl: true,
+            command: true,
+            ..Default::default()
+        };
+        render(vec![
+            egui::Event::PointerMoved(egui::pos2(400.0, 40.0)),
+            egui::Event::ModifiersChanged(shortcut),
+            egui::Event::Key {
+                key: egui::Key::K,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: shortcut,
+            },
+        ]);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let retry = loop {
+            if let Some(update) = render(vec![])
+                && let Some((id, _)) = update
+                    .nodes
+                    .iter()
+                    .find(|(_, node)| node.label() == Some("Retry directory"))
+            {
+                break *id;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "failed directory had no retry action"
+            );
+            std::thread::yield_now();
+        };
+        render(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node: retry,
+            data: None,
+        })]);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if render(vec![]).is_some_and(|update| {
+                update.nodes.iter().any(|(_, node)| {
+                    node.label() == Some("No workspace members.")
+                        || node.value() == Some("No workspace members.")
+                })
+            }) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "retry did not show the successful empty directory"
+            );
+            std::thread::yield_now();
+        }
+    })
+    .await;
+    server.abort();
+    result.unwrap();
+}

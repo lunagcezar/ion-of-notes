@@ -130,6 +130,13 @@ pub(crate) fn render_share(
             }
             ui.add_space(metrics::SPACE_10);
 
+            view.sharing.directory_status.render(
+                ui,
+                view.sharing.members.is_empty(),
+                palette,
+                commands,
+            );
+
             // People with access: avatar, name, address and role.
             for member in view.sharing.members.iter() {
                 let (row, _) = ui.allocate_exact_size(

@@ -30,6 +30,7 @@ pub(super) struct SearchView {
 pub(super) struct SharingView {
     pub(super) open: bool,
     pub(super) members: Arc<Vec<Member>>,
+    pub(super) directory_status: super::people::DirectoryStatus,
     pub(super) invite_input: String,
     pub(super) invite_error: Option<String>,
     pub(super) invite_status: Option<String>,

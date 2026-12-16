@@ -177,6 +177,7 @@ impl NotionApp {
             sharing: SharingView {
                 open: self.sharing.open,
                 members: Arc::clone(&self.sharing.members),
+                directory_status: self.sharing.directory_status.clone(),
                 invite_input: self.sharing.invite_input.clone(),
                 invite_error: self.sharing.invite_error.clone(),
                 invite_status: self.sharing.invite_status.clone(),
@@ -462,12 +463,18 @@ impl NotionApp {
     }
 
     /// Refresh the member directory used by Share and Settings → People.
-    fn refresh_members(&mut self) {
+    pub(super) fn refresh_members(&mut self) {
+        use super::people::DirectoryStatus;
         if let Some(worker) = &self.remote.worker {
-            if !self.sharing.member_refresh_pending {
-                self.sharing.member_refresh_pending =
-                    worker.send(super::remote_worker::RemoteCommand::Members);
+            if matches!(self.sharing.directory_status, DirectoryStatus::Loading) {
+                return;
             }
+            self.sharing.directory_status =
+                if worker.send(super::remote_worker::RemoteCommand::Members) {
+                    DirectoryStatus::Loading
+                } else {
+                    DirectoryStatus::Failed(crate::i18n::ui_text("The server is busy. Try again."))
+                };
         } else {
             let result = self
                 .client
@@ -478,9 +485,10 @@ impl NotionApp {
     }
 
     fn finish_members(&mut self, result: Result<Vec<crate::collab::Member>, String>) {
-        self.sharing.member_refresh_pending = false;
+        use super::people::DirectoryStatus;
         match result {
             Ok(members) => {
+                self.sharing.directory_status = DirectoryStatus::Ready;
                 self.library_owner = members
                     .iter()
                     .find(|member| member.role == Role::Owner)
@@ -488,7 +496,7 @@ impl NotionApp {
                     .unwrap_or_default();
                 self.sharing.members = Arc::new(members);
             }
-            Err(error) => tracing::warn!(%error, "could not refresh the member directory"),
+            Err(error) => self.sharing.directory_status = DirectoryStatus::Failed(error),
         }
     }
 

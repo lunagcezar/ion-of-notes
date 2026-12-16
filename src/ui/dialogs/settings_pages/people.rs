@@ -37,6 +37,9 @@ pub(in crate::ui::dialogs) fn render_people_settings(
         tab = row.id.to_string();
     }
     let sharing = &view.sharing;
+    sharing
+        .directory_status
+        .render(ui, sharing.members.is_empty(), palette, commands);
     let people = &view.settings.people;
     let actor = view.settings.roster_role;
     let guests = sharing
