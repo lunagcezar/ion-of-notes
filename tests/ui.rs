@@ -4243,3 +4243,19 @@ fn local_save_failure_can_be_retried_without_another_edit() {
         std::thread::yield_now();
     }
 }
+
+#[test]
+fn locked_page_title_resists_direct_text_input() {
+    let mut workspace = Workspace::seed("Locked title");
+    workspace.settings.landing_page = Some("p-home".into());
+    let page = workspace.page_mut("p-home").unwrap();
+    page.title = "Locked document".into();
+    page.locked = true;
+
+    let (_, mut render) = desktop_preview(workspace, 930.0);
+    render(vec![]);
+    let title = preview_page_title(&render(vec![]), "Locked document");
+    click_preview(&mut render, title);
+    render(vec![egui::Event::Text(" forbidden".into())]);
+    preview_page_title(&render(vec![]), "Locked document");
+}

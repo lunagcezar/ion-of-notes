@@ -790,8 +790,10 @@ pub(in crate::ui::render) fn render_page(
                 });
             });
             ui.add_space(SPACE_8);
+            let editable = !page.locked;
             let title = ui.add(
                 egui::TextEdit::singleline(&mut page.title)
+                    .interactive(editable)
                     .font(strong_font(FONT_PAGE_TITLE))
                     .frame(egui::Frame::NONE)
                     .desired_width(width)
@@ -799,7 +801,8 @@ pub(in crate::ui::render) fn render_page(
                     .hint_text("Untitled"),
             );
             let focus = egui::Id::unique("focus_center_title");
-            if !ui.is_sizing_pass()
+            if editable
+                && !ui.is_sizing_pass()
                 && ui.data(|data| data.get_temp::<String>(focus)).as_ref() == Some(&page.id)
             {
                 title.request_focus();

@@ -49,34 +49,47 @@ fn domain_and_store_keep_desktop_dependencies_out() {
 }
 
 #[test]
-fn shared_controls_use_palette_and_spacing_tokens() {
-    for (name, source) in [
-        ("controls", include_str!("../src/ui/widgets/controls.rs")),
-        ("forms", include_str!("../src/ui/widgets/forms.rs")),
-    ] {
-        for line in source
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("//"))
-        {
-            assert!(!line.contains("Color32::from_rgb"), "{name}: {line}");
-            if line.contains("spacing_mut().item_spacing")
-                && let Some((_, value)) = line.split_once('=')
+fn shared_widgets_use_palette_and_spacing_tokens() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for source in ["src/ui/widgets.rs", "src/ui/widgets"] {
+        check_sources(&root.join(source), &|path, source| {
+            for line in source
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
             {
                 assert!(
-                    value.contains("SPACE_") || value.contains("_GAP"),
-                    "{name} uses a spacing override without a token: {line}"
+                    !line.contains("Color32::from_rgb") && !line.contains("Color32::from_gray"),
+                    "{} uses a literal color: {line}",
+                    path.display()
                 );
+                if line.contains("spacing_mut().item_spacing")
+                    && let Some((_, value)) = line.split_once('=')
+                {
+                    assert!(
+                        value.contains("SPACE_") || value.contains("_GAP"),
+                        "{} uses a spacing override without a token: {line}",
+                        path.display()
+                    );
+                }
             }
-        }
+        });
     }
 }
 
 #[test]
-fn desktop_dispatch_applies_shared_command_policy() {
-    let source = include_str!("../src/ui/apply.rs");
-    let dispatcher = source.split_once("fn apply_commands(").unwrap().1;
-    assert!(dispatcher.contains(".any(Command::forces_flush)"));
-    assert!(dispatcher.contains("locked && command.blocked_when_locked()"));
+fn desktop_catalog_persistence_stays_in_the_session_layer() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    check_sources(&root.join("src/ui"), &|path, source| {
+        for name in ["save_catalog", "transition_local_workspace"] {
+            assert!(
+                !source
+                    .split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+                    .any(|token| token == name),
+                "{} bypasses the desktop catalog interface with {name}",
+                path.display()
+            );
+        }
+    });
 }
 
 #[test]

@@ -93,8 +93,9 @@ crate were created, as decided here.
 ### Architecture regression checks
 
 The integration suite in tests/architecture.rs checks direct dependency
-references in the domain and store, token use in shared form controls, the
-common desktop command gates, and visibly discarded server store results.
+references in the domain and store, token use across shared widgets, catalog adapter access in presentation,
+and visibly discarded server store results. The desktop integration tests
+exercise locked editing and save recovery through their runtime interfaces.
 These are deliberately scoped source checks. Behavior and adapter contracts
 remain covered by the integration suites for each feature. Background
 maintenance may continue when a write fails if the failure is reported and
