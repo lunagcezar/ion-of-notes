@@ -6,6 +6,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Shared local AI transport - spec-220
+
+- Share OpenAI-compatible HTTP discovery and chat across Ollama, LM Studio, and llama.cpp. Preserve the preferred Ollama CLI and the native fallback for missing routes.
+- Prefill LM Studio on port 1235 and Llama App on port 9931. Report Llama executables found on PATH in the connection status.
+- Discover the initial Ollama model in the background and document where provider-native features add value.
+
 ### Peek, child drafts, and settings - spec-219
 
 - Keep each document editor on one layer during Center peek and transitions from Side peek.

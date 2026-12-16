@@ -362,10 +362,12 @@ impl NotionApp {
             .ok()
             .and_then(|mut guard| guard.take())
         {
-            if self.ai.config.model.is_empty()
-                && let Some(first) = status.models.first()
-            {
-                self.ai.config.model = first.clone();
+            if self.ai.config.model.is_empty() {
+                if let Some(first) = status.models.first() {
+                    self.ai.config.model = first.clone();
+                } else if self.ai.provider == crate::ai_provider::AiProvider::Ollama {
+                    self.ai.config.model = crate::ollama::DEFAULT_MODEL.to_owned();
+                }
             }
             self.ai.status = status;
             self.ai.checking = false;

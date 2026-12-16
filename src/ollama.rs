@@ -54,17 +54,25 @@ impl OllamaConfig {
     /// is configured, the first model reported by the service is used, so the
     /// assistant works without any setup on a machine that already runs Ollama.
     pub fn from_env() -> Self {
+        let mut config = Self::for_discovery();
+        if config.model.is_empty() {
+            config.model =
+                default_model_for(&config.endpoint).unwrap_or_else(|| DEFAULT_MODEL.to_owned());
+        }
+        config
+    }
+
+    /// Read connection settings before the desktop discovers models on its worker.
+    pub(crate) fn for_discovery() -> Self {
         let endpoint = std::env::var("OLLAMA_HOST")
             .ok()
-            .filter(|v| !v.trim().is_empty())
-            .map(|v| normalize_endpoint(&v))
+            .filter(|value| !value.trim().is_empty())
+            .map(|value| normalize_endpoint(&value))
             .unwrap_or_else(default_endpoint);
         let model = std::env::var("ION_OF_NOTES_OLLAMA_MODEL")
             .ok()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| {
-                default_model_for(&endpoint).unwrap_or_else(|| DEFAULT_MODEL.to_string())
-            });
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_default();
         Self {
             endpoint,
             model,
@@ -337,7 +345,7 @@ pub fn default_model_for(endpoint: &str) -> Option<String> {
     models(&config).ok()?.into_iter().next()
 }
 
-fn generate_cli(config: &OllamaConfig, prompt: &str) -> Result<String, String> {
+pub(crate) fn generate_cli(config: &OllamaConfig, prompt: &str) -> Result<String, String> {
     let out = Command::new("ollama")
         .args(["run", &config.model, prompt])
         .output()

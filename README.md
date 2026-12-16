@@ -82,13 +82,17 @@ In **Settings → AI assistant**, select a provider, configure its endpoint,
 and choose a model. **Refresh** reloads the model list. You can enter a
 model ID when the list is empty.
 
-- Ollama can use its CLI in `PATH` or its HTTP service, which defaults to
-  `127.0.0.1:11434`. The CLI preference is specific to Ollama. [Ollama model list](https://docs.ollama.com/api/tags)
-- Start the local LM Studio API or `llama-server` for llama.cpp, then select
-  the corresponding provider. The desktop connects to their OpenAI-compatible
-  API. Default endpoints are `127.0.0.1:1234` and `127.0.0.1:8080`, respectively.
-  [LM Studio API](https://lmstudio.ai/docs/developer/openai-compat) · [llama.cpp server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#openai-compatible-api-endpoints)
-
+- Assistant requests over HTTP use the same OpenAI-compatible model list and
+  chat completion endpoints for all three providers. [Ollama compatibility](https://docs.ollama.com/api/openai-compatibility) · [LM Studio compatibility](https://lmstudio.ai/docs/developer/openai-compat) · [Llama App API](https://llama.app/docs/api)
+- Ollama can use its CLI in `PATH` or its HTTP service at
+  `127.0.0.1:11434`. For older Ollama servers, ion-of-notes uses the native API
+  when the compatible route is unavailable.
+- The prefilled LM Studio endpoint is `127.0.0.1:1235` for this workspace.
+  LM Studio documents `1234` as its factory default. Use the listening port
+  shown by your installation. [LM Studio quickstart](https://lmstudio.ai/docs/developer/rest/quickstart)
+- Llama App uses `127.0.0.1:9931` with `llama serve`. If you run a standalone
+  llama.cpp server on another port, enter that endpoint. The connection status
+  also reports a Llama executable found in `PATH`. [Llama App API](https://llama.app/docs/api) · [Llama CLI](https://llama.app/docs/cli)
 
 ## Requirements
 
@@ -487,7 +491,8 @@ src/
   ui/render/content/ page, blocks, cursors
   ui/dialogs/settings_pages/ one module per settings page
   templates.rs     starter templates
-  ollama.rs        AI assistant adapter
+  ai_provider.rs   Assistant provider routing and shared OpenAI-compatible HTTP client
+  ollama.rs        Native Ollama API and CLI helpers
   shortcuts.rs     keyboard table
   screenshot.rs    PNG output (desktop feature)
   cli.rs           argument parsing

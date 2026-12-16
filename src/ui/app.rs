@@ -646,7 +646,7 @@ impl NotionApp {
                 _ => {}
             }
         }
-        let ai_config = OllamaConfig::from_env();
+        let ai_config = AiProvider::Ollama.default_config();
         let ai_status = AiProbe::default();
         let ai_status_slot = Arc::new(Mutex::new(None));
         {

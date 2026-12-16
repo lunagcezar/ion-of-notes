@@ -112,64 +112,84 @@ fn empty_question_is_rejected_before_any_transport() {
     assert!(generate(&config, "   ").is_err());
 }
 
-#[test]
-fn compatible_ai_providers_list_models_and_send_chat_requests() {
-    use ion_of_notes::ai_provider::AiProvider;
+type AiExchange = (
+    &'static str,
+    &'static str,
+    &'static str,
+    Option<&'static str>,
+);
+
+fn ai_http_fixture(exchanges: Vec<AiExchange>) -> (OllamaConfig, std::thread::JoinHandle<()>) {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
 
-    for provider in [AiProvider::LmStudio, AiProvider::LlamaCpp] {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let config = OllamaConfig {
-            endpoint: format!("http://{}/v1/", listener.local_addr().unwrap()),
-            model: "test-model".into(),
-            prefer_cli: false,
-        };
-        let server = std::thread::spawn(move || {
-            for (route, body) in [
-                (
-                    "GET /v1/models HTTP/1.1",
-                    r#"{"data":[{"id":"test-model"}]}"#,
-                ),
-                (
-                    "POST /v1/chat/completions HTTP/1.1",
-                    r#"{"choices":[{"message":{"content":"Test reply"}}]}"#,
-                ),
-            ] {
-                let (stream, _) = listener.accept().unwrap();
-                stream
-                    .set_read_timeout(Some(std::time::Duration::from_secs(3)))
-                    .unwrap();
-                let mut reader = BufReader::new(stream);
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                assert_eq!(line.trim(), route);
-                let mut length = 0;
-                loop {
-                    line.clear();
-                    reader.read_line(&mut line).unwrap();
-                    if line.trim().is_empty() {
-                        break;
-                    }
-                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = value.trim().parse().unwrap();
-                    }
-                }
-                if route.starts_with("POST") {
-                    let mut request = vec![0; length];
-                    reader.read_exact(&mut request).unwrap();
-                    let data: serde_json::Value = serde_json::from_slice(&request).unwrap();
-                    assert_eq!(data["model"], "test-model");
-                    assert_eq!(data["messages"][0]["content"], "Test prompt");
-                }
-                write!(
-                    reader.get_mut(),
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                )
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = OllamaConfig {
+        endpoint: format!("http://{}/v1/", listener.local_addr().unwrap()),
+        model: "test-model".into(),
+        prefer_cli: false,
+    };
+    let server = std::thread::spawn(move || {
+        for (route, status, body, request_prompt) in exchanges {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(3)))
                 .unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line.trim(), route);
+            let mut length = 0;
+            loop {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
             }
-        });
+            if let Some(prompt) = request_prompt {
+                let mut request = vec![0; length];
+                reader.read_exact(&mut request).unwrap();
+                let data: serde_json::Value = serde_json::from_slice(&request).unwrap();
+                assert_eq!(data["model"], "test-model");
+                if route.contains("/v1/") {
+                    assert_eq!(data["messages"][0]["content"], prompt);
+                } else {
+                    assert_eq!(data["prompt"], prompt);
+                }
+            }
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len(),
+            )
+            .unwrap();
+        }
+    });
+    (config, server)
+}
+
+#[test]
+fn compatible_ai_providers_list_models_and_send_chat_requests() {
+    use ion_of_notes::ai_provider::AiProvider;
+    for provider in AiProvider::ALL {
+        let (config, server) = ai_http_fixture(vec![
+            (
+                "GET /v1/models HTTP/1.1",
+                "200 OK",
+                r#"{"data":[{"id":"test-model"}]}"#,
+                None,
+            ),
+            (
+                "POST /v1/chat/completions HTTP/1.1",
+                "200 OK",
+                r#"{"choices":[{"message":{"content":"Test reply"}}]}"#,
+                Some("Test prompt"),
+            ),
+        ]);
         assert_eq!(provider.probe(&config).models, ["test-model"]);
         assert_eq!(
             provider.generate(&config, "Test prompt").unwrap(),
@@ -177,4 +197,66 @@ fn compatible_ai_providers_list_models_and_send_chat_requests() {
         );
         server.join().unwrap();
     }
+}
+
+#[test]
+fn ollama_uses_native_routes_only_when_compatible_routes_are_missing() {
+    use ion_of_notes::ai_provider::AiProvider;
+    let (config, server) = ai_http_fixture(vec![
+        (
+            "GET /v1/models HTTP/1.1",
+            "404 Not Found",
+            "404 page not found",
+            None,
+        ),
+        (
+            "GET /api/tags HTTP/1.1",
+            "200 OK",
+            r#"{"models":[{"name":"test-model"}]}"#,
+            None,
+        ),
+        (
+            "POST /v1/chat/completions HTTP/1.1",
+            "404 Not Found",
+            "404 page not found",
+            Some("Test prompt"),
+        ),
+        (
+            "POST /api/generate HTTP/1.1",
+            "200 OK",
+            r#"{"response":"Native reply"}"#,
+            Some("Test prompt"),
+        ),
+    ]);
+    assert_eq!(AiProvider::Ollama.probe(&config).models, ["test-model"]);
+    assert_eq!(
+        AiProvider::Ollama.generate(&config, "Test prompt").unwrap(),
+        "Native reply"
+    );
+    server.join().unwrap();
+
+    let (config, server) = ai_http_fixture(vec![(
+        "POST /v1/chat/completions HTTP/1.1",
+        "404 Not Found",
+        r#"{"error":{"message":"model not found"}}"#,
+        Some("Test prompt"),
+    )]);
+    let error = AiProvider::Ollama
+        .generate(&config, "Test prompt")
+        .unwrap_err();
+    assert_eq!(error, "Ollama: HTTP 404: model not found");
+    server.join().unwrap();
+}
+
+#[test]
+fn desktop_provider_defaults_match_the_configured_local_apps() {
+    use ion_of_notes::ai_provider::AiProvider;
+    assert_eq!(
+        AiProvider::LmStudio.default_config().endpoint,
+        "http://127.0.0.1:1235"
+    );
+    assert_eq!(
+        AiProvider::LlamaCpp.default_config().endpoint,
+        "http://127.0.0.1:9931"
+    );
 }
