@@ -4887,6 +4887,150 @@ fn temporary_editor_keeps_unsaved_changes_available_when_closing() {
 }
 
 #[test]
+fn stopped_workspace_worker_preserves_the_draft_and_reopens_the_profile() {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::app::desktop_session::DesktopSession;
+    use ion_of_notes::store::WorkspaceStore;
+    use std::time::{Duration, Instant};
+
+    struct FailingLoadStore;
+
+    impl WorkspaceStore for FailingLoadStore {
+        fn persist(&self, _: &Workspace) -> std::io::Result<()> {
+            Err(std::io::Error::other("injected storage failure"))
+        }
+
+        fn load(&self) -> std::io::Result<Option<Workspace>> {
+            panic!("injected load failure on the operation worker")
+        }
+    }
+
+    let folder = common::temp_dir("stopped-worker-recovery");
+    let source = folder.join("Recovered import.txt");
+    std::fs::write(&source, "Recovered content.").unwrap();
+    let session = DesktopSession::new(folder.join("workspace.json"), folder.join("collab.json"));
+    let durable = session.open_local();
+    assert!(durable.error.is_none());
+    let durable_title = durable.workspace.page("p-home").unwrap().title.clone();
+    drop(durable);
+
+    let mut visible = Workspace::seed("Visible draft fixture");
+    visible.settings.landing_page = Some("p-home".into());
+    visible.page_mut("p-home").unwrap().title = "Visible draft".into();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_store(
+        visible.clone(),
+        FailingLoadStore,
+    ))));
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+        &creation, None, client, visible, None, None,
+    );
+    app.set_desktop_session(session);
+    assert!(app.import_workspace_paths(vec![source.clone()]));
+    let app = std::rc::Rc::new(std::cell::RefCell::new(app));
+    let render_app = std::rc::Rc::clone(&app);
+    let render_ctx = ctx.clone();
+    let mut render = move |events| {
+        let mut output = render_ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(960.0, 640.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut *render_app.borrow_mut(), ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let stopped = loop {
+        let output = render(vec![]);
+        if text_shape(
+            output.shapes.iter().map(|shape| &shape.shape),
+            "The workspace operation worker stopped.",
+        )
+        .is_some()
+        {
+            break output;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the stopped worker view never appeared"
+        );
+        std::thread::yield_now();
+    };
+    preview_text(&stopped, "Export recovery copy");
+    preview_text(&stopped, "Reopen profile");
+
+    let recovery = folder.join("draft-recovery.json");
+    app.borrow_mut().export_recovery_copy_to(&recovery).unwrap();
+    let exported: Workspace = serde_json::from_slice(&std::fs::read(&recovery).unwrap()).unwrap();
+    assert_eq!(
+        exported.page("p-home").unwrap().title,
+        "Visible draft",
+        "the visible draft was not preserved"
+    );
+
+    let output = render(vec![]);
+    let reopen = output
+        .platform_output
+        .accesskit_update
+        .unwrap()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| node.label() == Some("Reopen profile"))
+        .expect("named reopen action")
+        .0;
+    render(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node: reopen,
+        data: None,
+    })]);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let reopened_copy = folder.join("reopened.json");
+    loop {
+        let output = render(vec![]);
+        if text_shape(
+            output.shapes.iter().map(|shape| &shape.shape),
+            "The workspace operation worker stopped.",
+        )
+        .is_none()
+        {
+            app.borrow_mut()
+                .export_recovery_copy_to(&reopened_copy)
+                .unwrap();
+            break;
+        }
+        assert!(Instant::now() < deadline, "the profile did not reopen");
+        std::thread::yield_now();
+    }
+    let reopened: Workspace =
+        serde_json::from_slice(&std::fs::read(&reopened_copy).unwrap()).unwrap();
+    assert_eq!(reopened.page("p-home").unwrap().title, durable_title);
+
+    for name in [
+        "workspace.json",
+        "collab.json",
+        "workspaces.json",
+        "draft-recovery.json",
+        "reopened.json",
+        "Recovered import.txt",
+    ] {
+        common::remove(&folder.join(name));
+    }
+    let _ = std::fs::remove_dir(&folder);
+}
+
+#[test]
 fn importing_workspace_content_keeps_frames_available_until_storage_responds() {
     use ion_of_notes::app::DesktopApi;
     use ion_of_notes::model::WorkspaceCatalog;

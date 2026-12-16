@@ -376,6 +376,11 @@ impl NotionApp {
         app
     }
 
+    /// Use another profile adapter for subsequent recovery and reopen actions.
+    pub fn set_desktop_session(&mut self, desktop_session: DesktopSession) {
+        self.desktop_session = desktop_session;
+    }
+
     /// Open the isolated design-system examples in development builds.
     #[cfg(debug_assertions)]
     pub fn show_component_gallery(&mut self) {

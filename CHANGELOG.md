@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 279: Preserve the visible draft for export and verified profile reopen when a workspace operation worker stops unexpectedly.
+
 - Spec 278: Show delayed workspace operations with elapsed time, recovery export and deferred close while storage ownership stays with the worker.
 
 - Spec 277: Publish and retry the desktop workspace catalog through an ordered background writer with coalesced revisions and awaited departure.

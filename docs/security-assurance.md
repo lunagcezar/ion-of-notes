@@ -60,6 +60,7 @@ apply at submission as well.
 | --- | --- |
 | Persistent local workspace | Desktop profile files hold the workspace, collaboration data and catalog. A local durability acknowledgment requires the writer to report completion. |
 | Temporary recovery workspace | The workspace lives in memory. An explicit export writes a new recovery file. Unexported edits require confirmation before discard. |
+| Interrupted workspace operation | The visible draft remains exportable from the stopped-worker recovery view. Reopening re-reads and verifies the profile, falling back to temporary recovery mode when storage is unavailable. |
 | Authenticated remote workspace | The connected server owns the durable workspace. Acknowledged remote requests and a local recovery copy have different storage lifetimes. |
 | Remote connection interrupted | The desktop can retain the active view and pending edits while connectivity is unavailable. Departure waits for an acknowledgment or offers the recovery path. Explicit disconnect installs the local profile after the remote save. |
 

@@ -1,5 +1,7 @@
 //! Recovery controls for a workspace whose local profile failed to open.
 
+use std::path::Path;
+
 use super::app::NotionApp;
 use super::palette::Palette;
 use super::widgets::{ButtonStyle, action_button};
@@ -65,6 +67,18 @@ impl NotionApp {
             .is_some_and(|baseline| !baseline.diff(&self.workspace).is_empty())
     }
 
+    /// Export the visible workspace to a new recovery file.
+    pub fn export_recovery_copy_to(&mut self, path: &Path) -> std::io::Result<()> {
+        self.desktop_session
+            .export_recovery_copy(&self.workspace, path)?;
+        if matches!(self.storage_mode, DesktopStorageMode::Temporary { .. }) {
+            self.recovery_baseline = Some(self.workspace.clone());
+        }
+        self.recovery_message = Some(ui_text("Recovery copy exported."));
+        self.shutdown.mark_recovery_exported();
+        Ok(())
+    }
+
     pub(super) fn apply_recovery_action(&mut self, action: RecoveryAction) {
         match action {
             RecoveryAction::Export => {
@@ -75,20 +89,11 @@ impl NotionApp {
                 else {
                     return;
                 };
-                match self
-                    .desktop_session
-                    .export_recovery_copy(&self.workspace, &path)
-                {
-                    Ok(()) => {
-                        self.recovery_baseline = Some(self.workspace.clone());
-                        self.recovery_message = Some(ui_text("Recovery copy exported."));
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "recovery copy could not be exported");
-                        self.recovery_message = Some(ui_text(
-                            "Could not export the recovery copy. Choose a new file.",
-                        ));
-                    }
+                if let Err(error) = self.export_recovery_copy_to(&path) {
+                    tracing::warn!(%error, "recovery copy could not be exported");
+                    self.recovery_message = Some(ui_text(
+                        "Could not export the recovery copy. Choose a new file.",
+                    ));
                 }
             }
             RecoveryAction::Retry => {

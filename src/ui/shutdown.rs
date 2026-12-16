@@ -72,7 +72,9 @@ enum Phase {
         result: Receiver<std::io::Result<Option<DurableRevision>>>,
     },
     Working(WorkingOperation),
-    WorkerStopped,
+    WorkerStopped {
+        exported: bool,
+    },
     Failed(String),
     ConfirmTemporaryDiscard,
     Ready,
@@ -90,7 +92,18 @@ impl Shutdown {
     }
 
     pub(super) fn owns_workspace_handles(&self) -> bool {
-        matches!(self.phase(), Some(Phase::Working(_) | Phase::WorkerStopped))
+        matches!(
+            self.phase(),
+            Some(Phase::Working(_) | Phase::WorkerStopped { .. })
+        )
+    }
+
+    pub(super) fn mark_recovery_exported(&mut self) {
+        if let Some(active) = &mut self.active
+            && let Phase::WorkerStopped { exported } = &mut active.phase
+        {
+            *exported = true;
+        }
     }
 
     fn phase(&self) -> Option<&Phase> {
@@ -289,21 +302,56 @@ impl NotionApp {
                         ctx.request_repaint_after(POLL_INTERVAL);
                     }
                     Err(TryRecvError::Disconnected) => {
-                        self.shutdown.set_phase(Phase::WorkerStopped);
+                        self.recovery_message = None;
+                        self.shutdown
+                            .set_phase(Phase::WorkerStopped { exported: false });
                         ctx.request_repaint();
                     }
                 }
             }
-            Some(Phase::WorkerStopped) => {
-                egui::CentralPanel::default().show(ui, |ui| {
-                    ui.label(crate::i18n::ui_text(
-                        "The workspace operation worker stopped.",
-                    ));
-                    if ui.button(crate::i18n::ui_text("Close")).clicked() {
-                        self.shutdown.closed = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            Some(Phase::WorkerStopped { exported }) => {
+                use crate::i18n::ui_text;
+                let exported = *exported;
+                let unsaved = !self.workspace.diff(&self.last_committed).is_empty();
+                let detail = self.recovery_message.clone();
+                let (export, reopen, close) = egui::CentralPanel::default()
+                    .show(ui, |ui| {
+                        ui.heading(ui_text("The workspace operation worker stopped."));
+                        if let Some(detail) = detail {
+                            ui.label(detail);
+                        }
+                        ui.label(ui_text(
+                            "Export a recovery copy of the visible draft before reopening or closing.",
+                        ));
+                        let export = ui.button(ui_text("Export recovery copy")).clicked();
+                        let reopen = ui.button(ui_text("Reopen profile")).clicked();
+                        let close_label = if unsaved && !exported {
+                            "Close and discard unsaved changes"
+                        } else {
+                            "Close"
+                        };
+                        let close = ui.button(ui_text(close_label)).clicked();
+                        (export, reopen, close)
+                    })
+                    .inner;
+                if export {
+                    self.apply_recovery_action(super::temporary_workspace::RecoveryAction::Export);
+                    ctx.request_repaint();
+                } else if reopen {
+                    if unsaved && !exported {
+                        self.recovery_message =
+                            Some(ui_text("Export your recovery copy before reopening."));
+                    } else {
+                        let local = self.desktop_session.open_local();
+                        self.shutdown.active = None;
+                        self.recovery_message = None;
+                        self.install_local_session(local);
                     }
-                });
+                    ctx.request_repaint();
+                } else if close {
+                    self.shutdown.closed = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
             Some(Phase::ConfirmTemporaryDiscard) => {
                 use crate::i18n::ui_text;

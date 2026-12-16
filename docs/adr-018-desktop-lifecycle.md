@@ -34,4 +34,8 @@ cannot return its handles.
 Spec 277 resolved the catalog-publication path: one ordered background writer
 serializes proposals, coalesces superseded pending revisions and keeps the
 last published catalog until acknowledgment. Departure waits for a pending
-publication under the same deadline and recovery rules.
+publication under the same deadline and recovery rules. Spec 278 added an
+explicit delayed-operation state with elapsed time, export and deferred close
+without releasing storage ownership. Spec 279 makes an unexpected worker
+stop enter a recovery view that preserves the visible draft, verifies the
+profile on reopen and reuses the temporary-workspace recovery rules.

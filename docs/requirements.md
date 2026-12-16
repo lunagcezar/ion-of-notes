@@ -826,3 +826,9 @@ rather than being reported as failed. The editor shows elapsed time and
 offers to keep waiting, export a recovery copy or close after completion
 while the worker keeps exclusive ownership of the workspace storage.
 Timing out only reports the delay; it never proves the transaction failed.
+
+If a workspace operation worker stops without returning its handles, the
+editor preserves the visible draft and enters a recovery view. The user can
+export a recovery copy, reopen and verify the local profile, or explicitly
+close. Reopening cannot replace an unsaved draft until it has been exported;
+an unavailable profile reopens in temporary recovery mode.
