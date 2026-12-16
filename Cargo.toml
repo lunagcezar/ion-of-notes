@@ -39,7 +39,7 @@ eframe = { version = "0.37", optional = true }
 egui = { version = "0.37", optional = true }
 egui_material_icons = { version = "0.9", default-features = false, features = ["outline", "filled"], optional = true }
 emoji = { version = "0.2", features = ["pt"], optional = true }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 spellbook = { version = "0.4.2", optional = true }
 unicode-segmentation = { version = "1.13", optional = true }

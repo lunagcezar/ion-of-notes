@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 246: Share unchanged page data, block lookup data and historical JSON bodies across queued persistence snapshots, with the same serialized format and durability checks.
+
 - Spec 245: Reconcile the review and architecture records and publish measured preview, snapshot and contention baselines.
 
 - Spec 244: Render localized desktop server status messages in the active language, with checked translation keys and named values.

@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
 use super::block::{Block, BlockKind, count_blocks};
 use super::comment::Comment;
@@ -49,9 +51,28 @@ impl PageAppearance {
     }
 }
 
-/// A page in the workspace tree.
+/// A page in the workspace tree. Snapshots share page data until it is edited.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Page {
+#[serde(transparent)]
+pub struct Page(Arc<PageData>);
+
+impl Deref for Page {
+    type Target = PageData;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for Page {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+/// Serialized fields of a page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageData {
     pub id: String,
     pub title: String,
     pub icon: String,
@@ -101,7 +122,7 @@ fn default_created_by() -> String {
 impl Page {
     pub fn new(id: impl Into<String>, title: impl Into<String>, icon: impl Into<String>) -> Self {
         let id = id.into();
-        Self {
+        Self(Arc::new(PageData {
             blocks: vec![Block::new(format!("{id}-b0"), BlockKind::Paragraph, "")],
             id,
             title: title.into(),
@@ -125,7 +146,7 @@ impl Page {
             properties: std::collections::BTreeMap::new(),
             created_by: default_created_by(),
             updated_at: now_label(),
-        }
+        }))
     }
 
     /// Lifetime block usage of this page: the page itself counts as one block,

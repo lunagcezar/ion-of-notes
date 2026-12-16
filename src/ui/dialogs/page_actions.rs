@@ -336,7 +336,7 @@ fn snapshot_preview(snapshot: &str) -> String {
                 body
             };
             if body.is_empty() {
-                page.title
+                page.title.clone()
             } else {
                 format!("{}\n\n{}", page.title, body)
             }

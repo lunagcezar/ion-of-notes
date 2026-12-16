@@ -142,11 +142,28 @@ Use 0.1 ms p95 as a preview investigation threshold and 16.7 ms p95 for
 work prepared synchronously on the UI thread, based on a 60 Hz frame's
 total time. These are diagnostic triggers for repeated runs on the same
 machine, with no timing assertions in the functional gate. The 50,000-block
-clone already exceeds the latter threshold. A compact write payload or
-immutable shared state needs coverage for row-aware and whole-document
-adapters before changing that path.
+clone already exceeds the latter threshold in this baseline. Spec 246 measures shared immutable
+data below.
 
-### 3.3 Tracing spans
+### 3.3 Copy-on-write snapshots (spec-246)
+
+The same opt-in workloads now share immutable page data, the block lookup
+and historical JSON bodies. The populated collaboration fixture holds 50
+revisions of one 100-block page. The page-edit sample includes the cost of
+copying the edited page when the previous revision is still retained.
+
+| Workspace blocks | Seed clone p95 before | Seed clone p95 after | Populated clone p95 after | Clone and page edit p95 after |
+| ---------------- | --------------------- | -------------------- | ------------------------- | ---------------------------- |
+| 1,000 | 940.7 µs | 6.7 µs | 25.9 µs | 115.3 µs |
+| 10,000 | 10,739.2 µs | 51.7 µs | 43.0 µs | 132.7 µs |
+| 50,000 | 64,302.9 µs | 409.1 µs | 145.8 µs | 281.2 µs |
+
+These measurements cover preparing a snapshot. Whole-document JSON
+serialization and I/O still run in the worker. Metadata outside the shared
+page data and history bodies is copied as before. The comparison is a local
+test-profile run and does not measure a single page containing 50,000 blocks.
+
+### 3.4 Tracing spans
 
 The UI emits structured `tracing` spans at the main frame boundaries, so a
 profile can separate rendering, command dispatch, persistence and I/O:

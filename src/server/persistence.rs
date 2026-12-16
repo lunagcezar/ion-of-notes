@@ -234,6 +234,8 @@ impl WorkspaceServer {
         self.persist_workspace(Some(page_id), block_id)
     }
 
+    // The queued state keeps its revision. Page bodies, the block lookup
+    // index and historical JSON bodies share storage across snapshots.
     fn persist_write(
         &self,
         page_id: Option<String>,

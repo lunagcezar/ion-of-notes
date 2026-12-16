@@ -890,6 +890,7 @@ pub(in crate::ui::render) fn render_page(
     while cursor < block_count
         && (!virtualized || ui.cursor().top() <= viewport.bottom() + overscan)
     {
+        let page = &mut **page;
         let first_subpage = cursor == 0 || !page.blocks[cursor - 1].kind.is_child_page();
         let block = &mut page.blocks[cursor];
         if block.kind.is_heading() {

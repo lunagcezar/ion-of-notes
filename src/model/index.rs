@@ -6,6 +6,7 @@
 //! the index stale (spec-022).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::{Block, Page};
 
@@ -14,12 +15,13 @@ pub(super) struct WorkspaceIndex {
     positions: HashMap<String, usize>,
     children: HashMap<String, Vec<String>>,
     roots: Vec<String>,
-    block_pages: HashMap<String, String>,
+    block_pages: Arc<HashMap<String, String>>,
 }
 
 impl WorkspaceIndex {
     pub(super) fn build(pages: &[Page]) -> Self {
         let mut index = Self::default();
+        let mut block_pages = HashMap::new();
         for (position, page) in pages.iter().enumerate() {
             index.positions.insert(page.id.clone(), position);
             match &page.parent {
@@ -30,16 +32,23 @@ impl WorkspaceIndex {
                     .push(page.id.clone()),
                 None => index.roots.push(page.id.clone()),
             }
-            collect_block_pages(&page.blocks, &page.id, &mut index.block_pages);
+            collect_block_pages(&page.blocks, &page.id, &mut block_pages);
         }
+        index.block_pages = Arc::new(block_pages);
         index
     }
 
     /// Rebuild only the block→page map after a structural block change.
     pub(super) fn rebuild_blocks(&mut self, pages: &[Page]) {
-        self.block_pages.clear();
+        // Rebuilding replaces the old entries. Do not clone a shared map
+        // just to clear it.
+        if Arc::get_mut(&mut self.block_pages).is_none() {
+            self.block_pages = Arc::default();
+        }
+        let block_pages = Arc::make_mut(&mut self.block_pages);
+        block_pages.clear();
         for page in pages {
-            collect_block_pages(&page.blocks, &page.id, &mut self.block_pages);
+            collect_block_pages(&page.blocks, &page.id, block_pages);
         }
     }
 

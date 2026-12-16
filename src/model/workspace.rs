@@ -690,7 +690,7 @@ impl Workspace {
 
     pub fn add_page(&mut self, page: Page) -> Result<(), WorkspaceError> {
         if self.pages.iter().any(|p| p.id == page.id) {
-            return Err(WorkspaceError::DuplicateId(page.id));
+            return Err(WorkspaceError::DuplicateId(page.id.clone()));
         }
         if let Some(parent) = page.parent.as_deref()
             && self.page(parent).is_none()

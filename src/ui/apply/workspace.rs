@@ -74,13 +74,13 @@ impl NotionApp {
                     copy.id = Uuid::new_v4().to_string();
                     copy.title = format!("{} (copy)", copy.title);
                     copy.favorite = false;
+                    let new_id = copy.id.clone();
                     for (i, block) in copy.blocks.iter_mut().enumerate() {
-                        block.id = format!("{}-dup-{i}-{}", copy.id, Uuid::new_v4());
+                        block.id = format!("{new_id}-dup-{i}-{}", Uuid::new_v4());
                     }
                     for row in &mut copy.rows {
                         row.id = Uuid::new_v4().to_string();
                     }
-                    let new_id = copy.id.clone();
                     self.workspace.pages.push(copy);
                     self.open_in_tab(new_id);
                 }

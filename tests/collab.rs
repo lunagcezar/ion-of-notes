@@ -310,3 +310,34 @@ fn workspace_registration_policy_matches_the_whole_normalized_domain() {
     assert!(!settings.allows_registration("member@notexample.com"));
     assert!(!settings.allows_registration("member@sub.example.com"));
 }
+
+#[test]
+fn queued_collaboration_shares_immutable_history_and_preserves_json() {
+    let mut state = CollabState::new();
+    let mut page = Page::new("immutable", "Original", "");
+    page.blocks = vec![Block::new(
+        "body",
+        BlockKind::Paragraph,
+        "body".repeat(1_024),
+    )];
+    state.record_version(&page, "m-owner");
+
+    let queued = state.clone();
+    let original = &state.versions[0].snapshot;
+    let saved = &queued.versions[0].snapshot;
+    assert_eq!(original.as_ptr(), saved.as_ptr());
+    page.title = "Edited after enqueue".into();
+    state.record_version(&page, "m-owner");
+    assert_eq!(queued.versions.len(), 1);
+
+    let value = serde_json::to_value(&queued).unwrap();
+    let body = value["versions"][0]["snapshot"].as_str().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Page>(body).unwrap().title,
+        "Original"
+    );
+    assert_eq!(
+        serde_json::from_value::<CollabState>(value).unwrap(),
+        queued
+    );
+}

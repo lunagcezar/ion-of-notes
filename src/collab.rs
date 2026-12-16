@@ -15,6 +15,7 @@
 
 use crate::webhooks::{WebhookDelivery, WebhookEvent, WebhookSubscription};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Keep at most this many snapshots per page (newest first).
 pub const MAX_VERSIONS_PER_PAGE: usize = 50;
@@ -203,7 +204,7 @@ pub struct PageVersion {
     pub title: String,
     pub actor: String,
     pub updated_at: String,
-    pub snapshot: String,
+    pub snapshot: Arc<String>,
 }
 
 /// A page of the sync log: all changes after a cursor plus the new cursor.
@@ -545,7 +546,7 @@ impl CollabState {
 
     /// Store a page snapshot in version history.
     pub fn record_version(&mut self, page: &crate::model::Page, actor: &str) {
-        let snapshot = serde_json::to_string(page).unwrap_or_default();
+        let snapshot = Arc::new(serde_json::to_string(page).unwrap_or_default());
         let version = self
             .versions
             .iter()

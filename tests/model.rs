@@ -1057,3 +1057,33 @@ fn page_preview_bounds_unicode_and_rich_text() {
         page.plain_text().chars().take(220).collect::<String>()
     );
 }
+
+#[test]
+fn workspace_snapshot_shares_pages_until_a_page_is_edited() {
+    let mut workspace = Workspace::seed("snapshot");
+    let first = workspace.pages[0].id.clone();
+    let second = workspace.pages[1].id.clone();
+    let original = serde_json::to_value(&workspace).unwrap();
+    let snapshot = workspace.clone();
+
+    assert_eq!(
+        workspace.page(&first).unwrap().blocks.as_ptr(),
+        snapshot.page(&first).unwrap().blocks.as_ptr(),
+        "a queued snapshot must avoid copying the block tree"
+    );
+
+    workspace.page_mut(&first).unwrap().blocks[0].apply_plain_text("new content");
+    assert_eq!(serde_json::to_value(&snapshot).unwrap(), original);
+    assert_eq!(
+        workspace.page(&second).unwrap().blocks.as_ptr(),
+        snapshot.page(&second).unwrap().blocks.as_ptr()
+    );
+    assert_eq!(
+        workspace.page(&first).unwrap().blocks[0].plain_text(),
+        "new content"
+    );
+    assert_eq!(
+        serde_json::from_value::<Workspace>(original).unwrap(),
+        snapshot
+    );
+}

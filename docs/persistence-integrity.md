@@ -43,8 +43,10 @@ single-process mode. Use SQLite for multi-user or remote deployments.
 The desktop app enables one bounded background persistence worker for its
 local in-process transport. Page and block mutations wait for admission when
 the queue is full. The worker writes accepted jobs in order and drains the
-queue on shutdown. Full snapshot commits also use the worker and wait for the
-write result. Collaboration-only saves share the queue and wait for their
+queue on shutdown. Queued snapshots own their revision while sharing page
+data, the derived block lookup and immutable version JSON bodies. Edits copy
+shared page data on mutation. Full snapshot commits also use the worker
+and wait for the write result. Collaboration-only saves share the queue and wait for their
 result. They leave workspace revision and recovery status unchanged. A flush confirms the last durable workspace revision ahead of
 the barrier. No revision is returned before the worker confirms a write.
 The deadline covers admission and acknowledgment. A stopped worker, an

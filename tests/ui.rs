@@ -2113,7 +2113,7 @@ fn page_patch_undo_restores_only_the_edited_page() {
     entry.undo(&mut workspace);
     assert_eq!(
         workspace.page(&page_id).map(|page| page.title.clone()),
-        before.map(|page| page.title)
+        before.map(|page| page.title.clone())
     );
     entry.redo(&mut workspace);
     assert_eq!(

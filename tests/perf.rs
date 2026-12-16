@@ -128,6 +128,20 @@ fn measure(pages: usize, blocks_per_page: usize) {
     measure_hot_path("workspace and seed collab clone", || {
         (workspace.clone(), collab.clone())
     });
+    let mut history = collab;
+    let mut revision = first_page.clone();
+    for index in 0..ion_of_notes::collab::MAX_VERSIONS_PER_PAGE {
+        revision.title = format!("Revision {index}");
+        history.record_version(&revision, "m-owner");
+    }
+    measure_hot_path("workspace and populated collab clone", || {
+        (workspace.clone(), history.clone())
+    });
+    measure_hot_path("snapshot clone and one page edit", || {
+        let mut snapshot = workspace.clone();
+        snapshot.page_mut(&first).unwrap().blocks[0].apply_plain_text("edited");
+        snapshot
+    });
 
     println!("json size: {:.1} KiB", json.len() as f64 / 1024.0);
 }

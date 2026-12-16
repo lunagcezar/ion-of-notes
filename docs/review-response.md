@@ -200,7 +200,7 @@ resource authorization slice.
 | UI state and commands | Specs 229–233 cover search request identity, typed feature commands, borrowed projections, sidebar decomposition and account actions. |
 | UI consistency and accessibility | Specs 234–239 cover design tokens, controls, dialogs, form fields, navigational labels and accessible Library disclosure. See [desktop UI tests](../tests/ui.rs). |
 | Error handling and architecture enforcement | Specs 240 and 243 cover partial save acknowledgment, visible save errors and targeted [architecture tests](../tests/architecture.rs). |
-| Performance | Spec 241 bounds recent-page text and removes catalog rewrites after ordinary page edits. Queued workspace writes still deep-clone workspace and collaboration state. See the measured cost in the [performance roadmap](performance-roadmap.md). |
+| Performance | Spec 241 bounds recent-page text and removes catalog rewrites after ordinary page edits. Spec 246 shares page data, the block lookup and history bodies across queued revisions. See the measured cost in the [performance roadmap](performance-roadmap.md). |
 | Localization | Spec 244 translates desktop Server status at render time and checks its keys. Other UI surfaces with literal English remain candidates for incremental migration. |
 | Documentation | Spec 245 updates the current architecture, evidence and baselines. The [refactoring roadmap](refactoring-roadmap.md) records remaining work. |
 

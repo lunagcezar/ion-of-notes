@@ -25,7 +25,6 @@ artifact. The bounded excerpt has a model integration regression.
 - [x] Remove catalog writes from the routine page-only path.
 - [x] Run the full suite.
 
-The background worker still owns full snapshots for write jobs. Compact
-atomic adapter payloads require a compatible fallback for adapters whose
-page operation persists the whole document, as well as ordering and
-recovery coverage before that port can be changed.
+The background worker owns the full logical snapshots needed by each adapter.
+[Spec 246](spec-246-copy-on-write-persistence-snapshots.md) follows up on their
+preparation cost by sharing unchanged data across revisions.
