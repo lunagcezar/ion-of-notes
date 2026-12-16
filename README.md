@@ -1,5 +1,9 @@
 # ion-of-notes
 
+<p align="center">
+  <img src="docs/assets/app.png" alt="ion-of-notes main screen" width="100%" />
+</p>
+
 A self-hosted, local-first workspace for notes, pages and databases. Built
 independently in Rust with **eframe/egui** for the desktop window and
 **Axum/Tokio/Tower** for the optional HTTP/WebSocket server.
@@ -368,30 +372,30 @@ request limit.
 
 ## Configuration
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `ION_OF_NOTES_OWNER_PASSWORD` | unset (debug only: `change-me-now`) | Password for the seeded owner on the first SQLite run (environment fallback) |
-| `ION_OF_NOTES_OWNER_PASSWORD_FILE` | unset | File containing the owner password; used by Compose secrets |
-| `ION_OF_NOTES_ALLOW_DEFAULT_PASSWORD` | unset | `1` allows the development owner password in debug builds only |
-| `ION_OF_NOTES_ALLOW_INSECURE_SERVER` | unset | `1` allows an unauthenticated `NoAuthStore` server on a non-loopback address (isolated development only) |
-| `ION_OF_NOTES_TRUSTED_PROXIES` | loopback only | Comma-separated proxy IPs (or `*`) whose `X-Forwarded-For` / `X-Real-IP` are trusted |
-| `ION_OF_NOTES_POSTGRES_URL` | unset | Use PostgreSQL for workspace/collab/auth (build with `--features postgres`) |
-| `ION_OF_NOTES_REDIS_URL` | unset | Use Redis for shared rate limits (build with `--features redis`) |
-| `ION_OF_NOTES_BIND` | `127.0.0.1` | Host bind address published by `compose.yml` |
-| `ION_OF_NOTES_PORT` | `8787` | Host port published by `compose.yml` |
-| `ION_OF_NOTES_SHOW` | unset | Open one pictured UI state for screenshots |
-| `ION_OF_NOTES_LOCALE` | `en` | Initial locale (`en`, `pt-BR`, `eo`) |
-| `ION_OF_NOTES_OLLAMA_MODEL` | `llama3.2` / detected | Preferred Ollama model |
-| `ION_OF_NOTES_WEBHOOK_INTERVAL_SECS` | `30` | Webhook flush/retry worker interval |
-| `ION_OF_NOTES_EMAIL_FROM` | unset | Resend sender address on the authenticated server |
-| `RESEND_API_KEY_FILE` | unset | Path to the Resend API key file, including the Compose secret |
-| `RESEND_API_KEY` | unset | Optional direct Resend API key on the server, with precedence over the file |
-| `ION_OF_NOTES_DOMAIN` | unset | Public hostname for `compose.prod.yml` / Caddy |
-| `ION_OF_NOTES_IMAGE` | `ion-of-notes-server:local` | Image used by `compose.prod.yml` |
-| `ION_OF_NOTES_CADDYFILE` | `./deploy/Caddyfile` | Caddyfile mounted by `compose.prod.yml` |
-| `ION_OF_NOTES_BACKUP_RETENTION_DAYS` | `7` | Backup archive retention for the `backup` profile |
-| `OLLAMA_HOST` | `127.0.0.1:11434` | Ollama service host and port |
-| `RUST_LOG` | `info,tower_http=info` | Server tracing filter |
+| Variable                              | Default                             | Purpose                                                                                                  |
+| ------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `ION_OF_NOTES_OWNER_PASSWORD`         | unset (debug only: `change-me-now`) | Password for the seeded owner on the first SQLite run (environment fallback)                             |
+| `ION_OF_NOTES_OWNER_PASSWORD_FILE`    | unset                               | File containing the owner password; used by Compose secrets                                              |
+| `ION_OF_NOTES_ALLOW_DEFAULT_PASSWORD` | unset                               | `1` allows the development owner password in debug builds only                                           |
+| `ION_OF_NOTES_ALLOW_INSECURE_SERVER`  | unset                               | `1` allows an unauthenticated `NoAuthStore` server on a non-loopback address (isolated development only) |
+| `ION_OF_NOTES_TRUSTED_PROXIES`        | loopback only                       | Comma-separated proxy IPs (or `*`) whose `X-Forwarded-For` / `X-Real-IP` are trusted                     |
+| `ION_OF_NOTES_POSTGRES_URL`           | unset                               | Use PostgreSQL for workspace/collab/auth (build with `--features postgres`)                              |
+| `ION_OF_NOTES_REDIS_URL`              | unset                               | Use Redis for shared rate limits (build with `--features redis`)                                         |
+| `ION_OF_NOTES_BIND`                   | `127.0.0.1`                         | Host bind address published by `compose.yml`                                                             |
+| `ION_OF_NOTES_PORT`                   | `8787`                              | Host port published by `compose.yml`                                                                     |
+| `ION_OF_NOTES_SHOW`                   | unset                               | Open one pictured UI state for screenshots                                                               |
+| `ION_OF_NOTES_LOCALE`                 | `en`                                | Initial locale (`en`, `pt-BR`, `eo`)                                                                     |
+| `ION_OF_NOTES_OLLAMA_MODEL`           | `llama3.2` / detected               | Preferred Ollama model                                                                                   |
+| `ION_OF_NOTES_WEBHOOK_INTERVAL_SECS`  | `30`                                | Webhook flush/retry worker interval                                                                      |
+| `ION_OF_NOTES_EMAIL_FROM`             | unset                               | Resend sender address on the authenticated server                                                        |
+| `RESEND_API_KEY_FILE`                 | unset                               | Path to the Resend API key file, including the Compose secret                                            |
+| `RESEND_API_KEY`                      | unset                               | Optional direct Resend API key on the server, with precedence over the file                              |
+| `ION_OF_NOTES_DOMAIN`                 | unset                               | Public hostname for `compose.prod.yml` / Caddy                                                           |
+| `ION_OF_NOTES_IMAGE`                  | `ion-of-notes-server:local`         | Image used by `compose.prod.yml`                                                                         |
+| `ION_OF_NOTES_CADDYFILE`              | `./deploy/Caddyfile`                | Caddyfile mounted by `compose.prod.yml`                                                                  |
+| `ION_OF_NOTES_BACKUP_RETENTION_DAYS`  | `7`                                 | Backup archive retention for the `backup` profile                                                        |
+| `OLLAMA_HOST`                         | `127.0.0.1:11434`                   | Ollama service host and port                                                                             |
+| `RUST_LOG`                            | `info,tower_http=info`              | Server tracing filter                                                                                    |
 
 ### Preview states
 
@@ -523,27 +527,27 @@ eframe, JSON files or sockets.
 
 ## Documentation
 
-| Read | Why |
-| --- | --- |
-| [`docs/index.md`](docs/index.md) | Reading order and source-of-truth rules |
-| [`docs/architecture.md`](docs/architecture.md) | Layers, modules, request/persistence flows |
-| [`docs/deployment.md`](docs/deployment.md) | Container deployment, TLS, backups, secrets and upgrades |
-| [`docs/contributor-guide.md`](docs/contributor-guide.md) | SDD/TDD workflow and where code belongs |
-| [`docs/ui-guidelines.md`](docs/ui-guidelines.md) | Alignment, spacing and design constants |
-| [`docs/security-hardening.md`](docs/security-hardening.md) | Auth boundary, sessions, login limits and webhook egress |
-| [`docs/authorization.md`](docs/authorization.md) | Roles, capabilities and page access |
-| [`docs/persistence-integrity.md`](docs/persistence-integrity.md) | Atomic snapshots, failure reload and backup/restore |
-| [`docs/performance-roadmap.md`](docs/performance-roadmap.md) | Deferred performance/scale work and measurements |
-| [`docs/review-response.md`](docs/review-response.md) | Finding → response → spec → evidence map |
-| [`docs/refactoring-roadmap.md`](docs/refactoring-roadmap.md) | Implemented and deferred general refactors |
-| [`docs/testing.md`](docs/testing.md) | Test strategy, crates and fakes |
-| [`docs/glossary.md`](docs/glossary.md) | Shared vocabulary |
-| [`docs/api-contract.md`](docs/api-contract.md) | Implemented v1/v2 routes and WebSocket messages |
-| [`docs/public-api-analysis.md`](docs/public-api-analysis.md) | Public API analysis and v2 roadmap |
-| [`docs/clean-room.md`](docs/clean-room.md) | Allowed sources, evidence levels, stop conditions |
-| [`docs/review-findings.md`](docs/review-findings.md) | Review findings and follow-ups |
-| [`spec/README.md`](spec/README.md) | Spec index and status |
-| [`AGENTS.md`](AGENTS.md) | Working rules for agents and contributors |
+| Read                                                             | Why                                                      |
+| ---------------------------------------------------------------- | -------------------------------------------------------- |
+| [`docs/index.md`](docs/index.md)                                 | Reading order and source-of-truth rules                  |
+| [`docs/architecture.md`](docs/architecture.md)                   | Layers, modules, request/persistence flows               |
+| [`docs/deployment.md`](docs/deployment.md)                       | Container deployment, TLS, backups, secrets and upgrades |
+| [`docs/contributor-guide.md`](docs/contributor-guide.md)         | SDD/TDD workflow and where code belongs                  |
+| [`docs/ui-guidelines.md`](docs/ui-guidelines.md)                 | Alignment, spacing and design constants                  |
+| [`docs/security-hardening.md`](docs/security-hardening.md)       | Auth boundary, sessions, login limits and webhook egress |
+| [`docs/authorization.md`](docs/authorization.md)                 | Roles, capabilities and page access                      |
+| [`docs/persistence-integrity.md`](docs/persistence-integrity.md) | Atomic snapshots, failure reload and backup/restore      |
+| [`docs/performance-roadmap.md`](docs/performance-roadmap.md)     | Deferred performance/scale work and measurements         |
+| [`docs/review-response.md`](docs/review-response.md)             | Finding → response → spec → evidence map                 |
+| [`docs/refactoring-roadmap.md`](docs/refactoring-roadmap.md)     | Implemented and deferred general refactors               |
+| [`docs/testing.md`](docs/testing.md)                             | Test strategy, crates and fakes                          |
+| [`docs/glossary.md`](docs/glossary.md)                           | Shared vocabulary                                        |
+| [`docs/api-contract.md`](docs/api-contract.md)                   | Implemented v1/v2 routes and WebSocket messages          |
+| [`docs/public-api-analysis.md`](docs/public-api-analysis.md)     | Public API analysis and v2 roadmap                       |
+| [`docs/clean-room.md`](docs/clean-room.md)                       | Allowed sources, evidence levels, stop conditions        |
+| [`docs/review-findings.md`](docs/review-findings.md)             | Review findings and follow-ups                           |
+| [`spec/README.md`](spec/README.md)                               | Spec index and status                                    |
+| [`AGENTS.md`](AGENTS.md)                                         | Working rules for agents and contributors                |
 
 ## Current limitations
 
@@ -619,16 +623,3 @@ directly to the public internet without TLS termination, a reverse proxy,
 backups and a security review. The development owner password must not be used
 in production; set `secrets/owner_password.txt` (or
 `ION_OF_NOTES_OWNER_PASSWORD`) before the first SQLite run.
-
-
-
-
-
-
-
-
-
-
-
-
-
