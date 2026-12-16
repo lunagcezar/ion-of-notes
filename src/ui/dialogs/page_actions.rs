@@ -28,8 +28,17 @@ pub(crate) fn render_page_actions(
     let Some(page) = ws.page(&view.current_page) else {
         return;
     };
-    let screen = ctx.viewport_rect();
     let submenu_open = egui::Popup::is_any_open(ctx);
+    if !submenu_open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        commands.push(Command::ClosePageActions);
+        if let Some(focus) =
+            ctx.data(|data| data.get_temp::<egui::Id>(egui::Id::unique("page_actions_focus")))
+        {
+            ctx.memory_mut(|memory| memory.request_focus(focus));
+        }
+        return;
+    }
+    let screen = ctx.viewport_rect();
     let anchor =
         ctx.data(|data| data.get_temp::<egui::Rect>(egui::Id::unique("page_actions_anchor")));
     let position = anchor.map_or(

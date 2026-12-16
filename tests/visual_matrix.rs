@@ -220,6 +220,345 @@ fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales()
     }
 }
 
+#[test]
+fn menu_resize_escape_focus_and_dialog_language_changes_stay_usable() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+
+    ion_of_notes::i18n::set_locale("en");
+    let mut workspace = Workspace::seed("Interaction matrix");
+    workspace.settings.landing_page = Some("p-home".into());
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let mut render = |events, screen: Rect| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let click = |target_node| {
+        Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: None,
+        })
+    };
+    let trigger = |output: &egui::FullOutput, name: &str| {
+        output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::Button && node.label() == Some(name))
+            .unwrap_or_else(|| panic!("missing {name}"))
+            .0
+    };
+
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1024.0, 730.0));
+    render(vec![], screen);
+    let more_label = ion_of_notes::i18n::t("more");
+    let more = trigger(&render(vec![], screen), &more_label);
+    render(vec![click(more)], screen);
+    render(vec![], screen);
+    let open = render(vec![], screen);
+    let copy_link = ion_of_notes::i18n::t("copy_link");
+    let open_rect = visible_text(&open, screen, &copy_link);
+
+    let smaller = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(900.0, 620.0));
+    let resized = render(vec![], smaller);
+    let resized_rect = visible_text(&resized, smaller, &copy_link);
+    assert!(smaller.contains_rect(open_rect));
+    assert!(smaller.contains_rect(resized_rect));
+
+    render(
+        vec![Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+        smaller,
+    );
+    render(vec![], smaller);
+    let closed = render(vec![], smaller);
+    assert!(
+        !closed
+            .shapes
+            .iter()
+            .any(|shape| { text_rect(&shape.shape, &copy_link).is_some() })
+    );
+    let focus = closed.platform_output.accesskit_update.unwrap().focus;
+    assert_eq!(focus, more, "Escape should restore trigger focus");
+
+    render(shortcut(Key::Comma, false), smaller);
+    render(vec![Event::ModifiersChanged(Modifiers::NONE)], smaller);
+    render(vec![], smaller);
+    let settings = render(vec![], smaller);
+    let preferences = settings
+        .platform_output
+        .accesskit_update
+        .unwrap()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| {
+            node.role() == Role::Tab && node.label() == Some(&ion_of_notes::i18n::t("preferences"))
+        })
+        .expect("named preferences tab")
+        .0;
+    render(vec![click(preferences)], smaller);
+    ion_of_notes::i18n::set_locale("pt-BR");
+    let localized = render(vec![], smaller);
+    visible_text(
+        &localized,
+        smaller,
+        &ion_of_notes::i18n::ui_text("Appearance"),
+    );
+    ion_of_notes::i18n::set_locale("en");
+}
+
+#[test]
+fn deep_sidebar_tree_stays_aligned_and_truncated_across_scale() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    use ion_of_notes::model::Page;
+
+    ion_of_notes::i18n::set_locale("en");
+    let mut workspace = Workspace::new("Deep tree matrix");
+    for depth in 0..7 {
+        let title = format!(
+            "Deeply nested page level {depth} with a title long enough to require truncation"
+        );
+        let mut page = Page::new(format!("depth-{depth}"), title, "");
+        if depth > 0 {
+            page.parent = Some(format!("depth-{}", depth - 1));
+        }
+        workspace.add_page(page).unwrap();
+    }
+    workspace.settings.landing_page = Some("depth-0".into());
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000.0, 700.0));
+    let mut render = |events, scale: f32| {
+        let mut input = egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .native_pixels_per_point = Some(scale);
+        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
+        output.textures_delta.clear();
+        output
+    };
+    let click_at = |render: &mut dyn FnMut(Vec<Event>, f32) -> egui::FullOutput,
+                    point: egui::Pos2,
+                    scale: f32| {
+        let button = |pressed| Event::PointerButton {
+            pos: point,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        render(vec![Event::PointerMoved(point)], scale);
+        render(vec![button(true)], scale);
+        render(vec![button(false)], scale);
+        render(vec![], scale)
+    };
+    let find_prefix = |output: &egui::FullOutput, prefix: &str| {
+        output.shapes.iter().find_map(|shape| {
+            shape_text_prefix(&shape.shape, prefix).map(|(_, rect)| (shape.clip_rect, rect))
+        })
+    };
+
+    for _ in 0..20 {
+        render(vec![], 1.0);
+    }
+    for depth in 0..5 {
+        let output = render(vec![], 1.0);
+        let (_, label) = find_prefix(&output, &format!("Deeply nested page level {depth}"))
+            .unwrap_or_else(|| panic!("level {depth} not visible before expanding"));
+        let point = egui::pos2(label.left() - 12.0, label.center().y);
+        click_at(&mut render, point, 1.0);
+    }
+    let expanded = render(vec![], 1.0);
+    let (clip, rect) = find_prefix(&expanded, "Deeply nested page level 5")
+        .expect("level 5 appears after expanding its parent");
+    assert!(rect.left() >= 0.0 && rect.right() <= 270.0);
+    assert!(screen.expand(1.0).contains_rect(rect));
+    assert!(clip.expand(1.0).contains_rect(rect));
+
+    for _ in 0..4 {
+        render(vec![], 1.5);
+    }
+    let scaled = render(vec![], 1.5);
+    let (_, label) = find_prefix(&scaled, "Deeply nested page level 5")
+        .expect("level 5 remains visible at increased scale");
+    click_at(
+        &mut render,
+        egui::pos2(label.left() - 12.0, label.center().y),
+        1.5,
+    );
+    let final_frame = render(vec![], 1.5);
+    let (scaled_clip, scaled_label) = find_prefix(&final_frame, "Deeply nested page level 6")
+        .expect("deepest page remains reachable at increased scale");
+    assert!(scaled_label.left() >= 0.0 && scaled_label.right() <= 270.0);
+    assert!(screen.expand(1.0).contains_rect(scaled_label));
+    assert!(scaled_clip.width() > 0.0 && scaled_clip.intersects(scaled_label));
+}
+
+fn shape_text_prefix<'a>(shape: &'a Shape, prefix: &str) -> Option<(&'a str, Rect)> {
+    match shape {
+        Shape::Vec(children) => children
+            .iter()
+            .find_map(|shape| shape_text_prefix(shape, prefix)),
+        Shape::Text(text) if text.galley.text().starts_with(prefix) => Some((
+            text.galley.text(),
+            text.galley.mesh_bounds.translate(text.pos.to_vec2()),
+        )),
+        _ => None,
+    }
+}
+
+#[test]
+fn save_failure_keeps_document_content_and_retry_accessible() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    use egui::accesskit::Role;
+    use ion_of_notes::store::WorkspaceStore;
+    use std::time::{Duration, Instant};
+
+    struct FailingStore;
+
+    impl WorkspaceStore for FailingStore {
+        fn persist(&self, _: &Workspace) -> std::io::Result<()> {
+            Err(std::io::Error::other("simulated save failure"))
+        }
+    }
+
+    ion_of_notes::i18n::set_locale("en");
+    let mut workspace = Workspace::seed("Save failure matrix");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().title = "Editable document".into();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_store(
+        workspace.clone(),
+        FailingStore,
+    ))));
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut app = NotionApp::with_client(&cc, None, client, workspace);
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000.0, 700.0));
+    let clock = std::cell::Cell::new(0.0);
+    let mut render = |events| {
+        clock.set(clock.get() + 0.5);
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                time: Some(clock.get()),
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let initial = render(vec![]);
+    let title = initial
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            text_rect(&shape.shape, "Editable document")
+                .filter(|rect| rect.left() > 300.0 && rect.height() > 20.0)
+        })
+        .max_by(|left, right| left.height().total_cmp(&right.height()))
+        .expect("page title in editor");
+    let point = title.center();
+    for pressed in [true, false] {
+        render(vec![
+            Event::PointerMoved(point),
+            Event::PointerButton {
+                pos: point,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            },
+        ]);
+    }
+    render(vec![
+        Event::ModifiersChanged(Modifiers {
+            ctrl: true,
+            command: true,
+            ..Modifiers::NONE
+        }),
+        Event::Key {
+            key: Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers {
+                ctrl: true,
+                command: true,
+                ..Modifiers::NONE
+            },
+        },
+        Event::Text("Editable document failed save".into()),
+    ]);
+    render(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut failed = render(vec![]);
+    loop {
+        let found = failed
+            .shapes
+            .iter()
+            .any(|shape| text_rect(&shape.shape, "Local changes could not be saved.").is_some());
+        if found {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "save failure status did not appear"
+        );
+        failed = render(vec![]);
+        std::thread::yield_now();
+    }
+    visible_text(&failed, screen, "Local changes could not be saved.");
+    visible_text(&failed, screen, "Editable document failed save");
+    visible_text(&failed, screen, "Projects");
+    let nodes = failed.platform_output.accesskit_update.unwrap().nodes;
+    assert!(
+        nodes.iter().any(|(_, node)| {
+            node.role() == Role::Button
+                && node.label() == Some(&ion_of_notes::i18n::ui_text("Retry save"))
+        }),
+        "failed save must keep the retry action accessible"
+    );
+}
+
 #[cfg(debug_assertions)]
 #[test]
 fn development_gallery_uses_accessible_actions_and_dialogs() {

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 289: Expand the desktop visual matrix with overlay resize, Escape focus restoration, save-failure accessibility and deep-tree scale regressions.
+
 - Spec 288: Run platform-specific session privacy tests in the release matrix, protect the Windows session DACL from inheritance and verify each runner's targets.
 
 - Spec 284: Localize dynamic import and recovery messages across all locales and render recovery screens with shared controls.

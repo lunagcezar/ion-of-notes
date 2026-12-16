@@ -244,8 +244,14 @@ fn render_page_bar(
     let more =
         glyph_button(&mut actions_ui, size, palette, draw_ellipsis).on_hover_text(&more_label);
     more.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, more.enabled(), &more_label));
-    ui.data_mut(|data| data.insert_temp(egui::Id::unique("page_actions_anchor"), more.rect));
-    if more.clicked() {
+    let clicked = more.clicked();
+    ui.data_mut(|data| {
+        data.insert_temp(egui::Id::unique("page_actions_anchor"), more.rect);
+        if clicked {
+            data.insert_temp(egui::Id::unique("page_actions_focus"), more.id);
+        }
+    });
+    if clicked {
         commands.push(Command::OpenPageActions);
     }
 }

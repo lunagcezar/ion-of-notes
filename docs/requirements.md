@@ -853,6 +853,11 @@ platform: Unix writes mode `0600`, and Windows writes a protected DACL with
 only the current user ACE and no inherited entries. The release assurance
 matrix compiles and runs the matching platform test on each runner.
 
+Desktop interaction regressions cover menu and dialog geometry during resize
+and language changes, Escape closing a page popover and returning focus to its
+trigger, save-failure content and retry accessibility, and deep sidebar tree
+alignment and clipping at increased scale.
+
 Recent import, workspace-operation and recovery messages use the locale
 catalog, including named parameters and singular/plural selection. Every
 desktop `ui_text` literal has an explicit key in English, Portuguese (Brazil)
