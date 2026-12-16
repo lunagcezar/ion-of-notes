@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 256: Expose shared tab names and selected states, keep Enter available to focused controls, and label and focus clearable fields.
+
 - Spec 255: Enforce title read-only behavior on locked pages and expand the shared widget and catalog architecture checks.
 
 - Spec 254: Share loading, failed and empty member directory states across desktop surfaces, with a common retry action.

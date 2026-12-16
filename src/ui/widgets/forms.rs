@@ -69,7 +69,14 @@ pub(in crate::ui) fn input_field(
         Vec2::splat(SPACE_12),
     );
     let clear = ui.interact(clear_rect, response.id.with("clear"), Sense::click());
-    if clear.hovered() {
+    clear.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            clear.enabled(),
+            crate::i18n::ui_text("Clear field"),
+        )
+    });
+    if clear.hovered() || clear.has_focus() {
         ui.painter()
             .rect_filled(clear_rect, CornerRadius::same(ROW_RADIUS), palette.selected);
     }

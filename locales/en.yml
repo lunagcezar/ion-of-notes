@@ -603,3 +603,4 @@ en:
   ui_no_workspace_members: "No workspace members."
   ui_could_not_load_workspace_members: "Could not load workspace members."
   ui_retry_directory: "Retry directory"
+  ui_clear_field: "Clear field"

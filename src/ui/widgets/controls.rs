@@ -325,13 +325,25 @@ fn button_with_detail(
         } else {
             button = button.min_size(Vec2::new(0.0, height));
         }
-        ui.add(
+        let response = ui.add(
             button
                 .truncate()
                 .selected(selected)
                 .frame_when_inactive(primary || selected || dropdown)
                 .corner_radius(CornerRadius::same(radius)),
-        )
+        );
+        if matches!(style, ButtonStyle::Tab(_) | ButtonStyle::AnimatedTab { .. }) {
+            let accessible_label =
+                detail.map_or_else(|| label.to_owned(), |detail| format!("{label} {detail}"));
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Tab, response.enabled(), &accessible_label)
+            });
+            ui.ctx().accesskit_node_builder(response.id, |node| {
+                node.clear_toggled();
+                node.set_selected(selected);
+            });
+        }
+        response
     })
     .inner
 }

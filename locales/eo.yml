@@ -603,3 +603,4 @@ eo:
   ui_no_workspace_members: "Neniu membro en la laborspaco."
   ui_could_not_load_workspace_members: "Ne eblis ŝargi membrojn de la laborspaco."
   ui_retry_directory: "Reprovi la membraron"
+  ui_clear_field: "Vakigi kampon"

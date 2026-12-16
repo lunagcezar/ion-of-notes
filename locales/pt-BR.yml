@@ -603,3 +603,4 @@ pt-BR:
   ui_no_workspace_members: "Nenhum membro no workspace."
   ui_could_not_load_workspace_members: "Não foi possível carregar os membros do workspace."
   ui_retry_directory: "Tentar carregar o diretório novamente"
+  ui_clear_field: "Limpar campo"

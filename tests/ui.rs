@@ -4259,3 +4259,76 @@ fn locked_page_title_resists_direct_text_input() {
     render(vec![egui::Event::Text(" forbidden".into())]);
     preview_page_title(&render(vec![]), "Locked document");
 }
+
+#[test]
+fn icon_picker_exposes_tabs_and_restores_filter_focus_after_clearing() {
+    use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+    let mut workspace = Workspace::seed("Picker accessibility");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().icon = "🚀".to_owned();
+    let (ctx, mut render) = desktop_preview(workspace, 930.0);
+    ctx.enable_accesskit();
+    render(vec![]);
+    let page = render(vec![]);
+    let icon = page
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "🚀"))
+        .max_by(|a, b| a.galley.size().y.total_cmp(&b.galley.size().y))
+        .unwrap();
+    click_preview(&mut render, icon.pos + icon.galley.rect.center().to_vec2());
+
+    let filter = preview_text(
+        &render(vec![]),
+        &ion_of_notes::i18n::ui_text("Filter emoji…"),
+    );
+    click_preview(&mut render, filter);
+    render(vec![egui::Event::Text("cat".into())]);
+    let picker = render(vec![]);
+    let tree = picker.platform_output.accesskit_update.unwrap();
+    let filter_focus = tree.focus;
+    let clear = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::Button && node.label() == Some("Clear field"))
+        .expect("named clear action")
+        .0;
+    let tab = |label| {
+        tree.nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::Tab && node.label() == Some(label))
+            .expect("named tab")
+    };
+
+    assert_eq!(tab("Emoji").1.is_selected(), Some(true));
+    assert_eq!(tab("Upload").1.is_selected(), Some(false));
+    let upload = tab("Upload").0;
+
+    let action = |action, target_node| {
+        egui::Event::AccessKitActionRequest(ActionRequest {
+            action,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: None,
+        })
+    };
+    let result = render(vec![action(Action::Click, clear)]);
+    assert_eq!(
+        result.platform_output.accesskit_update.unwrap().focus,
+        filter_focus
+    );
+    render(vec![action(Action::Focus, upload)]);
+    render(vec![egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    let tree = render(vec![]).platform_output.accesskit_update.unwrap();
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|(id, node)| *id == upload && node.is_selected() == Some(true))
+    );
+}

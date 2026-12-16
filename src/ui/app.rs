@@ -1094,7 +1094,8 @@ impl eframe::App for NotionApp {
             data.get_temp::<bool>(egui::Id::unique("block_editor_focused"))
                 .unwrap_or(false)
         });
-        let (actions, consumed) = collect_shortcuts(&ctx, popup_open, block_editor_focused);
+        let switcher_open = self.new_tab_open || self.search.open;
+        let (actions, consumed) = collect_shortcuts(&ctx, switcher_open, block_editor_focused);
         if !consumed.is_empty() {
             ctx.input_mut(|i| {
                 i.events.retain(|event| match event {

@@ -532,3 +532,8 @@ expand, open, and context actions.
 The Library disclosure exposes its current expansion state and a matching
 accessible name. Desktop interaction tests exercise the accessibility action
 at two viewport widths through the normal frame loop.
+
+Shared tabs expose their full accessible name and selected state, including
+when an animated tab displays only its icon. Enter and Space activate the
+focused tab. A clearable field gives its clear action a localized name and
+returns keyboard focus to the field after activation.

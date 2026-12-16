@@ -83,7 +83,7 @@ fn key_name(key: egui::Key) -> &'static str {
 /// consume so they do not also reach a focused `TextEdit`.
 pub(super) fn collect_shortcuts(
     ctx: &egui::Context,
-    popup_open: bool,
+    switcher_open: bool,
     block_editor_focused: bool,
 ) -> (Vec<Action>, Vec<(egui::Key, egui::Modifiers)>) {
     // Read the frame's trusted input context together with the events. A key
@@ -135,13 +135,13 @@ pub(super) fn collect_shortcuts(
             continue;
         }
         let name = key_name(key);
-        // Enter / arrow keys are navigation only while a popover is open;
-        // otherwise they must remain available to text editors.
+        // Search and new-tab switchers own global row navigation. Other
+        // surfaces leave these keys to their focused controls.
         let popup_only = matches!(name, "enter" | "arrowup" | "arrowdown")
             && !modifiers.ctrl
             && !modifiers.shift
             && !modifiers.alt;
-        if popup_only && !popup_open {
+        if popup_only && !switcher_open {
             continue;
         }
         // Ctrl+K inside a focused block editor is the inline "add link"
