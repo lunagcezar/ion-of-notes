@@ -794,6 +794,11 @@ Save confirmations, errors and pending durability feedback belong to the
 active desktop workspace session. A newly installed workspace begins with
 fresh save status.
 
+Page history snapshots encode lazily but propagate encoding failures
+explicitly. A failed encoding never becomes an empty persisted snapshot;
+the in-memory revision remains restorable while serialization reports the
+error.
+
 A full snapshot submitted by the local editor waits for storage on the
 ordered persistence worker. The catalog records that snapshot only after
 the worker confirms its revision. Synchronous HTTP replacement reports

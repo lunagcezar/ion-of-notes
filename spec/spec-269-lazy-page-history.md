@@ -33,3 +33,6 @@ could only be accessed as a string. Direct restoration from the new
 snapshot and the legacy JSON round trip passed, along with the full Cargo
 suite. The release measurements include the higher first full encoding
 cost and the lower append and retained-memory costs.
+
+Status note (spec-282): encoding failures are now returned explicitly through
+`PageSnapshot::encoded` and never cached as an empty JSON string.

@@ -1,11 +1,29 @@
 //! Preserve page history without serializing the full page during an edit.
 
-use std::ops::Deref;
+use std::fmt;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::model::Page;
+
+/// The historical page could not be encoded as its persisted JSON string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotEncodingError(String);
+
+impl SnapshotEncodingError {
+    pub fn message(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for SnapshotEncodingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "could not encode page snapshot: {}", self.0)
+    }
+}
+
+impl std::error::Error for SnapshotEncodingError {}
 
 /// A page revision whose persisted representation is a JSON string.
 #[derive(Debug)]
@@ -15,7 +33,7 @@ pub struct PageSnapshot(SnapshotContent);
 enum SnapshotContent {
     Page {
         page: Page,
-        json: OnceLock<Box<str>>,
+        json: OnceLock<Result<Box<str>, SnapshotEncodingError>>,
     },
     Json(Box<str>),
 }
@@ -36,29 +54,31 @@ impl PageSnapshot {
     }
 
     /// Encode the immutable page once for stores and API responses.
-    pub fn as_str(&self) -> &str {
+    ///
+    /// A failure is returned explicitly; it is never replaced by an empty
+    /// persisted snapshot while the in-memory page remains recoverable.
+    pub fn encoded(&self) -> Result<&str, SnapshotEncodingError> {
         match &self.0 {
-            SnapshotContent::Page { page, json } => json.get_or_init(|| {
-                serde_json::to_string(page)
-                    .unwrap_or_default()
-                    .into_boxed_str()
-            }),
-            SnapshotContent::Json(json) => json,
+            SnapshotContent::Page { page, json } => {
+                let cached = json.get_or_init(|| {
+                    serde_json::to_string(page)
+                        .map(String::into_boxed_str)
+                        .map_err(|error| SnapshotEncodingError(error.to_string()))
+                });
+                cached.as_deref().map_err(Clone::clone)
+            }
+            SnapshotContent::Json(json) => Ok(json),
         }
-    }
-}
-
-impl Deref for PageSnapshot {
-    type Target = str;
-
-    fn deref(&self) -> &Self::Target {
-        self.as_str()
     }
 }
 
 impl PartialEq for PageSnapshot {
     fn eq(&self, other: &Self) -> bool {
-        self.as_str() == other.as_str()
+        match (self.encoded(), other.encoded()) {
+            (Ok(left), Ok(right)) => left == right,
+            (Err(left), Err(right)) => left == right,
+            _ => false,
+        }
     }
 }
 
@@ -66,7 +86,8 @@ impl Eq for PageSnapshot {}
 
 impl Serialize for PageSnapshot {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
+        let encoded = self.encoded().map_err(serde::ser::Error::custom)?;
+        serializer.serialize_str(encoded)
     }
 }
 

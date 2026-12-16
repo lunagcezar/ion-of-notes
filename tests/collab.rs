@@ -334,8 +334,14 @@ fn queued_collaboration_shares_immutable_history_and_preserves_json() {
     assert_eq!(live.title, "Original");
     assert_eq!(live.blocks[0].text.as_ptr(), page.blocks[0].text.as_ptr());
 
+    let encoded = saved.encoded().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Page>(encoded).unwrap().title,
+        "Original"
+    );
     let value = serde_json::to_value(&queued).unwrap();
     let body = value["versions"][0]["snapshot"].as_str().unwrap();
+    assert_eq!(body, encoded);
     assert_eq!(
         serde_json::from_str::<Page>(body).unwrap().title,
         "Original"
@@ -343,4 +349,19 @@ fn queued_collaboration_shares_immutable_history_and_preserves_json() {
     let stored = serde_json::from_value::<CollabState>(value).unwrap();
     assert_eq!(stored.versions[0].snapshot.restore_page().unwrap(), live);
     assert_eq!(stored, queued);
+}
+
+#[test]
+fn history_snapshot_keeps_raw_legacy_json_and_reports_restore_errors() {
+    let mut state = CollabState::new();
+    state.record_version(&Page::new("legacy", "Legacy snapshot", ""), "m-owner");
+    let mut value = serde_json::to_value(&state).unwrap();
+    value["versions"][0]["snapshot"] = serde_json::json!("not a page document");
+    let stored: CollabState = serde_json::from_value(value).unwrap();
+    let snapshot = &stored.versions[0].snapshot;
+
+    assert!(snapshot.restore_page().is_err());
+    assert_eq!(snapshot.encoded().unwrap(), "not a page document");
+    assert!(serde_json::to_value(&stored).is_ok());
+    assert!(!stored.versions[0].snapshot.encoded().unwrap().is_empty());
 }

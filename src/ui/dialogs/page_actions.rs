@@ -342,7 +342,10 @@ fn snapshot_preview(snapshot: &PageSnapshot) -> String {
                 format!("{}\n\n{}", page.title, body)
             }
         }
-        Err(_) => snapshot.chars().take(220).collect(),
+        Err(_) => snapshot
+            .encoded()
+            .map(|encoded| encoded.chars().take(220).collect())
+            .unwrap_or_else(|error| error.to_string()),
     }
 }
 

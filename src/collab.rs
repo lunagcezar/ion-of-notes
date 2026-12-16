@@ -31,7 +31,7 @@ pub use export::{
     export_tree, export_workspace_content, page_markdown, people_csv, people_markdown,
 };
 
-pub use page_snapshot::PageSnapshot;
+pub use page_snapshot::{PageSnapshot, SnapshotEncodingError};
 
 /// Role of an account inside a workspace. Mirrors the "Membership Type" field
 /// of a People entry (e.g. "Workspace owner").
