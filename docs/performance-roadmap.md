@@ -345,5 +345,21 @@ This is a single release run on the same Windows host. Cold and warm JSON
 saves include the workspace document, and SQLite saves include the
 normalized workspace rows plus the single collaboration JSON column. The
 difference between cold and warm measures the deferred snapshot encoding
-and caching cost; incremental version storage remains a separate decision
-because it requires a migration and compatibility contract.
+and caching cost.
+
+### 3.10 Incremental SQLite history versions (spec-286)
+
+SQLite now writes each page version to a `collab_versions` row and keeps the
+metadata document free of snapshots. Legacy JSON versions load unchanged and
+migrate on the next persist. The same release fixture after this change:
+
+| Operation | Spec-285 | Spec-286 |
+| --- | ---: | ---: |
+| SQLite database | 125,235,200 B | 111,796,224 B |
+| SQLite cold history persist | 3,124.8 ms | 2,444.6 ms |
+| SQLite warm history persist | 837.4 ms | 226.1 ms |
+| SQLite history load | 645.9 ms | 284.6 ms |
+
+The JSON adapter still writes its full history document (cold 1,191.7 ms,
+warm 758.1 ms in this run). Incremental JSON history storage remains future
+work if the JSON adapter becomes a production-scale target.

@@ -801,6 +801,12 @@ error. The opt-in release benchmark measures cold and warm whole-document
 history persistence through the JSON and SQLite save paths separately from
 append, including retained cached bytes and document/database size.
 
+SQLite stores page history revisions in incremental `collab_versions` rows
+while keeping the external version contract and 50-version retention. Legacy
+collaboration JSON versions load unchanged and migrate into rows on the next
+persist; pruning deletes rows in the same transaction, and snapshot encoding
+errors propagate through the write.
+
 A full snapshot submitted by the local editor waits for storage on the
 ordered persistence worker. The catalog records that snapshot only after
 the worker confirms its revision. Synchronous HTTP replacement reports

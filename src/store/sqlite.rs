@@ -6,7 +6,7 @@
 //! same.
 
 use crate::auth::{Account, AuthStore, Session};
-use crate::collab::CollabState;
+use crate::collab::{CollabState, PageSnapshot, PageVersion};
 use crate::lock::LockExt;
 use crate::model::{
     Block, CommentDto, DataSource, Database, FileUpload, Page, View, Workspace, WorkspaceSettings,
@@ -237,14 +237,101 @@ fn refresh_positions(connection: &Connection, workspace: &Workspace) -> rusqlite
 }
 
 fn write_collab(connection: &Connection, collab: &CollabState, now: &str) -> rusqlite::Result<()> {
-    let json = serde_json::to_string(collab)
+    let mut metadata = collab.clone();
+    metadata.versions.clear();
+    let json = serde_json::to_string(&metadata)
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
     connection.execute(
         "INSERT INTO collab (id, json, updated_at) VALUES (1, ?1, ?2)
          ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
         params![json, now],
     )?;
+    sync_collab_versions(connection, &collab.versions)
+}
+
+fn sync_collab_versions(connection: &Connection, versions: &[PageVersion]) -> rusqlite::Result<()> {
+    let mut stored = std::collections::HashSet::new();
+    {
+        let mut statement = connection.prepare("SELECT page_id, version FROM collab_versions")?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as u64))
+        })?;
+        for row in rows {
+            stored.insert(row?);
+        }
+    }
+    let current: std::collections::HashSet<(String, u64)> = versions
+        .iter()
+        .map(|version| (version.page_id.clone(), version.version))
+        .collect();
+    for (page_id, version) in stored.difference(&current) {
+        connection.execute(
+            "DELETE FROM collab_versions WHERE page_id = ?1 AND version = ?2",
+            params![page_id, *version as i64],
+        )?;
+    }
+    for version in versions {
+        let key = (version.page_id.clone(), version.version);
+        if stored.contains(&key) {
+            continue;
+        }
+        let snapshot = version
+            .snapshot
+            .encoded()
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+        connection.execute(
+            "INSERT INTO collab_versions
+             (page_id, version, title, actor, updated_at, snapshot)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                version.page_id,
+                version.version as i64,
+                version.title,
+                version.actor,
+                version.updated_at,
+                snapshot
+            ],
+        )?;
+    }
     Ok(())
+}
+
+fn read_collab_versions(connection: &Connection) -> rusqlite::Result<Vec<PageVersion>> {
+    let mut statement = connection.prepare(
+        "SELECT page_id, version, title, actor, updated_at, snapshot
+         FROM collab_versions ORDER BY id",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, i64>(1)? as u64,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
+        ))
+    })?;
+    let mut versions = Vec::new();
+    for row in rows {
+        let (page_id, version, title, actor, updated_at, snapshot) = row?;
+        let snapshot: PageSnapshot = serde_json::from_value(serde_json::Value::String(snapshot))
+            .map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    5,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+        versions.push(PageVersion {
+            version,
+            page_id,
+            title,
+            actor,
+            updated_at,
+            snapshot: Arc::new(snapshot),
+        });
+    }
+    Ok(versions)
 }
 
 fn read_pages(connection: &Connection) -> rusqlite::Result<Vec<Page>> {
@@ -460,6 +547,16 @@ fn configure_connection(connection: &Connection) -> io::Result<()> {
              json TEXT NOT NULL,
              updated_at TEXT NOT NULL
          );
+         CREATE TABLE IF NOT EXISTS collab_versions (
+             id INTEGER PRIMARY KEY AUTOINCREMENT,
+             page_id TEXT NOT NULL,
+             version INTEGER NOT NULL,
+             title TEXT NOT NULL,
+             actor TEXT NOT NULL,
+             updated_at TEXT NOT NULL,
+             snapshot TEXT NOT NULL,
+             UNIQUE(page_id, version)
+         );
          CREATE TABLE IF NOT EXISTS accounts (
              id TEXT PRIMARY KEY,
              member_id TEXT NOT NULL,
@@ -560,18 +657,23 @@ impl SqliteStore {
         })
     }
 
-    /// Load the collaboration document, if present.
+    /// Load the collaboration document, including incrementally stored versions.
     pub fn load_collab(&self) -> io::Result<Option<CollabState>> {
         let json: Option<String> = self.with_connection(|connection| {
             connection
                 .query_row("SELECT json FROM collab WHERE id = 1", [], |row| row.get(0))
                 .optional()
         })?;
-        json.map(|json| {
-            serde_json::from_str(&json)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-        })
-        .transpose()
+        let Some(json) = json else {
+            return Ok(None);
+        };
+        let mut state: CollabState = serde_json::from_str(&json)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let versions = self.with_connection(read_collab_versions)?;
+        if !versions.is_empty() {
+            state.versions = versions;
+        }
+        Ok(Some(state))
     }
 
     fn with_connection<T>(
@@ -659,14 +761,11 @@ impl WorkspaceStore for SqliteStore {
 
 impl CollabStore for SqliteStore {
     fn persist(&self, state: &CollabState) -> io::Result<()> {
-        let json = serde_json::to_string(state)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        self.with_connection(|connection| {
-            connection.execute(
-                "INSERT INTO collab (id, json, updated_at) VALUES (1, ?1, ?2)
-                 ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
-                params![json, now_iso()],
-            )
+        let now = now_iso();
+        self.with_connection_mut(|connection| {
+            let transaction = connection.transaction()?;
+            write_collab(&transaction, state, &now)?;
+            transaction.commit()
         })?;
         Ok(())
     }

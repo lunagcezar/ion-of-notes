@@ -388,10 +388,12 @@ erDiagram
   sources and views live on the workspace, and webhook subscriptions and
   delivery records persist in `collab.json` behind the existing `CollabStore`
   port. No separate webhook file is introduced.
-- `--database` selects SQLite. The first slice stores the same workspace and
-  collab JSON documents in `workspace`/`collab` tables, plus normalized
-  `accounts`, `sessions` and `rate_limits` tables. An empty database imports
-  the JSON documents once; later specs can normalize pages/blocks.
+- `--database` selects SQLite. The database stores workspace metadata in
+  `workspace_meta`, normalized pages/blocks in `workspace_pages` and
+  `workspace_blocks`, collaboration metadata in `collab`, page history
+  revisions in `collab_versions`, plus `accounts`, `sessions` and
+  `rate_limits`. An empty database imports the JSON documents once (spec-039,
+  spec-133, spec-286).
 
 ## Templates and onboarding
 

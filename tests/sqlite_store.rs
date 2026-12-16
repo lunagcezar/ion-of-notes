@@ -36,6 +36,115 @@ fn workspace_and_collab_roundtrip_through_sqlite() {
 }
 
 #[test]
+fn collaboration_versions_persist_incrementally_and_migrate_legacy_json() {
+    let path = common::temp_path("sqlite-versions", "sqlite3");
+    let store = SqliteStore::open(&path).expect("open");
+    let page_a = Page::new("page-a", "Page A", "");
+    let page_b = Page::new("page-b", "Page B", "");
+    let mut collab = CollabState::new();
+    collab.record_version(&page_a, "m-owner");
+    collab.record_version(&page_a, "m-owner");
+    collab.record_version(&page_b, "m-owner");
+    store.persist_collab(&collab).expect("persist");
+    let raw = || rusqlite::Connection::open(&path).unwrap();
+    let count = || -> i64 {
+        raw()
+            .query_row("SELECT COUNT(*) FROM collab_versions", [], |row| row.get(0))
+            .unwrap()
+    };
+    let metadata_json = || -> String {
+        raw()
+            .query_row("SELECT json FROM collab WHERE id = 1", [], |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(count(), 3);
+    assert!(
+        !metadata_json().contains("\"snapshot\""),
+        "history snapshots must live in version rows, not the metadata document"
+    );
+    let loaded = store.load_collab().unwrap().unwrap();
+    assert_eq!(loaded, collab);
+
+    let before_ids: Vec<(String, i64, i64)> = {
+        let connection = raw();
+        let mut statement = connection
+            .prepare("SELECT page_id, version, id FROM collab_versions ORDER BY id")
+            .unwrap();
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let mut page_a_v3 = page_a.clone();
+    page_a_v3.title = "Page A revision 3".into();
+    collab.record_version(&page_a_v3, "m-owner");
+    store.persist_collab(&collab).expect("incremental persist");
+    assert_eq!(count(), 4);
+    let after_ids: Vec<(String, i64, i64)> = {
+        let connection = raw();
+        let mut statement = connection
+            .prepare("SELECT page_id, version, id FROM collab_versions ORDER BY id")
+            .unwrap();
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(after_ids[..before_ids.len()], before_ids);
+    assert_eq!(after_ids.len(), 4);
+    assert_eq!(store.load_collab().unwrap().unwrap(), collab);
+
+    for revision in 4..=51 {
+        let mut page = page_a.clone();
+        page.title = format!("Page A revision {revision}");
+        collab.record_version(&page, "m-owner");
+    }
+    store.persist_collab(&collab).expect("pruned persist");
+    assert_eq!(count(), 51, "50 retained versions for A plus 1 for B");
+    assert_eq!(store.load_collab().unwrap().unwrap(), collab);
+    drop(store);
+
+    let legacy_path = common::temp_path("sqlite-versions-legacy", "sqlite3");
+    let legacy_store = SqliteStore::open(&legacy_path).expect("open legacy");
+    legacy_store
+        .persist_collab(&CollabState::new())
+        .expect("seed schema");
+    drop(legacy_store);
+    let mut legacy = CollabState::new();
+    legacy.record_version(&page_a, "m-owner");
+    legacy.record_version(&page_b, "m-owner");
+    let legacy_json = serde_json::to_string(&legacy).unwrap();
+    {
+        let connection = rusqlite::Connection::open(&legacy_path).unwrap();
+        connection
+            .execute(
+                "UPDATE collab SET json = ?1 WHERE id = 1",
+                rusqlite::params![legacy_json],
+            )
+            .unwrap();
+    }
+    let reopened = SqliteStore::open(&legacy_path).expect("reopen legacy");
+    assert_eq!(reopened.load_collab().unwrap().unwrap(), legacy);
+    reopened.persist_collab(&legacy).expect("migrate legacy");
+    let version_count: i64 = rusqlite::Connection::open(&legacy_path)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM collab_versions", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version_count, 2);
+    let meta: String = rusqlite::Connection::open(&legacy_path)
+        .unwrap()
+        .query_row("SELECT json FROM collab WHERE id = 1", [], |row| row.get(0))
+        .unwrap();
+    assert!(!meta.contains("\"snapshot\""));
+    drop(reopened);
+
+    common::remove(&path);
+    common::remove(&legacy_path);
+}
+
+#[test]
 fn incremental_page_persist_updates_one_page_and_preserves_order() {
     let path = common::temp_path("sqlite-incremental", "sqlite3");
     let mut workspace = Workspace::seed("sqlite-incremental");

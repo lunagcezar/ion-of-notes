@@ -96,9 +96,9 @@ delivery. Delivery is therefore at-least-once.
 
 The SQLite adapter stores workspace metadata in `workspace_meta`, pages in
 `workspace_pages`, blocks in `workspace_blocks`, collaboration state in
-`collab`, and accounts/sessions/rate limits in their own tables. WAL mode,
-foreign keys and a busy timeout are enabled; the connection is guarded by a
-process mutex.
+`collab`, page history revisions in `collab_versions`, and accounts/sessions/
+rate limits in their own tables. WAL mode, foreign keys and a busy timeout
+are enabled; the connection is guarded by a process mutex.
 
 - Page rows carry metadata only; block rows carry `page_id`, `parent_id`,
   `position` and the block JSON without children.
@@ -106,6 +106,9 @@ process mutex.
   collaboration row in one transaction.
 - Full snapshots and page/children writes replace the affected block rows.
 - Opening an older database splits page JSON blocks into rows once.
+- Collaboration history revisions live in `collab_versions`; only new or
+  pruned rows change on a write, and legacy JSON versions migrate on the next
+  persist (spec-285, spec-286).
 
 Large workspace metadata (databases, data sources, views, comments and uploads)
 is still one JSON document; measure before normalizing it further.
