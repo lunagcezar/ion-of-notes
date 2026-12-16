@@ -551,3 +551,14 @@ HTTP/1.1 parser. Full detail: `docs/refactoring-roadmap.md`.
 - `docs/adr-013-remote-websocket-client.md` - remote REST/WebSocket transport.
 - `docs/adr-014-server-login-settings-ui.md` - server login/settings page.
 - `docs/adr-017-icon-package.md` - Material Symbols icon package decision.
+
+
+### Desktop session transitions
+
+An acknowledged local workspace switch and a desktop client replacement both
+enter the new workspace through the session reset in
+[ui/apply/session.rs](../src/ui/apply/session.rs). This clears editor history,
+drafts, search filters, cached resource projections and pending collaboration
+updates. It also leaves the previous result receivers behind and creates a new
+awareness session. Device preferences stay on the desktop. Commands collected
+in the previous session stop at the transition boundary.

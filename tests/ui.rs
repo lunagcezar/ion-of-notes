@@ -7,17 +7,34 @@ fn desktop_preview(
     egui::Context,
     impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
 ) {
+    let (ctx, render, _) = desktop_preview_with_catalog(workspace, height, None);
+    (ctx, render)
+}
+
+fn desktop_preview_with_catalog(
+    workspace: Workspace,
+    height: f32,
+    catalog: Option<ion_of_notes::model::WorkspaceCatalog>,
+) -> (
+    egui::Context,
+    impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
+    std::rc::Rc<std::cell::RefCell<ion_of_notes::ui::NotionApp>>,
+) {
     let ctx = egui::Context::default();
     let client = Client::new(ion_of_notes::app::DesktopApi::Local(Box::new(
         WorkspaceServer::new(workspace.clone()),
     )));
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-    let mut app = ion_of_notes::ui::NotionApp::with_client(
+    let app = ion_of_notes::ui::NotionApp::with_client_catalog(
         &creation,
         Some(Default::default()),
         client,
         workspace,
+        catalog,
+        None,
     );
+    let app = std::rc::Rc::new(std::cell::RefCell::new(app));
+    let render_app = std::rc::Rc::clone(&app);
     let mut frame = eframe::Frame::_new_kittest();
     let render_ctx = ctx.clone();
     let render = move |events| {
@@ -30,12 +47,12 @@ fn desktop_preview(
                 events,
                 ..Default::default()
             },
-            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+            |ui| eframe::App::ui(&mut *render_app.borrow_mut(), ui, &mut frame),
         );
         output.textures_delta.clear();
         output
     };
-    (ctx, render)
+    (ctx, render, app)
 }
 
 #[test]
@@ -3715,4 +3732,81 @@ fn switching_from_side_peek_to_center_does_not_draw_the_editor_twice() {
     let modes = click_preview(&mut render, preview_text(&peek, "Switch peek mode"));
     click_preview(&mut render, preview_text(&modes, "Center peek"));
     preview_page_title(&render(vec![]), "Home");
+}
+
+#[test]
+fn switching_workspaces_clears_search_filters() {
+    use egui::{Event, Key, Modifiers};
+    use ion_of_notes::model::WorkspaceCatalog;
+
+    let first = Workspace::seed("Source workspace");
+    let mut second = Workspace::seed("Destination workspace");
+    second.settings.id = "search-destination".into();
+    let mut page = Page::new("destination-result", "Destination document", "");
+    page.blocks[0] = Block::new(
+        "destination-result-b0",
+        BlockKind::Paragraph,
+        "quartzneedle",
+    );
+    second.add_page(page).unwrap();
+    let mut catalog = WorkspaceCatalog::new(first.clone());
+    let first_id = first.settings.id.clone();
+    catalog.add(second);
+    assert!(catalog.switch(&first_id));
+
+    let (_, mut render, app) = desktop_preview_with_catalog(first, 930.0, Some(catalog));
+    let key = |key, pressed, modifiers| Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    let shortcut = Modifiers {
+        ctrl: true,
+        command: true,
+        ..Modifiers::NONE
+    };
+    render(vec![]);
+    render(vec![]);
+    render(vec![
+        Event::PointerMoved(egui::pos2(400.0, 40.0)),
+        Event::ModifiersChanged(shortcut),
+        key(Key::K, true, shortcut),
+    ]);
+    render(vec![
+        Event::ModifiersChanged(Modifiers::NONE),
+        key(Key::K, false, Modifiers::NONE),
+    ]);
+    let search = render(vec![]);
+    click_preview(&mut render, preview_text(&search, "Aa  Title only"));
+    render(vec![key(Key::Escape, true, Modifiers::NONE)]);
+    render(vec![key(Key::Escape, false, Modifiers::NONE)]);
+
+    assert!(
+        app.borrow_mut()
+            .activate_local_workspace("search-destination")
+    );
+
+    render(vec![
+        Event::PointerMoved(egui::pos2(400.0, 40.0)),
+        Event::ModifiersChanged(shortcut),
+        key(Key::K, true, shortcut),
+    ]);
+    render(vec![
+        Event::ModifiersChanged(Modifiers::NONE),
+        key(Key::K, false, Modifiers::NONE),
+    ]);
+    render(vec![]);
+    render(vec![Event::Text("quartzneedle".into())]);
+    let results = render(vec![]);
+    let result = results
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Destination document"))
+        .any(|text| text.pos.x > 200.0);
+    assert!(
+        result,
+        "the new workspace should match text outside page titles"
+    );
 }

@@ -479,7 +479,7 @@ impl NotionApp {
                 }
             }
             Command::SwitchWorkspace(id) => {
-                if self.switch_workspace(&id) {
+                if self.activate_local_workspace(&id) {
                     self.workspace_menu_open = false;
                 }
             }

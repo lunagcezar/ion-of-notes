@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Desktop session isolation - spec-226
+
+- Reset workspace and account state through the same desktop transition.
+- Clear search filters, editor history, cached resources and pending collaboration state before activating a new session.
+
 ### Transactional workspace transitions - spec-225
 
 - Keep the editor and catalog on the current workspace when a local transition fails.

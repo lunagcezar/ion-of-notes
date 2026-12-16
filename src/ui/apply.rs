@@ -5,7 +5,6 @@
 //! Splitting it from the struct/eframe shell keeps `ui::app` small (SRP,
 //! spec-017).
 
-use crate::client::Client;
 use crate::collab::{Role, general_access};
 use crate::model::{Block, Page, Workspace};
 use crate::server::realtime::ServerMessage;
@@ -13,11 +12,10 @@ use crate::shortcuts::Action;
 use crate::templates;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use std::collections::HashSet;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::app::{NotionApp, RemoteState};
+use super::app::NotionApp;
 use super::commands::{Command, CommandFamily, PeekMode, SidebarCmd};
 
 mod account;
@@ -30,13 +28,12 @@ mod navigation;
 mod page_actions;
 mod remote;
 mod server;
+mod session;
 mod settings;
 mod sharing;
 mod tabs;
 mod workspace;
-use super::crdt::CrdtSession;
-use super::edit_queue::{PendingEdits, execute_plan, plan_for};
-use super::search_cache::SearchCache;
+use super::edit_queue::{execute_plan, plan_for};
 use super::view::{AiView, SearchView, ServerView, SettingsView, SharingView, ViewState};
 
 pub(super) fn set_block_text(blocks: &mut [Block], block_id: &str, text: &str) -> bool {
@@ -634,41 +631,6 @@ impl NotionApp {
         }
     }
 
-    fn replace_client(&mut self, mut client: Client<crate::app::DesktopApi>, workspace: Workspace) {
-        self.sidebar_preset = None;
-        self.sidebar_menu = None;
-        self.settings.account = Default::default();
-        self.settings.people = Default::default();
-        self.notifications = Default::default();
-        if let crate::app::DesktopApi::Local(server) = client.api_mut() {
-            server.enable_async_persistence();
-        }
-        self.client = client;
-        self.remote = RemoteState::for_client(&self.client);
-        self.workspace = workspace;
-        self.library_shared = Arc::new(HashSet::new());
-        self.refresh_sidebar_shares();
-        self.comments.borrow_mut().invalidate();
-        self.last_committed = self.workspace.clone();
-        self.current_page = self.settings.device.default_page(&self.workspace, None);
-        self.tabs = if self.current_page.is_empty() {
-            Vec::new()
-        } else {
-            vec![self.current_page.clone()]
-        };
-        self.active_tab = 0;
-        self.closed_tabs.clear();
-        self.nav_history = self.tabs.clone();
-        self.nav_pos = 0;
-        self.pending_edits = PendingEdits::new(0.25);
-        self.collaboration.crdt = CrdtSession::new();
-        self.collaboration.page.clear();
-        self.collaboration.receiver = self.client.subscribe_realtime();
-        Arc::make_mut(&mut self.collaboration.remote_awareness).clear();
-        self.collaboration.last_awareness = None;
-        self.server.password.clear();
-    }
-
     /// Save the active workspace snapshot and catalog to disk (spec-058).
     pub(super) fn persist_catalog(&mut self) {
         self.catalog.replace(self.workspace.clone());
@@ -676,42 +638,6 @@ impl NotionApp {
         if let Some(path) = &self.catalog_path {
             let _ = crate::store::save_catalog(path, &self.catalog);
         }
-    }
-
-    /// Replace the visible workspace and reset every per-workspace UI state.
-    fn show_workspace(&mut self, target: Workspace) {
-        self.settings.people = Default::default();
-        self.workspace = target.clone();
-        self.comments.borrow_mut().invalidate();
-        self.last_committed = target.clone();
-        self.current_page = self.settings.device.default_page(&target, None);
-        self.tabs = if self.current_page.is_empty() {
-            Vec::new()
-        } else {
-            vec![self.current_page.clone()]
-        };
-        self.active_tab = 0;
-        self.closed_tabs.clear();
-        self.nav_history = self.tabs.clone();
-        self.nav_pos = 0;
-        self.library_open = false;
-        self.search.open = false;
-        self.settings.open = false;
-        self.sharing.open = false;
-        self.inbox_open = false;
-        self.slash_for = None;
-        self.page_selection.clear();
-        self.block_text_selection = None;
-        self.block_toolbar_panel = None;
-        self.inline_selection = None;
-        self.pending_edits = PendingEdits::new(0.25);
-        self.collaboration.crdt = CrdtSession::new();
-        self.collaboration.page.clear();
-        self.collaboration.receiver = self.client.subscribe_realtime();
-        Arc::make_mut(&mut self.collaboration.remote_awareness).clear();
-        self.collaboration.last_awareness = None;
-        self.search.cache = SearchCache::default();
-        self.search.results = Arc::new(Vec::new());
     }
 
     fn transition_workspace(
@@ -759,7 +685,8 @@ impl NotionApp {
         proposed
     }
 
-    fn switch_workspace(&mut self, id: &str) -> bool {
+    /// Activate a catalog workspace after its transition has been acknowledged.
+    pub fn activate_local_workspace(&mut self, id: &str) -> bool {
         if self.workspace.settings.id == id {
             return true;
         }
@@ -854,6 +781,7 @@ impl NotionApp {
             self.commit_edits(now, true);
         }
 
+        let session = self.collaboration.session.clone();
         let mut had_undo_redo = false;
         let mut index = 0;
         while index < commands.len() {
@@ -880,6 +808,9 @@ impl NotionApp {
                 CommandFamily::Crdt => self.apply_crdt(command),
                 CommandFamily::Server => self.apply_server(command),
                 CommandFamily::NoOp => {}
+            }
+            if self.collaboration.session != session {
+                return;
             }
             index += 1;
         }
