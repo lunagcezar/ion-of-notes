@@ -23,6 +23,9 @@ pub(super) use controls::{
 mod forms;
 pub(super) use forms::{credential_field, form_field, input_field, setting_row, text_field};
 
+mod navigation;
+pub(super) use navigation::{name_navigation_row, paint_navigation_label, paint_page_icon};
+
 mod surfaces;
 pub(super) use surfaces::{
     SurfaceKind, clicked_outside, form_dialog, menu_popup, popover_frame, popover_frame_compact,

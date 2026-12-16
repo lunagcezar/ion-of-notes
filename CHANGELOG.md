@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Navigation and page tree components - spec-238
+
+- Reuse document icons, clipped title labels, and accessible row names across the Library and sidebar.
+
 ### Settings and form components - spec-237
 
 - Share settings-row layout and form fields across settings, with accessible labels and masked credential editing.

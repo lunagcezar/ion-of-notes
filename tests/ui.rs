@@ -1818,8 +1818,9 @@ fn page_header_offers_icon_cover_and_comment_actions() {
 #[test]
 fn sidebar_uses_blank_or_filled_document_icons() {
     let sidebar = include_str!("../src/ui/render/sidebar/page_tree.rs");
-    assert!(sidebar.contains("draw_sidebar_page_icon"));
-    assert!(sidebar.contains("page.has_content()"));
+    assert!(sidebar.contains("paint_page_icon"));
+    let navigation = include_str!("../src/ui/widgets/navigation.rs");
+    assert!(navigation.contains("page.has_content()"));
     let icons = include_str!("../src/ui/icons.rs");
     assert!(icons.contains("ICON_DESCRIPTION"));
     assert!(icons.contains("draw_material_icon_filled"));
@@ -3956,4 +3957,15 @@ fn settings_form_components_keep_labels_and_credential_handling_together() {
     assert!(forms.contains(".clear_undoer()"));
     assert!(server.contains("form_field("));
     assert!(dictionaries.contains("form_field("));
+}
+
+#[test]
+fn library_and_sidebar_share_page_labels_and_title_truncation() {
+    let library = include_str!("../src/ui/render/library.rs");
+    let sidebar = include_str!("../src/ui/render/sidebar/page_tree.rs");
+    for surface in [library, sidebar] {
+        assert!(surface.contains("paint_navigation_label("));
+        assert!(surface.contains("paint_page_icon("));
+        assert!(surface.contains("name_navigation_row("));
+    }
 }

@@ -9,13 +9,12 @@ use egui::{Align2, CornerRadius, FontId, Layout, Rect, Sense, Stroke, Vec2};
 use std::collections::HashSet;
 
 use super::super::commands::{Command, NewTabChoice, PeekMode, SidebarCmd};
-use super::super::icons::{
-    draw_arrow_right, draw_close, draw_link, draw_page_icon, favorite_glyph, icon_button,
-};
+use super::super::icons::{draw_arrow_right, draw_close, draw_link, favorite_glyph, icon_button};
 use super::super::library_filter::{library_outline, pages_for_view};
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
 use super::super::widgets::primary_button_auto;
+use crate::ui::widgets::{name_navigation_row, paint_navigation_label, paint_page_icon};
 
 fn tab_label(tab: &str) -> String {
     match tab {
@@ -350,19 +349,18 @@ fn render_library_table(
                             egui::pos2(caret.right() + 8.0, rect.center().y),
                             Vec2::splat(metrics::ICON_SIZE),
                         );
-                        draw_page_icon(ui.painter(), icon, &page.icon, palette, false);
-                        ui.painter()
-                            .with_clip_rect(Rect::from_min_max(
-                                rect.min,
+                        paint_page_icon(ui.painter(), icon, page, palette);
+                        paint_navigation_label(
+                            ui,
+                            Rect::from_min_max(
+                                egui::pos2(icon.right() + metrics::SPACE_6, rect.top()),
                                 egui::pos2(rect.left() + name_w, rect.bottom()),
-                            ))
-                            .text(
-                                egui::pos2(icon.right() + 5.0, rect.center().y),
-                                Align2::LEFT_CENTER,
-                                &page.title,
-                                FontId::proportional(metrics::FONT_ROW),
-                                palette.text,
-                            );
+                            ),
+                            &page.title,
+                            metrics::FONT_ROW,
+                            palette,
+                        );
+                        name_navigation_row(&response, &page.title);
                         let created = Rect::from_min_size(
                             egui::pos2(rect.left() + name_w, rect.top()),
                             egui::vec2(created_w, rect.height()),
@@ -387,23 +385,29 @@ fn render_library_table(
                                 ui.painter()
                                     .rect_filled(source.shrink(2.0), 5.0, palette.selected);
                             }
-                            draw_page_icon(
+                            paint_page_icon(
                                 ui.painter(),
                                 Rect::from_center_size(
-                                    egui::pos2(source.left() + 12.0, source.center().y),
-                                    Vec2::splat(16.0),
+                                    egui::pos2(
+                                        source.left() + metrics::SPACE_12,
+                                        source.center().y,
+                                    ),
+                                    Vec2::splat(metrics::ICON_SIZE),
                                 ),
-                                &parent.icon,
+                                parent,
                                 palette,
-                                false,
                             );
-                            ui.painter().with_clip_rect(source).text(
-                                egui::pos2(source.left() + 24.0, source.center().y),
-                                Align2::LEFT_CENTER,
+                            paint_navigation_label(
+                                ui,
+                                Rect::from_min_max(
+                                    egui::pos2(source.left() + metrics::SPACE_24, source.top()),
+                                    source.max,
+                                ),
                                 &parent.title,
-                                FontId::proportional(metrics::FONT_CAPTION),
-                                palette.text,
+                                metrics::FONT_CAPTION,
+                                palette,
                             );
+                            name_navigation_row(&link, &parent.title);
                             if link.on_hover_text(&parent.title).clicked() {
                                 commands.push(Command::SelectPage(parent.id.clone()));
                             }

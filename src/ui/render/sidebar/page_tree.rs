@@ -20,10 +20,7 @@ use crate::ui::constants::SPACE_34;
 use crate::ui::constants::SPACE_46;
 use crate::ui::icons::draw_chevron;
 use crate::ui::icons::draw_ellipsis;
-use crate::ui::icons::draw_page_icon;
-use crate::ui::icons::draw_page_state;
 use crate::ui::icons::draw_plus;
-use crate::ui::icons::page_icon_letter;
 use crate::ui::palette::Palette;
 use crate::ui::sidebar_rows::TreeRow;
 use crate::ui::view::ViewState;
@@ -33,25 +30,7 @@ use egui::Rect;
 use egui::Sense;
 use egui::Vec2;
 
-#[allow(clippy::too_many_arguments)]
-fn draw_sidebar_page_icon(
-    painter: &egui::Painter,
-    rect: Rect,
-    page: &crate::model::Page,
-    palette: &Palette,
-) {
-    if page.icon.trim().is_empty() {
-        draw_page_state(painter, rect, palette.muted, page.has_content());
-    } else {
-        draw_page_icon(
-            painter,
-            rect,
-            &page_icon_letter(&page.icon, &page.title),
-            palette,
-            false,
-        );
-    }
-}
+use crate::ui::widgets::{name_navigation_row, paint_navigation_label, paint_page_icon};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_tree(
@@ -168,24 +147,20 @@ pub(super) fn render_sidebar_page_row(
     if let Some(branch) = tree.filter(|_| has_children) {
         draw_chevron(ui.painter(), glyph, branch.open, palette.muted);
     } else {
-        draw_sidebar_page_icon(ui.painter(), glyph, page, palette);
+        paint_page_icon(ui.painter(), glyph, page, palette);
     }
     let left = rect.left() + indent + SPACE_24;
-    let label = egui::WidgetText::from(egui::RichText::new(title.as_ref()).size(FONT_ROW))
-        .into_galley(
-            ui,
-            Some(egui::TextWrapMode::Truncate),
-            (rect.right() - trailing - left).max(1.0),
-            egui::FontSelection::Default,
-        );
-    ui.painter().galley(
-        Pos2::new(left, rect.center().y - label.size().y / 2.0),
-        label,
-        palette.text,
+    paint_navigation_label(
+        ui,
+        Rect::from_min_max(
+            Pos2::new(left, rect.top()),
+            Pos2::new(rect.right() - trailing, rect.bottom()),
+        ),
+        &title,
+        FONT_ROW,
+        palette,
     );
-    row.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, row.enabled(), title.as_ref())
-    });
+    name_navigation_row(&row, &title);
 
     let button_rect = |offset: f32| {
         Rect::from_center_size(

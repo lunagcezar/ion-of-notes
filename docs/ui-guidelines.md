@@ -522,3 +522,8 @@ Nested surfaces can retain their own interaction boundary.
 Use shared settings rows for labels and controls. Use the labeled form field
 for standard editable values and the credential field for masked values.
 The compact search field takes an explicit clear-action setting.
+
+
+Use shared page navigation components for document icons, constrained labels,
+and accessible row names. The navigation surface remains responsible for
+expand, open, and context actions.
