@@ -761,3 +761,6 @@ A failed save keeps the workspace available for recovery.
 
 Desktop editor commits retain pending edits when the ordered worker reaches
 capacity. A reload completes only after local pending edits are submitted.
+
+Remote directory-backed surfaces use their cached member data while a
+refresh is in flight. A failed refresh preserves the previous directory.

@@ -66,6 +66,8 @@ pub(super) struct SearchState {
 pub(super) struct SharingState {
     pub open: bool,
     pub members: Arc<Vec<Member>>,
+    pub member_refresh_pending: bool,
+    pub general_access_page: Option<String>,
     pub invite_input: String,
     pub invite_role: Role,
     pub invite_message: String,
@@ -457,7 +459,9 @@ impl NotionApp {
             current_page.clone()
         };
         let (share_members, share_general_access, library_shared, library_owner) =
-            if demo == "share" || demo == "library" || demo == "settings-people" {
+            if matches!(client.api(), crate::app::DesktopApi::Local(_))
+                && matches!(demo.as_str(), "share" | "library" | "settings-people")
+            {
                 let members = client.list_members().unwrap_or_default();
                 let shares = client
                     .list_shares(Some(&demo_current_page))
@@ -840,6 +844,8 @@ impl NotionApp {
             sharing: SharingState {
                 open: demo == "share",
                 members: share_members,
+                member_refresh_pending: false,
+                general_access_page: None,
                 invite_input: String::new(),
                 invite_role: Role::Guest,
                 invite_message: String::new(),

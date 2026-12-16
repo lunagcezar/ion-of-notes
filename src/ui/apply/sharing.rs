@@ -94,7 +94,9 @@ impl NotionApp {
     pub(super) fn finish_share(&mut self, share: &Share, result: Result<Share, String>) {
         match result {
             Ok(_) => {
-                self.sharing.general_access = share.access;
+                if self.current_page == share.page_id {
+                    self.sharing.general_access = share.access;
+                }
                 self.sharing.invite_error = None;
                 self.sharing.invite_status = Some(i18n::t("general_updated"));
                 self.refresh_sidebar_shares();

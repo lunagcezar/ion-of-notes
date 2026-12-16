@@ -429,12 +429,17 @@ impl NotionApp {
     /// Refresh the member directory and the general-access level for the
     /// current page (spec-023).
     fn refresh_share(&mut self) {
-        self.sharing.members = Arc::new(self.client.list_members().unwrap_or_default());
-        let shares = self
-            .client
-            .list_shares(Some(&self.current_page))
-            .unwrap_or_default();
-        self.sharing.general_access = general_access(&shares, &self.current_page);
+        self.refresh_members();
+        let page_id = self.current_page.clone();
+        if self.sharing.general_access_page.as_ref() != Some(&page_id) {
+            self.sharing.general_access = crate::collab::Access::None;
+            self.sharing.general_access_page = Some(page_id.clone());
+        }
+        if let Some(worker) = &self.remote.worker {
+            worker.send(super::remote_worker::RemoteCommand::PageShares(page_id));
+        } else if let Ok(shares) = self.client.list_shares(Some(&page_id)) {
+            self.sharing.general_access = general_access(&shares, &page_id);
+        }
     }
 
     /// Create a page from a starter template and open it in the active tab.
@@ -458,7 +463,33 @@ impl NotionApp {
 
     /// Refresh the member directory used by Share and Settings → People.
     fn refresh_members(&mut self) {
-        self.sharing.members = Arc::new(self.client.list_members().unwrap_or_default());
+        if let Some(worker) = &self.remote.worker {
+            if !self.sharing.member_refresh_pending {
+                self.sharing.member_refresh_pending =
+                    worker.send(super::remote_worker::RemoteCommand::Members);
+            }
+        } else {
+            let result = self
+                .client
+                .list_members()
+                .map_err(|error| error.to_string());
+            self.finish_members(result);
+        }
+    }
+
+    fn finish_members(&mut self, result: Result<Vec<crate::collab::Member>, String>) {
+        self.sharing.member_refresh_pending = false;
+        match result {
+            Ok(members) => {
+                self.library_owner = members
+                    .iter()
+                    .find(|member| member.role == Role::Owner)
+                    .map(|member| member.name.clone())
+                    .unwrap_or_default();
+                self.sharing.members = Arc::new(members);
+            }
+            Err(error) => tracing::warn!(%error, "could not refresh the member directory"),
+        }
     }
 
     /// Refresh the Library filters and owner label (spec-024).
@@ -482,12 +513,7 @@ impl NotionApp {
 
     fn refresh_library(&mut self) {
         self.refresh_sidebar_shares();
-        let members = self.client.list_members().unwrap_or_default();
-        self.library_owner = members
-            .iter()
-            .find(|member| member.role == Role::Owner)
-            .map(|member| member.name.clone())
-            .unwrap_or_else(|| "Local workspace".to_string());
+        self.refresh_members();
     }
 
     /// Persist the difference between the last committed state and the

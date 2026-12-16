@@ -6,7 +6,7 @@
 //! an unbounded backlog.
 
 use crate::client::Client;
-use crate::collab::{MemberDraft, Share};
+use crate::collab::{Member, MemberDraft, Share};
 use crate::model::{
     CommentDto, CommentInput, CommentStateInput, FileUpload, Page, PageDraft, SearchResult,
     Workspace,
@@ -19,6 +19,8 @@ use std::thread;
 /// One blocking remote operation.
 pub(super) enum RemoteCommand {
     SidebarShares,
+    Members,
+    PageShares(String),
     People(super::people::PeopleOperation),
     Search {
         query: String,
@@ -72,6 +74,11 @@ pub(super) enum RemoteCommand {
 /// The result of one remote operation.
 pub(super) enum RemoteResult {
     SidebarShares(Result<Vec<Share>, String>),
+    Members(Result<Vec<Member>, String>),
+    PageShares {
+        page_id: String,
+        result: Result<Vec<Share>, String>,
+    },
     People(super::people::PeopleOutcome),
     Search {
         query: String,
@@ -189,6 +196,15 @@ fn run(
                     .map_err(|error| error.to_string()),
                 open,
             },
+            RemoteCommand::Members => {
+                RemoteResult::Members(client.list_members().map_err(|error| error.to_string()))
+            }
+            RemoteCommand::PageShares(page_id) => {
+                let result = client
+                    .list_shares(Some(&page_id))
+                    .map_err(|error| error.to_string());
+                RemoteResult::PageShares { page_id, result }
+            }
             RemoteCommand::SidebarShares => RemoteResult::SidebarShares(
                 client.list_shares(None).map_err(|error| error.to_string()),
             ),

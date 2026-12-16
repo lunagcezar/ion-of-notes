@@ -24,7 +24,10 @@ async fn start() -> (String, JoinHandle<()>) {
 }
 
 async fn start_server(server: WorkspaceServer) -> (String, JoinHandle<()>) {
-    let app = router(server);
+    start_router(router(server)).await
+}
+
+async fn start_router(app: axum::Router) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let handle = tokio::spawn(async move {
@@ -324,4 +327,86 @@ fn remembered_session_debug_redacts_the_credential() {
         token: "test-value-that-must-not-appear-in-debug".into(),
     };
     assert!(!format!("{session:?}").contains(&session.token));
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn opening_desktop_search_does_not_wait_for_the_remote_member_directory() {
+    use axum::{extract::Request, middleware::Next};
+    use std::sync::Arc;
+    use tokio::sync::{Notify, oneshot};
+
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let middleware_started = Arc::clone(&started);
+    let middleware_release = Arc::clone(&release);
+    let workspace = Workspace::seed("Delayed roster");
+    let app = router(WorkspaceServer::new(workspace.clone())).layer(axum::middleware::from_fn(
+        move |request: Request, next: Next| {
+            let started = Arc::clone(&middleware_started);
+            let release = Arc::clone(&middleware_release);
+            async move {
+                if request.uri().path() == "/api/members" {
+                    started.notify_one();
+                    release.notified().await;
+                }
+                next.run(request).await
+            }
+        },
+    ));
+    let (base, server) = start_router(app).await;
+    let (returned, frame_complete) = oneshot::channel();
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop = ion_of_notes::ui::NotionApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        let shortcut = egui::Modifiers {
+            ctrl: true,
+            command: true,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(960.0, 640.0),
+                )),
+                events: vec![
+                    egui::Event::PointerMoved(egui::pos2(400.0, 40.0)),
+                    egui::Event::ModifiersChanged(shortcut),
+                    egui::Event::Key {
+                        key: egui::Key::K,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: shortcut,
+                    },
+                ],
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut desktop, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        let _ = returned.send(());
+    });
+
+    let requested = tokio::time::timeout(Duration::from_secs(5), started.notified()).await;
+    let completed = tokio::time::timeout(Duration::from_millis(750), frame_complete).await;
+    release.notify_one();
+    desktop.await.unwrap();
+    server.abort();
+    assert!(
+        requested.is_ok(),
+        "opening search did not fetch the directory"
+    );
+    assert!(
+        completed.is_ok(),
+        "opening search blocked on the server response"
+    );
 }

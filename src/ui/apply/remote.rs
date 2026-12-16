@@ -230,6 +230,14 @@ impl NotionApp {
                 Ok(page) => self.finish_created_page(*page, open),
                 Err(error) => self.page_creation_failed(open, error),
             },
+            RemoteResult::Members(result) => self.finish_members(result),
+            RemoteResult::PageShares { page_id, result } => {
+                if self.current_page == page_id
+                    && let Ok(shares) = result
+                {
+                    self.sharing.general_access = crate::collab::general_access(&shares, &page_id);
+                }
+            }
             RemoteResult::SidebarShares(result) => {
                 if let Ok(shares) = result {
                     self.update_sidebar_shares(&shares);

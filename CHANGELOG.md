@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 251: Fetch remote members and page permissions in the background while keeping the last successful directory available.
+
 - Spec 250: Keep unadmitted editor edits pending when the local persistence queue fills and defer workspace reloads until pending edits are submitted.
 
 - Spec 249: Show pending and acknowledged local saves, and retry a failed background write with an ordered full snapshot.
