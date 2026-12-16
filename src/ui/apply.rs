@@ -642,9 +642,8 @@ impl NotionApp {
             .as_ref()
             .is_some_and(|candidate| candidate.version <= revision.workspace_version)
             && let Some(snapshot) = self.saves.catalog_candidate.take()
-            && let Err(error) = self.catalog.persist_active(&snapshot)
         {
-            tracing::warn!(%error, "could not save the local workspace catalog");
+            self.catalog.submit_active(&snapshot);
         }
     }
 
@@ -731,9 +730,7 @@ impl NotionApp {
         // A synchronous replacement already made this newer
         // baseline durable. An earlier receipt must not republish older data.
         self.saves.catalog_candidate = None;
-        if let Err(error) = self.catalog.persist_active(&self.last_committed) {
-            tracing::warn!(%error, "could not save the local workspace catalog");
-        }
+        self.catalog.submit_active(&self.last_committed);
     }
 
     pub(super) fn report_save_error(&mut self, error: &impl std::fmt::Display) {

@@ -352,6 +352,7 @@ impl NotionApp {
                 workspace,
                 Some(catalog),
                 None,
+                Arc::new(app::desktop_session::JsonCatalogWriter),
                 DesktopStorageMode::Temporary {
                     reason: "Component gallery".into(),
                 },
@@ -368,6 +369,7 @@ impl NotionApp {
             local.workspace,
             Some(local.catalog),
             local.catalog_path,
+            Arc::new(app::desktop_session::JsonCatalogWriter),
             storage_mode,
         );
         app.desktop_session = desktop_session;
@@ -414,6 +416,27 @@ impl NotionApp {
         catalog: Option<crate::model::WorkspaceCatalog>,
         catalog_path: Option<PathBuf>,
     ) -> Self {
+        Self::with_client_catalog_writer(
+            cc,
+            screenshot,
+            client,
+            workspace,
+            catalog,
+            catalog_path,
+            Arc::new(app::desktop_session::JsonCatalogWriter),
+        )
+    }
+
+    /// Open the desktop with an injected catalog writer for deterministic tests.
+    pub fn with_client_catalog_writer(
+        cc: &eframe::CreationContext<'_>,
+        screenshot: Option<PathBuf>,
+        client: Client<app::DesktopApi>,
+        workspace: Workspace,
+        catalog: Option<crate::model::WorkspaceCatalog>,
+        catalog_path: Option<PathBuf>,
+        catalog_writer: Arc<dyn app::desktop_session::CatalogWriter>,
+    ) -> Self {
         let storage_mode = match client.api() {
             app::DesktopApi::Local(_) => DesktopStorageMode::Persistent,
             app::DesktopApi::Remote(_) => DesktopStorageMode::Remote,
@@ -425,10 +448,12 @@ impl NotionApp {
             workspace,
             catalog,
             catalog_path,
+            catalog_writer,
             storage_mode,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn with_storage(
         cc: &eframe::CreationContext<'_>,
         screenshot: Option<PathBuf>,
@@ -436,6 +461,7 @@ impl NotionApp {
         mut workspace: Workspace,
         catalog: Option<crate::model::WorkspaceCatalog>,
         catalog_path: Option<PathBuf>,
+        catalog_writer: Arc<dyn app::desktop_session::CatalogWriter>,
         storage_mode: DesktopStorageMode,
     ) -> Self {
         let mut device = if screenshot.is_some() {
@@ -1046,7 +1072,7 @@ impl NotionApp {
             workspace_menu_open: demo == "workspace-switcher",
             app_menu_open: demo == "app-menu-file" || demo == "app-menu-view",
             compose_menu_open: demo == "compose-menu",
-            catalog: DesktopCatalog::new(catalog, catalog_path),
+            catalog: DesktopCatalog::with_writer(catalog, catalog_path, catalog_writer),
             desktop_session: DesktopSession::default(),
             workspace_dialog,
             workspace_name,
@@ -1114,10 +1140,16 @@ impl eframe::App for NotionApp {
         if self.screenshot.is_none()
             && !self.shutdown.has_workspace_operation()
             && self.storage_mode == DesktopStorageMode::Persistent
-            && let crate::app::DesktopApi::Local(server) = self.client.api()
-            && let Some(revision) = self.saves.local.poll(server, &ctx)
         {
-            self.confirm_catalog_revision(revision);
+            if let crate::app::DesktopApi::Local(server) = self.client.api()
+                && let Some(revision) = self.saves.local.poll(server, &ctx)
+            {
+                self.confirm_catalog_revision(revision);
+            }
+            self.catalog.poll_publication();
+            if self.catalog.has_pending_publication() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(30));
+            }
         }
         if self.handle_shutdown(ui) {
             super::render::resize_window_from_edges(&ctx);
@@ -1413,9 +1445,7 @@ impl eframe::App for NotionApp {
             });
 
         if retry_catalog {
-            if let Err(error) = self.catalog.retry() {
-                tracing::warn!(%error, "could not retry catalog save");
-            }
+            self.catalog.submit_retry();
             ctx.request_repaint();
         }
 

@@ -196,6 +196,139 @@ fn desktop_catalog_publishes_the_snapshot_only_after_the_store_accepts_it() {
 }
 
 #[test]
+fn catalog_publication_orders_concurrent_revisions_and_keeps_the_latest() {
+    use ion_of_notes::app::desktop_session::{CatalogWriter, DesktopCatalog};
+    use ion_of_notes::model::{Workspace, WorkspaceCatalog};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    let (writer, entered, release) = common::controlled_catalog_writer();
+    let writer: Arc<dyn CatalogWriter> = writer;
+    let old = Workspace::seed("Before publication");
+    let mut catalog = DesktopCatalog::with_writer(
+        WorkspaceCatalog::new(old.clone()),
+        Some(temp_path("catalog-order", "json")),
+        writer,
+    );
+    let revision = |name: &str| {
+        let mut workspace = old.clone();
+        workspace.name = name.into();
+        workspace
+    };
+
+    catalog.submit_active(&revision("Revision 1"));
+    assert!(catalog.has_pending_publication());
+    catalog.poll_publication();
+    let first = entered
+        .recv_timeout(Duration::from_secs(5))
+        .expect("first catalog publication");
+    assert_eq!(first.active().unwrap().name, "Revision 1");
+    assert_eq!(catalog.active().unwrap().name, "Before publication");
+
+    catalog.submit_active(&revision("Revision 2"));
+    catalog.submit_active(&revision("Revision 3"));
+    release
+        .send(Err(std::io::Error::other("injected catalog failure")))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let next = loop {
+        catalog.poll_publication();
+        if let Ok(next) = entered.try_recv() {
+            break next;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "next revision was not dispatched"
+        );
+        std::thread::yield_now();
+    };
+    assert_eq!(
+        next.active().unwrap().name,
+        "Revision 3",
+        "superseded revision was written out of order"
+    );
+    assert!(catalog.save_error().is_some());
+    assert_eq!(catalog.active().unwrap().name, "Before publication");
+
+    release.send(Ok(())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        catalog.poll_publication();
+        if !catalog.has_pending_publication() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "catalog publication did not finish"
+        );
+        std::thread::yield_now();
+    }
+    assert!(catalog.save_error().is_none());
+    assert_eq!(catalog.active().unwrap().name, "Revision 3");
+}
+
+#[test]
+fn catalog_retry_runs_asynchronously_without_replacing_the_published_copy() {
+    use ion_of_notes::app::desktop_session::{CatalogWriter, DesktopCatalog};
+    use ion_of_notes::model::{Workspace, WorkspaceCatalog};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    let (writer, entered, release) = common::controlled_catalog_writer();
+    let writer: Arc<dyn CatalogWriter> = writer;
+    let old = Workspace::seed("Published copy");
+    let mut updated = old.clone();
+    updated.name = "Unpublished copy".into();
+    let mut catalog = DesktopCatalog::with_writer(
+        WorkspaceCatalog::new(old.clone()),
+        Some(temp_path("catalog-retry", "json")),
+        writer,
+    );
+    let wait_idle = |catalog: &mut DesktopCatalog| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            catalog.poll_publication();
+            if !catalog.has_pending_publication() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "catalog publication did not finish"
+            );
+            std::thread::yield_now();
+        }
+    };
+
+    catalog.submit_active(&updated);
+    catalog.poll_publication();
+    entered
+        .recv_timeout(Duration::from_secs(5))
+        .expect("initial catalog write");
+    release
+        .send(Err(std::io::Error::other("injected catalog failure")))
+        .unwrap();
+    wait_idle(&mut catalog);
+    assert!(catalog.save_error().is_some());
+    assert_eq!(catalog.active(), Some(&old));
+
+    catalog.submit_retry();
+    assert!(catalog.has_pending_publication());
+    catalog.poll_publication();
+    entered
+        .recv_timeout(Duration::from_secs(5))
+        .expect("retried catalog write");
+    assert_eq!(
+        catalog.active(),
+        Some(&old),
+        "retry replaced the published copy before acknowledgment"
+    );
+    release.send(Ok(())).unwrap();
+    wait_idle(&mut catalog);
+    assert!(catalog.save_error().is_none());
+    assert_eq!(catalog.active(), Some(&updated));
+}
+
+#[test]
 fn failed_local_storage_is_temporary_and_never_acknowledges_durability() {
     use ion_of_notes::app::DesktopApi;
     use ion_of_notes::app::desktop_session::{DesktopSession, DesktopStorageMode};

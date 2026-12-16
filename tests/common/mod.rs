@@ -96,6 +96,47 @@ pub fn paused_workspace_store() -> (
     (PausedStore(Mutex::new(blocked)), release)
 }
 
+pub struct ControlledCatalogWriter {
+    entered: std::sync::Mutex<std::sync::mpsc::Sender<ion_of_notes::model::WorkspaceCatalog>>,
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<std::io::Result<()>>>,
+}
+
+impl ion_of_notes::app::desktop_session::CatalogWriter for ControlledCatalogWriter {
+    fn write(
+        &self,
+        _path: &std::path::Path,
+        catalog: &ion_of_notes::model::WorkspaceCatalog,
+    ) -> std::io::Result<()> {
+        self.entered
+            .lock()
+            .unwrap()
+            .send(catalog.clone())
+            .map_err(std::io::Error::other)?;
+        self.release
+            .lock()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(15))
+            .map_err(std::io::Error::other)?
+    }
+}
+
+/// Catalog writer that reports each proposed catalog and waits for a result.
+pub fn controlled_catalog_writer() -> (
+    std::sync::Arc<ControlledCatalogWriter>,
+    std::sync::mpsc::Receiver<ion_of_notes::model::WorkspaceCatalog>,
+    std::sync::mpsc::Sender<std::io::Result<()>>,
+) {
+    use std::sync::{Arc, Mutex, mpsc};
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let writer = Arc::new(ControlledCatalogWriter {
+        entered: Mutex::new(entered_tx),
+        release: Mutex::new(release_rx),
+    });
+    (writer, entered_rx, release_tx)
+}
+
 #[cfg(feature = "desktop")]
 pub fn controlled_workspace_store() -> (
     impl ion_of_notes::store::WorkspaceStore,

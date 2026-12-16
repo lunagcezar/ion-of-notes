@@ -35,6 +35,7 @@ struct PendingDeparture {
     intent: Departure,
     phase: Phase,
     close_after: bool,
+    catalog_retried: bool,
 }
 
 enum Phase {
@@ -99,6 +100,7 @@ impl NotionApp {
                 intent: Departure::Close,
                 phase,
                 close_after: false,
+                catalog_retried: false,
             });
             ctx.request_repaint();
         }
@@ -110,6 +112,7 @@ impl NotionApp {
                 intent: Departure::ChangeClient(transition),
                 phase: Phase::Starting,
                 close_after: false,
+                catalog_retried: false,
             });
         }
     }
@@ -122,6 +125,7 @@ impl NotionApp {
             intent: Departure::Workspace(operation),
             phase: Phase::Starting,
             close_after: false,
+            catalog_retried: false,
         });
         true
     }
@@ -268,6 +272,9 @@ impl NotionApp {
                     }
                     ctx.request_repaint();
                 } else if retry_catalog {
+                    if let Some(active) = &mut self.shutdown.active {
+                        active.catalog_retried = false;
+                    }
                     self.shutdown.set_phase(Phase::Starting);
                     ctx.request_repaint();
                 }
@@ -295,6 +302,7 @@ impl NotionApp {
         match self.shutdown.phase() {
             Some(Phase::Saving(deadline)) => {
                 let deadline = *deadline;
+                self.catalog.poll_publication();
                 if matches!(
                     self.storage_mode,
                     crate::app::desktop_session::DesktopStorageMode::Temporary { .. }
@@ -322,13 +330,28 @@ impl NotionApp {
                     }
                     return;
                 }
+                if self.catalog.has_pending_publication() {
+                    return;
+                }
                 if !self.shutdown.has_workspace_operation()
-                    && let Err(error) = self.catalog.retry()
+                    && let Some(error) = self.catalog.save_error().map(str::to_owned)
                 {
-                    let summary =
-                        crate::i18n::ui_text("Could not save the local workspace catalog.");
-                    self.shutdown
-                        .set_phase(Phase::Failed(format!("{summary} {error}")));
+                    let retried = self
+                        .shutdown
+                        .active
+                        .as_ref()
+                        .is_some_and(|active| active.catalog_retried);
+                    if retried {
+                        let summary =
+                            crate::i18n::ui_text("Could not save the local workspace catalog.");
+                        self.shutdown
+                            .set_phase(Phase::Failed(format!("{summary} {error}")));
+                    } else {
+                        if let Some(active) = &mut self.shutdown.active {
+                            active.catalog_retried = true;
+                        }
+                        self.catalog.submit_retry();
+                    }
                     return;
                 }
                 if self.remote_commit_busy()

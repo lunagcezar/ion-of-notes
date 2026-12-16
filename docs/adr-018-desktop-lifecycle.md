@@ -30,3 +30,8 @@ Keep one owner of workspace storage during long operations. Include catalog
 publication and retries in responsiveness tests. Distinguish a delayed result
 from a failed transaction. Preserve access to a recovery export when a worker
 cannot return its handles.
+
+Spec 277 resolved the catalog-publication path: one ordered background writer
+serializes proposals, coalesces superseded pending revisions and keeps the
+last published catalog until acknowledgment. Departure waits for a pending
+publication under the same deadline and recovery rules.

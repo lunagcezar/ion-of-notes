@@ -4343,6 +4343,167 @@ fn structural_save_keeps_frames_responsive_and_close_has_a_deadline() {
 }
 
 #[test]
+fn catalog_publication_keeps_frames_responsive_and_close_waits() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::app::desktop_session::CatalogWriter;
+    use ion_of_notes::model::WorkspaceCatalog;
+    use std::sync::Arc;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let folder = common::temp_dir("catalog-publication-ui");
+    let catalog_path = folder.join("workspaces.json");
+    let app_catalog_path = catalog_path.clone();
+    let (writer, catalog_entered, catalog_release) = common::controlled_catalog_writer();
+    let catalog_writer: Arc<dyn CatalogWriter> = writer;
+    let (store, writing, store_release) = common::controlled_workspace_store();
+    let (frame_heartbeat, frames) = mpsc::sync_channel(1);
+    let (close_request, close_requests) = mpsc::channel();
+    let (close_result, close_results) = mpsc::channel();
+    let (finished, finish) = mpsc::channel();
+
+    let desktop = std::thread::spawn(move || {
+        let workspace = Workspace::seed("Workspace before catalog publication");
+        let catalog = WorkspaceCatalog::new(workspace.clone());
+        let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_store(
+            workspace.clone(),
+            store,
+        ))));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut app = ion_of_notes::ui::NotionApp::with_client_catalog_writer(
+            &creation,
+            None,
+            client,
+            workspace,
+            Some(catalog),
+            Some(app_catalog_path),
+            catalog_writer,
+        );
+        app.open_server_login("http://127.0.0.1:1".into());
+        let clock = std::cell::Cell::new(0.0);
+        let close_requested = std::cell::Cell::new(false);
+        let mut render = |events| {
+            clock.set(clock.get() + 0.25);
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1320.0, 930.0),
+                )),
+                events,
+                time: Some(clock.get()),
+                ..Default::default()
+            };
+            if close_requested.replace(false) {
+                input
+                    .viewports
+                    .get_mut(&egui::ViewportId::ROOT)
+                    .unwrap()
+                    .events
+                    .push(egui::ViewportEvent::Close);
+            }
+            let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
+            output.textures_delta.clear();
+            output
+        };
+        render(vec![]);
+        let server_settings = render(vec![]);
+        click_preview(&mut render, preview_text(&server_settings, "General"));
+        let general = render(vec![]);
+        let name = general
+            .shapes
+            .iter()
+            .filter_map(|shape| {
+                text_shape(
+                    std::iter::once(&shape.shape),
+                    "Workspace before catalog publication",
+                )
+            })
+            .find(|text| text.pos.x > 350.0 && text.pos.y > 100.0)
+            .expect("workspace name input");
+        click_preview(&mut render, name.pos + name.galley.rect.center().to_vec2());
+        let select_all = egui::Modifiers {
+            ctrl: true,
+            command: true,
+            ..egui::Modifiers::NONE
+        };
+        render(vec![
+            egui::Event::ModifiersChanged(select_all),
+            egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: select_all,
+            },
+            egui::Event::Text("Workspace after catalog publication".into()),
+        ]);
+        render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+        render(vec![]);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let _ = frame_heartbeat.try_send(());
+            let asked_to_close = close_requests.try_recv().is_ok();
+            if asked_to_close {
+                close_requested.set(true);
+            }
+            let output = render(vec![]);
+            let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+            if asked_to_close {
+                close_result
+                    .send((
+                        commands.contains(&egui::ViewportCommand::CancelClose),
+                        commands.contains(&egui::ViewportCommand::Close),
+                    ))
+                    .unwrap();
+            }
+            if commands.contains(&egui::ViewportCommand::Close) {
+                finished.send(()).unwrap();
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "catalog publication kept the desktop loop busy"
+            );
+            std::thread::yield_now();
+        }
+    });
+
+    writing
+        .recv_timeout(Duration::from_secs(5))
+        .expect("structural edit reached storage");
+    store_release.send(Ok(())).unwrap();
+    let proposed = catalog_entered
+        .recv_timeout(Duration::from_secs(5))
+        .expect("catalog publication started");
+    assert_eq!(
+        proposed.active().unwrap().name,
+        "Workspace after catalog publication"
+    );
+    while frames.try_recv().is_ok() {}
+    frames
+        .recv_timeout(Duration::from_secs(2))
+        .expect("a frame did not complete while catalog publication was held");
+    close_request.send(()).unwrap();
+    let (canceled, closed) = close_results
+        .recv_timeout(Duration::from_secs(2))
+        .expect("close request was not handled while publication was held");
+    assert!(
+        canceled && !closed,
+        "close skipped pending catalog publication"
+    );
+    catalog_release.send(Ok(())).unwrap();
+    finish
+        .recv_timeout(Duration::from_secs(5))
+        .expect("desktop did not close after catalog publication");
+    desktop.join().unwrap();
+    common::remove(&catalog_path);
+    let _ = std::fs::remove_dir(&folder);
+}
+
+#[test]
 fn viewport_close_waits_for_a_queued_local_write() {
     use ion_of_notes::app::DesktopApi;
     use std::time::{Duration, Instant};

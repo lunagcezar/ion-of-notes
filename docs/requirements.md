@@ -786,6 +786,9 @@ acknowledgment keeps the current connection available for recovery.
 A failed catalog write retains the last published selection and the accepted
 snapshot awaiting publication. The editor offers a catalog retry without a
 new document edit. Close and connection changes also retry the catalog.
+Catalog publication and retry run off the editor thread in submission order;
+superseded pending revisions are coalesced so an older snapshot cannot
+overwrite a newer one, and departure waits for the pending publication.
 
 Save confirmations, errors and pending durability feedback belong to the
 active desktop workspace session. A newly installed workspace begins with

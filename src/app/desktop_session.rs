@@ -10,6 +10,8 @@ use crate::model::{WorkspaceCatalog, WorkspaceSummary};
 use crate::remote::{self, RemoteSession};
 use crate::server::RequestTransport;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 pub struct DesktopSession {
     workspace_path: PathBuf,
@@ -43,11 +45,29 @@ impl LocalSession {
     }
 }
 
+/// Durable target for the desktop workspace catalog.
+pub trait CatalogWriter: Send + Sync {
+    /// Replace the persisted catalog with `catalog`.
+    fn write(&self, path: &Path, catalog: &WorkspaceCatalog) -> io::Result<()>;
+}
+
+/// JSON-file catalog writer used outside injected tests.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct JsonCatalogWriter;
+
+impl CatalogWriter for JsonCatalogWriter {
+    fn write(&self, path: &Path, catalog: &WorkspaceCatalog) -> io::Result<()> {
+        store::save_catalog(path, catalog)
+    }
+}
+
 /// Published local workspace catalog and optional durable target.
 pub struct DesktopCatalog {
     published: WorkspaceCatalog,
     path: Option<PathBuf>,
+    writer: Arc<dyn CatalogWriter>,
     failed: Option<FailedCatalogSave>,
+    publication: Option<CatalogPublication>,
 }
 
 struct FailedCatalogSave {
@@ -55,12 +75,63 @@ struct FailedCatalogSave {
     message: String,
 }
 
+#[derive(Default)]
+struct CatalogPublication {
+    requests: Option<Sender<CatalogRequest>>,
+    in_flight: Option<InFlightPublication>,
+    queued: Option<WorkspaceCatalog>,
+}
+
+struct CatalogRequest {
+    proposed: WorkspaceCatalog,
+    reply: Sender<io::Result<()>>,
+}
+
+struct InFlightPublication {
+    proposed: WorkspaceCatalog,
+    reply: Receiver<io::Result<()>>,
+}
+
+impl CatalogPublication {
+    fn spawn(path: PathBuf, writer: Arc<dyn CatalogWriter>) -> io::Result<Self> {
+        let (requests, incoming) = channel::<CatalogRequest>();
+        std::thread::Builder::new()
+            .name("catalog-publication".into())
+            .spawn(move || {
+                while let Ok(request) = incoming.recv() {
+                    let result = writer.write(&path, &request.proposed);
+                    let _ = request.reply.send(result);
+                }
+            })?;
+        Ok(Self {
+            requests: Some(requests),
+            in_flight: None,
+            queued: None,
+        })
+    }
+
+    fn is_pending(&self) -> bool {
+        self.in_flight.is_some() || self.queued.is_some()
+    }
+}
+
 impl DesktopCatalog {
     pub fn new(published: WorkspaceCatalog, path: Option<PathBuf>) -> Self {
+        Self::with_writer(published, path, Arc::new(JsonCatalogWriter))
+    }
+
+    /// Create a catalog that writes through an injected persistence adapter.
+    pub fn with_writer(
+        published: WorkspaceCatalog,
+        path: Option<PathBuf>,
+        writer: Arc<dyn CatalogWriter>,
+    ) -> Self {
         Self {
             published,
             path,
+            writer,
             failed: None,
+            publication: None,
         }
     }
 
@@ -79,35 +150,193 @@ impl DesktopCatalog {
         proposed
     }
 
+    /// Queue the active workspace for publication without waiting for storage.
+    pub fn submit_active(&mut self, workspace: &Workspace) {
+        let proposed = self.with_active(workspace);
+        self.submit(proposed);
+    }
+
+    /// Publish the active workspace and wait for its durable result.
+    ///
+    /// This is for worker-thread operations such as imports and transitions;
+    /// UI frames use [`Self::submit_active`] and [`Self::poll_publication`].
     pub fn persist_active(&mut self, workspace: &Workspace) -> io::Result<()> {
-        self.publish(self.with_active(workspace))
+        let proposed = self.with_active(workspace);
+        self.publish_blocking(proposed)
     }
 
     pub fn save_error(&self) -> Option<&str> {
         self.failed.as_ref().map(|failed| failed.message.as_str())
     }
 
-    /// Retry the most recent accepted workspace without reading editor state.
-    pub fn retry(&mut self) -> io::Result<()> {
-        match self.failed.take() {
-            Some(failed) => self.publish(failed.proposed),
-            None => Ok(()),
+    /// Whether a queued or in-flight catalog publication is still pending.
+    pub fn has_pending_publication(&self) -> bool {
+        self.publication
+            .as_ref()
+            .is_some_and(CatalogPublication::is_pending)
+    }
+
+    /// Collect a completed publication and start the next queued proposal.
+    pub fn poll_publication(&mut self) {
+        let completed = self.publication.as_ref().and_then(|publication| {
+            let in_flight = publication.in_flight.as_ref()?;
+            match in_flight.reply.try_recv() {
+                Ok(result) => Some((in_flight.proposed.clone(), result)),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some((
+                    in_flight.proposed.clone(),
+                    Err(io::Error::other("the catalog publication worker stopped")),
+                )),
+            }
+        });
+        if let Some((written, result)) = completed {
+            if let Some(publication) = &mut self.publication {
+                publication.in_flight = None;
+            }
+            self.finish_publication(written, result);
+        }
+        self.dispatch_next();
+    }
+
+    /// Queue a retry of the last failed proposal without waiting for storage.
+    pub fn submit_retry(&mut self) {
+        if let Some(failed) = self.failed.take() {
+            self.submit(failed.proposed);
         }
     }
 
-    fn publish(&mut self, proposed: WorkspaceCatalog) -> io::Result<()> {
-        if let Some(path) = &self.path
-            && let Err(error) = store::save_catalog(path, &proposed)
-        {
+    /// Retry the most recent accepted workspace without reading editor state.
+    pub fn retry(&mut self) -> io::Result<()> {
+        match self.failed.take() {
+            Some(failed) => self.publish_blocking(failed.proposed),
+            None => {
+                self.wait_until_idle();
+                match &self.failed {
+                    Some(failed) => Err(io::Error::other(failed.message.clone())),
+                    None => Ok(()),
+                }
+            }
+        }
+    }
+
+    fn submit(&mut self, proposed: WorkspaceCatalog) {
+        let Some(path) = self.path.clone() else {
+            self.published = proposed;
+            self.failed = None;
+            return;
+        };
+        if self.publication.is_none() {
+            match CatalogPublication::spawn(path, Arc::clone(&self.writer)) {
+                Ok(publication) => self.publication = Some(publication),
+                Err(error) => {
+                    self.failed = Some(FailedCatalogSave {
+                        proposed,
+                        message: error.to_string(),
+                    });
+                    return;
+                }
+            }
+        }
+        self.failed = None;
+        if let Some(publication) = &mut self.publication {
+            publication.queued = Some(proposed);
+        }
+        self.dispatch_next();
+    }
+
+    fn publish_blocking(&mut self, proposed: WorkspaceCatalog) -> io::Result<()> {
+        self.submit(proposed.clone());
+        self.wait_until_idle();
+        match &self.failed {
+            Some(failed) if failed.proposed == proposed => {
+                Err(io::Error::other(failed.message.clone()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn dispatch_next(&mut self) {
+        let failed = {
+            let Some(publication) = &mut self.publication else {
+                return;
+            };
+            if publication.in_flight.is_some() {
+                return;
+            }
+            let Some(proposed) = publication.queued.take() else {
+                return;
+            };
+            let (reply, result) = channel();
+            let request = CatalogRequest {
+                proposed: proposed.clone(),
+                reply,
+            };
+            let sent = publication
+                .requests
+                .as_ref()
+                .is_some_and(|requests| requests.send(request).is_ok());
+            if sent {
+                publication.in_flight = Some(InFlightPublication {
+                    proposed,
+                    reply: result,
+                });
+                None
+            } else {
+                Some(proposed)
+            }
+        };
+        if let Some(proposed) = failed {
+            self.publication = None;
             self.failed = Some(FailedCatalogSave {
                 proposed,
-                message: error.to_string(),
+                message: "the catalog publication worker stopped".into(),
             });
-            return Err(error);
         }
-        self.published = proposed;
-        self.failed = None;
-        Ok(())
+    }
+
+    fn wait_until_idle(&mut self) {
+        loop {
+            self.dispatch_next();
+            let completed = {
+                let Some(publication) = &self.publication else {
+                    return;
+                };
+                let Some(in_flight) = &publication.in_flight else {
+                    if publication.queued.is_none() {
+                        return;
+                    }
+                    continue;
+                };
+                match in_flight.reply.recv() {
+                    Ok(result) => Some((in_flight.proposed.clone(), result)),
+                    Err(_) => Some((
+                        in_flight.proposed.clone(),
+                        Err(io::Error::other("the catalog publication worker stopped")),
+                    )),
+                }
+            };
+            if let Some((written, result)) = completed {
+                if let Some(publication) = &mut self.publication {
+                    publication.in_flight = None;
+                }
+                self.finish_publication(written, result);
+            }
+        }
+    }
+
+    fn finish_publication(&mut self, written: WorkspaceCatalog, result: io::Result<()>) {
+        match result {
+            Ok(()) => {
+                self.published = written;
+                self.failed = None;
+            }
+            Err(error) => {
+                self.failed = Some(FailedCatalogSave {
+                    proposed: written,
+                    message: error.to_string(),
+                });
+            }
+        }
     }
 
     #[cfg(feature = "desktop")]
