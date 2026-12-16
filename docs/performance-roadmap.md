@@ -223,3 +223,41 @@ boundary.
 
 
 
+
+
+### 3.5 Release editing and history baseline (spec-267)
+
+The baseline uses Rust 1.99.1 on Windows NT 10.0.26300 with an Intel CPU
+(family 6, model 154). Run it with one test thread.
+
+```powershell
+$env:ION_OF_NOTES_PERF = '1'
+cargo test --locked --release --no-default-features --test perf -- --nocapture --test-threads=1
+```
+
+The first-write benchmark clones a workspace before each sample and edits
+one text block. Steady writes reuse a private editing copy. Latency and
+allocated bytes are reported separately. Runtime memory estimates count
+requested allocator bytes and exclude allocator overhead and process RSS.
+History encoding and decoding each use one sample over 32 distinct
+revisions. These fixtures contain synthetic blocks and use no external
+services or desktop rendering.
+
+
+| Blocks in one page | Clone p95 | First edit p95 | First edit p99 | Steady edit p95 | First edit allocation p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 0.7 µs | 27.1 µs | 27.9 µs | 0.4 µs | 61,803 B |
+| 5,000 | 0.8 µs | 4.55 ms | 5.14 ms | 0.4 µs | 3,122,903 B |
+| 50,000 | 0.7 µs | 24.33 ms | 26.66 ms | 0.3 µs | 31,572,903 B |
+
+For a 5,000-block page, 32 unchanged workspace snapshots retained 42,624 B.
+The same number of edited workspace snapshots retained 99,967,824 B.
+Appending page history took 3.37 ms at p95 and allocated 8,390,349 B at p95.
+Thirty-two distinct history entries retained 134,223,776 B. Encoding took
+123.3 ms, decoding took 114.9 ms and restoring the latest page from its
+snapshot took 9.1 ms. Encoded history measured 120,728,119 B.
+
+The difference between first and steady edits motivates sharing unchanged
+blocks across page snapshots. The history measurements motivate measuring
+append costs, retained bytes and encoding separately after changing history
+representation.

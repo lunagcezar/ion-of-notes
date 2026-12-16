@@ -162,6 +162,7 @@ fn perf_harness_reports_load_search_and_crdt() {
         measure_page_mutations(blocks);
     }
     measure_retained_snapshots();
+    measure_history_retention();
 }
 
 /// Count bytes requested from the system allocator in this benchmark binary.
@@ -300,4 +301,32 @@ fn measure_retained_snapshots() {
         || (),
         |_, _| history.record_version(&original.pages[0], "m-owner"),
     );
+}
+
+fn measure_history_retention() {
+    const REVISIONS: usize = 32;
+    let original = workspace_with_blocks(1, 5_000);
+    let mut history = CollabState::new();
+    let baseline = LIVE_BYTES.load(Ordering::Relaxed);
+    for index in 0..REVISIONS {
+        let mut workspace = original.clone();
+        workspace.page_mut("page-0").unwrap().blocks[0]
+            .apply_plain_text(format!("distinct revision {index}"));
+        history.record_version(&workspace.pages[0], "m-owner");
+    }
+    let retained = LIVE_BYTES.load(Ordering::Relaxed).saturating_sub(baseline);
+    println!("{REVISIONS} history revisions: {retained} additional requested bytes retained");
+    assert_eq!(history.versions.len(), REVISIONS);
+
+    let encoded = timed("full history encoding", || {
+        serde_json::to_vec(&history).unwrap()
+    });
+    let restored: CollabState = timed("full history decoding", || {
+        serde_json::from_slice(&encoded).unwrap()
+    });
+    println!("encoded history: {} bytes", encoded.len());
+    let latest = timed("latest snapshot restoration", || {
+        serde_json::from_str::<Page>(&restored.versions.last().unwrap().snapshot).unwrap()
+    });
+    assert_eq!(latest.blocks[0].text, "distinct revision 31");
 }
