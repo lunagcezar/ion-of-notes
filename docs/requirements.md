@@ -790,3 +790,8 @@ new document edit. Close and connection changes also retry the catalog.
 Save confirmations, errors and pending durability feedback belong to the
 active desktop workspace session. A newly installed workspace begins with
 fresh save status.
+
+A full snapshot submitted by the local editor waits for storage on the
+ordered persistence worker. The catalog records that snapshot only after
+the worker confirms its revision. Synchronous HTTP replacement reports
+its storage result before returning.

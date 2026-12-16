@@ -1071,21 +1071,34 @@ impl WorkspaceServer {
         page_id: &str,
         block_id: Option<&str>,
     ) -> std::io::Result<()> {
+        let full_snapshot = matches!(op, ChangeOp::Replace);
+        let result = self.commit_with_persistence(op, page_id, |server| {
+            if full_snapshot {
+                server.persist()
+            } else {
+                server.schedule_persist(page_id, block_id)
+            }
+        });
+        if result.is_err() {
+            self.reload_after_failure();
+        }
+        result
+    }
+
+    fn commit_with_persistence(
+        &mut self,
+        op: ChangeOp,
+        page_id: &str,
+        persist: impl FnOnce(&Self) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
         self.workspace.bump_version();
         let actor = self.current_actor();
+        let full_snapshot = matches!(op, ChangeOp::Replace);
         let change = self.collab.record(op, page_id, &actor);
-        let persisted = if page_id == "*" {
-            self.persist()
-        } else {
-            self.schedule_persist(page_id, block_id)
-        };
-        if let Err(error) = persisted {
-            self.reload_after_failure();
-            return Err(error);
-        }
+        persist(self)?;
         // A REST write is the structure source of truth; re-seed the CRDT text
         // from the new snapshot instead of keeping a divergent document.
-        if page_id == "*" {
+        if full_snapshot {
             self.crdt.reset_all();
         } else {
             self.crdt.reset_page(page_id);

@@ -12,6 +12,7 @@ use super::palette::Palette;
 pub(super) struct SessionSaves {
     pub(super) request_error: Option<String>,
     pub(super) local: LocalSave,
+    pub(super) catalog_candidate: Option<crate::model::Workspace>,
 }
 
 type Confirmation = io::Result<Option<DurableRevision>>;
@@ -28,7 +29,12 @@ pub(super) struct LocalSave {
 }
 
 impl LocalSave {
-    pub(super) fn poll(&mut self, server: &WorkspaceServer, ctx: &egui::Context) {
+    pub(super) fn poll(
+        &mut self,
+        server: &WorkspaceServer,
+        ctx: &egui::Context,
+    ) -> Option<DurableRevision> {
+        let mut confirmed = None;
         let version = server.workspace.version;
         let failures = server.async_persistence_failures();
         self.needs_confirmation |= self
@@ -46,6 +52,7 @@ impl LocalSave {
                         Ok(revision) => {
                             self.failure = None;
                             self.saved |= revision.is_some();
+                            confirmed = revision;
                         }
                         Err(error) => self.remember_failure(error.to_string()),
                     }
@@ -64,6 +71,7 @@ impl LocalSave {
         if self.is_saving() {
             ctx.request_repaint_after(Duration::from_millis(30));
         }
+        confirmed
     }
 
     fn dispatch(&mut self, server: &WorkspaceServer) {
@@ -98,6 +106,10 @@ impl LocalSave {
 
     fn is_saving(&self) -> bool {
         self.retry_requested || self.needs_confirmation || self.confirmation.is_some()
+    }
+
+    pub(super) fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
     }
 
     pub(super) fn remember_failure(&mut self, detail: String) {

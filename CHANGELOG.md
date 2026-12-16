@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 264: Queue local editor snapshots and confirm durability before publishing them to the catalog.
+
 - Spec 263: Reset save errors and completion feedback when installing a new desktop workspace session.
 
 - Spec 262: Retain failed catalog snapshots and retry publication independently of document edits.

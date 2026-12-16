@@ -249,3 +249,70 @@ fn failed_local_storage_is_temporary_and_never_acknowledges_durability() {
         std::fs::remove_dir(directory).unwrap();
     }
 }
+
+#[cfg(feature = "desktop")]
+#[test]
+fn desktop_snapshot_submission_returns_before_storage_acknowledges_it() {
+    use ion_of_notes::app::{DesktopApi, desktop_session::DesktopSession};
+    use ion_of_notes::client::Client;
+    use ion_of_notes::model::Workspace;
+    use ion_of_notes::server::WorkspaceServer;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let (store, release) = common::paused_workspace_store();
+    let initial = Workspace::seed("Before snapshot");
+    let mut server = WorkspaceServer::with_store(initial.clone(), store);
+    server.enable_async_persistence();
+    let (accepted, submitted) = mpsc::channel();
+    let (flushed, durable) = mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+        let mut proposed = initial;
+        proposed.name = "After snapshot".into();
+        let snapshot = DesktopSession::submit_workspace_snapshot(&mut client, proposed).unwrap();
+        accepted.send(snapshot).unwrap();
+        let DesktopApi::Local(server) = client.api() else {
+            unreachable!();
+        };
+        flushed.send(server.flush_persistence()).unwrap();
+    });
+
+    let snapshot = submitted.recv_timeout(Duration::from_secs(2));
+    let still_pending = durable.try_recv();
+    release.send(()).unwrap();
+    let revision = durable
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    writer.join().unwrap();
+    let snapshot = snapshot.expect("submission waited for storage");
+    assert_eq!(snapshot.name, "After snapshot");
+    assert!(matches!(still_pending, Err(mpsc::TryRecvError::Empty)));
+    assert_eq!(revision.unwrap().workspace_version, snapshot.version);
+}
+
+#[test]
+fn synchronous_workspace_replace_reports_a_failed_full_write() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::model::Workspace;
+    use ion_of_notes::server::WorkspaceServer;
+    use ion_of_notes::store::WorkspaceStore;
+
+    struct FailingStore;
+    impl WorkspaceStore for FailingStore {
+        fn persist(&self, _: &Workspace) -> std::io::Result<()> {
+            Err(std::io::Error::other("rejected full workspace write"))
+        }
+    }
+
+    let initial = Workspace::seed("Before snapshot");
+    let mut server = WorkspaceServer::with_store(initial.clone(), FailingStore);
+    server.enable_async_persistence();
+    let mut client = Client::new(server);
+    let mut replacement = initial.clone();
+    replacement.name = "Rejected snapshot".into();
+    let error = client.replace_workspace(&replacement).unwrap_err();
+    assert!(error.to_string().contains("rejected full workspace write"));
+    assert_eq!(client.workspace().unwrap(), initial);
+}

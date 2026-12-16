@@ -1065,8 +1065,9 @@ impl eframe::App for NotionApp {
         if self.screenshot.is_none()
             && self.storage_mode == DesktopStorageMode::Persistent
             && let crate::app::DesktopApi::Local(server) = self.client.api()
+            && let Some(revision) = self.saves.local.poll(server, &ctx)
         {
-            self.saves.local.poll(server, &ctx);
+            self.confirm_catalog_revision(revision);
         }
         if self.handle_shutdown(ui) {
             return;

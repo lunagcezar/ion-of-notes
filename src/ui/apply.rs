@@ -566,6 +566,13 @@ impl NotionApp {
             self.pending_edits.waiting();
             return;
         }
+        if matches!(plan, CommitPlan::Replace)
+            && self.screenshot.is_none()
+            && self.storage_mode == crate::app::desktop_session::DesktopStorageMode::Persistent
+        {
+            self.submit_editor_snapshot(now);
+            return;
+        }
         let available = match self.client.api() {
             crate::app::DesktopApi::Local(server) => server.persistence_write_slots(),
             crate::app::DesktopApi::Remote(_) => {
@@ -605,6 +612,39 @@ impl NotionApp {
             if matches!(plan, CommitPlan::Replace) {
                 self.persist_catalog();
             }
+        }
+    }
+
+    fn submit_editor_snapshot(&mut self, now: f64) {
+        use crate::app::desktop_session::DesktopSession;
+
+        match DesktopSession::submit_workspace_snapshot(&mut self.client, self.workspace.clone()) {
+            Ok(accepted) => {
+                self.workspace.version = accepted.version;
+                self.last_committed = accepted.clone();
+                self.saves.catalog_candidate = Some(accepted);
+                self.saves.request_error = None;
+                self.pending_edits.flushed();
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) => {
+                self.report_save_error(&error);
+                self.pending_edits.waiting();
+                self.pending_edits.mark(now);
+            }
+        }
+    }
+
+    pub(super) fn confirm_catalog_revision(&mut self, revision: crate::server::DurableRevision) {
+        if self
+            .saves
+            .catalog_candidate
+            .as_ref()
+            .is_some_and(|candidate| candidate.version <= revision.workspace_version)
+            && let Some(snapshot) = self.saves.catalog_candidate.take()
+            && let Err(error) = self.catalog.persist_active(&snapshot)
+        {
+            tracing::warn!(%error, "could not save the local workspace catalog");
         }
     }
 
@@ -685,12 +725,12 @@ impl NotionApp {
 
     /// Save the active workspace snapshot and catalog to disk (spec-058).
     pub(super) fn persist_catalog(&mut self) {
-        if matches!(
-            self.storage_mode,
-            crate::app::desktop_session::DesktopStorageMode::Temporary { .. }
-        ) {
+        if self.storage_mode != crate::app::desktop_session::DesktopStorageMode::Persistent {
             return;
         }
+        // A synchronous replacement or import already made this newer
+        // baseline durable. An earlier receipt must not republish older data.
+        self.saves.catalog_candidate = None;
         if let Err(error) = self.catalog.persist_active(&self.last_committed) {
             tracing::warn!(%error, "could not save the local workspace catalog");
         }
@@ -723,7 +763,7 @@ impl NotionApp {
             ));
             return None;
         }
-        if self.pending_edits.is_pending() {
+        if self.pending_edits.is_pending() || self.saves.catalog_candidate.is_some() {
             self.page_status = Some(crate::i18n::ui_text(
                 "Finish saving local edits before changing workspaces.",
             ));

@@ -259,6 +259,11 @@ impl WorkspaceServer {
     /// Queue the full snapshot that can recover an earlier background failure.
     #[cfg(feature = "desktop")]
     pub(crate) fn begin_persistence_recovery(&self) -> io::Result<()> {
+        self.try_queue_snapshot()
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(super) fn try_queue_snapshot(&self) -> io::Result<()> {
         let writer = self
             .persistence
             .async_writer

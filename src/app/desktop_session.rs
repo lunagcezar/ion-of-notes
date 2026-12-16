@@ -205,6 +205,28 @@ impl DesktopSession {
         }
     }
 
+    /// Submit an editor snapshot to the active local profile's writer.
+    ///
+    /// A returned revision is admitted. The persistence barrier confirms
+    /// whether that revision reached storage.
+    #[cfg(feature = "desktop")]
+    pub fn submit_workspace_snapshot(
+        client: &mut Client<DesktopApi>,
+        workspace: Workspace,
+    ) -> io::Result<Workspace> {
+        let DesktopApi::Local(server) = client.api_mut() else {
+            return Err(io::Error::other(
+                "workspace snapshot requires a local session",
+            ));
+        };
+        if server.workspace.settings.id != workspace.settings.id {
+            return Err(io::Error::other(
+                "workspace snapshot requires the active workspace",
+            ));
+        }
+        server.submit_workspace_snapshot(workspace)
+    }
+
     #[cfg(feature = "desktop")]
     pub(crate) fn connect(
         url: String,

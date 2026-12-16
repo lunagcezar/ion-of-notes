@@ -11,22 +11,53 @@ pub(in crate::server) fn replace_workspace(
     server: &mut WorkspaceServer,
     workspace: Workspace,
 ) -> Result<Workspace, UseCaseError> {
+    let collab_before = server.collab.clone();
+    let before = install_workspace(server, workspace);
+    if let Err(error) = server.write(ChangeOp::Replace, "__workspace__") {
+        server.workspace = before;
+        server.collab = collab_before;
+        server.publish_snapshot();
+        return Err(UseCaseError::Storage(error.to_string()));
+    }
+    Ok(server.workspace.clone())
+}
+
+#[cfg(feature = "desktop")]
+impl WorkspaceServer {
+    pub(crate) fn submit_workspace_snapshot(
+        &mut self,
+        mut workspace: Workspace,
+    ) -> std::io::Result<Workspace> {
+        // The editor sends an in-memory draft for the active workspace.
+        // The server owns the revision of the admitted snapshot.
+        workspace.version = self.workspace.version;
+        let collab_before = self.collab.clone();
+        let before = install_workspace(self, workspace);
+        if let Err(error) = self.commit_with_persistence(
+            ChangeOp::Replace,
+            "__workspace__",
+            Self::try_queue_snapshot,
+        ) {
+            self.workspace = before;
+            self.collab = collab_before;
+            return Err(error);
+        }
+        Ok(self.workspace.clone())
+    }
+}
+
+fn install_workspace(server: &mut WorkspaceServer, workspace: Workspace) -> Workspace {
     let actor = server.collab.owner_id();
     for page in &workspace.pages {
         let changed = server
             .workspace
             .page(&page.id)
-            .map(|old| old != page)
-            .unwrap_or(true);
+            .is_none_or(|old| old != page);
         if changed {
             server.collab.record_version(page, &actor);
         }
     }
-    server.workspace = workspace;
-    server
-        .write(ChangeOp::Replace, "__workspace__")
-        .map_err(|error| UseCaseError::Storage(error.to_string()))?;
-    Ok(server.workspace.clone())
+    std::mem::replace(&mut server.workspace, workspace)
 }
 
 /// Append a parent-first batch and persist it together with its version records.

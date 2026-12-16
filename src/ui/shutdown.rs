@@ -172,6 +172,12 @@ impl NotionApp {
                     self.shutdown = Shutdown::Failed(error.clone());
                     return;
                 }
+                if self.saves.catalog_candidate.is_some() {
+                    if let Some(error) = self.saves.local.failure() {
+                        self.shutdown = Shutdown::Failed(error.to_owned());
+                    }
+                    return;
+                }
                 if let Err(error) = self.catalog.retry() {
                     let summary =
                         crate::i18n::ui_text("Could not save the local workspace catalog.");
