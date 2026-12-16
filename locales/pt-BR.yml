@@ -618,3 +618,9 @@ pt-BR:
   ui_connection_change_canceled_your_current_workspace_is_still_open: "Troca de conexão cancelada. Seu workspace continua aberto."
 
 "Retry catalog save": "Tentar salvar o catálogo novamente"
+
+"Saving before importing…": "Salvando antes de importar…"
+
+"Saving imported pages…": "Salvando páginas importadas…"
+
+"The workspace operation worker stopped.": "O processo de operação do workspace parou."

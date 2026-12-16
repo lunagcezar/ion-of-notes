@@ -4698,3 +4698,149 @@ fn temporary_editor_keeps_unsaved_changes_available_when_closing() {
     common::remove(&workspace_path);
     std::fs::remove_dir(directory).unwrap();
 }
+
+#[test]
+fn importing_workspace_content_keeps_frames_available_until_storage_responds() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::model::WorkspaceCatalog;
+    use ion_of_notes::store::WorkspaceStore;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    struct HeldImport {
+        entered: mpsc::Sender<()>,
+        release: Mutex<mpsc::Receiver<()>>,
+    }
+    impl WorkspaceStore for HeldImport {
+        fn persist(&self, _: &Workspace) -> std::io::Result<()> {
+            self.entered.send(()).unwrap();
+            self.release
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10))
+                .map_err(std::io::Error::other)
+        }
+    }
+
+    let folder = common::temp_dir("desktop-import");
+    let source = folder.join("Imported notes.txt");
+    std::fs::write(&source, "An imported paragraph.").unwrap();
+    let catalog_path = folder.join("workspaces.json");
+    let observed_catalog = catalog_path.clone();
+    let (entered, writing) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let (painted, frame_painted) = mpsc::channel();
+    let (finished, import_finished) = mpsc::channel();
+    let (close, close_request) = mpsc::channel();
+    let (canceled, close_canceled) = mpsc::channel();
+
+    let desktop = std::thread::spawn(move || {
+        let workspace = Workspace::seed("Import fixture");
+        let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_store(
+            workspace.clone(),
+            HeldImport {
+                entered,
+                release: Mutex::new(released),
+            },
+        ))));
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+            &creation,
+            None,
+            client,
+            workspace,
+            None,
+            Some(catalog_path.clone()),
+        );
+        assert!(app.import_workspace_paths(vec![source]));
+        let mut frame = eframe::Frame::_new_kittest();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut reported_progress = false;
+        loop {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(960.0, 660.0),
+                )),
+                ..Default::default()
+            };
+            let asked_to_close = close_request.try_recv().is_ok();
+            if asked_to_close {
+                input
+                    .viewports
+                    .get_mut(&egui::ViewportId::ROOT)
+                    .unwrap()
+                    .events
+                    .push(egui::ViewportEvent::Close);
+            }
+            let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
+            let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+            if asked_to_close {
+                canceled
+                    .send(
+                        commands.contains(&egui::ViewportCommand::CancelClose)
+                            && !commands.contains(&egui::ViewportCommand::Close),
+                    )
+                    .unwrap();
+            }
+            let closed = commands.contains(&egui::ViewportCommand::Close);
+            output.textures_delta.clear();
+            if !reported_progress
+                && text_shape(
+                    output.shapes.iter().map(|shape| &shape.shape),
+                    "Saving imported pages…",
+                )
+                .is_some()
+            {
+                painted.send(()).unwrap();
+                reported_progress = true;
+            }
+            if closed {
+                let bytes =
+                    std::fs::read(&catalog_path).expect("the catalog was published before close");
+                let catalog: WorkspaceCatalog = serde_json::from_slice(&bytes).unwrap();
+                let page = catalog
+                    .active()
+                    .unwrap()
+                    .pages
+                    .iter()
+                    .find(|page| page.title == "Imported notes")
+                    .expect("the imported page was saved");
+                assert_eq!(page.blocks[0].text, "An imported paragraph.");
+                finished.send(()).unwrap();
+                return;
+            }
+            assert!(Instant::now() < deadline, "the import did not finish");
+            std::thread::yield_now();
+        }
+    });
+
+    writing
+        .recv_timeout(Duration::from_secs(5))
+        .expect("import reached storage");
+    let responsive = frame_painted.recv_timeout(Duration::from_secs(2));
+    close.send(()).unwrap();
+    let close_waited = close_canceled.recv_timeout(Duration::from_secs(2));
+    let premature_publication = observed_catalog.exists();
+    release.send(()).unwrap();
+    import_finished
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap();
+    desktop.join().unwrap();
+    assert!(
+        responsive.is_ok(),
+        "the desktop frame blocked on the import"
+    );
+    assert!(
+        !premature_publication,
+        "the catalog published the import before acknowledgment"
+    );
+    assert!(
+        close_waited.unwrap_or(false),
+        "a close request must wait for the import acknowledgment"
+    );
+    common::remove(&observed_catalog);
+    common::remove(&folder.join("Imported notes.txt"));
+    let _ = std::fs::remove_dir(&folder);
+}

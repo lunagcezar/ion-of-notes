@@ -7,6 +7,9 @@ use ion_of_notes::model::Workspace;
 use ion_of_notes::server::WorkspaceServer;
 use ion_of_notes::ui::NotionApp;
 
+// Each scenario changes the process-wide translation locale.
+static VISUAL_LOCALE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn text_rect(shape: &Shape, label: &str) -> Option<Rect> {
     match shape {
         Shape::Vec(children) => children.iter().find_map(|shape| text_rect(shape, label)),
@@ -39,6 +42,7 @@ fn shortcut(key: Key, shift: bool) -> Vec<Event> {
 
 #[test]
 fn desktop_header_layout_survives_theme_locale_and_scale_changes() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     for (locale, width, scale, dark, collapsed, locked) in [
         ("en", 760.0, 1.0, true, false, false),
         ("pt-BR", 760.0, 1.5, false, true, true),
@@ -114,6 +118,7 @@ fn visible_text(output: &egui::FullOutput, screen: Rect, label: &str) -> Rect {
 
 #[test]
 fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     use egui::accesskit::{Action, ActionRequest, Role, TreeId};
 
     for (locale, width, scale) in [
@@ -218,6 +223,7 @@ fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales()
 #[cfg(debug_assertions)]
 #[test]
 fn development_gallery_uses_accessible_actions_and_dialogs() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     use egui::accesskit::{Action, ActionRequest, TreeId};
 
     let ctx = egui::Context::default();

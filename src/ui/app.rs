@@ -1112,6 +1112,7 @@ impl eframe::App for NotionApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if self.screenshot.is_none()
+            && !self.shutdown.has_workspace_operation()
             && self.storage_mode == DesktopStorageMode::Persistent
             && let crate::app::DesktopApi::Local(server) = self.client.api()
             && let Some(revision) = self.saves.local.poll(server, &ctx)
@@ -1119,6 +1120,7 @@ impl eframe::App for NotionApp {
             self.confirm_catalog_revision(revision);
         }
         if self.handle_shutdown(ui) {
+            super::render::resize_window_from_edges(&ctx);
             return;
         }
         #[cfg(debug_assertions)]

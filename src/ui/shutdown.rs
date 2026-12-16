@@ -4,7 +4,11 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use super::app::NotionApp;
-use crate::app::{DesktopApi, desktop_session::ServerConnection};
+use crate::app::{
+    DesktopApi,
+    desktop_session::{ServerConnection, WorkspaceCompletion},
+};
+use crate::model::Page;
 use crate::server::DurableRevision;
 
 const SAVE_DEADLINE: Duration = Duration::from_secs(30);
@@ -18,6 +22,7 @@ pub(super) enum ClientTransition {
 enum Departure {
     Close,
     ChangeClient(ClientTransition),
+    Import(Vec<Page>),
 }
 
 #[derive(Default)]
@@ -29,6 +34,7 @@ pub(super) struct Shutdown {
 struct PendingDeparture {
     intent: Departure,
     phase: Phase,
+    close_after: bool,
 }
 
 enum Phase {
@@ -38,6 +44,8 @@ enum Phase {
         deadline: f64,
         result: Receiver<std::io::Result<Option<DurableRevision>>>,
     },
+    WritingImport(Receiver<WorkspaceCompletion<Vec<Page>>>),
+    WorkerStopped,
     Failed(String),
     ConfirmTemporaryDiscard,
     Ready,
@@ -46,6 +54,19 @@ enum Phase {
 impl Shutdown {
     pub(super) fn is_active(&self) -> bool {
         self.active.is_some() || self.closed
+    }
+
+    pub(super) fn has_workspace_operation(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|active| matches!(active.intent, Departure::Import(_)))
+    }
+
+    pub(super) fn owns_workspace_handles(&self) -> bool {
+        matches!(
+            self.phase(),
+            Some(Phase::WritingImport(_) | Phase::WorkerStopped)
+        )
     }
 
     fn phase(&self) -> Option<&Phase> {
@@ -61,13 +82,15 @@ impl Shutdown {
 
 impl NotionApp {
     pub(in crate::ui) fn request_close(&mut self, ctx: &egui::Context) {
-        if self.screenshot.is_some() {
+        if self.screenshot.is_some() && !self.shutdown.has_workspace_operation() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if let Some(active) = &mut self.shutdown.active {
             if matches!(active.intent, Departure::ChangeClient(_)) {
                 active.intent = Departure::Close;
                 self.cancel_client_transition_status();
                 ctx.request_repaint();
+            } else if matches!(active.intent, Departure::Import(_)) {
+                active.close_after = true;
             }
         } else if !self.shutdown.closed {
             let phase = if self.has_unexported_temporary_edits() {
@@ -78,6 +101,7 @@ impl NotionApp {
             self.shutdown.active = Some(PendingDeparture {
                 intent: Departure::Close,
                 phase,
+                close_after: false,
             });
             ctx.request_repaint();
         }
@@ -88,8 +112,17 @@ impl NotionApp {
             self.shutdown.active = Some(PendingDeparture {
                 intent: Departure::ChangeClient(transition),
                 phase: Phase::Starting,
+                close_after: false,
             });
         }
+    }
+
+    pub(super) fn begin_workspace_import(&mut self, pages: Vec<Page>) {
+        self.shutdown.active = Some(PendingDeparture {
+            intent: Departure::Import(pages),
+            phase: Phase::Starting,
+            close_after: false,
+        });
     }
 
     pub(super) fn handle_shutdown(&mut self, ui: &mut egui::Ui) -> bool {
@@ -108,13 +141,25 @@ impl NotionApp {
             return false;
         }
 
-        let now = ctx.input(|input| input.time);
-        self.poll_remote(now);
-        self.advance_shutdown(now);
+        if !self.shutdown.owns_workspace_handles() {
+            let now = ctx.input(|input| input.time);
+            self.poll_remote(now);
+            self.advance_shutdown(now);
+        }
         match self.shutdown.phase() {
             Some(Phase::Ready) => {
-                let active = self.shutdown.active.take().expect("ready departure");
+                let mut active = self.shutdown.active.take().expect("ready departure");
                 match active.intent {
+                    Departure::Import(ref mut pages) => {
+                        match self.start_import_write(std::mem::take(pages)) {
+                            Ok(receiver) => {
+                                active.phase = Phase::WritingImport(receiver);
+                                self.shutdown.active = Some(active);
+                            }
+                            Err(error) => self.finish_import(Err(error.to_string())),
+                        }
+                        ctx.request_repaint();
+                    }
                     Departure::ChangeClient(transition) => {
                         self.finish_client_transition(transition);
                         ctx.request_repaint();
@@ -124,6 +169,44 @@ impl NotionApp {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 }
+            }
+            Some(Phase::WritingImport(receiver)) => match receiver.try_recv() {
+                Ok((client, catalog, result)) => {
+                    self.client = client;
+                    self.catalog = catalog;
+                    let close = self
+                        .shutdown
+                        .active
+                        .take()
+                        .is_some_and(|active| active.close_after);
+                    self.finish_import(result);
+                    if close {
+                        self.request_close(&ctx);
+                    }
+                    ctx.request_repaint();
+                }
+                Err(TryRecvError::Empty) => {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        ui.spinner();
+                        ui.label(crate::i18n::ui_text("Saving imported pages…"));
+                    });
+                    ctx.request_repaint_after(POLL_INTERVAL);
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.shutdown.set_phase(Phase::WorkerStopped);
+                    ctx.request_repaint();
+                }
+            },
+            Some(Phase::WorkerStopped) => {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.label(crate::i18n::ui_text(
+                        "The workspace operation worker stopped.",
+                    ));
+                    if ui.button(crate::i18n::ui_text("Close")).clicked() {
+                        self.shutdown.closed = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
             }
             Some(Phase::ConfirmTemporaryDiscard) => {
                 use crate::i18n::ui_text;
@@ -182,14 +265,11 @@ impl NotionApp {
             }
             _ => {
                 egui::CentralPanel::default().show(ui, |ui| {
-                    let label =
-                        if self.shutdown.active.as_ref().is_some_and(|active| {
-                            matches!(active.intent, Departure::ChangeClient(_))
-                        }) {
-                            "Saving before changing connection…"
-                        } else {
-                            "Saving before closing…"
-                        };
+                    let label = match self.shutdown.active.as_ref().map(|active| &active.intent) {
+                        Some(Departure::Import(_)) => "Saving before importing…",
+                        Some(Departure::ChangeClient(_)) => "Saving before changing connection…",
+                        _ => "Saving before closing…",
+                    };
                     ui.label(crate::i18n::ui_text(label));
                 });
                 ctx.request_repaint_after(POLL_INTERVAL);
@@ -225,13 +305,17 @@ impl NotionApp {
                     self.shutdown.set_phase(Phase::Failed(error.clone()));
                     return;
                 }
-                if self.saves.catalog_candidate.is_some() {
+                if !self.shutdown.has_workspace_operation()
+                    && self.saves.catalog_candidate.is_some()
+                {
                     if let Some(error) = self.saves.local.failure() {
                         self.shutdown.set_phase(Phase::Failed(error.to_owned()));
                     }
                     return;
                 }
-                if let Err(error) = self.catalog.retry() {
+                if !self.shutdown.has_workspace_operation()
+                    && let Err(error) = self.catalog.retry()
+                {
                     let summary =
                         crate::i18n::ui_text("Could not save the local workspace catalog.");
                     self.shutdown

@@ -618,3 +618,9 @@ eo:
   ui_connection_change_canceled_your_current_workspace_is_still_open: "Ŝanĝo de konekto nuligita. Via nuna laborspaco restas malfermita."
 
 "Retry catalog save": "Reprovi konservi la katalogon"
+
+"Saving before importing…": "Konservante antaŭ importo…"
+
+"Saving imported pages…": "Konservante importitajn paĝojn…"
+
+"The workspace operation worker stopped.": "La procezo por la laborspaco ĉesis."

@@ -802,3 +802,9 @@ waiting for storage. Coalescing undo entries does not delay autosave.
 
 A stalled structural save leaves the viewport responsive. When the
 departure deadline expires, the viewport stays open and offers recovery.
+
+
+Desktop imports flush earlier changes and wait for the workspace request
+off the UI thread. While the write is pending, the window shows progress.
+The import enters the editor only after acknowledgment, and a requested
+close waits for the operation to finish.

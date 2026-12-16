@@ -128,6 +128,51 @@ impl DesktopCatalog {
 }
 
 #[cfg(feature = "desktop")]
+type WorkspaceHandles = (Client<DesktopApi>, DesktopCatalog);
+
+#[cfg(feature = "desktop")]
+pub(crate) type WorkspaceCompletion<T> = (Client<DesktopApi>, DesktopCatalog, Result<T, String>);
+
+/// Give a workspace operation exclusive use of the client and catalog off the
+/// desktop thread. The caller must suspend use of both until completion.
+#[cfg(feature = "desktop")]
+pub(crate) fn start_workspace_operation<T: Send + 'static>(
+    client: &mut Client<DesktopApi>,
+    catalog: &mut DesktopCatalog,
+    operation: impl FnOnce(&mut Client<DesktopApi>, &mut DesktopCatalog) -> Result<T, String>
+    + Send
+    + 'static,
+) -> io::Result<std::sync::mpsc::Receiver<WorkspaceCompletion<T>>> {
+    let (start, work) = std::sync::mpsc::channel::<WorkspaceHandles>();
+    let (complete, result) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("workspace-operation".into())
+        .spawn(move || {
+            if let Ok((mut client, mut catalog)) = work.recv() {
+                let outcome = operation(&mut client, &mut catalog);
+                let _ = complete.send((client, catalog, outcome));
+            }
+        })?;
+
+    let workspace = Workspace::new("");
+    let placeholder = Client::new(DesktopApi::Local(Box::new(
+        crate::server::WorkspaceServer::new(workspace.clone()),
+    )));
+    let handles = (
+        std::mem::replace(client, placeholder),
+        std::mem::replace(
+            catalog,
+            DesktopCatalog::new(WorkspaceCatalog::new(workspace), None),
+        ),
+    );
+    if let Err(error) = start.send(handles) {
+        (*client, *catalog) = error.0;
+        return Err(io::Error::other("the workspace operation worker stopped"));
+    }
+    Ok(result)
+}
+
+#[cfg(feature = "desktop")]
 pub(crate) struct ServerConnection {
     pub client: Client<DesktopApi>,
     pub workspace: Workspace,

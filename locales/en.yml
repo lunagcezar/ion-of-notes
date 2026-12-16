@@ -618,3 +618,9 @@ en:
   ui_connection_change_canceled_your_current_workspace_is_still_open: "Connection change canceled. Your current workspace is still open."
 
 "Retry catalog save": "Retry catalog save"
+
+"Saving before importing…": "Saving before importing…"
+
+"Saving imported pages…": "Saving imported pages…"
+
+"The workspace operation worker stopped.": "The workspace operation worker stopped."
