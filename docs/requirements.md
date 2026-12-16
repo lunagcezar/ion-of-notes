@@ -848,6 +848,11 @@ export a recovery copy, reopen and verify the local profile, or explicitly
 close. Reopening cannot replace an unsaved draft until it has been exported;
 an unavailable profile reopens in temporary recovery mode.
 
+The remembered remote-session file is owner-private on every released
+platform: Unix writes mode `0600`, and Windows writes a protected DACL with
+only the current user ACE and no inherited entries. The release assurance
+matrix compiles and runs the matching platform test on each runner.
+
 Recent import, workspace-operation and recovery messages use the locale
 catalog, including named parameters and singular/plural selection. Every
 desktop `ui_text` literal has an explicit key in English, Portuguese (Brazil)

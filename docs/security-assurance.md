@@ -13,7 +13,7 @@ and [deployment guide](deployment.md).
 | Authentication | [Security](../tests/security.rs) and [account](../tests/auth.rs) contracts cover bearer requirements, password handling, session revocation and login budgets. | Use the authenticated configuration in the deployed environment. |
 | Resource isolation | [Authorization](../tests/authorization.rs) covers workspace, page, block, comment, database, export and collaboration access. | Review scopes on changed endpoints and check the configured roles. |
 | Session lifecycle | [Account](../tests/auth.rs), [remote desktop](../tests/remote.rs) and the [desktop matrix](../tests/ui.rs) cover revocation, pending changes, replacement and cancellation. | Review any new entry point that changes accounts, clients or workspaces. |
-| Credential handling | [Account tests](../tests/auth.rs) verify hashed server tokens. [Remote tests](../tests/remote.rs) exercise saved-session cleanup, Unix permissions and debug redaction. | Check the remembered-session file's Windows ACL on a release desktop and verify credentials are injected using the deployment's secret mechanism. |
+| Credential handling | [Account tests](../tests/auth.rs) verify hashed server tokens. [Remote tests](../tests/remote.rs) exercise saved-session cleanup, Unix permissions, the protected Windows DACL and debug redaction. | Release runners execute the platform-specific permission test on Linux and the ACL assertion on Windows. Verify credentials are injected using the deployment's secret mechanism. |
 | Background operations | [Remote](../tests/remote.rs) and [UI](../tests/ui.rs) regressions cover superseded connections, directory success and retry, and workspace-scoped save state. | Apply the ownership rules below to new callbacks and routes. |
 | Upload handling | [Attachment](../tests/comments.rs) and [desktop image](../tests/ui.rs) regressions cover upload limits, pending files, cleanup and image validation. | Review configured upload limits, the upload directory and retention. |
 | Recovery and durability | [Application](../tests/app.rs), [persistence](../tests/persistence.rs) and [SQLite](../tests/sqlite_store.rs) tests cover blocked storage, restart, durability barriers and publication order. | Restore a candidate backup with the same storage backend and record the recovery result. |
@@ -25,11 +25,13 @@ and [deployment guide](deployment.md).
 
 The [release workflow](../.github/workflows/release.yml) waits for the Linux
 and Windows assurance jobs before either platform can publish its assets.
-Linux runs headless authentication, authorization, storage and deployment
-contracts. Windows runs the desktop session, save recovery and accessibility
+Linux runs headless authentication, authorization, storage, deployment and
+remote-session contracts, including the Unix session-permission test. Windows
+runs the desktop session, remote-session ACL, save recovery and accessibility
 checks and then starts the release server twice against an isolated SQLite
 database. The second process uses a fresh owner session to read the page
-created by the first.
+created by the first. The deployment drift test checks each runner's selected
+test targets independently.
 
 The workflow runs the automated evidence. Operator checks in the register
 still depend on the actual deployment and should be recorded separately.

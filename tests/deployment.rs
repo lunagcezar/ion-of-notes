@@ -121,16 +121,52 @@ fn release_publishers_wait_for_the_cross_session_assurance_matrix() {
     for runner in ["ubuntu-latest", "windows-latest"] {
         assert!(assurance.contains(runner), "assurance missing {runner}");
     }
+    let step = |platform: &str| {
+        assurance
+            .split(&format!("if: runner.os == '{platform}'"))
+            .nth(1)
+            .unwrap_or_else(|| panic!("missing {platform} assurance step"))
+            .split("- name:")
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    let linux = step("Linux");
     for target in [
-        "--test remote",
-        "--test ui",
+        "--no-default-features",
+        "--test deployment",
         "--test auth",
         "--test authorization",
         "--test persistence",
+        "--test remote",
     ] {
-        assert!(assurance.contains(target), "assurance missing {target}");
+        assert!(linux.contains(target), "Linux assurance missing {target}");
+    }
+    let windows = step("Windows");
+    for target in [
+        "--test app",
+        "--test remote",
+        "--test ui",
+        "--test visual_matrix",
+    ] {
+        assert!(
+            windows.contains(target),
+            "Windows assurance missing {target}"
+        );
     }
     assert!(assurance.contains("scripts/smoke-server.ps1"));
+    let remote_test = read("tests/remote.rs");
+    assert!(
+        remote_test.contains("#[cfg(unix)]\n#[test]\nfn saved_session_is_private_on_unix()")
+            || remote_test
+                .contains("#[cfg(unix)]\r\n#[test]\r\nfn saved_session_is_private_on_unix()"),
+        "Unix session permission test is missing"
+    );
+    assert!(
+        remote_test.contains("#[cfg(windows)]")
+            && remote_test.contains("fn saved_session_is_private_on_windows()"),
+        "Windows session ACL test is missing"
+    );
     for publisher in ["linux-server", "windows"] {
         assert!(
             job(publisher).contains("needs: release-assurance"),

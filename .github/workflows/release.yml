@@ -34,14 +34,15 @@ jobs:
       - name: Cache Rust
         uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
 
-      - name: Verify server assurance
+      - name: Verify server assurance and Unix session privacy
         if: runner.os == 'Linux'
         run: >-
           cargo test --locked --no-default-features
           --test deployment --test security --test auth --test authorization
           --test comments --test persistence --test sqlite_store --test smoke
+          --test remote
 
-      - name: Verify desktop recovery and session isolation
+      - name: Verify Windows desktop recovery and session privacy
         if: runner.os == 'Windows'
         shell: pwsh
         run: |

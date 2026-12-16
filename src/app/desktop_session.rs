@@ -424,6 +424,7 @@ impl SessionOwnership {
             .catalog
     }
 
+    #[cfg(feature = "desktop")]
     fn take(&mut self) -> Option<DesktopSessionHandles> {
         let current = std::mem::replace(self, Self::InOperation);
         match current {
@@ -435,10 +436,12 @@ impl SessionOwnership {
         }
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn install(&mut self, handles: DesktopSessionHandles) {
         *self = Self::Available(handles);
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn mark_recovery(&mut self) {
         *self = Self::Recovery;
     }

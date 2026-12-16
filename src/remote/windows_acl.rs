@@ -15,7 +15,8 @@ use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecuri
 use windows_sys::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAce, DACL_SECURITY_INFORMATION,
     GetLengthSid, GetTokenInformation, InitializeAcl, InitializeSecurityDescriptor,
-    SECURITY_DESCRIPTOR, SetSecurityDescriptorDacl, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    PROTECTED_DACL_SECURITY_INFORMATION, SECURITY_DESCRIPTOR, SetSecurityDescriptorDacl,
+    TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -84,7 +85,7 @@ pub(super) fn restrict_to_current_user(path: &Path) -> io::Result<()> {
             SetNamedSecurityInfoW(
                 wide.as_ptr(),
                 SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 acl,
