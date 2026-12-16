@@ -93,7 +93,8 @@ pub(super) fn render(
             column.label(egui::RichText::new(label).size(FONT_CAPTION).strong());
         }
     });
-    for week in dates.chunks_exact(7) {
+    let (weeks, _) = dates.as_chunks::<7>();
+    for week in weeks {
         ui.columns(7, |columns| {
             for (column, day) in columns.iter_mut().zip(week) {
                 egui::Frame::NONE

@@ -35,7 +35,8 @@ impl NotionApp {
         if storage_mode == DesktopStorageMode::Persistent {
             DesktopSession::prepare(&mut client);
         }
-        self.session = SessionOwnership::Available(DesktopSessionHandles { client, catalog });
+        self.session =
+            SessionOwnership::Available(Box::new(DesktopSessionHandles { client, catalog }));
         self.activate_session(workspace, storage_mode);
     }
 
@@ -55,8 +56,10 @@ impl NotionApp {
                     crate::model::WorkspaceCatalog::new(workspace.clone()),
                     None,
                 );
-                self.session =
-                    SessionOwnership::Available(DesktopSessionHandles { client, catalog });
+                self.session = SessionOwnership::Available(Box::new(DesktopSessionHandles {
+                    client,
+                    catalog,
+                }));
             }
         }
         self.activate_session(workspace, storage_mode);

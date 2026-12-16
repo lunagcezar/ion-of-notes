@@ -815,10 +815,10 @@ impl NotionApp {
         };
         let (spelling, spelling_error) = device.dictionaries.load();
         Self {
-            session: SessionOwnership::Available(DesktopSessionHandles {
+            session: SessionOwnership::Available(Box::new(DesktopSessionHandles {
                 client,
                 catalog: DesktopCatalog::with_writer(catalog, catalog_path, catalog_writer),
-            }),
+            })),
             recovery_baseline: matches!(storage_mode, DesktopStorageMode::Temporary { .. })
                 .then(|| workspace.clone()),
             recovery_message: None,

@@ -95,13 +95,14 @@ pub fn lookup(combo: Combo) -> Option<Action> {
         key,
     } = combo;
 
-    if alt && !ctrl && !shift {
-        if let Some(index) = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+    if alt
+        && !ctrl
+        && !shift
+        && let Some(index) = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
             .iter()
             .position(|digit| *digit == key)
-        {
-            return Some(SidebarTab(index));
-        }
+    {
+        return Some(SidebarTab(index));
     }
 
     // Ctrl+Shift+<key> (checked before the plain Ctrl variants).

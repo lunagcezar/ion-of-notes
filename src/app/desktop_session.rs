@@ -376,7 +376,7 @@ pub struct DesktopSessionHandles {
 /// replacing them with temporary placeholders. The compiler and the explicit
 /// state make calls that require an available session fail at one boundary.
 pub enum SessionOwnership {
-    Available(DesktopSessionHandles),
+    Available(Box<DesktopSessionHandles>),
     InOperation,
     Recovery,
 }
@@ -384,14 +384,14 @@ pub enum SessionOwnership {
 impl SessionOwnership {
     pub fn available(&self) -> Option<&DesktopSessionHandles> {
         match self {
-            Self::Available(handles) => Some(handles),
+            Self::Available(handles) => Some(handles.as_ref()),
             Self::InOperation | Self::Recovery => None,
         }
     }
 
     fn available_mut(&mut self) -> Option<&mut DesktopSessionHandles> {
         match self {
-            Self::Available(handles) => Some(handles),
+            Self::Available(handles) => Some(handles.as_mut()),
             Self::InOperation | Self::Recovery => None,
         }
     }
@@ -428,7 +428,7 @@ impl SessionOwnership {
     fn take(&mut self) -> Option<DesktopSessionHandles> {
         let current = std::mem::replace(self, Self::InOperation);
         match current {
-            Self::Available(handles) => Some(handles),
+            Self::Available(handles) => Some(*handles),
             other => {
                 *self = other;
                 None
@@ -438,7 +438,7 @@ impl SessionOwnership {
 
     #[cfg(feature = "desktop")]
     pub(crate) fn install(&mut self, handles: DesktopSessionHandles) {
-        *self = Self::Available(handles);
+        *self = Self::Available(Box::new(handles));
     }
 
     #[cfg(feature = "desktop")]

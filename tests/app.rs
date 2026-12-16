@@ -343,7 +343,8 @@ fn session_ownership_represents_unavailable_and_recovery_states_explicitly() {
         workspace.clone(),
     ))));
     let catalog = DesktopCatalog::new(WorkspaceCatalog::new(workspace), None);
-    let mut ownership = SessionOwnership::Available(DesktopSessionHandles { client, catalog });
+    let mut ownership =
+        SessionOwnership::Available(Box::new(DesktopSessionHandles { client, catalog }));
     assert!(ownership.available().is_some());
     assert_eq!(
         ownership.client_mut().workspace().unwrap().name,

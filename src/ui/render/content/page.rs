@@ -648,6 +648,7 @@ fn render_add_subpage_row(
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::ui::render) fn render_page(
     ui: &mut egui::Ui,
     ws: &mut Workspace,

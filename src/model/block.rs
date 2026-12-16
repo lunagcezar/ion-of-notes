@@ -298,7 +298,8 @@ impl Block {
             .chain(
                 self.rich_text
                     .iter()
-                    .filter_map(move |span| use_rich_text.then(|| span.plain_text())),
+                    .filter(move |_| use_rich_text)
+                    .map(|span| span.plain_text()),
             )
     }
 

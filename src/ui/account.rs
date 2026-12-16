@@ -189,7 +189,8 @@ pub(super) fn load_avatar(ctx: &egui::Context, avatar: &ProfileAvatar) -> egui::
     let side = ProfileAvatar::SIDE;
     let mut rgba = avatar.rgba();
     let radius = side as f32 / 2.0;
-    for (index, pixel) in rgba.chunks_exact_mut(4).enumerate() {
+    let (pixels, _) = rgba.as_chunks_mut::<4>();
+    for (index, pixel) in pixels.iter_mut().enumerate() {
         let x = index % side;
         let y = index / side;
         let distance = (x as f32 + 0.5 - radius).hypot(y as f32 + 0.5 - radius);

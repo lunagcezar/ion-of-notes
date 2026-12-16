@@ -358,17 +358,16 @@ impl SidebarLayout {
                 .filter(|item| item.tab == tab)
                 .flat_map(|item| &item.shortcuts)
                 .any(|item| item.page_id == target)
+                && let Some(destination) = self.section_mut(&section)
             {
-                if let Some(destination) = self.section_mut(&section) {
-                    destination.shortcuts.push(SidebarShortcut {
-                        id: target.to_owned(),
-                        page_id: target.to_owned(),
-                        label: label.to_owned(),
-                        hidden: false,
-                        open_in: ShortcutOpen::default(),
-                        settings_panel: None,
-                    });
-                }
+                destination.shortcuts.push(SidebarShortcut {
+                    id: target.to_owned(),
+                    page_id: target.to_owned(),
+                    label: label.to_owned(),
+                    hidden: false,
+                    open_in: ShortcutOpen::default(),
+                    settings_panel: None,
+                });
             }
         }
         self.active_tab = active;

@@ -122,25 +122,23 @@ pub(in crate::ui::dialogs) fn render_notifications(
                     });
                 }
             }
-            "email_test" => {
-                if account.is_some_and(|profile| profile.email_delivery_available) {
-                    let queued = email_test == Some(EmailTestStatus::Queued);
-                    let button = if queued {
-                        "Check status"
+            "email_test" if account.is_some_and(|profile| profile.email_delivery_available) => {
+                let queued = email_test == Some(EmailTestStatus::Queued);
+                let button = if queued {
+                    "Check status"
+                } else {
+                    "Send test email"
+                };
+                if ui
+                    .add_enabled(!settings.account.busy, egui::Button::new(button))
+                    .clicked()
+                {
+                    let action = if queued {
+                        AccountAction::Load
                     } else {
-                        "Send test email"
+                        AccountAction::TestEmail
                     };
-                    if ui
-                        .add_enabled(!settings.account.busy, egui::Button::new(button))
-                        .clicked()
-                    {
-                        let action = if queued {
-                            AccountAction::Load
-                        } else {
-                            AccountAction::TestEmail
-                        };
-                        commands.push(Command::Account(action));
-                    }
+                    commands.push(Command::Account(action));
                 }
             }
             _ => {}

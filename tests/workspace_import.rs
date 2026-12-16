@@ -7,7 +7,7 @@ use ion_of_notes::workspace_import::read_import;
 fn imports_markdown_with_block_structure() {
     let path = std::env::temp_dir().join(format!("{}.md", uuid::Uuid::new_v4()));
     std::fs::write(&path, "# My plan\n\n## Tasks\n\n- [x] First task\n").unwrap();
-    let result = read_import(&[path.clone()]);
+    let result = read_import(std::slice::from_ref(&path));
     std::fs::remove_file(path).unwrap();
     let pages = result.unwrap();
     assert_eq!(pages[0].title, "My plan");
@@ -35,7 +35,7 @@ fn imports_text_csv_and_a_nested_workspace_export() {
     }
     std::fs::write(root.join("Contacts.csv"), "Name,Notes\nLuna,\"One, two\"\n").unwrap();
     std::fs::write(root.join("Notes.txt"), "Plain text").unwrap();
-    let result = read_import(&[root.clone()]);
+    let result = read_import(std::slice::from_ref(&root));
     std::fs::remove_dir_all(&root).unwrap();
     let pages = result.unwrap();
     assert_eq!(pages.len(), 4);
@@ -66,7 +66,7 @@ fn imports_zip_in_memory_with_the_same_hierarchy_as_a_directory() {
         archive.write_all(text.as_bytes()).unwrap();
     }
     archive.finish().unwrap();
-    let result = read_import(&[path.clone()]);
+    let result = read_import(std::slice::from_ref(&path));
     std::fs::remove_file(path).unwrap();
     let pages = result.unwrap();
     assert_eq!(pages.len(), 2);
