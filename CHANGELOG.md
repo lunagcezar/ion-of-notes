@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 245: Reconcile the review and architecture records and publish measured preview, snapshot and contention baselines.
+
 - Spec 244: Render localized desktop server status messages in the active language, with checked translation keys and named values.
 
 - Spec 243: Add architecture regression checks and report failures during best-effort session cleanup.

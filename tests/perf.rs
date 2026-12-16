@@ -1,8 +1,8 @@
 //! Deterministic performance harness (opt-in).
 //!
 //! The functional suite is not a benchmark. This crate builds workspaces at
-//! 1k and 10k blocks and measures the four operations the review asked about:
-//! JSON load/serialize, ranked search, page lookup and CRDT sync.
+//! 1k, 10k and 50k blocks. It measures JSON load/serialize, search, page
+//! lookup, CRDT sync, preview generation and snapshot preparation.
 //!
 //! It is opt-in because timing assertions are machine dependent and the large
 //! fixtures would slow the default gate:
@@ -14,8 +14,10 @@
 //! The assertions are correctness assertions (round-trip equality, non-empty
 //! results, a merged CRDT update); the printed timings are the measurement.
 
+use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
 use ion_of_notes::server::WorkspaceServer;
+use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 /// Build `pages` pages of `blocks_per_page` paragraph blocks.
@@ -48,6 +50,25 @@ fn timed<T>(label: &str, run: impl FnOnce() -> T) -> T {
     let elapsed = start.elapsed();
     println!("{label}: {:.1} ms", elapsed.as_secs_f64() * 1000.0);
     value
+}
+
+fn measure_hot_path<T>(label: &str, run: impl Fn() -> T) {
+    const SAMPLES: usize = 40;
+    black_box(run());
+    let mut samples = [Duration::ZERO; SAMPLES];
+    for elapsed in &mut samples {
+        let start = Instant::now();
+        let value = black_box(run());
+        *elapsed = start.elapsed();
+        drop(value);
+    }
+    samples.sort_unstable();
+    let micros = |index: usize| samples[index].as_secs_f64() * 1_000_000.0;
+    println!(
+        "{label}: p50 {:.1} us, p95 {:.1} us",
+        micros(19),
+        micros(37)
+    );
 }
 
 fn measure(pages: usize, blocks_per_page: usize) {
@@ -86,6 +107,28 @@ fn measure(pages: usize, blocks_per_page: usize) {
     });
     assert!(!update.is_empty(), "crdt sync should return an update");
 
+    let first_page = workspace.page(&first).expect("first page");
+    assert_eq!(
+        first_page.plain_text_prefix(220),
+        first_page
+            .plain_text()
+            .chars()
+            .take(220)
+            .collect::<String>()
+    );
+    measure_hot_path("bounded preview", || first_page.plain_text_prefix(220));
+    measure_hot_path("eager preview", || {
+        first_page
+            .plain_text()
+            .chars()
+            .take(220)
+            .collect::<String>()
+    });
+    let collab = CollabState::new();
+    measure_hot_path("workspace and seed collab clone", || {
+        (workspace.clone(), collab.clone())
+    });
+
     println!("json size: {:.1} KiB", json.len() as f64 / 1024.0);
 }
 
@@ -99,9 +142,4 @@ fn perf_harness_reports_load_search_and_crdt() {
     measure(10, 100);
     measure(100, 100);
     measure(500, 100);
-
-    // Keep the harness honest about its own overhead.
-    let start = Instant::now();
-    std::hint::black_box(Duration::from_millis(1));
-    assert!(start.elapsed() < Duration::from_secs(5));
 }

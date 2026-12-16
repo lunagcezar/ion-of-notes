@@ -7,8 +7,8 @@ the architecture.
 
 ## 1. Current posture
 
-- The desktop local mode is in-process and synchronous; it does not cross a
-  network boundary.
+- Desktop local mode is in-process. Ordinary page and block writes use the
+  bounded persistence worker.
 - The remote desktop client sends CRUD and CRDT work through a bounded worker;
   when the queue is full, CRDT updates wait in a pending queue instead of
   blocking the UI (spec-132, spec-141).
@@ -111,7 +111,42 @@ These are single-run debug indicators, not release budgets; they show that
 whole-document serialization dominates at 50k blocks while search and CRDT sync
 stay cheap.
 
-### 3.2 Tracing spans
+### 3.2 Review baseline (spec-245)
+
+Measured with Rust 1.99.1 on Windows 11 Pro, Intel Core i5-12450H, using the
+unoptimized test profile and local synthetic workspaces. The four operation
+columns are single samples. Percentiles use 40 samples after one warm-up.
+Each page contains 100 blocks and the preview reads the first page.
+
+| Workspace blocks | Serialize | Deserialize | Search | CRDT sync | Bounded preview p95 | Eager preview p95 | Workspace and seed collaboration clone p95 |
+| ---------------- | --------- | ----------- | ------ | --------- | ------------------- | ----------------- | ------------------------------------------ |
+| 1,000 | 16.9 ms | 12.7 ms | 1.0 ms | 3.2 ms | 7.1 µs | 113.8 µs | 0.94 ms |
+| 10,000 | 149.6 ms | 123.6 ms | 9.1 ms | 2.7 ms | 7.2 µs | 91.3 µs | 10.74 ms |
+| 50,000 | 897.1 ms | 733.1 ms | 60.0 ms | 2.8 ms | 6.5 µs | 79.6 µs | 64.30 ms |
+
+The contention run used 1,000 pages and 10,000 blocks, with eight threads
+issuing 100 in-process requests each through the same lock. The combined
+read/write samples were 2.04 ms p50, 5.94 ms p95 and 882.65 ms maximum.
+This run does not include HTTP transport, real store I/O or desktop frames.
+The clone column measures allocation and copying before the write is queued.
+
+Reproduce in PowerShell with:
+
+```powershell
+$env:ION_OF_NOTES_PERF='1'
+$env:ION_OF_NOTES_LOAD='1'
+cargo test --locked --test perf --test load -- --nocapture --test-threads=1
+```
+
+Use 0.1 ms p95 as a preview investigation threshold and 16.7 ms p95 for
+work prepared synchronously on the UI thread, based on a 60 Hz frame's
+total time. These are diagnostic triggers for repeated runs on the same
+machine, with no timing assertions in the functional gate. The 50,000-block
+clone already exceeds the latter threshold. A compact write payload or
+immutable shared state needs coverage for row-aware and whole-document
+adapters before changing that path.
+
+### 3.3 Tracing spans
 
 The UI emits structured `tracing` spans at the main frame boundaries, so a
 profile can separate rendering, command dispatch, persistence and I/O:

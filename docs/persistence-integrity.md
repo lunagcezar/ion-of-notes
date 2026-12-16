@@ -22,7 +22,8 @@ snapshot store.
 
 ## 2. Failure behavior
 
-- A failed write returns a storage error to the caller.
+- Synchronous writes return storage errors directly. A background page or block
+  write acknowledges queue admission and reports durability through a flush.
 - `WorkspaceServer::reload_after_failure` reloads the durable snapshots when
   the adapters implement `load` (SQLite and JSON do).
 - The in-memory workspace/collaboration state is restored from the last
@@ -43,7 +44,8 @@ The desktop app enables one bounded background persistence worker for its
 local in-process transport. Page and block mutations wait for admission when
 the queue is full. The worker writes accepted jobs in order and drains the
 queue on shutdown. Full snapshot commits also use the worker and wait for the
-write result. A flush confirms the last durable workspace revision ahead of
+write result. Collaboration-only saves share the queue and wait for their
+result. They leave workspace revision and recovery status unchanged. A flush confirms the last durable workspace revision ahead of
 the barrier. No revision is returned before the worker confirms a write.
 The deadline covers admission and acknowledgment. A stopped worker, an
 expired deadline, or a storage failure returns an error. Storage failures
@@ -62,7 +64,8 @@ members/shares.
 The catalog identifies the selected local workspace. During startup, the
 desktop compares its cached snapshot with the workspace file. A newer file
 for the same workspace supplies the active content and refreshes the in-memory
-catalog. The version comparison applies only to matching workspace IDs.
+catalog. Ordinary page patches leave the on-disk catalog untouched. The version
+comparison applies only to matching workspace IDs.
 An unreadable workspace file stops persistent startup and is preserved.
 
 Local workspace transitions accept the new server snapshot before publishing a

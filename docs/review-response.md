@@ -190,3 +190,29 @@ resource authorization slice.
 
 
 
+
+## Follow-up review work (specs 222–245)
+
+| Review area | Verification and current status |
+| ----------- | ------------------------------- |
+| Persistence ordering and recovery | Specs 222–225 cover queue order, durability barriers, restart recovery and workspace transitions. Spec 242 brings collaboration-only writes into the queue. See [Persistence integrity](persistence-integrity.md) and [collaboration store tests](../tests/collab_store.rs). |
+| Desktop session lifecycle | Specs 226–228 isolate local profiles, protect credential entry and reporting, and move connection lifecycle to the desktop session controller. See [desktop composition tests](../tests/app.rs) and [remote session tests](../tests/remote.rs). |
+| UI state and commands | Specs 229–233 cover search request identity, typed feature commands, borrowed projections, sidebar decomposition and account actions. |
+| UI consistency and accessibility | Specs 234–239 cover design tokens, controls, dialogs, form fields, navigational labels and accessible Library disclosure. See [desktop UI tests](../tests/ui.rs). |
+| Error handling and architecture enforcement | Specs 240 and 243 cover partial save acknowledgment, visible save errors and targeted [architecture tests](../tests/architecture.rs). |
+| Performance | Spec 241 bounds recent-page text and removes catalog rewrites after ordinary page edits. Queued workspace writes still deep-clone workspace and collaboration state. See the measured cost in the [performance roadmap](performance-roadmap.md). |
+| Localization | Spec 244 translates desktop Server status at render time and checks its keys. Other UI surfaces with literal English remain candidates for incremental migration. |
+| Documentation | Spec 245 updates the current architecture, evidence and baselines. The [refactoring roadmap](refactoring-roadmap.md) records remaining work. |
+
+### Security verification matrix
+
+| Boundary | Exercised behavior | Evidence |
+| -------- | ------------------ | -------- |
+| Remote request authentication | Configured auth requires a bearer credential for protected routes. The local no-auth mode has its own coverage. | [Security integration suite](../tests/security.rs) |
+| Resource authorization | Member and guest page shares, nested resource ownership, projected reads and owner-only workspace replacement. | [Authorization integration suite](../tests/authorization.rs) |
+| Desktop session storage | Saved session round-trip, Unix ownership permissions, corruption reporting and redaction. | [Remote client integration suite](../tests/remote.rs) |
+| Webhook outbound boundary | Private destination and resolution rejection, worker delivery and durable outbox behavior. | [Webhook integration suite](../tests/webhooks.rs) |
+| Persistence | Corrupt collaboration data is preserved, and collaboration saves on the worker cannot advance a workspace durability revision. | [Collaboration store integration suite](../tests/collab_store.rs) |
+
+The matrix records repository coverage. Host permissions, TLS deployment and
+backup restores remain operational checks.

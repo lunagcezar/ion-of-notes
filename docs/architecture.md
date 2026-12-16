@@ -21,13 +21,20 @@ flowchart LR
     Server --> Workspace[(workspace.json)]
     Server --> Collab[(collab.json)]
     Server --> Export[In-memory export tree]
-    Client -. future remote transport .-> Remote[Self-hosted server]
+    Client -. remote transport .-> Remote[Self-hosted server]
     Remote -. REST and WebSocket .-> Server
 ```
 
 The important rule: **the window never mutates server state directly.** It
 collects `Command`s, applies them to a local optimistic `Workspace`, and sends
 the difference through `Client`.
+
+The desktop session controller handles local profile recovery and remote
+connection lifecycle. The server persistence coordinator owns adapter selection,
+ordered writes and durability barriers. The desktop keeps its edit baseline
+and retains pending changes when a client write fails.
+See [Persistence integrity](persistence-integrity.md) for the guarantees
+and [Review response](review-response.md) for the verification record.
 
 ## 2. Layers and dependency direction
 
@@ -44,7 +51,7 @@ flowchart TD
 | Layer | Responsibility | Main modules |
 | ----- | -------------- | ------------ |
 | Domain | entities, invariants, pure rules | `model.rs`, `model/*`, `collab.rs`, `collab/export.rs` |
-| Application | use cases, orchestration, contracts | `server/usecases/*`, `server/routes/*`, `client.rs`, `collab.rs` state methods |
+| Application | use cases, orchestration, contracts | `server/usecases/*`, `server/routes/*`, `client/`, `collab.rs` state methods |
 | Infrastructure | filesystem, HTTP, external AI service | `store.rs`, `server/http.rs`, `server/web/`, `remote/`, `ollama.rs` |
 | Presentation | window, commands, view state, rendering | `ui.rs`, `ui/*` (`desktop` feature) |
 | Bootstrap | compose concrete adapters into the core | `app.rs` |
