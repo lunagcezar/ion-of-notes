@@ -257,7 +257,7 @@ pub(in crate::ui::dialogs) fn render_account_confirmation(
     let modal = egui::Modal::new(egui::Id::unique("confirm_account_deletion"))
       .frame(popover_frame(palette))
       .show(ctx, |ui| {
-        ui.set_width(360.0_f32.min(ctx.viewport_rect().width() - SPACE_24 * 2.0));
+        ui.set_width(crate::ui::constants::ACCOUNT_CONFIRMATION_WIDTH.min((ctx.viewport_rect().width() - crate::ui::constants::FORM_DIALOG_INSET * 2.0).max(0.0)));
         ui.vertical_centered(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(SPACE_24), egui::Sense::hover());
             draw_error(ui.painter(), rect, palette.danger);

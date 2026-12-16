@@ -179,11 +179,8 @@ pub(crate) fn render_title_bar(
                             ),
                             Vec2::splat(BADGE_SIZE),
                         );
-                        ui.painter().circle_filled(
-                            badge.center(),
-                            BADGE_RADIUS,
-                            egui::Color32::from_rgb(224, 108, 108),
-                        );
+                        ui.painter()
+                            .circle_filled(badge.center(), BADGE_RADIUS, palette.danger);
                         draw_glyph_centered(
                             ui.painter(),
                             badge,

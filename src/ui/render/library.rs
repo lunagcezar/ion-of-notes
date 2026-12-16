@@ -202,7 +202,7 @@ fn render_library_table(
         ui.add_space(inset);
         ui.vertical(|ui| {
             ui.set_width(body_width);
-            ui.add_space(40.0);
+            ui.add_space(crate::ui::constants::SPACE_40);
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new("Library")

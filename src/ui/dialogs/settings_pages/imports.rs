@@ -99,7 +99,7 @@ pub(in crate::ui::dialogs) fn render_import(
             commands.push(Command::ImportWorkspace(ImportSource::Dropped(dropped)));
         }
     });
-    ui.add_space(12.0);
+    ui.add_space(crate::ui::constants::SPACE_12);
     ui.colored_label(palette.muted, crate::i18n::ui_text("The importer creates pages from text and preserves the hierarchy of exported folders and ZIP files."));
     if settings.importing {
         ui.horizontal(|ui| {

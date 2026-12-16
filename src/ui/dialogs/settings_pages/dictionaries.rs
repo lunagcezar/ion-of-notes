@@ -142,7 +142,12 @@ pub(in crate::ui::dialogs) fn render_dictionary_dialog(
     let modal = egui::Modal::new(egui::Id::unique("import_dictionary"))
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
-            ui.set_width(420.0_f32.min((ctx.viewport_rect().width() - 2.0 * SPACE_24).max(0.0)));
+            ui.set_width(
+                crate::ui::constants::DICTIONARY_DIALOG_WIDTH.min(
+                    (ctx.viewport_rect().width() - 2.0 * crate::ui::constants::FORM_DIALOG_INSET)
+                        .max(0.0),
+                ),
+            );
             let (heading, save) = if draft.entry.is_some() {
                 ("Edit dictionary", "Save changes")
             } else {

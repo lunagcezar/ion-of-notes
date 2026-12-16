@@ -53,7 +53,7 @@ pub(in crate::ui::dialogs) fn render_workspace_settings(
                 if response.lost_focus() {
                     ui.ctx().data_mut(|data| data.remove_temp::<String>(id));
                 }
-                ui.add_space(14.0);
+                ui.add_space(crate::ui::constants::SPACE_14);
             }
             "icon" => {
                 setting_row(ui, row.title, row.description, palette, |ui| {
@@ -202,7 +202,7 @@ fn landing_picker(
         super::super::super::widgets::menu_popup(&button, palette)
             .align(egui::RectAlign::BOTTOM_END)
             .show(|ui| {
-                ui.set_width(260.0);
+                ui.set_width(crate::ui::constants::LANDING_PAGE_MENU_WIDTH);
                 let mut query = temporary_text(ui, id, "");
                 let search = super::super::super::widgets::input_field(
                     ui,

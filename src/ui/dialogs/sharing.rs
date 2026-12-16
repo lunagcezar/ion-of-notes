@@ -118,7 +118,7 @@ pub(crate) fn render_share(
                 ui.label(
                     egui::RichText::new(error)
                         .size(metrics::FONT_MICRO)
-                        .color(Color32::from_rgb(224, 108, 108)),
+                        .color(palette.danger),
                 );
             }
             if let Some(status) = &view.sharing.invite_status {

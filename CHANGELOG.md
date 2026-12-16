@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Design token compliance - spec-234
+
+- Centralize reviewed menu and form sizes, spacing, and error colors.
+
 ### Settings and account ownership - spec-233
 
 - Give account actions their own controller for pending requests, results, and refresh scheduling.

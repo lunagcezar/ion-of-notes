@@ -501,3 +501,8 @@ Every comment surface (`PageBody`, `Discussion`, `BlockThread`) uses the shared
 `render_comment_rows`, `render_comment_composer` and `panel_header`; only the
 container and scroll policy vary. The composer context is typed, so no
 `page_id: ""` sentinel is used.
+
+
+Use component width tokens for page action menus and settings forms. Apply
+the shared form inset before clamping to the viewport. Error text and icons
+use the active theme's danger color.

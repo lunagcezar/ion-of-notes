@@ -251,7 +251,7 @@ fn sidebar_page_actions(
 ) {
     use crate::ui::commands::{NewTabChoice, PeekMode};
     use crate::ui::widgets::{menu_branch, menu_button, menu_heading, toggle_button};
-    ui.set_width(220.0);
+    ui.set_width(crate::ui::constants::PAGE_ROW_MENU_WIDTH);
     menu_heading(ui, &page.title, palette);
     let id = &page.id;
     let favorite = i18n::t(if page.favorite {

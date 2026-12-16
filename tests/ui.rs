@@ -3878,3 +3878,43 @@ fn settings_does_not_own_account_operation_state() {
     assert!(account.contains("impl AccountController"));
     assert!(!shell.contains(".slot"));
 }
+
+#[test]
+fn reviewed_desktop_surfaces_use_layout_tokens_and_themed_errors() {
+    for (source, forbidden) in [
+        (
+            include_str!("../src/ui/render/library.rs"),
+            "add_space(40.0)",
+        ),
+        (
+            include_str!("../src/ui/dialogs/settings_pages/imports.rs"),
+            "add_space(12.0)",
+        ),
+        (
+            include_str!("../src/ui/dialogs/settings_pages/workspace.rs"),
+            "set_width(260.0)",
+        ),
+        (
+            include_str!("../src/ui/render/sidebar/page_tree.rs"),
+            "set_width(220.0)",
+        ),
+        (
+            include_str!("../src/ui/dialogs/settings_pages/account.rs"),
+            "360.0_f32.min",
+        ),
+        (
+            include_str!("../src/ui/dialogs/settings_pages/dictionaries.rs"),
+            "420.0_f32.min",
+        ),
+        (
+            include_str!("../src/ui/dialogs/sharing.rs"),
+            "from_rgb(224, 108, 108)",
+        ),
+        (
+            include_str!("../src/ui/render/chrome.rs"),
+            "from_rgb(224, 108, 108)",
+        ),
+    ] {
+        assert!(!source.contains(forbidden), "inline UI style: {forbidden}");
+    }
+}

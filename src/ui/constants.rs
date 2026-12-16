@@ -128,6 +128,9 @@ pub(crate) const SETTINGS_MAX_WIDTH: f32 = 1200.0;
 pub(crate) const SETTINGS_MIN_HEIGHT: f32 = 420.0;
 pub(crate) const SETTINGS_MAX_HEIGHT: f32 = 720.0;
 pub(crate) const DIALOG_RADIUS: u8 = 10;
+pub(crate) const FORM_DIALOG_INSET: f32 = SPACE_24;
+pub(crate) const ACCOUNT_CONFIRMATION_WIDTH: f32 = 360.0;
+pub(crate) const DICTIONARY_DIALOG_WIDTH: f32 = 420.0;
 pub(crate) const DIALOG_INSET: f32 = 40.0;
 
 // ---- Content page and breadcrumbs ----------------------------------------
@@ -211,6 +214,8 @@ pub(crate) const APP_MENU_HINT_WIDTH: f32 = 250.0;
 pub(crate) const COMPOSE_MENU_LEFT: f32 = 150.0;
 pub(crate) const COMPOSE_MENU_TOP: f32 = 42.0;
 pub(crate) const COMPOSE_MENU_WIDTH: f32 = 230.0;
+pub(crate) const PAGE_ROW_MENU_WIDTH: f32 = 220.0;
+pub(crate) const LANDING_PAGE_MENU_WIDTH: f32 = 260.0;
 pub(crate) const POPOVER_WORKSPACE_WIDTH: f32 = 250.0;
 pub(crate) const POPOVER_GRID_WIDTH: f32 = 180.0;
 pub(crate) const POPOVER_SIDEBAR_WIDTH: f32 = 260.0;
