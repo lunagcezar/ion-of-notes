@@ -1969,11 +1969,19 @@ fn pending_edits_waiting_clears_force_but_keeps_the_change() {
 #[derive(Clone, Default)]
 struct RecordingApi {
     requests: Arc<Mutex<Vec<ApiRequest>>>,
+    reject_path: Option<String>,
 }
 
 impl RequestTransport for RecordingApi {
     fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
         self.requests.lock().unwrap().push(request.clone());
+        if self.reject_path.as_deref() == Some(request.path.as_str()) {
+            return ApiResponse {
+                status: 400,
+                body: r#"{"error":"write rejected"}"#.into(),
+                request_id: None,
+            };
+        }
         let body = match request.method {
             Method::Patch => {
                 let page: Page = serde_json::from_str(request.body.as_deref().unwrap()).unwrap();
@@ -4030,4 +4038,44 @@ fn library_disclosure_answers_accessible_activation_at_both_viewport_widths() {
                 && node.is_expanded() == Some(true)
         }));
     }
+}
+
+#[test]
+fn commit_report_preserves_acknowledged_pages_and_failed_request() {
+    use ion_of_notes::ui::{CommitFailure, execute_plan_report};
+
+    let workspace = Workspace::seed("x");
+    let first = workspace.pages[0].id.clone();
+    let last = workspace.pages[1].id.clone();
+    let api = RecordingApi {
+        ..RecordingApi::default()
+    };
+    let outcome = execute_plan_report(
+        &mut Client::new(api.clone()),
+        &workspace,
+        &CommitPlan::Update(vec![first.clone(), "rejected".into(), last]),
+    );
+    assert_eq!(outcome.committed, vec![first]);
+    assert!(matches!(
+        outcome.failure,
+        Some(CommitFailure::MissingPage { page_id }) if page_id == "rejected"
+    ));
+    assert_eq!(api.requests.lock().unwrap().len(), 1);
+
+    let rejected = workspace.pages[0].id.clone();
+    let api = RecordingApi {
+        reject_path: Some(format!("/api/pages/{rejected}")),
+        ..RecordingApi::default()
+    };
+    let outcome = execute_plan_report(
+        &mut Client::new(api),
+        &workspace,
+        &CommitPlan::Update(vec![rejected.clone()]),
+    );
+    assert!(outcome.committed.is_empty());
+    assert!(matches!(
+        outcome.failure,
+        Some(CommitFailure::Request { page_id: Some(id), source })
+            if id == rejected && source.to_string().contains("write rejected")
+    ));
 }

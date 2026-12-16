@@ -4,7 +4,7 @@
 //! whether a diff is empty, needs one or more page `PATCH` requests, or needs
 //! the full-workspace fallback, and when a quiet period has elapsed.
 
-use crate::client::Client;
+use crate::client::{Client, ClientError};
 use crate::model::{PageDiff, Workspace};
 use crate::server::WorkspaceApi;
 
@@ -34,16 +34,95 @@ pub fn execute_plan<A: WorkspaceApi>(
     workspace: &Workspace,
     plan: &CommitPlan,
 ) -> bool {
-    match plan {
-        CommitPlan::None => true,
-        CommitPlan::Update(ids) => ids.iter().all(|id| {
-            workspace
-                .page(id)
-                .map(|page| client.update_page(page).is_ok())
-                .unwrap_or(false)
-        }),
-        CommitPlan::Replace => client.replace_workspace(workspace).is_ok(),
+    execute_plan_report(client, workspace, plan)
+        .failure
+        .is_none()
+}
+
+/// The successful page writes and first failure in a commit attempt.
+#[derive(Debug, Default)]
+pub struct CommitOutcome {
+    pub committed: Vec<String>,
+    pub failure: Option<CommitFailure>,
+}
+
+#[derive(Debug)]
+pub enum CommitFailure {
+    MissingPage {
+        page_id: String,
+    },
+    Request {
+        page_id: Option<String>,
+        source: ClientError,
+    },
+}
+
+impl std::fmt::Display for CommitFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingPage { page_id } => {
+                write!(f, "page {page_id} is missing from the commit snapshot")
+            }
+            Self::Request {
+                page_id: Some(id),
+                source,
+            } => write!(f, "could not save page {id}: {source}"),
+            Self::Request {
+                page_id: None,
+                source,
+            } => write!(f, "could not save workspace: {source}"),
+        }
     }
+}
+
+impl std::error::Error for CommitFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Request { source, .. } => Some(source),
+            Self::MissingPage { .. } => None,
+        }
+    }
+}
+
+/// Send the commit in order and report which page writes were acknowledged.
+pub fn execute_plan_report<A: WorkspaceApi>(
+    client: &mut Client<A>,
+    workspace: &Workspace,
+    plan: &CommitPlan,
+) -> CommitOutcome {
+    let mut outcome = CommitOutcome::default();
+    match plan {
+        CommitPlan::None => {}
+        CommitPlan::Replace => {
+            outcome.failure =
+                client
+                    .replace_workspace(workspace)
+                    .err()
+                    .map(|source| CommitFailure::Request {
+                        page_id: None,
+                        source,
+                    });
+        }
+        CommitPlan::Update(ids) => {
+            for id in ids {
+                let Some(page) = workspace.page(id) else {
+                    outcome.failure = Some(CommitFailure::MissingPage {
+                        page_id: id.clone(),
+                    });
+                    break;
+                };
+                if let Err(source) = client.update_page(page) {
+                    outcome.failure = Some(CommitFailure::Request {
+                        page_id: Some(id.clone()),
+                        source,
+                    });
+                    break;
+                }
+                outcome.committed.push(id.clone());
+            }
+        }
+    }
+    outcome
 }
 
 /// Debounce state for pending edits.

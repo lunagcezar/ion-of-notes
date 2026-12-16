@@ -206,10 +206,13 @@ impl NotionApp {
             }
             RemoteResult::SavePage { page_id, result } => {
                 self.remote.saves_in_flight = self.remote.saves_in_flight.saturating_sub(1);
-                if let Ok(saved) = *result
-                    && let Some(committed) = self.last_committed.page_mut(&page_id)
-                {
-                    *committed = saved;
+                match *result {
+                    Ok(saved) => {
+                        if let Some(committed) = self.last_committed.page_mut(&page_id) {
+                            *committed = saved;
+                        }
+                    }
+                    Err(error) => self.report_save_error(&error),
                 }
                 if !self.remote_commit_busy() {
                     self.finish_remote_commit(now);
@@ -217,8 +220,9 @@ impl NotionApp {
             }
             RemoteResult::ReplaceWorkspace { result } => {
                 self.remote.replace_in_flight = false;
-                if let Ok(saved) = *result {
-                    self.last_committed = saved;
+                match *result {
+                    Ok(saved) => self.last_committed = saved,
+                    Err(error) => self.report_save_error(&error),
                 }
                 self.finish_remote_commit(now);
             }
@@ -293,7 +297,8 @@ impl NotionApp {
         if !self.pending_edits.is_pending() {
             return;
         }
-        if self.workspace == self.last_committed {
+        if self.last_committed.diff(&self.workspace).is_empty() {
+            self.save_error = None;
             self.pending_edits.flushed();
         } else {
             self.pending_edits.mark(now);

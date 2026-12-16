@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 240: Report desktop save failures and retain acknowledged page writes when retrying a partially successful batch.
+
 ### Desktop accessibility regression - spec-239
 
 - Give Library disclosures accessible names and expansion states.

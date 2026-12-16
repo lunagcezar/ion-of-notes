@@ -278,6 +278,8 @@ pub struct NotionApp {
     pub(super) page_comment_open: bool,
     pub(super) page_actions_open: bool,
     pub(super) page_status: Option<String>,
+    pub(super) save_error: Option<String>,
+    pub(super) catalog_save_failed: bool,
     pub(super) comment_input: String,
     pub(super) reply_to: Option<String>,
     pub(super) inline_comment_block: Option<String>,
@@ -956,6 +958,8 @@ impl NotionApp {
             page_comment_open: demo == "page-comment",
             page_actions_open: demo == "pageactions",
             page_status: None,
+            save_error: None,
+            catalog_save_failed: false,
             comment_input: String::new(),
             reply_to: None,
             inline_comment_block: None,
@@ -1257,6 +1261,14 @@ impl eframe::App for NotionApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.content))
             .show(ui, |ui| {
+                if self.save_error.is_some() {
+                    ui.label(crate::i18n::ui_text("Could not save all edits. Retrying."));
+                }
+                if self.catalog_save_failed {
+                    ui.label(crate::i18n::ui_text(
+                        "Could not save the local workspace catalog.",
+                    ));
+                }
                 render_content(ui, workspace_mut, &view, &palette, &mut commands);
             });
 

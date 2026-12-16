@@ -75,7 +75,10 @@ pub use comments::{
 pub use cover::{cover_crop, drag_cover_focus};
 pub use crdt::CrdtSession;
 pub use dialogs::search_window::page_matches as search_page_matches;
-pub use edit_queue::{CommitPlan, PendingEdits, execute_plan, plan_for};
+pub use edit_queue::{
+    CommitFailure, CommitOutcome, CommitPlan, PendingEdits, execute_plan, execute_plan_report,
+    plan_for,
+};
 pub use emoji_categories::{EmojiCategory, category_for, localized_name};
 pub use emoji_picker::emoji_variants;
 pub use format::{

@@ -35,7 +35,7 @@ mod settings;
 mod sharing;
 mod tabs;
 mod workspace;
-use super::edit_queue::{execute_plan, plan_for};
+use super::edit_queue::{execute_plan_report, plan_for};
 use super::view::{SearchView, ServerView, SettingsView, SharingView, ViewState};
 
 pub(super) fn set_block_text(blocks: &mut [Block], block_id: &str, text: &str) -> bool {
@@ -524,15 +524,24 @@ impl NotionApp {
             self.pending_edits.waiting();
             return;
         }
-        let sent = execute_plan(&mut self.client, &self.workspace, &plan);
-
-        if sent {
+        let outcome = execute_plan_report(&mut self.client, &self.workspace, &plan);
+        if let Some(error) = outcome.failure {
+            for id in outcome.committed {
+                if let (Some(saved), Some(baseline)) = (
+                    self.workspace.page(&id),
+                    self.last_committed.page_mut_untracked(&id),
+                ) {
+                    *baseline = saved.clone();
+                }
+            }
+            self.report_save_error(&error);
+            self.pending_edits.waiting();
+            self.pending_edits.mark(now);
+        } else {
+            self.save_error = None;
             self.last_committed = self.workspace.clone();
             self.pending_edits.flushed();
             self.persist_catalog();
-        } else {
-            // Keep the diff but wait another debounce window before retrying.
-            self.pending_edits.mark(now);
         }
     }
 
@@ -615,9 +624,22 @@ impl NotionApp {
     pub(super) fn persist_catalog(&mut self) {
         self.catalog.replace(self.workspace.clone());
         self.catalog.active_id = self.workspace.settings.id.clone();
-        if let Some(path) = &self.catalog_path {
-            let _ = crate::store::save_catalog(path, &self.catalog);
+        self.catalog_save_failed = self.catalog_path.as_ref().is_some_and(|path| {
+            if let Err(error) = crate::store::save_catalog(path, &self.catalog) {
+                tracing::warn!(%error, "could not save the local workspace catalog");
+                true
+            } else {
+                false
+            }
+        });
+    }
+
+    fn report_save_error(&mut self, error: &impl std::fmt::Display) {
+        let message = error.to_string();
+        if self.save_error.as_ref() != Some(&message) {
+            tracing::warn!(%error, "could not save desktop edits");
         }
+        self.save_error = Some(message);
     }
 
     fn transition_workspace(
