@@ -537,3 +537,22 @@ Shared tabs expose their full accessible name and selected state, including
 when an animated tab displays only its icon. Enter and Space activate the
 focused tab. A clearable field gives its clear action a localized name and
 returns keyboard focus to the field after activation.
+
+### Visual regression matrix
+
+The desktop layout test exercises Share positioning with long page and
+workspace labels at 760, 1024 and 1500 logical pixels. Cases pair light and
+dark themes, English, Brazilian Portuguese and Esperanto, three pixel
+scales, both sidebar states and locked and editable pages.
+
+Run the native screenshot matrix on a graphical host with the environment
+variable ION_OF_NOTES_VISUAL_MATRIX set to 1 and the following command.
+
+    cargo test --test screenshot capture_native_desktop_visual_matrix
+
+The built binary writes under target/visual-matrix in a directory named for
+the test process. The cases cover an empty editor block, General settings,
+the icon picker and sidebar customization. The native smoke check validates
+PNG dimensions and content. The layout test owns geometry assertions.
+Connectivity-specific behavior remains covered by the loopback and session
+integration tests.

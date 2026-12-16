@@ -34,3 +34,68 @@ fn write_png_produces_readable_png_with_right_dimensions() {
     assert_eq!(decoded.get_pixel(1, 0).0, [250, 120, 30, 255]);
     remove(&path);
 }
+
+#[test]
+fn capture_native_desktop_visual_matrix() {
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    if std::env::var_os("ION_OF_NOTES_VISUAL_MATRIX").as_deref() != Some(std::ffi::OsStr::new("1"))
+    {
+        return;
+    }
+
+    let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/visual-matrix")
+        .join(std::process::id().to_string());
+    for (locale, surface) in [
+        ("en", "empty-block"),
+        ("pt-BR", "settings-general"),
+        ("eo", "iconpicker"),
+        ("en", "customize-sidebar"),
+    ] {
+        let name = format!("{locale}-{surface}");
+        let profile = common::temp_dir(&name);
+        let png = output.join(format!("{name}.png"));
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ion-of-notes"))
+            .args(["--screenshot"])
+            .arg(&png)
+            .env("LOCALAPPDATA", &profile)
+            .env("ION_OF_NOTES_SHOW", surface)
+            .env("ION_OF_NOTES_LOCALE", locale)
+            .spawn()
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(45);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("desktop capture timed out for {name}");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert!(status.success(), "capture failed for {name}: {status}");
+        let image = image::open(&png).expect("captured PNG").to_rgb8();
+        assert!(image.width() >= 600 && image.height() >= 400, "{name}");
+        let first = image.get_pixel(0, 0);
+        assert!(
+            image
+                .pixels()
+                .filter(|pixel| *pixel != first)
+                .take(100)
+                .count()
+                >= 100,
+            "{name} is blank"
+        );
+        let data = profile.join("ion-of-notes");
+        for name in ["workspace.json", "workspaces.json", "collab.json"] {
+            common::remove(&data.join(name));
+        }
+        let _ = std::fs::remove_dir(data);
+        let _ = std::fs::remove_dir(profile);
+    }
+}

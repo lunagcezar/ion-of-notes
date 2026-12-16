@@ -179,3 +179,7 @@ required-features = ["desktop"]
 [[test]]
 name = "screenshot"
 required-features = ["desktop"]
+
+[[test]]
+name = "visual_matrix"
+required-features = ["desktop"]
