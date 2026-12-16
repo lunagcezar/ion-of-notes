@@ -3867,3 +3867,14 @@ fn sidebar_keeps_layout_separate_from_interaction_modules() {
     assert!(!facade.contains("fn nearest_drop_target"));
     assert!(!facade.contains("fn render_sidebar_page_row"));
 }
+
+#[test]
+fn settings_does_not_own_account_operation_state() {
+    let root = include_str!("../src/ui/app.rs");
+    let account = include_str!("../src/ui/account.rs");
+    let shell = include_str!("../src/ui/apply/account.rs");
+    assert!(!root.contains("struct SettingsState"));
+    assert!(root.contains("account: super::account::AccountController"));
+    assert!(account.contains("impl AccountController"));
+    assert!(!shell.contains(".slot"));
+}

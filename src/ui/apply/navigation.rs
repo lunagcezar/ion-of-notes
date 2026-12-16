@@ -194,8 +194,8 @@ impl NotionApp {
                 self.sidebar_preset = None;
                 self.sidebar_menu = None;
                 self.settings.dictionary_draft = None;
-                self.settings.account.view.confirm_open = false;
-                self.settings.account.view.confirmation.clear();
+                self.account.view.confirm_open = false;
+                self.account.view.confirmation.clear();
             }
             Command::OpenOnboarding => {
                 self.close_overlays();

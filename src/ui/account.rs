@@ -1,10 +1,12 @@
 //! Desktop account form state and commands.
 
-use crate::auth::AccountProfile;
+use crate::app::DesktopApi;
+use crate::auth::{AccountProfile, EmailTestStatus};
 use crate::client::{Client, ClientError};
 use crate::model::ProfileAvatar;
 use crate::server::RequestTransport;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub(super) enum AccountAction {
@@ -49,10 +51,127 @@ impl AccountAction {
 type ResultSlot = Arc<Mutex<Option<Result<Option<AccountProfile>, ClientError>>>>;
 
 #[derive(Default)]
-pub(super) struct AccountState {
+pub(super) struct AccountController {
     pub view: AccountView,
-    pub slot: ResultSlot,
-    pub email_refresh_at: Option<std::time::Instant>,
+    slot: ResultSlot,
+    email_refresh_at: Option<Instant>,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum AccountOutcome {
+    Unchanged,
+    Deleted,
+}
+
+impl AccountController {
+    pub(super) fn start(
+        &mut self,
+        client: &mut Client<DesktopApi>,
+        action: AccountAction,
+    ) -> AccountOutcome {
+        if self.view.busy {
+            return AccountOutcome::Unchanged;
+        }
+        self.view.error = None;
+        if let DesktopApi::Remote(remote) = client.api() {
+            let rest = remote.rest();
+            let token = rest.token().to_string();
+            let slot = Arc::clone(&self.slot);
+            self.view.busy = true;
+            std::thread::spawn(move || {
+                let result = action.execute(&mut Client::with_token(rest, token));
+                if let Ok(mut pending) = slot.lock() {
+                    *pending = Some(result);
+                }
+            });
+            AccountOutcome::Unchanged
+        } else {
+            let result = action.execute(client);
+            self.finish(result)
+        }
+    }
+
+    pub(super) fn poll(
+        &mut self,
+        client: &mut Client<DesktopApi>,
+        ctx: &egui::Context,
+        profile_visible: bool,
+        notifications_visible: bool,
+    ) -> AccountOutcome {
+        let result = self.slot.lock().ok().and_then(|mut slot| slot.take());
+        let outcome = if let Some(result) = result {
+            self.finish(result)
+        } else {
+            self.refresh_if_needed(client, ctx, profile_visible, notifications_visible);
+            AccountOutcome::Unchanged
+        };
+        if self.view.avatar.is_none()
+            && let Some(avatar) = self
+                .view
+                .profile
+                .as_ref()
+                .and_then(|profile| profile.avatar.as_ref())
+        {
+            self.view.avatar = Some(load_avatar(ctx, avatar));
+        }
+        outcome
+    }
+
+    fn refresh_if_needed(
+        &mut self,
+        client: &mut Client<DesktopApi>,
+        ctx: &egui::Context,
+        profile_visible: bool,
+        notifications_visible: bool,
+    ) {
+        if self.view.busy {
+            ctx.request_repaint_after(Duration::from_millis(80));
+            return;
+        }
+        if self.view.error.is_some() {
+            return;
+        }
+        if profile_visible && self.view.profile.is_none() {
+            self.start(client, AccountAction::Load);
+            ctx.request_repaint();
+        } else if notifications_visible && let Some(refresh_at) = self.email_refresh_at {
+            let delay = refresh_at.saturating_duration_since(Instant::now());
+            if delay.is_zero() {
+                self.email_refresh_at = None;
+                self.start(client, AccountAction::Load);
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(delay);
+            }
+        }
+    }
+
+    fn finish(&mut self, result: Result<Option<AccountProfile>, ClientError>) -> AccountOutcome {
+        self.email_refresh_at = None;
+        self.view.busy = false;
+        match result {
+            Ok(Some(profile)) => {
+                if profile.email_test == Some(EmailTestStatus::Queued) {
+                    self.email_refresh_at = Some(Instant::now() + Duration::from_secs(2));
+                }
+                self.view.name = profile.name.clone();
+                if self
+                    .view
+                    .profile
+                    .as_ref()
+                    .and_then(|current| current.avatar.as_ref())
+                    != profile.avatar.as_ref()
+                {
+                    self.view.avatar = None;
+                }
+                self.view.profile = Some(Arc::new(profile));
+            }
+            Ok(None) => return AccountOutcome::Deleted,
+            Err(ClientError::Api(error)) => self.view.error = Some(error.message.clone()),
+            Err(error) => self.view.error = Some(error.to_string()),
+        }
+        AccountOutcome::Unchanged
+    }
 }
 
 #[derive(Clone, Default)]

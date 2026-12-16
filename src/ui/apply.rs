@@ -56,7 +56,7 @@ impl NotionApp {
     /// The authenticated member id used for local reaction ownership and
     /// author display. It is an identity, never a display name (spec-182).
     pub(super) fn current_member_id(&self) -> String {
-        if let Some(profile) = &self.settings.account.view.profile {
+        if let Some(profile) = &self.account.view.profile {
             return profile.user_id.clone();
         }
         let email = self.server.email.trim();
@@ -136,7 +136,7 @@ impl NotionApp {
                 spelling: self.settings.spelling.clone(),
                 spelling_error: self.settings.spelling_error.clone(),
                 dictionary_draft: self.settings.dictionary_draft.clone(),
-                account: self.settings.account.view.clone(),
+                account: self.account.view.clone(),
                 people: self.settings.people.clone(),
                 roster_role: self.roster_role(),
                 device: self.settings.device.clone(),

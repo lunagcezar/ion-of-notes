@@ -35,6 +35,7 @@ use super::render::{
     SIDEBAR_WIDTH, TITLE_BAR_HEIGHT, render_content, render_sidebar, render_title_bar,
 };
 use super::search_cache::SearchCache;
+use super::settings::SettingsState;
 
 pub(super) use super::commands::{
     BlockToolbarPanel, Command, IconTab, NewTabChoice, PeekMode, SidebarMenu, WorkspaceDialogMode,
@@ -179,28 +180,6 @@ impl RemoteState {
     }
 }
 
-/// Settings dialog and preference state.
-pub(super) struct SettingsState {
-    pub import_job: Option<super::imports::ImportJob>,
-    pub imported_batches: std::collections::HashMap<String, Vec<usize>>,
-
-    pub spelling: std::sync::Arc<crate::spelling::SpellChecker>,
-    pub spelling_error: Option<String>,
-    pub dictionary_draft: Option<super::spellcheck::DictionaryDraft>,
-    pub account: super::account::AccountState,
-    pub people: super::people::PeopleState,
-    pub device: super::device_preferences::DevicePreferences,
-    pub open: bool,
-    pub page: String,
-    pub query: String,
-    pub status: Option<String>,
-    pub dark: bool,
-    pub theme_dirty: bool,
-    pub database_display: super::commands::DatabaseDisplay,
-    pub zoom: f32,
-    pub zoom_dirty: bool,
-}
-
 impl Default for SearchState {
     fn default() -> Self {
         Self {
@@ -235,6 +214,7 @@ pub struct NotionApp {
     pub(super) expanded: Arc<HashSet<String>>,
     pub(super) search: SearchState,
     pub(super) settings: SettingsState,
+    pub(super) account: super::account::AccountController,
     pub(super) notifications: super::notifications::Notifications,
     pub(super) onboarding_open: bool,
     pub(super) templates_open: bool,
@@ -794,13 +774,13 @@ impl NotionApp {
                 selected: 0,
             },
             notifications: Default::default(),
+            account: Default::default(),
             settings: SettingsState {
                 import_job: None,
                 imported_batches: Default::default(),
                 spelling: std::sync::Arc::new(spelling),
                 spelling_error,
                 dictionary_draft: None,
-                account: Default::default(),
                 people: Default::default(),
                 device,
                 open: matches!(

@@ -597,3 +597,11 @@ The shared frame view does not own either payload.
 The [sidebar layout](../src/ui/render/sidebar.rs) composes navigation,
 tabs, customization, and the footer. The sidebar modules own shortcut
 interpretation, drag targets, and page-tree interactions.
+
+
+### Account and settings ownership
+
+The account controller owns profile requests, the current profile, and test
+email refresh scheduling. Settings owns the dialog, preferences, and imports.
+The desktop handles account deletion by applying its existing disconnect
+transition.

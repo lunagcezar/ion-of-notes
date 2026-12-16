@@ -79,7 +79,7 @@ impl NotionApp {
     fn reset_session_account(&mut self) {
         self.settings.query.clear();
         self.settings.status = None;
-        self.settings.account = Default::default();
+        self.account = Default::default();
         self.settings.people = Default::default();
         self.settings.import_job = None;
         self.settings.imported_batches.clear();

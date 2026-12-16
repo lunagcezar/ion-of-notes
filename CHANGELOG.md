@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Settings and account ownership - spec-233
+
+- Give account actions their own controller for pending requests, results, and refresh scheduling.
+- Keep preferences and settings navigation independent of account operations.
+
 ### Sidebar responsibilities - spec-232
 
 - Keep sidebar composition separate from shortcut handling, customization, drag targets, tabs, footer controls, and page rows.

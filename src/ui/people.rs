@@ -109,7 +109,7 @@ impl NotionApp {
         if !self.remote.is_remote() {
             return Some(Role::Owner);
         }
-        let profile = self.settings.account.view.profile.as_ref()?;
+        let profile = self.account.view.profile.as_ref()?;
         self.sharing
             .members
             .iter()
