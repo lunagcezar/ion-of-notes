@@ -162,3 +162,73 @@ fn background_persistence_flushes_a_page_commit_off_the_caller_thread() {
     assert_eq!(loaded.page("p-home").unwrap().title, "Async title");
     common::remove(&path);
 }
+
+#[test]
+fn saturated_persistence_preserves_edit_order_through_shutdown() {
+    use std::sync::mpsc::{channel, sync_channel};
+    use std::time::Duration;
+
+    struct GatedStore {
+        inner: MemorySnapshotStore,
+        first_write: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+        started: std::sync::mpsc::Sender<String>,
+    }
+
+    impl WorkspaceStore for GatedStore {
+        fn persist(&self, workspace: &Workspace) -> io::Result<()> {
+            let gate = self.first_write.lock().unwrap().take();
+            self.started
+                .send(workspace.page("p-home").unwrap().title.clone())
+                .unwrap();
+            if let Some(gate) = gate {
+                gate.recv().unwrap();
+            }
+            WorkspaceStore::persist(&self.inner, workspace)
+        }
+    }
+
+    let workspace = Workspace::seed("ordered");
+    let collab = CollabState::new();
+    let durable = MemorySnapshotStore::new(workspace.clone(), collab.clone());
+    let (release, paused) = sync_channel(0);
+    let (started, writes) = channel();
+    let store = GatedStore {
+        inner: durable.clone(),
+        first_write: Mutex::new(Some(paused)),
+        started,
+    };
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store, durable.clone());
+    server.enable_async_persistence();
+    let (filling, queue_full) = channel();
+
+    let editing = std::thread::spawn(move || {
+        let mut client = Client::new(server);
+        let mut page = client.get_page("p-home").unwrap();
+        for edit in 0..66 {
+            if edit == 65 {
+                filling.send(()).unwrap();
+            }
+            page.title = format!("Edit {edit}");
+            client.update_page(&page).unwrap();
+        }
+    });
+
+    assert_eq!(
+        writes.recv_timeout(Duration::from_secs(5)).unwrap(),
+        "Edit 0"
+    );
+    queue_full.recv_timeout(Duration::from_secs(5)).unwrap();
+    let overtaking = writes.recv_timeout(Duration::from_millis(250)).ok();
+    release.send(()).unwrap();
+    editing.join().unwrap();
+
+    let persisted: Vec<_> = overtaking.into_iter().chain(writes.try_iter()).collect();
+    let expected: Vec<_> = (1..66).map(|edit| format!("Edit {edit}")).collect();
+    assert_eq!(persisted, expected);
+    let (workspace, collab) = durable.state();
+    let restarted = WorkspaceServer::with_stores(workspace, collab, durable.clone(), durable);
+    assert_eq!(
+        Client::new(restarted).get_page("p-home").unwrap().title,
+        "Edit 65"
+    );
+}

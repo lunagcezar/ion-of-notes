@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Ordered asynchronous persistence - spec-222
+
+- Preserve write order under backpressure and drain accepted edits on shutdown.
+- Route full snapshot writes through the same worker when background persistence is enabled.
+
 ### AI test readiness and response progress - spec-221
 
 - Require a discovered model before sending a test question and show an empty-catalog message in Settings.

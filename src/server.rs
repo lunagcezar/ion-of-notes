@@ -329,7 +329,7 @@ struct PersistJob {
     collab: CollabState,
     page_id: Option<String>,
     block_id: Option<String>,
-    ack: Option<SyncSender<()>>,
+    ack: Option<SyncSender<std::io::Result<()>>>,
     barrier: bool,
 }
 
@@ -337,6 +337,18 @@ struct AsyncPersist {
     tx: Option<SyncSender<PersistJob>>,
     failures: Arc<AtomicU64>,
     handle: Option<thread::JoinHandle<()>>,
+}
+
+impl AsyncPersist {
+    fn send(&self, job: PersistJob) -> std::io::Result<()> {
+        let stopped =
+            || std::io::Error::new(std::io::ErrorKind::BrokenPipe, "persistence worker stopped");
+        self.tx
+            .as_ref()
+            .ok_or_else(stopped)?
+            .send(job)
+            .map_err(|_| stopped())
+    }
 }
 
 impl Drop for AsyncPersist {
@@ -1097,7 +1109,11 @@ impl WorkspaceServer {
 
     /// Persist both documents.
     pub fn persist(&self) -> std::io::Result<()> {
-        self.flush_persistence();
+        if let Some(writer) = &self.persistence.async_writer {
+            let (ack, wait) = mpsc::sync_channel(1);
+            writer.send(self.persist_job(None, None, Some(ack), false))?;
+            return wait.recv().map_err(std::io::Error::other)?;
+        }
         if let Some(store) = &self.persistence.snapshot_store {
             return store.persist_snapshots(&self.workspace, &self.collab);
         }
@@ -1122,14 +1138,17 @@ impl WorkspaceServer {
         let worker_failures = Arc::clone(&failures);
         let handle = thread::spawn(move || {
             while let Ok(job) = rx.recv() {
-                if !job.barrier
-                    && let Err(error) = run_persist_job(&stores, &job)
-                {
+                let result = if job.barrier {
+                    Ok(())
+                } else {
+                    run_persist_job(&stores, &job)
+                };
+                if let Err(error) = &result {
                     worker_failures.fetch_add(1, Ordering::Relaxed);
                     tracing::error!(%error, "background persistence failed");
                 }
                 if let Some(ack) = job.ack {
-                    let _ = ack.send(());
+                    let _ = ack.send(result);
                 }
             }
         });
@@ -1145,19 +1164,11 @@ impl WorkspaceServer {
         let Some(writer) = &self.persistence.async_writer else {
             return;
         };
-        let Some(tx) = writer.tx.as_ref() else {
-            return;
-        };
-        let (ack, wait) = mpsc::sync_channel(0);
-        let job = PersistJob {
-            workspace: self.workspace.clone(),
-            collab: self.collab.clone(),
-            page_id: None,
-            block_id: None,
-            ack: Some(ack),
-            barrier: true,
-        };
-        if tx.send(job).is_ok() {
+        let (ack, wait) = mpsc::sync_channel(1);
+        if writer
+            .send(self.persist_job(None, None, Some(ack), true))
+            .is_ok()
+        {
             let _ = wait.recv_timeout(Duration::from_secs(30));
         }
     }
@@ -1171,22 +1182,36 @@ impl WorkspaceServer {
             .unwrap_or(0)
     }
 
-    fn schedule_persist(&self, page_id: Option<String>, block_id: Option<String>) -> bool {
-        let Some(writer) = &self.persistence.async_writer else {
-            return false;
-        };
-        let Some(tx) = writer.tx.as_ref() else {
-            return false;
-        };
-        let job = PersistJob {
+    fn schedule_persist(&self, page_id: &str, block_id: Option<&str>) -> std::io::Result<()> {
+        if let Some(writer) = &self.persistence.async_writer {
+            return writer.send(self.persist_job(
+                Some(page_id.to_string()),
+                block_id.map(str::to_string),
+                None,
+                false,
+            ));
+        }
+        match block_id {
+            Some(block_id) => self.persist_block(page_id, block_id),
+            None => self.persist_page(page_id),
+        }
+    }
+
+    fn persist_job(
+        &self,
+        page_id: Option<String>,
+        block_id: Option<String>,
+        ack: Option<SyncSender<std::io::Result<()>>>,
+        barrier: bool,
+    ) -> PersistJob {
+        PersistJob {
             workspace: self.workspace.clone(),
             collab: self.collab.clone(),
             page_id,
             block_id,
-            ack: None,
-            barrier: false,
-        };
-        tx.try_send(job).is_ok()
+            ack,
+            barrier,
+        }
     }
 
     /// Use an adapter that can commit workspace and collaboration state
@@ -1256,18 +1281,14 @@ impl WorkspaceServer {
         self.workspace.bump_version();
         let actor = self.current_actor();
         let change = self.collab.record(op, page_id, &actor);
-        let page = (page_id != "*").then(|| page_id.to_string());
-        let scheduled = page_id != "*" && self.schedule_persist(page, block_id.map(str::to_string));
-        if !scheduled {
-            let persisted = match block_id {
-                Some(block_id) => self.persist_block(page_id, block_id),
-                None if page_id == "*" => self.persist(),
-                None => self.persist_page(page_id),
-            };
-            if let Err(error) = persisted {
-                self.reload_after_failure();
-                return Err(error);
-            }
+        let persisted = if page_id == "*" {
+            self.persist()
+        } else {
+            self.schedule_persist(page_id, block_id)
+        };
+        if let Err(error) = persisted {
+            self.reload_after_failure();
+            return Err(error);
         }
         // A REST write is the structure source of truth; re-seed the CRDT text
         // from the new snapshot instead of keeping a divergent document.
@@ -1314,9 +1335,7 @@ impl WorkspaceServer {
         }
         self.workspace.bump_version();
         self.collab.record(ChangeOp::Update, page_id, actor);
-        if !self.schedule_persist(Some(page_id.to_string()), None)
-            && let Err(error) = self.persist_page(page_id)
-        {
+        if let Err(error) = self.schedule_persist(page_id, None) {
             self.reload_after_failure();
             self.crdt.reset_page(page_id);
             return Err(error.to_string());

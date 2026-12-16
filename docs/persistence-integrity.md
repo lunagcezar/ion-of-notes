@@ -39,13 +39,13 @@ single-process mode. Use SQLite for multi-user or remote deployments.
 
 ### 2.1 Local background writes (spec-183)
 
-The desktop app enables one bounded background persistence worker for its local
-in-process transport. `commit_write` sends a page/block/snapshot job and
-returns; a full queue falls back to the synchronous write. `flush_persistence`
-is a barrier used by `persist()` and tests. A background failure increments
-`ion_of_notes_async_persistence_failures_total` and is logged, but the in-memory
-state cannot be rolled back from the worker thread; the next successful flush
-or restart reconciles it. Production server builds keep synchronous durability.
+The desktop app enables one bounded background persistence worker for its
+local in-process transport. Page and block mutations wait for admission when
+the queue is full. The worker writes accepted jobs in order and drains the
+queue on shutdown. Full snapshot commits also use the worker and wait for the
+write result. The flush barrier waits for queued work to finish. Background
+failures increment the persistence failure metric and are logged. Production
+server builds keep synchronous persistence.
 
 Collaboration state follows the same rule as the workspace: only a missing file
 is seeded. A corrupt, unreadable or permission-denied `collab.json` makes
