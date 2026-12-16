@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Shared desktop surfaces - spec-236
+
+- Centralize modal form sizing, frame styles, and outside-click dismissal for ordinary floating surfaces.
+
 ### Shared button and menu controls - spec-235
 
 - Share icon and menu interaction feedback, including keyboard focus, and support labeled icon controls.

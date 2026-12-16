@@ -512,3 +512,8 @@ Use the shared control module for action buttons and menu rows. For an
 icon-only action with a name, use the labeled icon button so the tooltip and
 accessible name agree. The shared controls define focus, hover, pressed
 feedback, and disabled styling.
+
+
+Modal forms use the shared form dialog for viewport width and framing.
+Ordinary floating windows use the shared outside-click predicate.
+Nested surfaces can retain their own interaction boundary.

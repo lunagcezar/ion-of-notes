@@ -8,7 +8,6 @@ use super::super::super::constants::{
 use super::super::super::icons::{draw_error, draw_pen};
 use super::super::super::palette::Palette;
 use super::super::super::settings_search::SettingsRow;
-use super::super::super::widgets::popover_frame;
 use super::controls::setting_row;
 use super::section_heading;
 
@@ -254,50 +253,70 @@ pub(in crate::ui::dialogs) fn render_account_confirmation(
     else {
         return;
     };
-    let modal = egui::Modal::new(egui::Id::unique("confirm_account_deletion"))
-      .frame(popover_frame(palette))
-      .show(ctx, |ui| {
-        ui.set_width(crate::ui::constants::ACCOUNT_CONFIRMATION_WIDTH.min((ctx.viewport_rect().width() - crate::ui::constants::FORM_DIALOG_INSET * 2.0).max(0.0)));
-        ui.vertical_centered(|ui| {
+    let modal = crate::ui::widgets::form_dialog(
+        ctx,
+        egui::Id::unique("confirm_account_deletion"),
+        crate::ui::constants::ACCOUNT_CONFIRMATION_WIDTH,
+        palette,
+        |ui| {
+            ui.vertical_centered(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(SPACE_24), egui::Sense::hover());
             draw_error(ui.painter(), rect, palette.danger);
             ui.heading("Permanently delete your account?");
             ui.add_space(SPACE_8);
             ui.label("You will lose access to your workspace and be signed out on every device. This action is permanent.");
         });
-        ui.add_space(SPACE_12);
-        egui::Frame::NONE.fill(palette.hover).inner_margin(egui::Margin::same(SPACE_8 as i8)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(RichText::new(workspace).strong());
-            ui.colored_label(palette.muted, "Workspace access ends when your account is deleted");
-        });
-        ui.add_space(SPACE_16);
-        ui.add_enabled_ui(!account.busy, |ui| {
-            ui.label("Enter your email address to confirm");
-            let mut email = account.confirmation.clone();
-            if ui.add(crate::ui::widgets::text_field(&mut email).hint_text(&profile.email).desired_width(f32::INFINITY)).changed() {
-                commands.push(Command::SetAccountConfirmation(email.clone()));
-            }
-            if let Some(error) = &account.error {
-                ui.colored_label(palette.danger, error);
-            }
+            ui.add_space(SPACE_12);
+            egui::Frame::NONE
+                .fill(palette.hover)
+                .inner_margin(egui::Margin::same(SPACE_8 as i8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new(workspace).strong());
+                    ui.colored_label(
+                        palette.muted,
+                        "Workspace access ends when your account is deleted",
+                    );
+                });
             ui.add_space(SPACE_16);
-            let confirmed = email.trim().eq_ignore_ascii_case(&profile.email);
-            let delete = Button::new(RichText::new("Delete my account").color(Color32::WHITE))
-                .fill(palette.danger).min_size(egui::vec2(ui.available_width(), SPACE_32));
-            if ui.add_enabled(confirmed, delete).clicked() {
-                commands.push(Command::Account(AccountAction::Delete(email)));
-            }
-            ui.vertical_centered(|ui| {
-                if ui.add(Button::new(crate::i18n::ui_text("Cancel")).frame(false)).clicked() {
-                    commands.push(Command::ConfirmAccountDeletion(false));
+            ui.add_enabled_ui(!account.busy, |ui| {
+                ui.label("Enter your email address to confirm");
+                let mut email = account.confirmation.clone();
+                if ui
+                    .add(
+                        crate::ui::widgets::text_field(&mut email)
+                            .hint_text(&profile.email)
+                            .desired_width(f32::INFINITY),
+                    )
+                    .changed()
+                {
+                    commands.push(Command::SetAccountConfirmation(email.clone()));
                 }
+                if let Some(error) = &account.error {
+                    ui.colored_label(palette.danger, error);
+                }
+                ui.add_space(SPACE_16);
+                let confirmed = email.trim().eq_ignore_ascii_case(&profile.email);
+                let delete = Button::new(RichText::new("Delete my account").color(Color32::WHITE))
+                    .fill(palette.danger)
+                    .min_size(egui::vec2(ui.available_width(), SPACE_32));
+                if ui.add_enabled(confirmed, delete).clicked() {
+                    commands.push(Command::Account(AccountAction::Delete(email)));
+                }
+                ui.vertical_centered(|ui| {
+                    if ui
+                        .add(Button::new(crate::i18n::ui_text("Cancel")).frame(false))
+                        .clicked()
+                    {
+                        commands.push(Command::ConfirmAccountDeletion(false));
+                    }
+                });
             });
-        });
-        if account.busy {
-            ui.spinner();
-        }
-    });
+            if account.busy {
+                ui.spinner();
+            }
+        },
+    );
     if !account.busy && modal.should_close() {
         commands.push(Command::ConfirmAccountDeletion(false));
     }

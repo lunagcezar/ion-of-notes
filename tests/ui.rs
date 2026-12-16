@@ -3931,3 +3931,14 @@ fn shared_controls_own_menu_and_icon_interaction() {
     assert!(controls.contains("response.has_focus()"));
     assert!(controls.contains("response.is_pointer_button_down_on()"));
 }
+
+#[test]
+fn reviewed_dialogs_use_shared_surface_sizing_and_dismissal() {
+    let account = include_str!("../src/ui/dialogs/settings_pages/account.rs");
+    let dictionary = include_str!("../src/ui/dialogs/settings_pages/dictionaries.rs");
+    let workspace = include_str!("../src/ui/dialogs/workspace.rs");
+    for dialog in [account, dictionary] {
+        assert!(dialog.contains("form_dialog("));
+    }
+    assert!(workspace.contains("clicked_outside("));
+}

@@ -130,12 +130,7 @@ pub(crate) fn render_workspace_dialog(
             });
         });
     if let Some(inner) = resp
-        && ctx.input(|i| i.pointer.any_click())
-        && ctx.input(|i| {
-            i.pointer
-                .interact_pos()
-                .is_some_and(|p| !inner.response.rect.contains(p))
-        })
+        && crate::ui::widgets::clicked_outside(ctx, inner.response.rect)
     {
         commands.push(Command::CloseWorkspaceDialog);
     }

@@ -515,9 +515,7 @@ pub(super) fn render_switcher(
         });
     if let Some(inner) = resp {
         let rect = inner.response.rect;
-        if ctx.input(|i| i.pointer.any_click())
-            && ctx.input(|i| i.pointer.interact_pos().is_some_and(|p| !rect.contains(p)))
-        {
+        if crate::ui::widgets::clicked_outside(ctx, rect) {
             match spec.mode {
                 SwitcherMode::NewTab => commands.push(Command::CloseNewTab),
                 SwitcherMode::Search => commands.push(Command::Search(SearchCommand::CloseSearch)),

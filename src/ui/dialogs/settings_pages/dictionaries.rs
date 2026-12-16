@@ -8,7 +8,6 @@ use crate::ui::palette::Palette;
 use crate::ui::settings_search::SettingsRow;
 use crate::ui::spellcheck::{DictionaryAction, DictionaryDraft, DictionaryFile};
 use crate::ui::view::SettingsView;
-use crate::ui::widgets::popover_frame;
 use std::path::Path;
 
 pub(in crate::ui::dialogs) fn render_dictionaries(
@@ -139,15 +138,12 @@ pub(in crate::ui::dialogs) fn render_dictionary_dialog(
     commands: &mut Vec<Command>,
 ) {
     let mut draft = draft.clone();
-    let modal = egui::Modal::new(egui::Id::unique("import_dictionary"))
-        .frame(popover_frame(palette))
-        .show(ctx, |ui| {
-            ui.set_width(
-                crate::ui::constants::DICTIONARY_DIALOG_WIDTH.min(
-                    (ctx.viewport_rect().width() - 2.0 * crate::ui::constants::FORM_DIALOG_INSET)
-                        .max(0.0),
-                ),
-            );
+    let modal = crate::ui::widgets::form_dialog(
+        ctx,
+        egui::Id::unique("import_dictionary"),
+        crate::ui::constants::DICTIONARY_DIALOG_WIDTH,
+        palette,
+        |ui| {
             let (heading, save) = if draft.entry.is_some() {
                 ("Edit dictionary", "Save changes")
             } else {
@@ -207,7 +203,8 @@ pub(in crate::ui::dialogs) fn render_dictionary_dialog(
                     commands.push(Command::Dictionary(DictionaryAction::Close));
                 }
             });
-        });
+        },
+    );
     if modal.should_close() {
         commands.push(Command::Dictionary(DictionaryAction::Close));
     }

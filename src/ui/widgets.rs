@@ -4,15 +4,14 @@
 //! never mutate app state. Keeping them here avoids duplicating the same row
 //! and popover frames across the dialog modules (DRY, spec-017).
 
-use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
+use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Vec2};
 
 use super::icons::{draw_close, draw_glyph_centered};
 use super::palette::{Palette, strong_font};
 use crate::ui::constants::{
-    DIALOG_RADIUS, DIALOG_WIDE_PADDING, FONT_BODY, FONT_CAPTION, FONT_ROW, FONT_SUBTITLE,
-    POPOVER_PADDING, POPOVER_RADIUS, ROW_RADIUS, SECTION_LABEL_HEIGHT, SPACE_6, SPACE_8, SPACE_10,
-    SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_28, SPACE_30,
-    SPACE_40, STROKE_HAIRLINE,
+    FONT_BODY, FONT_CAPTION, FONT_ROW, FONT_SUBTITLE, POPOVER_RADIUS, ROW_RADIUS,
+    SECTION_LABEL_HEIGHT, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16, SPACE_18,
+    SPACE_20, SPACE_22, SPACE_24, SPACE_28, SPACE_30, SPACE_40,
 };
 
 mod controls;
@@ -21,27 +20,11 @@ pub(super) use controls::{
     menu_button, tab_button, tab_button_with_detail, tab_strip,
 };
 
-/// Semantic container surfaces. Components choose the role; the frame owns the
-/// fill, stroke, radius and padding so they cannot drift apart (spec-182).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SurfaceKind {
-    /// Floating settings, history and picker windows.
-    Dialog,
-    /// Context menus, reactions and block comments.
-    Popover,
-}
-
-/// Build the shared frame for one semantic surface.
-pub(super) fn surface_frame(palette: &Palette, kind: SurfaceKind) -> egui::Frame {
-    match kind {
-        SurfaceKind::Dialog => egui::Frame::NONE
-            .fill(palette.content)
-            .corner_radius(CornerRadius::same(DIALOG_RADIUS))
-            .inner_margin(Margin::same(DIALOG_WIDE_PADDING as i8))
-            .stroke(Stroke::new(STROKE_HAIRLINE, palette.border)),
-        SurfaceKind::Popover => popover_frame_compact(palette),
-    }
-}
+mod surfaces;
+pub(super) use surfaces::{
+    SurfaceKind, clicked_outside, form_dialog, menu_popup, popover_frame, popover_frame_compact,
+    surface_frame,
+};
 
 /// One picker grid cell: fixed size, shared radius and hover/selected paint.
 /// Emoji, icon and reaction grids use it so their interaction is identical.
@@ -360,24 +343,6 @@ pub(super) fn reaction_chip(
     response
 }
 
-/// A compact window frame shared by the popovers.
-pub(super) fn popover_frame(palette: &Palette) -> egui::Frame {
-    egui::Frame::NONE
-        .fill(palette.content)
-        .corner_radius(CornerRadius::same(DIALOG_RADIUS))
-        .inner_margin(Margin::same(SPACE_14 as i8))
-        .stroke(Stroke::new(STROKE_HAIRLINE, palette.border))
-}
-
-/// A compact window frame shared by the context popovers.
-pub(super) fn popover_frame_compact(palette: &Palette) -> egui::Frame {
-    egui::Frame::NONE
-        .fill(palette.content)
-        .corner_radius(CornerRadius::same(POPOVER_RADIUS))
-        .inner_margin(Margin::same(POPOVER_PADDING as i8))
-        .stroke(Stroke::new(STROKE_HAIRLINE, palette.border))
-}
-
 /// A small muted section label used by the dialog windows.
 pub(super) fn section_label(ui: &mut egui::Ui, text: &str, palette: &Palette) {
     let (rect, _) = ui.allocate_exact_size(
@@ -404,12 +369,6 @@ pub(super) fn menu_heading(ui: &mut egui::Ui, label: &str, palette: &Palette) {
         FontId::proportional(FONT_CAPTION),
         palette.muted,
     );
-}
-
-pub(super) fn menu_popup<'a>(button: &egui::Response, palette: &Palette) -> egui::Popup<'a> {
-    egui::Popup::menu(button)
-        .frame(popover_frame_compact(palette))
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
 }
 
 /// A padded row opening an adjacent submenu anchored to its own rectangle.
