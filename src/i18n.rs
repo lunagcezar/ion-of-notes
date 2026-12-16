@@ -47,6 +47,12 @@ pub fn t_count(key: &str, count: usize) -> String {
     t_arg(key, "count", &count.to_string())
 }
 
+/// Translate a counted message with singular and plural keys.
+pub fn t_plural(one_key: &str, other_key: &str, count: usize) -> String {
+    let key = if count == 1 { one_key } else { other_key };
+    t_count(key, count)
+}
+
 /// Substitute one named argument in the translated template.
 pub fn t_arg(key: &str, name: &str, value: &str) -> String {
     t(key).replace(&format!("%{{{name}}}"), value)

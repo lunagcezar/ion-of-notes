@@ -73,9 +73,9 @@ impl NotionApp {
                 ctx.request_repaint_after(std::time::Duration::from_millis(80));
                 return;
             }
-            Err(TryRecvError::Disconnected) => {
-                Err("The import worker stopped unexpectedly.".to_string())
-            }
+            Err(TryRecvError::Disconnected) => Err(crate::i18n::ui_text(
+                "The import worker stopped unexpectedly.",
+            )),
         };
         self.settings.import_job = None;
         match result {
@@ -105,8 +105,10 @@ impl NotionApp {
                 };
                 if let Some(error) = failure {
                     self.pending_reload = true;
-                    self.settings.status = Some(format!(
-                        "The imported pages were saved, but the local view could not be updated: {error}"
+                    self.settings.status = Some(crate::i18n::t_arg(
+                        "import_saved_local_update_failed",
+                        "detail",
+                        &error,
                     ));
                     return;
                 }
@@ -115,9 +117,15 @@ impl NotionApp {
                     .entry(self.workspace.settings.id.clone())
                     .or_default()
                     .push(count);
-                self.settings.status = Some(format!("Imported {count} page(s)."));
+                self.settings.status = Some(crate::i18n::t_plural(
+                    "imported_pages_one",
+                    "imported_pages_other",
+                    count,
+                ));
             }
-            Err(error) => self.settings.status = Some(format!("Import failed: {error}")),
+            Err(error) => {
+                self.settings.status = Some(crate::i18n::t_arg("import_failed", "detail", &error));
+            }
         }
     }
 
@@ -126,14 +134,18 @@ impl NotionApp {
         let mut committed = self.last_committed.clone();
         for page in pages {
             if workspace.page(&page.id).is_some() || committed.page(&page.id).is_some() {
-                return Err(format!("page {} already exists locally", page.id));
+                return Err(crate::i18n::t_arg(
+                    "page_already_exists_locally",
+                    "id",
+                    &page.id,
+                ));
             }
             workspace
                 .add_page(page.clone())
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| apply_error(&error))?;
             committed
                 .add_page(page.clone())
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| apply_error(&error))?;
         }
         self.workspace = workspace;
         self.last_committed = committed;
@@ -165,6 +177,10 @@ impl NotionApp {
         }
         Ok(())
     }
+}
+
+fn apply_error(error: &impl std::fmt::Display) -> String {
+    crate::i18n::t_arg("imported_page_apply_failed", "detail", &error.to_string())
 }
 
 pub(super) fn write_import(

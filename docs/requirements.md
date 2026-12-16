@@ -847,3 +847,9 @@ editor preserves the visible draft and enters a recovery view. The user can
 export a recovery copy, reopen and verify the local profile, or explicitly
 close. Reopening cannot replace an unsaved draft until it has been exported;
 an unavailable profile reopens in temporary recovery mode.
+
+Recent import, workspace-operation and recovery messages use the locale
+catalog, including named parameters and singular/plural selection. Every
+desktop `ui_text` literal has an explicit key in English, Portuguese (Brazil)
+and Esperanto, enforced by the i18n suite. Recovery, delayed-operation and
+failure views use the shared palette surface and action-button component.

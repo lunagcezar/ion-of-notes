@@ -4,11 +4,15 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use super::app::NotionApp;
+use super::constants::SPACE_24;
+use super::palette::Palette;
+use super::widgets::{ButtonStyle, action_button};
 use super::workspace_operation::{WorkspaceOperation, WorkspaceOutcome};
 use crate::app::{
     DesktopApi,
     desktop_session::{ServerConnection, WorkspaceCompletion},
 };
+use crate::i18n::{t_arg, ui_text};
 use crate::server::DurableRevision;
 
 const SAVE_DEADLINE: Duration = Duration::from_secs(30);
@@ -175,6 +179,8 @@ impl NotionApp {
             return false;
         }
         let ctx = ui.ctx().clone();
+        let palette = Palette::for_theme(self.settings.dark)
+            .with_high_contrast(self.settings.device.high_contrast);
         if self.shutdown.closed {
             return true;
         }
@@ -253,31 +259,53 @@ impl NotionApp {
                         };
                         let label = operation.working_label();
                         if progress == OperationProgress::Delayed {
-                            use crate::i18n::ui_text;
                             let closing = self
                                 .shutdown
                                 .active
                                 .as_ref()
                                 .is_some_and(|active| active.close_after);
                             let (keep_waiting, export, close_after) = egui::CentralPanel::default()
+                                .frame(recovery_frame(&palette))
                                 .show(ui, |ui| {
                                     ui.heading(ui_text(
                                         "This operation is taking longer than expected.",
                                     ));
                                     ui.label(ui_text(label));
-                                    ui.label(format!("{} {elapsed}s", ui_text("Elapsed time:")));
+                                    ui.label(t_arg(
+                                        "elapsed_seconds",
+                                        "seconds",
+                                        &elapsed.to_string(),
+                                    ));
                                     if closing {
                                         ui.label(ui_text(
                                             "The window will close after the operation finishes.",
                                         ));
                                     }
-                                    let keep = ui.button(ui_text("Keep waiting")).clicked();
-                                    let export =
-                                        ui.button(ui_text("Export recovery copy")).clicked();
+                                    let keep = action_button(
+                                        ui,
+                                        &ui_text("Keep waiting"),
+                                        ButtonStyle::Primary,
+                                        None,
+                                        &palette,
+                                    )
+                                    .clicked();
+                                    let export = action_button(
+                                        ui,
+                                        &ui_text("Export recovery copy"),
+                                        ButtonStyle::Small,
+                                        None,
+                                        &palette,
+                                    )
+                                    .clicked();
                                     let close_after = !closing
-                                        && ui
-                                            .button(ui_text("Close after this operation"))
-                                            .clicked();
+                                        && action_button(
+                                            ui,
+                                            &ui_text("Close after this operation"),
+                                            ButtonStyle::Small,
+                                            None,
+                                            &palette,
+                                        )
+                                        .clicked();
                                     (keep, export, close_after)
                                 })
                                 .inner;
@@ -293,10 +321,12 @@ impl NotionApp {
                                 ctx.request_repaint();
                             }
                         } else {
-                            egui::CentralPanel::default().show(ui, |ui| {
-                                ui.spinner();
-                                ui.label(crate::i18n::ui_text(label));
-                            });
+                            egui::CentralPanel::default()
+                                .frame(recovery_frame(&palette))
+                                .show(ui, |ui| {
+                                    ui.spinner();
+                                    ui.label(ui_text(label));
+                                });
                         }
                         ctx.request_repaint_after(POLL_INTERVAL);
                     }
@@ -310,27 +340,51 @@ impl NotionApp {
                 }
             }
             Some(Phase::WorkerStopped { exported }) => {
-                use crate::i18n::ui_text;
                 let exported = *exported;
                 let unsaved = !self.workspace.diff(&self.last_committed).is_empty();
                 let detail = self.recovery_message.clone();
                 let (export, reopen, close) = egui::CentralPanel::default()
+                    .frame(recovery_frame(&palette))
                     .show(ui, |ui| {
                         ui.heading(ui_text("The workspace operation worker stopped."));
                         if let Some(detail) = detail {
-                            ui.label(detail);
+                            ui.colored_label(palette.danger, detail);
                         }
                         ui.label(ui_text(
                             "Export a recovery copy of the visible draft before reopening or closing.",
                         ));
-                        let export = ui.button(ui_text("Export recovery copy")).clicked();
-                        let reopen = ui.button(ui_text("Reopen profile")).clicked();
-                        let close_label = if unsaved && !exported {
-                            "Close and discard unsaved changes"
+                        let export = action_button(
+                            ui,
+                            &ui_text("Export recovery copy"),
+                            ButtonStyle::Primary,
+                            None,
+                            &palette,
+                        )
+                        .clicked();
+                        let reopen = action_button(
+                            ui,
+                            &ui_text("Reopen profile"),
+                            ButtonStyle::Small,
+                            None,
+                            &palette,
+                        )
+                        .clicked();
+                        let (close_label, close_style) = if unsaved && !exported {
+                            (
+                                "Close and discard unsaved changes",
+                                ButtonStyle::Danger,
+                            )
                         } else {
-                            "Close"
+                            ("Close", ButtonStyle::Small)
                         };
-                        let close = ui.button(ui_text(close_label)).clicked();
+                        let close = action_button(
+                            ui,
+                            &ui_text(close_label),
+                            close_style,
+                            None,
+                            &palette,
+                        )
+                        .clicked();
                         (export, reopen, close)
                     })
                     .inner;
@@ -354,15 +408,34 @@ impl NotionApp {
                 }
             }
             Some(Phase::ConfirmTemporaryDiscard) => {
-                use crate::i18n::ui_text;
                 let (keep_editing, export, discard) = egui::CentralPanel::default()
+                    .frame(recovery_frame(&palette))
                     .show(ui, |ui| {
                         ui.heading(ui_text("Temporary changes will be lost."));
-                        let keep = ui.button(ui_text("Keep editing")).clicked();
-                        let export = ui.button(ui_text("Export recovery copy")).clicked();
-                        let discard = ui
-                            .button(ui_text("Close and discard temporary changes"))
-                            .clicked();
+                        let keep = action_button(
+                            ui,
+                            &ui_text("Keep editing"),
+                            ButtonStyle::Primary,
+                            None,
+                            &palette,
+                        )
+                        .clicked();
+                        let export = action_button(
+                            ui,
+                            &ui_text("Export recovery copy"),
+                            ButtonStyle::Small,
+                            None,
+                            &palette,
+                        )
+                        .clicked();
+                        let discard = action_button(
+                            ui,
+                            &ui_text("Close and discard temporary changes"),
+                            ButtonStyle::Danger,
+                            None,
+                            &palette,
+                        )
+                        .clicked();
                         (keep, export, discard)
                     })
                     .inner;
@@ -382,14 +455,27 @@ impl NotionApp {
             }
             Some(Phase::Failed(detail)) => {
                 let (keep_editing, retry_catalog) = egui::CentralPanel::default()
+                    .frame(recovery_frame(&palette))
                     .show(ui, |ui| {
-                        ui.heading(crate::i18n::ui_text("Could not finish saving."));
-                        ui.label(detail);
-                        let keep = ui.button(crate::i18n::ui_text("Keep editing")).clicked();
+                        ui.heading(ui_text("Could not finish saving."));
+                        ui.colored_label(palette.danger, detail);
+                        let keep = action_button(
+                            ui,
+                            &ui_text("Keep editing"),
+                            ButtonStyle::Primary,
+                            None,
+                            &palette,
+                        )
+                        .clicked();
                         let retry = self.session.catalog().save_error().is_some()
-                            && ui
-                                .button(crate::i18n::ui_text("Retry catalog save"))
-                                .clicked();
+                            && action_button(
+                                ui,
+                                &ui_text("Retry catalog save"),
+                                ButtonStyle::Small,
+                                None,
+                                &palette,
+                            )
+                            .clicked();
                         (keep, retry)
                     })
                     .inner;
@@ -412,14 +498,19 @@ impl NotionApp {
                 }
             }
             _ => {
-                egui::CentralPanel::default().show(ui, |ui| {
-                    let label = match self.shutdown.active.as_ref().map(|active| &active.intent) {
-                        Some(Departure::Workspace(operation)) => operation.waiting_label(),
-                        Some(Departure::ChangeClient(_)) => "Saving before changing connection…",
-                        _ => "Saving before closing…",
-                    };
-                    ui.label(crate::i18n::ui_text(label));
-                });
+                egui::CentralPanel::default()
+                    .frame(recovery_frame(&palette))
+                    .show(ui, |ui| {
+                        let label = match self.shutdown.active.as_ref().map(|active| &active.intent)
+                        {
+                            Some(Departure::Workspace(operation)) => operation.waiting_label(),
+                            Some(Departure::ChangeClient(_)) => {
+                                "Saving before changing connection…"
+                            }
+                            _ => "Saving before closing…",
+                        };
+                        ui.label(ui_text(label));
+                    });
                 ctx.request_repaint_after(POLL_INTERVAL);
             }
         }
@@ -541,4 +632,10 @@ impl NotionApp {
         )));
         false
     }
+}
+
+fn recovery_frame(palette: &Palette) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(palette.content)
+        .inner_margin(egui::Margin::symmetric(SPACE_24 as i8, SPACE_24 as i8))
 }

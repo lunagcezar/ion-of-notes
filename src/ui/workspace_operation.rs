@@ -111,7 +111,9 @@ impl CatalogChange {
             .map_err(|error| error.to_string())?;
 
         let DesktopApi::Local(server) = client.api() else {
-            return Err("Workspace catalog changes require a local profile.".into());
+            return Err(crate::i18n::ui_text(
+                "Workspace catalog changes require a local profile.",
+            ));
         };
         let current = server.workspace.clone();
         let collaboration = server.collab().clone();
@@ -119,7 +121,9 @@ impl CatalogChange {
         match self {
             Self::Select(id) => {
                 if !proposed.switch(&id) {
-                    return Err("The selected workspace is no longer in the catalog.".into());
+                    return Err(crate::i18n::ui_text(
+                        "The selected workspace is no longer in the catalog.",
+                    ));
                 }
             }
             Self::Create { name, icon } => {
@@ -136,7 +140,9 @@ impl CatalogChange {
             }
             Self::Delete(id) => {
                 if !proposed.remove(&id) {
-                    return Err("The workspace cannot be removed from the catalog.".into());
+                    return Err(crate::i18n::ui_text(
+                        "The workspace cannot be removed from the catalog.",
+                    ));
                 }
             }
         }
