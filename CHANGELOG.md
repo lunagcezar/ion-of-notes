@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 281: Separate transition state, coordination, presentation and recovery into the desktop transition module.
+
 - Spec 286: Store SQLite page history versions in an incremental table with legacy JSON migration, pruning and explicit encoding errors.
 
 - Spec 285: Benchmark cold and warm whole-document history persistence through the real JSON and SQLite save paths, separate from append.

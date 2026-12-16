@@ -844,6 +844,12 @@ reject client or catalog access. Returning handles restores the available
 state; a stopped worker enters recovery ownership until the profile is
 verified and reopened.
 
+Departure state and coordination rules live separately from recovery
+presentation and side effects under `src/ui/transition/`. State and
+coordination modules do not depend on egui or the application window,
+presentation returns explicit choices, and recovery applies them to the
+session and workspace ownership.
+
 A workspace operation that exceeds its delay threshold remains running
 rather than being reported as failed. The editor shows elapsed time and
 offers to keep waiting, export a recovery copy or close after completion

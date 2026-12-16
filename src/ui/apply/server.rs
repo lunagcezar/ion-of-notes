@@ -6,7 +6,7 @@ use super::super::app::NotionApp;
 use super::super::commands::ServerCommand;
 use crate::app::desktop_session::{DesktopSession, DesktopStorageMode};
 use crate::ui::server_status::ServerStatus;
-use crate::ui::shutdown::ClientTransition;
+use crate::ui::transition::ClientTransition;
 
 impl NotionApp {
     fn remote_rest(&self) -> Option<crate::remote::RemoteRest> {

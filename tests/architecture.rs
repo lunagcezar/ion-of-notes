@@ -93,6 +93,33 @@ fn desktop_catalog_persistence_stays_in_the_session_layer() {
 }
 
 #[test]
+fn transition_rules_and_presentation_are_separated() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for path in [
+        "src/ui/transition/state.rs",
+        "src/ui/transition/coordinator.rs",
+    ] {
+        let source = std::fs::read_to_string(root.join(path)).unwrap();
+        for line in source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+        {
+            assert!(
+                !line.contains("egui") && !line.contains("NotionApp"),
+                "{path} couples transition rules to the UI: {line}"
+            );
+        }
+    }
+    let presentation =
+        std::fs::read_to_string(root.join("src/ui/transition/presentation.rs")).unwrap();
+    assert!(!presentation.contains("NotionApp"));
+    assert!(presentation.contains("action_button"));
+    let recovery = std::fs::read_to_string(root.join("src/ui/transition/recovery.rs")).unwrap();
+    assert!(!recovery.contains("CentralPanel"));
+    assert!(recovery.contains("install_local_session"));
+}
+
+#[test]
 fn server_does_not_silently_discard_direct_store_errors() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     check_sources(&root.join("src/server"), &|path, source| {

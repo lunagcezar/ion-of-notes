@@ -326,7 +326,7 @@ pub struct NotionApp {
     pub(super) remote: RemoteState,
     /// CRDT updates that could not enter the remote worker queue yet
     /// (spec-141). They are retried from the UI loop, never by blocking it.
-    pub(super) shutdown: super::shutdown::Shutdown,
+    pub(super) shutdown: super::transition::Shutdown,
     pub(super) pending_crdt: Vec<(String, String, String, Vec<u8>)>,
     // Server login/settings.
     pub(super) server: ServerState,
