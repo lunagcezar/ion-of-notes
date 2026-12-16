@@ -88,13 +88,7 @@ impl NotionApp {
         self.notifications = Default::default();
         self.ai.query.clear();
         self.ai.clear_result();
-        self.server.password.clear();
-        self.server.invite_token.clear();
-        self.server.current_password.clear();
-        self.server.new_password.clear();
-        self.server.confirm_password.clear();
-        self.server.reset_email.clear();
-        self.server.reset_password.clear();
+        self.server.credentials = Default::default();
         self.server.register = false;
         self.server.slot = Default::default();
         self.server.busy = false;

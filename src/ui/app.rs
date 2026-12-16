@@ -43,7 +43,14 @@ pub(super) use super::commands::{
 use super::input::collect_shortcuts;
 pub(super) use super::view::ViewState;
 
-pub(super) type ServerConnectResult = Result<(Client<app::DesktopApi>, Workspace, String), String>;
+pub(super) struct ServerConnection {
+    pub client: Client<app::DesktopApi>,
+    pub workspace: Workspace,
+    pub url: String,
+    pub remember: Option<crate::remote::RemoteSession>,
+}
+
+pub(super) type ServerConnectResult = Result<ServerConnection, String>;
 pub(super) type ServerSlot = Arc<Mutex<Option<ServerConnectResult>>>;
 
 /// Search-owned application state.
@@ -126,18 +133,23 @@ impl AiState {
 pub(super) struct ServerState {
     pub url: String,
     pub email: String,
-    pub password: String,
     pub register: bool,
+    pub credentials: ServerCredentials,
+    pub status: Option<String>,
+    pub connected: bool,
+    pub busy: bool,
+    pub slot: ServerSlot,
+}
+
+#[derive(Default)]
+pub(super) struct ServerCredentials {
+    pub password: String,
     pub invite_token: String,
     pub current_password: String,
     pub new_password: String,
     pub confirm_password: String,
     pub reset_email: String,
     pub reset_password: String,
-    pub status: Option<String>,
-    pub connected: bool,
-    pub busy: bool,
-    pub slot: ServerSlot,
 }
 
 /// Background remote request state (spec-108).
@@ -758,14 +770,8 @@ impl NotionApp {
             server: ServerState {
                 url: "http://127.0.0.1:8787".to_string(),
                 email: "owner@workspace.local".to_string(),
-                password: String::new(),
                 register: false,
-                invite_token: String::new(),
-                current_password: String::new(),
-                new_password: String::new(),
-                confirm_password: String::new(),
-                reset_email: String::new(),
-                reset_password: String::new(),
+                credentials: Default::default(),
                 status: None,
                 connected: false,
                 busy: false,
@@ -1338,7 +1344,14 @@ impl eframe::App for NotionApp {
             render_search(&ctx, &self.workspace, &view, &palette, &mut commands);
         }
         if view.settings.open {
-            render_settings(&ctx, &mut self.workspace, &view, &palette, &mut commands);
+            render_settings(
+                &ctx,
+                &mut self.workspace,
+                &view,
+                &mut self.server.credentials,
+                &palette,
+                &mut commands,
+            );
         }
         if view.onboarding_open {
             render_onboarding(&ctx, &view, &palette, &mut commands);

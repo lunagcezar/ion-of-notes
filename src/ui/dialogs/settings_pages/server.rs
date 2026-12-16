@@ -7,6 +7,7 @@ use crate::ui::constants as metrics;
 pub(in crate::ui::dialogs) fn render_server_settings(
     ui: &mut egui::Ui,
     server: &ServerView,
+    credentials: &mut crate::ui::app::ServerCredentials,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -68,18 +69,7 @@ pub(in crate::ui::dialogs) fn render_server_settings(
             .size(metrics::FONT_CAPTION)
             .color(palette.text),
     );
-    let mut password = server.password.clone();
-    if ui
-        .add(
-            crate::ui::widgets::text_field(&mut password)
-                .desired_width(360.0)
-                .password(true)
-                .text_color(palette.text),
-        )
-        .changed()
-    {
-        commands.push(Command::SetServerPassword(password));
-    }
+    credential_field(ui, &mut credentials.password, String::new(), palette);
     ui.add_space(metrics::SPACE_16);
 
     if !server.connected {
@@ -94,18 +84,12 @@ pub(in crate::ui::dialogs) fn render_server_settings(
             commands.push(Command::SetServerRegister(register));
         }
         if server.register {
-            let mut token = server.invite_token.clone();
-            if ui
-                .add(
-                    crate::ui::widgets::text_field(&mut token)
-                        .desired_width(360.0)
-                        .hint_text(crate::i18n::ui_text("Invitation token (inv_...)"))
-                        .text_color(palette.text),
-                )
-                .changed()
-            {
-                commands.push(Command::SetServerInviteToken(token));
-            }
+            credential_field(
+                ui,
+                &mut credentials.invite_token,
+                crate::i18n::ui_text("Invitation token (inv_...)"),
+                palette,
+            );
         }
     }
 
@@ -116,47 +100,26 @@ pub(in crate::ui::dialogs) fn render_server_settings(
                 .size(metrics::FONT_CAPTION)
                 .color(palette.text),
         );
-        let mut current = server.current_password.clone();
-        if ui
-            .add(
-                crate::ui::widgets::text_field(&mut current)
-                    .desired_width(360.0)
-                    .password(true)
-                    .hint_text(crate::i18n::ui_text("Current password"))
-                    .text_color(palette.text),
-            )
-            .changed()
-        {
-            commands.push(Command::SetServerCurrentPassword(current));
-        }
+        credential_field(
+            ui,
+            &mut credentials.current_password,
+            crate::i18n::ui_text("Current password"),
+            palette,
+        );
         ui.add_space(metrics::SPACE_8);
-        let mut new_password = server.new_password.clone();
-        if ui
-            .add(
-                crate::ui::widgets::text_field(&mut new_password)
-                    .desired_width(360.0)
-                    .password(true)
-                    .hint_text(crate::i18n::ui_text("New password (8+ characters)"))
-                    .text_color(palette.text),
-            )
-            .changed()
-        {
-            commands.push(Command::SetServerNewPassword(new_password));
-        }
+        credential_field(
+            ui,
+            &mut credentials.new_password,
+            crate::i18n::ui_text("New password (8+ characters)"),
+            palette,
+        );
         ui.add_space(metrics::SPACE_8);
-        let mut confirm = server.confirm_password.clone();
-        if ui
-            .add(
-                crate::ui::widgets::text_field(&mut confirm)
-                    .desired_width(360.0)
-                    .password(true)
-                    .hint_text(crate::i18n::ui_text("Repeat the new password"))
-                    .text_color(palette.text),
-            )
-            .changed()
-        {
-            commands.push(Command::SetServerConfirmPassword(confirm));
-        }
+        credential_field(
+            ui,
+            &mut credentials.confirm_password,
+            crate::i18n::ui_text("Repeat the new password"),
+            palette,
+        );
         ui.add_space(metrics::SPACE_8);
         if crate::ui::widgets::action_button(
             ui,
@@ -176,32 +139,19 @@ pub(in crate::ui::dialogs) fn render_server_settings(
                 .size(metrics::FONT_CAPTION)
                 .color(palette.text),
         );
-        let mut reset_email = server.reset_email.clone();
-        if ui
-            .add(
-                crate::ui::widgets::text_field(&mut reset_email)
-                    .desired_width(360.0)
-                    .hint_text("member@workspace.local")
-                    .text_color(palette.text),
-            )
-            .changed()
-        {
-            commands.push(Command::SetServerResetEmail(reset_email));
-        }
+        ui.add(
+            crate::ui::widgets::text_field(&mut credentials.reset_email)
+                .desired_width(360.0)
+                .hint_text("member@workspace.local")
+                .text_color(palette.text),
+        );
         ui.add_space(metrics::SPACE_8);
-        let mut reset_password = server.reset_password.clone();
-        if ui
-            .add(
-                crate::ui::widgets::text_field(&mut reset_password)
-                    .desired_width(360.0)
-                    .password(true)
-                    .hint_text(crate::i18n::ui_text("New password (8+ characters)"))
-                    .text_color(palette.text),
-            )
-            .changed()
-        {
-            commands.push(Command::SetServerResetPassword(reset_password));
-        }
+        credential_field(
+            ui,
+            &mut credentials.reset_password,
+            crate::i18n::ui_text("New password (8+ characters)"),
+            palette,
+        );
         ui.add_space(metrics::SPACE_8);
         if crate::ui::widgets::action_button(
             ui,
@@ -273,4 +223,15 @@ pub(in crate::ui::dialogs) fn render_server_settings(
         .size(metrics::FONT_MICRO)
         .color(palette.muted),
     );
+}
+
+fn credential_field(ui: &mut egui::Ui, buffer: &mut String, hint: String, palette: &Palette) {
+    let mut output = crate::ui::widgets::text_field(buffer)
+        .desired_width(360.0)
+        .password(true)
+        .hint_text(hint)
+        .text_color(palette.text)
+        .show(ui);
+    output.state.clear_undoer();
+    output.state.store(ui.ctx(), output.response.id);
 }

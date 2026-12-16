@@ -302,3 +302,26 @@ fn remote_urls_require_tls_outside_loopback() {
     assert!(validate_remote_url("ftp://notes.example.com").is_err());
     assert!(validate_remote_url("notes.example.com").is_err());
 }
+
+#[test]
+fn checked_session_restore_distinguishes_absence_from_corruption() {
+    use ion_of_notes::remote::read_session_at;
+
+    let path = common::temp_path("malformed-session", "json");
+    let url = "http://127.0.0.1:8787";
+    assert_eq!(read_session_at(&path, url).unwrap(), None);
+    std::fs::write(&path, b"invalid session document").unwrap();
+    let result = read_session_at(&path, url);
+    common::remove(&path);
+    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn remembered_session_debug_redacts_the_credential() {
+    let session = RemoteSession {
+        base_url: "http://127.0.0.1:8787".into(),
+        email: "person@example.com".into(),
+        token: "test-value-that-must-not-appear-in-debug".into(),
+    };
+    assert!(!format!("{session:?}").contains(&session.token));
+}

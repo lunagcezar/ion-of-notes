@@ -105,14 +105,7 @@ impl NotionApp {
             server: ServerView {
                 url: self.server.url.clone(),
                 email: self.server.email.clone(),
-                password: self.server.password.clone(),
                 register: self.server.register,
-                invite_token: self.server.invite_token.clone(),
-                current_password: self.server.current_password.clone(),
-                new_password: self.server.new_password.clone(),
-                confirm_password: self.server.confirm_password.clone(),
-                reset_email: self.server.reset_email.clone(),
-                reset_password: self.server.reset_password.clone(),
                 status: self.server.status.clone(),
                 connected: self.server.connected,
                 busy: self.server.busy,
@@ -813,6 +806,10 @@ impl NotionApp {
                 return;
             }
             index += 1;
+        }
+
+        if !self.settings.open || self.settings.page != "Server" {
+            self.server.credentials = Default::default();
         }
 
         let workspace_may_have_changed = frame_before.is_some();

@@ -184,3 +184,14 @@ logs, traces or browser history.
 - The loopback HTTP/1.1 parser/formatter remains as a bounded test helper;
   `serve_on` and `--serve` use the Axum router.
 
+
+
+### Desktop credential forms and remembered sessions
+
+The Server settings form owns its password and invitation-token buffers.
+They stay out of the shared rendering snapshot and command values. The form
+discards credential undo history, and closing or replacing the session clears
+the form buffers. The desktop writes a remembered token only when it accepts
+the connection result. Errors reading, saving or removing the file are
+reported separately from the active connection. The existing private file
+permissions still apply.

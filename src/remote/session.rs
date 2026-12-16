@@ -2,11 +2,19 @@ use super::*;
 
 /// A persisted remote login. Only the session token is stored; the password is
 /// never written to disk.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteSession {
     pub base_url: String,
     pub email: String,
     pub token: String,
+}
+
+impl std::fmt::Debug for RemoteSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemoteSession")
+            .field("base_url", &self.base_url)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Default location of the remembered remote session.
@@ -59,10 +67,20 @@ fn write_private_file(path: &Path, text: &str) -> io::Result<()> {
 
 /// Load a session for `base_url`, ignoring missing/malformed/other-server files.
 pub fn load_session_at(path: &Path, base_url: &str) -> Option<RemoteSession> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let session: RemoteSession = serde_json::from_str(&text).ok()?;
+    read_session_at(path, base_url).ok().flatten()
+}
+
+/// Read a remembered session, distinguishing a missing file from an invalid one.
+pub fn read_session_at(path: &Path, base_url: &str) -> io::Result<Option<RemoteSession>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let session: RemoteSession = serde_json::from_str(&text)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid remembered session"))?;
     let expected = base_url.trim_end_matches('/');
-    (session.base_url.trim_end_matches('/') == expected).then_some(session)
+    Ok((session.base_url.trim_end_matches('/') == expected).then_some(session))
 }
 
 /// Remove a saved session. Missing files are fine.

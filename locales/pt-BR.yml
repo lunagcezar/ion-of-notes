@@ -567,3 +567,6 @@ pt-BR:
   ui_the_model_test_stopped_unexpectedly: "O teste do modelo foi interrompido inesperadamente."
   ui_local_workspaces_are_available_after_disconnecting_from_the_server: "Desconecte-se do servidor para acessar os workspaces locais."
   ui_finish_saving_local_edits_before_changing_workspaces: "Conclua o salvamento das edições locais antes de trocar de workspace."
+  ui_could_not_read_the_remembered_session: "Não foi possível ler a sessão lembrada."
+  ui_connected_could_not_save_the_remembered_session: "Conectado. Não foi possível salvar a sessão lembrada."
+  ui_using_the_local_workspace_could_not_remove_the_remembered_session: "Usando o workspace local. Não foi possível remover a sessão lembrada."

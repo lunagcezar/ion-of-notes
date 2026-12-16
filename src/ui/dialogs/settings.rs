@@ -209,6 +209,7 @@ pub(crate) fn render_settings(
     ctx: &egui::Context,
     ws: &mut Workspace,
     view: &ViewState,
+    credentials: &mut crate::ui::app::ServerCredentials,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -449,7 +450,7 @@ pub(crate) fn render_settings(
                                         &rows,
                                     ),
                                     "Server" => {
-                                        render_server_settings(ui, &view.server, palette, commands)
+                                        render_server_settings(ui, &view.server, credentials, palette, commands)
                                     }
                                     _ => {
                                         ui.label(

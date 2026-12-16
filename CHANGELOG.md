@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Authentication form and session storage - spec-227
+
+- Keep credential fields in the server form and discard their widget undo history.
+- Report remembered-session read, save, and removal errors separately from connection status.
+
 ### Desktop session isolation - spec-226
 
 - Reset workspace and account state through the same desktop transition.

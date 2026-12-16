@@ -510,15 +510,8 @@ pub(super) enum Command {
     // Server login/settings.
     SetServerUrl(String),
     SetServerEmail(String),
-    SetServerPassword(String),
     SetServerRegister(bool),
-    SetServerInviteToken(String),
-    SetServerCurrentPassword(String),
-    SetServerNewPassword(String),
-    SetServerConfirmPassword(String),
     ChangeServerPassword,
-    SetServerResetEmail(String),
-    SetServerResetPassword(String),
     ResetServerPassword,
     ConnectServer,
     DisconnectServer,
@@ -936,15 +929,8 @@ impl Command {
             Command::CrdtTextChanged { .. } | Command::CrdtCursor { .. } => Crdt,
             Command::SetServerUrl(_)
             | Command::SetServerEmail(_)
-            | Command::SetServerPassword(_)
             | Command::SetServerRegister(_)
-            | Command::SetServerInviteToken(_)
-            | Command::SetServerCurrentPassword(_)
-            | Command::SetServerNewPassword(_)
-            | Command::SetServerConfirmPassword(_)
             | Command::ChangeServerPassword
-            | Command::SetServerResetEmail(_)
-            | Command::SetServerResetPassword(_)
             | Command::ResetServerPassword
             | Command::ConnectServer
             | Command::DisconnectServer => Server,
