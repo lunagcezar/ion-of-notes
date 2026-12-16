@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Sidebar responsibilities - spec-232
+
+- Keep sidebar composition separate from shortcut handling, customization, drag targets, tabs, footer controls, and page rows.
+
 ### Borrowed rendering projections - spec-231
 
 - Render the icon picker from the workspace asset slice.

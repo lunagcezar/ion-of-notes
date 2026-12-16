@@ -590,3 +590,10 @@ as flushing pending edits before a connection command.
 The icon picker reads its assets from the active workspace. AI settings
 borrow the model catalog, endpoint and response from the assistant state.
 The shared frame view does not own either payload.
+
+
+### Sidebar rendering
+
+The [sidebar layout](../src/ui/render/sidebar.rs) composes navigation,
+tabs, customization, and the footer. The sidebar modules own shortcut
+interpretation, drag targets, and page-tree interactions.

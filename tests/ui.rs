@@ -1050,7 +1050,7 @@ fn toolbar_anchor_comes_from_the_text_not_the_toolbar_rect() {
 
 #[test]
 fn sidebar_invite_card_has_a_gap_and_non_selectable_labels() {
-    let source = include_str!("../src/ui/render/sidebar.rs");
+    let source = include_str!("../src/ui/render/sidebar/footer.rs");
     let start = source
         .find("if ws.settings.sidebar_invite")
         .expect("invite card block");
@@ -1817,7 +1817,7 @@ fn page_header_offers_icon_cover_and_comment_actions() {
 
 #[test]
 fn sidebar_uses_blank_or_filled_document_icons() {
-    let sidebar = include_str!("../src/ui/render/sidebar.rs");
+    let sidebar = include_str!("../src/ui/render/sidebar/page_tree.rs");
     assert!(sidebar.contains("draw_sidebar_page_icon"));
     assert!(sidebar.contains("page.has_content()"));
     let icons = include_str!("../src/ui/icons.rs");
@@ -3849,4 +3849,21 @@ fn rendering_borrows_assets_and_ai_payloads_outside_the_general_frame_view() {
     assert!(!view.contains("ai: AiView"));
     assert!(view.contains("models: &'a [String]"));
     assert!(picker.contains("assets: &[ImageAsset]"));
+}
+
+#[test]
+fn sidebar_keeps_layout_separate_from_interaction_modules() {
+    let facade = include_str!("../src/ui/render/sidebar.rs");
+    for module in [
+        "shortcuts",
+        "drag_drop",
+        "customize",
+        "tabs",
+        "page_tree",
+        "footer",
+    ] {
+        assert!(facade.contains(&format!("mod {module};")));
+    }
+    assert!(!facade.contains("fn nearest_drop_target"));
+    assert!(!facade.contains("fn render_sidebar_page_row"));
 }
