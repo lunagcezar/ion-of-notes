@@ -39,6 +39,8 @@ pub(super) struct SharingView {
 /// AI assistant presentation data.
 #[derive(Clone)]
 pub(super) struct AiView {
+    pub(super) provider: crate::ai_provider::AiProvider,
+    pub(super) models: Vec<String>,
     pub(super) answer: Option<String>,
     pub(super) error: Option<String>,
     pub(super) busy: bool,
@@ -122,6 +124,7 @@ pub(super) struct ViewState {
     pub(super) library_open: bool,
     pub(super) library_tab: String,
     pub(super) peek_page: Option<String>,
+    pub(super) child_page_draft: Option<super::app::ChildPageDraft>,
     pub(super) peek_mode: PeekMode,
     pub(super) page_rename: Option<(String, String)>,
     pub(super) library_shared: Arc<HashSet<String>>,

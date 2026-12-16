@@ -78,10 +78,17 @@ Everything is written in English and built spec-first (`spec/`) and test-first
 
 ### AI assistant (optional)
 
-- Ollama integration through the `ollama` CLI in `PATH` or an HTTP service at
-  `OLLAMA_HOST` (default `127.0.0.1:11434`).
-- Settings → AI assistant can check connectivity, choose a model and ask a
-  test question.
+In **Settings → AI assistant**, select a provider, configure its endpoint,
+and choose a model. **Refresh** reloads the model list. You can enter a
+model ID when the list is empty.
+
+- Ollama can use its CLI in `PATH` or its HTTP service, which defaults to
+  `127.0.0.1:11434`. The CLI preference is specific to Ollama. [Ollama model list](https://docs.ollama.com/api/tags)
+- Start the local LM Studio API or `llama-server` for llama.cpp, then select
+  the corresponding provider. The desktop connects to their OpenAI-compatible
+  API. Default endpoints are `127.0.0.1:1234` and `127.0.0.1:8080`, respectively.
+  [LM Studio API](https://lmstudio.ai/docs/developer/openai-compat) · [llama.cpp server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#openai-compatible-api-endpoints)
+
 
 ## Requirements
 
@@ -93,7 +100,7 @@ Everything is written in English and built spec-first (`spec/`) and test-first
 - PowerShell 7 (`pwsh`) for the optional quality scripts. On Linux/macOS,
   install PowerShell or run the underlying `cargo` commands directly.
 - No Node.js, browser engine or web view is required.
-- Optional: Ollama for the AI assistant.
+- Optional: Ollama, LM Studio, or llama.cpp for the AI assistant.
 
 ## Quick start (desktop)
 

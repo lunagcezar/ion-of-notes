@@ -1342,7 +1342,7 @@ fn render_sidebar_page_row(
             .on_hover_text(i18n::t("add_subpage"));
         draw_plus(ui.painter(), plus_rect.shrink(SPACE_4), palette.muted);
         if plus.clicked() {
-            commands.push(Command::NewSidebarChild(page.id.clone()));
+            commands.push(Command::BeginChildPage(page.id.clone()));
         }
     }
     egui::Popup::context_menu(&row)

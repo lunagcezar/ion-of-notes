@@ -173,6 +173,7 @@ impl NotionApp {
             library_open: self.library_open,
             library_tab: self.library_tab.clone(),
             peek_page: self.peek_page.clone(),
+            child_page_draft: self.child_page_draft.clone(),
             peek_mode: self.peek_mode,
             page_rename: self.page_rename.clone(),
             library_shared: Arc::clone(&self.library_shared),
@@ -216,12 +217,14 @@ impl NotionApp {
             new_tab_query: self.new_tab_query.clone(),
             new_tab_selected: self.new_tab_selected,
             ai: AiView {
+                provider: self.ai.provider,
+                models: self.ai.status.models.clone(),
                 answer: self.ai.answer.clone(),
                 error: self.ai.error.clone(),
                 busy: self.ai.busy,
-                status: self.ai.status.label(),
+                status: self.ai.status.label.clone(),
                 checking: self.ai.checking,
-                connected: self.ai.status.connected(),
+                connected: self.ai.status.connected,
                 endpoint: self.ai.config.endpoint.clone(),
                 model: self.ai.config.model.clone(),
                 prefer_cli: self.ai.config.prefer_cli,
@@ -301,6 +304,7 @@ impl NotionApp {
     fn close_overlays(&mut self) {
         self.search.open = false;
         self.settings.open = false;
+        self.child_page_draft = None;
         self.settings.dictionary_draft = None;
         self.sidebar_preset = None;
         self.sidebar_menu = None;
@@ -358,6 +362,11 @@ impl NotionApp {
             .ok()
             .and_then(|mut guard| guard.take())
         {
+            if self.ai.config.model.is_empty()
+                && let Some(first) = status.models.first()
+            {
+                self.ai.config.model = first.clone();
+            }
             self.ai.status = status;
             self.ai.checking = false;
         }
@@ -374,11 +383,10 @@ impl NotionApp {
             self.ai.busy = false;
             self.ai.started = None;
             self.ai.answer = None;
-            self.ai.error = Some(
-                "Ollama did not answer within 20 seconds. Check that the service is running \
-                 and the model is installed."
-                    .to_string(),
-            );
+            self.ai.error = Some(format!(
+                "{} did not answer within 20 seconds.",
+                self.ai.provider.label()
+            ));
             if let Ok(mut guard) = self.ai.slot.lock() {
                 *guard = None;
             }

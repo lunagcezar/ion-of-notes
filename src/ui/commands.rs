@@ -164,6 +164,7 @@ pub(super) enum SidebarCmd {
     PresetName(String),
     PresetIcon(Option<String>),
     PresetDefault(bool),
+    PublishedPresetDefault(String, bool),
     SwitchTab(String),
     RemoveTab(String),
 }
@@ -175,7 +176,9 @@ pub(super) enum SidebarCmd {
 pub(super) enum Command {
     SelectPage(String),
     NewPage(Option<String>),
-    NewSidebarChild(String),
+    BeginChildPage(String),
+    ConfirmSidebarChild(String),
+    CancelSidebarChild,
     DeletePage(String),
     RestorePage(String),
     OpenSearch,
@@ -350,6 +353,7 @@ pub(super) enum Command {
     AskAi(String),
     ClearAi,
     SetAiEndpoint(String),
+    SetAiProvider(crate::ai_provider::AiProvider),
     SetAiModel(String),
     ToggleAiCli,
     RefreshAiStatus,
@@ -535,7 +539,7 @@ impl Command {
                 | Command::OpenLibrary
                 | Command::OpenSettings
                 | Command::Reload
-                | Command::NewSidebarChild(_)
+                | Command::ConfirmSidebarChild(_)
                 | Command::NewPage(_)
                 | Command::DeletePage(_)
                 | Command::RestorePage(_)
@@ -582,7 +586,7 @@ impl Command {
                 | Command::AddRow
                 | Command::DeletePage(_)
                 | Command::MovePage { .. }
-                | Command::NewSidebarChild(_)
+                | Command::ConfirmSidebarChild(_)
                 | Command::NewPage(_)
                 | Command::DuplicateSidebarPage(_)
                 | Command::DuplicatePage
@@ -654,7 +658,9 @@ impl Command {
         use CommandFamily::*;
         match self {
             Command::SelectPage(_)
-            | Command::NewSidebarChild(_)
+            | Command::BeginChildPage(_)
+            | Command::ConfirmSidebarChild(_)
+            | Command::CancelSidebarChild
             | Command::NewPage(_)
             | Command::DeletePage(_)
             | Command::RestorePage(_)
@@ -780,6 +786,7 @@ impl Command {
             | Command::AskAi(_)
             | Command::ClearAi
             | Command::SetAiEndpoint(_)
+            | Command::SetAiProvider(_)
             | Command::SetAiModel(_)
             | Command::ToggleAiCli
             | Command::RefreshAiStatus => Ai,
@@ -838,6 +845,7 @@ impl Command {
             | Command::Sidebar(SidebarCmd::PresetName(_))
             | Command::Sidebar(SidebarCmd::PresetIcon(_))
             | Command::Sidebar(SidebarCmd::PresetDefault(_))
+            | Command::Sidebar(SidebarCmd::PublishedPresetDefault(_, _))
             | Command::Sidebar(SidebarCmd::SwitchTab(_))
             | Command::Sidebar(SidebarCmd::RemoveTab(_))
             | Command::OpenWorkspaceCreate

@@ -635,7 +635,7 @@ fn render_add_subpage_row(
             palette.muted,
         );
         if response.clicked() {
-            commands.push(Command::NewPage(Some(page_id.to_string())));
+            commands.push(Command::BeginChildPage(page_id.to_string()));
         }
     });
 }

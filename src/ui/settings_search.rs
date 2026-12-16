@@ -362,10 +362,16 @@ const PEOPLE_ROWS: &[SettingsRow] = &[
 
 const AI_ROWS: &[SettingsRow] = &[
     SettingsRow {
+        id: "provider",
+        section: "Connection",
+        title: "Provider",
+        description: "Choose Ollama, LM Studio, or llama.cpp",
+    },
+    SettingsRow {
         id: "connection",
         section: "Connection",
         title: "Connection status",
-        description: "Check whether Ollama is reachable",
+        description: "Check whether the model provider is reachable",
     },
     SettingsRow {
         id: "endpoint",
@@ -377,7 +383,7 @@ const AI_ROWS: &[SettingsRow] = &[
         id: "model",
         section: "Connection",
         title: "Model",
-        description: "Model name sent to Ollama",
+        description: "Choose a model reported by the provider",
     },
     SettingsRow {
         id: "prefer_cli",

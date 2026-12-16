@@ -6,6 +6,13 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Peek, child drafts, and settings - spec-219
+
+- Keep each document editor on one layer during Center peek and transitions from Side peek.
+- Create child pages only after confirmation. Dismissing the draft leaves no page or Trash entry.
+- Add catalog-level preset classification selectors and fix Home to Default. Place New tab and Add dictionary in shared blue action pills.
+- Add AI provider and model selection for Ollama, LM Studio, and llama.cpp. Use a switch for the Ollama CLI preference.
+
 ### Sidebar interaction and autoscroll - spec-218
 
 - Put the sidebar preset catalog beside the reusable layout editor and remove the legacy navigation switches from Settings.

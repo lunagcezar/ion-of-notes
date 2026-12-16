@@ -69,6 +69,7 @@ pub(super) fn render_with_peek(
         ui.ctx()
             .animate_bool_with_time(key, side.is_some(), metrics::PANE_SLIDE.as_secs_f32());
     if progress > 0.0
+        && !(view.peek_mode == PeekMode::Center && page.is_some())
         && let Some(id) = ui
             .data(|data| data.get_temp::<String>(key))
             .filter(|id| ws.page(id).is_some())
@@ -86,7 +87,9 @@ pub(super) fn render_with_peek(
                 .layout(layout),
         );
         table_ui.set_clip_rect(ui.clip_rect().intersect(table));
-        body(&mut table_ui, ws, view, palette, commands);
+        if view.library_open || id != view.current_page {
+            body(&mut table_ui, ws, view, palette, commands);
+        }
         ui.painter().vline(
             split + divider / 2.0,
             bounds.y_range(),
@@ -119,10 +122,27 @@ pub(super) fn render_with_peek(
         );
     } else {
         ui.data_mut(|data| data.remove::<String>(key));
-        body(ui, ws, view, palette, commands);
+        // A document may only register its editor widgets on one layer per
+        // frame. Center peek is the sole projection when it opens this page.
+        if view.library_open
+            || view.peek_mode != PeekMode::Center
+            || page != Some(&view.current_page)
+        {
+            body(ui, ws, view, palette, commands);
+        }
     }
     if page.is_some() && view.peek_mode == PeekMode::Center {
         render_center_peek(ui, ws, view, palette, commands);
+    }
+    if let Some(draft) = &view.child_page_draft {
+        render_child_page_draft(
+            ui.ctx(),
+            ws,
+            draft,
+            view.page_status.as_deref(),
+            palette,
+            commands,
+        );
     }
     render_rename_window(ui, view, commands);
 }
@@ -653,5 +673,79 @@ fn render_center_peek(
     });
     if modal.should_close() {
         commands.push(Command::ClosePeek);
+    }
+}
+
+fn render_child_page_draft(
+    ctx: &egui::Context,
+    ws: &Workspace,
+    draft: &crate::ui::app::ChildPageDraft,
+    error: Option<&str>,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    use crate::ui::widgets::{ButtonStyle, action_button, input_field};
+
+    let title_key = egui::Id::unique("child_page_title");
+    let focus_key = egui::Id::unique("child_page_focus");
+    let mut title: String = ctx
+        .data(|data| data.get_temp(title_key))
+        .unwrap_or_default();
+    let modal = egui::Modal::new(egui::Id::unique("child_page_draft")).show(ctx, |ui| {
+        ui.set_width((ctx.viewport_rect().width() - 48.0).clamp(220.0, 460.0));
+        ui.heading(i18n::ui_text("New subpage"));
+        if let Some(parent) = ws.page(&draft.parent) {
+            ui.weak(&parent.title);
+        }
+        ui.add_space(metrics::SPACE_12);
+        ui.add_enabled_ui(!draft.creating, |ui| {
+            let response = input_field(
+                ui,
+                &mut title,
+                &i18n::ui_text("Page name"),
+                ui.available_width(),
+                false,
+                180,
+                palette,
+            );
+            if !ui.is_sizing_pass() && ui.data(|data| data.get_temp::<bool>(focus_key)).is_none() {
+                response.request_focus();
+                ui.data_mut(|data| data.insert_temp(focus_key, true));
+            }
+            ui.add_space(metrics::SPACE_12);
+            ui.horizontal(|ui| {
+                let create = action_button(
+                    ui,
+                    &i18n::ui_text("Create page"),
+                    ButtonStyle::Primary,
+                    None,
+                    palette,
+                );
+                if create.clicked()
+                    || (response.lost_focus()
+                        && ui.input(|input| input.key_pressed(egui::Key::Enter)))
+                {
+                    commands.push(Command::ConfirmSidebarChild(title.clone()));
+                }
+                if action_button(
+                    ui,
+                    &i18n::ui_text("Cancel"),
+                    ButtonStyle::Small,
+                    None,
+                    palette,
+                )
+                .clicked()
+                {
+                    commands.push(Command::CancelSidebarChild);
+                }
+            });
+        });
+        if let Some(error) = error {
+            ui.colored_label(palette.danger, error);
+        }
+    });
+    ctx.data_mut(|data| data.insert_temp(title_key, title));
+    if !draft.creating && modal.should_close() {
+        commands.push(Command::CancelSidebarChild);
     }
 }

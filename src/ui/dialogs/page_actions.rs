@@ -258,7 +258,7 @@ pub(crate) fn render_page_actions(
                             for (label, command) in [
                                 (
                                     i18n::t("add_subpage"),
-                                    Command::NewPage(Some(page.id.clone())),
+                                    Command::BeginChildPage(page.id.clone()),
                                 ),
                                 (i18n::t("archive"), Command::TogglePageArchive),
                                 (

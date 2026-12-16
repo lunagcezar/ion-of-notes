@@ -253,7 +253,7 @@ impl NotionApp {
             }
             RemoteResult::CreatePage { result, open } => match result {
                 Ok(page) => self.finish_created_page(*page, open),
-                Err(error) => self.page_status = Some(error),
+                Err(error) => self.page_creation_failed(open, error),
             },
             RemoteResult::SidebarShares(result) => {
                 if let Ok(shares) = result {

@@ -17,15 +17,18 @@ pub(in crate::ui::dialogs) fn render_dictionaries(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    if crate::ui::widgets::action_button(
-        ui,
-        "Add dictionary…",
-        crate::ui::widgets::ButtonStyle::Small,
-        None,
-        palette,
-    )
-    .clicked()
-    {
+    let add = ui
+        .horizontal(|ui| {
+            crate::ui::widgets::action_button(
+                ui,
+                &crate::i18n::ui_text("Add dictionary…"),
+                crate::ui::widgets::ButtonStyle::PrimaryPill,
+                Some(egui_material_icons::icons::ICON_ADD),
+                palette,
+            )
+        })
+        .inner;
+    if add.clicked() {
         commands.push(Command::Dictionary(DictionaryAction::Open));
     }
     ui.add_space(SPACE_16);

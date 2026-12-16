@@ -412,6 +412,22 @@ impl NotionApp {
                     tab.icon = icon;
                 }
             }
+            Command::Sidebar(SidebarCmd::PublishedPresetDefault(id, default)) => {
+                if self.can_manage_sidebar_presets()
+                    && let Some(preset) = self
+                        .workspace
+                        .settings
+                        .sidebar_presets
+                        .iter_mut()
+                        .find(|preset| preset.id == id)
+                {
+                    preset.is_default = default;
+                    if let Some(draft) = self.sidebar_preset.as_mut().filter(|draft| draft.id == id)
+                    {
+                        draft.is_default = default;
+                    }
+                }
+            }
             Command::Sidebar(SidebarCmd::PresetDefault(default)) => {
                 if let Some(preset) = &mut self.sidebar_preset {
                     preset.is_default = default;

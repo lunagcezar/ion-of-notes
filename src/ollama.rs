@@ -307,6 +307,22 @@ pub fn models(config: &OllamaConfig) -> Result<Vec<String>, String> {
     parse_tags_response(&raw)
 }
 
+/// Models from the Ollama daemon used by the local command-line client.
+pub(crate) fn cli_models() -> Result<Vec<String>, String> {
+    let output = Command::new("ollama")
+        .arg("list")
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_whitespace().next().map(str::to_owned))
+        .collect())
+}
+
 /// The first installed model on the service, or `None` when it is unreachable.
 /// The short reachability probe keeps startup fast when Ollama is not running.
 pub fn default_model_for(endpoint: &str) -> Option<String> {

@@ -597,6 +597,7 @@ pub(super) enum ButtonStyle {
     Small,
     Danger,
     Primary,
+    PrimaryPill,
     Dropdown(Option<f32>),
 }
 
@@ -677,7 +678,7 @@ fn button_with_detail(
         TAB_BUTTON_PAD_Y,
     };
     let compact = matches!(style, ButtonStyle::Small | ButtonStyle::Danger);
-    let primary = matches!(style, ButtonStyle::Primary);
+    let primary = matches!(style, ButtonStyle::Primary | ButtonStyle::PrimaryPill);
     let selected = matches!(
         style,
         ButtonStyle::Tab(true) | ButtonStyle::AnimatedTab { selected: true, .. }
@@ -782,7 +783,10 @@ fn button_with_detail(
         if primary {
             button = button.fill(palette.accent);
         }
-        let radius = if matches!(style, ButtonStyle::Tab(_) | ButtonStyle::AnimatedTab { .. }) {
+        let radius = if matches!(
+            style,
+            ButtonStyle::Tab(_) | ButtonStyle::AnimatedTab { .. } | ButtonStyle::PrimaryPill
+        ) {
             (height / 2.0) as u8
         } else {
             ACTION_BUTTON_RADIUS

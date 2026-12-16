@@ -452,83 +452,124 @@ fn render_sidebar_presets(
     use crate::i18n::ui_text;
     use crate::ui::constants::{SPACE_8, SPACE_12, SPACE_24};
     use crate::ui::render::{render_sidebar_customize, sidebar_tab_icon};
-    use crate::ui::widgets::{
-        ButtonStyle, action_button, input_field, select_option, select_popup,
-    };
+    use crate::ui::widgets::{ButtonStyle, action_button, input_field, select_option};
     use egui_material_icons::icons::{ICON_ADD, ICON_HOME};
 
-    section_heading(ui, &ui_text("Tab presets"), palette);
     let owner = view.settings.roster_role == Some(crate::collab::Role::Owner);
     let draft = view.sidebar_preset.as_ref();
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(ui_text("Tab presets")).strong());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if owner
+                && action_button(
+                    ui,
+                    &ui_text("New tab"),
+                    ButtonStyle::PrimaryPill,
+                    Some(ICON_ADD),
+                    palette,
+                )
+                .clicked()
+            {
+                commands.push(Command::Sidebar(SidebarCmd::EditPreset(None)));
+            }
+        });
+    });
+    ui.add_space(SPACE_8);
+    ui.separator();
+    ui.add_space(SPACE_24);
     ui.columns(2, |columns| {
         let [catalog, preview] = columns else {
             unreachable!()
         };
-        if owner
-            && action_button(
-                catalog,
-                &ui_text("New preset"),
-                ButtonStyle::Primary,
-                Some(ICON_ADD),
-                palette,
-            )
-            .clicked()
-        {
-            commands.push(Command::Sidebar(SidebarCmd::EditPreset(None)));
-        }
-        catalog.add_space(SPACE_12);
-        if action_button(
-            catalog,
-            &ui_text("Home"),
-            ButtonStyle::Tab(draft.is_none()),
-            Some(ICON_HOME),
-            palette,
-        )
-        .clicked()
-        {
-            commands.push(Command::Sidebar(SidebarCmd::DiscardPreset));
-        }
-        for preset in &ws.settings.sidebar_presets {
-            let Some(tab) = preset.tab() else {
-                continue;
-            };
-            catalog.push_id(&preset.id, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    let selected = draft.is_some_and(|current| current.id == preset.id);
+        catalog.spacing_mut().item_spacing.y = SPACE_12;
+        for is_default in [true, false] {
+            catalog.weak(ui_text(if is_default {
+                "Default tabs"
+            } else {
+                "Optional tabs"
+            }));
+            if is_default {
+                catalog.horizontal(|ui| {
                     if action_button(
                         ui,
-                        &tab.title,
-                        ButtonStyle::Tab(selected),
-                        Some(sidebar_tab_icon(tab)),
+                        &ui_text("Home"),
+                        ButtonStyle::Tab(draft.is_none()),
+                        Some(ICON_HOME),
                         palette,
                     )
                     .clicked()
                     {
-                        commands.push(Command::Sidebar(SidebarCmd::EditPreset(Some(
-                            preset.id.clone(),
-                        ))));
+                        commands.push(Command::Sidebar(SidebarCmd::DiscardPreset));
                     }
-                    ui.weak(ui_text(if preset.is_default {
-                        "Default"
-                    } else {
-                        "Optional"
-                    }));
-                    if owner
-                        && action_button(
-                            ui,
-                            &ui_text("Delete preset"),
-                            ButtonStyle::Danger,
-                            None,
-                            palette,
-                        )
-                        .clicked()
-                    {
-                        commands.push(Command::Sidebar(SidebarCmd::DeletePreset(
-                            preset.id.clone(),
-                        )));
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        preset_classification(ui, palette, true, false);
+                    });
                 });
-            });
+            }
+            for preset in ws
+                .settings
+                .sidebar_presets
+                .iter()
+                .filter(|preset| preset.is_default == is_default)
+            {
+                let Some(tab) = preset.tab() else {
+                    continue;
+                };
+                catalog.push_id(&preset.id, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2((ui.available_width() - 142.0).max(44.0), 30.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                if action_button(
+                                    ui,
+                                    &tab.title,
+                                    ButtonStyle::Tab(
+                                        draft.is_some_and(|current| current.id == preset.id),
+                                    ),
+                                    Some(sidebar_tab_icon(tab)),
+                                    palette,
+                                )
+                                .on_hover_text(&tab.title)
+                                .clicked()
+                                {
+                                    commands.push(Command::Sidebar(SidebarCmd::EditPreset(Some(
+                                        preset.id.clone(),
+                                    ))));
+                                }
+                            },
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if owner {
+                                let more = action_button(
+                                    ui,
+                                    "",
+                                    ButtonStyle::Small,
+                                    Some(egui_material_icons::icons::ICON_MORE_HORIZ),
+                                    palette,
+                                )
+                                .on_hover_text(ui_text("More"));
+                                crate::ui::widgets::menu_popup(&more, palette).show(|ui| {
+                                    if select_option(ui, &ui_text("Delete preset"), false, palette)
+                                    {
+                                        commands.push(Command::Sidebar(SidebarCmd::DeletePreset(
+                                            preset.id.clone(),
+                                        )));
+                                    }
+                                });
+                            }
+                            if let Some(default) =
+                                preset_classification(ui, palette, is_default, owner)
+                            {
+                                commands.push(Command::Sidebar(
+                                    SidebarCmd::PublishedPresetDefault(preset.id.clone(), default),
+                                ));
+                            }
+                        });
+                    });
+                });
+            }
+            catalog.add_space(SPACE_12);
         }
 
         egui::Frame::new()
@@ -581,25 +622,16 @@ fn render_sidebar_presets(
                                 commands.push(Command::Sidebar(SidebarCmd::PresetName(name)));
                             }
                         });
-                        let label = if preset.is_default {
-                            "Default"
-                        } else {
-                            "Optional"
-                        };
-                        select_popup(ui, &ui_text(label), None, palette, |ui| {
-                            for (is_default, label) in [(true, "Default"), (false, "Optional")] {
-                                if select_option(
-                                    ui,
-                                    &ui_text(label),
-                                    preset.is_default == is_default,
-                                    palette,
-                                ) {
-                                    commands.push(Command::Sidebar(SidebarCmd::PresetDefault(
-                                        is_default,
-                                    )));
-                                }
-                            }
-                        });
+                        if !ws
+                            .settings
+                            .sidebar_presets
+                            .iter()
+                            .any(|saved| saved.id == preset.id)
+                            && let Some(default) =
+                                preset_classification(ui, palette, preset.is_default, true)
+                        {
+                            commands.push(Command::Sidebar(SidebarCmd::PresetDefault(default)));
+                        }
                         ui.add_space(SPACE_8);
                         render_sidebar_customize(
                             ui,
@@ -644,4 +676,37 @@ fn render_sidebar_presets(
             });
     });
     ui.add_space(SPACE_24);
+}
+
+fn preset_classification(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    is_default: bool,
+    editable: bool,
+) -> Option<bool> {
+    use crate::i18n::ui_text;
+    use crate::ui::widgets::{select_option, select_popup};
+    let mut selected = None;
+    select_popup(
+        ui,
+        &ui_text(if is_default { "Default" } else { "Optional" }),
+        None,
+        palette,
+        |ui| {
+            for (default, label, detail) in [
+                (true, "Default", "New members start with this preset"),
+                (false, "Optional", "Members can choose to add this preset"),
+            ] {
+                ui.add_enabled_ui(editable || is_default == default, |ui| {
+                    if select_option(ui, &ui_text(label), is_default == default, palette)
+                        && is_default != default
+                    {
+                        selected = Some(default);
+                    }
+                    ui.weak(ui_text(detail));
+                });
+            }
+        },
+    );
+    selected
 }

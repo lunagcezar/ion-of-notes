@@ -168,7 +168,7 @@ pub(super) const SETTINGS_NAV: &[(&str, &[(&str, &str)])] = &[
     (
         "Features",
         &[
-            ("AI assistant", "Local AI powered by Ollama"),
+            ("AI assistant", "Connect to a local or self-hosted model"),
             (
                 "Dictionaries",
                 "Add, edit, or remove local spellchecker dictionaries",
@@ -376,7 +376,7 @@ pub(crate) fn render_settings(
                             } else if page == "Sidebar" {
                                 "Choose which workspace tools appear in the sidebar."
                             } else if page == "AI assistant" {
-                                "Local AI powered by Ollama"
+                                "Connect to a local or self-hosted model"
                             } else {
                                 "Manage this section of your workspace"
                             };

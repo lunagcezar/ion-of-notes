@@ -3417,7 +3417,7 @@ fn sidebar_presets_share_the_anchored_section_editor() {
         &mut render,
         preview_text(&settings, &ion_of_notes::i18n::t("sidebar")),
     );
-    let editor = click_preview(&mut render, preview_text(&sidebar, "New preset"));
+    let editor = click_preview(&mut render, preview_text(&sidebar, "New tab"));
     let add = preview_text(&editor, "Add section");
     click_preview(&mut render, add);
     let menu = render(vec![]);
@@ -3564,24 +3564,37 @@ fn sidebar_page_actions_and_child_editor_target_the_row() {
     preview_text(&render(vec![]), &ion_of_notes::i18n::t("rename_page"));
     click_preview(&mut render, egui::pos2(1050.0, 560.0));
 
-    let hovered = hover_preview(&mut render, row);
-    let plus = hovered
-        .shapes
-        .iter()
-        .filter_map(|shape| {
-            text_shape(
-                std::iter::once(&shape.shape),
-                egui_material_icons::icons::ICON_ADD.codepoint,
-            )
-        })
-        .find(|text| (text.pos.y - row.y).abs() < 20.0 && (150.0..250.0).contains(&text.pos.x))
-        .expect("add child action");
-    click_preview(&mut render, plus.pos + plus.galley.rect.center().to_vec2());
+    let open_draft = |render: &mut dyn FnMut(Vec<egui::Event>) -> egui::FullOutput| {
+        render(vec![egui::Event::PointerMoved(row)]);
+        let hovered = render(vec![]);
+        let plus = hovered
+            .shapes
+            .iter()
+            .filter_map(|shape| {
+                text_shape(
+                    std::iter::once(&shape.shape),
+                    egui_material_icons::icons::ICON_ADD.codepoint,
+                )
+            })
+            .find(|text| (text.pos.y - row.y).abs() < 20.0 && (150.0..250.0).contains(&text.pos.x))
+            .expect("add child action");
+        click_preview(render, plus.pos + plus.galley.rect.center().to_vec2());
+        render(vec![])
+    };
+    let draft = open_draft(&mut render);
+    preview_text(&draft, "New subpage");
+    let abandoned = render(vec![egui::Event::Text("Abandoned child".to_owned())]);
+    click_preview(&mut render, preview_text(&abandoned, "Cancel"));
+    let after_cancel = render(vec![]);
+    for label in ["Abandoned child", "Untitled", "New subpage"] {
+        assert!(text_shape(after_cancel.shapes.iter().map(|shape| &shape.shape), label).is_none());
+    }
+    open_draft(&mut render);
+    let named = render(vec![egui::Event::Text("Nested notes".to_owned())]);
+    click_preview(&mut render, preview_text(&named, "Create page"));
     let editor = render(vec![]);
     preview_page_title(&editor, "Home");
-    preview_page_title(&editor, "Untitled");
-    render(vec![egui::Event::Text("Nested notes".to_owned())]);
-    preview_page_title(&render(vec![]), "Nested notes");
+    preview_page_title(&editor, "Nested notes");
 }
 
 #[test]
@@ -3642,4 +3655,64 @@ fn legacy_workspace_switch_does_not_hide_library_from_sidebar_tabs() {
     assert!(library.x < 240.0);
     let opened = click_preview(&mut render, library);
     preview_text(&opened, "Recents");
+}
+
+#[test]
+fn center_peek_can_open_the_current_document() {
+    let mut workspace = Workspace::seed("Peek current fixture");
+    let layout = &mut workspace.settings.sidebar_layout;
+    layout.initialize_shortcuts();
+    layout.add_tab();
+    layout.add_shortcut("p-home", "Peek current document");
+    let shortcut = layout
+        .sections
+        .iter_mut()
+        .flat_map(|section| &mut section.shortcuts)
+        .find(|shortcut| shortcut.label == "Peek current document")
+        .unwrap();
+    shortcut.open_in = ion_of_notes::model::ShortcutOpen::CenterPeek;
+    let (_, mut render) = desktop_preview(workspace, 930.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let chip = frame
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Home"))
+        .find(|text| text.pos.x < 240.0)
+        .expect("sidebar page shortcut");
+    click_preview(&mut render, chip.pos + chip.galley.rect.center().to_vec2());
+    preview_page_title(&render(vec![]), "Home");
+}
+
+#[test]
+fn switching_from_side_peek_to_center_does_not_draw_the_editor_twice() {
+    let mut workspace = Workspace::seed("Switch peek fixture");
+    let layout = &mut workspace.settings.sidebar_layout;
+    layout.initialize_shortcuts();
+    layout.add_tab();
+    layout.add_shortcut("p-home", "Peek current document");
+    let shortcut = layout
+        .sections
+        .iter_mut()
+        .flat_map(|section| &mut section.shortcuts)
+        .find(|shortcut| shortcut.label == "Peek current document")
+        .unwrap();
+    shortcut.open_in = ion_of_notes::model::ShortcutOpen::SidePeek;
+    let (_, mut render) = desktop_preview(workspace, 930.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let chip = frame
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Home"))
+        .find(|text| text.pos.x < 240.0)
+        .expect("sidebar page shortcut");
+    click_preview(&mut render, chip.pos + chip.galley.rect.center().to_vec2());
+    for _ in 0..15 {
+        render(vec![]);
+    }
+    let peek = render(vec![]);
+    let modes = click_preview(&mut render, preview_text(&peek, "Switch peek mode"));
+    click_preview(&mut render, preview_text(&modes, "Center peek"));
+    preview_page_title(&render(vec![]), "Home");
 }

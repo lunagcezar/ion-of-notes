@@ -6,9 +6,9 @@ use crate::templates;
 use super::super::app::NotionApp;
 use super::super::commands::{Command, PeekMode, SidebarCmd};
 impl NotionApp {
-    fn create_page(&mut self, parent: Option<String>, open: PeekMode) {
+    fn create_page(&mut self, parent: Option<String>, title: String, open: PeekMode) {
         let draft = PageDraft {
-            title: "Untitled".to_owned(),
+            title,
             icon: String::new(),
             parent,
         };
@@ -17,8 +17,17 @@ impl NotionApp {
         }
         match self.client.create_page(&draft) {
             Ok(page) => self.finish_created_page(page, open),
-            Err(error) => self.page_status = Some(error.to_string()),
+            Err(error) => self.page_creation_failed(open, error.to_string()),
         }
+    }
+
+    pub(super) fn page_creation_failed(&mut self, open: PeekMode, error: String) {
+        if open == PeekMode::Center
+            && let Some(draft) = &mut self.child_page_draft
+        {
+            draft.creating = false;
+        }
+        self.page_status = Some(error);
     }
 
     pub(super) fn finish_created_page(&mut self, page: crate::model::Page, open: PeekMode) {
@@ -26,6 +35,7 @@ impl NotionApp {
         match open {
             PeekMode::NewTab => self.open_in_tab(id),
             PeekMode::Center => {
+                self.child_page_draft = None;
                 if let Some(parent) = &page.parent {
                     std::sync::Arc::make_mut(&mut self.expanded).insert(parent.clone());
                 }
@@ -67,14 +77,65 @@ impl NotionApp {
                 self.page_status = None;
                 self.push_history(id);
             }
-            Command::NewPage(parent) => self.create_page(parent, PeekMode::FullPage),
-            Command::NewSidebarChild(parent) => {
+            Command::NewPage(parent) => {
+                self.create_page(parent, "Untitled".to_owned(), PeekMode::FullPage)
+            }
+            Command::BeginChildPage(parent) => {
                 if self
                     .workspace
                     .page(&parent)
                     .is_some_and(|page| !page.locked && !page.trashed && !page.archived)
                 {
-                    self.create_page(Some(parent), PeekMode::Center);
+                    self.close_overlays();
+                    self.page_status = None;
+                    self.child_page_draft = Some(super::super::app::ChildPageDraft {
+                        parent,
+                        creating: false,
+                    });
+                    ctx.data_mut(|data| {
+                        data.remove::<String>(egui::Id::unique("child_page_title"))
+                    });
+                    ctx.data_mut(|data| data.remove::<bool>(egui::Id::unique("child_page_focus")));
+                }
+            }
+            Command::ConfirmSidebarChild(title) => {
+                if let Some(draft) = self
+                    .child_page_draft
+                    .as_mut()
+                    .filter(|draft| !draft.creating)
+                {
+                    let parent = draft.parent.clone();
+                    if self
+                        .workspace
+                        .page(&parent)
+                        .is_some_and(|page| !page.locked && !page.trashed && !page.archived)
+                    {
+                        draft.creating = true;
+                        self.page_status = None;
+                        let title = title.trim();
+                        self.create_page(
+                            Some(parent),
+                            if title.is_empty() {
+                                "Untitled".to_owned()
+                            } else {
+                                title.to_owned()
+                            },
+                            PeekMode::Center,
+                        );
+                    } else {
+                        self.page_status =
+                            Some("The parent page is no longer available for editing.".to_owned());
+                    }
+                }
+            }
+            Command::CancelSidebarChild => {
+                if self
+                    .child_page_draft
+                    .as_ref()
+                    .is_some_and(|draft| !draft.creating)
+                {
+                    self.child_page_draft = None;
+                    self.page_status = None;
                 }
             }
             Command::DeletePage(id) => {

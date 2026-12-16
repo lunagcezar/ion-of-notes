@@ -6,12 +6,13 @@
 //! path as a mouse click. The AI assistant runs through the `ollama` adapter
 //! on a background thread; the window only polls a shared result slot.
 
+use crate::ai_provider::{AiProbe, AiProvider};
 use crate::app;
 use crate::client::Client;
 use crate::collab::{Access, Member, PageVersion, Role, general_access};
 use crate::model::Comment;
 use crate::model::{NumberFormat, SearchResult, TimeFormat, Workspace};
-use crate::ollama::{self, OllamaConfig, OllamaStatus};
+use crate::ollama::OllamaConfig;
 use crate::screenshot;
 use crate::server::realtime::{Awareness, ServerMessage};
 use egui::Pos2;
@@ -81,12 +82,21 @@ pub(super) struct CollaborationState {
     pub last_awareness: Option<(String, usize, Option<usize>)>,
 }
 
-/// AI assistant state: configuration, probe status and the current answer.
+/// A title awaiting confirmation before a child page is created.
+#[derive(Clone)]
+pub(super) struct ChildPageDraft {
+    pub parent: String,
+    pub creating: bool,
+}
+
+/// AI assistant configuration, probe status, and current answer.
 pub(super) struct AiState {
     pub config: OllamaConfig,
-    pub status: OllamaStatus,
+    pub provider: AiProvider,
+    pub other_configs: std::collections::BTreeMap<AiProvider, OllamaConfig>,
+    pub status: AiProbe,
     pub checking: bool,
-    pub status_slot: Arc<Mutex<Option<OllamaStatus>>>,
+    pub status_slot: Arc<Mutex<Option<AiProbe>>>,
     pub query: String,
     pub answer: Option<String>,
     pub error: Option<String>,
@@ -212,6 +222,7 @@ pub struct NotionApp {
     pub(super) library_open: bool,
     pub(super) library_tab: String,
     pub(super) peek_page: Option<String>,
+    pub(super) child_page_draft: Option<ChildPageDraft>,
     pub(super) peek_mode: PeekMode,
     pub(super) page_rename: Option<(String, String)>,
     pub(super) library_shared: Arc<HashSet<String>>,
@@ -636,13 +647,13 @@ impl NotionApp {
             }
         }
         let ai_config = OllamaConfig::from_env();
-        let ai_status = OllamaStatus::Unavailable;
+        let ai_status = AiProbe::default();
         let ai_status_slot = Arc::new(Mutex::new(None));
         {
             let config = ai_config.clone();
             let slot = Arc::clone(&ai_status_slot);
             std::thread::spawn(move || {
-                let status = ollama::detect(&config);
+                let status = AiProvider::Ollama.probe(&config);
                 if let Ok(mut guard) = slot.lock() {
                     *guard = Some(status);
                 }
@@ -824,6 +835,7 @@ impl NotionApp {
                 || demo == "rename",
             library_tab: "Recents".to_string(),
             peek_page,
+            child_page_draft: None,
             peek_mode,
             page_rename: if demo == "rename" {
                 Some(("p-home".to_string(), "Home".to_string()))
@@ -874,6 +886,8 @@ impl NotionApp {
             new_tab_selected: 0,
             ai: AiState {
                 config: ai_config,
+                provider: AiProvider::Ollama,
+                other_configs: Default::default(),
                 status: ai_status,
                 checking: true,
                 status_slot: ai_status_slot,
