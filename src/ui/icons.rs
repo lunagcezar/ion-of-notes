@@ -201,6 +201,24 @@ pub(super) fn draw_star(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_STAR, color);
 }
 
+pub(super) fn draw_favorite_star(painter: &egui::Painter, rect: Rect, _color: Color32) {
+    draw_material_icon_filled(
+        painter,
+        rect,
+        egui_material_icons::icons::ICON_STAR,
+        Color32::from_rgb(220, 169, 79),
+        chrome_icon_size(rect),
+    );
+}
+
+pub(super) fn favorite_glyph(favorite: bool) -> fn(&egui::Painter, Rect, Color32) {
+    if favorite {
+        draw_favorite_star
+    } else {
+        draw_star
+    }
+}
+
 pub(super) fn draw_settings(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_SETTINGS, color);
 }

@@ -54,7 +54,6 @@ pub(crate) const TAB_WIDTH: f32 = 190.0;
 pub(crate) const TAB_HEIGHT: f32 = SPACE_28;
 pub(crate) const TAB_RADIUS: u8 = 6;
 pub(crate) const TAB_ICON_INSET: f32 = SPACE_10;
-pub(crate) const TAB_ICON_Y: f32 = SPACE_6;
 pub(crate) const TAB_LABEL_INSET: f32 = SPACE_34;
 pub(crate) const TAB_CLOSE_SIZE: f32 = SPACE_18;
 pub(crate) const TAB_CLOSE_INSET: f32 = SPACE_14;

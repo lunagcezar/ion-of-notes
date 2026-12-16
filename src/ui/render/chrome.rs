@@ -11,8 +11,8 @@ use egui::{Align2, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
 use crate::ui::constants::{
     BADGE_OFFSET, BADGE_RADIUS, BADGE_SIZE, FONT_MICRO, FONT_ROW, ICON_RADIUS, ICON_SIZE,
     SHOW_EXTRAS_MIN_WIDTH, SPACE_2, SPACE_6, SPACE_8, SPACE_12, TAB_CLOSE_INSET, TAB_CLOSE_SIZE,
-    TAB_GAP, TAB_HEIGHT, TAB_ICON_INSET, TAB_ICON_Y, TAB_LABEL_INSET, TAB_RADIUS, TAB_WIDTH,
-    TITLE_BUTTON_SIZE, WINDOW_CONTROL_WIDTH,
+    TAB_GAP, TAB_HEIGHT, TAB_ICON_INSET, TAB_LABEL_INSET, TAB_RADIUS, TAB_WIDTH, TITLE_BUTTON_SIZE,
+    WINDOW_CONTROL_WIDTH,
 };
 
 use super::super::commands::{Command, SidebarCmd};
@@ -123,7 +123,7 @@ pub(crate) fn render_title_bar(
             .max_rect(strip),
     );
     strip_ui.set_clip_rect(ui.clip_rect().intersect(strip));
-    strip_ui.horizontal(|ui| {
+    strip_ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_2;
 
         // Sidebar-width container: app menu, toggle, then notifications and
@@ -252,85 +252,95 @@ pub(crate) fn render_title_bar(
                 .max_width(tab_width)
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        for (i, tab_id) in view.tabs.iter().enumerate().filter(|_| !hide_tabs) {
-                            let active = i == view.active_tab;
-                            let label = if view.library_open && active {
-                                "Library".to_string()
-                            } else {
-                                ws.page(tab_id)
-                                    .map(|p| tab_title(&p.title))
-                                    .unwrap_or_else(|| "Untitled".to_string())
-                            };
-                            let icon = if view.library_open && active {
-                                String::new()
-                            } else {
-                                ws.page(tab_id).map(|p| p.icon.clone()).unwrap_or_default()
-                            };
-                            let (tab_rect, response) = ui.allocate_exact_size(
-                                Vec2::new(TAB_WIDTH, TAB_HEIGHT),
-                                Sense::click(),
-                            );
-                            if active || response.hovered() {
-                                ui.painter().rect_filled(
-                                    tab_rect,
-                                    CornerRadius::same(TAB_RADIUS),
-                                    palette.hover,
-                                );
-                            }
-                            let icon_rect = Rect::from_min_size(
-                                tab_rect.min + Vec2::new(TAB_ICON_INSET, TAB_ICON_Y),
-                                Vec2::splat(ICON_SIZE),
-                            );
-                            draw_page_icon(
-                                ui.painter(),
-                                icon_rect,
-                                &page_icon_letter(&icon, &label),
-                                palette,
-                                false,
-                            );
-                            ui.painter().text(
-                                tab_rect.min + Vec2::new(TAB_LABEL_INSET, TAB_HEIGHT / 2.0),
-                                Align2::LEFT_CENTER,
-                                &label,
-                                FontId::proportional(FONT_ROW),
-                                palette.text,
-                            );
-                            let close_rect = Rect::from_center_size(
-                                Pos2::new(tab_rect.right() - TAB_CLOSE_INSET, tab_rect.center().y),
-                                Vec2::splat(TAB_CLOSE_SIZE),
-                            );
-                            let close = ui.interact(
-                                close_rect,
-                                ui.scope_id().with(("close_tab", i)),
-                                Sense::click(),
-                            );
-                            if close.hovered() {
-                                ui.painter().rect_filled(
-                                    close_rect,
-                                    CornerRadius::same(ICON_RADIUS),
-                                    palette.selected,
-                                );
-                            }
-                            draw_glyph_centered(
-                                ui.painter(),
-                                close_rect,
-                                "×",
-                                FONT_ROW,
-                                if close.hovered() {
-                                    palette.text
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(tab_width, h),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            for (i, tab_id) in view.tabs.iter().enumerate().filter(|_| !hide_tabs) {
+                                let active = i == view.active_tab;
+                                let label = if view.library_open && active {
+                                    "Library".to_string()
                                 } else {
-                                    palette.muted
-                                },
-                            );
-                            if close.clicked() {
-                                commands.push(Command::CloseTab(i));
-                            } else if response.clicked() && !active {
-                                commands.push(Command::SelectTab(i));
+                                    ws.page(tab_id)
+                                        .map(|p| tab_title(&p.title))
+                                        .unwrap_or_else(|| "Untitled".to_string())
+                                };
+                                let icon = if view.library_open && active {
+                                    String::new()
+                                } else {
+                                    ws.page(tab_id).map(|p| p.icon.clone()).unwrap_or_default()
+                                };
+                                let (tab_rect, response) = ui.allocate_exact_size(
+                                    Vec2::new(TAB_WIDTH, TAB_HEIGHT),
+                                    Sense::click(),
+                                );
+                                if active || response.hovered() {
+                                    ui.painter().rect_filled(
+                                        tab_rect,
+                                        CornerRadius::same(TAB_RADIUS),
+                                        palette.hover,
+                                    );
+                                }
+                                let icon_rect = Rect::from_min_size(
+                                    Pos2::new(
+                                        tab_rect.left() + TAB_ICON_INSET,
+                                        tab_rect.center().y - ICON_SIZE / 2.0,
+                                    ),
+                                    Vec2::splat(ICON_SIZE),
+                                );
+                                draw_page_icon(
+                                    ui.painter(),
+                                    icon_rect,
+                                    &page_icon_letter(&icon, &label),
+                                    palette,
+                                    false,
+                                );
+                                ui.painter().text(
+                                    tab_rect.min + Vec2::new(TAB_LABEL_INSET, TAB_HEIGHT / 2.0),
+                                    Align2::LEFT_CENTER,
+                                    &label,
+                                    FontId::proportional(FONT_ROW),
+                                    palette.text,
+                                );
+                                let close_rect = Rect::from_center_size(
+                                    Pos2::new(
+                                        tab_rect.right() - TAB_CLOSE_INSET,
+                                        tab_rect.center().y,
+                                    ),
+                                    Vec2::splat(TAB_CLOSE_SIZE),
+                                );
+                                let close = ui.interact(
+                                    close_rect,
+                                    ui.scope_id().with(("close_tab", i)),
+                                    Sense::click(),
+                                );
+                                if close.hovered() {
+                                    ui.painter().rect_filled(
+                                        close_rect,
+                                        CornerRadius::same(ICON_RADIUS),
+                                        palette.selected,
+                                    );
+                                }
+                                draw_glyph_centered(
+                                    ui.painter(),
+                                    close_rect,
+                                    "×",
+                                    FONT_ROW,
+                                    if close.hovered() {
+                                        palette.text
+                                    } else {
+                                        palette.muted
+                                    },
+                                );
+                                if close.clicked() {
+                                    commands.push(Command::CloseTab(i));
+                                } else if response.clicked() && !active {
+                                    commands.push(Command::SelectTab(i));
+                                }
+                                ui.add_space(TAB_GAP);
                             }
-                            ui.add_space(TAB_GAP);
-                        }
-                    });
+                        },
+                    );
                 });
         }
         // The "+" opens the "Open in new tab…" switcher, not a blank page.

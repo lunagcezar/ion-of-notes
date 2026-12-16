@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use super::super::commands::{Command, NewTabChoice, PeekMode, SidebarCmd};
 use super::super::icons::{
-    draw_arrow_right, draw_close, draw_link, draw_page_icon, draw_star, icon_button,
+    draw_arrow_right, draw_close, draw_link, draw_page_icon, favorite_glyph, icon_button,
 };
 use super::super::library_filter::{library_outline, pages_for_view};
 use super::super::palette::{Palette, strong_font};
@@ -551,9 +551,14 @@ fn render_peek_pane(
                     commands.push(Command::ClosePeek);
                 }
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if icon_button(ui, metrics::SPACE_24, palette, draw_star)
-                        .on_hover_text(crate::i18n::ui_text("Favorite"))
-                        .clicked()
+                    if icon_button(
+                        ui,
+                        metrics::SPACE_24,
+                        palette,
+                        favorite_glyph(ws.page(&id).is_some_and(|page| page.favorite)),
+                    )
+                    .on_hover_text(crate::i18n::ui_text("Favorite"))
+                    .clicked()
                     {
                         commands.push(Command::Sidebar(SidebarCmd::ToggleFavorite(id.clone())));
                     }

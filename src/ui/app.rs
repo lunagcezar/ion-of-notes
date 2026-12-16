@@ -1077,6 +1077,17 @@ impl eframe::App for NotionApp {
             .map(|a| self.command_for_action(*a))
             .collect();
 
+        if !self.settings.open && !ctx.memory(|memory| memory.top_modal_layer().is_some()) {
+            ctx.input(|input| {
+                if input.pointer.button_clicked(egui::PointerButton::Extra1) {
+                    commands.push(Command::GoBack);
+                }
+                if input.pointer.button_clicked(egui::PointerButton::Extra2) {
+                    commands.push(Command::GoForward);
+                }
+            });
+        }
+
         // Snapshot before rendering only when this frame can mutate the
         // workspace. Idle frames and popup-only frames (emoji picker, menus)
         // must not deep-clone the workspace just to discover that nothing

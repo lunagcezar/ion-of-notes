@@ -988,7 +988,7 @@ pub(crate) fn render_slash(
         ),
     ];
 
-    egui::Window::new("slash_menu")
+    let popup = egui::Window::new("slash_menu")
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
@@ -1058,4 +1058,15 @@ pub(crate) fn render_slash(
                 });
             });
         });
+    if let Some(popup) = popup
+        && ctx.input(|input| {
+            input.pointer.any_click()
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pos| !popup.response.rect.contains(pos))
+        })
+    {
+        commands.push(Command::CloseSlash);
+    }
 }

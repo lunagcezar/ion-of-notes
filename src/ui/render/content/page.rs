@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use super::super::super::commands::{Command, SidebarCmd};
 use super::super::super::icons::{
     draw_arrow_right, draw_close, draw_ellipsis, draw_link, draw_page_icon, draw_plus, draw_share,
-    draw_star, galley_ink_bounds, glyph_button, page_icon_letter,
+    favorite_glyph, galley_ink_bounds, glyph_button, page_icon_letter,
 };
 use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ViewState;
@@ -224,7 +224,18 @@ fn render_page_bar(
     {
         commands.push(Command::CopyPageLink(view.current_page.clone()));
     }
-    if !view.library_open && glyph_button(&mut actions_ui, size, palette, draw_star).clicked() {
+    if !view.library_open
+        && glyph_button(
+            &mut actions_ui,
+            size,
+            palette,
+            favorite_glyph(
+                ws.page(&view.current_page)
+                    .is_some_and(|page| page.favorite),
+            ),
+        )
+        .clicked()
+    {
         commands.push(Command::Sidebar(SidebarCmd::ToggleFavorite(
             view.current_page.clone(),
         )));
@@ -283,12 +294,47 @@ fn breadcrumb_menu(
         data.insert_temp(state, button.hovered());
         button.hovered() && !was_hovered && !button.clicked()
     });
-    super::super::super::widgets::menu_popup(button, palette)
+    let popup_id = button.id.with("breadcrumb_menu");
+    let exit_key = popup_id.with("exit_at");
+    if let Some(popup) = super::super::super::widgets::menu_popup(button, palette)
+        .id(popup_id)
         .open_memory(entered.then_some(egui::SetOpenCommand::Bool(true)))
         .align(egui::RectAlign::BOTTOM_START)
         .width(BREADCRUMB_MENU_WIDTH)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| breadcrumb_level(ui, ws, view, parent, grouped, palette, commands));
+        .show(|ui| breadcrumb_level(ui, ws, view, parent, grouped, palette, commands))
+    {
+        let (pointer, now) = button
+            .ctx
+            .input(|input| (input.pointer.hover_pos(), input.time));
+        let inside = pointer.is_some_and(|pos| {
+            button.rect.contains(pos)
+                || popup.response.rect.contains(pos)
+                || popup.inner.iter().any(|rect| rect.contains(pos))
+        });
+        let deadline = button.ctx.data_mut(|data| {
+            if inside {
+                data.remove::<f64>(exit_key);
+                None
+            } else {
+                let deadline = data.get_temp::<f64>(exit_key).unwrap_or(now + 0.25);
+                data.insert_temp(exit_key, deadline);
+                Some(deadline)
+            }
+        });
+        if let Some(deadline) = deadline {
+            if now >= deadline {
+                egui::Popup::close_id(&button.ctx, popup_id);
+                button.ctx.request_repaint();
+                button.ctx.data_mut(|data| data.remove::<f64>(exit_key));
+            } else {
+                button
+                    .ctx
+                    .request_repaint_after(std::time::Duration::from_secs_f64(deadline - now));
+            }
+        }
+    } else {
+        button.ctx.data_mut(|data| data.remove::<f64>(exit_key));
+    }
 }
 
 fn breadcrumb_level(
@@ -299,7 +345,8 @@ fn breadcrumb_level(
     grouped: bool,
     palette: &Palette,
     commands: &mut Vec<Command>,
-) {
+) -> Vec<Rect> {
+    let mut branches = Vec::new();
     const INITIAL_ROWS: usize = 5;
     let mut pages: Vec<_> = ws
         .children(parent)
@@ -343,10 +390,14 @@ fn breadcrumb_level(
                 if response.clicked() {
                     commands.push(Command::SelectPage(page.id.clone()));
                     egui::Popup::close_all(ui.ctx());
-                } else if has_children {
-                    egui::containers::menu::SubMenu::new().show(ui, &response, |ui| {
-                        breadcrumb_level(ui, ws, view, Some(&page.id), false, palette, commands);
-                    });
+                } else if has_children
+                    && let Some(branch) =
+                        egui::containers::menu::SubMenu::new().show(ui, &response, |ui| {
+                            breadcrumb_level(ui, ws, view, Some(&page.id), false, palette, commands)
+                        })
+                {
+                    branches.push(branch.response.rect);
+                    branches.extend(branch.inner);
                 }
             }
         });
@@ -357,6 +408,7 @@ fn breadcrumb_level(
     {
         ui.ctx().data_mut(|data| data.insert_temp(key, true));
     }
+    branches
 }
 
 fn breadcrumb_menu_row(
