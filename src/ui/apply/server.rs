@@ -213,8 +213,10 @@ impl NotionApp {
                 if let Some(error) = local.error {
                     tracing::warn!(%error, "could not reload the local workspace");
                 }
-                self.catalog = local.catalog;
-                self.catalog_path = local.catalog_path;
+                self.catalog = crate::app::desktop_session::DesktopCatalog::new(
+                    local.catalog,
+                    local.catalog_path,
+                );
                 self.replace_client(local.client, local.workspace);
                 self.server.busy = false;
                 self.server.connected = false;

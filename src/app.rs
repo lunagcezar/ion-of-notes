@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub mod desktop_session;
+pub use desktop_session::transition_local_workspace;
 
 /// The desktop transport: local in-process server or remote HTTP/WebSocket.
 pub enum DesktopApi {
@@ -339,83 +340,6 @@ pub fn build_desktop_catalog_at_paths(
     )?)));
     let workspace = client.workspace().unwrap_or(active);
     Ok((client, workspace, catalog))
-}
-
-/// Change the local server workspace and publish the selected catalog only after
-/// both writes succeed. A catalog failure restores the previous workspace.
-pub fn transition_local_workspace<A: RequestTransport>(
-    client: &mut Client<A>,
-    catalog: &mut crate::model::WorkspaceCatalog,
-    mut proposed: crate::model::WorkspaceCatalog,
-    catalog_path: Option<&Path>,
-) -> io::Result<Workspace> {
-    let target = proposed
-        .active()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "workspace catalog is empty"))?;
-    let previous = client.workspace().map_err(io::Error::other)?;
-    if let Some(path) = catalog_path
-        && target.settings.id != previous.settings.id
-    {
-        let mut checkpoint = catalog.clone();
-        checkpoint.active_id.clone_from(&previous.settings.id);
-        checkpoint.replace(previous.clone());
-        store::save_catalog(path, &checkpoint)?;
-        *catalog = checkpoint;
-    }
-
-    let changed = target != &previous;
-    let accepted = if changed {
-        match client.replace_workspace(target) {
-            Ok(accepted) => accepted,
-            Err(error) => {
-                let result = client.workspace().and_then(|current| {
-                    if current == previous {
-                        return Ok(());
-                    }
-                    client.replace_workspace(&previous).map(drop)
-                });
-                return Err(workspace_transition_error(error, result));
-            }
-        }
-    } else {
-        previous.clone()
-    };
-    proposed.active_id = accepted.settings.id.clone();
-    proposed.replace(accepted.clone());
-    if accepted.settings.id != previous.settings.id
-        && proposed
-            .workspaces
-            .iter()
-            .any(|workspace| workspace.settings.id == previous.settings.id)
-    {
-        proposed.replace(previous.clone());
-    }
-
-    if let Some(path) = catalog_path
-        && let Err(error) = store::save_catalog(path, &proposed)
-    {
-        let rollback = if changed {
-            client.replace_workspace(&previous).map(drop)
-        } else {
-            Ok(())
-        };
-        return Err(workspace_transition_error(error, rollback));
-    }
-    *catalog = proposed;
-    Ok(accepted)
-}
-
-fn workspace_transition_error(
-    error: impl Into<Box<dyn std::error::Error + Send + Sync>>,
-    rollback: Result<(), crate::client::ClientError>,
-) -> io::Error {
-    let error = error.into();
-    match rollback {
-        Ok(()) => io::Error::other(error),
-        Err(rollback) => io::Error::other(format!(
-            "{error}; restoring the previous workspace failed: {rollback}"
-        )),
-    }
 }
 
 /// Compose a remote desktop client over HTTP and WebSocket.

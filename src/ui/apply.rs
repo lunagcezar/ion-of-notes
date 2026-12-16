@@ -677,16 +677,11 @@ impl NotionApp {
 
     /// Save the active workspace snapshot and catalog to disk (spec-058).
     pub(super) fn persist_catalog(&mut self) {
-        self.catalog.replace(self.workspace.clone());
-        self.catalog.active_id = self.workspace.settings.id.clone();
-        self.catalog_save_failed = self.catalog_path.as_ref().is_some_and(|path| {
-            if let Err(error) = crate::store::save_catalog(path, &self.catalog) {
-                tracing::warn!(%error, "could not save the local workspace catalog");
-                true
-            } else {
-                false
-            }
-        });
+        let result = self.catalog.persist_active(&self.workspace);
+        self.catalog_save_failed = result.is_err();
+        if let Err(error) = result {
+            tracing::warn!(%error, "could not save the local workspace catalog");
+        }
     }
 
     pub(super) fn report_save_error(&mut self, error: &impl std::fmt::Display) {
@@ -713,16 +708,7 @@ impl NotionApp {
             ));
             return None;
         }
-        if let Err(error) = crate::app::desktop_session::DesktopSession::flush_local(&self.client) {
-            self.page_status = Some(error.to_string());
-            return None;
-        }
-        match crate::app::transition_local_workspace(
-            &mut self.client,
-            &mut self.catalog,
-            proposed,
-            self.catalog_path.as_deref(),
-        ) {
+        match self.catalog.transition(&mut self.client, proposed) {
             Ok(workspace) => {
                 self.page_status = None;
                 Some(workspace)
@@ -735,9 +721,7 @@ impl NotionApp {
     }
 
     fn proposed_catalog(&self) -> crate::model::WorkspaceCatalog {
-        let mut proposed = self.catalog.clone();
-        proposed.replace(self.workspace.clone());
-        proposed
+        self.catalog.with_active(&self.workspace)
     }
 
     /// Activate a catalog workspace after its transition has been acknowledged.

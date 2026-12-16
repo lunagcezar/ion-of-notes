@@ -156,3 +156,37 @@ fn desktop_session_fallback_has_no_catalog_write_target() {
     remove(&catalog);
     std::fs::remove_dir(directory).unwrap();
 }
+
+#[test]
+fn desktop_catalog_publishes_the_snapshot_only_after_the_store_accepts_it() {
+    use ion_of_notes::app::desktop_session::DesktopCatalog;
+    use ion_of_notes::{
+        model::{Workspace, WorkspaceCatalog},
+        store,
+    };
+
+    let directory = common::temp_dir("desktop-catalog-publication");
+    let parent = directory.join("catalog");
+    let path = parent.join("workspaces.json");
+    let old = Workspace::seed("Before publication");
+    let mut updated = old.clone();
+    updated.name = "After publication".into();
+
+    std::fs::write(&parent, b"catalog parent is blocked").unwrap();
+    let mut catalog = DesktopCatalog::new(WorkspaceCatalog::new(old.clone()), Some(path.clone()));
+    assert!(catalog.persist_active(&updated).is_err());
+    assert_eq!(catalog.active(), Some(&old));
+    remove(&parent);
+
+    catalog.persist_active(&updated).unwrap();
+    assert_eq!(catalog.active(), Some(&updated));
+    assert_eq!(
+        store::load_catalog_or_seed(&path, &directory.join("unused.json"))
+            .unwrap()
+            .active(),
+        Some(&updated)
+    );
+    remove(&path);
+    std::fs::remove_dir(parent).unwrap();
+    std::fs::remove_dir(directory).unwrap();
+}

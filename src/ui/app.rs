@@ -44,7 +44,7 @@ pub(super) use super::commands::{
 use super::input::collect_shortcuts;
 pub(super) use super::view::ViewState;
 
-use crate::app::desktop_session::{DesktopSession, ServerConnection};
+use crate::app::desktop_session::{DesktopCatalog, DesktopSession, ServerConnection};
 
 pub(super) type ServerConnectResult = Result<ServerConnection, String>;
 pub(super) type ServerSlot = Arc<Mutex<Option<ServerConnectResult>>>;
@@ -293,8 +293,7 @@ pub struct NotionApp {
     pub(super) workspace_menu_open: bool,
     pub(super) app_menu_open: bool,
     pub(super) compose_menu_open: bool,
-    pub(super) catalog: crate::model::WorkspaceCatalog,
-    pub(super) catalog_path: Option<PathBuf>,
+    pub(super) catalog: DesktopCatalog,
     pub(super) desktop_session: DesktopSession,
     pub(super) workspace_dialog: Option<WorkspaceDialogMode>,
     pub(super) workspace_name: String,
@@ -980,8 +979,7 @@ impl NotionApp {
             workspace_menu_open: demo == "workspace-switcher",
             app_menu_open: demo == "app-menu-file" || demo == "app-menu-view",
             compose_menu_open: demo == "compose-menu",
-            catalog,
-            catalog_path,
+            catalog: DesktopCatalog::new(catalog, catalog_path),
             desktop_session: DesktopSession::default(),
             workspace_dialog,
             workspace_name,

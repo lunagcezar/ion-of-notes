@@ -764,3 +764,7 @@ capacity. A reload completes only after local pending edits are submitted.
 
 Remote directory-backed surfaces use their cached member data while a
 refresh is in flight. A failed refresh preserves the previous directory.
+
+The desktop session layer owns catalog publication. The editor supplies a
+snapshot or a proposed selection and displays any storage error returned by
+the session. A failed catalog save leaves the published selection intact.

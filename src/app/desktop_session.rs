@@ -5,10 +5,11 @@ use super::build_remote_desktop;
 use super::{
     Client, DesktopApi, Workspace, build_desktop_catalog_at_paths, fallback_desktop, io, store,
 };
-use crate::model::WorkspaceCatalog;
+use crate::model::{WorkspaceCatalog, WorkspaceSummary};
 #[cfg(feature = "desktop")]
 use crate::remote::{self, RemoteSession};
-use std::path::PathBuf;
+use crate::server::RequestTransport;
+use std::path::{Path, PathBuf};
 
 pub struct DesktopSession {
     workspace_path: PathBuf,
@@ -21,6 +22,57 @@ pub struct LocalSession {
     pub catalog: WorkspaceCatalog,
     pub catalog_path: Option<PathBuf>,
     pub error: Option<io::Error>,
+}
+
+/// Published local workspace catalog and optional durable target.
+pub struct DesktopCatalog {
+    published: WorkspaceCatalog,
+    path: Option<PathBuf>,
+}
+
+impl DesktopCatalog {
+    pub fn new(published: WorkspaceCatalog, path: Option<PathBuf>) -> Self {
+        Self { published, path }
+    }
+
+    pub fn active(&self) -> Option<&Workspace> {
+        self.published.active()
+    }
+
+    pub fn summaries(&self) -> Vec<WorkspaceSummary> {
+        self.published.summaries()
+    }
+
+    pub fn with_active(&self, workspace: &Workspace) -> WorkspaceCatalog {
+        let mut proposed = self.published.clone();
+        proposed.active_id.clone_from(&workspace.settings.id);
+        proposed.replace(workspace.clone());
+        proposed
+    }
+
+    pub fn persist_active(&mut self, workspace: &Workspace) -> io::Result<()> {
+        let proposed = self.with_active(workspace);
+        if let Some(path) = &self.path {
+            store::save_catalog(path, &proposed)?;
+        }
+        self.published = proposed;
+        Ok(())
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn transition(
+        &mut self,
+        client: &mut Client<DesktopApi>,
+        proposed: WorkspaceCatalog,
+    ) -> io::Result<Workspace> {
+        let DesktopApi::Local(server) = client.api() else {
+            return Err(io::Error::other(
+                "cannot change the local catalog from a remote session",
+            ));
+        };
+        server.flush_persistence()?;
+        transition_local_workspace(client, &mut self.published, proposed, self.path.as_deref())
+    }
 }
 
 #[cfg(feature = "desktop")]
@@ -80,14 +132,6 @@ impl DesktopSession {
     }
 
     #[cfg(feature = "desktop")]
-    pub(crate) fn flush_local(client: &Client<DesktopApi>) -> io::Result<()> {
-        if let DesktopApi::Local(server) = client.api() {
-            server.flush_persistence()?;
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "desktop")]
     pub(crate) fn connect(
         url: String,
         email: String,
@@ -136,5 +180,82 @@ impl DesktopSession {
     #[cfg(feature = "desktop")]
     fn session_path(&self) -> PathBuf {
         self.workspace_path.with_file_name("remote-session.json")
+    }
+}
+
+/// Change the local server workspace and publish the selected catalog only after
+/// both writes succeed. A catalog failure restores the previous workspace.
+pub fn transition_local_workspace<A: RequestTransport>(
+    client: &mut Client<A>,
+    catalog: &mut crate::model::WorkspaceCatalog,
+    mut proposed: crate::model::WorkspaceCatalog,
+    catalog_path: Option<&Path>,
+) -> io::Result<Workspace> {
+    let target = proposed
+        .active()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "workspace catalog is empty"))?;
+    let previous = client.workspace().map_err(io::Error::other)?;
+    if let Some(path) = catalog_path
+        && target.settings.id != previous.settings.id
+    {
+        let mut checkpoint = catalog.clone();
+        checkpoint.active_id.clone_from(&previous.settings.id);
+        checkpoint.replace(previous.clone());
+        store::save_catalog(path, &checkpoint)?;
+        *catalog = checkpoint;
+    }
+
+    let changed = target != &previous;
+    let accepted = if changed {
+        match client.replace_workspace(target) {
+            Ok(accepted) => accepted,
+            Err(error) => {
+                let result = client.workspace().and_then(|current| {
+                    if current == previous {
+                        return Ok(());
+                    }
+                    client.replace_workspace(&previous).map(drop)
+                });
+                return Err(workspace_transition_error(error, result));
+            }
+        }
+    } else {
+        previous.clone()
+    };
+    proposed.active_id = accepted.settings.id.clone();
+    proposed.replace(accepted.clone());
+    if accepted.settings.id != previous.settings.id
+        && proposed
+            .workspaces
+            .iter()
+            .any(|workspace| workspace.settings.id == previous.settings.id)
+    {
+        proposed.replace(previous.clone());
+    }
+
+    if let Some(path) = catalog_path
+        && let Err(error) = store::save_catalog(path, &proposed)
+    {
+        let rollback = if changed {
+            client.replace_workspace(&previous).map(drop)
+        } else {
+            Ok(())
+        };
+        return Err(workspace_transition_error(error, rollback));
+    }
+    *catalog = proposed;
+    Ok(accepted)
+}
+
+fn workspace_transition_error(
+    error: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+    rollback: Result<(), crate::client::ClientError>,
+) -> io::Error {
+    let error = error.into();
+    match rollback {
+        Ok(()) => io::Error::other(error),
+        Err(rollback) => io::Error::other(format!(
+            "{error}; restoring the previous workspace failed: {rollback}"
+        )),
     }
 }
