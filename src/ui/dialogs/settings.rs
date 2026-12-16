@@ -33,7 +33,7 @@ use crate::ui::constants::{
 
 /// A settings navigation row with a leading glyph, as in the reference
 /// pictures (preferences window layout).
-fn nav_item(
+pub(super) fn nav_item(
     ui: &mut egui::Ui,
     label: &str,
     selected: bool,

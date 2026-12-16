@@ -98,3 +98,66 @@ fn desktop_header_layout_survives_theme_locale_and_scale_changes() {
         );
     }
 }
+
+#[cfg(debug_assertions)]
+#[test]
+fn development_gallery_uses_accessible_actions_and_dialogs() {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let workspace = Workspace::seed("Gallery fixture");
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    app.show_component_gallery();
+    let mut render = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1000.0, 760.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let label = |output: egui::FullOutput, name: &str| {
+        output
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .find(|(_, node)| node.label() == Some(name))
+            .unwrap_or_else(|| panic!("missing gallery action {name}"))
+    };
+    let click = |target_node| {
+        Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: None,
+        })
+    };
+    let (open, _) = label(render(vec![]), "Open sample dialog");
+    let (_, disabled) = label(render(vec![]), "Disabled action");
+    assert!(disabled.is_disabled());
+    render(vec![click(open)]);
+    let (close, _) = label(render(vec![]), "Close sample dialog");
+    render(vec![click(close)]);
+    let next = render(vec![]);
+    assert!(
+        !next
+            .shapes
+            .iter()
+            .any(|shape| text_rect(&shape.shape, "Sample dialog").is_some())
+    );
+}

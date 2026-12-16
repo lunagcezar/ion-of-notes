@@ -242,6 +242,8 @@ pub struct NotionApp {
     pub(super) sidebar_preset: Option<crate::model::SidebarPreset>,
     pub(super) sidebar_menu: Option<SidebarMenu>,
     pub(super) pending_reload: bool,
+    #[cfg(debug_assertions)]
+    gallery: Option<super::dialogs::ComponentGallery>,
     pub(super) screenshot: Option<PathBuf>,
     pub(super) frames: u32,
     pub(super) screenshot_requested: bool,
@@ -340,6 +342,23 @@ impl NotionApp {
         screenshot: Option<PathBuf>,
         desktop_session: DesktopSession,
     ) -> Self {
+        #[cfg(debug_assertions)]
+        if std::env::var("ION_OF_NOTES_SHOW").as_deref() == Ok("component-gallery") {
+            let (client, workspace, catalog) = app::fallback_desktop();
+            let mut app = Self::with_storage(
+                cc,
+                screenshot,
+                client,
+                workspace,
+                Some(catalog),
+                None,
+                DesktopStorageMode::Temporary {
+                    reason: "Component gallery".into(),
+                },
+            );
+            app.show_component_gallery();
+            return app;
+        }
         let local = desktop_session.open_local();
         let storage_mode = local.storage_mode();
         let mut app = Self::with_storage(
@@ -353,6 +372,12 @@ impl NotionApp {
         );
         app.desktop_session = desktop_session;
         app
+    }
+
+    /// Open the isolated design-system examples in development builds.
+    #[cfg(debug_assertions)]
+    pub fn show_component_gallery(&mut self) {
+        self.gallery = Some(super::dialogs::ComponentGallery::new(self.settings.dark));
     }
 
     /// Open the Server settings page with a prefilled URL (startup prompt).
@@ -917,6 +942,8 @@ impl NotionApp {
                 _ => None,
             },
             pending_reload: false,
+            #[cfg(debug_assertions)]
+            gallery: None,
             screenshot,
             frames: 0,
             screenshot_requested: false,
@@ -1057,6 +1084,30 @@ impl NotionApp {
     }
 }
 
+impl NotionApp {
+    fn capture_requested_screenshot(&mut self, ctx: &egui::Context) {
+        // --screenshot: draw ~120 frames, capture the window, save a PNG, exit.
+        self.frames += 1;
+        if let Some(path) = self.screenshot.clone() {
+            ctx.request_repaint();
+            if !self.screenshot_requested && self.frames >= 110 {
+                self.screenshot_requested = true;
+                let done = Arc::clone(&self.screenshot_done);
+                let target = path.clone();
+                ctx.request_screenshot(move |image| {
+                    let _ = screenshot::write_png(&target, &image);
+                    done.store(true, Ordering::SeqCst);
+                });
+            }
+            if (self.screenshot_done.load(Ordering::SeqCst) && self.frames >= 120)
+                || self.frames >= 360
+            {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+}
+
 impl eframe::App for NotionApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -1068,6 +1119,15 @@ impl eframe::App for NotionApp {
             self.confirm_catalog_revision(revision);
         }
         if self.handle_shutdown(ui) {
+            return;
+        }
+        #[cfg(debug_assertions)]
+        if let Some(gallery) = &mut self.gallery {
+            if gallery.render(ui, &ctx) {
+                self.request_close(&ctx);
+            }
+            super::render::resize_window_from_edges(&ctx);
+            self.capture_requested_screenshot(&ctx);
             return;
         }
         super::autoscroll::begin(&ctx);
@@ -1458,28 +1518,14 @@ impl eframe::App for NotionApp {
         }
         super::render::resize_window_from_edges(&ctx);
 
-        // --screenshot: draw ~120 frames, capture the window, save a PNG, exit.
-        self.frames += 1;
-        if let Some(path) = self.screenshot.clone() {
-            ctx.request_repaint();
-            if !self.screenshot_requested && self.frames >= 110 {
-                self.screenshot_requested = true;
-                let done = Arc::clone(&self.screenshot_done);
-                let target = path.clone();
-                ctx.request_screenshot(move |image| {
-                    let _ = screenshot::write_png(&target, &image);
-                    done.store(true, Ordering::SeqCst);
-                });
-            }
-            if (self.screenshot_done.load(Ordering::SeqCst) && self.frames >= 120)
-                || self.frames >= 360
-            {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-        }
+        self.capture_requested_screenshot(&ctx);
     }
 
     fn on_exit(&mut self) {
+        #[cfg(debug_assertions)]
+        if self.gallery.is_some() {
+            return;
+        }
         // The viewport close handshake finishes saves before eframe exits.
         if self.screenshot.is_none()
             && !self.remote.is_remote()

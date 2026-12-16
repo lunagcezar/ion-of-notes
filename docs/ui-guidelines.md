@@ -556,3 +556,24 @@ the icon picker and sidebar customization. The native smoke check validates
 PNG dimensions and content. The layout test owns geometry assertions.
 Connectivity-specific behavior remains covered by the loopback and session
 integration tests.
+
+
+## Development component gallery
+
+The debug desktop can show buttons, navigation, tabs, fields, settings
+rows, menus, a modal and save-status examples using the shared widgets.
+
+```powershell
+$env:ION_OF_NOTES_SHOW = 'component-gallery'
+cargo run
+```
+
+Use the theme tabs to compare light and dark. Set `ION_OF_NOTES_LOCALE`
+before launch to preview supported translations on the shared strings.
+Use Tab and Enter to verify focus and activation and move the pointer
+over controls to compare hover and pressed styles. The gallery edits its
+own demonstration state in a temporary workspace.
+
+The existing `--screenshot <path>` option can capture the gallery when
+launched from a debug build. Launch the app without the gallery setting
+to open the normal workspace.

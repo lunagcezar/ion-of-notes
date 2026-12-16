@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 271: Add a debug-only gallery for shared desktop components, interaction states and optional captures.
+
 - Spec 270: Benchmark concurrent collaborative edits and reads against an Axum loopback server and SQLite.
 
 - Spec 269: Record structured page history and defer JSON encoding while preserving its wire format.

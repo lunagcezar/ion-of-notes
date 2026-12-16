@@ -5,6 +5,8 @@
 //! Each child module owns one surface or one cohesive group of surfaces
 //! (SRP, spec-017); drawing collects `Command`s and never mutates state.
 
+#[cfg(debug_assertions)]
+mod component_gallery;
 mod help;
 mod menus;
 mod onboarding;
@@ -16,6 +18,8 @@ mod sharing;
 mod templates;
 mod workspace;
 
+#[cfg(debug_assertions)]
+pub(super) use component_gallery::ComponentGallery;
 pub(super) use help::render_shortcuts;
 pub(super) use menus::{
     render_app_menu, render_compose_menu, render_grid_menu, render_sidebar_menu, render_slash,
