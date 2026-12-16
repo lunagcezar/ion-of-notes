@@ -346,18 +346,18 @@ impl NotionApp {
 
     /// Open the Server settings page with a prefilled URL (startup prompt).
     pub fn open_server_login(&mut self, server: String) {
+        self.invalidate_connection_request();
         self.server.url = server;
         self.settings.open = true;
         self.settings.page = "Server".to_string();
-        self.server.busy = false;
         self.server.status = Some(super::server_status::ServerStatus::LoginRequired);
     }
 
     /// Mark the current transport as a connected remote server.
     pub fn mark_server_connected(&mut self, server: String) {
+        self.invalidate_connection_request();
         self.server.url = server.clone();
         self.server.connected = true;
-        self.server.busy = false;
         self.server.status = Some(super::server_status::ServerStatus::Connected(server));
     }
 

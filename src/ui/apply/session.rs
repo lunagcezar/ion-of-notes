@@ -88,8 +88,7 @@ impl NotionApp {
         self.ai.clear_result();
         self.server.credentials = Default::default();
         self.server.register = false;
-        self.server.slot = Default::default();
-        self.server.busy = false;
+        self.invalidate_connection_request();
     }
 
     fn reset_session_collaboration(&mut self) {

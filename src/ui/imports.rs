@@ -16,8 +16,7 @@ pub(super) enum ImportSource {
 }
 
 pub(super) struct ImportJob {
-    workspace_id: String,
-    remote: Option<String>,
+    session: String,
     result: Receiver<Result<Vec<Page>, String>>,
 }
 
@@ -40,8 +39,7 @@ impl NotionApp {
         }
         let (sender, result) = std::sync::mpsc::channel();
         self.settings.import_job = Some(ImportJob {
-            workspace_id: self.workspace.settings.id.clone(),
-            remote: self.server.connected.then(|| self.server.url.clone()),
+            session: self.collaboration.session.clone(),
             result,
         });
         self.settings.status = None;
@@ -54,9 +52,7 @@ impl NotionApp {
         let Some(job) = &self.settings.import_job else {
             return;
         };
-        if job.workspace_id != self.workspace.settings.id
-            || job.remote.as_deref() != self.server.connected.then_some(self.server.url.as_str())
-        {
+        if job.session != self.collaboration.session {
             self.settings.import_job = None;
             return;
         }

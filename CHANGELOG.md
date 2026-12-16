@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 252: Supersede pending server connections safely and scope document imports and covers to the editor session that initiated them.
+
 - Spec 251: Fetch remote members and page permissions in the background while keeping the last successful directory available.
 
 - Spec 250: Keep unadmitted editor edits pending when the local persistence queue fills and defer workspace reloads until pending edits are submitted.

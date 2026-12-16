@@ -12,7 +12,8 @@ type ResultSlot = Arc<Mutex<Option<Result<ImageAsset, String>>>>;
 #[derive(Clone)]
 struct CoverJob {
     snapshot: (Option<String>, Option<CoverDesign>),
-    destination: (String, Option<String>),
+    workspace_id: String,
+    session: String,
     page_id: String,
     result: ResultSlot,
 }
@@ -22,6 +23,7 @@ enum ImportState {
     Loading(CoverJob),
     Failed {
         workspace_id: String,
+        session: String,
         page_id: String,
         message: String,
     },
@@ -38,7 +40,7 @@ pub(super) fn load_status(
 ) -> Option<String> {
     match ctx.data(|data| data.get_temp::<ImportState>(key())) {
         Some(ImportState::Loading(job))
-            if job.destination.0 == workspace_id && job.page_id == page_id =>
+            if job.workspace_id == workspace_id && job.page_id == page_id =>
         {
             Some("Loading cover image…".to_string())
         }
@@ -46,6 +48,7 @@ pub(super) fn load_status(
             workspace_id: workspace,
             page_id: page,
             message,
+            ..
         }) if workspace == workspace_id && page == page_id => Some(message),
         _ => None,
     }
@@ -100,10 +103,8 @@ impl NotionApp {
         let Some(page) = self.workspace.page(&page_id).filter(|page| !page.locked) else {
             return;
         };
-        let destination = (
-            self.workspace.settings.id.clone(),
-            self.server.connected.then(|| self.server.url.clone()),
-        );
+        let workspace_id = self.workspace.settings.id.clone();
+        let session = self.collaboration.session.clone();
         let file = if matches!(&source, CoverSource::File) {
             let Some(path) = image_asset::pick_file() else {
                 return;
@@ -120,7 +121,8 @@ impl NotionApp {
                 key(),
                 ImportState::Loading(CoverJob {
                     snapshot,
-                    destination,
+                    workspace_id,
+                    session,
                     page_id,
                     result,
                 }),
@@ -148,17 +150,17 @@ impl NotionApp {
     }
 
     pub(in crate::ui) fn poll_cover(&mut self, ctx: &egui::Context) {
-        let Some(ImportState::Loading(job)) = ctx.data(|data| data.get_temp::<ImportState>(key()))
-        else {
-            return;
+        let state = ctx.data(|data| data.get_temp::<ImportState>(key()));
+        let session = &self.collaboration.session;
+        let job = match state {
+            Some(ImportState::Loading(job)) if &job.session == session => job,
+            Some(ImportState::Failed { session: owner, .. }) if &owner == session => return,
+            Some(_) => {
+                ctx.data_mut(|data| data.remove::<ImportState>(key()));
+                return;
+            }
+            None => return,
         };
-        let same_workspace = job.destination.0 == self.workspace.settings.id
-            && job.destination.1.as_deref()
-                == self.server.connected.then_some(self.server.url.as_str());
-        if !same_workspace {
-            ctx.data_mut(|data| data.remove::<ImportState>(key()));
-            return;
-        }
         let Some(result) = job.result.lock().ok().and_then(|mut result| result.take()) else {
             return;
         };
@@ -177,7 +179,8 @@ impl NotionApp {
                     data.insert_temp(
                         key(),
                         ImportState::Failed {
-                            workspace_id: job.destination.0,
+                            workspace_id: job.workspace_id,
+                            session: job.session,
                             page_id: job.page_id,
                             message,
                         },

@@ -46,8 +46,14 @@ impl NotionApp {
         });
     }
 
+    pub(in crate::ui) fn invalidate_connection_request(&mut self) {
+        self.server.slot = Default::default();
+        self.server.busy = false;
+    }
+
     /// Connect with an explicit bearer token without blocking startup.
     pub fn connect_server_with_token(&mut self, server: String, token: String) {
+        self.invalidate_connection_request();
         self.server.url = server.clone();
         self.start_server_connect(server, self.server.email.clone(), None, Some(token));
     }
@@ -55,6 +61,7 @@ impl NotionApp {
     /// Restore a remembered session for `server`, or open the login page when
     /// there is none. The actual connection stays off the UI thread.
     pub fn restore_server_session(&mut self, server: String) {
+        self.invalidate_connection_request();
         self.server.url = server.clone();
         match self.desktop_session.read_remembered(&server) {
             Ok(Some(session)) => {
@@ -110,6 +117,9 @@ impl NotionApp {
     pub(super) fn apply_server(&mut self, command: ServerCommand) {
         match command {
             ServerCommand::SetServerUrl(value) => {
+                if self.server.url != value {
+                    self.invalidate_connection_request();
+                }
                 self.server.url = value;
                 self.server.status = None;
             }

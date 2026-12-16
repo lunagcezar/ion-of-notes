@@ -612,3 +612,13 @@ The account controller owns profile requests, the current profile, and test
 email refresh scheduling. Settings owns the dialog, preferences, and imports.
 The desktop handles account deletion by applying its existing disconnect
 transition.
+
+### Background result ownership
+
+The desktop replaces the remote command and account result channels when
+installing a client. Replacing a connection request also replaces its result
+slot before any reply can be applied. Workspace-scoped imports and cover jobs
+carry the editor session ID, which changes when a workspace is reopened.
+AI provider probes and generated output use replaceable channels bound to
+the current provider configuration. Page permission results additionally
+check the selected page before publishing.

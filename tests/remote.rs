@@ -410,3 +410,95 @@ async fn opening_desktop_search_does_not_wait_for_the_remote_member_directory() 
         "opening search blocked on the server response"
     );
 }
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_explicit_connection_supersedes_a_connection_still_in_flight() {
+    use axum::{extract::Request, middleware::Next};
+    use std::sync::{Arc, mpsc};
+    use std::time::Instant;
+    use tokio::sync::Notify;
+
+    fn shows(shape: &egui::Shape, label: &str) -> bool {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().any(|shape| shows(shape, label)),
+            egui::Shape::Text(text) => text.galley.text() == label,
+            _ => false,
+        }
+    }
+
+    let (started, waiting) = mpsc::channel();
+    let release = Arc::new(Notify::new());
+    let old_release = Arc::clone(&release);
+    let mut old = Workspace::seed("Old endpoint");
+    old.page_mut("p-home").unwrap().title = "Old endpoint page".into();
+    let old_router = router(WorkspaceServer::new(old)).layer(axum::middleware::from_fn(
+        move |request: Request, next: Next| {
+            let started = started.clone();
+            let release = Arc::clone(&old_release);
+            async move {
+                if request.uri().path() == "/api/workspace" {
+                    let _ = started.send(());
+                    release.notified().await;
+                }
+                next.run(request).await
+            }
+        },
+    ));
+    let (old_url, old_server) = start_router(old_router).await;
+    let mut new = Workspace::seed("New endpoint");
+    new.page_mut("p-home").unwrap().title = "New endpoint page".into();
+    new.settings.landing_page = Some("p-home".into());
+    let (new_url, new_server) = start_server(WorkspaceServer::new(new)).await;
+
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let workspace = Workspace::seed("Local");
+        let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+            workspace.clone(),
+        ))));
+        let mut desktop = ion_of_notes::ui::NotionApp::with_client(
+            &creation,
+            Some(Default::default()),
+            client,
+            workspace,
+        );
+        desktop.connect_server_with_token(old_url, "owner-token".into());
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        desktop.connect_server_with_token(new_url, "owner-token".into());
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(960.0, 640.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| eframe::App::ui(&mut desktop, ui, &mut frame),
+            );
+            output.textures_delta.clear();
+            if output
+                .shapes
+                .iter()
+                .any(|shape| shows(&shape.shape, "New endpoint page"))
+            {
+                return true;
+            }
+            std::thread::yield_now();
+        }
+        false
+    });
+    let result = desktop.await;
+    release.notify_waiters();
+    old_server.abort();
+    new_server.abort();
+    assert!(
+        result.unwrap(),
+        "the earlier request blocked the newer connection"
+    );
+}
