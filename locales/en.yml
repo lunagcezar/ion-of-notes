@@ -595,3 +595,7 @@ en:
   ui_saving_before_closing: "Saving before closing…"
   ui_the_persistence_worker_stopped: "The persistence worker stopped."
   ui_saving_did_not_finish_in_time: "Saving did not finish in time."
+  ui_saving_local_changes: "Saving local changes…"
+  ui_local_changes_could_not_be_saved: "Local changes could not be saved."
+  ui_retry_save: "Retry save"
+  ui_local_changes_saved: "Local changes saved."

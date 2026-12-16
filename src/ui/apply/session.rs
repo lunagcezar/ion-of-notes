@@ -17,6 +17,7 @@ impl NotionApp {
         DesktopSession::prepare(&mut client);
         self.remote = RemoteState::for_client(&client);
         self.client = client;
+        self.local_save = Default::default();
         self.show_workspace(workspace);
         self.settings.open = keep_server_settings;
     }

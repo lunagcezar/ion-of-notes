@@ -65,6 +65,15 @@ impl AsyncPersist {
             .map_err(|_| persistence_worker_stopped())
     }
 
+    #[cfg(feature = "desktop")]
+    fn try_send(&self, job: PersistJob) -> io::Result<()> {
+        match self.sender()?.try_send(job) {
+            Ok(()) => Ok(()),
+            Err(mpsc::TrySendError::Full(_)) => Err(io::ErrorKind::WouldBlock.into()),
+            Err(mpsc::TrySendError::Disconnected(_)) => Err(persistence_worker_stopped()),
+        }
+    }
+
     fn sender(&self) -> std::io::Result<&SyncSender<PersistJob>> {
         self.tx.as_ref().ok_or_else(persistence_worker_stopped)
     }
@@ -220,11 +229,19 @@ impl WorkspaceServer {
             return Ok(None);
         };
         let (ack, result) = mpsc::sync_channel(1);
-        match writer.sender()?.try_send(PersistJob::Flush(ack)) {
-            Ok(()) => Ok(Some(result)),
-            Err(mpsc::TrySendError::Full(_)) => Err(io::ErrorKind::WouldBlock.into()),
-            Err(mpsc::TrySendError::Disconnected(_)) => Err(persistence_worker_stopped()),
-        }
+        writer.try_send(PersistJob::Flush(ack))?;
+        Ok(Some(result))
+    }
+
+    /// Queue the full snapshot that can recover an earlier background failure.
+    #[cfg(feature = "desktop")]
+    pub(crate) fn begin_persistence_recovery(&self) -> io::Result<()> {
+        let writer = self
+            .persistence
+            .async_writer
+            .as_ref()
+            .ok_or_else(persistence_worker_stopped)?;
+        writer.try_send(PersistJob::Write(self.persist_write(None, None), None))
     }
 
     /// Number of background writes that failed since the worker started.

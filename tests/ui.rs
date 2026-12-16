@@ -4151,3 +4151,95 @@ fn viewport_close_waits_for_a_queued_local_write() {
         std::thread::yield_now();
     }
 }
+
+#[test]
+fn local_save_failure_can_be_retried_without_another_edit() {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::store::WorkspaceStore;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    #[derive(Clone, Default)]
+    struct RecoveringStore {
+        attempted: Arc<AtomicBool>,
+        saved_title: Arc<Mutex<Option<String>>>,
+    }
+
+    impl WorkspaceStore for RecoveringStore {
+        fn persist(&self, workspace: &Workspace) -> std::io::Result<()> {
+            if !self.attempted.swap(true, Ordering::SeqCst) {
+                return Err(std::io::Error::other("injected storage failure"));
+            }
+            *self.saved_title.lock().unwrap() =
+                Some(workspace.page("p-home").unwrap().title.clone());
+            Ok(())
+        }
+    }
+
+    let store = RecoveringStore::default();
+    let mut server = WorkspaceServer::with_store(Workspace::seed("Recover"), store.clone());
+    server.enable_async_persistence();
+    let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+    let mut page = client.get_page("p-home").unwrap();
+    page.title = "Keep the failed edit".into();
+    client.update_page(&page).unwrap();
+    let workspace = client.workspace().unwrap();
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut app = ion_of_notes::ui::NotionApp::with_client(&creation, None, client, workspace);
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut render = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(960.0, 640.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output.platform_output.accesskit_update
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let retry = loop {
+        if let Some(update) = render(vec![])
+            && let Some((id, _)) = update
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some("Retry save"))
+        {
+            break *id;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "missing Retry save action after storage failure"
+        );
+        std::thread::yield_now();
+    };
+    render(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node: retry,
+        data: None,
+    })]);
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if store.saved_title.lock().unwrap().as_deref() == Some("Keep the failed edit") {
+            break;
+        }
+        render(vec![]);
+        assert!(
+            Instant::now() < deadline,
+            "retry did not save the same edit"
+        );
+        std::thread::yield_now();
+    }
+}

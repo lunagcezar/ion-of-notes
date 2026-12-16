@@ -128,7 +128,11 @@ impl NotionApp {
                 let deadline = *deadline;
                 match result.try_recv() {
                     Ok(Ok(_)) => self.shutdown = Shutdown::Ready,
-                    Ok(Err(error)) => self.shutdown = Shutdown::Failed(error.to_string()),
+                    Ok(Err(error)) => {
+                        let detail = error.to_string();
+                        self.local_save.remember_failure(detail.clone());
+                        self.shutdown = Shutdown::Failed(detail);
+                    }
                     Err(TryRecvError::Disconnected) => {
                         self.shutdown = Shutdown::Failed(crate::i18n::ui_text(
                             "The persistence worker stopped.",

@@ -52,7 +52,9 @@ the barrier. No revision is returned before the worker confirms a write.
 The deadline covers admission and acknowledgment. A stopped worker, an
 expired deadline, or a storage failure returns an error. Storage failures
 are logged and counted. A successful full snapshot restores durability
-confirmation after a background write failure. Production server builds
+confirmation after a background write failure. The desktop tracks these
+acknowledgments while running. Retry save queues an ordered full snapshot
+and waits for confirmation without requiring another edit. Production server builds
 keep synchronous persistence.
 
 Collaboration state follows the same rule as the workspace: only a missing file

@@ -595,3 +595,7 @@ eo:
   ui_saving_before_closing: "Konservante antaŭ fermo…"
   ui_the_persistence_worker_stopped: "La konservada procezo haltis."
   ui_saving_did_not_finish_in_time: "La konservado ne finiĝis ĝustatempe."
+  ui_saving_local_changes: "Konservante lokajn ŝanĝojn…"
+  ui_local_changes_could_not_be_saved: "Ne eblis konservi la lokajn ŝanĝojn."
+  ui_retry_save: "Reprovi konservadon"
+  ui_local_changes_saved: "Lokaj ŝanĝoj konservitaj."

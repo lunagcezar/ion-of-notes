@@ -595,3 +595,7 @@ pt-BR:
   ui_saving_before_closing: "Salvando antes de fechar…"
   ui_the_persistence_worker_stopped: "O processo de salvamento foi interrompido."
   ui_saving_did_not_finish_in_time: "O salvamento não foi concluído a tempo."
+  ui_saving_local_changes: "Salvando alterações locais…"
+  ui_local_changes_could_not_be_saved: "Não foi possível salvar as alterações locais."
+  ui_retry_save: "Tentar salvar novamente"
+  ui_local_changes_saved: "Alterações locais salvas."

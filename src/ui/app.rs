@@ -280,6 +280,7 @@ pub struct NotionApp {
     pub(super) page_status: Option<String>,
     pub(super) save_error: Option<String>,
     pub(super) catalog_save_failed: bool,
+    pub(super) local_save: super::local_save::LocalSave,
     pub(super) comment_input: String,
     pub(super) reply_to: Option<String>,
     pub(super) inline_comment_block: Option<String>,
@@ -962,6 +963,7 @@ impl NotionApp {
             page_status: None,
             save_error: None,
             catalog_save_failed: false,
+            local_save: Default::default(),
             comment_input: String::new(),
             reply_to: None,
             inline_comment_block: None,
@@ -1014,6 +1016,11 @@ impl NotionApp {
 impl eframe::App for NotionApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if self.screenshot.is_none()
+            && let crate::app::DesktopApi::Local(server) = self.client.api()
+        {
+            self.local_save.poll(server, &ctx);
+        }
         if self.handle_shutdown(ui) {
             return;
         }
@@ -1266,6 +1273,11 @@ impl eframe::App for NotionApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(palette.content))
             .show(ui, |ui| {
+                self.local_save.render(
+                    ui,
+                    &palette,
+                    self.save_error.is_none() && !self.catalog_save_failed,
+                );
                 if self.save_error.is_some() {
                     ui.label(crate::i18n::ui_text("Could not save all edits. Retrying."));
                 }
