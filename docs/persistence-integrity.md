@@ -70,8 +70,11 @@ catalog. Ordinary page patches leave the on-disk catalog untouched. The version
 comparison applies only to matching workspace IDs.
 An unreadable workspace file stops persistent startup and is preserved.
 
-Local workspace transitions accept the new server snapshot before publishing a
-new catalog selection. If the catalog cannot be saved, the desktop requests
+Before replacing the active document with a different workspace, the
+desktop saves the departing workspace's current content in the catalog and
+keeps it selected. An interruption before the new selection is published
+reopens that checkpoint. A completed transition publishes the target only
+after accepting it through the server. If the catalog cannot be saved, the desktop requests
 restoration of the previous snapshot and surfaces the outcome. This compensates
 for reported write errors across the two JSON files. The startup recovery rule
 still applies after a process interruption.

@@ -748,4 +748,9 @@ capabilities) is implemented; the rest are planned.
   the B4 public-documentation review and ADR-006. They are scheduled in
   specs 030–038 and are not part of the current v1 behavior.
 
+### Desktop workspace recovery
 
+When changing the selected local workspace, the desktop must retain the
+latest departing workspace in the catalog before replacing the active
+document. Reopening after an interruption before publishing the new
+selection must restore the departing workspace and its saved edits.

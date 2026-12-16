@@ -334,3 +334,86 @@ fn workspace_transition_restores_the_previous_workspace_when_catalog_save_fails(
     assert_eq!(restored.pages, workspace.pages);
     assert_eq!(store.state().0, restored);
 }
+
+#[test]
+fn interrupted_workspace_transition_preserves_the_latest_departing_workspace() {
+    use ion_of_notes::app::{
+        DesktopApi, build_desktop_catalog_at_paths, transition_local_workspace,
+    };
+    use ion_of_notes::server::ApiResponse;
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    const PROFILE_VAR: &str = "ION_TEST_INTERRUPTED_WORKSPACE_PROFILE";
+    const INTERRUPTED: i32 = 47;
+    const TEST_NAME: &str =
+        "interrupted_workspace_transition_preserves_the_latest_departing_workspace";
+
+    struct ExitAfterInstall<'a>(&'a mut DesktopApi);
+    impl RequestTransport for ExitAfterInstall<'_> {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let response = self.0.handle(request);
+            if request.method == Method::Put
+                && request.path == "/api/workspace"
+                && response.status == 200
+            {
+                std::process::exit(INTERRUPTED);
+            }
+            response
+        }
+    }
+
+    if let Some(directory) = std::env::var_os(PROFILE_VAR) {
+        let directory = PathBuf::from(directory);
+        let (mut client, _, mut catalog) = build_desktop_catalog_at_paths(
+            directory.join("workspace.json"),
+            directory.join("collab.json"),
+        )
+        .unwrap();
+        let mut page = client.get_page("p-home").unwrap();
+        page.title = "Latest departing edit".into();
+        client.update_page(&page).unwrap();
+
+        let mut target = Workspace::seed("Replacement");
+        target.settings.id = "replacement".into();
+        let mut proposed = catalog.clone();
+        assert!(proposed.add(target));
+        let mut client = Client::new(ExitAfterInstall(client.api_mut()));
+        drop(transition_local_workspace(
+            &mut client,
+            &mut catalog,
+            proposed,
+            Some(&directory.join("workspaces.json")),
+        ));
+        panic!("child did not reach the interruption point");
+    }
+
+    let directory = common::temp_dir("interrupted-workspace-transition");
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", TEST_NAME])
+        .env(PROFILE_VAR, &directory)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(INTERRUPTED));
+    let workspace_path = directory.join("workspace.json");
+    assert_eq!(
+        ion_of_notes::store::load(&workspace_path)
+            .unwrap()
+            .settings
+            .id,
+        "replacement"
+    );
+
+    let (_, recovered, catalog) =
+        build_desktop_catalog_at_paths(workspace_path, directory.join("collab.json")).unwrap();
+    for file in ["workspace.json", "collab.json", "workspaces.json"] {
+        common::remove(&directory.join(file));
+    }
+    std::fs::remove_dir(directory).unwrap();
+    assert_ne!(recovered.settings.id, "replacement");
+    assert_eq!(catalog.active(), Some(&recovered));
+    assert_eq!(
+        recovered.page("p-home").unwrap().title,
+        "Latest departing edit"
+    );
+}

@@ -353,6 +353,16 @@ pub fn transition_local_workspace<A: RequestTransport>(
         .active()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "workspace catalog is empty"))?;
     let previous = client.workspace().map_err(io::Error::other)?;
+    if let Some(path) = catalog_path
+        && target.settings.id != previous.settings.id
+    {
+        let mut checkpoint = catalog.clone();
+        checkpoint.active_id.clone_from(&previous.settings.id);
+        checkpoint.replace(previous.clone());
+        store::save_catalog(path, &checkpoint)?;
+        *catalog = checkpoint;
+    }
+
     let changed = target != &previous;
     let accepted = if changed {
         match client.replace_workspace(target) {
@@ -372,6 +382,14 @@ pub fn transition_local_workspace<A: RequestTransport>(
     };
     proposed.active_id = accepted.settings.id.clone();
     proposed.replace(accepted.clone());
+    if accepted.settings.id != previous.settings.id
+        && proposed
+            .workspaces
+            .iter()
+            .any(|workspace| workspace.settings.id == previous.settings.id)
+    {
+        proposed.replace(previous.clone());
+    }
 
     if let Some(path) = catalog_path
         && let Err(error) = store::save_catalog(path, &proposed)
