@@ -899,3 +899,10 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
 - Verify client replacement with the same pending edits as close. Explicitly
   distinguish temporary storage from durable saves, including after local
   open failures. See ADR-018.
+
+### Desktop operation review (808b987)
+
+- Test delayed catalog publication, retry and worker termination separately
+  from queue admission. Keep storage ownership exclusive during recovery.
+- Verify platform-specific release checks on a runner where the test is
+  compiled and executed. See ADR-018 and docs/review-findings.md.

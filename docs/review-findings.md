@@ -495,3 +495,21 @@ Open findings from source inspection, in priority order
    during a structural edit and verify frames and close deadlines advance.
 
 See [ADR-018](adr-018-desktop-lifecycle.md) for the proposed lifecycle rules.
+
+## Fourth review at 808b987
+
+Specs 260–276 addressed the previous recovery findings. The locked default
+suite reported 578 passes. The following checks remain open from inspection.
+
+- Hold a catalog write after a structural save and during retry. The frame
+  calls confirm_catalog_revision and DesktopCatalog::publish writes JSON
+  synchronously. Require subsequent frames to render while publication waits.
+- Hold a workspace operation beyond the save deadline. Phase::Working has
+  no deadline and a close request only sets close_after. Provide progress
+  and recovery without allowing concurrent access to the same stores.
+- Interrupt the operation worker before returning its handles. Verify the
+  user can export the visible draft before leaving the stopped-worker view.
+- Run the Unix session permission test on a Unix release runner. The release
+  workflow selects the remote suite on Windows only.
+- Exercise first serialization and repeated reads of a retained history in
+  the real save path. Report cached bytes and latency separately from append.

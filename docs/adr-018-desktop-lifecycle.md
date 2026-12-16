@@ -23,3 +23,10 @@ Extend the same save checks to client replacement. Keep the current client
 until pending edits are acknowledged or the user chooses recovery. Keep
 catalog retry independent of document edits. Treat temporary storage as
 an explicit session mode and exclude it from durable save confirmations.
+
+## Follow-up at 808b987
+
+Keep one owner of workspace storage during long operations. Include catalog
+publication and retries in responsiveness tests. Distinguish a delayed result
+from a failed transaction. Preserve access to a recovery export when a worker
+cannot return its handles.
