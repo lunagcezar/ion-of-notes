@@ -101,3 +101,40 @@ fn release_workflow_publishes_checksums_after_both_platforms() {
     assert!(workflow.contains("gh release upload"));
     assert!(workflow.contains("--generate-notes"));
 }
+
+#[test]
+fn release_publishers_wait_for_the_cross_session_assurance_matrix() {
+    let workflow = read(".github/workflows/release.yml");
+    let workflow = workflow.lines().collect::<Vec<_>>().join("\n");
+    let jobs = workflow.split_once("jobs:\n").unwrap().1;
+    let job = |name: &str| {
+        let start = format!("  {name}:\n");
+        jobs.split_once(&start)
+            .unwrap_or_else(|| panic!("missing release job {name}"))
+            .1
+            .lines()
+            .take_while(|line| line.is_empty() || line.starts_with("    "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let assurance = job("release-assurance");
+    for runner in ["ubuntu-latest", "windows-latest"] {
+        assert!(assurance.contains(runner), "assurance missing {runner}");
+    }
+    for target in [
+        "--test remote",
+        "--test ui",
+        "--test auth",
+        "--test authorization",
+        "--test persistence",
+    ] {
+        assert!(assurance.contains(target), "assurance missing {target}");
+    }
+    assert!(assurance.contains("scripts/smoke-server.ps1"));
+    for publisher in ["linux-server", "windows"] {
+        assert!(
+            job(publisher).contains("needs: release-assurance"),
+            "{publisher} can publish without assurance"
+        );
+    }
+}

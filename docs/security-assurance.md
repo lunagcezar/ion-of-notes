@@ -21,6 +21,19 @@ and [deployment guide](deployment.md).
 | Dependencies | CI resolves the checked-in [lockfile](../Cargo.lock). [Renovate configuration](../renovate.json) tracks updates. | Review current advisories and pending updates for the release's target platforms and Cargo features. Record tool and advisory feed dates. |
 | Logging and outbound data | [Remote](../tests/remote.rs), [security](../tests/security.rs), [email](../tests/auth.rs) and [webhook tests](../tests/webhooks.rs) cover selected redaction, log bounds, delivery and destination policies. | Review application, reverse proxy and provider logs without copying retained credentials or workspace content into the release report. |
 
+## Candidate release gate
+
+The [release workflow](../.github/workflows/release.yml) waits for the Linux
+and Windows assurance jobs before either platform can publish its assets.
+Linux runs headless authentication, authorization, storage and deployment
+contracts. Windows runs the desktop session, save recovery and accessibility
+checks and then starts the release server twice against an isolated SQLite
+database. The second process uses a fresh owner session to read the page
+created by the first.
+
+The workflow runs the automated evidence. Operator checks in the register
+still depend on the actual deployment and should be recorded separately.
+
 ## Ownership of background operations
 
 Apply a completion only while its workspace or account, endpoint and

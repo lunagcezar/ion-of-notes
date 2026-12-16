@@ -13,7 +13,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  release-assurance:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.99.1"
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+
+      - name: Verify server assurance
+        if: runner.os == 'Linux'
+        run: >-
+          cargo test --locked --no-default-features
+          --test deployment --test security --test auth --test authorization
+          --test comments --test persistence --test sqlite_store --test smoke
+
+      - name: Verify desktop recovery and session isolation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ion-release-assurance'
+          $env:ION_OF_NOTES_LOCALE = 'en'
+          cargo test --locked --test app --test remote --test ui --test visual_matrix
+
+      - name: Verify restart of the release server
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh -File scripts/smoke-server.ps1
+
   linux-server:
+    needs: release-assurance
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -49,6 +91,7 @@ jobs:
             "ion-of-notes-server-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.tar.gz" --clobber
 
   windows:
+    needs: release-assurance
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
