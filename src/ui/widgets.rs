@@ -4,7 +4,7 @@
 //! never mutate app state. Keeping them here avoids duplicating the same row
 //! and popover frames across the dialog modules (DRY, spec-017).
 
-use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Vec2};
+use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
 
 use super::icons::{draw_close, draw_glyph_centered};
 use super::palette::{Palette, strong_font};
@@ -19,6 +19,9 @@ pub(super) use controls::{
     ButtonStyle, action_button, animated_icon_tab, glyph_button, icon_button, labeled_icon_button,
     menu_button, tab_button, tab_button_with_detail, tab_strip,
 };
+
+mod forms;
+pub(super) use forms::{credential_field, form_field, input_field, setting_row, text_field};
 
 mod surfaces;
 pub(super) use surfaces::{
@@ -53,84 +56,6 @@ pub(super) fn picker_cell_width(ui: &egui::Ui) -> f32 {
     let columns = super::constants::ICON_PICKER_COLUMNS as f32;
     ((ui.available_width() - (columns - 1.0) * super::constants::PICKER_CELL_GAP) / columns)
         .max(1.0)
-}
-
-/// Standard field styling for forms, including password and validation fields.
-pub(super) fn text_field(value: &mut String) -> egui::TextEdit<'_> {
-    egui::TextEdit::singleline(value)
-        .font(FontId::proportional(FONT_ROW))
-        .margin(Margin::symmetric(SPACE_10 as i8, SPACE_6 as i8))
-        .min_size(Vec2::new(0.0, super::constants::PICKER_FILTER_HEIGHT))
-        .align(Align2::LEFT_CENTER)
-}
-
-/// An inset single-line field with optional room for a clear action.
-pub(super) fn input_field(
-    ui: &mut egui::Ui,
-    query: &mut String,
-    hint: &str,
-    width: f32,
-    clearable: bool,
-    limit: usize,
-    palette: &Palette,
-) -> egui::Response {
-    let width = width.min(ui.available_width()).max(0.0);
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(width, super::constants::PICKER_FILTER_HEIGHT),
-        Sense::hover(),
-    );
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(ROW_RADIUS), palette.hover);
-    let text_rect = Rect::from_min_max(
-        rect.min + Vec2::new(SPACE_8, 0.0),
-        Pos2::new(
-            (rect.right()
-                - if clearable {
-                    super::constants::SPACE_24
-                } else {
-                    SPACE_8
-                })
-            .max(rect.left() + SPACE_8),
-            rect.bottom(),
-        ),
-    );
-    let mut response = ui.put(
-        text_rect,
-        egui::TextEdit::singleline(query)
-            .frame(egui::Frame::NONE)
-            .font(FontId::proportional(FONT_ROW))
-            .hint_text(hint)
-            .char_limit(limit)
-            .margin(egui::Margin::ZERO)
-            .min_size(text_rect.size())
-            .desired_width(text_rect.width())
-            .align(Align2::LEFT_CENTER)
-            .text_color(palette.text),
-    );
-    if !clearable || query.is_empty() {
-        return response;
-    }
-    let clear_rect = Rect::from_center_size(
-        Pos2::new(rect.right() - SPACE_12, rect.center().y),
-        Vec2::splat(SPACE_12),
-    );
-    let clear = ui.interact(clear_rect, response.id.with("clear"), Sense::click());
-    if clear.hovered() {
-        ui.painter()
-            .rect_filled(clear_rect, CornerRadius::same(ROW_RADIUS), palette.selected);
-    }
-    super::icons::draw_material_icon(
-        ui.painter(),
-        clear_rect,
-        egui_material_icons::icons::ICON_CLOSE,
-        palette.muted,
-    );
-    if clear.clicked() && !query.is_empty() {
-        query.clear();
-        response.mark_changed();
-        response.request_focus();
-    }
-    response
 }
 
 /// Identity text centered against the avatar, with an optional second line.

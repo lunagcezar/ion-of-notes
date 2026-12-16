@@ -5,6 +5,8 @@ use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ServerView;
 use crate::ui::commands::ServerCommand;
 use crate::ui::constants as metrics;
+use crate::ui::widgets::{credential_field, form_field};
+
 pub(in crate::ui::dialogs) fn render_server_settings(
     ui: &mut egui::Ui,
     server: &ServerView,
@@ -27,50 +29,44 @@ pub(in crate::ui::dialogs) fn render_server_settings(
     );
     ui.add_space(metrics::SPACE_14);
 
-    ui.label(
-        egui::RichText::new(crate::i18n::ui_text("Server URL"))
-            .size(metrics::FONT_CAPTION)
-            .color(palette.text),
-    );
     let mut url = server.url.clone();
-    if ui
-        .add(
-            crate::ui::widgets::text_field(&mut url)
-                .desired_width(360.0)
-                .hint_text("http://127.0.0.1:8787")
-                .text_color(palette.text),
-        )
-        .changed()
+    if form_field(
+        ui,
+        "Server URL",
+        "http://127.0.0.1:8787",
+        &mut url,
+        metrics::SERVER_FORM_FIELD_WIDTH,
+        palette,
+    )
+    .changed()
     {
         commands.push(Command::Server(ServerCommand::SetServerUrl(url)));
     }
     ui.add_space(metrics::SPACE_10);
 
-    ui.label(
-        egui::RichText::new(crate::i18n::ui_text("Email"))
-            .size(metrics::FONT_CAPTION)
-            .color(palette.text),
-    );
     let mut email = server.email.clone();
-    if ui
-        .add(
-            crate::ui::widgets::text_field(&mut email)
-                .desired_width(360.0)
-                .hint_text("owner@workspace.local")
-                .text_color(palette.text),
-        )
-        .changed()
+    if form_field(
+        ui,
+        "Email",
+        "owner@workspace.local",
+        &mut email,
+        metrics::SERVER_FORM_FIELD_WIDTH,
+        palette,
+    )
+    .changed()
     {
         commands.push(Command::Server(ServerCommand::SetServerEmail(email)));
     }
     ui.add_space(metrics::SPACE_10);
 
-    ui.label(
-        egui::RichText::new(crate::i18n::ui_text("Password"))
-            .size(metrics::FONT_CAPTION)
-            .color(palette.text),
+    credential_field(
+        ui,
+        Some("Password"),
+        "",
+        &mut credentials.password,
+        metrics::SERVER_FORM_FIELD_WIDTH,
+        palette,
     );
-    credential_field(ui, &mut credentials.password, String::new(), palette);
     ui.add_space(metrics::SPACE_16);
 
     if !server.connected {
@@ -87,8 +83,10 @@ pub(in crate::ui::dialogs) fn render_server_settings(
         if server.register {
             credential_field(
                 ui,
+                None,
+                "Invitation token (inv_...)",
                 &mut credentials.invite_token,
-                crate::i18n::ui_text("Invitation token (inv_...)"),
+                metrics::SERVER_FORM_FIELD_WIDTH,
                 palette,
             );
         }
@@ -103,22 +101,28 @@ pub(in crate::ui::dialogs) fn render_server_settings(
         );
         credential_field(
             ui,
+            None,
+            "Current password",
             &mut credentials.current_password,
-            crate::i18n::ui_text("Current password"),
+            metrics::SERVER_FORM_FIELD_WIDTH,
             palette,
         );
         ui.add_space(metrics::SPACE_8);
         credential_field(
             ui,
+            None,
+            "New password (8+ characters)",
             &mut credentials.new_password,
-            crate::i18n::ui_text("New password (8+ characters)"),
+            metrics::SERVER_FORM_FIELD_WIDTH,
             palette,
         );
         ui.add_space(metrics::SPACE_8);
         credential_field(
             ui,
+            None,
+            "Repeat the new password",
             &mut credentials.confirm_password,
-            crate::i18n::ui_text("Repeat the new password"),
+            metrics::SERVER_FORM_FIELD_WIDTH,
             palette,
         );
         ui.add_space(metrics::SPACE_8);
@@ -140,17 +144,21 @@ pub(in crate::ui::dialogs) fn render_server_settings(
                 .size(metrics::FONT_CAPTION)
                 .color(palette.text),
         );
-        ui.add(
-            crate::ui::widgets::text_field(&mut credentials.reset_email)
-                .desired_width(360.0)
-                .hint_text("member@workspace.local")
-                .text_color(palette.text),
+        form_field(
+            ui,
+            "Member email",
+            "member@workspace.local",
+            &mut credentials.reset_email,
+            metrics::SERVER_FORM_FIELD_WIDTH,
+            palette,
         );
         ui.add_space(metrics::SPACE_8);
         credential_field(
             ui,
+            None,
+            "New password (8+ characters)",
             &mut credentials.reset_password,
-            crate::i18n::ui_text("New password (8+ characters)"),
+            metrics::SERVER_FORM_FIELD_WIDTH,
             palette,
         );
         ui.add_space(metrics::SPACE_8);
@@ -224,15 +232,4 @@ pub(in crate::ui::dialogs) fn render_server_settings(
         .size(metrics::FONT_MICRO)
         .color(palette.muted),
     );
-}
-
-fn credential_field(ui: &mut egui::Ui, buffer: &mut String, hint: String, palette: &Palette) {
-    let mut output = crate::ui::widgets::text_field(buffer)
-        .desired_width(360.0)
-        .password(true)
-        .hint_text(hint)
-        .text_color(palette.text)
-        .show(ui);
-    output.state.clear_undoer();
-    output.state.store(ui.ctx(), output.response.id);
 }

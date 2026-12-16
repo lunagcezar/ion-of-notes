@@ -1426,8 +1426,8 @@ fn emoji_grid_offers_gender_and_skin_tone_variants() {
 fn picker_filter_field_fills_and_centers_its_container() {
     let picker = include_str!("../src/ui/emoji_picker.rs");
     assert!(picker.contains("widgets::input_field"));
-    let widgets = include_str!("../src/ui/widgets.rs");
-    let start = widgets.find("pub(super) fn input_field").unwrap();
+    let widgets = include_str!("../src/ui/widgets/forms.rs");
+    let start = widgets.find("fn input_field").unwrap();
     let field = &widgets[start..];
     assert!(
         field.contains(".min_size(text_rect.size())")
@@ -3941,4 +3941,19 @@ fn reviewed_dialogs_use_shared_surface_sizing_and_dismissal() {
         assert!(dialog.contains("form_dialog("));
     }
     assert!(workspace.contains("clicked_outside("));
+}
+
+#[test]
+fn settings_form_components_keep_labels_and_credential_handling_together() {
+    let forms = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/widgets/forms.rs"),
+    )
+    .expect("shared form components");
+    let server = include_str!("../src/ui/dialogs/settings_pages/server.rs");
+    let dictionaries = include_str!("../src/ui/dialogs/settings_pages/dictionaries.rs");
+    assert!(forms.contains("fn setting_row"));
+    assert!(forms.contains(".labelled_by("));
+    assert!(forms.contains(".clear_undoer()"));
+    assert!(server.contains("form_field("));
+    assert!(dictionaries.contains("form_field("));
 }

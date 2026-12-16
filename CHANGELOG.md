@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Settings and form components - spec-237
+
+- Share settings-row layout and form fields across settings, with accessible labels and masked credential editing.
+
 ### Shared desktop surfaces - spec-236
 
 - Centralize modal form sizing, frame styles, and outside-click dismissal for ordinary floating surfaces.

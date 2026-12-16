@@ -151,9 +151,25 @@ pub(in crate::ui::dialogs) fn render_dictionary_dialog(
             };
             ui.heading(heading);
             ui.add_space(SPACE_16);
-            let edited_name = text_field(ui, "Language name", "English", &mut draft.name);
+            let edited_name = crate::ui::widgets::form_field(
+                ui,
+                "Language name",
+                "English",
+                &mut draft.name,
+                f32::INFINITY,
+                palette,
+            )
+            .changed();
             ui.add_space(SPACE_8);
-            let edited_code = text_field(ui, "Language code", "en-us", &mut draft.code);
+            let edited_code = crate::ui::widgets::form_field(
+                ui,
+                "Language code",
+                "en-us",
+                &mut draft.code,
+                f32::INFINITY,
+                palette,
+            )
+            .changed();
             if edited_name || edited_code {
                 draft.error = None;
                 commands.push(Command::Dictionary(DictionaryAction::Edit(draft.clone())));
@@ -208,17 +224,6 @@ pub(in crate::ui::dialogs) fn render_dictionary_dialog(
     if modal.should_close() {
         commands.push(Command::Dictionary(DictionaryAction::Close));
     }
-}
-
-fn text_field(ui: &mut egui::Ui, label: &str, hint: &str, value: &mut String) -> bool {
-    let label = ui.label(label);
-    ui.add(
-        crate::ui::widgets::text_field(value)
-            .hint_text(hint)
-            .desired_width(f32::INFINITY),
-    )
-    .labelled_by(label.id)
-    .changed()
 }
 
 fn file_field(

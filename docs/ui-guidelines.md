@@ -517,3 +517,8 @@ feedback, and disabled styling.
 Modal forms use the shared form dialog for viewport width and framing.
 Ordinary floating windows use the shared outside-click predicate.
 Nested surfaces can retain their own interaction boundary.
+
+
+Use shared settings rows for labels and controls. Use the labeled form field
+for standard editable values and the credential field for masked values.
+The compact search field takes an explicit clear-action setting.
