@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 273: Record release evidence and expected ownership of credentials, recovery and background operations.
+
 - Spec 272: Cover sidebar, editor, page actions and settings across desktop locales and scale factors.
 
 - Spec 271: Add a debug-only gallery for shared desktop components, interaction states and optional captures.

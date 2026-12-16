@@ -4,6 +4,9 @@ This document records the authentication and outbound-request hardening added
 in response to the 2026-11-12 external reviews. It is the operator and
 contributor reference for the server's security boundary.
 
+Use the [security and privacy assurance register](security-assurance.md)
+to review the evidence for a release candidate.
+
 ## 1. Authentication boundary
 
 | Mode | Auth store | v1 API | v2 API | Demo owner token |
