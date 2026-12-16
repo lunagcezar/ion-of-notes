@@ -3,7 +3,7 @@
 use std::io;
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicU64, AtomicUsize, Ordering},
     mpsc::{self, SyncSender},
 };
 use std::{thread, time::Duration};
@@ -39,6 +39,8 @@ pub struct DurableRevision {
 
 pub(crate) type FlushResult = std::io::Result<Option<DurableRevision>>;
 
+const PERSIST_QUEUE_CAPACITY: usize = 64;
+
 enum PersistJob {
     Write(Box<PersistWrite>, Option<SyncSender<std::io::Result<()>>>),
     Collaboration(Box<CollabState>, SyncSender<io::Result<()>>),
@@ -55,23 +57,40 @@ struct PersistWrite {
 pub(super) struct AsyncPersist {
     tx: Option<SyncSender<PersistJob>>,
     failures: Arc<AtomicU64>,
+    queued: Arc<AtomicUsize>,
     handle: Option<thread::JoinHandle<()>>,
 }
 
 impl AsyncPersist {
     fn send(&self, job: PersistJob) -> std::io::Result<()> {
-        self.sender()?
-            .send(job)
-            .map_err(|_| persistence_worker_stopped())
+        let sender = self.sender()?;
+        self.queued.fetch_add(1, Ordering::Relaxed);
+        sender.send(job).map_err(|_| {
+            self.queued.fetch_sub(1, Ordering::Relaxed);
+            persistence_worker_stopped()
+        })
     }
 
     #[cfg(feature = "desktop")]
     fn try_send(&self, job: PersistJob) -> io::Result<()> {
-        match self.sender()?.try_send(job) {
+        match self.try_enqueue(self.sender()?, job) {
             Ok(()) => Ok(()),
             Err(mpsc::TrySendError::Full(_)) => Err(io::ErrorKind::WouldBlock.into()),
             Err(mpsc::TrySendError::Disconnected(_)) => Err(persistence_worker_stopped()),
         }
+    }
+
+    fn try_enqueue(
+        &self,
+        sender: &SyncSender<PersistJob>,
+        job: PersistJob,
+    ) -> Result<(), mpsc::TrySendError<PersistJob>> {
+        self.queued.fetch_add(1, Ordering::Relaxed);
+        let result = sender.try_send(job);
+        if result.is_err() {
+            self.queued.fetch_sub(1, Ordering::Relaxed);
+        }
+        result
     }
 
     fn sender(&self) -> std::io::Result<&SyncSender<PersistJob>> {
@@ -85,7 +104,7 @@ impl AsyncPersist {
         let mut job = PersistJob::Flush(ack);
         let sender = self.sender()?;
         loop {
-            match sender.try_send(job) {
+            match self.try_enqueue(sender, job) {
                 Ok(()) => break,
                 Err(TrySendError::Disconnected(_)) => return Err(persistence_worker_stopped()),
                 Err(TrySendError::Full(pending)) => {
@@ -148,13 +167,16 @@ impl WorkspaceServer {
             collab: Arc::clone(&self.persistence.collab_store),
             snapshot: self.persistence.snapshot_store.clone(),
         };
-        let (tx, rx) = mpsc::sync_channel::<PersistJob>(64);
+        let (tx, rx) = mpsc::sync_channel::<PersistJob>(PERSIST_QUEUE_CAPACITY);
         let failures = Arc::new(AtomicU64::new(0));
         let worker_failures = Arc::clone(&failures);
+        let queued = Arc::new(AtomicUsize::new(0));
+        let worker_queue = Arc::clone(&queued);
         let handle = thread::spawn(move || {
             let mut durable = None;
             let mut failure = None;
             while let Ok(job) = rx.recv() {
+                worker_queue.fetch_sub(1, Ordering::Relaxed);
                 match job {
                     PersistJob::Write(write, ack) => {
                         let result = run_persist_job(&stores, &write);
@@ -202,6 +224,7 @@ impl WorkspaceServer {
         self.persistence.async_writer = Some(AsyncPersist {
             tx: Some(tx),
             failures,
+            queued,
             handle: Some(handle),
         });
     }
@@ -242,6 +265,19 @@ impl WorkspaceServer {
             .as_ref()
             .ok_or_else(persistence_worker_stopped)?;
         writer.try_send(PersistJob::Write(self.persist_write(None, None), None))
+    }
+
+    /// Immediate admission capacity. A synchronous server has no worker queue.
+    ///
+    /// This is a snapshot for the desktop's sole producer. It does not reserve
+    /// capacity when multiple callers can submit jobs.
+    pub fn persistence_write_slots(&self) -> usize {
+        self.persistence
+            .async_writer
+            .as_ref()
+            .map_or(usize::MAX, |writer| {
+                PERSIST_QUEUE_CAPACITY.saturating_sub(writer.queued.load(Ordering::Relaxed))
+            })
     }
 
     /// Number of background writes that failed since the worker started.

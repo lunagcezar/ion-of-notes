@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 250: Keep unadmitted editor edits pending when the local persistence queue fills and defer workspace reloads until pending edits are submitted.
+
 - Spec 249: Show pending and acknowledged local saves, and retry a failed background write with an ordered full snapshot.
 
 - Spec 248: Keep the viewport open while outstanding edits are sent and local durability or remote save completion is confirmed.

@@ -758,3 +758,6 @@ selection must restore the departing workspace and its saved edits.
 Desktop close must keep the viewport available until pending remote edits
 are acknowledged or the local persistence worker confirms durability.
 A failed save keeps the workspace available for recovery.
+
+Desktop editor commits retain pending edits when the ordered worker reaches
+capacity. A reload completes only after local pending edits are submitted.

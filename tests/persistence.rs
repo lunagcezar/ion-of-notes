@@ -234,6 +234,44 @@ fn saturated_persistence_preserves_edit_order_through_shutdown() {
 }
 
 #[test]
+fn saturated_writer_exposes_admission_without_waiting_for_storage() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    let workspace = Workspace::seed("admission");
+    let collab = CollabState::new();
+    let durable = MemorySnapshotStore::new(workspace.clone(), collab.clone());
+    let (release, paused) = channel();
+    let (started, writes) = channel();
+    let store = GatedStore {
+        inner: durable.clone(),
+        first_write: Mutex::new(Some(paused)),
+        started,
+    };
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store, durable);
+    server.enable_async_persistence();
+    let capacity = server.persistence_write_slots();
+    assert!(capacity > 0);
+    let mut client = Client::new(server);
+    let mut page = client.get_page("p-home").unwrap();
+    page.title = "Active write".into();
+    client.update_page(&page).unwrap();
+    assert_eq!(
+        writes.recv_timeout(Duration::from_secs(5)).unwrap(),
+        "Active write"
+    );
+
+    for edit in 0..capacity {
+        page.title = format!("Queued {edit}");
+        client.update_page(&page).unwrap();
+    }
+    assert_eq!(client.api().persistence_write_slots(), 0);
+    release.send(()).unwrap();
+    assert!(client.api().flush_persistence().unwrap().is_some());
+    assert_eq!(client.api().persistence_write_slots(), capacity);
+}
+
+#[test]
 fn background_flush_reports_failed_writes_until_a_full_snapshot_recovers() {
     let (mut server, store) =
         server_with_snapshot_store(Workspace::seed("failed-worker"), CollabState::new());

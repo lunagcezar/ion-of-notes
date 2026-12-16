@@ -520,7 +520,7 @@ impl NotionApp {
             return;
         }
 
-        let plan = plan_for(&diff);
+        let mut plan = plan_for(&diff);
         if self.remote.is_remote() {
             if self.remote_commit_busy() {
                 return;
@@ -532,8 +532,25 @@ impl NotionApp {
             self.pending_edits.waiting();
             return;
         }
+        let available = match self.client.api() {
+            crate::app::DesktopApi::Local(server) => server.persistence_write_slots(),
+            crate::app::DesktopApi::Remote(_) => {
+                unreachable!("the remote edit path returned above")
+            }
+        };
+        if available == 0 {
+            return;
+        }
+        let complete = if let CommitPlan::Update(ids) = &mut plan {
+            let complete = ids.len() <= available;
+            ids.truncate(available);
+            complete
+        } else {
+            true
+        };
+
         let outcome = execute_plan_report(&mut self.client, &self.workspace, &plan);
-        if let Some(error) = outcome.failure {
+        if outcome.failure.is_some() || !complete {
             for id in outcome.committed {
                 if let (Some(saved), Some(baseline)) = (
                     self.workspace.page(&id),
@@ -542,9 +559,11 @@ impl NotionApp {
                     *baseline = saved.clone();
                 }
             }
-            self.report_save_error(&error);
-            self.pending_edits.waiting();
-            self.pending_edits.mark(now);
+            if let Some(error) = outcome.failure {
+                self.report_save_error(&error);
+                self.pending_edits.waiting();
+                self.pending_edits.mark(now);
+            }
         } else {
             self.save_error = None;
             self.last_committed = self.workspace.clone();
@@ -863,7 +882,9 @@ impl NotionApp {
 
         if self.pending_reload {
             self.commit_edits(now, true);
-            if let Ok(workspace) = self.client.workspace() {
+            if !self.pending_edits.is_pending()
+                && let Ok(workspace) = self.client.workspace()
+            {
                 self.workspace = workspace;
                 self.comments.borrow_mut().invalidate();
                 self.last_committed = self.workspace.clone();
@@ -877,11 +898,16 @@ impl NotionApp {
                         .unwrap_or_default();
                 }
             }
-            self.pending_reload = false;
+            if !self.pending_edits.is_pending() {
+                self.pending_reload = false;
+            }
         }
 
         if workspace_may_have_changed || self.pending_edits.is_pending() {
             self.commit_edits(now, false);
+        }
+        if self.pending_edits.is_pending() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
     }
 
