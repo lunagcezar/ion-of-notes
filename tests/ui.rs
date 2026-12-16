@@ -3820,23 +3820,6 @@ fn switching_workspaces_clears_the_previous_save_confirmation() {
         egui::Event::Text(" edited".into()),
     ]);
     preview_page_title(&edited, "Source title edited");
-    let reload = egui::Modifiers {
-        ctrl: true,
-        command: true,
-        ..egui::Modifiers::NONE
-    };
-    render(vec![
-        egui::Event::ModifiersChanged(reload),
-        egui::Event::Key {
-            key: egui::Key::R,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: reload,
-        },
-    ]);
-    render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
-
     let shows_saved = |output: &egui::FullOutput| {
         text_shape(
             output.shapes.iter().map(|shape| &shape.shape),

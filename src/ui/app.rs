@@ -325,7 +325,6 @@ pub struct NotionApp {
     /// CRDT updates that could not enter the remote worker queue yet
     /// (spec-141). They are retried from the UI loop, never by blocking it.
     pub(super) shutdown: super::shutdown::Shutdown,
-    pub(super) client_transition: Option<super::shutdown::ClientTransition>,
     pub(super) pending_crdt: Vec<(String, String, String, Vec<u8>)>,
     // Server login/settings.
     pub(super) server: ServerState,
@@ -782,7 +781,6 @@ impl NotionApp {
             },
             remote,
             shutdown: Default::default(),
-            client_transition: None,
             pending_crdt: Vec::new(),
             server: ServerState {
                 url: "http://127.0.0.1:8787".to_string(),
@@ -1452,7 +1450,9 @@ impl eframe::App for NotionApp {
             )));
         }
         super::autoscroll::finish(&ctx);
-        self.apply_commands(commands, &ctx, frame_before);
+        let editor_interaction = text_input_active
+            || ctx.input(|input| input.pointer.any_down() || input.pointer.any_click());
+        self.apply_commands(commands, &ctx, frame_before, editor_interaction);
         if let Some(action) = recovery_action {
             self.apply_recovery_action(action);
         }

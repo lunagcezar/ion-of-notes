@@ -873,6 +873,7 @@ impl NotionApp {
         mut commands: Vec<Command>,
         ctx: &egui::Context,
         frame_before: Option<super::undo::UndoCapture>,
+        editor_interaction: bool,
     ) {
         let _span = tracing::trace_span!("ui.apply_commands").entered();
         let now = ctx.input(|i| i.time);
@@ -939,7 +940,7 @@ impl NotionApp {
             self.server.credentials = Default::default();
         }
 
-        let workspace_may_have_changed = frame_before.is_some();
+        let workspace_may_have_changed = editor_interaction || frame_before.is_some();
         if let Some(capture) = frame_before
             && !had_undo_redo
             && let Some(entry) = super::undo::UndoEntry::from_capture(capture, &self.workspace)

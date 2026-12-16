@@ -862,6 +862,17 @@ fn frame_shows(output: &egui::FullOutput, label: &str) -> bool {
 #[cfg(feature = "desktop")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connecting_waits_for_a_queued_local_write() {
+    connecting_during_local_write(false).await;
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_supersedes_a_connection_waiting_for_local_storage() {
+    connecting_during_local_write(true).await;
+}
+
+#[cfg(feature = "desktop")]
+async fn connecting_during_local_write(close: bool) {
     use std::time::Instant;
 
     let mut remote = Workspace::seed("Incoming server");
@@ -900,12 +911,36 @@ async fn connecting_waits_for_a_queued_local_write() {
             std::thread::yield_now();
         }
 
+        if close {
+            let closing = render(vec![], true);
+            assert!(
+                closing.viewport_output[&egui::ViewportId::ROOT]
+                    .commands
+                    .contains(&egui::ViewportCommand::CancelClose)
+            );
+        }
         release.send(()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !frame_shows(&render(vec![], false), "Incoming server title") {
+        loop {
+            let output = render(vec![], false);
+            let connected = frame_shows(&output, "Incoming server title");
+            let closed = output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close);
+            if close {
+                assert!(
+                    !connected,
+                    "the connection was installed after requesting close"
+                );
+                if closed {
+                    break;
+                }
+            } else if connected {
+                break;
+            }
             assert!(
                 Instant::now() < deadline,
-                "the acknowledged connection was not installed"
+                "the acknowledged transition did not complete"
             );
             std::thread::yield_now();
         }

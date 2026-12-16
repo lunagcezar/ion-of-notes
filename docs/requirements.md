@@ -795,3 +795,7 @@ A full snapshot submitted by the local editor waits for storage on the
 ordered persistence worker. The catalog records that snapshot only after
 the worker confirms its revision. Synchronous HTTP replacement reports
 its storage result before returning.
+
+Closing the viewport and changing the client share one pending save flow.
+A close request takes precedence over a connection change that is still
+waiting for storage. Coalescing undo entries does not delay autosave.

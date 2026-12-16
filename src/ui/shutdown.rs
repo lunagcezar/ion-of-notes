@@ -1,4 +1,4 @@
-//! Coordinate save confirmation before the viewport is allowed to close.
+//! Coordinate save confirmation before closing or changing transports.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -15,10 +15,23 @@ pub(super) enum ClientTransition {
     Disconnect,
 }
 
+enum Departure {
+    Close,
+    ChangeClient(ClientTransition),
+}
+
 #[derive(Default)]
-pub(super) enum Shutdown {
-    #[default]
-    Idle,
+pub(super) struct Shutdown {
+    active: Option<PendingDeparture>,
+    closed: bool,
+}
+
+struct PendingDeparture {
+    intent: Departure,
+    phase: Phase,
+}
+
+enum Phase {
     Saving(Instant),
     WaitingForLocal {
         deadline: Instant,
@@ -31,7 +44,17 @@ pub(super) enum Shutdown {
 
 impl Shutdown {
     pub(super) fn is_active(&self) -> bool {
-        !matches!(self, Self::Idle)
+        self.active.is_some() || self.closed
+    }
+
+    fn phase(&self) -> Option<&Phase> {
+        self.active.as_ref().map(|active| &active.phase)
+    }
+
+    fn set_phase(&mut self, phase: Phase) {
+        if let Some(active) = &mut self.active {
+            active.phase = phase;
+        }
     }
 }
 
@@ -39,29 +62,41 @@ impl NotionApp {
     pub(in crate::ui) fn request_close(&mut self, ctx: &egui::Context) {
         if self.screenshot.is_some() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        } else if !self.shutdown.is_active() {
-            self.shutdown = if self.has_unexported_temporary_edits() {
-                Shutdown::ConfirmTemporaryDiscard
+        } else if let Some(active) = &mut self.shutdown.active {
+            if matches!(active.intent, Departure::ChangeClient(_)) {
+                active.intent = Departure::Close;
+                self.cancel_client_transition_status();
+                ctx.request_repaint();
+            }
+        } else if !self.shutdown.closed {
+            let phase = if self.has_unexported_temporary_edits() {
+                Phase::ConfirmTemporaryDiscard
             } else {
-                Shutdown::Saving(Instant::now() + SAVE_DEADLINE)
+                Phase::Saving(Instant::now() + SAVE_DEADLINE)
             };
+            self.shutdown.active = Some(PendingDeparture {
+                intent: Departure::Close,
+                phase,
+            });
             ctx.request_repaint();
         }
     }
 
     pub(in crate::ui) fn begin_client_transition(&mut self, transition: ClientTransition) {
         if !self.shutdown.is_active() {
-            self.client_transition = Some(transition);
-            self.shutdown = Shutdown::Saving(Instant::now() + SAVE_DEADLINE);
+            self.shutdown.active = Some(PendingDeparture {
+                intent: Departure::ChangeClient(transition),
+                phase: Phase::Saving(Instant::now() + SAVE_DEADLINE),
+            });
         }
     }
 
     pub(super) fn handle_shutdown(&mut self, ui: &mut egui::Ui) -> bool {
-        if self.screenshot.is_some() && self.client_transition.is_none() {
+        if self.screenshot.is_some() && !self.shutdown.is_active() {
             return false;
         }
         let ctx = ui.ctx().clone();
-        if matches!(self.shutdown, Shutdown::Ready) {
+        if self.shutdown.closed {
             return true;
         }
         if ctx.input(|input| input.viewport().close_requested()) {
@@ -75,16 +110,21 @@ impl NotionApp {
         let now = ctx.input(|input| input.time);
         self.poll_remote(now);
         self.advance_shutdown(now);
-        match &self.shutdown {
-            Shutdown::Ready => match self.client_transition.take() {
-                Some(transition) => {
-                    self.shutdown = Shutdown::Idle;
-                    self.finish_client_transition(transition);
-                    ctx.request_repaint();
+        match self.shutdown.phase() {
+            Some(Phase::Ready) => {
+                let active = self.shutdown.active.take().expect("ready departure");
+                match active.intent {
+                    Departure::ChangeClient(transition) => {
+                        self.finish_client_transition(transition);
+                        ctx.request_repaint();
+                    }
+                    Departure::Close => {
+                        self.shutdown.closed = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
                 }
-                None => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-            },
-            Shutdown::ConfirmTemporaryDiscard => {
+            }
+            Some(Phase::ConfirmTemporaryDiscard) => {
                 use crate::i18n::ui_text;
                 let (keep_editing, export, discard) = egui::CentralPanel::default()
                     .show(ui, |ui| {
@@ -98,7 +138,7 @@ impl NotionApp {
                     })
                     .inner;
                 if keep_editing || export {
-                    self.shutdown = Shutdown::Idle;
+                    self.shutdown.active = None;
                     if export {
                         self.apply_recovery_action(
                             super::temporary_workspace::RecoveryAction::Export,
@@ -106,11 +146,12 @@ impl NotionApp {
                     }
                     ctx.request_repaint();
                 } else if discard {
-                    self.shutdown = Shutdown::Ready;
+                    self.shutdown.active = None;
+                    self.shutdown.closed = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
-            Shutdown::Failed(detail) => {
+            Some(Phase::Failed(detail)) => {
                 let (keep_editing, retry_catalog) = egui::CentralPanel::default()
                     .show(ui, |ui| {
                         ui.heading(crate::i18n::ui_text("Could not finish saving."));
@@ -124,23 +165,31 @@ impl NotionApp {
                     })
                     .inner;
                 if keep_editing {
-                    if self.client_transition.take().is_some() {
+                    if self
+                        .shutdown
+                        .active
+                        .take()
+                        .is_some_and(|active| matches!(active.intent, Departure::ChangeClient(_)))
+                    {
                         self.cancel_client_transition_status();
                     }
-                    self.shutdown = Shutdown::Idle;
                     ctx.request_repaint();
                 } else if retry_catalog {
-                    self.shutdown = Shutdown::Saving(Instant::now() + SAVE_DEADLINE);
+                    self.shutdown
+                        .set_phase(Phase::Saving(Instant::now() + SAVE_DEADLINE));
                     ctx.request_repaint();
                 }
             }
             _ => {
                 egui::CentralPanel::default().show(ui, |ui| {
-                    let label = if self.client_transition.is_some() {
-                        "Saving before changing connection…"
-                    } else {
-                        "Saving before closing…"
-                    };
+                    let label =
+                        if self.shutdown.active.as_ref().is_some_and(|active| {
+                            matches!(active.intent, Departure::ChangeClient(_))
+                        }) {
+                            "Saving before changing connection…"
+                        } else {
+                            "Saving before closing…"
+                        };
                     ui.label(crate::i18n::ui_text(label));
                 });
                 ctx.request_repaint_after(POLL_INTERVAL);
@@ -150,38 +199,39 @@ impl NotionApp {
     }
 
     fn advance_shutdown(&mut self, now: f64) {
-        match &self.shutdown {
-            Shutdown::Saving(deadline) => {
+        match self.shutdown.phase() {
+            Some(Phase::Saving(deadline)) => {
                 let deadline = *deadline;
                 if matches!(
                     self.storage_mode,
                     crate::app::desktop_session::DesktopStorageMode::Temporary { .. }
                 ) {
-                    self.shutdown = Shutdown::Ready;
+                    self.shutdown.set_phase(Phase::Ready);
                     return;
                 }
                 if !self.check_shutdown_deadline(deadline) {
                     return;
                 }
                 if let Some(error) = &self.saves.request_error {
-                    self.shutdown = Shutdown::Failed(error.clone());
+                    self.shutdown.set_phase(Phase::Failed(error.clone()));
                     return;
                 }
                 self.commit_edits(now, true);
                 if let Some(error) = &self.saves.request_error {
-                    self.shutdown = Shutdown::Failed(error.clone());
+                    self.shutdown.set_phase(Phase::Failed(error.clone()));
                     return;
                 }
                 if self.saves.catalog_candidate.is_some() {
                     if let Some(error) = self.saves.local.failure() {
-                        self.shutdown = Shutdown::Failed(error.to_owned());
+                        self.shutdown.set_phase(Phase::Failed(error.to_owned()));
                     }
                     return;
                 }
                 if let Err(error) = self.catalog.retry() {
                     let summary =
                         crate::i18n::ui_text("Could not save the local workspace catalog.");
-                    self.shutdown = Shutdown::Failed(format!("{summary} {error}"));
+                    self.shutdown
+                        .set_phase(Phase::Failed(format!("{summary} {error}")));
                     return;
                 }
                 if self.remote_commit_busy()
@@ -192,31 +242,31 @@ impl NotionApp {
                     return;
                 }
                 let DesktopApi::Local(server) = self.client.api() else {
-                    self.shutdown = Shutdown::Ready;
+                    self.shutdown.set_phase(Phase::Ready);
                     return;
                 };
                 match server.begin_persistence_barrier() {
-                    Ok(Some(result)) => {
-                        self.shutdown = Shutdown::WaitingForLocal { deadline, result }
-                    }
-                    Ok(None) => self.shutdown = Shutdown::Ready,
+                    Ok(Some(result)) => self
+                        .shutdown
+                        .set_phase(Phase::WaitingForLocal { deadline, result }),
+                    Ok(None) => self.shutdown.set_phase(Phase::Ready),
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                    Err(error) => self.shutdown = Shutdown::Failed(error.to_string()),
+                    Err(error) => self.shutdown.set_phase(Phase::Failed(error.to_string())),
                 }
             }
-            Shutdown::WaitingForLocal { deadline, result } => {
+            Some(Phase::WaitingForLocal { deadline, result }) => {
                 let deadline = *deadline;
                 match result.try_recv() {
-                    Ok(Ok(_)) => self.shutdown = Shutdown::Ready,
+                    Ok(Ok(_)) => self.shutdown.set_phase(Phase::Ready),
                     Ok(Err(error)) => {
                         let detail = error.to_string();
                         self.saves.local.remember_failure(detail.clone());
-                        self.shutdown = Shutdown::Failed(detail);
+                        self.shutdown.set_phase(Phase::Failed(detail));
                     }
                     Err(TryRecvError::Disconnected) => {
-                        self.shutdown = Shutdown::Failed(crate::i18n::ui_text(
+                        self.shutdown.set_phase(Phase::Failed(crate::i18n::ui_text(
                             "The persistence worker stopped.",
-                        ));
+                        )));
                     }
                     Err(TryRecvError::Empty) => {
                         self.check_shutdown_deadline(deadline);
@@ -231,7 +281,9 @@ impl NotionApp {
         if Instant::now() < deadline {
             return true;
         }
-        self.shutdown = Shutdown::Failed(crate::i18n::ui_text("Saving did not finish in time."));
+        self.shutdown.set_phase(Phase::Failed(crate::i18n::ui_text(
+            "Saving did not finish in time.",
+        )));
         false
     }
 }
