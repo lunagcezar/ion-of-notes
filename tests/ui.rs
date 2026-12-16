@@ -5013,6 +5013,115 @@ fn importing_workspace_content_keeps_frames_available_until_storage_responds() {
 }
 
 #[test]
+fn delayed_workspace_operation_shows_progress_and_close_waits() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::model::WorkspaceCatalog;
+    use std::time::{Duration, Instant};
+
+    let folder = common::temp_dir("delayed-workspace-operation");
+    let source = folder.join("Delayed import.txt");
+    std::fs::write(&source, "A delayed paragraph.").unwrap();
+    let catalog_path = folder.join("workspaces.json");
+    let (store, writing, release) = common::controlled_workspace_store();
+    let workspace = Workspace::seed("Delayed operation fixture");
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_store(
+        workspace.clone(),
+        store,
+    ))));
+    let ctx = egui::Context::default();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+        &creation,
+        None,
+        client,
+        workspace,
+        None,
+        Some(catalog_path.clone()),
+    );
+    assert!(app.import_workspace_paths(vec![source.clone()]));
+    let clock = std::cell::Cell::new(0.0);
+    let close_requested = std::cell::Cell::new(false);
+    let mut render = |events| {
+        clock.set(clock.get() + 1.0);
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1080.0, 760.0),
+            )),
+            events,
+            time: Some(clock.get()),
+            ..Default::default()
+        };
+        if close_requested.replace(false) {
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .events
+                .push(egui::ViewportEvent::Close);
+        }
+        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
+        output.textures_delta.clear();
+        output
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        render(vec![]);
+        if writing.try_recv().is_ok() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the workspace operation did not reach storage"
+        );
+        std::thread::yield_now();
+    }
+    let mut delayed = render(vec![]);
+    for _ in 0..34 {
+        delayed = render(vec![]);
+    }
+    preview_text(&delayed, "This operation is taking longer than expected.");
+    preview_text(&delayed, "Saving imported pages…");
+    preview_text(&delayed, "Export recovery copy");
+    preview_text(&delayed, "Keep waiting");
+    close_requested.set(true);
+    let close = render(vec![]);
+    let commands = &close.viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!commands.contains(&egui::ViewportCommand::Close));
+
+    release.send(Ok(())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut output = render(vec![]);
+    while !output.viewport_output[&egui::ViewportId::ROOT]
+        .commands
+        .contains(&egui::ViewportCommand::Close)
+    {
+        output = render(vec![]);
+        assert!(
+            Instant::now() < deadline,
+            "the delayed operation did not finish close"
+        );
+        std::thread::yield_now();
+    }
+    let catalog: WorkspaceCatalog =
+        serde_json::from_slice(&std::fs::read(&catalog_path).unwrap()).unwrap();
+    assert!(
+        catalog
+            .active()
+            .unwrap()
+            .pages
+            .iter()
+            .any(|page| page.title == "Delayed import")
+    );
+    common::remove(&catalog_path);
+    common::remove(&source);
+    let _ = std::fs::remove_dir(&folder);
+}
+
+#[test]
 fn catalog_switch_keeps_frames_available_and_installs_the_acknowledged_workspace() {
     held_catalog_switch(CatalogSwitchCase::Success);
 }

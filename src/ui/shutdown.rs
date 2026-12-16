@@ -12,7 +12,33 @@ use crate::app::{
 use crate::server::DurableRevision;
 
 const SAVE_DEADLINE: Duration = Duration::from_secs(30);
+const OPERATION_DELAY_DEADLINE: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(30);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OperationProgress {
+    Running,
+    Delayed,
+}
+
+struct WorkingOperation {
+    receiver: Receiver<WorkspaceCompletion<WorkspaceOutcome>>,
+    started_at: f64,
+}
+
+impl WorkingOperation {
+    fn progress(&self, now: f64) -> OperationProgress {
+        if now - self.started_at >= OPERATION_DELAY_DEADLINE.as_secs_f64() {
+            OperationProgress::Delayed
+        } else {
+            OperationProgress::Running
+        }
+    }
+
+    fn elapsed_seconds(&self, now: f64) -> u64 {
+        (now - self.started_at).max(0.0) as u64
+    }
+}
 
 pub(super) enum ClientTransition {
     Connect(Box<ServerConnection>),
@@ -45,7 +71,7 @@ enum Phase {
         deadline: f64,
         result: Receiver<std::io::Result<Option<DurableRevision>>>,
     },
-    Working(Receiver<WorkspaceCompletion<WorkspaceOutcome>>),
+    Working(WorkingOperation),
     WorkerStopped,
     Failed(String),
     ConfirmTemporaryDiscard,
@@ -89,6 +115,7 @@ impl NotionApp {
                 ctx.request_repaint();
             } else if matches!(active.intent, Departure::Workspace(_)) {
                 active.close_after = true;
+                ctx.request_repaint();
             }
         } else if !self.shutdown.closed {
             let phase = if self.has_unexported_temporary_edits() {
@@ -158,7 +185,10 @@ impl NotionApp {
                     Departure::Workspace(ref mut operation) => {
                         match operation.start(self) {
                             Ok(receiver) => {
-                                active.phase = Phase::Working(receiver);
+                                active.phase = Phase::Working(WorkingOperation {
+                                    receiver,
+                                    started_at: ctx.input(|input| input.time),
+                                });
                                 self.shutdown.active = Some(active);
                             }
                             Err(error) => {
@@ -179,37 +209,91 @@ impl NotionApp {
                     }
                 }
             }
-            Some(Phase::Working(receiver)) => match receiver.try_recv() {
-                Ok((client, catalog, result)) => {
-                    self.client = client;
-                    self.catalog = catalog;
-                    let active = self.shutdown.active.take().expect("working departure");
-                    if let Departure::Workspace(operation) = active.intent {
-                        operation.finish(self, result);
+            Some(Phase::Working(working)) => {
+                let now = ctx.input(|input| input.time);
+                let progress = working.progress(now);
+                let elapsed = working.elapsed_seconds(now);
+                match working.receiver.try_recv() {
+                    Ok((client, catalog, result)) => {
+                        self.client = client;
+                        self.catalog = catalog;
+                        let active = self.shutdown.active.take().expect("working departure");
+                        if let Departure::Workspace(operation) = active.intent {
+                            operation.finish(self, result);
+                        }
+                        if active.close_after {
+                            self.request_close(&ctx);
+                        }
+                        ctx.request_repaint();
                     }
-                    if active.close_after {
-                        self.request_close(&ctx);
+                    Err(TryRecvError::Empty) => {
+                        let operation =
+                            self.shutdown
+                                .active
+                                .as_ref()
+                                .and_then(|active| match &active.intent {
+                                    Departure::Workspace(operation) => Some(operation),
+                                    _ => None,
+                                });
+                        let Some(operation) = operation else {
+                            ctx.request_repaint_after(POLL_INTERVAL);
+                            return true;
+                        };
+                        let label = operation.working_label();
+                        if progress == OperationProgress::Delayed {
+                            use crate::i18n::ui_text;
+                            let closing = self
+                                .shutdown
+                                .active
+                                .as_ref()
+                                .is_some_and(|active| active.close_after);
+                            let (keep_waiting, export, close_after) = egui::CentralPanel::default()
+                                .show(ui, |ui| {
+                                    ui.heading(ui_text(
+                                        "This operation is taking longer than expected.",
+                                    ));
+                                    ui.label(ui_text(label));
+                                    ui.label(format!("{} {elapsed}s", ui_text("Elapsed time:")));
+                                    if closing {
+                                        ui.label(ui_text(
+                                            "The window will close after the operation finishes.",
+                                        ));
+                                    }
+                                    let keep = ui.button(ui_text("Keep waiting")).clicked();
+                                    let export =
+                                        ui.button(ui_text("Export recovery copy")).clicked();
+                                    let close_after = !closing
+                                        && ui
+                                            .button(ui_text("Close after this operation"))
+                                            .clicked();
+                                    (keep, export, close_after)
+                                })
+                                .inner;
+                            if export {
+                                self.apply_recovery_action(
+                                    super::temporary_workspace::RecoveryAction::Export,
+                                );
+                            }
+                            if close_after {
+                                self.request_close(&ctx);
+                            }
+                            if keep_waiting {
+                                ctx.request_repaint();
+                            }
+                        } else {
+                            egui::CentralPanel::default().show(ui, |ui| {
+                                ui.spinner();
+                                ui.label(crate::i18n::ui_text(label));
+                            });
+                        }
+                        ctx.request_repaint_after(POLL_INTERVAL);
                     }
-                    ctx.request_repaint();
-                }
-                Err(TryRecvError::Empty) => {
-                    if let Some(PendingDeparture {
-                        intent: Departure::Workspace(operation),
-                        ..
-                    }) = &self.shutdown.active
-                    {
-                        egui::CentralPanel::default().show(ui, |ui| {
-                            ui.spinner();
-                            ui.label(crate::i18n::ui_text(operation.working_label()));
-                        });
+                    Err(TryRecvError::Disconnected) => {
+                        self.shutdown.set_phase(Phase::WorkerStopped);
+                        ctx.request_repaint();
                     }
-                    ctx.request_repaint_after(POLL_INTERVAL);
                 }
-                Err(TryRecvError::Disconnected) => {
-                    self.shutdown.set_phase(Phase::WorkerStopped);
-                    ctx.request_repaint();
-                }
-            },
+            }
             Some(Phase::WorkerStopped) => {
                 egui::CentralPanel::default().show(ui, |ui| {
                     ui.label(crate::i18n::ui_text(
