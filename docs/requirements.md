@@ -808,3 +808,12 @@ Desktop imports flush earlier changes and wait for the workspace request
 off the UI thread. While the write is pending, the window shows progress.
 The import enters the editor only after acknowledgment, and a requested
 close waits for the operation to finish.
+
+
+Desktop catalog changes drain active edits before running the catalog
+transaction off the UI thread. During the transaction, the editor keeps
+the departing workspace selected and shows progress. Selecting a new
+workspace requires confirmation of both the target snapshot and the
+catalog update. A rejected transition retains the departing workspace.
+If it also cannot restore the departing storage state, the editor opens
+the departing document in temporary recovery mode.

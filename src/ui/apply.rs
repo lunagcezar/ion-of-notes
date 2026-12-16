@@ -6,7 +6,7 @@
 //! spec-017).
 
 use crate::collab::{Role, general_access};
-use crate::model::{Block, Page, Workspace};
+use crate::model::{Block, Page};
 use crate::server::realtime::ServerMessage;
 use crate::shortcuts::Action;
 use crate::templates;
@@ -728,7 +728,7 @@ impl NotionApp {
         if self.storage_mode != crate::app::desktop_session::DesktopStorageMode::Persistent {
             return;
         }
-        // A synchronous replacement or import already made this newer
+        // A synchronous replacement already made this newer
         // baseline durable. An earlier receipt must not republish older data.
         self.saves.catalog_candidate = None;
         if let Err(error) = self.catalog.persist_active(&self.last_committed) {
@@ -742,98 +742,6 @@ impl NotionApp {
             tracing::warn!(%error, "could not save desktop edits");
         }
         self.saves.request_error = Some(message);
-    }
-
-    fn transition_workspace(
-        &mut self,
-        proposed: crate::model::WorkspaceCatalog,
-    ) -> Option<Workspace> {
-        if self.remote.is_remote() {
-            self.page_status = Some(crate::i18n::ui_text(
-                "Local workspaces are available after disconnecting from the server.",
-            ));
-            return None;
-        }
-        if matches!(
-            self.storage_mode,
-            crate::app::desktop_session::DesktopStorageMode::Temporary { .. }
-        ) {
-            self.page_status = Some(crate::i18n::ui_text(
-                "Restore local storage before changing workspaces.",
-            ));
-            return None;
-        }
-        if self.pending_edits.is_pending() || self.saves.catalog_candidate.is_some() {
-            self.page_status = Some(crate::i18n::ui_text(
-                "Finish saving local edits before changing workspaces.",
-            ));
-            return None;
-        }
-        match self.catalog.transition(&mut self.client, proposed) {
-            Ok(workspace) => {
-                self.page_status = None;
-                Some(workspace)
-            }
-            Err(error) => {
-                self.page_status = Some(error.to_string());
-                None
-            }
-        }
-    }
-
-    fn proposed_catalog(&self) -> crate::model::WorkspaceCatalog {
-        self.catalog.with_active(&self.workspace)
-    }
-
-    /// Activate a catalog workspace after its transition has been acknowledged.
-    pub fn activate_local_workspace(&mut self, id: &str) -> bool {
-        if self.workspace.settings.id == id {
-            return true;
-        }
-        let mut proposed = self.proposed_catalog();
-        if proposed.switch(id)
-            && let Some(accepted) = self.transition_workspace(proposed)
-        {
-            self.show_workspace(accepted);
-            return true;
-        }
-        false
-    }
-
-    fn create_workspace(&mut self, name: &str, icon: &str) -> bool {
-        let mut workspace = Workspace::seed(name);
-        workspace.settings.id = Uuid::new_v4().to_string();
-        workspace.settings.icon = icon.to_string();
-        let mut proposed = self.proposed_catalog();
-        proposed.add(workspace);
-        if let Some(accepted) = self.transition_workspace(proposed) {
-            self.show_workspace(accepted);
-            return true;
-        }
-        false
-    }
-
-    fn rename_workspace(&mut self, name: &str, icon: &str) -> bool {
-        let mut workspace = self.workspace.clone();
-        workspace.name = name.to_string();
-        workspace.settings.icon = icon.to_string();
-        let mut proposed = self.proposed_catalog();
-        proposed.replace(workspace);
-        if let Some(accepted) = self.transition_workspace(proposed) {
-            self.workspace = accepted.clone();
-            self.last_committed = accepted;
-            return true;
-        }
-        false
-    }
-
-    fn delete_workspace(&mut self, id: &str) {
-        let mut proposed = self.proposed_catalog();
-        if proposed.remove(id)
-            && let Some(accepted) = self.transition_workspace(proposed)
-        {
-            self.show_workspace(accepted);
-        }
     }
 
     fn project_crdt_page(&mut self) {
@@ -977,6 +885,9 @@ impl NotionApp {
 
         if workspace_may_have_changed || self.pending_edits.is_pending() {
             self.commit_edits(now, false);
+        }
+        if self.shutdown.is_active() {
+            ctx.request_repaint();
         }
         if self.pending_edits.is_pending() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));

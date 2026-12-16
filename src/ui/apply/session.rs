@@ -42,7 +42,7 @@ impl NotionApp {
         self.settings.open = keep_server_settings;
     }
 
-    pub(super) fn show_workspace(&mut self, workspace: Workspace) {
+    pub(in crate::ui) fn show_workspace(&mut self, workspace: Workspace) {
         self.close_overlays();
         self.workspace = workspace;
         self.last_committed = self.workspace.clone();

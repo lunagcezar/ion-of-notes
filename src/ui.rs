@@ -53,6 +53,7 @@ mod temporary_workspace;
 mod undo;
 mod view;
 mod widgets;
+mod workspace_operation;
 
 pub use app::NotionApp;
 pub use block_ops::{

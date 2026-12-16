@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 276: Run catalog selection and workspace changes off the UI thread and retain the departing document after a failed rollback.
+
 - Spec 275: Run desktop imports and catalog publication off the UI thread and acknowledge them before closing.
 
 - Spec 274: Require cross-session assurance before publishing release assets and verify restart with a fresh server session.

@@ -96,6 +96,45 @@ pub fn paused_workspace_store() -> (
     (PausedStore(Mutex::new(blocked)), release)
 }
 
+#[cfg(feature = "desktop")]
+pub fn controlled_workspace_store() -> (
+    impl ion_of_notes::store::WorkspaceStore,
+    std::sync::mpsc::Receiver<ion_of_notes::model::Workspace>,
+    std::sync::mpsc::Sender<std::io::Result<()>>,
+) {
+    use ion_of_notes::model::Workspace;
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+
+    struct ControlledStore {
+        entered: mpsc::Sender<Workspace>,
+        release: Mutex<mpsc::Receiver<std::io::Result<()>>>,
+    }
+    impl ion_of_notes::store::WorkspaceStore for ControlledStore {
+        fn persist(&self, workspace: &Workspace) -> std::io::Result<()> {
+            self.entered
+                .send(workspace.clone())
+                .map_err(std::io::Error::other)?;
+            self.release
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10))
+                .map_err(std::io::Error::other)?
+        }
+    }
+
+    let (entered, writing) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    (
+        ControlledStore {
+            entered,
+            release: Mutex::new(released),
+        },
+        writing,
+        release,
+    )
+}
+
 pub async fn start_loopback(app: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

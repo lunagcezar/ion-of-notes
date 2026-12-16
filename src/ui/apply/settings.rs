@@ -467,13 +467,17 @@ impl NotionApp {
                 let name = self.workspace_name.trim().to_string();
                 let icon = self.workspace_icon.clone();
                 if !name.is_empty() {
-                    let committed = match self.workspace_dialog {
-                        Some(WorkspaceDialogMode::Create) => self.create_workspace(&name, &icon),
-                        Some(WorkspaceDialogMode::Rename) => self.rename_workspace(&name, &icon),
-                        None => false,
-                    };
-                    if committed {
-                        self.workspace_dialog = None;
+                    use crate::ui::workspace_operation::CatalogChange;
+                    if let Some(change) = match self.workspace_dialog {
+                        Some(WorkspaceDialogMode::Create) => {
+                            Some(CatalogChange::Create { name, icon })
+                        }
+                        Some(WorkspaceDialogMode::Rename) => {
+                            Some(CatalogChange::Rename { name, icon })
+                        }
+                        None => None,
+                    } {
+                        self.queue_catalog_change(change);
                     }
                 }
             }
@@ -487,7 +491,9 @@ impl NotionApp {
                     && self.workspace.settings.id == id
                     && self.workspace.name == confirmation
                 {
-                    self.delete_workspace(&id);
+                    self.queue_catalog_change(
+                        crate::ui::workspace_operation::CatalogChange::Delete(id),
+                    );
                 }
                 self.workspace_menu_open = false;
             }

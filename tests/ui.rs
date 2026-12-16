@@ -3777,6 +3777,29 @@ fn switching_from_side_peek_to_center_does_not_draw_the_editor_twice() {
     preview_page_title(&render(vec![]), "Home");
 }
 
+fn wait_for_document_title(
+    render: &mut impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
+    title: &str,
+) -> egui::FullOutput {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let output = render(vec![]);
+        if output
+            .shapes
+            .iter()
+            .filter_map(|shape| text_shape(std::iter::once(&shape.shape), title))
+            .any(|text| text.galley.mesh_bounds.height() > 20.0)
+        {
+            return output;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "workspace did not show {title}"
+        );
+        std::thread::yield_now();
+    }
+}
+
 #[test]
 fn switching_workspaces_clears_the_previous_save_confirmation() {
     use ion_of_notes::model::WorkspaceCatalog;
@@ -3839,8 +3862,7 @@ fn switching_workspaces_clears_the_previous_save_confirmation() {
         app.borrow_mut()
             .activate_local_workspace("save-status-destination")
     );
-    let destination = render(vec![]);
-    preview_page_title(&destination, "Destination title");
+    let destination = wait_for_document_title(&mut render, "Destination title");
     assert!(
         !shows_saved(&destination),
         "source workspace confirmation leaked"
@@ -3855,6 +3877,8 @@ fn switching_workspaces_clears_search_filters() {
     let first = Workspace::seed("Source workspace");
     let mut second = Workspace::seed("Destination workspace");
     second.settings.id = "search-destination".into();
+    second.settings.landing_page = Some("p-home".into());
+    second.page_mut("p-home").unwrap().title = "Destination home".into();
     let mut page = Page::new("destination-result", "Destination document", "");
     page.blocks[0] = Block::new(
         "destination-result-b0",
@@ -3900,6 +3924,8 @@ fn switching_workspaces_clears_search_filters() {
         app.borrow_mut()
             .activate_local_workspace("search-destination")
     );
+
+    wait_for_document_title(&mut render, "Destination home");
 
     render(vec![
         Event::PointerMoved(egui::pos2(400.0, 40.0)),
@@ -4703,32 +4729,15 @@ fn temporary_editor_keeps_unsaved_changes_available_when_closing() {
 fn importing_workspace_content_keeps_frames_available_until_storage_responds() {
     use ion_of_notes::app::DesktopApi;
     use ion_of_notes::model::WorkspaceCatalog;
-    use ion_of_notes::store::WorkspaceStore;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
-
-    struct HeldImport {
-        entered: mpsc::Sender<()>,
-        release: Mutex<mpsc::Receiver<()>>,
-    }
-    impl WorkspaceStore for HeldImport {
-        fn persist(&self, _: &Workspace) -> std::io::Result<()> {
-            self.entered.send(()).unwrap();
-            self.release
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(10))
-                .map_err(std::io::Error::other)
-        }
-    }
 
     let folder = common::temp_dir("desktop-import");
     let source = folder.join("Imported notes.txt");
     std::fs::write(&source, "An imported paragraph.").unwrap();
     let catalog_path = folder.join("workspaces.json");
     let observed_catalog = catalog_path.clone();
-    let (entered, writing) = mpsc::channel();
-    let (release, released) = mpsc::channel();
+    let (store, writing, release) = common::controlled_workspace_store();
     let (painted, frame_painted) = mpsc::channel();
     let (finished, import_finished) = mpsc::channel();
     let (close, close_request) = mpsc::channel();
@@ -4738,10 +4747,7 @@ fn importing_workspace_content_keeps_frames_available_until_storage_responds() {
         let workspace = Workspace::seed("Import fixture");
         let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_store(
             workspace.clone(),
-            HeldImport {
-                entered,
-                release: Mutex::new(released),
-            },
+            store,
         ))));
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
@@ -4823,7 +4829,7 @@ fn importing_workspace_content_keeps_frames_available_until_storage_responds() {
     close.send(()).unwrap();
     let close_waited = close_canceled.recv_timeout(Duration::from_secs(2));
     let premature_publication = observed_catalog.exists();
-    release.send(()).unwrap();
+    release.send(Ok(())).unwrap();
     import_finished
         .recv_timeout(Duration::from_secs(5))
         .unwrap();
@@ -4842,5 +4848,218 @@ fn importing_workspace_content_keeps_frames_available_until_storage_responds() {
     );
     common::remove(&observed_catalog);
     common::remove(&folder.join("Imported notes.txt"));
+    let _ = std::fs::remove_dir(&folder);
+}
+
+#[test]
+fn catalog_switch_keeps_frames_available_and_installs_the_acknowledged_workspace() {
+    held_catalog_switch(CatalogSwitchCase::Success);
+}
+
+#[test]
+fn rejected_catalog_switch_returns_to_the_departing_workspace() {
+    held_catalog_switch(CatalogSwitchCase::TargetRejected);
+}
+
+#[test]
+fn failed_catalog_rollback_keeps_the_source_available_for_recovery() {
+    held_catalog_switch(CatalogSwitchCase::RollbackRejected);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CatalogSwitchCase {
+    Success,
+    TargetRejected,
+    RollbackRejected,
+}
+
+fn held_catalog_switch(case: CatalogSwitchCase) {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::model::WorkspaceCatalog;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    const SOURCE: &str = "departing-workspace";
+    const TARGET: &str = "incoming-workspace";
+    const ERROR: &str = "test rejected the target workspace";
+    let rollback_rejected = case == CatalogSwitchCase::RollbackRejected;
+    let target_rejected = case == CatalogSwitchCase::TargetRejected;
+    let folder = common::temp_dir("desktop-catalog-switch");
+    let catalog_path = folder.join("workspaces.json");
+    let observed_catalog = catalog_path.clone();
+    let (store, writing, release) = common::controlled_workspace_store();
+    let (painted, frame_painted) = mpsc::channel();
+    let (finished, transition_finished) = mpsc::channel();
+
+    let desktop = std::thread::spawn(move || {
+        let mut source = Workspace::seed("Departing workspace");
+        source.settings.id = SOURCE.into();
+        source.settings.landing_page = Some("p-home".into());
+        source.page_mut("p-home").unwrap().title = "Departing document".into();
+        let mut target = Workspace::seed("Incoming workspace");
+        target.settings.id = TARGET.into();
+        target.settings.landing_page = Some("p-home".into());
+        target.page_mut("p-home").unwrap().title = "Incoming document".into();
+        let mut catalog = WorkspaceCatalog::new(source.clone());
+        catalog.add(target);
+        assert!(catalog.switch(SOURCE));
+        ion_of_notes::store::save_catalog(&catalog_path, &catalog).unwrap();
+
+        let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_store(
+            source.clone(),
+            store,
+        ))));
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+            &creation,
+            None,
+            client,
+            source,
+            Some(catalog),
+            Some(catalog_path),
+        );
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut render = |app: &mut ion_of_notes::ui::NotionApp, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1080.0, 780.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| eframe::App::ui(app, ui, &mut frame),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let mut initial_frame = |events| render(&mut app, events);
+        let initial = wait_for_document_title(&mut initial_frame, "Departing document");
+        click_preview(
+            &mut initial_frame,
+            preview_page_title(&initial, "Departing document"),
+        );
+        let edited = initial_frame(vec![
+            egui::Event::Key {
+                key: egui::Key::End,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::Text(" edited".into()),
+        ]);
+        preview_page_title(&edited, "Departing document edited");
+
+        assert!(app.activate_local_workspace(TARGET));
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut reported_progress = false;
+        loop {
+            let output = render(&mut app, vec![]);
+            let shows =
+                |label| text_shape(output.shapes.iter().map(|shape| &shape.shape), label).is_some();
+            if !reported_progress && shows("Changing workspace…") {
+                painted.send(()).unwrap();
+                reported_progress = true;
+            }
+            let showed_error = output.shapes.iter().any(|shape| match &shape.shape {
+                egui::Shape::Text(text) => text.galley.text().contains(ERROR),
+                _ => false,
+            });
+            let recovery = shows("Temporary workspace. Changes are only in memory.");
+            if rollback_rejected && (showed_error || recovery) {
+                assert!(
+                    recovery,
+                    "the source is still using a mismatched storage session"
+                );
+                assert!(shows("Departing document edited"));
+                finished.send(()).unwrap();
+                return;
+            }
+            if target_rejected && showed_error {
+                assert!(shows("Departing document edited"));
+                assert!(!shows("Incoming document"));
+                finished.send(()).unwrap();
+                return;
+            }
+            if case == CatalogSwitchCase::Success && shows("Incoming document") {
+                finished.send(()).unwrap();
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the workspace switch did not finish"
+            );
+            std::thread::yield_now();
+        }
+    });
+
+    let departing = writing
+        .recv_timeout(Duration::from_secs(5))
+        .expect("source edit reached storage");
+    assert_eq!(departing.settings.id, SOURCE);
+    assert_eq!(
+        departing.page("p-home").unwrap().title,
+        "Departing document edited"
+    );
+    release.send(Ok(())).unwrap();
+    let proposed = writing
+        .recv_timeout(Duration::from_secs(5))
+        .expect("target reached storage");
+    assert_eq!(proposed.settings.id, TARGET);
+    let responsive = frame_painted.recv_timeout(Duration::from_secs(2));
+    let read_catalog = || -> WorkspaceCatalog {
+        serde_json::from_slice(&std::fs::read(&observed_catalog).unwrap()).unwrap()
+    };
+    let checkpoint = read_catalog();
+    let while_held = checkpoint.active_id.clone();
+    assert_eq!(
+        checkpoint.active().unwrap().page("p-home").unwrap().title,
+        "Departing document edited"
+    );
+    let blocked_temp_file = observed_catalog.with_extension("tmp");
+    if rollback_rejected {
+        std::fs::create_dir(&blocked_temp_file).unwrap();
+    }
+    release
+        .send(if target_rejected {
+            Err(std::io::Error::other(ERROR))
+        } else {
+            Ok(())
+        })
+        .unwrap();
+    if rollback_rejected {
+        let rollback = writing
+            .recv_timeout(Duration::from_secs(5))
+            .expect("rollback reached storage");
+        assert_eq!(rollback.settings.id, SOURCE);
+        release.send(Err(std::io::Error::other(ERROR))).unwrap();
+    }
+    transition_finished
+        .recv_timeout(Duration::from_secs(6))
+        .unwrap();
+    desktop.join().unwrap();
+    assert!(
+        responsive.is_ok(),
+        "the desktop frame blocked while switching"
+    );
+    assert_eq!(
+        while_held, SOURCE,
+        "the target was selected while storage was blocked"
+    );
+    if rollback_rejected {
+        std::fs::remove_dir(&blocked_temp_file).unwrap();
+    }
+    assert_eq!(
+        read_catalog().active_id,
+        if case == CatalogSwitchCase::Success {
+            TARGET
+        } else {
+            SOURCE
+        }
+    );
+    common::remove(&observed_catalog);
     let _ = std::fs::remove_dir(&folder);
 }

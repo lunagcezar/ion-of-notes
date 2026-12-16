@@ -3,17 +3,12 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use crate::app::{
-    DesktopApi,
-    desktop_session::{
-        DesktopCatalog, DesktopStorageMode, WorkspaceCompletion, start_workspace_operation,
-    },
-};
+use crate::app::{DesktopApi, desktop_session::DesktopCatalog};
 use crate::client::Client;
 use crate::model::{Page, Workspace};
 use crate::workspace_import::{FILE_EXTENSIONS, read_import};
 
-use super::app::NotionApp;
+use super::{app::NotionApp, workspace_operation::WorkspaceOperation};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum ImportSource {
@@ -85,26 +80,11 @@ impl NotionApp {
         self.settings.import_job = None;
         match result {
             Ok(pages) => {
-                self.begin_workspace_import(pages);
+                self.begin_workspace_operation(WorkspaceOperation::Import(pages));
                 ctx.request_repaint();
             }
             Err(error) => self.finish_import(Err(error)),
         }
-    }
-
-    pub(super) fn start_import_write(
-        &mut self,
-        pages: Vec<Page>,
-    ) -> std::io::Result<Receiver<WorkspaceCompletion<Vec<Page>>>> {
-        let candidate = self.saves.catalog_candidate.clone();
-        let persistent = self.storage_mode == DesktopStorageMode::Persistent;
-        let receiver = start_workspace_operation(
-            &mut self.client,
-            &mut self.catalog,
-            move |client, catalog| write_import(client, catalog, persistent, candidate, pages),
-        )?;
-        self.saves.catalog_candidate = None;
-        Ok(receiver)
     }
 
     pub(super) fn finish_import(&mut self, response: Result<Vec<Page>, String>) {
@@ -131,7 +111,7 @@ impl NotionApp {
     }
 }
 
-fn write_import(
+pub(super) fn write_import(
     client: &mut Client<DesktopApi>,
     catalog: &mut DesktopCatalog,
     persistent: bool,
@@ -139,13 +119,9 @@ fn write_import(
     pages: Vec<Page>,
 ) -> Result<Vec<Page>, String> {
     if persistent {
-        if let Some(workspace) = candidate {
-            catalog
-                .persist_active(&workspace)
-                .map_err(|error| error.to_string())?;
-        } else {
-            catalog.retry().map_err(|error| error.to_string())?;
-        }
+        catalog
+            .checkpoint(candidate)
+            .map_err(|error| error.to_string())?;
     }
     let imported = client
         .import_pages(&pages)

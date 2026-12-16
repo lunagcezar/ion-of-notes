@@ -111,6 +111,14 @@ impl DesktopCatalog {
     }
 
     #[cfg(feature = "desktop")]
+    pub(crate) fn checkpoint(&mut self, candidate: Option<Workspace>) -> io::Result<()> {
+        match candidate {
+            Some(workspace) => self.persist_active(&workspace),
+            None => self.retry(),
+        }
+    }
+
+    #[cfg(feature = "desktop")]
     pub(crate) fn transition(
         &mut self,
         client: &mut Client<DesktopApi>,

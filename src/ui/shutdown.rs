@@ -4,11 +4,11 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use super::app::NotionApp;
+use super::workspace_operation::{WorkspaceOperation, WorkspaceOutcome};
 use crate::app::{
     DesktopApi,
     desktop_session::{ServerConnection, WorkspaceCompletion},
 };
-use crate::model::Page;
 use crate::server::DurableRevision;
 
 const SAVE_DEADLINE: Duration = Duration::from_secs(30);
@@ -22,7 +22,7 @@ pub(super) enum ClientTransition {
 enum Departure {
     Close,
     ChangeClient(ClientTransition),
-    Import(Vec<Page>),
+    Workspace(WorkspaceOperation),
 }
 
 #[derive(Default)]
@@ -44,7 +44,7 @@ enum Phase {
         deadline: f64,
         result: Receiver<std::io::Result<Option<DurableRevision>>>,
     },
-    WritingImport(Receiver<WorkspaceCompletion<Vec<Page>>>),
+    Working(Receiver<WorkspaceCompletion<WorkspaceOutcome>>),
     WorkerStopped,
     Failed(String),
     ConfirmTemporaryDiscard,
@@ -59,14 +59,11 @@ impl Shutdown {
     pub(super) fn has_workspace_operation(&self) -> bool {
         self.active
             .as_ref()
-            .is_some_and(|active| matches!(active.intent, Departure::Import(_)))
+            .is_some_and(|active| matches!(active.intent, Departure::Workspace(_)))
     }
 
     pub(super) fn owns_workspace_handles(&self) -> bool {
-        matches!(
-            self.phase(),
-            Some(Phase::WritingImport(_) | Phase::WorkerStopped)
-        )
+        matches!(self.phase(), Some(Phase::Working(_) | Phase::WorkerStopped))
     }
 
     fn phase(&self) -> Option<&Phase> {
@@ -89,7 +86,7 @@ impl NotionApp {
                 active.intent = Departure::Close;
                 self.cancel_client_transition_status();
                 ctx.request_repaint();
-            } else if matches!(active.intent, Departure::Import(_)) {
+            } else if matches!(active.intent, Departure::Workspace(_)) {
                 active.close_after = true;
             }
         } else if !self.shutdown.closed {
@@ -117,12 +114,16 @@ impl NotionApp {
         }
     }
 
-    pub(super) fn begin_workspace_import(&mut self, pages: Vec<Page>) {
+    pub(super) fn begin_workspace_operation(&mut self, operation: WorkspaceOperation) -> bool {
+        if self.shutdown.is_active() {
+            return false;
+        }
         self.shutdown.active = Some(PendingDeparture {
-            intent: Departure::Import(pages),
+            intent: Departure::Workspace(operation),
             phase: Phase::Starting,
             close_after: false,
         });
+        true
     }
 
     pub(super) fn handle_shutdown(&mut self, ui: &mut egui::Ui) -> bool {
@@ -150,13 +151,17 @@ impl NotionApp {
             Some(Phase::Ready) => {
                 let mut active = self.shutdown.active.take().expect("ready departure");
                 match active.intent {
-                    Departure::Import(ref mut pages) => {
-                        match self.start_import_write(std::mem::take(pages)) {
+                    Departure::Workspace(ref mut operation) => {
+                        match operation.start(self) {
                             Ok(receiver) => {
-                                active.phase = Phase::WritingImport(receiver);
+                                active.phase = Phase::Working(receiver);
                                 self.shutdown.active = Some(active);
                             }
-                            Err(error) => self.finish_import(Err(error.to_string())),
+                            Err(error) => {
+                                if let Departure::Workspace(operation) = active.intent {
+                                    operation.finish(self, Err(error.to_string()));
+                                }
+                            }
                         }
                         ctx.request_repaint();
                     }
@@ -170,26 +175,30 @@ impl NotionApp {
                     }
                 }
             }
-            Some(Phase::WritingImport(receiver)) => match receiver.try_recv() {
+            Some(Phase::Working(receiver)) => match receiver.try_recv() {
                 Ok((client, catalog, result)) => {
                     self.client = client;
                     self.catalog = catalog;
-                    let close = self
-                        .shutdown
-                        .active
-                        .take()
-                        .is_some_and(|active| active.close_after);
-                    self.finish_import(result);
-                    if close {
+                    let active = self.shutdown.active.take().expect("working departure");
+                    if let Departure::Workspace(operation) = active.intent {
+                        operation.finish(self, result);
+                    }
+                    if active.close_after {
                         self.request_close(&ctx);
                     }
                     ctx.request_repaint();
                 }
                 Err(TryRecvError::Empty) => {
-                    egui::CentralPanel::default().show(ui, |ui| {
-                        ui.spinner();
-                        ui.label(crate::i18n::ui_text("Saving imported pages…"));
-                    });
+                    if let Some(PendingDeparture {
+                        intent: Departure::Workspace(operation),
+                        ..
+                    }) = &self.shutdown.active
+                    {
+                        egui::CentralPanel::default().show(ui, |ui| {
+                            ui.spinner();
+                            ui.label(crate::i18n::ui_text(operation.working_label()));
+                        });
+                    }
                     ctx.request_repaint_after(POLL_INTERVAL);
                 }
                 Err(TryRecvError::Disconnected) => {
@@ -266,7 +275,7 @@ impl NotionApp {
             _ => {
                 egui::CentralPanel::default().show(ui, |ui| {
                     let label = match self.shutdown.active.as_ref().map(|active| &active.intent) {
-                        Some(Departure::Import(_)) => "Saving before importing…",
+                        Some(Departure::Workspace(operation)) => operation.waiting_label(),
                         Some(Departure::ChangeClient(_)) => "Saving before changing connection…",
                         _ => "Saving before closing…",
                     };
