@@ -506,3 +506,9 @@ container and scroll policy vary. The composer context is typed, so no
 Use component width tokens for page action menus and settings forms. Apply
 the shared form inset before clamping to the viewport. Error text and icons
 use the active theme's danger color.
+
+
+Use the shared control module for action buttons and menu rows. For an
+icon-only action with a name, use the labeled icon button so the tooltip and
+accessible name agree. The shared controls define focus, hover, pressed
+feedback, and disabled styling.

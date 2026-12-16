@@ -3918,3 +3918,16 @@ fn reviewed_desktop_surfaces_use_layout_tokens_and_themed_errors() {
         assert!(!source.contains(forbidden), "inline UI style: {forbidden}");
     }
 }
+
+#[test]
+fn shared_controls_own_menu_and_icon_interaction() {
+    let controls = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/widgets/controls.rs"),
+    )
+    .expect("shared control implementations");
+    assert!(controls.contains("fn action_button"));
+    assert!(controls.contains("fn menu_button"));
+    assert!(controls.contains("fn labeled_icon_button"));
+    assert!(controls.contains("response.has_focus()"));
+    assert!(controls.contains("response.is_pointer_button_down_on()"));
+}

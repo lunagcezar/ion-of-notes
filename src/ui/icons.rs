@@ -10,70 +10,7 @@ use egui_material_icons::{MaterialIcon, icons};
 use super::constants::STROKE_HAIRLINE;
 use super::palette::Palette;
 
-/// Paint a small icon button with the requested interaction sense. Shared by
-/// the clickable and the draggable variants (DRY).
-fn icon_button_with_sense(
-    ui: &mut egui::Ui,
-    size: f32,
-    palette: &Palette,
-    sense: Sense,
-    draw: impl FnOnce(&egui::Painter, Rect, Color32),
-) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), palette.hover);
-    }
-    let color = if response.hovered() {
-        palette.text
-    } else {
-        palette.muted
-    };
-    draw(ui.painter(), rect, color);
-    response
-}
-
-/// A small clickable icon.
-pub(super) fn icon_button(
-    ui: &mut egui::Ui,
-    size: f32,
-    palette: &Palette,
-    draw: impl FnOnce(&egui::Painter, Rect, Color32),
-) -> egui::Response {
-    icon_button_with_sense(ui, size, palette, Sense::click(), draw)
-}
-
-#[allow(dead_code)]
-/// A small icon that is both clickable and draggable (the block reorder grip).
-pub(super) fn drag_icon_button(
-    ui: &mut egui::Ui,
-    size: f32,
-    palette: &Palette,
-    draw: impl FnOnce(&egui::Painter, Rect, Color32),
-) -> egui::Response {
-    icon_button_with_sense(ui, size, palette, Sense::click_and_drag(), draw)
-}
-
-/// A glyph-only clickable area, used by the tab strip and breadcrumb bar.
-pub(super) fn glyph_button(
-    ui: &mut egui::Ui,
-    size: Vec2,
-    palette: &Palette,
-    draw: impl FnOnce(&egui::Painter, Rect, Color32),
-) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), palette.hover);
-    }
-    let color = if response.hovered() {
-        palette.text
-    } else {
-        palette.muted
-    };
-    draw(ui.painter(), rect, color);
-    response
-}
+pub(super) use super::widgets::{glyph_button, icon_button};
 
 /// The optical icon size used by compact controls. The clamp keeps a 16 px
 /// sidebar row and a 28 px toolbar button visually consistent instead of

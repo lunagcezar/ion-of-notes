@@ -3,7 +3,7 @@
 use super::controls::setting_row;
 use crate::spelling::DictionaryPreferences;
 use crate::ui::commands::Command;
-use crate::ui::constants::{SPACE_8, SPACE_16, SPACE_24};
+use crate::ui::constants::{SPACE_8, SPACE_16};
 use crate::ui::palette::Palette;
 use crate::ui::settings_search::SettingsRow;
 use crate::ui::spellcheck::{DictionaryAction, DictionaryDraft, DictionaryFile};

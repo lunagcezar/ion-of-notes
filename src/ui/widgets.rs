@@ -6,13 +6,19 @@
 
 use egui::{Align2, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2};
 
-use super::icons::{draw_close, draw_glyph_centered, icon_button};
+use super::icons::{draw_close, draw_glyph_centered};
 use super::palette::{Palette, strong_font};
 use crate::ui::constants::{
     DIALOG_RADIUS, DIALOG_WIDE_PADDING, FONT_BODY, FONT_CAPTION, FONT_ROW, FONT_SUBTITLE,
-    MENU_ROW_HEIGHT, MENU_ROW_RADIUS, MENU_TEXT_SIZE, POPOVER_PADDING, POPOVER_RADIUS, ROW_RADIUS,
-    SECTION_LABEL_HEIGHT, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16, SPACE_18,
-    SPACE_20, SPACE_22, SPACE_24, SPACE_28, SPACE_30, SPACE_40, STROKE_HAIRLINE,
+    POPOVER_PADDING, POPOVER_RADIUS, ROW_RADIUS, SECTION_LABEL_HEIGHT, SPACE_6, SPACE_8, SPACE_10,
+    SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_28, SPACE_30,
+    SPACE_40, STROKE_HAIRLINE,
+};
+
+mod controls;
+pub(super) use controls::{
+    ButtonStyle, action_button, animated_icon_tab, glyph_button, icon_button, labeled_icon_button,
+    menu_button, tab_button, tab_button_with_detail, tab_strip,
 };
 
 /// Semantic container surfaces. Components choose the role; the frame owns the
@@ -475,7 +481,7 @@ pub(super) fn dropdown_button(
     width: Option<f32>,
     palette: &Palette,
 ) -> egui::Response {
-    button_with_detail(ui, label, ButtonStyle::Dropdown(width), None, None, palette)
+    action_button(ui, label, ButtonStyle::Dropdown(width), None, palette)
 }
 
 pub(super) fn select_popup<R>(
@@ -516,51 +522,6 @@ pub(super) fn select_option(
     response.clicked()
 }
 
-/// A clickable row with a label and an optional shortcut hint.
-pub(super) fn menu_button(
-    ui: &mut egui::Ui,
-    label: &str,
-    hint: &str,
-    palette: &Palette,
-) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), MENU_ROW_HEIGHT),
-        Sense::click(),
-    );
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(MENU_ROW_RADIUS), palette.hover);
-    }
-    let mut job = egui::text::LayoutJob::simple_singleline(
-        label.to_owned(),
-        FontId::proportional(MENU_TEXT_SIZE),
-        palette.text,
-    );
-    let reserve = if hint.is_empty() { SPACE_10 } else { SPACE_40 };
-    job.wrap.max_width = (rect.width() - SPACE_10 - reserve).max(1.0);
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    let galley = ui.painter().layout_job(job);
-    ui.painter().galley(
-        Pos2::new(
-            rect.left() + SPACE_10,
-            rect.center().y - galley.size().y / 2.0,
-        ),
-        galley,
-        palette.text,
-    );
-    if !hint.is_empty() {
-        ui.painter().text(
-            rect.max + Vec2::new(-SPACE_8, -MENU_ROW_HEIGHT / 2.0),
-            Align2::RIGHT_CENTER,
-            hint,
-            FontId::proportional(FONT_CAPTION),
-            palette.muted,
-        );
-    }
-    response
-}
-
 /// A row with a small on/off pill on the right.
 pub(super) fn toggle_button(
     ui: &mut egui::Ui,
@@ -587,223 +548,4 @@ pub(super) fn toggle_button(
     ui.painter()
         .circle_filled(Pos2::new(knob_x, pill.center().y), SPACE_6, Color32::WHITE);
     response
-}
-
-/// Button sizes and emphasis for content panels and inline toolbars.
-#[derive(Clone, Copy)]
-pub(super) enum ButtonStyle {
-    Tab(bool),
-    AnimatedTab { selected: bool, label_fraction: f32 },
-    Small,
-    Danger,
-    Primary,
-    PrimaryPill,
-    Dropdown(Option<f32>),
-}
-
-pub(super) fn tab_button(
-    ui: &mut egui::Ui,
-    label: &str,
-    selected: bool,
-    icon: Option<egui_material_icons::MaterialIcon>,
-    palette: &Palette,
-) -> egui::Response {
-    tab_button_with_detail(ui, label, selected, icon, None, palette)
-}
-
-pub(super) fn tab_button_with_detail(
-    ui: &mut egui::Ui,
-    label: &str,
-    selected: bool,
-    icon: Option<egui_material_icons::MaterialIcon>,
-    detail: Option<&str>,
-    palette: &Palette,
-) -> egui::Response {
-    button_with_detail(ui, label, ButtonStyle::Tab(selected), icon, detail, palette)
-}
-
-/// Keep the icon fixed as the space available to the label expands.
-pub(super) fn animated_icon_tab(
-    ui: &mut egui::Ui,
-    label: &str,
-    selected: bool,
-    icon: egui_material_icons::MaterialIcon,
-    label_fraction: f32,
-    palette: &Palette,
-) -> egui::Response {
-    action_button(
-        ui,
-        label,
-        ButtonStyle::AnimatedTab {
-            selected,
-            label_fraction,
-        },
-        Some(icon),
-        palette,
-    )
-}
-
-/// Keep one gap between adjacent tabs and between wrapped rows of tabs.
-pub(super) fn tab_strip<R>(ui: &mut egui::Ui, tabs: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(super::constants::TAB_BUTTON_GAP);
-        ui.spacing_mut().interact_size.y = super::constants::TAB_BUTTON_HEIGHT;
-        ui.horizontal_wrapped(tabs).inner
-    })
-    .inner
-}
-
-/// Share native button interaction, padding and a visually centered glyph.
-pub(super) fn action_button(
-    ui: &mut egui::Ui,
-    label: &str,
-    style: ButtonStyle,
-    icon: Option<egui_material_icons::MaterialIcon>,
-    palette: &Palette,
-) -> egui::Response {
-    button_with_detail(ui, label, style, icon, None, palette)
-}
-
-fn button_with_detail(
-    ui: &mut egui::Ui,
-    label: &str,
-    style: ButtonStyle,
-    icon: Option<egui_material_icons::MaterialIcon>,
-    detail: Option<&str>,
-    palette: &Palette,
-) -> egui::Response {
-    use super::constants::{
-        ACTION_BUTTON_RADIUS, BUTTON_CONTENT_GAP, SMALL_BUTTON_HEIGHT, SMALL_BUTTON_ICON,
-        SMALL_BUTTON_PAD_X, SMALL_BUTTON_PAD_Y, TAB_BUTTON_HEIGHT, TAB_BUTTON_PAD_X,
-        TAB_BUTTON_PAD_Y,
-    };
-    let compact = matches!(style, ButtonStyle::Small | ButtonStyle::Danger);
-    let primary = matches!(style, ButtonStyle::Primary | ButtonStyle::PrimaryPill);
-    let selected = matches!(
-        style,
-        ButtonStyle::Tab(true) | ButtonStyle::AnimatedTab { selected: true, .. }
-    );
-    let (height, padding, size, font_size) = if compact {
-        (
-            SMALL_BUTTON_HEIGHT,
-            Vec2::new(SMALL_BUTTON_PAD_X, SMALL_BUTTON_PAD_Y),
-            SMALL_BUTTON_ICON,
-            FONT_CAPTION,
-        )
-    } else {
-        (
-            TAB_BUTTON_HEIGHT,
-            Vec2::new(TAB_BUTTON_PAD_X, TAB_BUTTON_PAD_Y),
-            SPACE_16,
-            FONT_ROW,
-        )
-    };
-    let color = if primary {
-        Color32::WHITE
-    } else if matches!(style, ButtonStyle::Danger) {
-        palette.danger
-    } else if selected || matches!(style, ButtonStyle::Dropdown(_)) {
-        palette.text
-    } else {
-        palette.muted
-    };
-    ui.scope(|ui| {
-        ui.spacing_mut().button_padding = padding;
-        let text = egui::RichText::new(label).size(font_size).color(color);
-        let mut atoms = egui::Atoms::new(());
-        let glyph = |icon| {
-            egui::Atom::from(egui::AtomKind::closure(move |_ui, _args| {
-                egui::IntoSizedResult {
-                    intrinsic_size: Vec2::splat(size),
-                    sized: egui::SizedAtomKind::Paint {
-                        size: Vec2::splat(size),
-                        paint: std::sync::Arc::new(move |ui, args| {
-                            super::icons::draw_material_icon_at_size(
-                                ui.painter(),
-                                args.rect,
-                                icon,
-                                color,
-                                size,
-                            );
-                        }),
-                    },
-                }
-            }))
-        };
-        if let Some(icon) = icon {
-            atoms.push_right(glyph(icon));
-        }
-        if let ButtonStyle::AnimatedTab { label_fraction, .. } = style {
-            if label_fraction > 0.0 {
-                let galley = ui.painter().layout_no_wrap(
-                    label.to_owned(),
-                    FontId::proportional(font_size),
-                    color,
-                );
-                let intrinsic_size = Vec2::new(
-                    ((galley.size().x + BUTTON_CONTENT_GAP) * label_fraction - BUTTON_CONTENT_GAP)
-                        .max(0.0),
-                    galley.size().y,
-                );
-                if intrinsic_size.x > 0.0 {
-                    atoms.push_right(egui::Atom::from(egui::AtomKind::closure(
-                        move |_ui, _args| {
-                            let galley = galley.clone();
-                            egui::IntoSizedResult {
-                                intrinsic_size,
-                                sized: egui::SizedAtomKind::Paint {
-                                    size: intrinsic_size,
-                                    paint: std::sync::Arc::new(move |ui, args| {
-                                        ui.painter().with_clip_rect(args.rect).galley(
-                                            args.rect.min,
-                                            galley.clone(),
-                                            color,
-                                        );
-                                    }),
-                                },
-                            }
-                        },
-                    )));
-                }
-            }
-        } else if !label.is_empty() {
-            atoms.push_right(text);
-        }
-        if let Some(detail) = detail {
-            atoms.push_right(
-                egui::RichText::new(detail)
-                    .size(FONT_CAPTION)
-                    .color(palette.muted),
-            );
-        }
-        let mut button = egui::Button::new(atoms).gap(BUTTON_CONTENT_GAP);
-        if matches!(style, ButtonStyle::Dropdown(_)) {
-            button = button.right_text(glyph(egui_material_icons::icons::ICON_EXPAND_MORE));
-        }
-        if primary {
-            button = button.fill(palette.accent);
-        }
-        let radius = if matches!(
-            style,
-            ButtonStyle::Tab(_) | ButtonStyle::AnimatedTab { .. } | ButtonStyle::PrimaryPill
-        ) {
-            (height / 2.0) as u8
-        } else {
-            ACTION_BUTTON_RADIUS
-        };
-        let dropdown = matches!(style, ButtonStyle::Dropdown(_));
-        if let ButtonStyle::Dropdown(Some(width)) = style {
-            button = button.min_size(Vec2::new((width - 2.0 * padding.x).max(0.0), height));
-        } else {
-            button = button.min_size(Vec2::new(0.0, height));
-        }
-        ui.add(
-            button
-                .truncate()
-                .selected(selected)
-                .frame_when_inactive(primary || selected || dropdown)
-                .corner_radius(CornerRadius::same(radius)),
-        )
-    })
-    .inner
 }

@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Shared button and menu controls - spec-235
+
+- Share icon and menu interaction feedback, including keyboard focus, and support labeled icon controls.
+
 ### Design token compliance - spec-234
 
 - Centralize reviewed menu and form sizes, spacing, and error colors.

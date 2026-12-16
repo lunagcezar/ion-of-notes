@@ -6,7 +6,8 @@ use egui::{Align2, Vec2};
 use super::super::commands::{Command, WorkspaceDialogMode};
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
-use super::super::widgets::{popover_frame, primary_button_auto};
+use super::super::widgets::{ButtonStyle, action_button, labeled_icon_button, popover_frame};
+use crate::ui::icons::draw_close;
 
 pub(crate) fn render_workspace_dialog(
     ctx: &egui::Context,
@@ -47,16 +48,14 @@ pub(crate) fn render_workspace_dialog(
                         .color(palette.text),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                egui::RichText::new("×")
-                                    .size(metrics::FONT_CLOSE)
-                                    .color(palette.muted),
-                            )
-                            .frame(false),
-                        )
-                        .clicked()
+                    if labeled_icon_button(
+                        ui,
+                        metrics::SPACE_22,
+                        &crate::i18n::ui_text("Close"),
+                        palette,
+                        draw_close,
+                    )
+                    .clicked()
                     {
                         commands.push(Command::CloseWorkspaceDialog);
                     }
@@ -110,7 +109,7 @@ pub(crate) fn render_workspace_dialog(
             }
             ui.add_space(metrics::SECTION_GAP);
             ui.horizontal(|ui| {
-                if ui.add(primary_button_auto(action, palette)).clicked()
+                if action_button(ui, action, ButtonStyle::Primary, None, palette).clicked()
                     && !view.workspace_name.trim().is_empty()
                 {
                     commands.push(Command::ConfirmWorkspaceDialog);
