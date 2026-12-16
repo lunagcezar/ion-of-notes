@@ -158,13 +158,28 @@ impl Page {
     /// All block text joined into one searchable string. Child-page marker
     /// blocks store a page id, not prose, so they never contribute (spec-165).
     pub fn plain_text(&self) -> String {
+        self.plain_text_chars().collect()
+    }
+
+    /// Return at most the specified number of Unicode scalar values.
+    pub fn plain_text_prefix(&self, max_chars: usize) -> String {
+        self.plain_text_chars().take(max_chars).collect()
+    }
+
+    fn plain_text_chars(&self) -> impl Iterator<Item = char> {
         self.blocks
             .iter()
-            .filter(|b| !b.kind.is_divider() && !b.kind.is_child_page())
-            .map(Block::plain_text)
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ")
+            .filter(|block| !block.kind.is_divider() && !block.kind.is_child_page())
+            .filter_map(|block| {
+                let mut fragments = block
+                    .plain_text_fragments()
+                    .filter(|fragment| !fragment.is_empty())
+                    .peekable();
+                fragments.peek()?;
+                Some(fragments.flat_map(str::chars))
+            })
+            .enumerate()
+            .flat_map(|(index, chars)| (index > 0).then_some(' ').into_iter().chain(chars))
     }
 
     /// Append a subpage marker after the current last block.

@@ -483,8 +483,7 @@ pub(super) fn render_switcher(
                                         strong_font(metrics::SPACE_22),
                                         palette.text,
                                     );
-                                    let snippet: String =
-                                        page.plain_text().chars().take(220).collect();
+                                    let snippet = page.plain_text_prefix(220);
                                     let mut y = card.min.y + 174.0;
                                     for line in wrap_text(&snippet, 44) {
                                         ui.painter().text(

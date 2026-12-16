@@ -35,7 +35,7 @@ mod settings;
 mod sharing;
 mod tabs;
 mod workspace;
-use super::edit_queue::{execute_plan_report, plan_for};
+use super::edit_queue::{CommitPlan, execute_plan_report, plan_for};
 use super::view::{SearchView, ServerView, SettingsView, SharingView, ViewState};
 
 pub(super) fn set_block_text(blocks: &mut [Block], block_id: &str, text: &str) -> bool {
@@ -541,7 +541,9 @@ impl NotionApp {
             self.save_error = None;
             self.last_committed = self.workspace.clone();
             self.pending_edits.flushed();
-            self.persist_catalog();
+            if matches!(plan, CommitPlan::Replace) || self.catalog_save_failed {
+                self.persist_catalog();
+            }
         }
     }
 

@@ -262,15 +262,19 @@ impl Block {
 
     /// Plain text from the compatibility field, falling back to rich text.
     pub fn plain_text(&self) -> String {
-        if self.text.is_empty() && !self.rich_text.is_empty() {
-            self.rich_text
-                .iter()
-                .map(RichText::plain_text)
-                .collect::<Vec<_>>()
-                .join("")
-        } else {
-            self.text.clone()
-        }
+        self.plain_text_fragments().collect()
+    }
+
+    pub(super) fn plain_text_fragments(&self) -> impl Iterator<Item = &str> {
+        let use_rich_text = self.text.is_empty();
+        (!use_rich_text)
+            .then_some(self.text.as_str())
+            .into_iter()
+            .chain(
+                self.rich_text
+                    .iter()
+                    .filter_map(move |span| use_rich_text.then(|| span.plain_text())),
+            )
     }
 
     /// Update the compatibility text and reset stale spans only when the text

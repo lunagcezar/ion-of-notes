@@ -66,7 +66,7 @@ impl NotionApp {
                 .map(|page| SearchResult {
                     page_id: page.id.clone(),
                     page_title: page.title.clone(),
-                    snippet: page.plain_text(),
+                    snippet: page.plain_text_prefix(220),
                     score: 0,
                 })
                 .collect())

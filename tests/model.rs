@@ -1035,3 +1035,25 @@ fn sidebar_home_can_be_restored_and_a_preset_tab_can_be_reset() {
     assert_eq!(layout.tabs[0].id, "workspace");
     assert_eq!(layout.active_tab, "workspace");
 }
+
+#[test]
+fn page_preview_bounds_unicode_and_rich_text() {
+    use ion_of_notes::model::RichText;
+
+    let mut page = Workspace::seed("preview").pages.remove(0);
+    let mut rich = Block::new("rich", BlockKind::Paragraph, "");
+    rich.rich_text = vec![RichText::text("ação"), RichText::text(" 🌱")];
+    page.blocks = vec![
+        Block::new("marker", BlockKind::ChildPage, "hidden-id"),
+        Block::new("empty", BlockKind::Paragraph, ""),
+        rich,
+        Block::new("more", BlockKind::Paragraph, "continua".repeat(4096)),
+    ];
+    assert_eq!(page.plain_text_prefix(0), "");
+    assert_eq!(page.plain_text_prefix(2), "aç");
+    assert_eq!(page.plain_text_prefix(9), "ação 🌱 co");
+    assert_eq!(
+        page.plain_text_prefix(220),
+        page.plain_text().chars().take(220).collect::<String>()
+    );
+}

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 241: Bound desktop page previews and skip catalog rewrites after ordinary page patches.
+
 - Spec 240: Report desktop save failures and retain acknowledged page writes when retrying a partially successful batch.
 
 ### Desktop accessibility regression - spec-239
