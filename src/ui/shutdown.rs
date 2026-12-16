@@ -1,7 +1,7 @@
 //! Coordinate save confirmation before closing or changing transports.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::app::NotionApp;
 use crate::app::{DesktopApi, desktop_session::ServerConnection};
@@ -32,9 +32,10 @@ struct PendingDeparture {
 }
 
 enum Phase {
-    Saving(Instant),
+    Starting,
+    Saving(f64),
     WaitingForLocal {
-        deadline: Instant,
+        deadline: f64,
         result: Receiver<std::io::Result<Option<DurableRevision>>>,
     },
     Failed(String),
@@ -72,7 +73,7 @@ impl NotionApp {
             let phase = if self.has_unexported_temporary_edits() {
                 Phase::ConfirmTemporaryDiscard
             } else {
-                Phase::Saving(Instant::now() + SAVE_DEADLINE)
+                Phase::Starting
             };
             self.shutdown.active = Some(PendingDeparture {
                 intent: Departure::Close,
@@ -86,7 +87,7 @@ impl NotionApp {
         if !self.shutdown.is_active() {
             self.shutdown.active = Some(PendingDeparture {
                 intent: Departure::ChangeClient(transition),
-                phase: Phase::Saving(Instant::now() + SAVE_DEADLINE),
+                phase: Phase::Starting,
             });
         }
     }
@@ -175,8 +176,7 @@ impl NotionApp {
                     }
                     ctx.request_repaint();
                 } else if retry_catalog {
-                    self.shutdown
-                        .set_phase(Phase::Saving(Instant::now() + SAVE_DEADLINE));
+                    self.shutdown.set_phase(Phase::Starting);
                     ctx.request_repaint();
                 }
             }
@@ -199,6 +199,10 @@ impl NotionApp {
     }
 
     fn advance_shutdown(&mut self, now: f64) {
+        if matches!(self.shutdown.phase(), Some(Phase::Starting)) {
+            self.shutdown
+                .set_phase(Phase::Saving(now + SAVE_DEADLINE.as_secs_f64()));
+        }
         match self.shutdown.phase() {
             Some(Phase::Saving(deadline)) => {
                 let deadline = *deadline;
@@ -209,7 +213,7 @@ impl NotionApp {
                     self.shutdown.set_phase(Phase::Ready);
                     return;
                 }
-                if !self.check_shutdown_deadline(deadline) {
+                if !self.check_shutdown_deadline(now, deadline) {
                     return;
                 }
                 if let Some(error) = &self.saves.request_error {
@@ -269,7 +273,7 @@ impl NotionApp {
                         )));
                     }
                     Err(TryRecvError::Empty) => {
-                        self.check_shutdown_deadline(deadline);
+                        self.check_shutdown_deadline(now, deadline);
                     }
                 }
             }
@@ -277,8 +281,8 @@ impl NotionApp {
         }
     }
 
-    fn check_shutdown_deadline(&mut self, deadline: Instant) -> bool {
-        if Instant::now() < deadline {
+    fn check_shutdown_deadline(&mut self, now: f64, deadline: f64) -> bool {
+        if now < deadline {
             return true;
         }
         self.shutdown.set_phase(Phase::Failed(crate::i18n::ui_text(

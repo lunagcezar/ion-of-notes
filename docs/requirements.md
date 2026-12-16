@@ -799,3 +799,6 @@ its storage result before returning.
 Closing the viewport and changing the client share one pending save flow.
 A close request takes precedence over a connection change that is still
 waiting for storage. Coalescing undo entries does not delay autosave.
+
+A stalled structural save leaves the viewport responsive. When the
+departure deadline expires, the viewport stays open and offers recovery.

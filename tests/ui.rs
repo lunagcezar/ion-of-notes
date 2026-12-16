@@ -4167,6 +4167,156 @@ fn commit_report_preserves_acknowledged_pages_and_failed_request() {
 }
 
 #[test]
+fn structural_save_keeps_frames_responsive_and_close_has_a_deadline() {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::model::WorkspaceCatalog;
+    use std::time::{Duration, Instant};
+
+    let folder = common::temp_dir("structural-close");
+    let catalog_path = folder.join("workspaces.json");
+    let workspace = Workspace::seed("Workspace before the edit");
+    let catalog = WorkspaceCatalog::new(workspace.clone());
+    ion_of_notes::store::save_catalog(&catalog_path, &catalog).unwrap();
+
+    let (store, release) = common::paused_workspace_store();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_store(
+        workspace.clone(),
+        store,
+    ))));
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+        &creation,
+        None,
+        client,
+        workspace,
+        Some(catalog),
+        Some(catalog_path.clone()),
+    );
+    app.open_server_login("http://127.0.0.1:1".into());
+    let clock = std::cell::Cell::new(0.0);
+    let close_requested = std::cell::Cell::new(false);
+    let mut render = |events| {
+        clock.set(clock.get() + 0.25);
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1320.0, 930.0),
+            )),
+            events,
+            time: Some(clock.get()),
+            ..Default::default()
+        };
+        if close_requested.replace(false) {
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .events
+                .push(egui::ViewportEvent::Close);
+        }
+        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
+        output.textures_delta.clear();
+        output
+    };
+    render(vec![]);
+    let server_settings = render(vec![]);
+    click_preview(&mut render, preview_text(&server_settings, "General"));
+    let general = render(vec![]);
+    let name = general
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Workspace before the edit"))
+        .find(|text| text.pos.x > 350.0 && text.pos.y > 100.0)
+        .expect("workspace name input");
+    click_preview(&mut render, name.pos + name.galley.rect.center().to_vec2());
+    let select_all = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    render(vec![
+        egui::Event::ModifiersChanged(select_all),
+        egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: select_all,
+        },
+        egui::Event::Text("Workspace after the edit".into()),
+    ]);
+    render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    let saving = render(vec![]);
+    preview_text(&saving, "Saving local changes…");
+    let read_catalog = || -> WorkspaceCatalog {
+        serde_json::from_slice(&std::fs::read(&catalog_path).unwrap()).unwrap()
+    };
+    assert_eq!(
+        read_catalog().active().unwrap().name,
+        "Workspace before the edit"
+    );
+
+    close_requested.set(true);
+    let pending = render(vec![]);
+    assert!(
+        pending.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::CancelClose)
+    );
+    clock.set(clock.get() + 31.0);
+    let failed = render(vec![]);
+    assert!(
+        !failed.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::Close)
+    );
+    let (keep, _) = failed
+        .platform_output
+        .accesskit_update
+        .unwrap()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| node.label() == Some("Keep editing"))
+        .expect("a timed-out close must offer recovery");
+    render(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node: keep,
+        data: None,
+    })]);
+
+    release.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while read_catalog().active().unwrap().name != "Workspace after the edit" {
+        render(vec![]);
+        assert!(
+            Instant::now() < deadline,
+            "the acknowledged snapshot did not reach the catalog"
+        );
+        std::thread::yield_now();
+    }
+    close_requested.set(true);
+    let mut output = render(vec![]);
+    while !output.viewport_output[&egui::ViewportId::ROOT]
+        .commands
+        .contains(&egui::ViewportCommand::Close)
+    {
+        output = render(vec![]);
+        assert!(
+            Instant::now() < deadline,
+            "the recovered workspace remained open"
+        );
+        std::thread::yield_now();
+    }
+    common::remove(&catalog_path);
+    let _ = std::fs::remove_dir(&folder);
+}
+
+#[test]
 fn viewport_close_waits_for_a_queued_local_write() {
     use ion_of_notes::app::DesktopApi;
     use std::time::{Duration, Instant};
