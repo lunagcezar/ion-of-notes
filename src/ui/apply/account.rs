@@ -2,7 +2,6 @@
 
 use super::super::account::{AccountAction, AccountOutcome};
 use super::super::app::NotionApp;
-use crate::ui::commands::ServerCommand;
 
 impl NotionApp {
     pub(super) fn start_account_action(&mut self, action: AccountAction) {
@@ -22,7 +21,8 @@ impl NotionApp {
 
     fn apply_account_outcome(&mut self, outcome: AccountOutcome) {
         if outcome == AccountOutcome::Deleted {
-            self.apply_server(ServerCommand::DisconnectServer);
+            // Account deletion already invalidated the current credentials.
+            self.install_disconnected_session();
             self.settings.page = "Server".into();
             self.server.status = Some(crate::ui::server_status::ServerStatus::AccountDeleted);
         }

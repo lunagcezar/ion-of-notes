@@ -614,3 +614,5 @@ eo:
   ui_restore_local_storage_before_changing_workspaces: "Restarigu la lokan konservadon antaŭ ŝanĝi laborspacon."
   ui_temporary_changes_will_be_lost: "Provizoraj ŝanĝoj perdiĝos."
   ui_close_and_discard_temporary_changes: "Fermi kaj forĵeti provizorajn ŝanĝojn"
+  ui_saving_before_changing_connection: "Konservante antaŭ ŝanĝo de konekto…"
+  ui_connection_change_canceled_your_current_workspace_is_still_open: "Ŝanĝo de konekto nuligita. Via nuna laborspaco restas malfermita."

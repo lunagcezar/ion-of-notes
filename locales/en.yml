@@ -614,3 +614,5 @@ en:
   ui_restore_local_storage_before_changing_workspaces: "Restore local storage before changing workspaces."
   ui_temporary_changes_will_be_lost: "Temporary changes will be lost."
   ui_close_and_discard_temporary_changes: "Close and discard temporary changes"
+  ui_saving_before_changing_connection: "Saving before changing connection…"
+  ui_connection_change_canceled_your_current_workspace_is_still_open: "Connection change canceled. Your current workspace is still open."

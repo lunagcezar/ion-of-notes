@@ -4,11 +4,16 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use super::app::NotionApp;
-use crate::app::DesktopApi;
+use crate::app::{DesktopApi, desktop_session::ServerConnection};
 use crate::server::DurableRevision;
 
 const SAVE_DEADLINE: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(30);
+
+pub(super) enum ClientTransition {
+    Connect(Box<ServerConnection>),
+    Disconnect,
+}
 
 #[derive(Default)]
 pub(super) enum Shutdown {
@@ -44,8 +49,15 @@ impl NotionApp {
         }
     }
 
+    pub(in crate::ui) fn begin_client_transition(&mut self, transition: ClientTransition) {
+        if !self.shutdown.is_active() {
+            self.client_transition = Some(transition);
+            self.shutdown = Shutdown::Saving(Instant::now() + SAVE_DEADLINE);
+        }
+    }
+
     pub(super) fn handle_shutdown(&mut self, ui: &mut egui::Ui) -> bool {
-        if self.screenshot.is_some() {
+        if self.screenshot.is_some() && self.client_transition.is_none() {
             return false;
         }
         let ctx = ui.ctx().clone();
@@ -64,7 +76,14 @@ impl NotionApp {
         self.poll_remote(now);
         self.advance_shutdown(now);
         match &self.shutdown {
-            Shutdown::Ready => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Shutdown::Ready => match self.client_transition.take() {
+                Some(transition) => {
+                    self.shutdown = Shutdown::Idle;
+                    self.finish_client_transition(transition);
+                    ctx.request_repaint();
+                }
+                None => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            },
             Shutdown::ConfirmTemporaryDiscard => {
                 use crate::i18n::ui_text;
                 let (keep_editing, export, discard) = egui::CentralPanel::default()
@@ -100,12 +119,21 @@ impl NotionApp {
                     })
                     .inner;
                 if keep_editing {
+                    if self.client_transition.take().is_some() {
+                        self.cancel_client_transition_status();
+                    }
                     self.shutdown = Shutdown::Idle;
+                    ctx.request_repaint();
                 }
             }
             _ => {
                 egui::CentralPanel::default().show(ui, |ui| {
-                    ui.label(crate::i18n::ui_text("Saving before closing…"));
+                    let label = if self.client_transition.is_some() {
+                        "Saving before changing connection…"
+                    } else {
+                        "Saving before closing…"
+                    };
+                    ui.label(crate::i18n::ui_text(label));
                 });
                 ctx.request_repaint_after(POLL_INTERVAL);
             }

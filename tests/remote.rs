@@ -622,6 +622,17 @@ async fn directory_failure_is_distinct_from_an_empty_successful_retry() {
 #[cfg(feature = "desktop")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn closing_during_a_remote_write_saves_the_newer_edit() {
+    departing_during_a_remote_write(false).await;
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disconnecting_during_a_remote_write_saves_the_newer_edit() {
+    departing_during_a_remote_write(true).await;
+}
+
+#[cfg(feature = "desktop")]
+async fn departing_during_a_remote_write(disconnect: bool) {
     use axum::{extract::Request, http::Method, middleware::Next};
     use std::sync::{
         Arc,
@@ -629,20 +640,6 @@ async fn closing_during_a_remote_write_saves_the_newer_edit() {
     };
     use std::time::Instant;
     use tokio::sync::Notify;
-
-    fn title_center(shape: &egui::Shape, label: &str) -> Option<(f32, egui::Pos2)> {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes
-                .iter()
-                .filter_map(|child| title_center(child, label))
-                .max_by(|a, b| a.0.total_cmp(&b.0)),
-            egui::Shape::Text(text) if text.galley.text() == label => Some((
-                text.galley.size().y,
-                text.pos + text.galley.rect.center().to_vec2(),
-            )),
-            _ => None,
-        }
-    }
 
     let entered = Arc::new(AtomicBool::new(false));
     let release = Arc::new(Notify::new());
@@ -669,87 +666,103 @@ async fn closing_during_a_remote_write_saves_the_newer_edit() {
     ));
     let (base, server) = start_router(app).await;
     let finished_base = base.clone();
+    let profile = common::temp_dir("remote-departure");
+    let workspace_path = profile.join("workspace.json");
+    let collab_path = profile.join("collab.json");
     let test_release = Arc::clone(&release);
     let desktop = tokio::task::spawn_blocking(move || {
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
         let mut frame = eframe::Frame::_new_kittest();
-        let mut desktop = ion_of_notes::ui::NotionApp::with_client(
+        let mut desktop = ion_of_notes::ui::NotionApp::with_desktop_session(
             &creation,
             None,
-            remote_client(&base),
-            workspace,
+            ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
         );
+        desktop.connect_server_with_token(base, "owner-token".into());
         let mut time = 0.0;
-        let mut render = |events, close| {
-            time += 0.5;
-            let mut input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1060.0, 700.0),
-                )),
-                time: Some(time),
-                events,
-                ..Default::default()
-            };
-            if close {
-                input
-                    .viewports
-                    .get_mut(&egui::ViewportId::ROOT)
-                    .unwrap()
-                    .events
-                    .push(egui::ViewportEvent::Close);
+        {
+            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !frame_shows(&render(vec![], false), "Remote close title") {
+                assert!(
+                    Instant::now() < deadline,
+                    "the remote workspace did not open"
+                );
+                std::thread::yield_now();
             }
-            let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut desktop, ui, &mut frame));
-            output.textures_delta.clear();
-            output
-        };
-        render(vec![], false);
-        let initial = render(vec![], false);
-        let (_, position) = initial
-            .shapes
-            .iter()
-            .filter_map(|shape| title_center(&shape.shape, "Remote close title"))
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .expect("visible title");
-        for pressed in [true, false] {
+            let initial = render(vec![], false);
+            let (_, position) = initial
+                .shapes
+                .iter()
+                .filter_map(|shape| title_center(&shape.shape, "Remote close title"))
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .expect("visible title");
+            for pressed in [true, false] {
+                render(
+                    vec![
+                        egui::Event::PointerMoved(position),
+                        egui::Event::PointerButton {
+                            pos: position,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    false,
+                );
+            }
             render(
                 vec![
-                    egui::Event::PointerMoved(position),
-                    egui::Event::PointerButton {
-                        pos: position,
-                        button: egui::PointerButton::Primary,
-                        pressed,
+                    egui::Event::Key {
+                        key: egui::Key::End,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
                         modifiers: egui::Modifiers::NONE,
                     },
+                    egui::Event::Text(" first".into()),
                 ],
                 false,
             );
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while !entered.load(Ordering::SeqCst) {
+                render(vec![], false);
+                assert!(Instant::now() < deadline, "the first edit was never sent");
+                std::thread::yield_now();
+            }
+
+            let changed = render(vec![egui::Event::Text(" second".into())], false);
+            assert!(changed.shapes.iter().any(|shape| {
+                title_center(&shape.shape, "Remote close title first second").is_some()
+            }));
         }
-        render(
-            vec![
-                egui::Event::Key {
-                    key: egui::Key::End,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers: egui::Modifiers::NONE,
-                },
-                egui::Event::Text(" first".into()),
-            ],
-            false,
-        );
-        let deadline = Instant::now() + Duration::from_secs(4);
-        while !entered.load(Ordering::SeqCst) {
-            render(vec![], false);
-            assert!(Instant::now() < deadline, "the first edit was never sent");
-            std::thread::yield_now();
+        if disconnect {
+            desktop.request_server_disconnect();
+            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let before = render(vec![], false);
+            assert!(frame_shows(&before, "Saving before changing connection…"));
+            assert!(
+                !before.viewport_output[&egui::ViewportId::ROOT]
+                    .commands
+                    .contains(&egui::ViewportCommand::Close)
+            );
+            test_release.notify_one();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let output = render(vec![], false);
+                if frame_shows(&output, "Home") {
+                    return;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "disconnect did not install the local workspace"
+                );
+                std::thread::yield_now();
+            }
         }
 
-        let changed = render(vec![egui::Event::Text(" second".into())], false);
-        assert!(changed.shapes.iter().any(|shape| {
-            title_center(&shape.shape, "Remote close title first second").is_some()
-        }));
+        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
         let closing = render(vec![], true);
         let commands = &closing.viewport_output[&egui::ViewportId::ROOT].commands;
         assert!(commands.contains(&egui::ViewportCommand::CancelClose));
@@ -783,6 +796,121 @@ async fn closing_during_a_remote_write_saves_the_newer_edit() {
     })
     .await;
     server.abort();
+    for name in ["workspace.json", "collab.json", "workspaces.json"] {
+        common::remove(&profile.join(name));
+    }
+    let _ = std::fs::remove_dir(&profile);
     desktop.unwrap();
     assert_eq!(observed.unwrap(), "Remote close title first second");
+}
+
+#[cfg(feature = "desktop")]
+fn render_remote_frame<'a>(
+    ctx: &'a egui::Context,
+    desktop: &'a mut ion_of_notes::ui::NotionApp,
+    frame: &'a mut eframe::Frame,
+    time: &'a mut f64,
+) -> impl FnMut(Vec<egui::Event>, bool) -> egui::FullOutput + 'a {
+    move |events, close| {
+        *time += 0.5;
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1060.0, 700.0),
+            )),
+            time: Some(*time),
+            events,
+            ..Default::default()
+        };
+        if close {
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .events
+                .push(egui::ViewportEvent::Close);
+        }
+        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(desktop, ui, frame));
+        output.textures_delta.clear();
+        output
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn title_center(shape: &egui::Shape, label: &str) -> Option<(f32, egui::Pos2)> {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes
+            .iter()
+            .filter_map(|child| title_center(child, label))
+            .max_by(|a, b| a.0.total_cmp(&b.0)),
+        egui::Shape::Text(text) if text.galley.text() == label => Some((
+            text.galley.size().y,
+            text.pos + text.galley.rect.center().to_vec2(),
+        )),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn frame_shows(output: &egui::FullOutput, label: &str) -> bool {
+    output
+        .shapes
+        .iter()
+        .any(|shape| title_center(&shape.shape, label).is_some())
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connecting_waits_for_a_queued_local_write() {
+    use std::time::Instant;
+
+    let mut remote = Workspace::seed("Incoming server");
+    remote.settings.landing_page = Some("p-home".into());
+    remote.page_mut("p-home").unwrap().title = "Incoming server title".into();
+    let (url, server) = start_server(WorkspaceServer::new(remote)).await;
+    let desktop = tokio::task::spawn_blocking(move || {
+        let (store, release) = common::paused_workspace_store();
+        let mut local = WorkspaceServer::with_store(Workspace::seed("Local profile"), store);
+        local.enable_async_persistence();
+        let mut client = Client::new(DesktopApi::Local(Box::new(local)));
+        let mut page = client.get_page("p-home").unwrap();
+        page.title = "Pending local title".into();
+        client.update_page(&page).unwrap();
+        let workspace = client.workspace().unwrap();
+
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop =
+            ion_of_notes::ui::NotionApp::with_client(&creation, None, client, workspace);
+        desktop.connect_server_with_token(url, "owner-token".into());
+        let mut time = 0.0;
+        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let output = render(vec![], false);
+            assert!(!frame_shows(&output, "Incoming server title"));
+            if frame_shows(&output, "Saving before changing connection…") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "connection did not wait for the local write"
+            );
+            std::thread::yield_now();
+        }
+
+        release.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !frame_shows(&render(vec![], false), "Incoming server title") {
+            assert!(
+                Instant::now() < deadline,
+                "the acknowledged connection was not installed"
+            );
+            std::thread::yield_now();
+        }
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
 }

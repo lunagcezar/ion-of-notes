@@ -72,3 +72,26 @@ pub fn list_data<T: DeserializeOwned>(response: &ApiResponse) -> ListResponse<T>
     let envelope: Envelope<ListResponse<T>> = serde_json::from_str(&response.body).unwrap();
     envelope.data.expect("list envelope has no data")
 }
+
+#[cfg(feature = "desktop")]
+pub fn paused_workspace_store() -> (
+    impl ion_of_notes::store::WorkspaceStore,
+    std::sync::mpsc::Sender<()>,
+) {
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+
+    struct PausedStore(Mutex<mpsc::Receiver<()>>);
+    impl ion_of_notes::store::WorkspaceStore for PausedStore {
+        fn persist(&self, _: &ion_of_notes::model::Workspace) -> std::io::Result<()> {
+            self.0
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(15))
+                .map_err(std::io::Error::other)
+        }
+    }
+
+    let (release, blocked) = mpsc::channel();
+    (PausedStore(Mutex::new(blocked)), release)
+}

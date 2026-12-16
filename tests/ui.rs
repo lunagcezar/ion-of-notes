@@ -4085,24 +4085,11 @@ fn commit_report_preserves_acknowledged_pages_and_failed_request() {
 #[test]
 fn viewport_close_waits_for_a_queued_local_write() {
     use ion_of_notes::app::DesktopApi;
-    use ion_of_notes::store::WorkspaceStore;
-    use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};
 
-    struct PausedStore(Mutex<Receiver<()>>);
-    impl WorkspaceStore for PausedStore {
-        fn persist(&self, _: &Workspace) -> std::io::Result<()> {
-            self.0
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(3))
-                .map_err(std::io::Error::other)
-        }
-    }
-
-    let (release, blocked) = channel();
+    let (store, release) = common::paused_workspace_store();
     let workspace = Workspace::seed("Close while saving");
-    let mut server = WorkspaceServer::with_store(workspace, PausedStore(Mutex::new(blocked)));
+    let mut server = WorkspaceServer::with_store(workspace, store);
     server.enable_async_persistence();
     let mut client = Client::new(DesktopApi::Local(Box::new(server)));
     let mut page = client.get_page("p-home").unwrap();

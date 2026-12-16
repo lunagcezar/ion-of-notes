@@ -6,6 +6,7 @@ use super::super::app::NotionApp;
 use super::super::commands::ServerCommand;
 use crate::app::desktop_session::{DesktopSession, DesktopStorageMode};
 use crate::ui::server_status::ServerStatus;
+use crate::ui::shutdown::ClientTransition;
 
 impl NotionApp {
     fn remote_rest(&self) -> Option<crate::remote::RemoteRest> {
@@ -104,17 +105,7 @@ impl NotionApp {
                     ));
                     return;
                 }
-                let remembered = self.desktop_session.remember(&connection);
-                self.replace_client(
-                    connection.client,
-                    connection.workspace,
-                    DesktopStorageMode::Remote,
-                );
-                self.server.connected = true;
-                self.server.status = Some(ServerStatus::Connected(connection.url));
-                if let Err(error) = remembered {
-                    self.server.status = Some(ServerStatus::SaveRemembered(error.to_string()));
-                }
+                self.begin_client_transition(ClientTransition::Connect(Box::new(connection)));
             }
             Err(error) => {
                 self.server.status = Some(ServerStatus::RequestFailed(error));
@@ -217,22 +208,55 @@ impl NotionApp {
                     self.start_server_connect(url, email, Some(password), None);
                 }
             }
-            ServerCommand::DisconnectServer => {
-                let session_error = self.desktop_session.forget().err();
-                let local = self.desktop_session.open_local();
-                self.install_local_session(local);
-                self.server.busy = false;
-                self.server.connected = false;
-                self.server.credentials.password.clear();
-                self.server.status = Some(match session_error {
-                    Some(error) => {
-                        self.settings.open = true;
-                        self.settings.page = "Server".into();
-                        ServerStatus::RemoveRemembered(error.to_string())
-                    }
-                    None => ServerStatus::LocalWorkspace,
-                });
-            }
+            ServerCommand::DisconnectServer => self.request_server_disconnect(),
         }
+    }
+
+    /// Disconnect after confirming all work owned by the departing client.
+    pub fn request_server_disconnect(&mut self) {
+        self.invalidate_connection_request();
+        self.begin_client_transition(ClientTransition::Disconnect);
+    }
+
+    pub(in crate::ui) fn finish_client_transition(&mut self, transition: ClientTransition) {
+        match transition {
+            ClientTransition::Connect(connection) => {
+                let remembered = self.desktop_session.remember(&connection);
+                self.replace_client(
+                    connection.client,
+                    connection.workspace,
+                    DesktopStorageMode::Remote,
+                );
+                self.server.connected = true;
+                self.server.status = Some(ServerStatus::Connected(connection.url));
+                if let Err(error) = remembered {
+                    self.server.status = Some(ServerStatus::SaveRemembered(error.to_string()));
+                }
+            }
+            ClientTransition::Disconnect => self.install_disconnected_session(),
+        }
+    }
+
+    pub(in crate::ui) fn cancel_client_transition_status(&mut self) {
+        self.server.status = Some(ServerStatus::RequestFailed(crate::i18n::ui_text(
+            "Connection change canceled. Your current workspace is still open.",
+        )));
+    }
+
+    pub(super) fn install_disconnected_session(&mut self) {
+        let session_error = self.desktop_session.forget().err();
+        let local = self.desktop_session.open_local();
+        self.install_local_session(local);
+        self.server.busy = false;
+        self.server.connected = false;
+        self.server.credentials.password.clear();
+        self.server.status = Some(match session_error {
+            Some(error) => {
+                self.settings.open = true;
+                self.settings.page = "Server".into();
+                ServerStatus::RemoveRemembered(error.to_string())
+            }
+            None => ServerStatus::LocalWorkspace,
+        });
     }
 }

@@ -778,3 +778,7 @@ temporary workspace, explains that edits are in memory and offers a
 recovery export to a new file. Closing with unexported changes requires
 an explicit discard. Retrying storage cannot replace those edits until
 they have been exported.
+
+The desktop waits for the current workspace's save acknowledgment before
+connecting to another server or returning to the local profile. A failed
+acknowledgment keeps the current connection available for recovery.
