@@ -25,10 +25,13 @@ pub const MAX_VERSIONS_PER_PAGE: usize = 50;
 pub const MAX_CHANGES: usize = 10_000;
 
 mod export;
+mod page_snapshot;
 
 pub use export::{
     export_tree, export_workspace_content, page_markdown, people_csv, people_markdown,
 };
+
+pub use page_snapshot::PageSnapshot;
 
 /// Role of an account inside a workspace. Mirrors the "Membership Type" field
 /// of a People entry (e.g. "Workspace owner").
@@ -204,7 +207,7 @@ pub struct PageVersion {
     pub title: String,
     pub actor: String,
     pub updated_at: String,
-    pub snapshot: Arc<String>,
+    pub snapshot: Arc<PageSnapshot>,
 }
 
 /// A page of the sync log: all changes after a cursor plus the new cursor.
@@ -546,7 +549,7 @@ impl CollabState {
 
     /// Store a page snapshot in version history.
     pub fn record_version(&mut self, page: &crate::model::Page, actor: &str) {
-        let snapshot = Arc::new(serde_json::to_string(page).unwrap_or_default());
+        let snapshot = Arc::new(PageSnapshot::record(page));
         let version = self
             .versions
             .iter()

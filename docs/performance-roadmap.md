@@ -281,3 +281,20 @@ single-sample 50,000-block workspace serialization and deserialization
 were slower in this run, at 44.9 ms and 159.1 ms respectively, versus
 31.7 ms and 111.8 ms in the baseline. Encoded sizes stayed the same.
 History retained the same byte count and is measured separately.
+
+
+### 3.7 Deferred page history encoding (spec-269)
+
+In the same release harness, history append dropped from 4.91 ms to
+1.0 µs at p95 and requested 1,877 B at p95 instead of 8,390,349 B.
+Thirty-two distinct revisions retained 1,317,708 B before encoding and
+108,599,918 B after every entry was encoded and cached. The earlier
+representation retained 134,223,776 B immediately after recording the
+same revisions.
+
+The first full encoding of all 32 newly recorded revisions took 310.6 ms.
+Re-encoding with the snapshot strings cached took 166.9 ms, compared with
+160.1 ms in the prior run, when the strings were already produced by
+append. Encoded history size remained 120,728,119 B. The current encoding
+format still writes the full history document, so the cold cost moves to
+the first serialization. This case is distinct from appending a revision.

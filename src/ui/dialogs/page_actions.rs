@@ -3,8 +3,9 @@
 //! Both surfaces belong together: version history is opened from the page
 //! actions menu and restores through the same `Command` path.
 
+use crate::collab::PageSnapshot;
 use crate::i18n;
-use crate::model::{Page, Workspace};
+use crate::model::Workspace;
 use crate::ui::commands::AiCommand;
 use crate::ui::constants as metrics;
 use egui::{Align2, CornerRadius, FontId, Pos2, Sense, Vec2};
@@ -326,10 +327,10 @@ fn run_menu_action(
 // ---- Version history (spec-015) -------------------------------------------
 
 /// A short human-readable preview of a stored page snapshot.
-fn snapshot_preview(snapshot: &str) -> String {
-    match serde_json::from_str::<Page>(snapshot) {
+fn snapshot_preview(snapshot: &PageSnapshot) -> String {
+    match snapshot.restore_page() {
         Ok(page) => {
-            let body = page.plain_text();
+            let body = page.plain_text_prefix(221);
             let body = if body.chars().count() > 220 {
                 format!("{}…", body.chars().take(220).collect::<String>())
             } else {

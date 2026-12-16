@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 269: Record structured page history and defer JSON encoding while preserving its wire format.
+
 - Spec 268: Share block payloads across page snapshots and reduce first-write allocations on large pages.
 
 - Spec 267: Record release-profile editing, history serialization and retained memory measurements.

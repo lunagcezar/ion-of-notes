@@ -325,10 +325,14 @@ fn queued_collaboration_shares_immutable_history_and_preserves_json() {
     let queued = state.clone();
     let original = &state.versions[0].snapshot;
     let saved = &queued.versions[0].snapshot;
-    assert_eq!(original.as_ptr(), saved.as_ptr());
+    assert!(std::sync::Arc::ptr_eq(original, saved));
     page.title = "Edited after enqueue".into();
     state.record_version(&page, "m-owner");
     assert_eq!(queued.versions.len(), 1);
+
+    let live = saved.restore_page().unwrap();
+    assert_eq!(live.title, "Original");
+    assert_eq!(live.blocks[0].text.as_ptr(), page.blocks[0].text.as_ptr());
 
     let value = serde_json::to_value(&queued).unwrap();
     let body = value["versions"][0]["snapshot"].as_str().unwrap();
@@ -336,8 +340,7 @@ fn queued_collaboration_shares_immutable_history_and_preserves_json() {
         serde_json::from_str::<Page>(body).unwrap().title,
         "Original"
     );
-    assert_eq!(
-        serde_json::from_value::<CollabState>(value).unwrap(),
-        queued
-    );
+    let stored = serde_json::from_value::<CollabState>(value).unwrap();
+    assert_eq!(stored.versions[0].snapshot.restore_page().unwrap(), live);
+    assert_eq!(stored, queued);
 }

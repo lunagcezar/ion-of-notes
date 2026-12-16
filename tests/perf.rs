@@ -318,15 +318,41 @@ fn measure_history_retention() {
     println!("{REVISIONS} history revisions: {retained} additional requested bytes retained");
     assert_eq!(history.versions.len(), REVISIONS);
 
+    let live = timed("latest live snapshot restoration", || {
+        history
+            .versions
+            .last()
+            .unwrap()
+            .snapshot
+            .restore_page()
+            .unwrap()
+    });
+    assert_eq!(live.blocks[0].text, "distinct revision 31");
     let encoded = timed("full history encoding", || {
         serde_json::to_vec(&history).unwrap()
     });
+    let materialized = LIVE_BYTES
+        .load(Ordering::Relaxed)
+        .saturating_sub(baseline)
+        .saturating_sub(encoded.capacity());
+    println!("history after encoding: {materialized} additional requested bytes retained");
+    let warm = timed("cached history encoding", || {
+        serde_json::to_vec(&history).unwrap()
+    });
+    assert_eq!(encoded, warm);
+    drop(warm);
     let restored: CollabState = timed("full history decoding", || {
         serde_json::from_slice(&encoded).unwrap()
     });
     println!("encoded history: {} bytes", encoded.len());
-    let latest = timed("latest snapshot restoration", || {
-        serde_json::from_str::<Page>(&restored.versions.last().unwrap().snapshot).unwrap()
+    let latest = timed("latest stored snapshot restoration", || {
+        restored
+            .versions
+            .last()
+            .unwrap()
+            .snapshot
+            .restore_page()
+            .unwrap()
     });
-    assert_eq!(latest.blocks[0].text, "distinct revision 31");
+    assert_eq!(latest, live);
 }

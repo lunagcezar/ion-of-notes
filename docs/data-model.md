@@ -406,3 +406,7 @@ entity in the document.
 Page snapshots share block payloads until mutation. Editing a block detaches
 that block's data while preserving the previous snapshot and the existing
 JSON shape.
+
+New history revisions hold an immutable page snapshot. The JSON string
+inside the persisted `snapshot` field is encoded on demand. Revisions
+loaded from earlier profiles keep their stored string.

@@ -3,7 +3,7 @@
 use crate::collab::page_markdown;
 use crate::i18n;
 use crate::model::{
-    CommentAnchor, CommentDisplayName, CommentInput, CommentRange, ImageAssetKind, Page, ParentDto,
+    CommentAnchor, CommentDisplayName, CommentInput, CommentRange, ImageAssetKind, ParentDto,
     RichText,
 };
 use std::path::Path;
@@ -440,7 +440,7 @@ impl NotionApp {
             Command::SetVersionSelected(index) => self.version_selected = index,
             Command::RestoreVersion(index) => {
                 if let Some(version) = self.versions.get(index).cloned()
-                    && let Ok(mut page) = serde_json::from_str::<Page>(&version.snapshot)
+                    && let Ok(mut page) = version.snapshot.restore_page()
                 {
                     page.id = self.current_page.clone();
                     if self.remote.is_remote() {
