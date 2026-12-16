@@ -14,6 +14,8 @@
 //! The assertions are correctness assertions (round-trip equality, non-empty
 //! results, a merged CRDT update); the printed timings are the measurement.
 
+mod common;
+
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
 use ion_of_notes::server::WorkspaceServer;
@@ -355,4 +357,157 @@ fn measure_history_retention() {
             .unwrap()
     });
     assert_eq!(latest, live);
+}
+
+const COLLAB_EDITS: usize = 16;
+const COLLAB_READS: usize = 36;
+
+fn measure_requests(label: &str, samples: &mut [Duration]) {
+    samples.sort_unstable();
+    let percentile =
+        |rank: usize| samples[(samples.len() * rank).div_ceil(100) - 1].as_secs_f64() * 1_000.0;
+    println!(
+        "{label} ({} requests): p50 {:.2} ms, p95 {:.2} ms, p99 {:.2} ms",
+        samples.len(),
+        percentile(50),
+        percentile(95),
+        percentile(99),
+    );
+}
+
+type PerfRemoteClient = ion_of_notes::client::Client<ion_of_notes::remote::RemoteRest>;
+
+fn loopback_client(base: &str) -> PerfRemoteClient {
+    use ion_of_notes::remote::RemoteRest;
+    use ion_of_notes::server::OWNER_TOKEN;
+
+    PerfRemoteClient::with_token(RemoteRest::connect(base, OWNER_TOKEN), OWNER_TOKEN)
+}
+
+fn collab_editor(base: &str, editor: usize, start: &std::sync::Barrier) -> Vec<Duration> {
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, ReadTxn, Text, Transact, Update};
+
+    let mut client = loopback_client(base);
+    start.wait();
+    let (initial, _) = client.crdt_sync("page-0", None).unwrap();
+    let doc = Doc::with_client_id(editor as u64 + 1);
+    doc.transact_mut()
+        .apply_update(Update::decode_v1(&initial).unwrap())
+        .unwrap();
+    let text = doc.get_or_insert_text("block:page-0-b0");
+    (0..COLLAB_EDITS)
+        .map(|edit| {
+            let update = {
+                let mut transaction = doc.transact_mut();
+                let before = transaction.state_vector();
+                text.insert(&mut transaction, 0, &format!("[{editor}:{edit}] "));
+                transaction.encode_diff_v1(&before)
+            };
+            let started = Instant::now();
+            client
+                .apply_crdt_update("page-0", &update, "m-owner")
+                .unwrap();
+            started.elapsed()
+        })
+        .collect()
+}
+
+fn collab_reader(base: &str, start: &std::sync::Barrier) -> [Vec<Duration>; 3] {
+    let mut client = loopback_client(base);
+    let mut samples: [Vec<Duration>; 3] = Default::default();
+    start.wait();
+    for read in 0..COLLAB_READS {
+        let kind = read % samples.len();
+        let started = Instant::now();
+        match kind {
+            0 => {
+                assert_eq!(client.get_page("page-0").unwrap().blocks.len(), 200);
+            }
+            1 => {
+                assert_eq!(client.list_pages().unwrap().len(), 50);
+            }
+            _ => {
+                assert_eq!(client.page_versions("page-1").unwrap().len(), 8);
+            }
+        }
+        samples[kind].push(started.elapsed());
+    }
+    samples
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn perf_collaborative_editing_through_http_and_sqlite() {
+    use ion_of_notes::server::web::router;
+    use ion_of_notes::store::SqliteStore;
+    use std::sync::{Arc, Barrier};
+
+    if std::env::var("ION_OF_NOTES_PERF").ok().as_deref() != Some("1") {
+        return;
+    }
+
+    let path = common::temp_path("perf-collaboration", "sqlite3");
+    let store = SqliteStore::open(&path).unwrap();
+    let workspace = workspace_with_blocks(50, 200);
+    let mut collab = CollabState::new();
+    for revision in 0..8 {
+        let mut page = workspace.page("page-1").unwrap().clone();
+        page.blocks[0].apply_plain_text(format!("prior revision {revision}"));
+        collab.record_version(&page, "m-owner");
+    }
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    server.configure_rate_limits(1_000, 1_000, Duration::from_secs(60));
+    server.persist().unwrap();
+
+    let (base, server) = common::start_loopback(router(server)).await;
+    let start = Arc::new(Barrier::new(4));
+    let edits = (0..2)
+        .map(|editor| {
+            let (base, start) = (base.clone(), Arc::clone(&start));
+            tokio::task::spawn_blocking(move || collab_editor(&base, editor, &start))
+        })
+        .collect::<Vec<_>>();
+    let reads = (0..2)
+        .map(|_| {
+            let (base, start) = (base.clone(), Arc::clone(&start));
+            tokio::task::spawn_blocking(move || collab_reader(&base, &start))
+        })
+        .collect::<Vec<_>>();
+
+    let mut written = Vec::new();
+    for worker in edits {
+        written.extend(worker.await.unwrap());
+    }
+    let mut read: [Vec<Duration>; 3] = Default::default();
+    for worker in reads {
+        for (all, samples) in read.iter_mut().zip(worker.await.unwrap()) {
+            all.extend(samples);
+        }
+    }
+    measure_requests("concurrent CRDT edit", &mut written);
+    for (label, samples) in ["read page", "list pages", "read history"]
+        .into_iter()
+        .zip(&mut read)
+    {
+        measure_requests(label, samples);
+    }
+
+    let observed =
+        tokio::task::spawn_blocking(move || loopback_client(&base).get_page("page-0").unwrap())
+            .await
+            .unwrap();
+    server.abort();
+    let _ = server.await;
+    let store = SqliteStore::open(&path).unwrap();
+    let reopened = store.load_workspace().unwrap().unwrap();
+    let text = &observed.blocks[0].text;
+    for editor in 0..2 {
+        for edit in 0..COLLAB_EDITS {
+            assert!(text.contains(&format!("[{editor}:{edit}]")));
+        }
+    }
+    assert_eq!(&reopened.page("page-0").unwrap().blocks[0].text, text);
+    drop(store);
+    common::remove(&path);
 }

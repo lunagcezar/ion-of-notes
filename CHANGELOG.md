@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 270: Benchmark concurrent collaborative edits and reads against an Axum loopback server and SQLite.
+
 - Spec 269: Record structured page history and defer JSON encoding while preserving its wire format.
 
 - Spec 268: Share block payloads across page snapshots and reduce first-write allocations on large pages.

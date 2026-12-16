@@ -298,3 +298,24 @@ Re-encoding with the snapshot strings cached took 166.9 ms, compared with
 append. Encoded history size remained 120,728,119 B. The current encoding
 format still writes the full history document, so the cold cost moves to
 the first serialization. This case is distinct from appending a revision.
+
+
+### 3.8 Concurrent editing over HTTP and SQLite (spec-270)
+
+The release command from section 3.5 also starts an Axum loopback listener
+with a temporary SQLite database. Two Yrs clients write to the same
+block while two readers alternate between a page, the workspace page list
+and a page's eight seeded versions. The workspace has 50 pages with
+200 blocks each.
+
+| Request | Samples | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: |
+| CRDT update | 32 | 34.56 ms | 43.17 ms | 43.70 ms |
+| Read page | 24 | 2.10 ms | 38.52 ms | 40.75 ms |
+| List pages | 24 | 0.62 ms | 42.05 ms | 44.30 ms |
+| Read history | 24 | 29.32 ms | 58.14 ms | 63.34 ms |
+
+All edit markers remained visible through the API and the reopened SQLite
+store. This is a single-process loopback workload using HTTP CRDT
+requests. WebSocket fan-out, network latency and multi-instance operation
+are outside the measured workload.

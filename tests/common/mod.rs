@@ -95,3 +95,12 @@ pub fn paused_workspace_store() -> (
     let (release, blocked) = mpsc::channel();
     (PausedStore(Mutex::new(blocked)), release)
 }
+
+pub async fn start_loopback(app: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (format!("http://{address}"), handle)
+}

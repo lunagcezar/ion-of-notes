@@ -7,17 +7,11 @@ use ion_of_notes::server::{
     API_VERSION, AUTH_HEADER, OWNER_TOKEN, VERSION_HEADER, WorkspaceServer,
 };
 use std::time::Duration;
-use tokio::net::TcpListener;
+mod common;
 use tokio::task::JoinHandle;
 
 async fn start(server: WorkspaceServer) -> (String, JoinHandle<()>) {
-    let app = router(server);
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let handle = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
-    (format!("http://{address}"), handle)
+    common::start_loopback(router(server)).await
 }
 
 fn get(url: &str) -> (u16, ureq::http::HeaderMap, String) {

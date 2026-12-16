@@ -2,6 +2,7 @@
 
 mod common;
 
+use common::start_loopback as start_router;
 use ion_of_notes::app::DesktopApi;
 use ion_of_notes::auth::{Account, AuthStore, MemoryAuthStore, hash_password};
 use ion_of_notes::client::Client;
@@ -16,7 +17,6 @@ use ion_of_notes::server::realtime::{Awareness, ServerMessage};
 use ion_of_notes::server::web::router;
 use ion_of_notes::store::{NoCollabStore, NoStore};
 use std::time::Duration;
-use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 async fn start() -> (String, JoinHandle<()>) {
@@ -25,15 +25,6 @@ async fn start() -> (String, JoinHandle<()>) {
 
 async fn start_server(server: WorkspaceServer) -> (String, JoinHandle<()>) {
     start_router(router(server)).await
-}
-
-async fn start_router(app: axum::Router) -> (String, JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let handle = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
-    (format!("http://{addr}"), handle)
 }
 
 fn remote_client(base: &str) -> Client<DesktopApi> {
@@ -633,7 +624,7 @@ async fn disconnecting_during_a_remote_write_saves_the_newer_edit() {
 
 #[cfg(feature = "desktop")]
 async fn departing_during_a_remote_write(disconnect: bool) {
-    use axum::{extract::Request, http::Method, middleware::Next};
+    use axum::{extract::Request, http::Method, middleware::Next, response::IntoResponse};
     use std::sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -648,12 +639,22 @@ async fn departing_during_a_remote_write(disconnect: bool) {
     let mut workspace = Workspace::seed("Remote close");
     workspace.settings.landing_page = Some("p-home".into());
     workspace.page_mut("p-home").unwrap().title = "Remote close title".into();
+    // The initial REST snapshot has a different title from the synchronized
+    // document. Waiting for the displayed title makes the write test start
+    // after CRDT bootstrap, even when the HTTP and WebSocket workers race.
+    let mut initial = workspace.clone();
+    initial.page_mut("p-home").unwrap().title = "Preparing remote page".into();
+    let initial = Arc::new(initial);
     let app = router(WorkspaceServer::new(workspace.clone())).layer(axum::middleware::from_fn(
         move |request: Request, next: Next| {
             let entered = Arc::clone(&gate_entered);
             let release = Arc::clone(&gate_release);
+            let initial = Arc::clone(&initial);
             async move {
                 let path = request.uri().path();
+                if path == "/api/workspace" && request.method() == Method::GET {
+                    return axum::Json(ion_of_notes::server::Envelope::ok(initial)).into_response();
+                }
                 if (path == "/api/v2/crdt/update"
                     || path == "/api/pages/p-home" && request.method() == Method::PATCH)
                     && !entered.swap(true, Ordering::SeqCst)
