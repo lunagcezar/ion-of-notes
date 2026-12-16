@@ -6,6 +6,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+### Desktop accessibility regression - spec-239
+
+- Give Library disclosures accessible names and expansion states.
+- Exercise assistive-technology activation at two viewport widths.
+
 ### Navigation and page tree components - spec-238
 
 - Reuse document icons, clipped title labels, and accessible row names across the Library and sidebar.

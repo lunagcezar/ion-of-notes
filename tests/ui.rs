@@ -20,6 +20,18 @@ fn desktop_preview_with_catalog(
     impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
     std::rc::Rc<std::cell::RefCell<ion_of_notes::ui::NotionApp>>,
 ) {
+    desktop_preview_at(workspace, egui::vec2(1320.0, height), catalog)
+}
+
+fn desktop_preview_at(
+    workspace: Workspace,
+    size: egui::Vec2,
+    catalog: Option<ion_of_notes::model::WorkspaceCatalog>,
+) -> (
+    egui::Context,
+    impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
+    std::rc::Rc<std::cell::RefCell<ion_of_notes::ui::NotionApp>>,
+) {
     let ctx = egui::Context::default();
     let client = Client::new(ion_of_notes::app::DesktopApi::Local(Box::new(
         WorkspaceServer::new(workspace.clone()),
@@ -40,10 +52,7 @@ fn desktop_preview_with_catalog(
     let render = move |events| {
         let mut output = render_ctx.run_ui(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1320.0, height),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                 events,
                 ..Default::default()
             },
@@ -3967,5 +3976,58 @@ fn library_and_sidebar_share_page_labels_and_title_truncation() {
         assert!(surface.contains("paint_navigation_label("));
         assert!(surface.contains("paint_page_icon("));
         assert!(surface.contains("name_navigation_row("));
+    }
+}
+
+#[test]
+fn library_disclosure_answers_accessible_activation_at_both_viewport_widths() {
+    use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+    for width in [760.0, 1320.0] {
+        let mut workspace = Workspace::new("Library accessibility");
+        let parent = Page::new("accessible-parent", "Reports", "P");
+        let mut child = Page::new("accessible-child", "April detail", "C");
+        child.parent = Some(parent.id.clone());
+        workspace.add_page(parent).unwrap();
+        workspace.add_page(child).unwrap();
+        let (ctx, mut render, _) = desktop_preview_at(workspace, egui::vec2(width, 830.0), None);
+        ctx.enable_accesskit();
+        render(vec![]);
+        let initial = render(vec![]);
+        let library = click_preview(
+            &mut render,
+            preview_text(&initial, &ion_of_notes::i18n::t("library")),
+        );
+        let update = library
+            .platform_output
+            .accesskit_update
+            .expect("Library accessibility tree");
+        let (id, node) = update
+            .nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == Role::Button && node.label() == Some("Expand subpages")
+            })
+            .expect("named, collapsed Library disclosure");
+        assert_eq!(node.is_expanded(), Some(false));
+        render(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node: *id,
+            data: None,
+        })]);
+        let expanded = render(vec![]);
+        assert!(expanded.shapes.iter().any(|shape| {
+            text_shape(std::iter::once(&shape.shape), "April detail")
+                .is_some_and(|text| text.pos.x > 270.0)
+        }));
+        let update = expanded
+            .platform_output
+            .accesskit_update
+            .expect("expanded Library tree");
+        assert!(update.nodes.iter().any(|(_, node)| {
+            node.role() == Role::Button
+                && node.label() == Some("Collapse subpages")
+                && node.is_expanded() == Some(true)
+        }));
     }
 }

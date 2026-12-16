@@ -527,3 +527,8 @@ The compact search field takes an explicit clear-action setting.
 Use shared page navigation components for document icons, constrained labels,
 and accessible row names. The navigation surface remains responsible for
 expand, open, and context actions.
+
+
+The Library disclosure exposes its current expansion state and a matching
+accessible name. Desktop interaction tests exercise the accessibility action
+at two viewport widths through the normal frame loop.

@@ -570,3 +570,5 @@ en:
   ui_could_not_read_the_remembered_session: "Could not read the remembered session."
   ui_connected_could_not_save_the_remembered_session: "Connected. Could not save the remembered session."
   ui_using_the_local_workspace_could_not_remove_the_remembered_session: "Using the local workspace. Could not remove the remembered session."
+  ui_expand_subpages: "Expand subpages"
+  ui_collapse_subpages: "Collapse subpages"

@@ -331,17 +331,22 @@ fn render_library_table(
                                 ui.scope_id().with((&page.id, "expand")),
                                 Sense::click(),
                             );
+                            let open = expanded.contains(&page.id);
+                            let label = i18n::ui_text(if open {
+                                "Collapse subpages"
+                            } else {
+                                "Expand subpages"
+                            });
+                            name_navigation_row(&toggle, &label);
+                            ui.ctx()
+                                .accesskit_node_builder(toggle.id, |node| node.set_expanded(open));
                             super::super::icons::draw_chevron(
                                 ui.painter(),
-                                caret.shrink(4.0),
-                                expanded.contains(&page.id),
+                                caret.shrink(metrics::SPACE_4),
+                                open,
                                 palette.muted,
                             );
-                            if toggle
-                                .on_hover_text("Expand or collapse subpages")
-                                .clicked()
-                                && !expanded.remove(&page.id)
-                            {
+                            if toggle.on_hover_text(label).clicked() && !expanded.remove(&page.id) {
                                 expanded.insert(page.id.clone());
                             }
                         }

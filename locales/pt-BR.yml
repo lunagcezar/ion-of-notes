@@ -570,3 +570,5 @@ pt-BR:
   ui_could_not_read_the_remembered_session: "Não foi possível ler a sessão lembrada."
   ui_connected_could_not_save_the_remembered_session: "Conectado. Não foi possível salvar a sessão lembrada."
   ui_using_the_local_workspace_could_not_remove_the_remembered_session: "Usando o workspace local. Não foi possível remover a sessão lembrada."
+  ui_expand_subpages: "Expandir subpáginas"
+  ui_collapse_subpages: "Recolher subpáginas"

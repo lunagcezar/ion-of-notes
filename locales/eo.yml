@@ -570,3 +570,5 @@ eo:
   ui_could_not_read_the_remembered_session: "Ne eblis legi la memoritan seancon."
   ui_connected_could_not_save_the_remembered_session: "Konektita. Ne eblis konservi la memoritan seancon."
   ui_using_the_local_workspace_could_not_remove_the_remembered_session: "Uzante la lokan laborspacon. Ne eblis forigi la memoritan seancon."
+  ui_expand_subpages: "Malvolvi subpaĝojn"
+  ui_collapse_subpages: "Kunvolvi subpaĝojn"
