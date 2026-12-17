@@ -529,3 +529,21 @@ the interaction visual matrix expanded; and the real save-path history
 benchmark led to incremental SQLite version rows. Spec 290 consolidates this
 ledger and reorders the performance roadmap. Residual risks and deferred
 items are recorded in `docs/review-response.md`.
+
+## Fifth review at eca37fc
+
+The locked default suite passed 595 tests. A separate temporary integration
+probe demonstrated a SQLite full-snapshot contract gap.
+
+- Persist a CollabState with page-a revision 1 titled old. Clear its public
+  versions vector, record page-a again with title new, persist and reopen.
+  Both writes succeeded. The loaded title was old. The ordinary append path
+  assigns increasing numbers and was not shown to produce this collision.
+  See src/store/sqlite.rs lines 252–278 and [ADR-019](adr-019-history-consistency.md).
+- load_collab reads metadata and versions under two different connection
+  locks. Exercise a commit between reads and require one coherent snapshot.
+  This is a static finding, not a reproduced concurrent failure.
+- Measure the full version-key scan per write at increasing history sizes.
+  Spec 286 reduced snapshot encoding but still enumerates retained keys.
+- The proposed spec 287 expanded WebSocket workload was absent from this
+  checkout. Track separately from the completed HTTP benchmark.

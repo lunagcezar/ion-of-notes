@@ -925,3 +925,9 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
   propagate; SQLite stores page versions incrementally; platform session
   privacy tests run in the release matrix; and the consolidated ledger is in
   `docs/review-response.md`.
+
+### History persistence review (2026-12-17)
+
+- Test snapshot round trips after reopening, including repeated revision keys.
+  Distinguish identical retries from conflicting content. Exercise concurrent
+  reads across normalized tables. See the proposal in docs/adr-019-history-consistency.md.

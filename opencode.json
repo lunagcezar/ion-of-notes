@@ -1,6 +1,11 @@
 {
   "mcp": {
     "servers": {
+      "serena": {
+        "type": "local",
+        "codemode": false,
+        "command": ["serena", "start-mcp-server", "--context", "ide", "--project-from-cwd"]
+      },
       "graphify": {
         "type": "remote",
         "url": "https://api.graphify.com/mcp"
