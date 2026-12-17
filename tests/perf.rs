@@ -19,7 +19,7 @@ mod common;
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
 use ion_of_notes::server::WorkspaceServer;
-use ion_of_notes::store::{CollabStore, JsonCollabStore, JsonStore, SqliteStore};
+use ion_of_notes::store::{CollabStore, JsonCollabStore, JsonStore, SnapshotStore, SqliteStore};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -466,6 +466,63 @@ fn perf_history_persistence_save_path() {
 
 const COLLAB_EDITS: usize = 16;
 const COLLAB_READS: usize = 36;
+
+#[test]
+fn perf_sqlite_history_save_scaling() {
+    if std::env::var("ION_OF_NOTES_PERF").ok().as_deref() != Some("1") {
+        return;
+    }
+    for pages in [1, 10, 50, 100] {
+        let (mut workspace, mut collab) = history_scaling_fixture(pages);
+        let path = common::temp_path("perf-history-scaling", "sqlite3");
+        common::remove(&path);
+        let store = SqliteStore::open(&path).unwrap();
+        store.persist_snapshots(&workspace, &collab).unwrap();
+        let mut samples =
+            measure_history_edits(&mut workspace, &mut collab, |workspace, collab| {
+                store.persist_page(workspace, collab, "page-0").unwrap();
+            });
+        measure_requests(
+            &format!("SQLite with {} retained revisions", collab.versions.len()),
+            &mut samples,
+        );
+        assert_eq!(collab.versions.len(), pages * 50);
+        drop(store);
+        let reopened = SqliteStore::open(&path).unwrap();
+        assert_eq!(reopened.load_workspace().unwrap().unwrap(), workspace);
+        assert_eq!(reopened.load_collab().unwrap().unwrap(), collab);
+        drop(reopened);
+        common::remove(&path);
+    }
+}
+
+fn history_scaling_fixture(pages: usize) -> (Workspace, CollabState) {
+    let workspace = workspace_with_blocks(pages, 16);
+    let mut collab = CollabState::new();
+    for page in &workspace.pages {
+        let mut revision = page.clone();
+        for index in 0..50 {
+            revision.blocks[0].apply_plain_text(format!("Revision {index}"));
+            collab.record_version(&revision, "m-owner");
+        }
+    }
+    (workspace, collab)
+}
+
+fn measure_history_edits(
+    workspace: &mut Workspace,
+    collab: &mut CollabState,
+    mut persist: impl FnMut(&Workspace, &CollabState),
+) -> [Duration; 20] {
+    std::array::from_fn(|index| {
+        let page = workspace.page_mut("page-0").unwrap();
+        page.blocks[0].apply_plain_text(format!("Edit {index}"));
+        collab.record_version(page, "m-owner");
+        let start = Instant::now();
+        persist(workspace, collab);
+        start.elapsed()
+    })
+}
 
 fn measure_requests(label: &str, samples: &mut [Duration]) {
     samples.sort_unstable();

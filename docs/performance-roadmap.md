@@ -221,6 +221,28 @@ The JSON adapter still writes its full history document (cold 1,191.7 ms,
 warm 758.1 ms in this run). Incremental JSON history storage remains future
 work if the JSON adapter becomes a production-scale target.
 
+### 4.7 One-page save by retained history size (spec-295)
+
+The harness in `tests/perf.rs` commits 20 small text edits through SQLite's
+one-page snapshot port. Each page has 16 blocks and 50 retained revisions.
+The database is seeded before timing. One version is appended and one is
+pruned per save. Reopening verifies the complete final workspace and history.
+
+These diagnostic measurements used the unoptimized Rust test profile on the
+Windows x64 host with 12 logical processors. The results summarize one run.
+
+| Retained revisions | Save p50 | Save p95 | Save p99 |
+| ---: | ---: | ---: | ---: |
+| 50 | 3.21 ms | 3.86 ms | 3.92 ms |
+| 500 | 11.84 ms | 13.42 ms | 13.87 ms |
+| 2,500 | 42.65 ms | 45.81 ms | 53.51 ms |
+| 5,000 | 95.31 ms | 112.46 ms | 127.66 ms |
+
+Run with `ION_OF_NOTES_PERF=1 cargo test --release --no-default-features --test perf perf_sqlite_history_save_scaling -- --nocapture`.
+Omit `--release` to reproduce the diagnostic profile. Twenty samples make p99
+the maximum observed save. The workload varies page count and retained history
+together, so it does not isolate every cost within the transaction.
+
 ## 5. Historical results
 
 ### 5.1 Baseline (spec-097, debug build, Windows)
