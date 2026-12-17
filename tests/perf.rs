@@ -19,7 +19,9 @@ mod common;
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
 use ion_of_notes::server::WorkspaceServer;
-use ion_of_notes::store::{CollabStore, JsonCollabStore, JsonStore, SnapshotStore, SqliteStore};
+use ion_of_notes::store::{
+    CollabStore, JsonCollabStore, JsonStore, SnapshotStore, SqliteStore, WorkspaceStore,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -435,7 +437,9 @@ fn measure_history_save_path() {
     timed("SQLite save path warm history persist", || {
         sqlite_server.persist().unwrap()
     });
-    let loaded = timed("SQLite history load", || store.load().unwrap().unwrap());
+    let loaded = timed("SQLite history load", || {
+        store.load_collab().unwrap().unwrap()
+    });
     assert_eq!(loaded.versions.len(), REVISIONS);
     assert_eq!(
         loaded
@@ -493,6 +497,44 @@ fn perf_sqlite_history_save_scaling() {
         assert_eq!(reopened.load_collab().unwrap().unwrap(), collab);
         drop(reopened);
         common::remove(&path);
+    }
+}
+
+#[test]
+fn perf_json_history_save_scaling() {
+    if std::env::var("ION_OF_NOTES_PERF").ok().as_deref() != Some("1") {
+        return;
+    }
+    for pages in [1, 10, 50, 100] {
+        let (mut workspace, mut collab) = history_scaling_fixture(pages);
+        let workspace_path = common::temp_path("perf-json-scaling-workspace", "json");
+        let collab_path = common::temp_path("perf-json-scaling-collab", "json");
+        common::remove(&workspace_path);
+        common::remove(&collab_path);
+        let workspace_store = JsonStore::new(&workspace_path);
+        let collab_store = JsonCollabStore::new(&collab_path);
+        workspace_store.persist(&workspace).unwrap();
+        collab_store.persist(&collab).unwrap();
+        let mut samples =
+            measure_history_edits(&mut workspace, &mut collab, |workspace, collab| {
+                workspace_store.persist(workspace).unwrap();
+                collab_store.persist(collab).unwrap();
+            });
+        measure_requests(
+            &format!("JSON with {} retained revisions", collab.versions.len()),
+            &mut samples,
+        );
+        assert_eq!(collab.versions.len(), pages * 50);
+        assert_eq!(
+            JsonStore::new(&workspace_path).load().unwrap().unwrap(),
+            workspace
+        );
+        assert_eq!(
+            JsonCollabStore::new(&collab_path).load().unwrap().unwrap(),
+            collab
+        );
+        common::remove(&workspace_path);
+        common::remove(&collab_path);
     }
 }
 

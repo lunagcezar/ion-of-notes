@@ -228,6 +228,15 @@ one-page snapshot port. Each page has 16 blocks and 50 retained revisions.
 The database is seeded before timing. One version is appended and one is
 pruned per save. Reopening verifies the complete final workspace and history.
 
+The release run on the same Windows host reported the following values.
+
+| Retained revisions | Save p50 | Save p95 | Save p99 |
+| ---: | ---: | ---: | ---: |
+| 50 | 3.33 ms | 15.18 ms | 17.88 ms |
+| 500 | 45.69 ms | 58.72 ms | 70.34 ms |
+| 2,500 | 137.58 ms | 172.14 ms | 188.70 ms |
+| 5,000 | 192.56 ms | 256.38 ms | 307.53 ms |
+
 These diagnostic measurements used the unoptimized Rust test profile on the
 Windows x64 host with 12 logical processors. The results summarize one run.
 
@@ -242,6 +251,29 @@ Run with `ION_OF_NOTES_PERF=1 cargo test --release --no-default-features --test 
 Omit `--release` to reproduce the diagnostic profile. Twenty samples make p99
 the maximum observed save. The workload varies page count and retained history
 together, so it does not isolate every cost within the transaction.
+
+### 4.8 Local JSON and SQLite comparison (spec-297)
+
+Both series ran consecutively in one unoptimized test process on the same
+Windows host. The JSON series uses the two desktop file adapters and includes
+validation and replacement of the collaboration file and the whole workspace
+file. SQLite uses its atomic page snapshot operation. Both reopen their stores
+and verify the final workspace and history.
+
+| Retained revisions | JSON p50 | JSON p95 | SQLite p50 | SQLite p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 50 | 70.41 ms | 92.69 ms | 3.00 ms | 4.08 ms |
+| 500 | 552.86 ms | 761.67 ms | 10.38 ms | 18.60 ms |
+| 2,500 | 1,031.66 ms | 3,100.13 ms | 39.86 ms | 46.45 ms |
+| 5,000 | 2,085.90 ms | 6,680.38 ms | 73.83 ms | 80.10 ms |
+
+Run with `ION_OF_NOTES_PERF=1 cargo test --no-default-features --test perf history_save_scaling -- --test-threads=1 --nocapture`.
+The benchmark measures completion of local storage writes, outside the GUI,
+without network latency or time spent waiting in the desktop save queue.
+Run-to-run variation in the SQLite measurements is visible in section 4.7.
+This synthetic evidence supports investigating the local desktop persistence
+path before deciding whether to change its default format. A format change
+requires compatibility and recovery validation with representative profiles.
 
 ## 5. Historical results
 
