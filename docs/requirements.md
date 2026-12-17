@@ -732,21 +732,36 @@ capabilities) is implemented; the rest are planned.
 
 ## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
 
-- **Decided direction (ADR-003):** accounts, a self-hosted server, document
-  sync, sharing/permissions and real-time co-editing. The API contract, DTOs
-  and a tested in-process slice are implemented in `spec-011`. The production
-  Axum / PostgreSQL / WebSocket / Yrs adapters and auth middleware are staged
-  behind the existing seams, not built in this version.
-- Rich media uploads and embedded third-party content.
-- Mobile or web clients.
+- **Decided direction (ADR-003, implemented):** accounts, a self-hosted server,
+  document sync, sharing/permissions and real-time co-editing are implemented
+  across the Axum/Tokio/Tower adapter, SQLite and optional PostgreSQL/Redis
+  adapters, WebSocket change feed, Yrs CRDT merge, desktop remote transport and
+  embedded browser UI (specs 030-056, 115-155, 189-190).
+- Rich media uploads and embedded third-party content beyond the validated
+  image attachments/covers described above.
+- Native mobile clients; the shared responsive browser UI at `/app` is the
+  mobile surface (spec-189).
 - Pricing, billing, upgrade, trial, or paywall surfaces remain out of scope
   (the app is open source; the retired `spec-007` "free edition" marketing is
   no longer reproduced).
 - `spec-007` is **retired**: its "non-profit, free for all, no accounts"
   framing is superseded by the self-hosted accounts decision in ADR-003.
-- **Public API alignment (planned):** FR-78..FR-94 and NFR-17..NFR-20 come from
-  the B4 public-documentation review and ADR-006. They are scheduled in
-  specs 030–038 and are not part of the current v1 behavior.
+- **Public API alignment (implemented):** FR-78..FR-94 and NFR-17..NFR-20 come
+  from the B4 public-documentation review and ADR-006; specs 030-038 implemented
+  them under `/api/v2`.
+- **Recent feature passes (specs 184-290):** personal/account/workspace/people
+  settings, spellchecking, locale formats, calendar/mobile browser preferences,
+  browser push, Resend digests and page updates, workspace import (184-209);
+  desktop navigation, covers, shared controls, sidebar presets, AI provider
+  transport/test progress (210-221); ordered persistence, durability, recovery,
+  session isolation and UI/architecture consolidation (222-259); temporary
+  workspace recovery, acknowledged client replacement, catalog retry/ownership,
+  non-blocking snapshots/imports/transitions, visual/security release gates,
+  audit-driven async catalog publication, delayed/stopped-worker recovery,
+  explicit session ownership, transition extraction, snapshot encoding errors,
+  import reconciliation, recovery localization, history benchmarks and
+  incremental SQLite versions, platform release privacy tests and documentation
+  consolidation (260-290, excluding the unused roadmap number 287).
 
 ### Desktop workspace recovery
 

@@ -223,6 +223,117 @@ Status vocabulary:
 | [182](spec-182-comment-persistence-and-frame-cost.md) | Comment persistence, frame cost and shared surfaces | implemented | State API, worker writes, cached projection, interval sweep, shared components |
 | [183](spec-183-anchor-rebase-block-undo-and-async-persistence.md) | Anchor rebasing, block undo and background local persistence | implemented | TextEdit mapping, focused-block undo, async store worker |
 
+### Recent specs (184-290; 287 not assigned)
+
+| Spec | Title | Status | Notes |
+| ---- | ----- | ------ | ----- |
+| [184](spec-184-personal-settings.md) | Personal settings | implemented | See `CHANGELOG.md` and the spec |
+| [185](spec-185-personal-settings-row-alignment.md) | Personal settings row alignment | implemented | See `CHANGELOG.md` and the spec |
+| [186](spec-186-multilingual-spellcheck.md) | Multilingual spellcheck | implemented | See `CHANGELOG.md` and the spec |
+| [187](spec-187-localization-formats.md) | Localization formats | implemented | See `CHANGELOG.md` and the spec |
+| [188](spec-188-calendar-week-start.md) | Calendar week start | implemented | See `CHANGELOG.md` and the spec |
+| [189](spec-189-mobile-browser-preferences.md) | Mobile browser preferences | implemented | See `CHANGELOG.md` and the spec |
+| [190](spec-190-browser-push.md) | Browser push while the workspace is closed | implemented | See `CHANGELOG.md` and the spec |
+| [191](spec-191-weekly-email-digests.md) | Weekly workspace email digest | implemented | See `CHANGELOG.md` and the spec |
+| [192](spec-192-dictionary-import-dialog.md) | Hunspell dictionary import dialog | implemented | See `CHANGELOG.md` and the spec |
+| [193](spec-193-page-spelling.md) | Page-wide spelling marks | implemented | See `CHANGELOG.md` and the spec |
+| [194](spec-194-cross-block-drag.md) | Drag selection across blocks | implemented | See `CHANGELOG.md` and the spec |
+| [195](spec-195-dictionary-management.md) | Dictionary management | implemented | See `CHANGELOG.md` and the spec |
+| [196](spec-196-breadcrumb-layout.md) | Compact breadcrumbs | implemented | See `CHANGELOG.md` and the spec |
+| [197](spec-197-window-close-position.md) | Window controls at the upper-right | implemented | See `CHANGELOG.md` and the spec |
+| [198](spec-198-window-resize-targets.md) | Resize targets for the custom window frame | implemented | See `CHANGELOG.md` and the spec |
+| [199](spec-199-block-toolbar-anchor.md) | Floating toolbar for block selections | implemented | See `CHANGELOG.md` and the spec |
+| [200](spec-200-cross-block-text-selection.md) | Character selection across blocks | implemented | See `CHANGELOG.md` and the spec |
+| [201](spec-201-selection-toolbar-right.md) | Right-align the floating selection toolbar | implemented | See `CHANGELOG.md` and the spec |
+| [202](spec-202-page-header-alignment.md) | Page header alignment and Share hover | implemented | See `CHANGELOG.md` and the spec |
+| [203](spec-203-toolbar-submenu-adjacency.md) | Keep selection submenus next to the toolbar | implemented | See `CHANGELOG.md` and the spec |
+| [204](spec-204-email-delivery-check.md) | Test delivery of notification email | implemented | See `CHANGELOG.md` and the spec |
+| [205](spec-205-profile-and-email-settings.md) | Profile photo and email delivery settings | implemented | See `CHANGELOG.md` and the spec |
+| [206](spec-206-workspace-settings.md) | Workspace settings | implemented | See `CHANGELOG.md` and the spec |
+| [207](spec-207-workspace-import.md) | Workspace imports | implemented | See `CHANGELOG.md` and the spec |
+| [208](spec-208-page-update-email.md) | Page update email | implemented | See `CHANGELOG.md` and the spec |
+| [209](spec-209-workspace-icon.md) | Workspace image icon | implemented | See `CHANGELOG.md` and the spec |
+| [210](spec-210-desktop-page-navigation.md) | Desktop page navigation and Library controls | implemented | See `CHANGELOG.md` and the spec |
+| [211](spec-211-page-cover-editor.md) | Page cover editor | implemented | See `CHANGELOG.md` and the spec |
+| [212](spec-212-desktop-navigation-alignment.md) | Desktop navigation and cover alignment | implemented | See `CHANGELOG.md` and the spec |
+| [213](spec-213-desktop-control-density.md) | Desktop control density and hover targets | implemented | See `CHANGELOG.md` and the spec |
+| [214](spec-214-people-management.md) | People management and shared tab styles | implemented | See `CHANGELOG.md` and the spec |
+| [215](spec-215-desktop-surfaces.md) | Desktop editor and surface corrections | implemented | See `CHANGELOG.md` and the spec |
+| [216](spec-216-desktop-control-consistency.md) | Desktop control consistency and motion | implemented | See `CHANGELOG.md` and the spec |
+| [217](spec-217-sidebar-presets-navigation.md) | Sidebar presets and desktop navigation | implemented | See `CHANGELOG.md` and the spec |
+| [218](spec-218-sidebar-interactions-autoscroll.md) | Sidebar interactions and autoscroll | implemented | See `CHANGELOG.md` and the spec |
+| [219](spec-219-peek-drafts-and-settings.md) | Center peek, child drafts, and settings controls | implemented | See `CHANGELOG.md` and the spec |
+| [220](spec-220-shared-local-ai-transport.md) | Shared local AI transport | implemented | See `CHANGELOG.md` and the spec |
+| [221](spec-221-ai-test-readiness.md) | AI test readiness and response progress | implemented | See `CHANGELOG.md` and the spec |
+| [222](spec-222-ordered-persistence.md) | Ordered asynchronous persistence | implemented | See `CHANGELOG.md` and the spec |
+| [223](spec-223-durability-acknowledgments.md) | Durability acknowledgments | implemented | See `CHANGELOG.md` and the spec |
+| [224](spec-224-workspace-restart-recovery.md) | Recover workspace content at desktop startup | implemented | See `CHANGELOG.md` and the spec |
+| [225](spec-225-transactional-workspace-transitions.md) | Transactional workspace transitions | implemented | See `CHANGELOG.md` and the spec |
+| [226](spec-226-desktop-session-isolation.md) | Isolate desktop session state | implemented | See `CHANGELOG.md` and the spec |
+| [227](spec-227-authentication-form-and-session-storage.md) | Minimize authentication form state and report session file errors | implemented | See `CHANGELOG.md` and the spec |
+| [228](spec-228-desktop-session-controller.md) | Desktop session controller | implemented | See `CHANGELOG.md` and the spec |
+| [229](spec-229-search-request-lifecycle.md) | Search request lifecycle | implemented | See `CHANGELOG.md` and the spec |
+| [230](spec-230-feature-owned-commands.md) | Feature-owned desktop commands | implemented | See `CHANGELOG.md` and the spec |
+| [231](spec-231-borrowed-render-projections.md) | Borrowed rendering projections | implemented | See `CHANGELOG.md` and the spec |
+| [232](spec-232-sidebar-rendering-responsibilities.md) | Sidebar rendering responsibilities | implemented | See `CHANGELOG.md` and the spec |
+| [233](spec-233-settings-account-controllers.md) | Settings and account controllers | implemented | See `CHANGELOG.md` and the spec |
+| [234](spec-234-design-token-compliance.md) | Design token compliance | implemented | See `CHANGELOG.md` and the spec |
+| [235](spec-235-button-menu-components.md) | Button and menu components | implemented | See `CHANGELOG.md` and the spec |
+| [236](spec-236-desktop-surfaces.md) | Shared desktop surfaces | implemented | See `CHANGELOG.md` and the spec |
+| [237](spec-237-settings-forms.md) | Settings rows and form components | implemented | See `CHANGELOG.md` and the spec |
+| [238](spec-238-navigation-page-tree-components.md) | Navigation and page tree components | implemented | See `CHANGELOG.md` and the spec |
+| [239](spec-239-desktop-accessibility-regression.md) | Desktop interaction and accessibility regression | implemented | See `CHANGELOG.md` and the spec |
+| [240](spec-240-application-error-handling.md) | Report desktop save errors | implemented | See `CHANGELOG.md` and the spec |
+| [241](spec-241-persistence-and-preview-cost.md) | Bound routine desktop save and preview work | implemented | See `CHANGELOG.md` and the spec |
+| [242](spec-242-server-persistence-coordinator.md) | Server persistence coordinator | implemented | See `CHANGELOG.md` and the spec |
+| [243](spec-243-architecture-regression-checks.md) | Architecture regression checks | implemented | See `CHANGELOG.md` and the spec |
+| [244](spec-244-localized-connection-status.md) | Localized desktop connection status | implemented | See `CHANGELOG.md` and the spec |
+| [245](spec-245-documentation-performance-baseline.md) | Reconcile the review, architecture and performance baseline | implemented | See `CHANGELOG.md` and the spec |
+| [246](spec-246-copy-on-write-persistence-snapshots.md) | Share immutable payloads between persistence snapshots | implemented | See `CHANGELOG.md` and the spec |
+| [247](spec-247-interrupted-workspace-transition.md) | Recover an interrupted workspace transition | implemented | See `CHANGELOG.md` and the spec |
+| [248](spec-248-acknowledged-desktop-shutdown.md) | Acknowledge desktop saves before closing | implemented | See `CHANGELOG.md` and the spec |
+| [249](spec-249-desktop-save-recovery.md) | Show local save status and recover failed writes | implemented | See `CHANGELOG.md` and the spec |
+| [250](spec-250-responsive-persistence-admission.md) | Keep desktop edit admission responsive | implemented | See `CHANGELOG.md` and the spec |
+| [251](spec-251-asynchronous-member-directory.md) | Load the member directory asynchronously | implemented | See `CHANGELOG.md` and the spec |
+| [252](spec-252-background-session-ownership.md) | Scope background results to their originating session | implemented | See `CHANGELOG.md` and the spec |
+| [253](spec-253-desktop-catalog-ownership.md) | Own the local catalog in the desktop session layer | implemented | See `CHANGELOG.md` and the spec |
+| [254](spec-254-shared-directory-loading-and-retry.md) | Distinguish directory loading, failure and empty results | implemented | See `CHANGELOG.md` and the spec |
+| [255](spec-255-behavioral-architecture-checks.md) | Enforce editor policy through behavior | implemented | See `CHANGELOG.md` and the spec |
+| [256](spec-256-shared-control-accessibility.md) | Shared tab and field accessibility contracts | implemented | See `CHANGELOG.md` and the spec |
+| [257](spec-257-desktop-visual-regression-matrix.md) | Exercise a desktop visual regression matrix | implemented | See `CHANGELOG.md` and the spec |
+| [258](spec-258-copy-on-write-mutation-benchmarks.md) | Measure copy-on-write mutation and retained memory | implemented | See `CHANGELOG.md` and the spec |
+| [259](spec-259-cross-session-recovery-regressions.md) | Verify recovery across desktop session boundaries | implemented | See `CHANGELOG.md` and the spec |
+| [260](spec-260-temporary-workspace-recovery.md) | Explicit temporary workspace recovery | implemented | See `CHANGELOG.md` and the spec |
+| [261](spec-261-acknowledged-client-replacement.md) | Acknowledge saves before replacing the desktop client | implemented | See `CHANGELOG.md` and the spec |
+| [262](spec-262-independent-catalog-retry.md) | Retry desktop catalog publication independently | implemented | See `CHANGELOG.md` and the spec |
+| [263](spec-263-session-owned-save-status.md) | Scope save status to the desktop workspace session | implemented | See `CHANGELOG.md` and the spec |
+| [264](spec-264-nonblocking-desktop-snapshot.md) | Acknowledge desktop snapshots without blocking the frame | implemented | See `CHANGELOG.md` and the spec |
+| [265](spec-265-unified-save-transition.md) | Give pending saves one departure coordinator | implemented | See `CHANGELOG.md` and the spec |
+| [266](spec-266-structural-save-and-close-regressions.md) | Bound close while structural storage is paused | implemented | See `CHANGELOG.md` and the spec |
+| [267](spec-267-release-editing-history-baseline.md) | Measure editing and history in release builds | implemented | See `CHANGELOG.md` and the spec |
+| [268](spec-268-incremental-block-snapshots.md) | Share unchanged blocks across page snapshots | implemented | See `CHANGELOG.md` and the spec |
+| [269](spec-269-lazy-page-history.md) | Defer JSON encoding for page history | implemented | See `CHANGELOG.md` and the spec |
+| [270](spec-270-collaborative-editing-workload.md) | Measure concurrent collaborative editing | implemented | See `CHANGELOG.md` and the spec |
+| [271](spec-271-development-component-gallery.md) | Development-only desktop component gallery | implemented | See `CHANGELOG.md` and the spec |
+| [272](spec-272-desktop-visual-accessibility-matrix.md) | Expand desktop visual and accessibility regression coverage | implemented | See `CHANGELOG.md` and the spec |
+| [273](spec-273-security-privacy-assurance-register.md) | Register defensive security and privacy evidence | implemented | See `CHANGELOG.md` and the spec |
+| [274](spec-274-cross-session-release-gate.md) | Require release durability and recovery checks | implemented | See `CHANGELOG.md` and the spec |
+| [275](spec-275-nonblocking-workspace-import.md) | Import workspace content without blocking desktop frames | implemented | See `CHANGELOG.md` and the spec |
+| [276](spec-276-nonblocking-catalog-transition.md) | Change local workspaces without blocking desktop frames | implemented | See `CHANGELOG.md` and the spec |
+| [277](spec-277-asynchronous-catalog-publication.md) | Publish and retry the desktop catalog asynchronously | implemented | See `CHANGELOG.md` and the spec |
+| [278](spec-278-delayed-workspace-operations.md) | Show delayed workspace operations without releasing storage | implemented | See `CHANGELOG.md` and the spec |
+| [279](spec-279-worker-stop-recovery.md) | Recover after the workspace operation worker stops | implemented | See `CHANGELOG.md` and the spec |
+| [280](spec-280-explicit-session-ownership.md) | Give desktop session handles explicit ownership states | implemented | See `CHANGELOG.md` and the spec |
+| [281](spec-281-transition-coordination-extraction.md) | Extract transition coordination from its presentation | implemented | See `CHANGELOG.md` and the spec |
+| [282](spec-282-history-encoding-errors.md) | Report history snapshot encoding errors explicitly | implemented | See `CHANGELOG.md` and the spec |
+| [283](spec-283-import-result-reconciliation.md) | Reconcile acknowledged imports with the local projection | implemented | See `CHANGELOG.md` and the spec |
+| [284](spec-284-recovery-localization-and-shared-controls.md) | Localize recovery operations and share recovery controls | implemented | See `CHANGELOG.md` and the spec |
+| [285](spec-285-history-save-path-benchmark.md) | Measure retained history through real persistence adapters | implemented | See `CHANGELOG.md` and the spec |
+| [286](spec-286-incremental-version-storage.md) | Store SQLite page versions incrementally | implemented | See `CHANGELOG.md` and the spec |
+| [288](spec-288-platform-release-privacy-tests.md) | Exercise platform-specific session privacy in the release gate | implemented | See `CHANGELOG.md` and the spec |
+| [289](spec-289-recovery-interaction-visual-matrix.md) | Expand the visual matrix to recovery and interaction flows | implemented | See `CHANGELOG.md` and the spec |
+| [290](spec-290-review-and-performance-docs-consolidation.md) | Consolidate review history and performance results | implemented | See `CHANGELOG.md` and the spec |
+
 ## 3. Work status
 
 | Item | Where | Status |
@@ -239,10 +350,10 @@ Status vocabulary:
 | v2 comments/users/files | spec-035 | **Implemented:** comments, users, uploads |
 | v2 webhooks | spec-036 | **Implemented:** subscriptions, signatures, retries, all documented events |
 | v2 limits | spec-037 | **Implemented:** rate/size/block limits, retry policy |
-| Persist the selected language | spec-028 follow-up | Add to `WorkspaceSettings` or local config |
+| Persist the selected language | spec-028 follow-up | **Implemented:** device preferences persist language/locale formats (specs 184-187, 205) |
 | Send or remove the invite message | spec-023 follow-up | Add `message` to `MemberDraft` or drop the UI field |
-| Block-anchored inline comments | spec-026 follow-up | Model + tests |
-| Production auth / WebSocket / PostgreSQL | ADR-003 | **Sessions + SQLite (039), WebSocket (040), TLS webhooks/shared limits (041), Yrs CRDT (042), client awareness (043), remote WS client (044) and login UI (045) done;** next: PostgreSQL, password reset |
+| Block-anchored inline comments | spec-026 follow-up | **Implemented:** anchored threads and per-block lists (specs 131, 136, 171-182) |
+| Production auth / WebSocket / PostgreSQL | ADR-003 | **Implemented:** sessions/SQLite (039, 152), WebSocket/CRDT (040, 042, 043, 044), shared limits (041), optional PostgreSQL/Redis (137); multi-node fan-out remains out of scope |
 
 ## 4. Spec template
 

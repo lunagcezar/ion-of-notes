@@ -15,79 +15,49 @@ in what order, and which document is the source of truth for each concern.
 | Reviewing quality | `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
 | Working on visuals | `docs/ui-guidelines.md` → `docs/visual-reference-inventory.md` → `reference/` and `screenshots/` → the relevant spec |
 
-## Current status (2026-11-12)
+## Current status (2026-12-16)
 
-- **Specs:** `spec-001` .. `spec-056` implemented; `spec-007` retired;
-  `spec-016` is a plan with B5 done; `spec-057` is implemented (UI quality
-  pass); `spec-058` .. `spec-062` are implemented (workspaces, chrome,
-  editor/AI responsiveness, settings formats, customizable sidebar);
-  `spec-063` .. `spec-066` are implemented (bug-bashing II); `spec-067` is
-  implemented (runtime smoke tests); `spec-068` .. `spec-071` are implemented
-  (bug-bashing III); `spec-072` is implemented (centralized UI metrics);
-  `spec-073` .. `spec-077` are implemented (authentication boundary, atomic
-  persistence, webhook SSRF hardening, principal authorization and the review
-  response); `spec-078` .. `spec-081` are implemented (route policy table,
-  shared CRDT helpers, sidebar decomposition and the refactoring roadmap);
-  `spec-082` .. `spec-086` are implemented (pipeline stages, transport
-  segregation, client modules, adapter split and refactoring round II);
-  `spec-087` is implemented (typed handler errors and the comments use case);
-  `spec-088` is implemented (SearchState/SearchView grouping); `spec-089` is
-  implemented (typed handlers for the remaining resource families);
-  `spec-090` is implemented (complete typed handler conversion); `spec-091` is
-  implemented (auth and webhook service modules); `spec-092` is implemented
-  (SharingState/SharingView grouping); `spec-093` is implemented
-  (CollaborationState grouping); `spec-094` is implemented
-  (AiState/ServerState grouping); `spec-095` is implemented
-  (SettingsState/SettingsView grouping); `spec-096` is implemented
-  (narrow settings view models); `spec-097` is implemented
-  (deterministic performance harness); `spec-098` is implemented
-  (sidebar command grouping); `spec-099` is implemented
-  (block/comment DTO separation); `spec-100` is implemented
-  (domain events for webhook-emitting writes); `spec-101`-`spec-156` implement
-  the performance pass (frame mutation gating, normalized emoji filtering,
-  cursor indexing, search-body reuse, frame tracing, a shared expanded set, a
-  bounded awareness queue, the background remote request worker, an incremental
-  search cache, viewport culling, immutable v1 read snapshots, cursor geometry
-  caching, first-frame height estimates and incremental SQLite page
-  persistence). The
-  v2 foundation, pagination, rich
-  text/blocks, properties/data sources, views, comments/users/files, webhooks,
-  limits and the Axum adapter are implemented (specs 030-038); sessions/SQLite
-  (spec-039), the WebSocket change feed (spec-040), TLS webhooks/shared limits
-  (spec-041), Yrs CRDT merge (spec-042), client awareness (spec-043), the
-  remote transport (spec-044), the server login UI (spec-045), module
-  boundaries (spec-046), the use-case seam (spec-047), the desktop feature
-  seam/build profile (spec-048), the UI/client split (spec-049), the server
-  container/Compose stack (spec-050), container hardening/deployment operations
-  (spec-051), deployment hardening II (spec-052), the supply-chain/tooling baseline
-  (spec-053), webhook reliability (spec-054), remote-mode UX (spec-055) and the production
-  Compose/TLS manifest (spec-056) are implemented.
-- **Tests:** 376 tests across the core and desktop passes (325 + 51); both
-  clippy feature passes and `cargo fmt --check` are clean.
-- **Runtime:** in-process server + Axum HTTP/WebSocket adapter; `--database`
-  selects SQLite with Argon2id accounts and sessions. The desktop can connect
-  remotely with `--server`/`--token` or Settings → Server. PostgreSQL remains
-  next.
+- **Specs:** `spec-001` .. `spec-290` are implemented except `spec-007`
+  (retired). `spec-016` remains a tracking plan with B3 blocked and the other
+  tracks complete; `spec-287` was a suggested roadmap number and is covered by
+  the future benchmark matrix in `docs/performance-roadmap.md` rather than a
+  separate spec file. The recent passes cover personal/account/workspace/people
+  settings, spellchecking, localization formats, calendar/mobile browser
+  preferences, browser push, Resend digests and page updates, workspace
+  import, desktop navigation/covers/controls, sidebar presets, AI provider
+  discovery/progress, ordered persistence and recovery (specs 222-290),
+  lazy history snapshots, incremental SQLite history versions and the
+  consolidated review ledger.
+- **Tests:** 405 core tests without the desktop stack, 168 UI tests in the
+  four-crate desktop pass, and 595 tests in the full default-feature suite;
+  both clippy feature passes, `cargo fmt --check` and `tests/docs.rs` are clean.
+- **Runtime:** in-process server plus Axum HTTP/WebSocket adapter; `--database`
+  selects SQLite with Argon2id accounts, sessions, normalized pages/blocks and
+  incremental `collab_versions` history rows. Optional PostgreSQL and Redis
+  adapters sit behind features. The desktop connects remotely with
+  `--server`/`--token` or Settings → Server and remembers the session token
+  privately on Unix and Windows.
 - **Deployment:** `ion-of-notes-server` builds without the desktop stack;
-  `Dockerfile` and `compose.yml` run it with the `ion-data` volume, loopback
-  binding, read-only root, dropped capabilities and a `/health` check. See
-  `docs/deployment.md` for TLS, backups, secrets, upgrades and multi-arch builds.
-- **Collaboration:** members, shares, sync log and version snapshots persist in
-  `collab.json` or SQLite. `GET /ws/workspace/{id}` streams changes with
-  presence and resume; Yrs CRDT merges page title/block text server-side and the
-  desktop editor uses a client Yrs session with awareness cursors.
+  `Dockerfile`, `compose.yml`, `compose.prod.yml` (Caddy TLS) and the optional
+  email/browser-push configuration run it with the `ion-data` volume, loopback
+  binding, read-only root, dropped capabilities and `/health`/`/ready`/
+  `/metrics`. See `docs/deployment.md`.
+- **Collaboration:** members, groups, shares, sync log and page snapshots
+  persist in `collab.json` or SQLite. `/ws/workspace/{id}` uses single-use
+  tickets and streams changes with presence and resume; Yrs CRDT merges page
+  title, block text, block structure, page properties and database row
+  registers, with desktop awareness cursors. Email notifications and browser
+  push are optional and access-checked.
+- **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
+  ordered background catalog and workspace operations, delayed/stopped-worker
+  recovery views, explicit session ownership and the separated `ui/transition`
+  coordinator/presentation modules (specs 260-290).
 - **Clean room:** strict public-behavior-only observation. No capture, proxy,
   Wireshark, source maps or decompilation. B3 is blocked; **B4 public docs were
-  reviewed on 2026-11-08** (`docs/public-api-analysis.md`); the v2 foundation,
-  pagination, rich text/blocks, properties/data sources, views,
-  comments/users/files, webhooks, limits and the Axum adapter are implemented
-  (specs 030-038); sessions/SQLite (spec-039), the WebSocket change feed
-  (spec-040), TLS webhooks/shared limits (spec-041), Yrs CRDT merge (spec-042),
-  client awareness (spec-043), the remote transport (spec-044) and the server
-  login UI (spec-045) are implemented. B5 is done.
-- **Localization:** core navigation, Share, Library, page actions, comments and
-  Settings are translated into `en`, `pt-BR` and `eo`; remaining strings are
-  migrated incrementally.
+  reviewed on 2026-11-08** (`docs/public-api-analysis.md`). B5 is done.
+- **Localization:** English, Brazilian Portuguese and Esperanto; the i18n
+  suite enforces locale keys for desktop `ui_text` literals and dynamic
+  plural/parameter messages.
 - **Visual evidence:** 98 pictures in the workspace `reference/` folder
   (original 29 + later build) and 72 local `screenshots/` pictures; see
   `docs/visual-reference-inventory.md`.
@@ -160,7 +130,9 @@ flowchart TD
 | `docs/reverse-engineering-log.md` | reviewers, agents | Auditable clean-room log of observations vs inferences |
 | `docs/visual-reference-inventory.md` | UI contributors | What the 72 `screenshots/` pictures show and their gaps |
 | `docs/unknowns.md` | everyone | Open reconstruction questions and their status |
-| `docs/adr-001..017` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport and icon decisions |
+| `docs/security-assurance.md` | maintainers, operators | Security/privacy assurance register and release gate evidence |
+| `docs/research-spellcheck-and-email.md` | contributors | Spellcheck engine and Resend research notes and follow-ups |
+| `docs/adr-001..018` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon and desktop-lifecycle decisions |
 | `scripts/README.md` | contributors, agents | Reusable link/Mermaid/table/test/quality checks |
 | `spec/README.md` | everyone | Spec index, status, and the SDD lifecycle |
 | `CHANGELOG.md` | everyone | What changed, in what spec, with verification notes |
@@ -198,16 +170,3 @@ flowchart TD
 - New visual surface → update `docs/visual-reference-inventory.md` if it comes
   from the pictures.
 - Completed spec → update `CHANGELOG.md`, `spec/README.md`, and commit.
-
-
-
-
-
-
-
-
-
-
-
-
-

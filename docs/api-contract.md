@@ -3,17 +3,20 @@
 This document is the reference for the **implemented** loopback API and the
 **decided** production API. It separates the two on purpose:
 
-> **Status note (2026-11-12):** the v2 API, sessions/Bearer auth, SQLite,
-> WebSocket/CRDT and the Axum adapter are implemented. The "decided, not built"
-> wording below is historical; see `docs/security-hardening.md`,
-> `docs/authorization.md` and `docs/review-response.md` for the current
-> security and implementation status.
+> **Status note (2026-12-16):** the v1/v2 APIs, sessions/Bearer auth, SQLite
+> (including normalized pages/blocks and incremental `collab_versions`),
+> WebSocket/CRDT, account/password lifecycle, webhooks, browser UI and the
+> Axum adapter are implemented. Optional PostgreSQL and Redis adapters exist
+> behind features. Older "decided, not built" wording below is historical; see
+> `docs/security-hardening.md`, `docs/authorization.md` and
+> `docs/review-response.md` for current security and implementation status.
 
-- **Implemented today:** the in-process `WorkspaceApi` and the optional
-  `--serve` loopback HTTP/1.1 adapter, using unversioned `/api/...` routes.
-- **Decided, not built:** the self-hosted production shape under `/api/v1`,
-  sessions, auth middleware, PostgreSQL and the WebSocket/CRDT channel
-  (ADR-003).
+- **Implemented:** the in-process `WorkspaceApi`, optional `--serve` HTTP
+  adapters for unversioned `/api/...` and versioned `/api/v2`, sessions and
+  authorization middleware, SQLite/PostgreSQL/Redis adapters, WebSocket/CRDT
+  and optional email/browser-push delivery.
+- **Decided later / out of scope:** multi-node realtime fan-out, external
+  message queues, private CA/mTLS webhook setup and native mobile clients.
 
 Nothing here is a claim about the original product's private API. The
 clean-room inventory is `docs/api-observations.md`.

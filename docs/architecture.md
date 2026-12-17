@@ -107,6 +107,9 @@ src/
   bin/
     ion-of-notes-server.rs  server-only entry point (no desktop feature)
   app.rs             composition root
+  app/
+    desktop_session.rs local profile, catalog ownership/publication, session
+                     handles and remembered remote-session files
   lib.rs             crate facade and re-exports
   model.rs           facade: declarations, re-exports and time helpers
   model/
@@ -124,22 +127,27 @@ src/
     user.rs          people, users, bots and partial user refs
     page.rs          pages, summaries, drafts and invariant errors
     workspace.rs     workspace tree behavior and deserialization
+    catalog.rs       local workspace catalog (active selection + snapshots)
+    image_asset.rs   validated image assets and metadata
     seed.rs          demo workspace
     search.rs        ranked search
     diff.rs          changed/added/removed/reordered pages
     index.rs         derived page/children index
-    settings.rs      persisted workspace settings
+    settings.rs      persisted workspace settings, sidebar layout/presets
     text_edit.rs     character edit delta and comment-anchor rebasing
   collab.rs          accounts, sharing, sync, versions, realtime DTOs
   collab/
     export.rs        markdown/CSV export tree
+    page_snapshot.rs lazy page history snapshots with explicit encoding errors
   auth.rs            accounts, Argon2id passwords, sessions, AuthStore port
   crdt_text.rs       shared Yrs block-text walk and projection
+  spelling.rs        Spellbook/Hunspell spellchecking and dictionary preferences
+  workspace_import.rs document importer (markdown/text/CSV/HTML/PDF/DOCX/EPUB/ZIP)
   store.rs           WorkspaceStore + CollabStore + SnapshotStore + AuthStore
                      ports and JSON adapters
   store/
     sqlite.rs        SQLite adapter for metadata, pages, blocks, collaboration,
-                     auth and atomic snapshots
+                     incremental collab_versions, auth and atomic snapshots
     postgres.rs      optional PostgreSQL adapter (feature `postgres`, spec-137)
     redis_store.rs   optional Redis rate-limit store (feature `redis`, spec-137)
   server.rs          facade: contract DTOs, transport traits, WorkspaceServer state,
@@ -159,19 +167,23 @@ src/
     authorization.rs owning-page resolution, resource access and
                      principal-aware workspace/search/sync projections
     authentication.rs bearer/local authentication seam shared by the HTTP adapters
-    services/        auth and webhook service modules
+    services/        auth/account and webhook service modules
     events.rs        DomainEvent + notify for webhook-emitting writes
     error.rs         HandlerError, HandlerResult and body() for v2 handlers
     response.rs      Envelope/json/error helpers
+    persistence.rs   ordered background persistence worker, barriers, reload
+    people.rs        workspace invitations, roles and member directory
+    email_notifications.rs, weekly_digest.rs, browser_push.rs
+                     optional Resend email/digest and Web Push delivery
     http.rs          legacy HTTP/1.1 parser/formatter and serve_once helper;
                      serve_on hands the listener to Axum
     web/             Axum/Tokio HTTP + WebSocket adapter for --serve
       mod.rs         router, state, startup, webhook worker, snapshot cache
       http.rs        HTTP translation, snapshot reads and response helpers
-      web_app.rs     embedded browser UI at /app and security headers
-      assets/        app.html, app.js and app.css
+      web_app.rs     embedded browser UI at /app, mobile preferences, push
+      assets/        app.html, app.js, app.css, app.webmanifest, push-worker.js
       operations.rs  health, readiness and metrics
-      websocket.rs   WebSocket session and CRDT messages
+      websocket.rs   WebSocket session, tickets and CRDT messages
     realtime.rs      change-feed hub, protocol messages and presence
     crdt.rs          Yrs per-page text documents and projection
     webhook_sender.rs WebhookSender port and ureq/rustls adapter
@@ -184,6 +196,7 @@ src/
     mod.rs           Client, constructors, request/pagination plumbing
     pages.rs         workspace, pages and search
     sharing.rs       members, shares, sync and export
+    account.rs       account profile, sessions, passwords and preferences
     blocks.rs        block endpoints
     databases.rs     databases, data sources and properties
     views.rs         view endpoints
@@ -195,6 +208,7 @@ src/
     awareness.rs     one-entry pending cursor flushed on reconnect
     mod.rs           RemoteApi, login and transport impls
     session.rs       remembered session persistence
+    windows_acl.rs   protected current-user DACL for Windows sessions
     http.rs          ureq agent and request helpers
     realtime.rs      background WebSocket and reconnection
     crdt.rs          CRDT transport methods
@@ -213,18 +227,22 @@ src/
     app.rs           NotionApp shell, grouped runtime state + eframe::App
     apply.rs         facade: apply_commands + shared helpers
     apply/           navigation, library, sharing, blocks, workspace, tabs,
-                     ai, settings, page_actions, comments, crdt, server
+                     ai, settings, page_actions, comments, crdt, server,
+                     account, session
     render.rs        render facade
-    render/          chrome, sidebar, content, library, database
+    render/          chrome, sidebar (navigation, tabs, customize, drag/drop,
+                     footer, shortcuts, page tree), content, library, database
     render/content/  page, page_comments, blocks, cursors, height index,
                      selection toolbar
+    cover/           cover picker and crop/focus actions
     block_selection.rs pure select-all stage and format toggles
     emoji_picker.rs shared page-icon/reaction emoji grid
     dialogs.rs       dialog facade
     dialogs/         settings, sharing, page actions, menus, help,
-                     search window, onboarding, templates
-    dialogs/settings_pages/ preferences, workspace, offline, people, ai,
-                     server
+                     search window, onboarding, templates, workspace,
+                     component gallery (debug)
+    dialogs/settings_pages/ account, preferences, workspace, people,
+                     offline, notifications, dictionaries, imports, ai, server
     widgets.rs       shared surfaces, headers, avatars, picker cells and buttons
     switcher.rs      shared search/new-tab renderer
     page_icon.rs     page-icon catalog/picker/renderer
@@ -233,6 +251,14 @@ src/
     invite.rs        invite email parsing/validation
     library_filter.rs Library tab filtering
     edit_queue.rs    commit plan + debounce
+    device_preferences.rs persisted per-installation theme, locale and tab prefs
+    account.rs, people.rs, notifications.rs, server_status.rs
+                     account, people, notification and connection controllers
+    imports.rs       non-blocking import parsing + acknowledged reconciliation
+    workspace_operation.rs non-blocking import/catalog workspace operations
+    temporary_workspace.rs recovery banner, export and local storage retry
+    local_save.rs    save feedback and local durability confirmation
+    transition/      state, coordinator, presentation and recovery modules
     crdt.rs          client Yrs session, local diff and awareness
 ```
 
@@ -294,10 +320,11 @@ single workspace mutex (`spec-143`, `spec-150`, `spec-151`).
 
 ## 5. Persistence and write path
 
-JSON mode stores the workspace and collaboration state as separate documents.
-SQLite normalizes pages and blocks into rows while keeping workspace metadata and
-collaboration as JSON (`spec-039`, `spec-133`). PostgreSQL mirrors the SQLite
-schema (`spec-137`).
+JSON mode stores the workspace, collaboration and local desktop catalog as
+separate documents. SQLite normalizes pages and blocks into rows, keeps
+collaboration metadata and workspace metadata as JSON, and stores page history
+revisions incrementally in `collab_versions` (`spec-039`, `spec-133`,
+`spec-286`). PostgreSQL mirrors the SQLite schema (`spec-137`).
 
 ```mermaid
 flowchart LR
@@ -350,18 +377,17 @@ flowchart TD
 modules own transitions; render/dialog modules only read `ViewState` and push
 `Command`s.
 
-## 7. Collaboration target
+## 7. Collaboration and self-hosted server
 
-The current loopback API is real and testable. The production self-hosted
-server is a decided target, not a running service:
+The self-hosted API and its adapters are implemented and testable:
 
 ```mermaid
 flowchart LR
-    Desktop[Desktop client] --> REST[REST /api/v1]
+    Desktop[Desktop client] --> REST[REST /api/v1 and /api/v2]
     Desktop --> WS[WebSocket /ws/workspace/id]
-    REST --> Auth[Session and permission middleware]
-    WS --> CRDT[Yrs/CRDT merge]
-    Auth --> DB[(PostgreSQL)]
+    REST --> Auth[Session, capability and page authorization]
+    WS --> CRDT[Yrs/CRDT merge and presence]
+    Auth --> DB[(JSON or SQLite; optional PostgreSQL)]
     CRDT --> DB
     DB --> Sync[Versioned sync cursor]
     Sync --> Desktop
@@ -369,26 +395,34 @@ flowchart LR
 
 Current state:
 
-- members, shares, sync log and page versions persist in `collab.json` by
-  default, or in SQLite with `--database` (spec-039);
+- members, groups, shares, sync log and page versions persist in `collab.json`
+  by default, or in SQLite with `--database` (spec-039; incremental
+  `collab_versions` in spec-286); optional PostgreSQL/Redis adapters exist
+  behind features (spec-137);
 - `--serve` uses the Axum/Tokio adapter (spec-038); the hand-written loopback
   listener remains for parser tests and as a fallback;
 - v1 and v2 routes are served through the same `RequestTransport` seam;
-- Argon2id accounts and opaque sessions are implemented (spec-039);
-- `GET /ws/workspace/{id}` streams the versioned change feed with presence and
-  `?since=` resume (spec-040); full Yrs/CRDT merge is staged;
+  Argon2id accounts, opaque sessions, invite registration, password change and
+  owner-driven reset are implemented (specs 039, 152, 155);
+- `GET /ws/workspace/{id}` streams the versioned change feed with presence,
+  `?since=` resume and single-use tickets (`spec-040`, `spec-148`);
 - webhook delivery uses ureq/rustls behind `WebhookSender`; the aggregated
   outbox is persisted, a background worker retries with backoff, and exhausted
   deliveries become dead letters (specs 041/054); SQLite can share rate-limit
   budgets across server instances (spec-041);
-- Yrs merges page title/block text server-side and projects it into the durable
-  snapshot (spec-042); the desktop editor uses a client Yrs session and
-  awareness cursors (spec-043);
-- the desktop can use the same contract remotely with `--server`/`--token` or
-  Settings -> Server (specs 044/045); it remembers the session token, connects
-  in the background and restores the session on startup (spec-055); local mode
-  remains the default;
-- `GET /api/realtime` returns the same contract as data.
+- Yrs merges page title, block text, block structure, page properties and
+  database row registers server-side and projects them into the durable
+  snapshot (specs 042, 134); the desktop editor uses a client Yrs session and
+  awareness cursors (specs 043, 135);
+- the desktop connects remotely with `--server`/`--token` or Settings -> Server
+  (specs 044/045); it remembers the private session token, connects and runs
+  CRUD/member-directory work in the background and restores the session on
+  startup (specs 055, 132, 251-252); local mode remains the default;
+- optional Resend email notifications/digests and browser Web Push run on the
+  authenticated server behind explicit configuration (specs 186-208);
+- `GET /api/realtime` returns the realtime contract as data; the embedded
+  browser UI is served at `/app` with mobile preferences and Web Push
+  (specs 153, 189, 190).
 
 ## 8. Design principles in practice
 
@@ -540,9 +574,7 @@ HTTP/1.1 parser. Full detail: `docs/refactoring-roadmap.md`.
 
 ## 12. Further reading
 
-## 12. Further reading
-
-- `docs/contributor-guide.md` — how to make a change.
+- `docs/contributor-guide.md` - how to make a change.
 - `docs/ui-guidelines.md` — alignment, spacing and design constants.
 - `docs/testing.md` — test strategy.
 - `docs/api-contract.md` — current and decided API.

@@ -40,19 +40,19 @@ flowchart TD
 | Pure tests | rules, ranking, diff, filters, parsing, formatting | milliseconds |
 | Adapter tests | routes, envelopes, persistence, HTTP parsing, concurrency | milliseconds |
 | End-to-end | client + server + store work together | milliseconds |
-| Visual checks | the window still matches the reference pictures | seconds, manual |
+| Visual checks | headless layout/interaction matrix plus opt-in screenshot comparison | seconds, manual comparison |
 
-## 3. Test-crate map (424 tests across the two feature passes, 2026-12-01)
+## 3. Test-crate map (595 default-feature tests, 405 core, 2026-12-16)
 
 | File | Tests | Covers |
 | ---- | ----: | ------ |
-| `tests/model.rs` | 39 | entities, tree, search, diff, index, settings, comments, view indices, invariant fuzz, JSON round-trip, reaction round-trip, legacy icon migration, subpage runs, trash/restore, page moves, image assets, blank-page content |
+| `tests/model.rs` | 48 | entities, tree, search, diff, index, settings, catalog, comments, view indices, invariant fuzz, JSON round-trip, reaction round-trip, legacy icon migration, subpage runs, trash/restore, page moves, image assets, blank-page content |
 | `tests/server.rs` | 15 | routes, envelopes, status codes, HTTP parse/format, malformed framing, concurrent loopback, subpage markers |
-| `tests/collab.rs` | 13 | members, shares, access resolution, sync log, versions, export, realtime contract |
+| `tests/collab.rs` | 17 | members, shares, access resolution, sync log, versions, lazy snapshots, encoding errors, export, realtime contract |
 | `tests/authorization.rs` | 9 | direct and nested page shares, workspace/search/sync projections, CRDT and webhook scope |
 | `tests/moves.rs` | 4 | destination-page checks for database moves, upload creator/page access, delete-event visibility |
 | `tests/security.rs` | 9 | auth boundary, owner token, login budgets, password resolution, session growth |
-| `tests/ui.rs` | 72 | palette, block menu, status colors, commit plan, debounce, invite parsing, Library filters, Library Trash view, Library context menu, peek modes, page header actions, sidebar document icons, sidebar hide guard, comment action menu, cross-block comment counters, reply ordering, toolbar click timing, toolbar comment target, CRDT comment survival, per-block comment policy, per-user reactions, local ISO dates, settings matcher/row filtering, search cache, frame mutation gate, cursor index, caret geometry, inline threads/input, catalog normalization, two-stage select-all, text/block formatting, empty-block Backspace targets, reactions, inline shortcuts, snapshot undo, glyph ink centering, metric policy, invite-card policy, toolbar-anchor policy, text-only style policy, picker-filter centering, emoji variants, emoji categories/localization, image upload validation, Material icon family, custom-artwork removal |
+| `tests/ui.rs` | 151 | palette, block menu, status colors, commit plan, debounce, invite parsing, Library filters/Trash/context menu, peek modes, page header actions, sidebar icons/tabs/presets, comments/reactions, settings matcher/row filtering, search cache, frame mutation gate, cursor index, caret geometry, inline threads, catalog normalization, select-all/formatting/shortcuts, undo/redo, design tokens, visual/accessibility policy, picker/emoji/categories, custom artwork, local saves, recovery and workspace transitions, delayed/stopped workers, imports and reconciliation |
 | `tests/client.rs` | 16 | typed client methods, local/remote v2 auth, v1/v2 error mapping, retry policy, encode/decode failures |
 | `tests/contract.rs` | 20 | v2 versioning, structured errors, auth, capabilities, request IDs, HTTP headers |
 | `tests/routes.rs` | 5 | declarative route policy: capability, owner-only, page-scoped, block limit |
@@ -60,44 +60,49 @@ flowchart TD
 | `tests/blocks.rs` | 12 | rich text, block metadata, nesting, tables, unsupported types, block endpoints |
 | `tests/properties.rs` | 9 | property schemas/values, clear rules, row migration, databases/data sources, property items |
 | `tests/views.rs` | 10 | view CRUD, filters/sorts, board/calendar grouping, query pagination |
-| `tests/comments.rs` | 12 | comment CRUD/pagination, anchors, local tokenless comments, attachments, users, file uploads, binary upload client |
+| `tests/comments.rs` | 16 | comment CRUD/pagination, anchors, local tokenless comments, attachments, users, file uploads, binary upload client |
 | `tests/webhooks.rs` | 16 | subscriptions, verification, signatures, outbox/worker, delivery/retry, dead letter/requeue |
 | `tests/shared_limits.rs` | 3 | SQLite shared workspace budget, window reset and four-connection contention |
 | `tests/web.rs` | 19 | Axum adapter, request IDs, Retry-After, body limits, query strings, webhooks, projections, `/ready`, `/metrics` |
-| `tests/realtime.rs` | 9 | WebSocket auth, ready/backlog/resync, live change, presence, awareness, ping, message budget |
+| `tests/realtime.rs` | 10 | WebSocket auth, ready/backlog/resync, live change, presence, awareness, ping, message budget |
 | `tests/crdt.rs` | 6 | Yrs convergence, structure/property/row registers, server projection, WebSocket CRDT sync |
-| `tests/ui_crdt.rs` | 7 | client Yrs diff, structure/property/row planning, empty-sync baseline, projection, convergence |
-| `tests/remote.rs` | 8 | login, remote REST/CRUD/CRDT and WebSocket change/awareness, pending awareness, remembered session |
-| `tests/auth.rs` | 9 | Argon2id, login, logout, demo token, sessions, SQLite restart, password-file secret |
-| `tests/sqlite_store.rs` | 7 | workspace/collab round-trip, page/block writes, block migration, accounts/sessions, JSON migration |
+| `tests/ui_crdt.rs` | 8 | client Yrs diff, structure/property/row planning, empty-sync baseline, projection, convergence |
+| `tests/remote.rs` | 18 | login, remote REST/CRUD/CRDT and WebSocket change/awareness, pending awareness, remembered session privacy, platform ACL/permission, held writes and reconnects |
+| `tests/auth.rs` | 15 | Argon2id, login, logout, demo token, sessions, SQLite restart, password-file secret, invitations, password change/reset |
+| `tests/sqlite_store.rs` | 10 | workspace/collab round-trip, page/block writes, block migration, incremental history versions and legacy migration, accounts/sessions, JSON migration |
 | `tests/limits.rs` | 14 | rate/workspace budgets, size/block boundaries, block limit, 409/503/529, Retry-After |
-| `tests/shortcuts.rs` | 8 | shortcut table, exactness, focus/modifier guard |
-| `tests/ollama.rs` | 7 | endpoint parsing, request/response decoding, chunked bodies, status |
-| `tests/collab_store.rs` | 6 | collaboration JSON round-trip, missing-file seed, corrupt-file preservation, restart restore, failing store |
+| `tests/shortcuts.rs` | 9 | shortcut table, exactness, focus/modifier guard |
+| `tests/ollama.rs` | 14 | endpoint parsing, shared provider transport, request/response decoding, chunked bodies, status |
+| `tests/collab_store.rs` | 7 | collaboration JSON round-trip, missing-file seed, corrupt-file preservation, restart restore, failing store |
 | `tests/fidelity.rs` | 6 | chrome colors, strong font, tab truncation, seeded page shape |
 | `tests/store_port.rs` | 5 | injectable store, failing store → `500`, null store |
 | `tests/store.rs` | 5 | JSON save/load, atomic write, missing file seed, workspace catalog |
 | `tests/cli.rs` | 5 | argument parsing for desktop, screenshot and serve |
 | `tests/templates.rs` | 3 | template catalog, stable page building, purpose mapping |
-| `tests/app.rs` | 5 | composition root wiring, replace-workspace, core-without-desktop feature seam |
-| `tests/i18n.rs` | 2 | key completeness across locales, fallback |
-| `tests/deployment.rs` | 7 | Dockerfile, Compose hardening, Caddy TLS, build profiles, toolchain pins |
-| `tests/perf.rs` | 1 | opt-in load/serialize/search/CRDT timings at 1k/10k/50k blocks |
+| `tests/app.rs` | 14 | composition root wiring, replace-workspace, catalog publication/retry, session ownership, restart/recovery, core-without-desktop feature seam |
+| `tests/i18n.rs` | 5 | key completeness across locales, fallback, desktop literal coverage, dynamic plural/parameter messages |
+| `tests/deployment.rs` | 8 | Dockerfile, Compose hardening, Caddy TLS, build profiles, toolchain pins, release workflow matrix |
+| `tests/perf.rs` | 3 | opt-in load/serialize/search/CRDT, snapshot/retention and real save-path history benchmarks |
 | `tests/load.rs` | 1 | opt-in 8-thread read/write p50/p95 under the workspace lock |
 | `tests/docs.rs` | 1 | relative links, table columns and Mermaid fences |
+| `tests/spelling.rs` | 4 | Spellbook/Hunspell dictionary parsing and suggestions (desktop) |
+| `tests/calendar.rs` | 1 | configurable calendar week start (desktop) |
+| `tests/workspace_import.rs` | 4 | markdown/text/CSV/HTML/PDF/DOCX/EPUB/ZIP import hierarchy (desktop) |
+| `tests/visual_matrix.rs` | 6 | headless layout, locale/scale, overlay resize, Escape focus, save failure and deep-tree regressions |
 | `tests/postgres_store.rs` | opt-in | PostgreSQL workspace/collab/auth round-trip |
 | `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit |
-| `tests/smoke.rs` | 1 | real listener: health/ready/metrics and authenticated v2 workspace |
-| `tests/screenshot.rs` | 2 | `ColorImage` → RGBA, PNG output |
+| `tests/smoke.rs` | 2 | real listener: operational endpoints, authenticated v2 workspace and email worker |
+| `tests/screenshot.rs` | 3 | `ColorImage` → RGBA, PNG output |
 | `tests/integration.rs` | 1 | client → server → store end to end |
+| `tests/architecture.rs` | 5 | layer direction, shared widgets, catalog seam, store errors and transition separation |
 
 Run the two feature passes:
 
 ```sh
-# 337 core tests: no eframe/egui/wgpu, no binary and no UI test crates
+# 405 core tests: no eframe/egui/wgpu, no binary and no UI test crates
 cargo test --all-targets --no-default-features
 
-# 87 desktop tests: the four UI crates, with the default-on desktop feature
+# 168 desktop UI tests: the four UI crates, with the default-on desktop feature
 cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot
 
 cargo clippy --all-targets -- -D warnings
@@ -110,6 +115,10 @@ pwsh -File scripts/quality.ps1
 # PowerShell-free equivalent (docs checks are in tests/docs.rs):
 sh scripts/quality.sh
 
+# Full default-feature suite: 595 tests including visual_matrix and
+# desktop-gated tests
+cargo test --all-targets
+
 # Optional external stores:
 cargo check --no-default-features --features postgres,redis
 # Starts disposable PostgreSQL/Redis containers, runs both opt-in tests and
@@ -120,11 +129,12 @@ ION_OF_NOTES_POSTGRES_TEST_URL=... ION_OF_NOTES_REDIS_TEST_URL=... \
   --test postgres_store --test redis_limits
 ```
 
-`cargo test --all-targets` runs all 424 default-feature tests with the
+`cargo test --all-targets` runs all 595 default-feature tests with the
 `desktop` feature, but it links the window into every test binary. Prefer the
 two passes above; they are the gate used by `scripts/check-tests.ps1`
-(spec-048) and cover 377 unique tests because each feature pass includes its
-own seam test.
+(spec-048), covering 405 core tests plus 168 tests in the four desktop UI
+crates (with `tests/visual_matrix.rs` and the other desktop-gated tests run by
+the full pass).
 
 ### 3.1 Build profile and feature seam
 
@@ -199,8 +209,10 @@ vulnerability fails it. `cargo deny` (licenses/bans) remains a future step.
 
 - `tests/webhooks.rs` covers the persistent outbox, restart delivery,
   dead-lettering and requeue.
-- `tests/remote.rs` covers the remembered session file in addition to login,
-  REST/CRDT and WebSocket behavior.
+- `tests/remote.rs` covers the remembered session file (Unix mode `0600` and
+  protected Windows DACL), login, REST/CRUD/CRDT, WebSocket behavior, delayed
+  writes and reconnects; the release workflow runs the platform test on each
+  runner.
 - The webhook worker interval can be shortened for a manual check with
   `ION_OF_NOTES_WEBHOOK_INTERVAL_SECS=1` when running `--serve`.
 - Remote session file: `remote-session.json` beside `workspace.json`; delete it
@@ -208,17 +220,23 @@ vulnerability fails it. `cargo deny` (licenses/bans) remains a future step.
 
 ### 3.5 Performance harness
 
-`tests/perf.rs` is the deterministic load harness (spec-097). It is skipped in
-the default gate and only measures when explicitly enabled:
+`tests/perf.rs` is the deterministic load harness (spec-097, extended by specs
+258, 267, 270, 285 and 286). It is skipped in the default gate and only
+measures when explicitly enabled. For release numbers use the release profile
+with one test thread:
 
 ```sh
 ION_OF_NOTES_PERF=1 cargo test --no-default-features --test perf -- --nocapture
+$env:ION_OF_NOTES_PERF='1'
+cargo test --locked --release --no-default-features --test perf -- --nocapture --test-threads=1
 ```
 
-It builds 1k, 10k and 50k blocks and prints serialize, deserialize, search,
-page lookup and CRDT-sync timings plus the JSON size. The assertions are
-correctness assertions, so the harness is safe on any machine; the numbers are
-indicators for the persistence roadmap, not release budgets.
+It covers 1k/10k/50k block load/serialize/search/CRDT, copy-on-write snapshot
+retention, lazy history encoding, concurrent collaborative HTTP/SQLite
+requests and cold/warm whole-document history persistence through the JSON and
+SQLite save paths. The assertions are correctness assertions, so the harness is
+safe on any machine; the numbers are indicators for the persistence roadmap,
+not release budgets.
 
 ## 4. What each layer tests
 
@@ -285,10 +303,9 @@ flowchart LR
 
 ### Presentation tests
 
-Pure helpers only: palette colors, block menu, status colors, commit plan,
-debounce, invite parsing, Library filtering, settings matching, search cache.
-Rendering itself is verified with `--screenshot` because it needs a GPU/window
-context.
+Pure helpers, headless frame regressions in `tests/ui.rs` and
+`tests/visual_matrix.rs`, and opt-in `--screenshot` captures cover the
+desktop presentation surfaces; native visual comparison remains manual.
 
 ## 5. Test doubles and ports
 
@@ -375,7 +392,7 @@ The hook is inert in normal runs and in the rebuild check.
 - GPU rendering and pixel-exact layout (verified visually).
 - Real email delivery, real AI model output, and real network services.
 - The original product's server behavior (unknown and out of clean-room scope).
-- Production auth, PostgreSQL and WebSocket transports (decided, not built).
+- Production-grade PostgreSQL/Redis adapters and multi-node realtime fan-out (optional adapters exist; multi-node operation is not implemented).
 
 ## 10. v2 contract tests
 

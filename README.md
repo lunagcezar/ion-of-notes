@@ -12,8 +12,10 @@ The desktop is local-first and works without a server. The same workspace
 contract is also exposed over a loopback API, with accounts, sessions, SQLite
 persistence, a versioned change feed, WebSocket CRDT sync and signed webhooks.
 
-Everything is written in English and built spec-first (`spec/`) and test-first
-(`cargo test`). The documentation hub is [`docs/index.md`](docs/index.md).
+Documentation and source code are written in English while the interface
+ships in English, Brazilian Portuguese and Esperanto. The project is built
+spec-first (`spec/`) and test-first (`cargo test`); the documentation hub is
+[`docs/index.md`](docs/index.md).
 
 > **AI-assisted and independent project.** This repository was built with
 > substantial AI assistance and is not affiliated with Notion Labs, Inc. Review
@@ -25,35 +27,62 @@ Everything is written in English and built spec-first (`spec/`) and test-first
 
 ### Desktop workspace
 
-- Page tree, favorites, tabs, breadcrumbs, navigation history and quick search
-  (`Ctrl+K`).
+- Local workspace catalog with multiple workspaces (create, switch, rename,
+  delete), durable checkpoints before switches and explicit recovery when a
+  local profile cannot be opened.
+- Page tree, favorites, animated personalized sidebar tabs and presets,
+  custom sections/shortcuts, breadcrumbs, navigation history, peek modes and
+  quick search (`Ctrl+K`).
 - Block editor: headings, paragraphs, bullets, numbered lists, to-dos, quotes,
   callouts, code, dividers, tables, toggles, child pages, column lists and
   unsupported-block placeholders.
-- Drag-to-reorder, block handles, slash menu, markdown shortcuts, undo/redo,
-  multi-block selection and table row actions.
-- Page actions: icons, cover-style callouts, lock, archive, table of contents,
-  discussions and inline-comment preferences.
-- Library table/board views, filters, sharing dialog, Inbox, version history
+- Drag-to-reorder, cross-block drag and character selection across blocks,
+  block handles, slash menu, markdown shortcuts, undo/redo, multi-block
+  selection, anchored floating toolbar and table row actions.
+- Page actions: emoji/icon catalog, custom emoji and uploads, gradient or
+  uploaded covers with focus/crop, lock, archive, trash/restore, offline
+  availability, table of contents, discussions, inline comments and followed
+  page update emails.
+- Library table/board views, filters, sharing dialog, Inbox and context
+  actions; database calendar with configurable week start; version history
   (newest 50 snapshots per page) and export tree.
-- Light/dark themes, full-width and small-text modes, zoom, page icons and
-  starter templates.
-- Localization: English, Brazilian Portuguese and Esperanto for core UI copy.
+- Light/dark themes, high contrast, custom fonts, full-width and small-text
+  modes, zoom, page icons/covers and starter templates.
+- Personal settings: profile name and photo, active sessions/sign out, password
+  change, account deletion guard, email notification choices, language,
+  date/time/number formats, time zone and link to responsive browser settings.
+- Workspace settings: name/icon, landing page, sidebar layout and tab presets,
+  People management (invitations, roles, groups), email policy and import/export.
+- Localization: English, Brazilian Portuguese and Esperanto for the desktop
+  and browser UI, including locale-aware dates, numbers and server status.
 - Local, multilingual [spell checking](#set-up-spell-checking) with Spellbook
-  and user-provided Hunspell dictionaries.
-- Screenshot mode for reproducible visual checks.
+  and user-provided Hunspell dictionaries, plus spelling marks on pages.
+- Durable local editing: ordered background persistence, visible save status,
+  failed-save retry, non-blocking structural saves, imports and workspace
+  transitions, temporary-workspace recovery copies and delayed/stopped-worker
+  recovery views.
+- Screenshot mode for reproducible visual checks and a debug-only component
+  gallery for shared controls.
 
 ### Collaboration and sharing
 
-- Accounts, roles (owner/member/guest), sharing grants and a people directory.
-- Versioned sync log and page snapshots.
-- Page and block comments with attachments (up to three) and display names.
+- Accounts, roles (owner/member/guest), invitations, workspace groups,
+  sharing grants and a people directory.
+- Versioned sync log and page snapshots (lazy JSON history on the desktop;
+  incremental `collab_versions` rows in SQLite).
+- Page and block comments with anchors, reactions, attachments (up to three)
+  and display names separate from access grants.
 - Export to a Notion-style markdown tree plus People markdown/CSV.
-- Real-time change feed with presence, `?since=` resume and ping/pong.
-- Yrs CRDT merge for page title and block text, with client-side awareness
-  cursors and selections.
+- Real-time change feed with presence, `?since=` resume, single-use socket
+  tickets and ping/pong.
+- Yrs CRDT merge for page title, block text, block structure, page properties
+  and database row registers, with client-side awareness cursors and
+  selections.
 - Optional [Resend email notifications](#set-up-email-notifications-with-resend)
-  for replies, mentions and weekly workspace and page update digests.
+  for replies, mentions, weekly workspace digests and followed/authored page
+  update digests, with test delivery and workspace email policy.
+- Optional browser Web Push alerts for the embedded `/app` client when VAPID
+  keys are configured on the server.
 
 ### API and server
 
@@ -64,21 +93,30 @@ Everything is written in English and built spec-first (`spec/`) and test-first
 - Rich text, block metadata/children, typed properties, databases, data
   sources and views.
 - Comments, users, file uploads and attachments.
+- Account profile, avatar, session listing/revocation, password change and
+  owner-driven member password reset; invite registration with single-use
+  tokens.
 - Webhook subscriptions, HMAC-SHA256 signatures, aggregation, a persistent
   outbox, background retries and a dead-letter/requeue path.
 - Rate limits, request-size/block limits and `Retry-After` guidance.
 - Axum/Tokio/Tower HTTP adapter with graceful shutdown.
-- SQLite persistence (`--database`), Argon2id accounts, opaque sessions and
-  JSON→SQLite migration.
+- SQLite persistence (`--database`), Argon2id accounts, opaque sessions,
+  JSON→SQLite migration, normalized pages/blocks and incremental
+  `collab_versions` page-history rows.
 - WebSocket `/ws/workspace/{id}` change feed, presence, CRDT sync/update and
-  awareness.
+  awareness; single-use short-lived realtime tickets.
 - TLS webhook delivery with ureq/rustls, no automatic redirects.
-- Shared SQLite rate-limit budgets across server instances using the same file.
+- Shared SQLite rate-limit budgets across server instances using the same file;
+  optional PostgreSQL and Redis adapters behind features.
 - Remote desktop transport: `--server`/`--token` over REST + background
-  WebSocket, with reconnect, `?since=` resume and a remembered session.
+  WebSocket, with reconnect, `?since=` resume, non-blocking CRUD, background
+  member directories and a remembered session (`0600` on Unix, protected
+  owner-only DACL on Windows).
 - Settings → Server login form: server URL, email, masked password,
   background connect/disconnect, live local/remote switching and startup
   session restore.
+- Embedded responsive browser UI at `/app`: sign-in/register, pages, block
+  text, search, passwords, mobile preferences and optional Web Push.
 
 ### AI assistant (optional)
 
@@ -125,13 +163,20 @@ workspace is created.
 
 Data locations:
 
-- Windows: `%LOCALAPPDATA%\ion-of-notes\workspace.json` and `collab.json`
-- macOS/Linux: `$HOME/ion-of-notes/workspace.json` and `collab.json`
+- Windows: `%LOCALAPPDATA%\ion-of-notes\workspace.json`, `collab.json` and
+  `workspaces.json` (the local workspace catalog)
+- macOS/Linux: `$HOME/ion-of-notes/workspace.json`, `collab.json` and
+  `workspaces.json`
 - Remote mode: `remote-session.json` in the same folder (token only; never the
   password)
+- SQLite server mode (`--database`): one SQLite file holds workspace metadata,
+  pages/blocks, collaboration state and page versions, accounts and sessions.
 
 `workspace.json` and `collab.json` are separate documents, so a corrupt
-collaboration file cannot destroy pages.
+collaboration file cannot destroy pages. If a local profile cannot be opened,
+the desktop opens an explicit temporary workspace in memory instead of
+overwriting the files; edits can be exported to a recovery copy or retried
+against local storage.
 
 ### Set up spell checking
 
@@ -205,9 +250,10 @@ curl http://127.0.0.1:8787/ready
 curl http://127.0.0.1:8787/metrics
 ```
 
-Open `http://127.0.0.1:8787/app` for the embedded browser UI (sign in, list and
-create pages, edit block text, search and manage passwords). It is served from
-the same origin with a strict CSP and needs no build step.
+Open `http://127.0.0.1:8787/app` for the embedded browser UI (sign in/register,
+list and create pages, edit block text, search, manage passwords and reset
+member passwords, responsive mobile preferences and optional browser push). It
+is served from the same origin with a strict CSP and needs no build step.
 
 ### Production stack with Caddy TLS
 
@@ -243,10 +289,12 @@ cargo run --release -- --serve 127.0.0.1:8787 --database data/ion-of-notes.sqlit
 ```
 
 The environment variable takes precedence; `ION_OF_NOTES_OWNER_PASSWORD_FILE`
-is the Docker-secret path. If neither is set, the development default
-`change-me-now` is used and a warning is printed. The account is seeded
-**once**; changing either source later does not change an existing password
-(there is no password-reset flow yet).
+is the Docker-secret path. Production requires one of these sources; debug
+builds may opt into the development password `change-me-now` with
+`ION_OF_NOTES_ALLOW_DEFAULT_PASSWORD=1`. The account is seeded **once**;
+changing the source later does not change an existing password. Signed-in users
+can change their own password in Account settings, and the owner can reset a
+member's password in People settings; both revoke that member's sessions.
 
 ### Log in and call v2
 
@@ -283,14 +331,15 @@ token, except login.
 ### WebSocket endpoint
 
 ```text
-ws://127.0.0.1:8787/ws/workspace/{workspace_id}?token={session}&since={seq}
+ws://127.0.0.1:8787/ws/workspace/{workspace_id}?ticket={ticket}&since={seq}
 ```
 
-The `Authorization: Bearer` header is also accepted. Messages are JSON text
-frames tagged by `type`:
+Obtain a single-use, short-lived ticket from `POST /api/v2/realtime/ticket`;
+the `Authorization: Bearer` header is also accepted. Session tokens in the
+query string are rejected. Messages are JSON text frames tagged by `type`:
 
 - Server → client: `ready`, `change`, `presence`, `crdt_sync`, `crdt_update`,
-  `awareness`, `pong`, `error`.
+  `awareness`, `comment_created`, `pong`, `error`.
 - Client → server: `ping`, `crdt_sync`, `crdt_update`, `awareness`.
 
 The socket matches the server workspace (`401`/`404` on failure), replays
@@ -358,7 +407,15 @@ For a server started directly with `--serve`, set
 `ION_OF_NOTES_EMAIL_FROM` and either `RESEND_API_KEY_FILE` or
 `RESEND_API_KEY` in the server environment, then restart the authenticated
 server. See [optional email notifications](docs/deployment.md#13-optional-email-notifications)
-for sender restrictions and deployment details.
+for sender restrictions, digest timing and deployment details.
+
+### Optional browser push
+
+Set `ION_OF_NOTES_VAPID_KEY_FILE` to an owner-readable Base64URL VAPID private
+key and `ION_OF_NOTES_VAPID_SUBJECT` to an operator contact (`mailto:...`).
+On HTTPS, sign in at `/app` and enable **Browser push** in browser
+preferences. Subscriptions are tied to the session and page access; revoking a
+session stops future sends. See [browser push](docs/deployment.md#14-optional-browser-push).
 
 ## Import and export workspace content
 
@@ -367,14 +424,15 @@ save the Markdown page tree. In **Settings → Workspace → Import**, choose th
 export folder or select or drop one or more files. ZIP archives and exported
 folders preserve the page hierarchy. The importer converts Markdown, UTF-8
 text, CSV, HTML, text-based PDF, DOCX, and EPUB to editable content. PDF import
-requires a text layer. The converted batch must fit the server's 2 MiB
-request limit.
+requires a text layer. The converted batch must fit the server's 2 MiB request
+limit. Parsing runs in a worker; the acknowledged import is applied atomically
+and the desktop reconciles from the server snapshot if the local view diverges.
 
 ## Configuration
 
 | Variable                              | Default                             | Purpose                                                                                                  |
 | ------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `ION_OF_NOTES_OWNER_PASSWORD`         | unset (debug only: `change-me-now`) | Password for the seeded owner on the first SQLite run (environment fallback)                             |
+| `ION_OF_NOTES_OWNER_PASSWORD`         | unset (required in production)      | Password for the seeded owner on the first SQLite run (environment fallback)                             |
 | `ION_OF_NOTES_OWNER_PASSWORD_FILE`    | unset                               | File containing the owner password; used by Compose secrets                                              |
 | `ION_OF_NOTES_ALLOW_DEFAULT_PASSWORD` | unset                               | `1` allows the development owner password in debug builds only                                           |
 | `ION_OF_NOTES_ALLOW_INSECURE_SERVER`  | unset                               | `1` allows an unauthenticated `NoAuthStore` server on a non-loopback address (isolated development only) |
@@ -390,6 +448,8 @@ request limit.
 | `ION_OF_NOTES_EMAIL_FROM`             | unset                               | Resend sender address on the authenticated server                                                        |
 | `RESEND_API_KEY_FILE`                 | unset                               | Path to the Resend API key file, including the Compose secret                                            |
 | `RESEND_API_KEY`                      | unset                               | Optional direct Resend API key on the server, with precedence over the file                              |
+| `ION_OF_NOTES_VAPID_KEY_FILE`         | unset                               | Owner-readable Base64URL VAPID private key; enables browser Web Push                                    |
+| `ION_OF_NOTES_VAPID_SUBJECT`          | unset                               | Operator contact (for example `mailto:admin@example.com`) for Web Push                                   |
 | `ION_OF_NOTES_DOMAIN`                 | unset                               | Public hostname for `compose.prod.yml` / Caddy                                                           |
 | `ION_OF_NOTES_IMAGE`                  | `ion-of-notes-server:local`         | Image used by `compose.prod.yml`                                                                         |
 | `ION_OF_NOTES_CADDYFILE`              | `./deploy/Caddyfile`                | Caddyfile mounted by `compose.prod.yml`                                                                  |
@@ -405,26 +465,45 @@ Set `ION_OF_NOTES_SHOW` to capture one pictured state:
 ION_OF_NOTES_SHOW=settings-general cargo run -- --screenshot shots/settings.png
 ```
 
-Accepted values: `library`, `share`, `inbox`, `settings`, `settings-general`,
-`settings-people`, `settings-offline`, `settings-server`,
-`search`, `tasks`,
-`newtab`, `ai`, `shortcuts`, `iconpicker`, `pageactions`, `discussions`,
-`onboarding`, `templates`.
+Accepted values: `library`, `library-peek`, `library-center`, `rename`,
+`emoji-custom`, `asset-icon`, `discussion`, `block-comments`, `page-comment`,
+`share`, `inbox`, `settings`, `settings-12h`, `settings-comma`,
+`settings-general`, `settings-people`, `settings-offline`, `settings-server`,
+`search`, `tasks`, `subpages`, `newtab`, `ai`, `ai-error`, `shortcuts`,
+`iconpicker`, `iconpicker-icons`, `iconpicker-search`, `iconpicker-upload`,
+`pageactions`, `discussions`, `onboarding`, `templates`, `slash`, `selection`,
+`selection-text`, `selection-text-color`, `selection-text-link`,
+`selection-comment`, `selection-react`, `selection-more`,
+`customize-sidebar`, `customize-shortcut`, `customize-section`,
+`customize-row-settings`, `workspace-switcher`, `workspace-create`,
+`workspace-rename`, `new-workspace`, `appbar-closed`, `app-menu-file`,
+`app-menu-view`, `compose-menu`, `empty-block`, `grid-menu`. Development builds
+also accept `component-gallery`.
 
 ## Development
 
 ```sh
 cargo build
-# 325 core tests without eframe/egui/wgpu
+# 405 core tests without eframe/egui/wgpu
 cargo test --all-targets --no-default-features
-# 52 desktop tests with the default-on desktop feature
+# 168 desktop UI tests with the default-on desktop feature
 cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot
+# Full default-feature suite, including visual_matrix and desktop-gated tests (595)
+cargo test --all-targets
 cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --no-default-features -- -D warnings
 cargo fmt --check
 ```
 
-`cargo test --all-targets` still runs all default-feature tests (376), but the
-two passes above avoid linking the window into the core test binaries.
+The two-pass core + desktop split avoids linking the window into the core test
+binaries; `tests/visual_matrix.rs` and other desktop-gated tests run in the
+full default-feature pass. The opt-in release benchmark for history
+persistence and editing runs with:
+
+```sh
+$env:ION_OF_NOTES_PERF='1'
+cargo test --locked --release --no-default-features --test perf -- --nocapture --test-threads=1
+```
 
 Full gate, including Markdown link/Mermaid/table checks:
 
@@ -466,8 +545,12 @@ CI runs formatting, clippy (both feature sets), the core + desktop tests, a
 release build and a `cargo audit` security job. GitHub uses
 `.github/workflows/ci.yml` on Windows plus a Linux container smoke job; GitLab
 uses `.gitlab-ci.yml` on a pinned Linux Rust image and runs the same
-`scripts/quality.ps1` gate. Actions and base images are pinned; Renovate
-proposes dependency updates.
+`scripts/quality.ps1` gate. On `v*` tags, `.github/workflows/release.yml`
+builds Linux server and Windows desktop/server assets only after Linux and
+Windows assurance jobs (server contracts, Unix session permissions, Windows
+session ACL, desktop recovery/UI and a release-server restart smoke) and
+publishes `SHA256SUMS`. Actions and base images are pinned; Renovate proposes
+dependency updates.
 
 ## Project layout
 
@@ -477,33 +560,53 @@ src/
   bin/
     ion-of-notes-server.rs  server-only entry point (no desktop feature)
   app.rs           composition root
+  app/desktop_session.rs local profile, catalog ownership, remote session files
   model.rs         facade: declarations, re-exports, time helpers
   model/           rich text, blocks, properties, databases, views, files,
-                   comments, users, pages, workspace, seed, search, diff,
-                   index, settings
-  auth.rs          accounts, Argon2id, sessions
+                   comments, users, pages, workspace, catalog, seed, search,
+                   diff, index, settings, text editing
+  auth.rs          accounts, Argon2id, sessions, browser push subscriptions
   collab.rs        roles, sharing, sync log, versions, realtime DTOs
-  collab/          export tree
-  store.rs         WorkspaceStore, CollabStore, AuthStore, RateLimitStore ports
-  store/sqlite.rs  SQLite adapter and JSON migration
+  collab/          export tree, lazy page snapshots
+  crdt_text.rs     shared Yrs text walk/projection
+  store.rs         WorkspaceStore, CollabStore, SnapshotStore, AuthStore,
+                   RateLimitStore ports and JSON adapters
+  store/sqlite.rs  SQLite adapter, JSON migration, normalized pages/blocks,
+                   incremental collab_versions
+  store/postgres.rs optional PostgreSQL adapter (feature postgres)
+  store/redis_store.rs optional Redis rate-limit store (feature redis)
   server.rs        facade: contract DTOs, WorkspaceApi, WorkspaceServer state
-  server/          routes (v1/v2/capabilities), handlers, response helpers,
-                   Axum/WebSocket, realtime hub, CRDT, webhooks, limits
+  server/          routes (v1/v2/capabilities), handlers, use cases, typed
+                   errors, response helpers, Axum/WebSocket, realtime hub,
+                   CRDT, webhooks, limits, authorization
+  server/services/ auth/account and webhook service modules
+  server/email_notifications.rs, weekly_digest.rs, browser_push.rs
   client.rs        the UI's only data access
-  client/retry.rs  retry policy
+  client/          resource modules (pages, blocks, databases, views,
+                   comments, sharing, account, webhooks, collab) + retry
+  remote/          remote REST/WebSocket transport, session persistence and
+                   Windows DACL helper
   ui.rs            UI facade (desktop feature)
-  ui/              state, commands, rendering, dialogs, client CRDT session
+  ui/              state, commands, rendering, dialogs, client CRDT session,
+                   imports, workspace operations, local save, temporary
+                   workspace recovery and transition coordination
   ui/apply/        command families behind apply_commands
-  ui/render/content/ page, blocks, cursors
-  ui/dialogs/settings_pages/ one module per settings page
+  ui/transition/   departure/operation state, coordinator, presentation, recovery
+  ui/render/content/ page, blocks, comments, cursors, selection toolbar
+  ui/dialogs/settings_pages/ account, preferences, workspace, people,
+                   notifications, dictionaries, imports, offline, AI, server
+  widgets.rs       shared surfaces, headers, avatars, picker cells and buttons
   templates.rs     starter templates
+  spelling.rs      Spellbook/Hunspell spellchecking
+  workspace_import.rs importer for markdown/text/CSV/HTML/PDF/DOCX/EPUB/ZIP
   ai_provider.rs   Assistant provider routing and shared OpenAI-compatible HTTP client
   ollama.rs        Native Ollama API and CLI helpers
   shortcuts.rs     keyboard table
   screenshot.rs    PNG output (desktop feature)
   cli.rs           argument parsing
-  i18n.rs          locale switching
-tests/             one integration-test crate per module (325 tests)
+  i18n.rs          locale switching and plural/parameter helpers
+tests/             one integration-test crate per module (405 core tests;
+                   595 default-feature tests)
 Dockerfile         multi-stage server-only image
 compose.yml        development/self-hosted server stack
 compose.prod.yml   production app + Caddy TLS + optional backup profile
@@ -538,7 +641,8 @@ eframe, JSON files or sockets.
 | [`docs/authorization.md`](docs/authorization.md)                 | Roles, capabilities and page access                      |
 | [`docs/persistence-integrity.md`](docs/persistence-integrity.md) | Atomic snapshots, failure reload and backup/restore      |
 | [`docs/performance-roadmap.md`](docs/performance-roadmap.md)     | Deferred performance/scale work and measurements         |
-| [`docs/review-response.md`](docs/review-response.md)             | Finding → response → spec → evidence map                 |
+| [`docs/review-response.md`](docs/review-response.md)             | Consolidated findings ledger and commit/evidence map      |
+| [`docs/security-assurance.md`](docs/security-assurance.md)       | Security/privacy assurance register and release evidence |
 | [`docs/refactoring-roadmap.md`](docs/refactoring-roadmap.md)     | Implemented and deferred general refactors               |
 | [`docs/testing.md`](docs/testing.md)                             | Test strategy, crates and fakes                          |
 | [`docs/glossary.md`](docs/glossary.md)                           | Shared vocabulary                                        |
@@ -552,21 +656,26 @@ eframe, JSON files or sockets.
 ## Current limitations
 
 - Remote mode remembers the session token in
-  `remote-session.json` (a bearer secret; clear it with Disconnect). The
+  `remote-session.json` (a bearer secret; clear it with Disconnect). The file
+  is mode `0600` on Unix and has a protected owner-only DACL on Windows; the
   password is never persisted.
-- Login and the initial workspace fetch run in the background. Individual
-  CRUD REST calls remain synchronous and can briefly block on a slow server;
-  awareness sent while the socket is disconnected is dropped.
-- CRDT covers page title/block text. Block structure, properties and databases
-  remain REST-owned.
-- The remote-caret overlay uses first-line width, so multi-line positions are
-  approximate.
+- Login, the initial workspace fetch, CRUD, member directories, imports,
+  catalog transitions and workspace operations run in the background with
+  ordered/pending queues and recovery views. A workspace operation that owns
+  storage cannot be cancelled safely; it offers waiting, recovery export and
+  deferred close instead.
+- CRDT covers page title, block text, block structure, page properties and
+  database row registers. Other resources (files, comments, views and webhook
+  metadata) remain REST-owned.
 - SQLite is single-node; PostgreSQL and Redis are optional adapters, and
   multi-node realtime fan-out is not implemented.
-- Registration is invite-first and password reset is owner-driven; email
-  verification and self-service reset tokens are not implemented.
-- The browser UI covers login/register, pages, block text, search and passwords;
-  it does not wire real-time WebSockets yet.
+- Registration is invite-first; password change and owner-driven reset are
+  implemented, but email verification and self-service reset tokens are not.
+- The browser UI at `/app` covers login/register, pages, block text, search,
+  account/password management, mobile preferences and browser push; it does
+  not wire real-time WebSockets yet.
+- The JSON adapter still writes the full collaboration history document;
+  SQLite stores page versions incrementally in `collab_versions`.
 - A development Compose stack and a production `compose.prod.yml` with Caddy
   TLS are included; automatic backups are optional via the `backup` profile.
   See `docs/deployment.md` for DNS, secrets, backups and upgrades.

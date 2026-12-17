@@ -225,8 +225,10 @@ A cold volume archive is simpler and is the supported default.
 - `ION_OF_NOTES_OWNER_PASSWORD` remains the explicit fallback for
   `docker run` and local `--serve`; the environment variable takes precedence
   when both are set.
-- Rotating the secret does not change an existing seeded account. There is no
-  password-reset flow yet; plan account changes as a data/account migration.
+- Rotating the secret does not change an existing seeded account. Signed-in
+  users can change their password in Account settings/browser UI, and the
+  owner can reset a member password in People settings or the browser UI
+  (spec-152); both revoke that member's sessions.
 
 ## 7. Upgrades and rollback
 

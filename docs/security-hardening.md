@@ -1,7 +1,8 @@
 # Security hardening
 
-This document records the authentication and outbound-request hardening added
-in response to the 2026-11-12 external reviews. It is the operator and
+This document records the authentication and outbound-request hardening
+originating in the 2026-11-12 external reviews and maintained through later
+security passes (specs 116, 127, 155, 273 and 288). It is the operator and
 contributor reference for the server's security boundary.
 
 Use the [security and privacy assurance register](security-assurance.md)
@@ -54,9 +55,12 @@ session token. The reverse proxy is not an authentication layer.
   the same `401`, reducing user-enumeration timing differences.
 - The remembered remote session is written with mode `0600` on Unix; an
   existing file is tightened with `set_permissions` before the token is
-  rewritten. On Windows the file is created empty, receives an owner-only DACL
-  through `SetNamedSecurityInfoW` (`remote/windows_acl.rs`), and only then gets
-  the token. A DACL failure aborts the save. See ADR-015.
+  rewritten. On Windows the file is created empty, receives a protected
+  owner-only DACL through `SetNamedSecurityInfoW` with
+  `PROTECTED_DACL_SECURITY_INFORMATION` (`remote/windows_acl.rs`), and only
+  then gets the token; inherited permissive ACEs are removed. A DACL failure
+  aborts the save. Platform tests assert the Unix mode and the Windows ACE
+  count/non-inheritance in the release matrix (spec-288). See ADR-015.
 - `ConnectionKind` distinguishes a persisted session from the local demo owner;
   logout does not depend on a `"session-"` id prefix.
 
@@ -69,7 +73,9 @@ session token. The reverse proxy is not an authentication layer.
   and is only used when `ION_OF_NOTES_ALLOW_DEFAULT_PASSWORD=1` is set. A
   release build still fails when that variable is the only source.
 - The account is seeded once. Changing the environment variable later does not
-  reset an existing password; there is no password-reset flow yet.
+  reset an existing password; signed-in users can change their password and
+  the owner can reset a member password (spec-152), while a lost owner password
+  remains an operator/account migration.
 
 ## 3. Login rate limiting
 

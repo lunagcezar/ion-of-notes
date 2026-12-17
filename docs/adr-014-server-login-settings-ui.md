@@ -1,4 +1,13 @@
-# ADR-014 — Server login/settings UI
+# ADR-014 - Server login/settings UI
+
+Status note (2026-12-16): later specs extended this historical decision.
+Login/connect now runs in the background with status and session restore
+(specs 045, 055, 228); the server URL/session token persistence uses
+owner-private files (`0600` on Unix, protected DACL on Windows); invitation
+registration, password change and owner-driven reset exist (specs 152, 155,
+288); and desktop account/workspace settings cover profile, sessions, people
+and deletion (specs 184, 205, 206, 214). The synchronous-login and no-reset
+notes below describe the original slice only.
 
 - **Status:** Accepted (2026-11-10)
 - **Related:** ADR-013 (remote transport), spec-039 (sessions),
