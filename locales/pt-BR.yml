@@ -395,6 +395,7 @@ pt-BR:
   ui_open_full_page: "Abrir página inteira"
   ui_close_peek: "Fechar prévia"
   ui_new_tab: "Nova aba"
+  ui_close_tab: "Fechar aba"
   ui_favorite: "Favoritar"
   ui_copy_link: "Copiar link"
   ui_search_actions: "Buscar ações…"

@@ -11,6 +11,7 @@ use crate::ui::constants::ICON_SIZE;
 use crate::ui::constants::ROW_ICON_INSET;
 use crate::ui::constants::ROW_RADIUS;
 use crate::ui::constants::SIDEBAR_SHORTCUT_HEIGHT;
+use crate::ui::constants::SPACE_2;
 use crate::ui::constants::SPACE_4;
 use crate::ui::constants::SPACE_8;
 use crate::ui::constants::SPACE_12;
@@ -108,7 +109,9 @@ pub(super) fn render_sidebar_page_row(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    use crate::ui::widgets::{menu_popup, popover_frame};
+    use crate::ui::widgets::{
+        menu_popup, navigation_hint, paint_control_state, paint_focus_outline, popover_frame,
+    };
 
     let tree = match kind {
         PageRowKind::Tree(row) => Some(row),
@@ -127,7 +130,6 @@ pub(super) fn render_sidebar_page_row(
     let (rect, row) =
         ui.allocate_exact_size(Vec2::new(width, SIDEBAR_SHORTCUT_HEIGHT), Sense::click());
     let pointed = ui.rect_contains_pointer(rect);
-    let shown = pointed || row.has_focus();
     if view.current_page == page.id && !view.library_open || pointed {
         let fill = if view.current_page == page.id && !view.library_open {
             palette.selected
@@ -137,29 +139,33 @@ pub(super) fn render_sidebar_page_row(
         ui.painter()
             .rect_filled(rect, CornerRadius::same(ROW_RADIUS), fill);
     }
-    let trailing = if shown { SPACE_46 } else { SPACE_8 };
     let indent = (ROW_ICON_INSET + tree.map_or(0, |row| row.depth) as f32 * ICON_SIZE)
-        .min((width - trailing - SPACE_24).max(ROW_ICON_INSET));
+        .min((width - SPACE_46 - SPACE_24).max(ROW_ICON_INSET));
     let glyph = Rect::from_center_size(
         Pos2::new(rect.left() + indent + ICON_SIZE / 2.0, rect.center().y),
         Vec2::splat(ICON_SIZE),
     );
     if let Some(branch) = tree.filter(|_| has_children) {
+        let disclosure = navigation_hint(
+            ui.interact(
+                glyph.expand(SPACE_2),
+                row.id.with("disclosure"),
+                Sense::click(),
+            ),
+            &crate::i18n::ui_text(if branch.open {
+                "Collapse subpages"
+            } else {
+                "Expand subpages"
+            }),
+        );
+        paint_control_state(ui, &disclosure, ROW_RADIUS, palette);
         draw_chevron(ui.painter(), glyph, branch.open, palette.muted);
+        if disclosure.clicked() {
+            commands.push(Command::Sidebar(SidebarCmd::ToggleExpand(page.id.clone())));
+        }
     } else {
         paint_page_icon(ui.painter(), glyph, page, palette);
     }
-    let left = rect.left() + indent + SPACE_24;
-    paint_navigation_label(
-        ui,
-        Rect::from_min_max(
-            Pos2::new(left, rect.top()),
-            Pos2::new(rect.right() - trailing, rect.bottom()),
-        ),
-        &title,
-        FONT_ROW,
-        palette,
-    );
     name_navigation_row(&row, &title);
 
     let button_rect = |offset: f32| {
@@ -170,12 +176,32 @@ pub(super) fn render_sidebar_page_row(
     };
     let more_rect = button_rect(SPACE_12);
     let plus_rect = button_rect(SPACE_34);
+    let plus =
+        (!page.locked).then(|| ui.interact(plus_rect, row.id.with("add_child"), Sense::click()));
     // Register the ellipsis while its popup is open so its anchor survives
     // moving the cursor away from the row into the popup.
     let more = ui.interact(more_rect, row.id.with("actions"), Sense::click());
     let menu_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
-    if shown || more.has_focus() || menu_open {
-        let more = more.on_hover_text(i18n::t("more"));
+    let shown = pointed
+        || row.has_focus()
+        || more.has_focus()
+        || menu_open
+        || plus.as_ref().is_some_and(egui::Response::has_focus);
+    let trailing = if shown { SPACE_46 } else { SPACE_8 };
+    paint_navigation_label(
+        ui,
+        Rect::from_min_max(
+            Pos2::new(rect.left() + indent + SPACE_24, rect.top()),
+            Pos2::new(rect.right() - trailing, rect.bottom()),
+        ),
+        &title,
+        FONT_ROW,
+        palette,
+    );
+    paint_focus_outline(ui, &row, CornerRadius::same(ROW_RADIUS), palette);
+    if shown {
+        let more = navigation_hint(more, &i18n::t("more"));
+        paint_control_state(ui, &more, ROW_RADIUS, palette);
         draw_ellipsis(ui.painter(), more_rect.shrink(SPACE_4), palette.muted);
         menu_popup(&more, palette)
             .align(egui::RectAlign::RIGHT_START)
@@ -183,10 +209,9 @@ pub(super) fn render_sidebar_page_row(
                 sidebar_page_actions(ui, ws, page, palette, commands);
             });
     }
-    if shown && !page.locked {
-        let plus = ui
-            .interact(plus_rect, row.id.with("add_child"), Sense::click())
-            .on_hover_text(i18n::t("add_subpage"));
+    if let Some(plus) = plus.filter(|_| shown) {
+        let plus = navigation_hint(plus, &i18n::t("add_subpage"));
+        paint_control_state(ui, &plus, ROW_RADIUS, palette);
         draw_plus(ui.painter(), plus_rect.shrink(SPACE_4), palette.muted);
         if plus.clicked() {
             commands.push(Command::BeginChildPage(page.id.clone()));
@@ -198,13 +223,7 @@ pub(super) fn render_sidebar_page_row(
             sidebar_page_actions(ui, ws, page, palette, commands);
         });
     if row.clicked() {
-        if has_children
-            && row
-                .interact_pointer_pos()
-                .is_some_and(|pos| glyph.contains(pos))
-        {
-            commands.push(Command::Sidebar(SidebarCmd::ToggleExpand(page.id.clone())));
-        } else if ui.input(|input| input.modifiers.alt) {
+        if ui.input(|input| input.modifiers.alt) {
             commands.push(Command::OpenShortcutPeek(
                 page.id.clone(),
                 crate::ui::commands::PeekMode::Side,

@@ -395,6 +395,7 @@ eo:
   ui_open_full_page: "Malfermi tutan paĝon"
   ui_close_peek: "Fermi antaŭrigardon"
   ui_new_tab: "Nova langeto"
+  ui_close_tab: "Fermi langeton"
   ui_favorite: "Aldoni al favoratoj"
   ui_copy_link: "Kopii ligilon"
   ui_search_actions: "Serĉi agojn…"

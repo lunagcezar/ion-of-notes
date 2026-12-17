@@ -395,6 +395,7 @@ en:
   ui_open_full_page: "Open full page"
   ui_close_peek: "Close peek"
   ui_new_tab: "New tab"
+  ui_close_tab: "Close tab"
   ui_favorite: "Favorite"
   ui_copy_link: "Copy link"
   ui_search_actions: "Search actions…"

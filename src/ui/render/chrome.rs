@@ -23,6 +23,7 @@ use super::super::icons::{
 };
 use super::super::palette::{Palette, tab_title};
 use super::super::view::ViewState;
+use crate::ui::widgets::{name_navigation_row, navigation_hint, paint_control_state};
 
 pub(crate) use crate::ui::constants::{APP_BAR_COMPACT_WIDTH, SIDEBAR_WIDTH, TITLE_BAR_HEIGHT};
 
@@ -278,6 +279,8 @@ pub(crate) fn render_title_bar(
                                         palette.hover,
                                     );
                                 }
+                                name_navigation_row(&response, &label);
+                                paint_control_state(ui, &response, TAB_RADIUS, palette);
                                 let icon_rect = Rect::from_min_size(
                                     Pos2::new(
                                         tab_rect.left() + TAB_ICON_INSET,
@@ -311,13 +314,9 @@ pub(crate) fn render_title_bar(
                                     ui.scope_id().with(("close_tab", i)),
                                     Sense::click(),
                                 );
-                                if close.hovered() {
-                                    ui.painter().rect_filled(
-                                        close_rect,
-                                        CornerRadius::same(ICON_RADIUS),
-                                        palette.selected,
-                                    );
-                                }
+                                let close =
+                                    navigation_hint(close, &crate::i18n::ui_text("Close tab"));
+                                paint_control_state(ui, &close, ICON_RADIUS, palette);
                                 draw_glyph_centered(
                                     ui.painter(),
                                     close_rect,
@@ -341,10 +340,8 @@ pub(crate) fn render_title_bar(
                 });
         }
         // The "+" opens the "Open in new tab…" switcher, not a blank page.
-        if glyph_button(ui, Vec2::new(TITLE_BUTTON_SIZE, h), palette, draw_plus)
-            .on_hover_text("Open in new tab")
-            .clicked()
-        {
+        let new_tab = glyph_button(ui, Vec2::new(TITLE_BUTTON_SIZE, h), palette, draw_plus);
+        if navigation_hint(new_tab, &crate::i18n::t("open_in_new_tab")).clicked() {
             commands.push(Command::OpenNewTab);
         }
     });
@@ -358,19 +355,28 @@ pub(crate) fn render_title_bar(
     let ui = &mut controls_ui;
     let click_resizes = window_resize_target(ui.ctx()).is_some();
     ui.spacing_mut().item_spacing.x = 0.0;
-    if glyph_button(ui, Vec2::new(WINDOW_CONTROL_WIDTH, h), palette, draw_close).clicked()
-        && !click_resizes
-    {
-        commands.push(Command::WindowClose);
-    }
-    if glyph_button(ui, Vec2::new(WINDOW_CONTROL_WIDTH, h), palette, draw_square).clicked()
-        && !click_resizes
-    {
-        commands.push(Command::WindowMaximize);
-    }
-    if glyph_button(ui, Vec2::new(WINDOW_CONTROL_WIDTH, h), palette, draw_minus).clicked()
-        && !click_resizes
-    {
-        commands.push(Command::WindowMinimize);
+    for (draw, command) in [
+        (
+            draw_close as fn(&egui::Painter, Rect, egui::Color32),
+            Command::WindowClose,
+        ),
+        (draw_square, Command::WindowMaximize),
+        (draw_minus, Command::WindowMinimize),
+    ] {
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(WINDOW_CONTROL_WIDTH, h), Sense::CLICK);
+        paint_control_state(ui, &response, ICON_RADIUS, palette);
+        draw(
+            ui.painter(),
+            rect,
+            if response.hovered() {
+                palette.text
+            } else {
+                palette.muted
+            },
+        );
+        if response.clicked() && !click_resizes {
+            commands.push(command);
+        }
     }
 }

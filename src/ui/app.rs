@@ -1342,7 +1342,7 @@ impl eframe::App for NotionApp {
 
         // Full-width custom window chrome (tabs + window controls). The OS
         // decorations are off, so the whole strip is a drag handle.
-        egui::Panel::top("title_bar")
+        let title_bar = egui::Panel::top("title_bar")
             .exact_size(TITLE_BAR_HEIGHT)
             .resizable(false)
             .show_separator_line(false)
@@ -1352,20 +1352,14 @@ impl eframe::App for NotionApp {
                 let drag = ui.interact(
                     drag_rect,
                     egui::Id::unique("custom_title_bar_drag"),
-                    egui::Sense::drag(),
+                    egui::Sense::DRAG,
                 );
                 if drag.drag_started() && super::render::window_resize_target(ui.ctx()).is_none() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
-                render_title_bar(
-                    ui,
-                    &self.workspace,
-                    &view,
-                    &palette,
-                    &mut commands,
-                    app_bar_left,
-                );
-            });
+                drag_rect
+            })
+            .inner;
 
         ctx.data_mut(|data| {
             data.insert_temp(egui::Id::unique("block_editor_focused"), false);
@@ -1395,6 +1389,22 @@ impl eframe::App for NotionApp {
                         });
                 });
         }
+
+        // Reserve the title bar first, but register its controls after the sidebar.
+        let mut title_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("title_controls")
+                .max_rect(title_bar),
+        );
+        title_ui.set_clip_rect(title_bar);
+        render_title_bar(
+            &mut title_ui,
+            &self.workspace,
+            &view,
+            &palette,
+            &mut commands,
+            app_bar_left,
+        );
 
         let mut recovery_action = None;
         let mut retry_catalog = false;

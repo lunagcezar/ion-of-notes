@@ -7,7 +7,12 @@ use crate::ui::constants::{
 use crate::ui::palette::Palette;
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
-fn paint_control_state(ui: &egui::Ui, response: &egui::Response, radius: u8, palette: &Palette) {
+pub(in crate::ui) fn paint_control_state(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    radius: u8,
+    palette: &Palette,
+) {
     if !response.enabled() {
         return;
     }
@@ -19,13 +24,32 @@ fn paint_control_state(ui: &egui::Ui, response: &egui::Response, radius: u8, pal
         ui.painter()
             .rect_filled(response.rect, radius, palette.hover);
     }
-    if response.has_focus() {
+    paint_focus_outline(ui, response, radius, palette);
+}
+
+pub(in crate::ui) fn paint_focus_outline(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    radius: CornerRadius,
+    palette: &Palette,
+) {
+    if response.enabled() && response.has_focus() {
         ui.painter().rect_stroke(
             response.rect,
             radius,
             Stroke::new(STROKE_HAIRLINE, palette.accent),
             egui::StrokeKind::Inside,
         );
+    }
+}
+
+pub(in crate::ui) fn navigation_hint(response: egui::Response, label: &str) -> egui::Response {
+    super::name_navigation_row(&response, label);
+    if response.has_focus() && !response.hovered() {
+        egui::Tooltip::for_widget(&response).show(|ui| ui.label(label));
+        response
+    } else {
+        response.on_hover_text(label)
     }
 }
 

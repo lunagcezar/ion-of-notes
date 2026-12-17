@@ -477,6 +477,11 @@ scrollbar.
 
 ## 6. Component contracts
 
+Desktop Tab traversal visits the sidebar before the document strip. Window
+controls remain available to the pointer and platform shortcuts. An expandable
+sidebar row registers the page, disclosure, add and more actions in that
+order. Independent focus targets keep their own outline and accessible name.
+
 Use the active palette for text, background and interaction states. Typography,
 padding and gaps come from the named roles and tokens in the shared component
 implementation. Keep labels localized at the call site. Test long labels in

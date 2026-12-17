@@ -154,6 +154,90 @@ fn workspace_switcher_footer_displays_workspace_identity() {
 }
 
 #[test]
+fn sidebar_page_actions_precede_document_tabs_in_keyboard_traversal() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let workspace = Workspace::seed("Keyboard fixture");
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    ion_of_notes::i18n::set_locale("en");
+    let mut render = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1100.0, 780.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output.platform_output.accesskit_update
+    };
+    let mut labels = std::collections::HashMap::new();
+    let mut ordered = Vec::new();
+    for index in 0..65 {
+        let events = if index == 0 {
+            vec![]
+        } else {
+            vec![Event::Key {
+                key: Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]
+        };
+        if let Some(update) = render(events) {
+            for (id, node) in update.nodes {
+                if let Some(label) = node.label() {
+                    labels.insert(id, label.to_owned());
+                }
+            }
+            if let Some(label) = labels.get(&update.focus) {
+                ordered.push(label.clone());
+            }
+        }
+        render(vec![Event::Key {
+            key: Key::Tab,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+    assert!(
+        ordered
+            .windows(4)
+            .any(|row| row == ["Projects", "Expand subpages", "Add a page", "More"]),
+        "{ordered:?}"
+    );
+    let project = ordered
+        .iter()
+        .position(|label| label == "Projects")
+        .unwrap();
+    let close = ordered
+        .iter()
+        .position(|label| label == "Close tab")
+        .unwrap();
+    assert!(project < close, "{ordered:?}");
+    assert!(
+        !ordered.iter().any(|label| matches!(
+            label.as_str(),
+            "Minimize window" | "Maximize window" | "Close window"
+        )),
+        "{ordered:?}"
+    );
+}
+
+#[test]
 fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     use egui::accesskit::{Action, ActionRequest, Role, TreeId};
