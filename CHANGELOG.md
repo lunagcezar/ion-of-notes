@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 303: Keep parent page actions open while hovering and entering a nested destination menu.
+
 - Spec 302: Put sidebar controls before document tabs in keyboard traversal and give page actions visible focus and keyboard tooltips.
 
 - Spec 301: Show the displayed workspace name and icon in the sidebar switcher and its menu.

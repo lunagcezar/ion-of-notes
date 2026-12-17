@@ -238,6 +238,54 @@ fn sidebar_page_actions_precede_document_tabs_in_keyboard_traversal() {
 }
 
 #[test]
+fn sidebar_move_to_keeps_the_parent_menu_open() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let workspace = Workspace::seed("Menu fixture");
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    ion_of_notes::i18n::set_locale("en");
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1100.0, 780.0));
+    let mut render = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(vec![]);
+    let pos = visible_text(&render(vec![]), screen, "Projects").center();
+    let click = |pos, pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Secondary,
+        modifiers: Modifiers::NONE,
+    };
+    render(vec![Event::PointerMoved(pos), click(pos, true)]);
+    render(vec![click(pos, false)]);
+    render(vec![]);
+    let action = visible_text(&render(vec![]), screen, "Move to").center();
+    render(vec![Event::PointerMoved(action)]);
+    render(vec![]);
+    let nested = render(vec![]);
+    let destination = visible_text(&nested, screen, "Workspace root").center();
+    visible_text(&nested, screen, "Move to");
+    render(vec![Event::PointerMoved(destination)]);
+    let nested = render(vec![]);
+    visible_text(&nested, screen, "Workspace root");
+    visible_text(&nested, screen, "Move to");
+}
+
+#[test]
 fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     use egui::accesskit::{Action, ActionRequest, Role, TreeId};

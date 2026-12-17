@@ -337,6 +337,20 @@ pub(super) fn menu_branch_wide(
         egui_material_icons::icons::ICON_CHEVRON_RIGHT,
         palette.muted,
     );
+    let contents = |ui: &mut egui::Ui| {
+        ui.set_width(
+            width
+                .min(ui.ctx().viewport_rect().width() - SPACE_24)
+                .max(1.0),
+        );
+        contents(ui);
+    };
+    if egui::containers::menu::is_in_menu(ui) {
+        // A memory popup replaces the existing menu. Register nested items with
+        // the parent menu's stack so the pointer can travel between the two.
+        egui::containers::menu::SubMenu::new().show(ui, &row, contents);
+        return;
+    }
     let popup_id = row.id.with("branch");
     let active = ui.scope_id().with("active_menu_branch");
     let enter = row.hovered() || row.clicked();
@@ -353,14 +367,7 @@ pub(super) fn menu_branch_wide(
         .id(popup_id)
         .open_memory(open.then_some(egui::SetOpenCommand::Bool(true)))
         .align(align)
-        .show(|ui| {
-            ui.set_width(
-                width
-                    .min(ui.ctx().viewport_rect().width() - SPACE_24)
-                    .max(1.0),
-            );
-            contents(ui);
-        });
+        .show(contents);
 }
 
 pub(super) fn dropdown_button(
