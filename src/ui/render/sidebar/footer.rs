@@ -28,10 +28,10 @@ use crate::ui::constants::SPACE_44;
 use crate::ui::constants::STROKE_HAIRLINE;
 use crate::ui::icons::draw_chevron;
 use crate::ui::icons::draw_glyph_centered;
-use crate::ui::icons::draw_grid;
 use crate::ui::icons::draw_help;
 use crate::ui::icons::draw_person;
 use crate::ui::icons::draw_sliders;
+use crate::ui::icons::{draw_grid, draw_page_icon, page_icon_letter};
 use crate::ui::palette::Palette;
 use crate::ui::view::ViewState;
 use egui::Align2;
@@ -102,27 +102,26 @@ pub(super) fn render_sidebar_bottom(
             ui.painter()
                 .rect_filled(grid_rect, CornerRadius::same(4), palette.hover);
         }
-        ui.painter().circle_filled(
-            row.min + Vec2::new(SPACE_22, SIDEBAR_ACCOUNT_HEIGHT / 2.0),
-            SPACE_14,
-            palette.accent,
-        );
-        draw_glyph_centered(
+        crate::ui::widgets::name_navigation_row(&account, &ws.name);
+        draw_page_icon(
             ui.painter(),
             Rect::from_center_size(
                 row.min + Vec2::new(SPACE_22, SIDEBAR_ACCOUNT_HEIGHT / 2.0),
                 Vec2::splat(SPACE_28),
             ),
-            "N",
-            FONT_CAPTION,
-            Color32::WHITE,
+            &page_icon_letter(&ws.settings.icon, &ws.name),
+            palette,
+            false,
         );
-        ui.painter().text(
-            row.min + Vec2::new(SPACE_44, SIDEBAR_ACCOUNT_HEIGHT / 2.0),
-            Align2::LEFT_CENTER,
-            i18n::t("local_workspace"),
-            FontId::proportional(FONT_ROW),
-            palette.text,
+        crate::ui::widgets::paint_navigation_label(
+            ui,
+            Rect::from_min_max(
+                row.min + Vec2::new(SPACE_44, 0.0),
+                Pos2::new(account_rect.right() - SPACE_28, row.bottom()),
+            ),
+            &ws.name,
+            FONT_ROW,
+            palette,
         );
         draw_chevron(
             ui.painter(),

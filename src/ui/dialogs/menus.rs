@@ -186,6 +186,7 @@ pub(crate) fn render_compose_menu(
 }
 pub(crate) fn render_workspace_menu(
     ctx: &egui::Context,
+    ws: &Workspace,
     view: &ViewState,
     palette: &Palette,
     commands: &mut Vec<Command>,
@@ -212,12 +213,8 @@ pub(crate) fn render_workspace_menu(
         .frame(popover_frame_compact(palette))
         .show(ctx, |ui| {
             ui.set_width(POPOVER_WORKSPACE_WIDTH);
-            let active = view.workspaces.iter().find(|workspace| workspace.active);
-            let active_name = active.map_or("Workspace", |workspace| workspace.name.as_str());
-            let icon = crate::ui::icons::page_icon_letter(
-                active.map_or("", |workspace| workspace.icon.as_str()),
-                active_name,
-            );
+            let active_name = ws.name.as_str();
+            let icon = crate::ui::icons::page_icon_letter(&ws.settings.icon, active_name);
             let detail = view
                 .settings
                 .account

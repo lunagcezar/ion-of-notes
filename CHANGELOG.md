@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 301: Show the displayed workspace name and icon in the sidebar switcher and its menu.
+
 - Spec 296: Apply verified SQLite history deltas after a successful commit and fully reconcile when another connection writes.
 
 - Spec 287: Benchmark WebSocket edit delivery, resume and memory with up to 25 subscribers and two editors.

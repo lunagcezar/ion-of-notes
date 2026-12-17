@@ -1527,7 +1527,7 @@ impl eframe::App for NotionApp {
             render_workspace_dialog(&ctx, &view, &palette, &mut commands);
         }
         if view.workspace_menu_open {
-            render_workspace_menu(&ctx, &view, &palette, &mut commands);
+            render_workspace_menu(&ctx, &self.workspace, &view, &palette, &mut commands);
         }
         if let Some(ref menu) = view.sidebar_menu {
             render_sidebar_menu(&ctx, menu, &self.workspace, &view, &palette, &mut commands);

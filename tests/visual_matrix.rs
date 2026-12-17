@@ -117,6 +117,43 @@ fn visible_text(output: &egui::FullOutput, screen: Rect, label: &str) -> Rect {
 }
 
 #[test]
+fn workspace_switcher_footer_displays_workspace_identity() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let mut workspace = Workspace::seed("Research Atelier");
+    workspace.settings.icon = "Q".into();
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
+    let mut render = || {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render();
+    let output = render();
+    let footer = Rect::from_min_max(egui::pos2(0.0, 685.0), egui::pos2(265.0, 740.0));
+    for label in ["Research Atelier", "Q"] {
+        assert!(
+            output.shapes.iter().any(|shape| {
+                text_rect(&shape.shape, label).is_some_and(|ink| footer.contains_rect(ink))
+            }),
+            "missing footer identity {label}"
+        );
+    }
+}
+
+#[test]
 fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     use egui::accesskit::{Action, ActionRequest, Role, TreeId};
