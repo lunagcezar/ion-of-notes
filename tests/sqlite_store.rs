@@ -36,6 +36,57 @@ fn workspace_and_collab_roundtrip_through_sqlite() {
 }
 
 #[test]
+fn sqlite_history_retry_is_idempotent_and_conflicts_preserve_the_durable_snapshot() {
+    let path = common::temp_path("immutable-sqlite-history", "sqlite3");
+    let store = SqliteStore::open(&path).unwrap();
+    let page = Page::new("page-a", "Original title", "");
+    let mut original = CollabState::new();
+    original.record_version(&page, "m-owner");
+    store.persist_collab(&original).unwrap();
+    store.persist_collab(&original).unwrap();
+
+    let mut edited_page = page.clone();
+    edited_page
+        .blocks
+        .push(Block::new("body", BlockKind::Paragraph, "Revised body"));
+    let mut edited_history = CollabState::new();
+    edited_history.record_version(&edited_page, "m-owner");
+
+    let mut different_title = original.versions[0].clone();
+    different_title.title = "Different title".into();
+    let mut different_actor = original.versions[0].clone();
+    different_actor.actor = "m-guest".into();
+    let mut different_timestamp = original.versions[0].clone();
+    different_timestamp.updated_at = "2026-01-01T00:00:00Z".into();
+    let mut different_body = original.versions[0].clone();
+    different_body.snapshot = edited_history.versions[0].snapshot.clone();
+
+    for revision in [
+        different_title,
+        different_actor,
+        different_timestamp,
+        different_body,
+    ] {
+        let mut incoming = original.clone();
+        incoming.versions[0] = revision;
+        incoming.record_version(&Page::new("page-b", "Also added", ""), "m-owner");
+        let error = store
+            .persist_collab(&incoming)
+            .expect_err("reject revision conflict");
+        assert!(error.to_string().contains("page-a"));
+    }
+    let mut duplicate = original.clone();
+    duplicate.versions.push(original.versions[0].clone());
+    assert!(store.persist_collab(&duplicate).is_err());
+
+    drop(store);
+    let reopened = SqliteStore::open(&path).unwrap();
+    assert_eq!(reopened.load_collab().unwrap().unwrap(), original);
+    drop(reopened);
+    common::remove(&path);
+}
+
+#[test]
 fn collaboration_versions_persist_incrementally_and_migrate_legacy_json() {
     let path = common::temp_path("sqlite-versions", "sqlite3");
     let store = SqliteStore::open(&path).expect("open");

@@ -892,3 +892,7 @@ catalog, including named parameters and singular/plural selection. Every
 desktop `ui_text` literal has an explicit key in English, Portuguese (Brazil)
 and Esperanto, enforced by the i18n suite. Recovery, delayed-operation and
 failure views use the shared palette surface and action-button component.
+
+SQLite must preserve the content of retained collaboration revisions. A write
+with a duplicate revision key or conflicting content under a retained key fails
+atomically. An identical retry preserves the existing revision row.

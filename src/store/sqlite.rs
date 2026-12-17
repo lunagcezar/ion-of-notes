@@ -250,7 +250,7 @@ fn write_collab(connection: &Connection, collab: &CollabState, now: &str) -> rus
 }
 
 fn sync_collab_versions(connection: &Connection, versions: &[PageVersion]) -> rusqlite::Result<()> {
-    let mut stored = std::collections::HashSet::new();
+    let mut stored = HashSet::new();
     {
         let mut statement = connection.prepare("SELECT page_id, version FROM collab_versions")?;
         let rows = statement.query_map([], |row| {
@@ -260,40 +260,62 @@ fn sync_collab_versions(connection: &Connection, versions: &[PageVersion]) -> ru
             stored.insert(row?);
         }
     }
-    let current: std::collections::HashSet<(String, u64)> = versions
-        .iter()
-        .map(|version| (version.page_id.clone(), version.version))
-        .collect();
+    let mut current = HashSet::with_capacity(versions.len());
+    for version in versions {
+        if !current.insert((version.page_id.clone(), version.version)) {
+            return Err(revision_conflict("duplicate", version));
+        }
+    }
     for (page_id, version) in stored.difference(&current) {
         connection.execute(
             "DELETE FROM collab_versions WHERE page_id = ?1 AND version = ?2",
             params![page_id, *version as i64],
         )?;
     }
+    let mut matches_existing = connection.prepare_cached(
+        "SELECT title = ?3 AND actor = ?4 AND updated_at = ?5 AND snapshot = ?6
+         FROM collab_versions WHERE page_id = ?1 AND version = ?2",
+    )?;
+    let mut insert = connection.prepare_cached(
+        "INSERT INTO collab_versions
+         (page_id, version, title, actor, updated_at, snapshot)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
     for version in versions {
-        let key = (version.page_id.clone(), version.version);
-        if stored.contains(&key) {
-            continue;
-        }
         let snapshot = version
             .snapshot
             .encoded()
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
-        connection.execute(
-            "INSERT INTO collab_versions
-             (page_id, version, title, actor, updated_at, snapshot)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                version.page_id,
-                version.version as i64,
-                version.title,
-                version.actor,
-                version.updated_at,
-                snapshot
-            ],
-        )?;
+        let values = params![
+            version.page_id,
+            version.version as i64,
+            version.title,
+            version.actor,
+            version.updated_at,
+            snapshot
+        ];
+        match matches_existing
+            .query_row(values, |row| row.get::<_, bool>(0))
+            .optional()?
+        {
+            Some(true) => {}
+            Some(false) => return Err(revision_conflict("conflicting", version)),
+            None => {
+                insert.execute(values)?;
+            }
+        }
     }
     Ok(())
+}
+
+fn revision_conflict(reason: &str, revision: &PageVersion) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!(
+            "{reason} history revision {} for page {}",
+            revision.version, revision.page_id
+        ),
+    )))
 }
 
 fn read_collab_versions(connection: &Connection) -> rusqlite::Result<Vec<PageVersion>> {
