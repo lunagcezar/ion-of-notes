@@ -217,6 +217,24 @@ fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales()
                 .any(|(id, node)| id == preferences && node.is_selected().unwrap_or(false)),
             "{locale}"
         );
+        let people_label = ion_of_notes::i18n::t("people");
+        let people = render(vec![])
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .find(|(_, node)| node.role() == Role::Tab && node.label() == Some(&people_label))
+            .unwrap_or_else(|| panic!("{locale}: missing named People tab"))
+            .0;
+        render(vec![click(people)]);
+        let people_output = render(vec![]);
+        visible_text(&people_output, screen, &ion_of_notes::i18n::ui_text("Role"));
+        visible_text(
+            &people_output,
+            screen,
+            &ion_of_notes::i18n::ui_text("Workspace owner"),
+        );
     }
 }
 

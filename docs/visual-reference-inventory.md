@@ -22,6 +22,19 @@ Clean-room rule for these folders:
 - do not treat the screenshots as proof of the server contract. They are
   **UI-observed** evidence only.
 
+## Fifth-review audit (spec-300)
+
+The native matrix captures the empty editor, General, People and Server
+settings, the icon picker, sidebar customization and the development gallery.
+The captures let the audit check hierarchy, control spacing, form boundaries
+and localization in the current desktop build. The initial Portuguese People
+capture showed an English column heading and owner role. The headless matrix
+now checks those labels in English, Brazilian Portuguese and Esperanto.
+
+The reference directories were absent from this checkout. The native captures
+remain a baseline of the current application. A side-by-side audit against the
+full evidence inventory is pending the reference images.
+
 ## The `reference/` set (98 pictures)
 
 | Range | Main subject |

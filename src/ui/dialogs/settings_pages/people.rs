@@ -164,8 +164,12 @@ pub(in crate::ui::dialogs) fn render_people_settings(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(if tab == "guests" { "Actions" } else { "Role" })
-                        .color(palette.muted),
+                    egui::RichText::new(crate::i18n::ui_text(if tab == "guests" {
+                        "Actions"
+                    } else {
+                        "Role"
+                    }))
+                    .color(palette.muted),
                 )
                 .halign(egui::Align::RIGHT),
             );
@@ -201,7 +205,7 @@ pub(in crate::ui::dialogs) fn render_people_settings(
                                 "{}\n{}\n{}",
                                 member.name,
                                 member.email,
-                                member.role.label()
+                                crate::i18n::ui_text(member.role.label())
                             ));
                         }
                         if directory && ws.settings.recent_activity {
@@ -230,7 +234,10 @@ pub(in crate::ui::dialogs) fn render_people_settings(
                     if let Some(actor) = actor.filter(|role| role.can_manage(member.role)) {
                         member_menu(ui, member, actor, people.busy, palette, commands);
                     } else if member.role != Role::Guest {
-                        ui.add(egui::Label::new(member.role.label()).halign(egui::Align::RIGHT));
+                        ui.add(
+                            egui::Label::new(crate::i18n::ui_text(member.role.label()))
+                                .halign(egui::Align::RIGHT),
+                        );
                     }
                 });
             })
@@ -350,11 +357,12 @@ fn member_menu(
     commands: &mut Vec<Command>,
 ) {
     let guest = member.role == Role::Guest;
+    let role_label = crate::i18n::ui_text(member.role.label());
     let trigger = ui
         .add_enabled_ui(!busy, |ui| {
             action_button(
                 ui,
-                if guest { "" } else { member.role.label() },
+                if guest { "" } else { &role_label },
                 ButtonStyle::Small,
                 Some(if guest {
                     ICON_MORE_HORIZ
@@ -365,11 +373,11 @@ fn member_menu(
             )
         })
         .inner
-        .on_hover_text(if guest {
+        .on_hover_text(crate::i18n::ui_text(if guest {
             "Guest actions"
         } else {
             "Change role"
-        });
+        }));
     egui::Popup::menu(&trigger)
         .frame(popover_frame(palette))
         .show(|ui| {
@@ -399,7 +407,7 @@ fn member_menu(
                 ui.colored_label(palette.muted, crate::i18n::ui_text("Select role"));
                 for role in assignable_roles(actor) {
                     if ui
-                        .selectable_label(role == member.role, role.label())
+                        .selectable_label(role == member.role, crate::i18n::ui_text(role.label()))
                         .clicked()
                     {
                         if role != member.role {
@@ -614,7 +622,7 @@ fn invite_form(
         for role in assignable_roles(actor) {
             if super::super::super::widgets::select_option(
                 ui,
-                role.label(),
+                &crate::i18n::ui_text(role.label()),
                 draft.role == role,
                 palette,
             ) {

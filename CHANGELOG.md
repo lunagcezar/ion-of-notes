@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 300: Audit the native desktop matrix and localize People role labels, with a regression across all desktop locales.
+
 - Spec 299: Document desktop component contracts for layout, interaction, accessibility and localization.
 
 - Spec 298: Give desktop transitions one readiness interface for local durability, remote edits and catalog publication.
