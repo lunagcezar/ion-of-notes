@@ -6,6 +6,7 @@
 
 mod coordinator;
 mod presentation;
+mod readiness;
 mod recovery;
 mod state;
 
@@ -17,8 +18,6 @@ use std::sync::mpsc::TryRecvError;
 use super::app::NotionApp;
 use super::palette::Palette;
 use super::workspace_operation::WorkspaceOperation;
-use crate::app::DesktopApi;
-use crate::i18n::ui_text;
 use state::{Departure, OperationProgress, POLL_INTERVAL, Phase, SAVE_DEADLINE, WorkingOperation};
 
 impl NotionApp {
@@ -201,111 +200,17 @@ impl NotionApp {
             self.shutdown
                 .set_phase(Phase::Saving(now + SAVE_DEADLINE.as_secs_f64()));
         }
-        match self.shutdown.phase() {
+        let (readiness, deadline) = match self.shutdown.phase() {
             Some(Phase::Saving(deadline)) => {
                 let deadline = *deadline;
-                self.session.catalog_mut().poll_publication();
-                if matches!(
-                    self.storage_mode,
-                    crate::app::desktop_session::DesktopStorageMode::Temporary { .. }
-                ) {
-                    self.shutdown.set_phase(Phase::Ready);
-                    return;
-                }
-                if !self.check_shutdown_deadline(now, deadline) {
-                    return;
-                }
-                if let Some(error) = &self.saves.request_error {
-                    self.shutdown.set_phase(Phase::Failed(error.clone()));
-                    return;
-                }
-                self.commit_edits(now, true);
-                if let Some(error) = &self.saves.request_error {
-                    self.shutdown.set_phase(Phase::Failed(error.clone()));
-                    return;
-                }
-                if !self.shutdown.has_workspace_operation()
-                    && self.saves.catalog_candidate.is_some()
-                {
-                    if let Some(error) = self.saves.local.failure() {
-                        self.shutdown.set_phase(Phase::Failed(error.to_owned()));
-                    }
-                    return;
-                }
-                if self.session.catalog().has_pending_publication() {
-                    return;
-                }
-                if !self.shutdown.has_workspace_operation()
-                    && let Some(error) = self.session.catalog().save_error().map(str::to_owned)
-                {
-                    let retried = self
-                        .shutdown
-                        .active
-                        .as_ref()
-                        .is_some_and(|active| active.catalog_retried);
-                    if retried {
-                        let summary = ui_text("Could not save the local workspace catalog.");
-                        self.shutdown
-                            .set_phase(Phase::Failed(format!("{summary} {error}")));
-                    } else {
-                        if let Some(active) = &mut self.shutdown.active {
-                            active.catalog_retried = true;
-                        }
-                        self.session.catalog_mut().submit_retry();
-                    }
-                    return;
-                }
-                if self.remote_commit_busy()
-                    || self.remote.crdt_updates_in_flight > 0
-                    || !self.pending_crdt.is_empty()
-                    || !self.last_committed.diff(&self.workspace).is_empty()
-                {
-                    return;
-                }
-                let barrier = match self.session.client().api() {
-                    DesktopApi::Local(server) => Some(server.begin_persistence_barrier()),
-                    DesktopApi::Remote(_) => None,
-                };
-                match barrier {
-                    None => self.shutdown.set_phase(Phase::Ready),
-                    Some(Ok(Some(result))) => self
-                        .shutdown
-                        .set_phase(Phase::WaitingForLocal { deadline, result }),
-                    Some(Ok(None)) => self.shutdown.set_phase(Phase::Ready),
-                    Some(Err(error)) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                    Some(Err(error)) => {
-                        self.shutdown.set_phase(Phase::Failed(error.to_string()));
-                    }
-                }
+                (self.departure_readiness(now, deadline), deadline)
             }
-            Some(Phase::WaitingForLocal { deadline, result }) => {
+            Some(Phase::WaitingForLocal { deadline, .. }) => {
                 let deadline = *deadline;
-                match result.try_recv() {
-                    Ok(Ok(_)) => self.shutdown.set_phase(Phase::Ready),
-                    Ok(Err(error)) => {
-                        let detail = error.to_string();
-                        self.saves.local.remember_failure(detail.clone());
-                        self.shutdown.set_phase(Phase::Failed(detail));
-                    }
-                    Err(TryRecvError::Disconnected) => {
-                        self.shutdown
-                            .set_phase(Phase::Failed(ui_text("The persistence worker stopped.")));
-                    }
-                    Err(TryRecvError::Empty) => {
-                        self.check_shutdown_deadline(now, deadline);
-                    }
-                }
+                (self.departure_barrier_readiness(now), deadline)
             }
-            _ => {}
-        }
-    }
-
-    fn check_shutdown_deadline(&mut self, now: f64, deadline: f64) -> bool {
-        if now < deadline {
-            return true;
-        }
-        self.shutdown
-            .set_phase(Phase::Failed(ui_text("Saving did not finish in time.")));
-        false
+            _ => return,
+        };
+        self.shutdown.apply_departure_readiness(readiness, deadline);
     }
 }

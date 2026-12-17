@@ -1,7 +1,7 @@
 //! Coordination rules for departure and workspace-operation state.
 
 use super::super::workspace_operation::WorkspaceOperation;
-use super::state::{ClientTransition, Departure, PendingDeparture, Phase};
+use super::state::{ClientTransition, Departure, DepartureReadiness, PendingDeparture, Phase};
 
 #[derive(Default)]
 pub(in crate::ui) struct Shutdown {
@@ -43,6 +43,26 @@ impl Shutdown {
         if let Some(active) = &mut self.active {
             active.phase = phase;
         }
+    }
+
+    pub(super) fn apply_departure_readiness(
+        &mut self,
+        readiness: DepartureReadiness,
+        deadline: f64,
+    ) {
+        let next = match readiness {
+            DepartureReadiness::Pending => return,
+            DepartureReadiness::LocalBarrier(result) => Phase::WaitingForLocal { deadline, result },
+            DepartureReadiness::Failed(error) => Phase::Failed(error),
+            DepartureReadiness::Ready => Phase::Ready,
+        };
+        self.set_phase(next);
+    }
+
+    pub(super) fn take_catalog_retry(&mut self) -> bool {
+        self.active
+            .as_mut()
+            .is_some_and(|active| !std::mem::replace(&mut active.catalog_retried, true))
     }
 
     pub(super) fn begin_close(&mut self, phase: Phase) {

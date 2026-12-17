@@ -79,3 +79,10 @@ pub(super) enum Phase {
     ConfirmTemporaryDiscard,
     Ready,
 }
+
+pub(super) enum DepartureReadiness {
+    Pending,
+    LocalBarrier(Receiver<std::io::Result<Option<DurableRevision>>>),
+    Failed(String),
+    Ready,
+}

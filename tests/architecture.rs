@@ -120,6 +120,25 @@ fn transition_rules_and_presentation_are_separated() {
 }
 
 #[test]
+fn transition_integration_consumes_departure_readiness() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/transition");
+    let integration = std::fs::read_to_string(root.join("mod.rs")).unwrap();
+    for detail in [
+        "catalog_candidate",
+        "has_pending_publication",
+        "remote_commit_busy",
+        "pending_crdt",
+        "begin_persistence_barrier",
+    ] {
+        assert!(
+            !integration.contains(detail),
+            "transition depends on {detail}"
+        );
+    }
+    assert!(integration.contains("departure_readiness"));
+}
+
+#[test]
 fn server_does_not_silently_discard_direct_store_errors() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     check_sources(&root.join("src/server"), &|path, source| {

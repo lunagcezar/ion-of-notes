@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 298: Give desktop transitions one readiness interface for local durability, remote edits and catalog publication.
+
 - Spec 297: Compare JSON and SQLite save latency with the same retained-history fixture and verify both stores after reopening.
 
 - Spec 295: Benchmark small SQLite saves at four retained history sizes and verify the state after reopening.
