@@ -226,6 +226,12 @@ fn collaboration_versions_persist_incrementally_and_migrate_legacy_json() {
     }
     let reopened = SqliteStore::open(&legacy_path).expect("reopen legacy");
     assert_eq!(reopened.load_collab().unwrap().unwrap(), legacy);
+    let mut conflicting_migration = legacy.clone();
+    conflicting_migration.versions[0].title = "Conflicting legacy title".into();
+    assert!(reopened.persist_collab(&conflicting_migration).is_err());
+    drop(reopened);
+    let reopened = SqliteStore::open(&legacy_path).expect("reopen after rejected migration");
+    assert_eq!(reopened.load_collab().unwrap().unwrap(), legacy);
     reopened.persist_collab(&legacy).expect("migrate legacy");
     let version_count: i64 = rusqlite::Connection::open(&legacy_path)
         .unwrap()
@@ -241,6 +247,38 @@ fn collaboration_versions_persist_incrementally_and_migrate_legacy_json() {
 
     common::remove(&path);
     common::remove(&legacy_path);
+}
+
+#[test]
+fn sqlite_joint_snapshot_conflict_rolls_back_workspace_metadata_and_history() {
+    let path = common::temp_path("sqlite-history-joint-rollback", "sqlite3");
+    let store = SqliteStore::open(&path).unwrap();
+    let workspace = Workspace::seed("Original workspace");
+    let mut history = CollabState::new();
+    history.record_version(&Page::new("pruned", "Original revision", ""), "m-owner");
+    history.record_version(&Page::new("kept", "Immutable revision", ""), "m-owner");
+    store.persist_snapshots(&workspace, &history).unwrap();
+
+    let mut changed_workspace = workspace.clone();
+    changed_workspace.name = "Uncommitted workspace".into();
+    let mut changed_history = history.clone();
+    changed_history.versions.remove(0);
+    changed_history.versions[0].actor = "conflicting actor".into();
+    changed_history.record_version(&Page::new("new", "Uncommitted revision", ""), "m-owner");
+    changed_history.versions.rotate_right(1);
+    changed_history.members[0].name = "Uncommitted owner".into();
+    assert!(
+        store
+            .persist_snapshots(&changed_workspace, &changed_history)
+            .is_err()
+    );
+    drop(store);
+
+    let reopened = SqliteStore::open(&path).unwrap();
+    assert_eq!(reopened.load_workspace().unwrap().unwrap(), workspace);
+    assert_eq!(reopened.load_collab().unwrap().unwrap(), history);
+    drop(reopened);
+    common::remove(&path);
 }
 
 #[test]

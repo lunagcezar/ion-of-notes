@@ -13,7 +13,8 @@ use crate::model::{
     now_iso,
 };
 use crate::store::{
-    CollabStore, RateLimitHit, RateLimitStore, SnapshotStore, WorkspaceStore, history_conflict,
+    CollabStore, RateLimitHit, RateLimitStore, SnapshotStore, StoredHistory, WorkspaceStore,
+    history_conflict, validate_history,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
@@ -239,6 +240,26 @@ fn refresh_positions(connection: &Connection, workspace: &Workspace) -> rusqlite
 }
 
 fn write_collab(connection: &Connection, collab: &CollabState, now: &str) -> rusqlite::Result<()> {
+    let legacy: Option<String> = connection
+        .query_row(
+            "SELECT json FROM collab WHERE id = 1 AND NOT EXISTS (SELECT 1 FROM collab_versions)",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(json) = legacy {
+        let previous: StoredHistory = serde_json::from_str(&json).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?;
+        if !previous.versions.is_empty() {
+            validate_history(&previous.versions, &collab.versions)
+                .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+        }
+    }
     let mut metadata = collab.clone();
     metadata.versions.clear();
     let json = serde_json::to_string(&metadata)
