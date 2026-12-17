@@ -36,6 +36,46 @@ fn workspace_and_collab_roundtrip_through_sqlite() {
 }
 
 #[test]
+fn sqlite_collaboration_read_observes_one_commit_during_concurrent_writes() {
+    use std::sync::Barrier;
+
+    let path = common::temp_path("concurrent-sqlite-collab", "sqlite3");
+    let reader = SqliteStore::open(&path).unwrap();
+    let writer = SqliteStore::open(&path).unwrap();
+    let mut first = CollabState::new();
+    first.members[0].name = "First metadata ".repeat(8_192);
+    first.record_version(&Page::new("first", "First history", ""), "m-owner");
+    let mut second = CollabState::new();
+    second.members[0].name = "Second metadata ".repeat(8_192);
+    second.record_version(&Page::new("second", "Second history", ""), "m-owner");
+    writer.persist_collab(&first).unwrap();
+
+    let start = Barrier::new(2);
+    let consistent = std::thread::scope(|scope| {
+        let write_thread = scope.spawn(|| {
+            start.wait();
+            for state in [&second, &first].into_iter().cycle().take(100) {
+                writer.persist_collab(state).unwrap();
+            }
+        });
+        start.wait();
+        let consistent = (0..100).all(|_| {
+            let state = reader.load_collab().unwrap().unwrap();
+            state == first || state == second
+        });
+        write_thread.join().unwrap();
+        consistent
+    });
+    drop(reader);
+    drop(writer);
+    common::remove(&path);
+    assert!(
+        consistent,
+        "a read combined metadata and history from different commits"
+    );
+}
+
+#[test]
 fn sqlite_history_retry_is_idempotent_and_conflicts_preserve_the_durable_snapshot() {
     let path = common::temp_path("immutable-sqlite-history", "sqlite3");
     let store = SqliteStore::open(&path).unwrap();

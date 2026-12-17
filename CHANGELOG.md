@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 292: Load SQLite collaboration metadata and page history from one read transaction during concurrent writes.
+
 - Spec 291: Reject conflicting or duplicate SQLite history revisions atomically and preserve unchanged rows on identical retries.
 
 - Spec 290: Consolidate review findings, commits and residual risks into one ledger and reorganize the performance roadmap by objective, method and current/historical results.

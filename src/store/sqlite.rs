@@ -681,17 +681,22 @@ impl SqliteStore {
 
     /// Load the collaboration document, including incrementally stored versions.
     pub fn load_collab(&self) -> io::Result<Option<CollabState>> {
-        let json: Option<String> = self.with_connection(|connection| {
-            connection
+        let snapshot = self.with_connection_mut(|connection| {
+            let transaction = connection.transaction()?;
+            let metadata: Option<String> = transaction
                 .query_row("SELECT json FROM collab WHERE id = 1", [], |row| row.get(0))
-                .optional()
+                .optional()?;
+            let snapshot = metadata
+                .map(|json| read_collab_versions(&transaction).map(|versions| (json, versions)))
+                .transpose()?;
+            transaction.commit()?;
+            Ok(snapshot)
         })?;
-        let Some(json) = json else {
+        let Some((json, versions)) = snapshot else {
             return Ok(None);
         };
         let mut state: CollabState = serde_json::from_str(&json)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let versions = self.with_connection(read_collab_versions)?;
         if !versions.is_empty() {
             state.versions = versions;
         }
