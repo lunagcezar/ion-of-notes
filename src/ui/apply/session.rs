@@ -112,6 +112,7 @@ impl NotionApp {
         self.page_rename = None;
         self.workspace_menu_open = false;
         self.workspace_dialog = None;
+        self.workspace_icon_asset = None;
         self.app_menu_open = false;
         self.grid_menu_open = false;
         self.sidebar_customize = false;

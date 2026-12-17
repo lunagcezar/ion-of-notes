@@ -142,6 +142,7 @@ pub(crate) const SMALL_BUTTON_PAD_X: f32 = SPACE_8;
 pub(crate) const SMALL_BUTTON_PAD_Y: f32 = SPACE_4;
 pub(crate) const SMALL_BUTTON_ICON: f32 = SPACE_14;
 pub(crate) const WORKSPACE_EMOJI_PICKER_WIDTH: f32 = 344.0;
+pub(crate) const WORKSPACE_EMOJI_PICKER_HEIGHT: f32 = 225.0;
 pub(crate) const TAB_BUTTON_HEIGHT: f32 = SPACE_30;
 pub(crate) const TAB_BUTTON_PAD_X: f32 = SPACE_12;
 pub(crate) const TAB_BUTTON_PAD_Y: f32 = SPACE_6;

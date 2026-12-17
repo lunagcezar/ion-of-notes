@@ -23,8 +23,16 @@ pub(super) enum WorkspaceOperation {
 #[derive(Clone)]
 pub(super) enum CatalogChange {
     Select(String),
-    Create { name: String, icon: String },
-    Rename { name: String, icon: String },
+    Create {
+        name: String,
+        icon: String,
+        asset: Option<crate::model::ImageAsset>,
+    },
+    Rename {
+        name: String,
+        icon: String,
+        asset: Option<crate::model::ImageAsset>,
+    },
     Delete(String),
 }
 
@@ -79,6 +87,7 @@ impl WorkspaceOperation {
                     app.last_committed = (*workspace).clone();
                     app.workspace = *workspace;
                     app.workspace_dialog = None;
+                    app.workspace_icon_asset = None;
                     app.workspace_menu_open = false;
                     app.page_status = None;
                 }
@@ -126,16 +135,22 @@ impl CatalogChange {
                     ));
                 }
             }
-            Self::Create { name, icon } => {
+            Self::Create { name, icon, asset } => {
                 let mut workspace = Workspace::seed(&name);
                 workspace.settings.id = Uuid::new_v4().to_string();
                 workspace.settings.icon = icon;
+                if let Some(asset) = asset {
+                    workspace.upsert_asset(asset);
+                }
                 proposed.add(workspace);
             }
-            Self::Rename { name, icon } => {
+            Self::Rename { name, icon, asset } => {
                 let mut workspace = current.clone();
                 workspace.name = name;
                 workspace.settings.icon = icon;
+                if let Some(asset) = asset {
+                    workspace.upsert_asset(asset);
+                }
                 proposed.replace(workspace);
             }
             Self::Delete(id) => {

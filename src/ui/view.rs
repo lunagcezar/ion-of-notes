@@ -157,6 +157,7 @@ pub(super) struct ViewState {
     pub(super) workspace_dialog: Option<WorkspaceDialogMode>,
     pub(super) workspace_name: String,
     pub(super) workspace_icon: String,
+    pub(super) workspace_icon_asset: Option<std::sync::Arc<crate::model::ImageAsset>>,
     pub(super) new_tab_open: bool,
     pub(super) new_tab_query: String,
     pub(super) new_tab_selected: usize,

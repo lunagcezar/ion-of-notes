@@ -2,11 +2,7 @@
 
 use crate::model::{Workspace, normalize_email_domain};
 use crate::ui::commands::{Command, SidebarCmd};
-use crate::ui::emoji_categories::EmojiCategory;
-use crate::ui::emoji_picker::picker_content;
-use crate::ui::icons::{
-    draw_error, draw_material_icon, draw_page_icon, glyph_button, page_icon_letter,
-};
+use crate::ui::icons::{draw_error, draw_material_icon};
 use crate::ui::palette::Palette;
 use crate::ui::settings_search::SettingsRow;
 use crate::ui::view::ViewState;
@@ -57,58 +53,16 @@ pub(in crate::ui::dialogs) fn render_workspace_settings(
             }
             "icon" => {
                 setting_row(ui, row.title, row.description, palette, |ui| {
-                    let icon = page_icon_letter(&ws.settings.icon, &ws.name);
-                    let button =
-                        glyph_button(ui, egui::Vec2::splat(36.0), palette, |painter, rect, _| {
-                            draw_page_icon(painter, rect.shrink(4.0), &icon, palette, false);
-                        })
-                        .on_hover_text("Change workspace icon");
-                    button.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::Role::Button,
-                            ui.is_enabled(),
-                            "Change workspace icon",
-                        )
-                    });
-                    egui::Popup::menu(&button)
-                        .align(egui::RectAlign::BOTTOM_END)
-                        .width(crate::ui::constants::WORKSPACE_EMOJI_PICKER_WIDTH)
-                        .frame(popover_frame(palette))
-                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                        .show(|ui| {
-                            ui.set_width(crate::ui::constants::WORKSPACE_EMOJI_PICKER_WIDTH);
-                            if crate::ui::widgets::action_button(
-                                ui,
-                                &crate::i18n::ui_text("Upload image…"),
-                                crate::ui::widgets::ButtonStyle::Small,
-                                None,
-                                palette,
-                            )
-                            .clicked()
-                            {
-                                commands.push(Command::PickWorkspaceIcon);
-                                ui.close();
-                            }
-                            ui.separator();
-                            let id = button.id.with("filter");
-                            let mut query = temporary_text(ui, id, "");
-                            let output = picker_content(
-                                ui,
-                                &mut query,
-                                Some(&ws.settings.icon),
-                                &[],
-                                &[],
-                                EmojiCategory::People,
-                                225.0,
-                                palette,
-                                false,
-                            );
-                            remember_text(ui, id, query);
-                            if let Some(emoji) = output.picked {
-                                ws.settings.icon = emoji;
-                                ui.close();
-                            }
-                        });
+                    if let Some(icon) = crate::ui::dialogs::workspace::workspace_icon_picker(
+                        ui,
+                        &ws.name,
+                        &ws.settings.icon,
+                        None,
+                        palette,
+                        || commands.push(Command::PickWorkspaceIcon { dialog: false }),
+                    ) {
+                        ws.settings.icon = icon;
+                    }
                 });
             }
             "landing_page" => landing_picker(ui, ws, row, palette, commands),

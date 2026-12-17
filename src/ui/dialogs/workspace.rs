@@ -9,6 +9,74 @@ use super::super::view::ViewState;
 use super::super::widgets::{ButtonStyle, action_button, labeled_icon_button, popover_frame};
 use crate::ui::icons::draw_close;
 
+pub(in crate::ui::dialogs) fn workspace_icon_picker(
+    ui: &mut egui::Ui,
+    name: &str,
+    icon: &str,
+    draft: Option<&crate::model::ImageAsset>,
+    palette: &Palette,
+    on_upload: impl FnOnce(),
+) -> Option<String> {
+    use crate::ui::{emoji_categories::EmojiCategory, emoji_picker::picker_content, icons};
+    let label = crate::i18n::ui_text("Workspace icon");
+    let preview = icons::page_icon_letter(icon, name);
+    let button = crate::ui::widgets::labeled_icon_button(
+        ui,
+        metrics::SPACE_36,
+        &label,
+        palette,
+        |painter, rect, _| {
+            let rect = rect.shrink(metrics::SPACE_4);
+            if !draft.is_some_and(|asset| crate::ui::image_asset::paint(painter, rect, asset)) {
+                icons::draw_page_icon(painter, rect, &preview, palette, false);
+            }
+        },
+    );
+    let width = metrics::WORKSPACE_EMOJI_PICKER_WIDTH;
+    egui::Popup::menu(&button)
+        .align(egui::RectAlign::BOTTOM_END)
+        .width(width)
+        .frame(popover_frame(palette))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(width);
+            if action_button(
+                ui,
+                &crate::i18n::ui_text("Upload image…"),
+                ButtonStyle::Small,
+                None,
+                palette,
+            )
+            .clicked()
+            {
+                on_upload();
+                ui.close();
+            }
+            ui.separator();
+            let id = button.id.with("filter");
+            let mut query = ui
+                .data(|data| data.get_temp::<String>(id))
+                .unwrap_or_default();
+            let output = picker_content(
+                ui,
+                &mut query,
+                Some(icon),
+                &[],
+                &[],
+                EmojiCategory::People,
+                metrics::WORKSPACE_EMOJI_PICKER_HEIGHT,
+                palette,
+                false,
+            );
+            ui.data_mut(|data| data.insert_temp(id, query));
+            if output.picked.is_some() {
+                ui.close();
+            }
+            output.picked
+        })
+        .and_then(|response| response.inner)
+}
+
 pub(crate) fn render_workspace_dialog(
     ctx: &egui::Context,
     view: &ViewState,
@@ -18,7 +86,8 @@ pub(crate) fn render_workspace_dialog(
     let Some(mode) = view.workspace_dialog else {
         return;
     };
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    let picker_open = egui::Popup::is_any_open(ctx);
+    if !picker_open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         commands.push(Command::CloseWorkspaceDialog);
         return;
     }
@@ -82,27 +151,20 @@ pub(crate) fn render_workspace_dialog(
             ui.add_space(metrics::SPACE_8);
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new("Icon")
+                    egui::RichText::new(crate::i18n::ui_text("Workspace icon"))
                         .size(metrics::FONT_MICRO)
                         .color(palette.muted),
                 );
-                let mut icon = view.workspace_icon.clone();
-                if ui
-                    .add(
-                        crate::ui::widgets::text_field(&mut icon)
-                            .desired_width(56.0)
-                            .text_color(palette.text),
-                    )
-                    .changed()
-                {
+                if let Some(icon) = workspace_icon_picker(
+                    ui,
+                    &view.workspace_name,
+                    &view.workspace_icon,
+                    view.workspace_icon_asset.as_deref(),
+                    palette,
+                    || commands.push(Command::PickWorkspaceIcon { dialog: true }),
+                ) {
                     commands.push(Command::SetWorkspaceIcon(icon));
                 }
-                ui.add_space(metrics::SPACE_8);
-                ui.label(
-                    egui::RichText::new("A short glyph or emoji")
-                        .size(metrics::FONT_MICRO)
-                        .color(palette.muted),
-                );
             });
             if let Some(error) = &view.page_status {
                 ui.colored_label(palette.danger, error);
@@ -130,6 +192,7 @@ pub(crate) fn render_workspace_dialog(
             });
         });
     if let Some(inner) = resp
+        && !picker_open
         && crate::ui::widgets::clicked_outside(ctx, inner.response.rect)
     {
         commands.push(Command::CloseWorkspaceDialog);

@@ -118,7 +118,7 @@ impl NotionApp {
             Command::SetSettingsQuery(query) => self.settings.query = query,
             Command::SetSettingsStatus(message) => self.settings.status = Some(message),
             Command::ImportWorkspace(source) => self.start_import(source),
-            Command::PickWorkspaceIcon => {
+            Command::PickWorkspaceIcon { dialog } => {
                 use crate::ui::image_asset;
                 if let Some(path) = image_asset::pick_file() {
                     match image_asset::read_file(&path, image_asset::EMOJI_DIMENSION) {
@@ -132,10 +132,18 @@ impl NotionApp {
                                 crate::model::ImageAssetKind::WorkspaceIcon,
                                 image,
                             );
-                            self.workspace.settings.icon = format!("asset:{}", asset.id);
-                            self.workspace.upsert_asset(asset);
-                            self.settings.status = None;
+                            let icon = format!("asset:{}", asset.id);
+                            if dialog {
+                                self.workspace_icon = icon;
+                                self.workspace_icon_asset = Some(std::sync::Arc::new(asset));
+                                self.page_status = None;
+                            } else {
+                                self.workspace.settings.icon = icon;
+                                self.workspace.upsert_asset(asset);
+                                self.settings.status = None;
+                            }
                         }
+                        Err(error) if dialog => self.page_status = Some(error),
                         Err(error) => self.settings.status = Some(error),
                     }
                 }
@@ -450,7 +458,8 @@ impl NotionApp {
                 self.page_status = None;
                 self.workspace_dialog = Some(WorkspaceDialogMode::Create);
                 self.workspace_name.clear();
-                self.workspace_icon = "N".to_string();
+                self.workspace_icon.clear();
+                self.workspace_icon_asset = None;
                 self.workspace_menu_open = false;
             }
             Command::OpenWorkspaceRename => {
@@ -458,22 +467,30 @@ impl NotionApp {
                 self.workspace_dialog = Some(WorkspaceDialogMode::Rename);
                 self.workspace_name = self.workspace.name.clone();
                 self.workspace_icon = self.workspace.settings.icon.clone();
+                self.workspace_icon_asset = None;
                 self.workspace_menu_open = false;
             }
-            Command::CloseWorkspaceDialog => self.workspace_dialog = None,
+            Command::CloseWorkspaceDialog => {
+                self.workspace_dialog = None;
+                self.workspace_icon_asset = None;
+            }
             Command::SetWorkspaceName(name) => self.workspace_name = name,
-            Command::SetWorkspaceIcon(icon) => self.workspace_icon = icon,
+            Command::SetWorkspaceIcon(icon) => {
+                self.workspace_icon = icon;
+                self.workspace_icon_asset = None;
+            }
             Command::ConfirmWorkspaceDialog => {
                 let name = self.workspace_name.trim().to_string();
                 let icon = self.workspace_icon.clone();
+                let asset = self.workspace_icon_asset.as_deref().cloned();
                 if !name.is_empty() {
                     use crate::ui::workspace_operation::CatalogChange;
                     if let Some(change) = match self.workspace_dialog {
                         Some(WorkspaceDialogMode::Create) => {
-                            Some(CatalogChange::Create { name, icon })
+                            Some(CatalogChange::Create { name, icon, asset })
                         }
                         Some(WorkspaceDialogMode::Rename) => {
-                            Some(CatalogChange::Rename { name, icon })
+                            Some(CatalogChange::Rename { name, icon, asset })
                         }
                         None => None,
                     } {

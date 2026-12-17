@@ -210,6 +210,7 @@ impl NotionApp {
             workspace_dialog: self.workspace_dialog,
             workspace_name: self.workspace_name.clone(),
             workspace_icon: self.workspace_icon.clone(),
+            workspace_icon_asset: self.workspace_icon_asset.clone(),
             new_tab_open: self.new_tab_open,
             new_tab_query: self.new_tab_query.clone(),
             new_tab_selected: self.new_tab_selected,

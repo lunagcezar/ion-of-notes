@@ -122,6 +122,7 @@ fn workspace_switcher_footer_displays_workspace_identity() {
     let mut workspace = Workspace::seed("Research Atelier");
     workspace.settings.icon = "Q".into();
     let ctx = egui::Context::default();
+    ctx.enable_accesskit();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
     let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
@@ -129,10 +130,11 @@ fn workspace_switcher_footer_displays_workspace_identity() {
     ))));
     let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
     let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
-    let mut render = || {
+    let mut render = |events| {
         let mut output = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(screen),
+                events,
                 ..Default::default()
             },
             |ui| eframe::App::ui(&mut app, ui, &mut frame),
@@ -140,8 +142,8 @@ fn workspace_switcher_footer_displays_workspace_identity() {
         output.textures_delta.clear();
         output
     };
-    render();
-    let output = render();
+    render(vec![]);
+    let output = render(vec![]);
     let footer = Rect::from_min_max(egui::pos2(0.0, 685.0), egui::pos2(265.0, 740.0));
     for label in ["Research Atelier", "Q"] {
         assert!(
@@ -151,6 +153,52 @@ fn workspace_switcher_footer_displays_workspace_identity() {
             "missing footer identity {label}"
         );
     }
+    let button = |pos: egui::Pos2, pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: Modifiers::NONE,
+    };
+    let hit = |pos: egui::Pos2, render: &mut dyn FnMut(Vec<Event>) -> egui::FullOutput| {
+        render(vec![Event::PointerMoved(pos), button(pos, true)]);
+        render(vec![button(pos, false)]);
+        render(vec![]);
+    };
+    let position = output
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            text_rect(&shape.shape, "Research Atelier").filter(|ink| footer.contains_rect(*ink))
+        })
+        .unwrap()
+        .center();
+    hit(position, &mut render);
+    render(vec![]);
+    let create = visible_text(&render(vec![]), screen, "Create new workspace");
+    hit(create.center(), &mut render);
+    let output = render(vec![]);
+    visible_text(&output, screen, "Workspace icon");
+    let icon_button = output
+        .platform_output
+        .accesskit_update
+        .unwrap()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| {
+            node.role() == egui::accesskit::Role::Button && node.label() == Some("Workspace icon")
+        })
+        .expect("named icon picker button")
+        .0;
+    render(vec![Event::AccessKitActionRequest(
+        egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Click,
+            target_tree: egui::accesskit::TreeId::ROOT,
+            target_node: icon_button,
+            data: None,
+        },
+    )]);
+    render(vec![]);
+    visible_text(&render(vec![]), screen, "Upload image…");
 }
 
 #[test]
