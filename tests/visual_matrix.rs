@@ -459,6 +459,7 @@ fn save_failure_keeps_document_content_and_retry_accessible() {
 
     ion_of_notes::i18n::set_locale("en");
     let mut workspace = Workspace::seed("Save failure matrix");
+    workspace.settings.id = "visual-matrix-save-failure".into();
     workspace.settings.landing_page = Some("p-home".into());
     workspace.page_mut("p-home").unwrap().title = "Editable document".into();
     let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_store(
