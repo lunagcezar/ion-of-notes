@@ -27,6 +27,8 @@ use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+mod websocket_history;
+
 /// Build `pages` pages of `blocks_per_page` paragraph blocks.
 fn workspace_with_blocks(pages: usize, blocks_per_page: usize) -> Workspace {
     let mut workspace = Workspace::new("perf");

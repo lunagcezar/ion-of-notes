@@ -275,6 +275,36 @@ This synthetic evidence supports investigating the local desktop persistence
 path before deciding whether to change its default format. A format change
 requires compatibility and recovery validation with representative profiles.
 
+### 4.9 Collaboration over loopback WebSocket and SQLite (spec-287)
+
+Two authenticated editors sent concurrent Yrs diffs to a shared page or to
+two different pages. The timed batch ends when the last connected subscriber
+receives both updates. Each scenario also disconnects one subscriber and
+checks that the two missed changes replay in order from its cursor. SQLite is
+reopened to verify both editors' final text.
+
+| Subscriber sockets | Same page p95 | Different pages p95 | Same page resume | Different pages resume |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 9.77 ms | 10.16 ms | 1.25 ms | 1.58 ms |
+| 5 | 9.86 ms | 9.35 ms | 1.41 ms | 1.27 ms |
+| 10 | 9.27 ms | 8.57 ms | 1.75 ms | 1.49 ms |
+| 25 | 12.21 ms | 10.34 ms | 2.03 ms | 2.23 ms |
+
+This Windows diagnostic run used 100 batches per scenario in the unoptimized
+test profile. At 25 subscribers, live requested Rust allocation bytes rose from
+7.63 to 7.78 MB during the same-page edits and from 7.66 to 7.84 MB for separate
+pages. These are snapshots of the whole test process with active sockets. They
+exclude operating-system buffers and do not establish how memory behaves over
+long-running production sessions.
+
+To run the same cases in PowerShell:
+
+```powershell
+$env:ION_OF_NOTES_PERF = '1'
+$env:ION_OF_NOTES_WS_PERF_ROUNDS = '100'
+cargo test --no-default-features --test perf perf_websocket_collaboration -- --nocapture
+```
+
 ## 5. Historical results
 
 ### 5.1 Baseline (spec-097, debug build, Windows)
