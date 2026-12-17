@@ -1,0 +1,839 @@
+# Technical study guide — ion-of-notes
+
+This guide is a didactic map of the technically interesting parts of
+`ion-of-notes`, written for a developer who wants to understand the system
+deeply in order to learn Rust, desktop development, local-first software and
+distributed collaboration. It is a companion to
+[architecture](architecture.md), [testing](testing.md),
+[requirements](requirements.md), the [specs](../spec/README.md) and the source
+tests; it is not a replacement for reading the code.
+
+Every section follows the same study pattern:
+
+1. **Problem** — what user or engineering problem exists.
+2. **Mechanism** — how this repository solves it.
+3. **Where to read** — files and tests to open.
+4. **Limits and trade-offs** — what the solution does not do.
+5. **Exercises and questions** — ways to prove understanding without an AI.
+
+Use the local links in each section to jump directly into the implementation.
+
+## 1. The shortest conceptual map
+
+The desktop is **local-first**. A workspace is always available in-process,
+and the same client code can also talk to a shared self-hosted server over
+HTTP and WebSocket. Persistence is an adapter behind ports; the domain model
+does not know about egui, files, sockets or SQL.
+
+```mermaid
+flowchart TD
+    UI["Desktop UI — egui/eframe"] --> CMDS["Command queue"]
+    CMDS --> CLIENT["Client&lt;A&gt;"]
+    CLIENT --> API["WorkspaceApi"]
+    API --> LOCAL["In-process WorkspaceServer"]
+    API --> REMOTE["RemoteApi — REST + WebSocket"]
+    REMOTE --> AXUM["Axum/Tokio server"]
+    AXUM --> SERVER["WorkspaceServer"]
+    LOCAL --> SERVER
+    SERVER --> DOMAIN["model + collab"]
+    SERVER --> PORTS["WorkspaceStore / CollabStore / SnapshotStore / AuthStore"]
+    PORTS --> JSON["JSON files"]
+    PORTS --> SQLITE["SQLite"]
+    PORTS --> PG["PostgreSQL optional"]
+```
+
+The same server implementation (`WorkspaceServer`) answers direct
+in-process calls and HTTP/WebSocket requests. This is the core architectural
+idea to understand first.
+
+### Where to read
+
+- [`src/client/mod.rs`](../src/client/mod.rs) — `Client<A>`, constructors and
+  typed request helpers.
+- [`src/server.rs`](../src/server.rs) — `WorkspaceApi`, `RequestTransport`,
+  `CollabTransport`, `WorkspaceServer`, persistence/state groups.
+- [`src/app.rs`](../src/app.rs) — composition root wiring the concrete
+  adapters (`build_server`, `build_desktop*`, `serve`).
+- [`tests/architecture.rs`](../tests/architecture.rs) — executable rules that
+  keep domain/store free of UI dependencies, keep catalog persistence in the
+  session layer and keep transition rules separate from presentation.
+
+## 2. Rust patterns worth studying in this codebase
+
+### 2.1 Ownership, borrowing and copy-on-write
+
+`Page` and `Block` are cheap to clone because their serialized payloads live
+inside `Arc`:
+
+- [`src/model/page.rs`](../src/model/page.rs) — `Page(Arc<PageData>)` with
+  `Deref`/`DerefMut`; mutation uses `Arc::make_mut`.
+- [`src/model/block.rs`](../src/model/block.rs) — `Block(Arc<BlockData>)`
+  with shared immutable block payloads.
+- [`spec/spec-268-incremental-block-snapshots.md`](../spec/spec-268-incremental-block-snapshots.md)
+  and [`spec/spec-246-copy-on-write-persistence-snapshots.md`](../spec/spec-246-copy-on-write-persistence-snapshots.md)
+  explain why: snapshots and history retain many versions; copying unchanged
+  blocks would waste memory.
+
+Why it matters: Rust's ownership rules make it natural to ask “who owns this
+payload?” and “is this mutation shared?”. `Arc::make_mut` clones only when a
+payload is still shared by another snapshot.
+
+### 2.2 Traits, generics and static dispatch
+
+`Client<A>` is generic over `A: WorkspaceApi`. `WorkspaceApi` is a small
+composite trait built from `RequestTransport + CollabTransport`. The desktop
+uses `Client<DesktopApi>` where `DesktopApi` is an enum choosing local or
+remote, while tests inject stubs or real servers.
+
+- Dependency direction: `ui -> client -> server -> model`, `server -> store`.
+- The client depends on an abstraction, not a concrete socket.
+- Persistence ports are equally small: `WorkspaceStore`, `CollabStore`,
+  `SnapshotStore`, `AuthStore`, `RateLimitStore`, `WebhookSender`.
+- The composition root (`src/app.rs`) is the only place that knows concrete
+  adapters.
+
+### 2.3 Errors, enums and explicit state
+
+The code uses `Result` and context-specific error types rather than global
+error strings:
+
+- `WorkspaceError`, `ClientError`, `HandlerError`/`HandlerResult` and
+  `UseCaseError` map failures at layer boundaries.
+- `DesktopStorageMode` distinguishes `Persistent`, `Temporary { reason }` and
+  `Remote`.
+- `SessionOwnership` in
+  [`src/app/desktop_session.rs`](../src/app/desktop_session.rs) has
+  `Available`, `InOperation` and `Recovery`; a workspace operation takes the
+  real client/catalog handles instead of substituting placeholders.
+- `OperationProgress` (`Running`, `Delayed`) and the transition `Phase` enum
+  model departure states explicitly under
+  [`src/ui/transition/state.rs`](../src/ui/transition/state.rs).
+
+### 2.4 Threads, channels and `Send`
+
+Rust's standard library is used directly in several places:
+
+- Background persistence worker in
+  [`src/server/persistence.rs`](../src/server/persistence.rs) using
+  `std::sync::mpsc` and a bounded queue.
+- Remote desktop worker in
+  [`src/ui/remote_worker.rs`](../src/ui/remote_worker.rs) running blocking
+  `ureq` calls off the egui thread.
+- Workspace operation worker in
+  [`src/app/desktop_session.rs`](../src/app/desktop_session.rs) transferring
+  `Client` and `DesktopCatalog` handles to a thread and returning them on
+  completion.
+- Tokio + Axum in [`src/server/web/`](../src/server/web/mod.rs) for the
+  self-hosted HTTP/WebSocket adapter.
+
+### Exercises
+
+- Read `Client<A>` and `WorkspaceServer::new`; explain what is statically
+  dispatched, what is dynamically dispatched and why.
+- Add a tiny in-memory `WorkspaceStore` test adapter and pass it through the
+  composition root without changing the UI.
+- Find every place where `Arc::make_mut` is reached from a page or block edit.
+
+## 3. Architecture: ports, adapters and the composition root
+
+### Problem
+
+The desktop must work without a server, but the same application must also
+support a shared self-hosted server, multiple persistence backends and many
+tests without launching a window or network listener.
+
+### Mechanism
+
+The project follows a pragmatic modular monolith with hexagonal boundaries:
+
+| Boundary | Port | Adapters |
+| -------- | ---- | -------- |
+| Client transport | `WorkspaceApi`, `RequestTransport`, `CollabTransport` | `DesktopApi` (local enum variant / remote), in-process `WorkspaceServer`, `RemoteApi`, test stubs |
+| Persistence | `WorkspaceStore`, `CollabStore`, `SnapshotStore`, `AuthStore` | `JsonStore`, `JsonCollabStore`, `SqliteStore`, optional `PostgresStore` |
+| Rate limiting | `RateLimitStore` | in-process limiter, `SqliteStore`, optional `RedisRateLimitStore` |
+| Webhooks | `WebhookSender` | `ureq` HTTPS sender, recording test sender |
+| Desktop catalog | `CatalogWriter` | JSON file writer, controlled test writer |
+| UI actions | `Command` queue + `Client<A>` | `apply_commands`, feature command families |
+
+The UI never mutates server state directly. A frame renders widgets, pushes
+`Command` values, then `apply_commands` routes them to feature handlers that
+call the `Client`. The transition coordinator handles leaving a workspace or
+client only after durability is confirmed.
+
+### Where to read
+
+- [`docs/architecture.md`](architecture.md) — system context, module map,
+  request lifecycle, persistence flow and design constraints.
+- [`AGENTS.md`](../AGENTS.md) — standing architecture rules, visibility,
+  naming and docs conventions.
+- [`docs/adr-002-architecture-guidelines.md`](adr-002-architecture-guidelines.md)
+  and [`docs/adr-004-modularization-decision.md`](adr-004-modularization-decision.md)
+  — why the project stays a layered modular monolith rather than splitting
+  crates or layers prematurely.
+- [`tests/architecture.rs`](../tests/architecture.rs) — guard tests for
+  layer direction, shared widget tokens, catalog ownership, store error
+  handling and transition separation.
+
+### Limits and trade-offs
+
+- `NotionApp` still owns a broad state shell; modules are split by
+  responsibility, not by microservice or crate boundaries.
+- Reads in HTTP mode use a versioned snapshot, but writes still serialize on
+  the workspace mutex.
+- Some domain structs expose public fields for JSON/egui editing convenience;
+  invariants are enforced at boundaries rather than with private-field
+  constructors everywhere.
+
+### Questions to answer
+
+- What would change if the desktop used a totally remote client from the
+  start? Which files would change, and which would stay identical?
+- Why does `tests/architecture.rs` exist in addition to normal unit tests?
+- Why is static dispatch useful for `Client<A>` in tests and in the desktop?
+
+## 4. Local-first persistence and data integrity
+
+### Problem
+
+A desktop workspace must survive crashes, failed writes, interrupted workspace
+switches and large editing histories without lying to the user about whether
+data is durable.
+
+### Mechanism
+
+**Files and catalog.** By default a local profile has `workspace.json`,
+`collab.json` and `workspaces.json` (the local catalog of multiple
+workspaces). The catalog is owned by the desktop session layer
+([`src/app/desktop_session.rs`](../src/app/desktop_session.rs)); the UI only
+submits a snapshot or proposed selection and observes publication status.
+`CatalogWriter` abstracts the write target so tests can pause/fail catalog
+writes without real filesystem tricks.
+
+**SQLite shape.** `SqliteStore` in [`src/store/sqlite.rs`](../src/store/sqlite.rs)
+normalizes pages and blocks into `workspace_pages`/`workspace_blocks`, stores
+workspace metadata and collaboration metadata as JSON, and stores page-history
+revisions incrementally in `collab_versions` (spec-286). A snapshot commit
+uses one transaction. Legacy collaboration JSON with embedded versions loads
+unchanged and migrates into rows on the next persist.
+
+**Ordered background persistence.** The JSON desktop writer runs on a bounded
+background worker ([`src/server/persistence.rs`](../src/server/persistence.rs)).
+It accepts page/block writes and full snapshots in order, exposes a
+durability barrier, returns `DurableRevision` values when acknowledged, and
+reloads the durable snapshot after a failed write so in-memory state does not
+drift ahead of storage. The desktop `LocalSave` state
+([`src/ui/local_save.rs`](../src/ui/local_save.rs)) polls confirmations and
+shows saving/saved/error status; the catalog only publishes after durability
+is confirmed. Catalog publication itself runs through one ordered
+`CatalogPublication` writer in `desktop_session.rs`, coalescing pending
+revisions and never publishing an older revision over a newer one.
+
+**History integrity.** Page versions store structured pages lazily in
+`PageSnapshot` ([`src/collab/page_snapshot.rs`](../src/collab/page_snapshot.rs)).
+The first full encoding happens on save/API serialization; encoding failures
+return `SnapshotEncodingError` explicitly and are never cached as empty JSON.
+The SQLite adapter stores each version as a row, pruning with the 50-version
+per-page policy in the same transaction.
+
+**Failure and recovery.** If a local profile cannot be opened, the desktop
+opens an explicit memory-only temporary workspace, preserves the original
+files, offers a recovery-copy export and can retry local storage. Closing with
+unexported temporary edits requires an explicit discard.
+
+### Where to read
+
+- [`docs/persistence-integrity.md`](persistence-integrity.md) — atomic writes,
+  failure reload, SQLite schema and backup/restore.
+- [`src/store.rs`](../src/store.rs) — ports and JSON adapters.
+- [`src/store/sqlite.rs`](../src/store/sqlite.rs) — normalized schema and
+  incremental versions.
+- [`src/server/persistence.rs`](../src/server/persistence.rs) — worker,
+  barriers, recovery and failure accounting.
+- [`tests/persistence.rs`](../tests/persistence.rs) — order under
+  backpressure, durability acknowledgments, reload after failure, interrupted
+  workspace switch.
+- [`tests/sqlite_store.rs`](../tests/sqlite_store.rs) — round-trips, page/block
+  writes, incremental versions and legacy migration.
+- [`tests/app.rs`](../tests/app.rs) — catalog publication, retry, session
+  ownership and temporary-workspace behavior.
+- [`tests/ui.rs`](../tests/ui.rs) — headless frame tests for failed saves,
+  delayed operations and recovery views.
+
+### Limits and trade-offs
+
+- JSON persistence rewrites full documents. The SQLite history table is
+  incremental, but the JSON collaboration adapter still writes all history in
+  one document.
+- SQLite is single-node in practice; PostgreSQL/Redis adapters exist behind
+  features, while multi-node realtime fan-out is not implemented.
+- A failed page write stays visible until a full snapshot recovers it; the UI
+  must show this state honestly.
+
+### Exercises
+
+- Trace a structural edit from `Command` through snapshot admission to catalog
+  publication; identify where the frame can return without waiting for disk.
+- Pause the workspace store in `tests/ui.rs`; add a test proving the UI offers
+  recovery after the departure deadline.
+- Explain why `CatalogPublication` queues at most one in-flight write and one
+  latest pending proposal. What invariant would break if all revisions queued
+  naively?
+
+## 5. Desktop lifecycle, transitions and recovery
+
+### Problem
+
+A GUI cannot block on slow storage or a remote server, but closing a window,
+changing workspaces or replacing a client must not lose pending edits or
+expose inconsistent state.
+
+### Mechanism
+
+[`src/ui/transition/`](../src/ui/transition/mod.rs) separates four concerns:
+
+| File | Responsibility |
+| ---- | -------------- |
+| `state.rs` | intent/phase enums, timing constants, working progress and delay calculation |
+| `coordinator.rs` | ownership and departure rules without egui or `NotionApp` |
+| `presentation.rs` | rendering waiting/recovery screens and returning explicit choices |
+| `recovery.rs` | applying export, reopen, discard, keep-editing and retry choices |
+
+`src/ui/transition/mod.rs` implements the `NotionApp` frame orchestration:
+`request_close`, `begin_client_transition`, `begin_workspace_operation`,
+`handle_shutdown` and `advance_shutdown`. During `Saving` it drains edits,
+waits for the persistence barrier and the catalog publication deadline (30 s),
+then enters `Ready`. A workspace operation takes exclusive client/catalog
+handles on a worker thread and shows `Working`; after the delay threshold it
+shows elapsed time plus keep-waiting, recovery export and close-after-completion
+actions. If the worker channel disconnects, the session enters `Recovery`,
+preserves the visible draft, and lets the user export before reopening or
+explicitly closing.
+
+`SessionOwnership` makes unavailable session states explicit instead of
+leaving fake placeholder clients behind. The transition architecture is guarded
+by a test in [`tests/architecture.rs`](../tests/architecture.rs).
+
+### Where to read
+
+- [`docs/adr-018-desktop-lifecycle.md`](adr-018-desktop-lifecycle.md) — save
+  and transition guarantees.
+- [`src/ui/transition/`](../src/ui/transition/mod.rs) — state, coordinator,
+  presentation and recovery.
+- [`src/ui/temporary_workspace.rs`](../src/ui/temporary_workspace.rs) —
+  memory-only banner, recovery export and retry.
+- [`tests/ui.rs`](../tests/ui.rs) — structural save/close deadlines, failed
+  local close, temporary editor, delayed import, held workspace switch,
+  stopped worker recovery.
+- [`spec/spec-260-temporary-workspace-recovery.md`](../spec/spec-260-temporary-workspace-recovery.md)
+  through
+  [`spec/spec-281-transition-coordination-extraction.md`](../spec/spec-281-transition-coordination-extraction.md).
+
+### Questions
+
+- What is the difference between “the write was admitted”, “the write was
+  acknowledged” and “the catalog was published”?
+- Why is a timeout of an operation not proof that the transaction failed?
+- What happens if the user clicks Close while the worker owns the storage?
+  Trace the state from `request_close` to viewport `Close`.
+
+## 6. API, server and authorization
+
+### Problem
+
+The same workspace contract must be usable in-process, over HTTP, and from a
+browser, while supporting versioning, authorization, limits and automated
+clients.
+
+### Mechanism
+
+- **v1 and v2 routes** share use cases in `src/server/usecases/`. v1 stays
+  stable; v2 adds `Ion-Of-Notes-Version`, structured `ApiError`, capabilities,
+  request IDs, cursor pagination, typed resources and limits.
+- **Transport seam:** `WorkspaceApi` composes `RequestTransport` and
+  `CollabTransport`. `WorkspaceServer` implements both directly; `RemoteApi`
+  maps the same calls to REST and a background WebSocket.
+- **Axum adapter:** `src/server/web/` translates HTTP/WebSocket into the same
+  server state. Heavy/blocking synchronous work uses `spawn_blocking`; read
+  routes project and serialize from a versioned `Arc` snapshot outside the
+  workspace lock.
+- **Authorization:** `src/server/authorization.rs` resolves the owning page for
+  nested resources and checks read/write access; role capabilities come from
+  collaboration state. Webhook and some management routes are owner-only.
+- **Limits:** request size, rate limits, workspace budgets and block limits
+  return explicit status codes and `Retry-After` guidance.
+- **Webhooks:** subscription verification, HMAC-SHA256 signatures, aggregation,
+  persistent outbox, background retry worker and dead-letter/requeue.
+- **Email and browser push:** optional authenticated providers
+  (`src/server/email_notifications.rs`, `weekly_digest.rs`,
+  `browser_push.rs`); delivery is access-checked and independent of comment
+  creation.
+
+### Where to read
+
+- [`docs/api-contract.md`](api-contract.md) — routes, envelopes, errors,
+  WebSocket messages.
+- [`src/server/routes/policy.rs`](../src/server/routes/policy.rs) — one
+  declarative policy table for capability, limits and route flags.
+- [`src/server/persistence.rs`](../src/server/persistence.rs) and
+  [`src/server/authorization.rs`](../src/server/authorization.rs).
+- [`src/remote/mod.rs`](../src/remote/mod.rs),
+  [`src/remote/realtime.rs`](../src/remote/realtime.rs) and
+  [`src/remote/windows_acl.rs`](../src/remote/windows_acl.rs).
+- [`tests/contract.rs`](../tests/contract.rs), [`tests/web.rs`](../tests/web.rs),
+  [`tests/authorization.rs`](../tests/authorization.rs),
+  [`tests/webhooks.rs`](../tests/webhooks.rs),
+  [`tests/security.rs`](../tests/security.rs).
+
+### Questions
+
+- What is the difference between authenticating a session and authorizing a page?
+- Why do read routes release the workspace mutex before projection?
+- What happens when a request needs a session token in local `NoAuthStore`
+  mode? What changes when a real auth store is configured?
+
+## 7. WebSocket, change feed and CRDT synchronization
+
+### Problem
+
+Collaborative editing needs two distinct things: delivering changes in real
+time (WebSocket) and deterministically merging concurrent edits (CRDT). The
+project also needs reliable reconnect and resume after disconnects.
+
+### Mechanism
+
+- **Change feed:** every mutation records a `Change` with a sequence number in
+  `CollabState`. WebSocket clients connect with a single-use ticket, receive
+  `ready` plus backlog after `?since=`, then live `change`/`presence` frames.
+  A lagged client gets `resync`. REST writes publish the same change events.
+- **Presence/awareness:** cursor and selection awareness are transient
+  messages separate from the durable text CRDT. Remote awareness is queued as
+  one pending cursor and flushed on reconnect; presence is derived from
+  connections and members.
+- **CRDT transport:** two paths exist:
+  1. HTTP REST routes `/api/v2/crdt/sync` and `/api/v2/crdt/update` used by
+     the remote client worker;
+  2. WebSocket `crdt_sync`/`crdt_update` frames used by the self-hosted
+     server/browser realtime contract.
+- **State vector vs sequence cursor:** `?since=` tracks the REST change log
+  (ordered change feed). A Yrs **state vector** tracks which CRDT operations a
+  document already has, so sync sends only missing operations. They are not
+  the same thing.
+
+```mermaid
+sequenceDiagram
+    participant A as Client A
+    participant S as WorkspaceServer
+    participant B as Client B
+    A->>S: crdt_sync(state_vector)
+    S-->>A: missing update + current state_vector
+    B->>S: crdt_sync(state_vector)
+    S-->>B: missing update + current state_vector
+    A->>S: crdt_update(update)
+    S->>S: apply + project into workspace snapshot
+    S-->>B: crdt_update / broadcast
+    B->>B: apply + project page
+```
+
+### Where to read
+
+- [`src/server/realtime.rs`](../src/server/realtime.rs),
+  [`src/server/web/websocket.rs`](../src/server/web/websocket.rs),
+  [`src/server/crdt.rs`](../src/server/crdt.rs).
+- [`src/remote/realtime.rs`](../src/remote/realtime.rs) and
+  [`src/remote/awareness.rs`](../src/remote/awareness.rs).
+- [`tests/realtime.rs`](../tests/realtime.rs) and
+  [`tests/crdt.rs`](../tests/crdt.rs).
+
+## 8. CRDT in depth (Yrs/Yjs)
+
+### Problem
+
+If two people edit the same block or page concurrently, naive “last write
+wins the whole document” loses edits. CRDTs represent concurrent operations so
+all replicas converge without a central lock.
+
+### Mechanism
+
+The project uses **Yrs**, the Rust implementation of the Yjs CRDT ecosystem.
+The document model has multiple layers:
+
+| Data | CRDT representation | Merge semantics |
+| ---- | ------------------- | --------------- |
+| Page title | Y.Text `"title"` | character-level concurrent insertion merge |
+| Block text | Y.Text `"block:<id>"` | character-level concurrent insertion merge |
+| Block structure | Y.Map entry per block (`BlockStructure`: parent, position, block metadata without children) | map key updates/deletes; deterministic conflict resolution per key |
+| Page properties | Y.Map entry per property key | map key updates/deletes |
+| Database rows | Y.Map entry per data-source row (`RowRegister`, including explicit `deleted`) | map key updates with explicit tombstone flag |
+
+The server keeps a `CrdtStore` of in-memory Yrs `Doc`s keyed by page id
+([`src/server/crdt.rs`](../src/server/crdt.rs)). It seeds a doc from the
+current workspace page when first needed, applies updates, merges them, and
+projects the result back into the durable `Workspace` page/rows/snapshot. The
+desktop uses `CrdtSession` ([`src/ui/crdt.rs`](../src/ui/crdt.rs)) to keep its
+own Yrs doc for the active page, produce incremental updates for edits, plan
+structural/property/row changes (`plan_page_changes`), and project remote
+changes back into the UI page.
+
+Important details:
+
+- **Incremental updates:** local text edits compute a `TextEdit` character
+  delta, apply it to Yrs, and encode a diff update against the previous state
+  vector. Unchanged text emits no update.
+- **Projection is one-way into the snapshot:** Yrs owns merge semantics but the
+  REST workspace snapshot is still the durable projection. After a successful
+  CRDT update, the server persists the projected workspace snapshot. The
+  WebSocket handler broadcasts the merged update to connected sockets; a REST
+  CRDT update returns the merged update in its response, and other clients pick
+  up changes through their sync/change-feed paths.
+- **REST vs CRDT coexistence:** CRDT text updates are used for active typing;
+  structural/property/row changes can also be sent as CRDT updates when a diff
+  matches a single page; changes that include page tree/metadata/comments or
+  fail planning fall back to REST commit paths. REST writes reset/seed the
+  page CRDT document for that page to avoid divergence.
+- **Explicit tombstone in rows:** Y.Map deletion cannot always distinguish
+  “never seen” from “explicitly removed” across replicas, so `RowRegister`
+  carries `deleted`.
+- **Awareness is not text CRDT:** cursor/selection position is presence state
+  keyed by session; it is dropped when stale and not part of durable merges.
+
+### Where to read
+
+- [`tests/crdt.rs`](../tests/crdt.rs):
+  `two_clients_converge_and_the_server_projects_the_text`,
+  `websocket_crdt_sync_and_update_converge`,
+  `structure_registers_project_inserts_moves_and_deletes`,
+  `property_registers_project_and_remove_page_properties`,
+  `row_registers_project_database_cells_and_explicit_deletion`.
+- [`tests/ui_crdt.rs`](../tests/ui_crdt.rs):
+  `two_client_sessions_converge`, `local_edit_produces_an_update_and_projects_back`,
+  `desktop_structure_and_property_changes_plan_a_crdt_update`,
+  `desktop_row_changes_plan_a_crdt_update`,
+  `tracked_edit_reports_the_character_delta_for_anchor_rebasing`.
+- [`src/crdt_text.rs`](../src/crdt_text.rs) — shared Yrs block-text walk and
+  projection used by server and client.
+- [`spec/spec-042-yrs-crdt-merge.md`](../spec/spec-042-yrs-crdt-merge.md),
+  [`spec/spec-043-client-yrs-and-awareness.md`](../spec/spec-043-client-yrs-and-awareness.md),
+  [`spec/spec-134-crdt-structure-properties-rows.md`](../spec/spec-134-crdt-structure-properties-rows.md),
+  [`spec/spec-135-desktop-crdt-operations.md`](../spec/spec-135-desktop-crdt-operations.md).
+
+### Limits and trade-offs
+
+- Y.Text preserves concurrent character insertions; concurrent formatting or
+  rich-text annotations are not represented as CRDT formatting marks.
+- Y.Map keys use deterministic CRDT map semantics (effectively last-writer-wins
+  per key by causality); this is different from text insertion merge. Study
+  this distinction carefully.
+- CRDT documents are cached in memory per page; persistence is via the
+  projected snapshot/version history. A server restart rebuilds documents from
+  the durable workspace snapshot when a page is first touched.
+- The browser UI currently covers REST/UIs and push; desktop remote editing
+  uses the worker for CRDT REST calls and the background WebSocket for
+  realtime updates.
+
+### Exercises
+
+- Open `tests/crdt.rs` and manually trace both client docs after applying
+  updates in opposite orders. Why is the final text identical?
+- Modify one of the two-client tests to edit two different blocks on the same
+  page; verify projection and text convergence.
+- Write down three scenarios where using `Y.Map` per key has different
+  semantics from `Y.Text` (for example, concurrent property updates).
+- Simulate a duplicate update: apply the same encoded update twice. Explain
+  why the CRDT state does not double-insert text (idempotency).
+- In a small throwaway test, seed a page with an emoji/combining character and
+  check how comment ranges and CRDT text indices behave.
+
+## 9. Text editing, selections, undo and comment anchors
+
+### Problem
+
+An editor is not just a string. It has blocks, rich-text spans, selections,
+undo history, comment anchors and concurrent remote updates.
+
+### Mechanism
+
+- **Blocks:** [`src/model/block.rs`](../src/model/block.rs) defines `Block` as
+  copy-on-write `Arc` data with `BlockKind`s (paragraph, heading, lists,
+  todo, quote, callout, code, divider, table, toggle, child page, column
+  list/column, unsupported). Rich text lives in `rich_text.rs`.
+- **Editing commands:** `Command` in [`src/ui/commands.rs`](../src/ui/commands.rs)
+  classifies flush/lock behavior and routes via `CommandFamily`; pure helpers
+  in `ui/block_selection.rs`, `ui/block_ops.rs` and `ui/edit_queue.rs` handle
+  selection stages, split/drop indices and debounced commit plans.
+- **Undo/redo:** `ui/undo.rs` uses snapshots for structural commands and
+  smaller page/block captures for text bursts, coalescing typing bursts to
+  avoid cloning the workspace on every key.
+- **Comment anchoring:** `CommentAnchor` stores block id and character
+  offsets/ranges. `src/model/text_edit.rs` derives the smallest `TextEdit`
+  (`at`, `delete`, `insert`) between old/new text and rebases comment ranges:
+  insertion exactly at range start belongs to the range; insertion at range end
+  stays outside; covering replacement moves the range to inserted text.
+  Comments on other blocks are untouched. The server applies rebasing for REST
+  edits and the desktop applies it for local edits and CRDT projections.
+- **Unicode:** the edit/range unit is Rust `char` offsets (not UTF-8 byte
+  offsets), which handles multibyte scalar values but is not grapheme-cluster
+  aware; emoji ZWJ sequences and combining marks deserve explicit study.
+
+### Where to read
+
+- [`src/model/text_edit.rs`](../src/model/text_edit.rs) and
+  [`tests/comments.rs`](../tests/comments.rs), especially
+  `page_and_block_text_edits_rebase_comment_anchors_on_the_server` and
+  `comment_anchor_is_validated_against_the_block_text`.
+- [`src/ui/crdt.rs`](../src/ui/crdt.rs) — `track_text`, `local_text`,
+  `apply_text_edit`, projection and change planning.
+- [`spec/spec-183-anchor-rebase-block-undo-and-async-persistence.md`](../spec/spec-183-anchor-rebase-block-undo-and-async-persistence.md).
+
+### Questions
+
+- Why does `TextEdit::between` special-case append and backspace paths?
+- What happens to a comment anchored to “[2, 4)” when text is inserted at index
+  2, at index 4, or replaces the whole range?
+- Which layer should rebase anchors: UI, server, CRDT projection or all three?
+  How does this code avoid duplicate/inconsistent rebasing?
+
+## 10. Immediate-mode UI with egui/eframe
+
+### Problem
+
+The desktop UI is not a retained DOM tree. It must render a usable, accessible
+and responsive document editor with panes, dialogs, menus, drag/drop and
+animations while never blocking the frame on storage or network I/O.
+
+### Mechanism
+
+A frame in [`src/ui/app.rs`](../src/ui/app.rs) roughly does:
+
+1. poll background results (remote worker, imports, account, covers, saves,
+   catalog publication);
+2. copy/clone only when needed and build an immutable-ish `ViewState`;
+3. render chrome, sidebar, content and overlays using egui widgets;
+4. collect `Command`s for clicks/keys/edits;
+5. apply commands through the feature-owned `CommandFamily` handlers;
+6. schedule repaint/autoscroll/animations and request screenshots in preview
+   mode.
+
+Key egui concepts in this code:
+
+- **IDs and focus:** widgets have stable `egui::Id`s (for example block editor
+  IDs, search/popover actions, page action trigger focus restored on Escape).
+- **Layout and design tokens:** [`src/ui/constants.rs`](../src/ui/constants.rs)
+  centralizes spacing/sizes/radii/font sizes; [`src/ui/palette.rs`](../src/ui/palette.rs)
+  centralizes colors/fonts/themes. Architecture tests enforce no literal
+  colors in shared widgets.
+- **Shared widgets:** `ui/widgets.rs`, `widgets/controls.rs`, `forms.rs`,
+  `navigation.rs`, `surfaces.rs`; `dialogs/component_gallery.rs` (debug) is
+  an executable gallery for reviewing controls/states.
+- **Panels and overlays:** chrome title bar, sidebar tabs/page tree, center
+  content, side peek, modal dialogs and anchored popovers all share
+  `ViewState` + `Command` boundaries. Render code must not mutate server state
+  directly.
+- **Performance patterns:** `frame_may_mutate` avoids snapshots on idle/popup
+  frames; virtualized sidebar paints only visible clipped rows; content uses
+  a height index; search cache is keyed by query and workspace version; emoji
+  picker warms fonts/catalog in batches; comments build one cached projection
+  per page/data revision.
+- **Accessibility and regression tests:** `tests/ui.rs` exercises controls and
+  focus via headless egui/accesskit; `tests/visual_matrix.rs` checks geometry
+  across locales, themes, scale, resize, Escape focus, save failure and deep
+  trees; `--screenshot` plus `ION_OF_NOTES_SHOW` captures visual states.
+- **Threading rule:** the UI thread polls channels and never performs file,
+  SQLite or blocking HTTP I/O. The remote worker, import parser, persistence
+  worker and workspace-operation worker carry heavy work.
+
+### Where to read
+
+- [`src/ui/app.rs`](../src/ui/app.rs), [`src/ui/apply.rs`](../src/ui/apply.rs),
+  [`src/ui/commands.rs`](../src/ui/commands.rs), [`src/ui/view.rs`](../src/ui/view.rs).
+- [`docs/ui-guidelines.md`](ui-guidelines.md) and
+  [`src/ui/constants.rs`](../src/ui/constants.rs).
+- [`tests/visual_matrix.rs`](../tests/visual_matrix.rs) and the UI tests in
+  [`tests/ui.rs`](../tests/ui.rs).
+- [`spec/spec-257-desktop-visual-regression-matrix.md`](../spec/spec-257-desktop-visual-regression-matrix.md),
+  [`spec/spec-271-development-component-gallery.md`](../spec/spec-271-development-component-gallery.md),
+  [`spec/spec-272-desktop-visual-accessibility-matrix.md`](../spec/spec-272-desktop-visual-accessibility-matrix.md).
+
+### Limits and trade-offs
+
+- egui immediate mode redraws each frame; the project mitigates cost with
+  caches, borrowed view data, mutation gating and bounded painting, not by
+  turning it into a retained framework.
+- Pixel-exact native screenshots are opt-in/manual; headless matrix covers
+  geometry/accessibility.
+- Device preferences (theme, language, formats, sidebar layout) are stored per
+  installation, while workspace settings live in the workspace document.
+
+### Exercises
+
+- Trace a title edit frame from `TextEdit` response to `Command::SetPageTitle`
+  to `Client` to save confirmation.
+- Add a small pure helper for a new layout metric in `constants.rs` and a test
+  in `tests/ui.rs` checking the constants policy.
+- Write a headless egui test that opens a popover, resizes the screen, presses
+  Escape and asserts focus returns to the trigger.
+
+## 11. Concurrency and responsiveness patterns
+
+The project solves “slow work must not freeze the frame” with explicit worker
+threads and bounded queues:
+
+| Worker | Code | What runs there | UI handoff |
+| --- | --- | --- | --- |
+| Local persistence | `server/persistence.rs` | JSON/SQLite write jobs, full snapshots, flushes | `LocalSave` polls barrier results; catalog publication follows confirmation |
+| Remote REST/CRDT | `ui/remote_worker.rs` + `ui/apply/remote.rs` | blocking ureq CRUD, CRDT sync/update, comments, people | command queue + result channel polled each frame |
+| Remote WebSocket | `remote/realtime.rs` | tokio current-thread runtime, reconnect, `?since=`, awareness flush | broadcast channel to UI |
+| Import parser | `ui/imports.rs` | file/zip/PDF/DOCX/EPUB parsing | result channel + workspace operation |
+| Workspace operations | `app/desktop_session.rs` + `ui/workspace_operation.rs` | catalog transition, import commit, persistence checkpoint | exclusive handle transfer through `SessionOwnership`; progress/recovery in transition UI |
+| Account/AI/cover jobs | `ui/account.rs`, `ui/apply/ai.rs`, `ui/cover/` | network/HTTP probes and generation | replaceable request slots/receivers owned by session/config |
+
+Backpressure is intentional: queues are bounded; when the remote worker queue
+is full, CRDT updates wait in a UI-side pending vector (bounded to 512) and
+retry on the next frame instead of blocking. The persistence queue exposes
+available slots; editor commits keep diffs pending when capacity is reached.
+
+### Where to read
+
+- [`docs/persistence-integrity.md`](persistence-integrity.md),
+  [`docs/adr-018-desktop-lifecycle.md`](adr-018-desktop-lifecycle.md),
+  [`docs/security-assurance.md`](security-assurance.md).
+- [`tests/persistence.rs`](../tests/persistence.rs),
+  [`tests/remote.rs`](../tests/remote.rs),
+  [`tests/ui.rs`](../tests/ui.rs) (delayed/held storage and workers).
+
+## 12. Spec-Driven and Test-Driven development in this project
+
+### Mechanism
+
+The project treats specifications, tests and documentation as first-class
+artifacts:
+
+- `spec/spec-NNN-*.md` records purpose, evidence, Given/When/Then acceptance
+  criteria, planned tests, design and plan checkboxes.
+- Tests live only in `tests/` as integration crates (one per module), with
+  shared fixtures in `tests/common/mod.rs`; there are no `#[cfg(test)]`
+  blocks in `src/`.
+- Every spec follows red → green → refactor: tests are written/observed failing
+  (or compile failure for module moves) before implementation.
+- Architecture tests enforce constraints that linters cannot: no egui in
+  model/store, no catalog persistence bypass in UI, transition state separate
+  from presentation, shared widget tokens.
+- Documentation gates in `tests/docs.rs` validate Markdown links, table column
+  counts and Mermaid fences.
+- Review rounds are converted into specs with explicit acceptance criteria;
+  `docs/review-response.md` tracks each finding, status, spec, tests, commit
+  and residual risk.
+- Performance work starts with an opt-in benchmark (`tests/perf.rs`) and
+  records current/historical results in `docs/performance-roadmap.md` before
+  changing data structures.
+- `AGENTS.md` records the working rules for AI/human contributors, including
+  “never read the original product”, module boundaries, docs updates and commit
+  conventions.
+
+### Where to read
+
+- [`spec/README.md`](../spec/README.md) — lifecycle and index.
+- [`docs/contributor-guide.md`](contributor-guide.md) — how to add a feature.
+- [`tests/architecture.rs`](../tests/architecture.rs),
+  [`tests/docs.rs`](../tests/docs.rs), [`tests/i18n.rs`](../tests/i18n.rs).
+- [`docs/review-response.md`](review-response.md) and
+  [`docs/review-findings.md`](review-findings.md).
+- [`CHANGELOG.md`](../CHANGELOG.md) — chronological spec traceability.
+
+### Useful practice
+
+When reading a complex feature, open these four artifacts together:
+
+1. the spec’s acceptance criteria;
+2. the failing-then-passing integration test(s);
+3. the implementation module;
+4. the current doc section and any review finding that shaped it.
+
+## 13. Clean-room and public API study
+
+The project is an independent clean-room implementation: it studies public
+documentation, conceptual behavior, exports owned by the user and the 98
+reference pictures + 72 local screenshots; it does not read the original
+application, source maps, captures or decompiled code. It does **not** claim
+wire compatibility with any third-party service; v2 is our own contract
+(version header `Ion-Of-Notes-Version`, `ApiError`, cursors, capabilities).
+
+To study API design and compatibility:
+
+- [`docs/clean-room.md`](clean-room.md) and
+  [`docs/api-observations.md`](api-observations.md) — evidence levels and
+  boundaries.
+- [`docs/public-api-analysis.md`](public-api-analysis.md) — public API
+  comparison and v2 roadmap, including why v2 is intentionally additive.
+- [`docs/api-contract.md`](api-contract.md) — implemented routes, DTOs,
+  status codes, WebSocket messages.
+- [`tests/contract.rs`](../tests/contract.rs), [`tests/routes.rs`](../tests/routes.rs),
+  [`tests/web.rs`](../tests/web.rs).
+
+A useful exercise is to pick one v2 resource and write a compatibility matrix:
+request payload, response shape, pagination behavior, error taxonomy, auth and
+rate-limit behavior; then verify each entry against those tests.
+
+## 14. Suggested eight-week study plan
+
+This is a suggestion; adapt it to your background. For each week, build a
+small artifact or write an explanation without AI assistance.
+
+| Week | Focus | Practical exercise | Read first |
+| ---- | ----- | ------------------ | ---------- |
+| 1 | Rust ownership, borrowing, traits, errors | Reimplement a tiny `Page`/`Block`-like copy-on-write type and a trait-based client in a scratch crate | `model/page.rs`, `model/block.rs`, `client/mod.rs` |
+| 2 | Architecture and dependency inversion | Add a new in-memory store adapter in a branch and wire it via tests; write down which layers stayed unchanged | `app.rs`, `store.rs`, `docs/architecture.md`, `tests/architecture.rs` |
+| 3 | Concurrency and async | Add a test proving a paused worker keeps the frame responsive; explain `mpsc`, `SyncSender`, `tokio::spawn_blocking` | `server/persistence.rs`, `ui/remote_worker.rs`, `tests/persistence.rs` |
+| 4 | CRDT fundamentals | Create two independent `yrs::Doc`s, sync state vectors, apply concurrent edits and assert convergence | `tests/crdt.rs`, `src/server/crdt.rs`, `spec/spec-042-*`, `spec/spec-134-*` |
+| 5 | Distributed systems behavior | Simulate disconnect/resync, duplicate messages and out-of-order updates in a small test or scratch project | `server/realtime.rs`, `remote/realtime.rs`, `tests/realtime.rs` |
+| 6 | egui immediate mode | Build a custom egui widget with state, keyboard focus, accessibility and a headless test | `ui/app.rs`, `ui/widgets/`, `tests/visual_matrix.rs`, `docs/ui-guidelines.md` |
+| 7 | Text editing and anchors | Extend `TextEdit`/anchor tests with Unicode combining marks or emoji; explain the chosen policy | `model/text_edit.rs`, `tests/comments.rs`, `ui/crdt.rs` |
+| 8 | API contract and release engineering | Build a small compatibility matrix for one resource; run `scripts/quality.ps1` and trace a release workflow job | `docs/api-contract.md`, `.github/workflows/release.yml`, `docs/deployment.md` |
+
+### A reusable reading method for any feature
+
+For each feature you study, write six short answers:
+
+1. What problem does it solve?
+2. Why was this design chosen?
+3. What alternatives exist (and why not)?
+4. What are its limits and failure modes?
+5. How is it tested and proven?
+6. Which invariant would break first if I changed it carelessly?
+
+### Good article/teaching topics discoverable in this code
+
+- “Same app, with and without a server”: `Client<A: WorkspaceApi>` and
+  `WorkspaceServer` behind local/remote adapters.
+- “Why an immediate-mode desktop app still needs an architecture”: `ViewState`
+  + `Command` + `apply` + pure rendering.
+- “CRDTs are not just text”: Y.Text vs Y.Map registers for structure,
+  properties and database rows.
+- “Two notions of time in a collaborative app”: REST `?since=` sequence cursor
+  vs Yrs state vector.
+- “Comments that survive edits”: `TextEdit` and anchor rebasing, including
+  Unicode caveats.
+- “Durability is a UI problem”: durability barriers, save status, catalog
+  publication, temporary workspace recovery and stopped workers.
+- “Backpressure without freezing the frame”: bounded queues, pending CRDT
+  updates and admission slots.
+- “How architectural tests keep a growing codebase honest”: `tests/architecture.rs`
+  and spec-driven review loops.
+
+## 15. Quick file map
+
+| Question | Start here |
+| -------- | ---------- |
+| How are client calls abstracted? | [`src/client/mod.rs`](../src/client/mod.rs), [`src/server.rs`](../src/server.rs) |
+| How is persistence injected? | [`src/app.rs`](../src/app.rs), [`src/store.rs`](../src/store.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs) |
+| How does the server handle HTTP? | [`src/server/web/`](../src/server/web/mod.rs), [`src/server/routes/`](../src/server/routes.rs) |
+| How does CRDT sync work? | [`src/server/crdt.rs`](../src/server/crdt.rs), [`src/ui/crdt.rs`](../src/ui/crdt.rs), [`tests/crdt.rs`](../tests/crdt.rs) |
+| How does WebSocket/reconnect work? | [`src/server/realtime.rs`](../src/server/realtime.rs), [`src/remote/realtime.rs`](../src/remote/realtime.rs), [`tests/realtime.rs`](../tests/realtime.rs) |
+| How does the desktop render and handle input? | [`src/ui/app.rs`](../src/ui/app.rs), [`src/ui/render/`](../src/ui/render.rs), [`src/ui/apply/`](../src/ui/apply.rs) |
+| How are recovery/transitions modeled? | [`src/ui/transition/`](../src/ui/transition/mod.rs), [`tests/ui.rs`](../tests/ui.rs) |
+| How are anchors/comments rebased? | [`src/model/text_edit.rs`](../src/model/text_edit.rs), [`tests/comments.rs`](../tests/comments.rs) |
+| How is history stored and persisted? | [`src/collab/page_snapshot.rs`](../src/collab/page_snapshot.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [`docs/performance-roadmap.md`](performance-roadmap.md) |
+| How is the process documented and reviewed? | [`AGENTS.md`](../AGENTS.md), [`spec/README.md`](../spec/README.md), [`docs/review-response.md`](review-response.md) |
+
+Keep this guide close to the code: when a design changes, update the spec,
+the test and the corresponding section here alongside
+[`docs/architecture.md`](architecture.md).

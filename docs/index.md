@@ -8,6 +8,7 @@ in what order, and which document is the source of truth for each concern.
 | You are… | Read in this order |
 | -------- | ------------------ |
 | New contributor | `README.md` → `docs/architecture.md` → `docs/contributor-guide.md` → `docs/testing.md` → `docs/glossary.md` |
+| Studying the codebase | `README.md` → `docs/technical-study-guide.md` → `docs/architecture.md` → the linked tests and specs |
 | Agent starting a task | `AGENTS.md` → `spec/README.md` → `docs/backlog.md` → `docs/architecture.md` → the relevant spec → `docs/review-findings.md` |
 | Working on the server/API | `docs/api-contract.md` → `docs/security-hardening.md` → `docs/authorization.md` → `docs/public-api-analysis.md` → `docs/api-observations.md` → `docs/clean-room.md` → ADR-003/ADR-006/ADR-007/ADR-008/ADR-009/ADR-010/ADR-011/ADR-012/ADR-013/ADR-014/ADR-015/ADR-016 |
 | Reviewing a security finding | `docs/review-response.md` → `docs/security-hardening.md` → `docs/authorization.md` → the relevant spec |
@@ -67,6 +68,7 @@ in what order, and which document is the source of truth for each concern.
 ```mermaid
 flowchart TD
     README[README.md] --> INDEX[docs/index.md]
+    INDEX --> STUDY[docs/technical-study-guide.md]
     INDEX --> ARCH[docs/architecture.md]
     INDEX --> GUIDE[docs/contributor-guide.md]
     INDEX --> UIGUIDE[docs/ui-guidelines.md]
@@ -105,6 +107,7 @@ flowchart TD
 | `README.md` | everyone | Project overview, quick start, feature/status summary |
 | `docs/index.md` | everyone | Reading order and documentation map |
 | `docs/architecture.md` | contributors, agents | System context, layers, modules, request/persistence flows, diagrams |
+| `docs/technical-study-guide.md` | developers studying the codebase | Didactic map of Rust, architecture, CRDT, realtime, persistence, egui and text-anchor concepts with reading paths and exercises |
 | `docs/deployment.md` | operators | Container deployment, TLS/reverse proxy, backups, secrets, upgrades and hardening |
 | `docs/contributor-guide.md` | contributors, agents | Step-by-step SDD/TDD workflow and how to add features |
 | `docs/ui-guidelines.md` | UI contributors, agents | Alignment, margins, padding, design constants and how to add new UI tokens |
