@@ -12,6 +12,14 @@ use ion_of_notes::server::{Method, RequestTransport, WorkspaceServer};
 use ion_of_notes::store::{SnapshotStore, SqliteStore, save, save_collab};
 
 #[test]
+fn sqlite_obeys_collaboration_history_contract() {
+    let path = common::temp_path("sqlite-history-contract", "sqlite3");
+    common::remove(&path);
+    common::history_contract::assert_history_contract(|| SqliteStore::open(&path).unwrap());
+    common::remove(&path);
+}
+
+#[test]
 fn workspace_and_collab_roundtrip_through_sqlite() {
     let path = common::temp_path("sqlite", "sqlite3");
     let workspace = Workspace::seed("sqlite-tests");

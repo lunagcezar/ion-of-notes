@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 293: Enforce immutable collaboration history in JSON and PostgreSQL and share the history contract tests across the three durable adapters.
+
 - Spec 292: Load SQLite collaboration metadata and page history from one read transaction during concurrent writes.
 
 - Spec 291: Reject conflicting or duplicate SQLite history revisions atomically and preserve unchanged rows on identical retries.

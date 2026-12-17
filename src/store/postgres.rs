@@ -11,7 +11,7 @@ use crate::model::{
     Block, CommentDto, DataSource, Database, FileUpload, Page, View, Workspace, WorkspaceSettings,
     now_iso,
 };
-use crate::store::{CollabStore, SnapshotStore, WorkspaceStore};
+use crate::store::{CollabStore, SnapshotStore, StoredHistory, WorkspaceStore, validate_history};
 use postgres::{Client, NoTls, Transaction};
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -533,6 +533,23 @@ fn write_block_row(
 }
 
 fn write_collab(transaction: &mut Transaction<'_>, collab: &CollabState) -> io::Result<()> {
+    // Serialize writers even when the singleton collaboration row is absent.
+    transaction
+        .batch_execute("LOCK TABLE collab IN SHARE ROW EXCLUSIVE MODE")
+        .map_err(io::Error::other)?;
+    let previous = match transaction
+        .query_opt("SELECT json FROM collab WHERE id = 1", &[])
+        .map_err(io::Error::other)?
+    {
+        Some(row) => {
+            let json: &str = row.get(0);
+            serde_json::from_str::<StoredHistory>(json)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
+                .versions
+        }
+        None => Vec::new(),
+    };
+    validate_history(&previous, &collab.versions)?;
     let json = serde_json::to_string(collab).map_err(io::Error::other)?;
     transaction
         .execute(

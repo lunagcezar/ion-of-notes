@@ -8,6 +8,8 @@
 
 #![allow(dead_code)]
 
+pub mod history_contract;
+
 use ion_of_notes::model::PageDraft;
 use ion_of_notes::server::{
     API_VERSION, ApiRequest, ApiResponse, Envelope, ListResponse, Method, OWNER_TOKEN,

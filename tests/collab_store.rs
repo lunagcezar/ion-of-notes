@@ -21,6 +21,14 @@ fn member_draft(name: &str, email: &str) -> String {
 }
 
 #[test]
+fn json_obeys_collaboration_history_contract() {
+    let path = temp_path("json-history-contract", "json");
+    remove(&path);
+    common::history_contract::assert_history_contract(|| JsonCollabStore::new(&path));
+    remove(&path);
+}
+
+#[test]
 fn json_collab_store_roundtrip() {
     let path = temp_path("collab-roundtrip", "json");
     remove(&path);

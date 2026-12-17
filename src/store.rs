@@ -7,7 +7,8 @@
 //! the JSON files for another backend means writing new adapters, not editing
 //! the server.
 
-use crate::collab::CollabState;
+use crate::collab::{CollabState, PageVersion};
+use crate::lock::LockExt;
 use crate::model::Workspace;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -68,12 +69,50 @@ pub trait WorkspaceStore: Send + Sync {
 /// Persistence port for collaboration state.
 pub trait CollabStore: Send + Sync {
     /// Persist one full collaboration snapshot.
+    ///
+    /// Durable adapters accept identical retries and prune revisions omitted
+    /// from the snapshot. A retained (page ID, version) pair is immutable.
+    /// Conflicting contents or duplicate incoming keys fail the whole write.
     fn persist(&self, state: &CollabState) -> io::Result<()>;
 
     /// Reload the last durable collaboration snapshot, when supported.
     fn load(&self) -> io::Result<Option<CollabState>> {
         Ok(None)
     }
+}
+
+#[derive(serde::Deserialize)]
+struct StoredHistory {
+    #[serde(default)]
+    versions: Vec<PageVersion>,
+}
+
+fn validate_history(previous: &[PageVersion], incoming: &[PageVersion]) -> io::Result<()> {
+    let previous: std::collections::HashMap<_, _> = previous
+        .iter()
+        .map(|revision| ((revision.page_id.as_str(), revision.version), revision))
+        .collect();
+    let mut seen = std::collections::HashSet::with_capacity(incoming.len());
+    for revision in incoming {
+        let key = (revision.page_id.as_str(), revision.version);
+        if !seen.insert(key) {
+            return Err(history_conflict("duplicate", revision));
+        }
+        if previous.get(&key).is_some_and(|stored| *stored != revision) {
+            return Err(history_conflict("conflicting", revision));
+        }
+    }
+    Ok(())
+}
+
+fn history_conflict(reason: &str, revision: &PageVersion) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!(
+            "{reason} history revision {} for page {}",
+            revision.version, revision.page_id
+        ),
+    )
 }
 
 /// Atomic snapshot port for adapters that can commit both documents together.
@@ -321,11 +360,22 @@ pub fn save_catalog(path: &Path, catalog: &crate::model::WorkspaceCatalog) -> io
 
 /// Write a collaboration snapshot as pretty-printed JSON.
 pub fn save_collab(path: &Path, state: &CollabState) -> io::Result<()> {
+    let _guard = COLLAB_FILE.lock_or_log();
+    let previous = match read_json::<StoredHistory>(path) {
+        Ok(history) => history.versions,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    validate_history(&previous, &state.versions)?;
     write_json(path, state)
 }
 
+// Coordinate validation and replacement between handles in the local process.
+static COLLAB_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Read a collaboration snapshot from JSON.
 pub fn load_collab(path: &Path) -> io::Result<CollabState> {
+    let _guard = COLLAB_FILE.lock_or_log();
     read_json(path)
 }
 

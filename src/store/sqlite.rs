@@ -12,7 +12,9 @@ use crate::model::{
     Block, CommentDto, DataSource, Database, FileUpload, Page, View, Workspace, WorkspaceSettings,
     now_iso,
 };
-use crate::store::{CollabStore, RateLimitHit, RateLimitStore, SnapshotStore, WorkspaceStore};
+use crate::store::{
+    CollabStore, RateLimitHit, RateLimitStore, SnapshotStore, WorkspaceStore, history_conflict,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -309,13 +311,7 @@ fn sync_collab_versions(connection: &Connection, versions: &[PageVersion]) -> ru
 }
 
 fn revision_conflict(reason: &str, revision: &PageVersion) -> rusqlite::Error {
-    rusqlite::Error::ToSqlConversionFailure(Box::new(io::Error::new(
-        io::ErrorKind::InvalidData,
-        format!(
-            "{reason} history revision {} for page {}",
-            revision.version, revision.page_id
-        ),
-    )))
+    rusqlite::Error::ToSqlConversionFailure(Box::new(history_conflict(reason, revision)))
 }
 
 fn read_collab_versions(connection: &Connection) -> rusqlite::Result<Vec<PageVersion>> {

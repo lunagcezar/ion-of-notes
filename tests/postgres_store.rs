@@ -5,6 +5,8 @@
 
 #![cfg(feature = "postgres")]
 
+mod common;
+
 use ion_of_notes::auth::{Account, AuthStore, Session};
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Workspace, now_iso};
@@ -34,6 +36,7 @@ fn postgres_roundtrip_when_configured() {
         workspace
     );
     assert_eq!(store.load_collab().expect("load").expect("collab"), collab);
+    common::history_contract::assert_history_contract(|| PostgresStore::open(&url).unwrap());
 
     let account = Account {
         id: "account-postgres".to_string(),
