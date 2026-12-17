@@ -21,7 +21,7 @@ The system has two sides, as requested:
 All human-readable documentation and all source code are written in **English**.
 The working name of the application is **ion-of-notes**.
 
-The project is **open source** (MIT, `LICENSE`). That is a license fact, not a
+The project is **open source** (GNU AGPL version 3, `LICENSE`). That is a license fact, not a
 marketing feature: the person asked that "free & open for all" **not** be
 emphasized in the application. The window therefore shows no free-edition card
 or plan/feature-tier list. Because the product is now a self-hosted

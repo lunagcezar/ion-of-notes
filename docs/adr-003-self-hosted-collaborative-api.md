@@ -176,7 +176,7 @@ The exact implemented routes, DTOs and status codes are documented in
 ## Consequences
 
 - The "free & open for all / no accounts" framing is retired: the app is
-  **open source** (MIT) as a license fact, and **accounts are required** for a
+  **open source** as a license fact, and **accounts are required** for a
   self-hosted multi-user server. The UI no longer advertises a free edition.
 - `WorkspaceServer` owns a `CollabState`; `spec-019` added the dedicated
   `CollabStore` port and `JsonCollabStore`, so members, shares, the sync log and

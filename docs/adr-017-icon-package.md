@@ -62,7 +62,7 @@ features = ["outline"]`, behind the existing `desktop` feature.
   crate release, or switch to a version-independent package such as
   `iconflow`.
 - The Material Symbols font is Apache-2.0; the wrapper crate is MIT. Both are
-  permissive and compatible with this project's MIT license. Attribution is
+  permissive. They retain their respective license notices. Attribution is
   recorded here and in the package metadata.
 - Emoji, user-uploaded image references and title letters are still text
   glyphs; the package replaces icon artwork only.

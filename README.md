@@ -686,7 +686,14 @@ eframe, JSON files or sockets.
 
 ## Open source
 
-`ion-of-notes` is open source under the **MIT** license (see [`LICENSE`](LICENSE)).
+`ion-of-notes` is licensed under **GNU AGPL version 3** (see [`LICENSE`](LICENSE)).
+Copyright © 2026 ion-of-notes contributors. Third-party materials retain their
+own license notices.
+
+Use the source archive for the exact release tag when distributing a release
+binary. If you modify the server and let users interact with it over a network,
+provide those users access to the corresponding source for your modified
+version as described in section 13 of the license.
 
 ## Provenance and disclaimers
 
@@ -722,7 +729,7 @@ for production use.
 
 Review, audit and test the code before deploying it — especially authentication,
 session handling, persistence, networking, webhook delivery and anything exposed
-to untrusted input. The software is provided under the MIT license **without
+to untrusted input. The software is provided under the GNU AGPL version 3 **without
 warranty**, and you are responsible for your deployment, data, backups and
 security posture.
 

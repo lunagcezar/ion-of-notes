@@ -83,7 +83,7 @@
 
 ### 1.7 Self-hosted client/server collaboration (spec-011 / ADR-003)
 
-- FR-34: The application is open source (MIT). Being open source is a license
+- FR-34: The application is open source under GNU AGPL version 3. Being open source is a license
   fact, **not** emphasized in the UI: there is no free-edition card and no
   plan/feature-tier list. The window defaults to the dark theme in `reference/`.
 - FR-35: The system is a client/server architecture with a **self-hosted

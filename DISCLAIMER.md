@@ -35,7 +35,7 @@ compatibility with any third-party service. See
 
 ## No warranty
 
-The software is provided under the MIT license **without warranty**. You are
+The software is provided under GNU AGPL version 3 **without warranty**. You are
 responsible for your deployment, data, backups and security posture.
 
 ## No production security guarantee

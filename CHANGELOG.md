@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 305: License project-owned code under GNU AGPL version 3 and include the license in packaged releases.
+
 - Spec 304: Reuse the workspace emoji and upload picker when creating or renaming a workspace.
 
 - Spec 303: Keep parent page actions open while hovering and entering a nested destination menu.

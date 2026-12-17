@@ -79,7 +79,7 @@ jobs:
           set -euo pipefail
           strip target/release/ion-of-notes-server
           tar -czf "ion-of-notes-server-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.tar.gz" \
-            -C target/release ion-of-notes-server
+            -C target/release ion-of-notes-server -C ../.. LICENSE
 
       - name: Publish release asset
         env:
@@ -115,13 +115,13 @@ jobs:
       - name: Package desktop
         shell: pwsh
         run: |
-          Compress-Archive -Path target/release/ion-of-notes.exe `
+          Compress-Archive -Path target/release/ion-of-notes.exe, LICENSE `
             -DestinationPath "ion-of-notes-${env:GITHUB_REF_NAME}-x86_64-pc-windows-msvc.zip" -Force
 
       - name: Package server
         shell: pwsh
         run: |
-          Compress-Archive -Path target/release/ion-of-notes-server.exe `
+          Compress-Archive -Path target/release/ion-of-notes-server.exe, LICENSE `
             -DestinationPath "ion-of-notes-server-${env:GITHUB_REF_NAME}-x86_64-pc-windows-msvc.zip" -Force
 
       - name: Publish release assets

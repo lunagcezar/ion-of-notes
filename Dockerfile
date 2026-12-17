@@ -12,6 +12,7 @@ COPY tests ./tests
 RUN cargo build --release --locked --no-default-features --bin ion-of-notes-server
 
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS runtime
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 
 # rusqlite is bundled, so SQLite needs no runtime package. curl is only for
 # the healthcheck; ca-certificates is for outgoing TLS webhooks.
@@ -22,6 +23,7 @@ RUN apt-get update \
 RUN useradd --system --create-home --uid 10001 ion
 
 COPY --from=builder /src/target/release/ion-of-notes-server /usr/local/bin/ion-of-notes-server
+COPY LICENSE /usr/share/licenses/ion-of-notes/LICENSE
 
 RUN mkdir -p /data && chown ion:ion /data
 USER ion
