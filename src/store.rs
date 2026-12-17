@@ -88,21 +88,37 @@ struct StoredHistory {
 }
 
 fn validate_history(previous: &[PageVersion], incoming: &[PageVersion]) -> io::Result<()> {
-    let previous: std::collections::HashMap<_, _> = previous
-        .iter()
-        .map(|revision| ((revision.page_id.as_str(), revision.version), revision))
-        .collect();
-    let mut seen = std::collections::HashSet::with_capacity(incoming.len());
-    for revision in incoming {
-        let key = (revision.page_id.as_str(), revision.version);
-        if !seen.insert(key) {
-            return Err(history_conflict("duplicate", revision));
+    HistoryDelta::between(previous, incoming).map(drop)
+}
+
+struct HistoryDelta<'a> {
+    pruned: std::collections::HashMap<(&'a str, u64), &'a PageVersion>,
+    appended: Vec<&'a PageVersion>,
+}
+
+impl<'a> HistoryDelta<'a> {
+    fn between(previous: &'a [PageVersion], incoming: &'a [PageVersion]) -> io::Result<Self> {
+        let mut pruned: std::collections::HashMap<_, _> = previous
+            .iter()
+            .map(|revision| ((revision.page_id.as_str(), revision.version), revision))
+            .collect();
+        let mut seen = std::collections::HashSet::with_capacity(incoming.len());
+        let mut appended = Vec::new();
+        for revision in incoming {
+            let key = (revision.page_id.as_str(), revision.version);
+            if !seen.insert(key) {
+                return Err(history_conflict("duplicate", revision));
+            }
+            match pruned.remove(&key) {
+                Some(stored) if stored != revision => {
+                    return Err(history_conflict("conflicting", revision));
+                }
+                Some(_) => {}
+                None => appended.push(revision),
+            }
         }
-        if previous.get(&key).is_some_and(|stored| *stored != revision) {
-            return Err(history_conflict("conflicting", revision));
-        }
+        Ok(Self { pruned, appended })
     }
-    Ok(())
 }
 
 fn history_conflict(reason: &str, revision: &PageVersion) -> io::Error {

@@ -13,10 +13,10 @@ use crate::model::{
     now_iso,
 };
 use crate::store::{
-    CollabStore, RateLimitHit, RateLimitStore, SnapshotStore, StoredHistory, WorkspaceStore,
-    history_conflict, validate_history,
+    CollabStore, HistoryDelta, RateLimitHit, RateLimitStore, SnapshotStore, StoredHistory,
+    WorkspaceStore, history_conflict, validate_history,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Statement, TransactionBehavior, params};
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,17 @@ use std::time::Duration;
 #[derive(Clone)]
 pub struct SqliteStore {
     path: PathBuf,
-    connection: Arc<Mutex<Connection>>,
+    connection: Arc<Mutex<StoreConnection>>,
+}
+
+struct StoreConnection {
+    database: Connection,
+    history: Option<HistoryBaseline>,
+}
+
+struct HistoryBaseline {
+    data_version: i64,
+    versions: Vec<PageVersion>,
 }
 
 /// Workspace fields that are not pages. Pages live in their own table so a
@@ -239,7 +249,7 @@ fn refresh_positions(connection: &Connection, workspace: &Workspace) -> rusqlite
     Ok(())
 }
 
-fn write_collab(connection: &Connection, collab: &CollabState, now: &str) -> rusqlite::Result<()> {
+fn validate_legacy_history(connection: &Connection, collab: &CollabState) -> rusqlite::Result<()> {
     let legacy: Option<String> = connection
         .query_row(
             "SELECT json FROM collab WHERE id = 1 AND NOT EXISTS (SELECT 1 FROM collab_versions)",
@@ -260,6 +270,18 @@ fn write_collab(connection: &Connection, collab: &CollabState, now: &str) -> rus
                 .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         }
     }
+    Ok(())
+}
+
+fn write_collab(
+    connection: &Connection,
+    collab: &CollabState,
+    now: &str,
+    baseline: Option<&[PageVersion]>,
+) -> rusqlite::Result<()> {
+    if baseline.is_none() {
+        validate_legacy_history(connection, collab)?;
+    }
     let mut metadata = collab.clone();
     metadata.versions.clear();
     let json = serde_json::to_string(&metadata)
@@ -269,7 +291,56 @@ fn write_collab(connection: &Connection, collab: &CollabState, now: &str) -> rus
          ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
         params![json, now],
     )?;
-    sync_collab_versions(connection, &collab.versions)
+    let Some(baseline) = baseline else {
+        return sync_collab_versions(connection, &collab.versions);
+    };
+    let delta = HistoryDelta::between(baseline, &collab.versions)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    delete_history_versions(connection, delta.pruned.into_keys())?;
+    let mut insert = connection.prepare_cached(INSERT_HISTORY_REVISION)?;
+    for revision in delta.appended {
+        insert_history_version(&mut insert, revision, encode_history_version(revision)?)?;
+    }
+    Ok(())
+}
+
+const INSERT_HISTORY_REVISION: &str =
+    "INSERT INTO collab_versions (page_id, version, title, actor, updated_at, snapshot)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+
+fn delete_history_versions<'a>(
+    connection: &Connection,
+    keys: impl IntoIterator<Item = (&'a str, u64)>,
+) -> rusqlite::Result<()> {
+    let mut delete = connection
+        .prepare_cached("DELETE FROM collab_versions WHERE page_id = ?1 AND version = ?2")?;
+    for (page_id, version) in keys {
+        delete.execute(params![page_id, version as i64])?;
+    }
+    Ok(())
+}
+
+fn encode_history_version(version: &PageVersion) -> rusqlite::Result<&str> {
+    version
+        .snapshot
+        .encoded()
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
+}
+
+fn insert_history_version(
+    statement: &mut Statement<'_>,
+    version: &PageVersion,
+    snapshot: &str,
+) -> rusqlite::Result<()> {
+    statement.execute(params![
+        version.page_id,
+        version.version as i64,
+        version.title,
+        version.actor,
+        version.updated_at,
+        snapshot
+    ])?;
+    Ok(())
 }
 
 fn sync_collab_versions(connection: &Connection, versions: &[PageVersion]) -> rusqlite::Result<()> {
@@ -289,26 +360,19 @@ fn sync_collab_versions(connection: &Connection, versions: &[PageVersion]) -> ru
             return Err(revision_conflict("duplicate", version));
         }
     }
-    for (page_id, version) in stored.difference(&current) {
-        connection.execute(
-            "DELETE FROM collab_versions WHERE page_id = ?1 AND version = ?2",
-            params![page_id, *version as i64],
-        )?;
-    }
+    delete_history_versions(
+        connection,
+        stored
+            .difference(&current)
+            .map(|(page_id, version)| (page_id.as_str(), *version)),
+    )?;
     let mut matches_existing = connection.prepare_cached(
         "SELECT title = ?3 AND actor = ?4 AND updated_at = ?5 AND snapshot = ?6
          FROM collab_versions WHERE page_id = ?1 AND version = ?2",
     )?;
-    let mut insert = connection.prepare_cached(
-        "INSERT INTO collab_versions
-         (page_id, version, title, actor, updated_at, snapshot)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-    )?;
+    let mut insert = connection.prepare_cached(INSERT_HISTORY_REVISION)?;
     for version in versions {
-        let snapshot = version
-            .snapshot
-            .encoded()
-            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+        let snapshot = encode_history_version(version)?;
         let values = params![
             version.page_id,
             version.version as i64,
@@ -324,7 +388,7 @@ fn sync_collab_versions(connection: &Connection, versions: &[PageVersion]) -> ru
             Some(true) => {}
             Some(false) => return Err(revision_conflict("conflicting", version)),
             None => {
-                insert.execute(values)?;
+                insert_history_version(&mut insert, version, snapshot)?;
             }
         }
     }
@@ -650,7 +714,10 @@ impl SqliteStore {
         migrate_blocks(&mut connection)?;
         Ok(Self {
             path,
-            connection: Arc::new(Mutex::new(connection)),
+            connection: Arc::new(Mutex::new(StoreConnection {
+                database: connection,
+                history: None,
+            })),
         })
     }
 
@@ -725,7 +792,7 @@ impl SqliteStore {
         operation: impl FnOnce(&Connection) -> rusqlite::Result<T>,
     ) -> io::Result<T> {
         let connection = self.connection.lock_or_log();
-        operation(&connection).map_err(io::Error::other)
+        operation(&connection.database).map_err(io::Error::other)
     }
 
     fn with_connection_mut<T>(
@@ -733,7 +800,38 @@ impl SqliteStore {
         operation: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
     ) -> io::Result<T> {
         let mut connection = self.connection.lock_or_log();
-        operation(&mut connection).map_err(io::Error::other)
+        operation(&mut connection.database).map_err(io::Error::other)
+    }
+
+    fn with_collab_write(
+        &self,
+        collab: &CollabState,
+        now: &str,
+        write: impl FnOnce(&Connection) -> rusqlite::Result<()>,
+    ) -> io::Result<()> {
+        let mut connection = self.connection.lock_or_log();
+        let StoreConnection { database, history } = &mut *connection;
+        let commit = || {
+            // Check the baseline after acquiring the write lock so another
+            // connection cannot change history before the delta is applied.
+            let transaction = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let data_version =
+                transaction.pragma_query_value(None, "data_version", |row| row.get(0))?;
+            let baseline = history
+                .as_ref()
+                .filter(|baseline| baseline.data_version == data_version)
+                .map(|baseline| baseline.versions.as_slice());
+            write(&transaction)?;
+            write_collab(&transaction, collab, now, baseline)?;
+            transaction.commit()?;
+            Ok::<_, rusqlite::Error>(data_version)
+        };
+        let data_version = commit().map_err(io::Error::other)?;
+        *history = Some(HistoryBaseline {
+            data_version,
+            versions: collab.versions.clone(),
+        });
+        Ok(())
     }
 }
 
@@ -805,13 +903,7 @@ impl WorkspaceStore for SqliteStore {
 
 impl CollabStore for SqliteStore {
     fn persist(&self, state: &CollabState) -> io::Result<()> {
-        let now = now_iso();
-        self.with_connection_mut(|connection| {
-            let transaction = connection.transaction()?;
-            write_collab(&transaction, state, &now)?;
-            transaction.commit()
-        })?;
-        Ok(())
+        self.with_collab_write(state, &now_iso(), |_| Ok(()))
     }
 
     fn load(&self) -> io::Result<Option<CollabState>> {
@@ -823,14 +915,10 @@ impl SnapshotStore for SqliteStore {
     fn persist_snapshots(&self, workspace: &Workspace, collab: &CollabState) -> io::Result<()> {
         let meta = WorkspaceMeta::from_workspace(workspace);
         let now = now_iso();
-        self.with_connection_mut(|connection| {
-            let transaction = connection.transaction()?;
-            write_meta(&transaction, &meta, &now)?;
-            write_all_pages(&transaction, workspace, &now)?;
-            write_collab(&transaction, collab, &now)?;
-            transaction.commit()
-        })?;
-        Ok(())
+        self.with_collab_write(collab, &now, |transaction| {
+            write_meta(transaction, &meta, &now)?;
+            write_all_pages(transaction, workspace, &now)
+        })
     }
 
     fn persist_page(
@@ -841,9 +929,8 @@ impl SnapshotStore for SqliteStore {
     ) -> io::Result<()> {
         let meta = WorkspaceMeta::from_workspace(workspace);
         let now = now_iso();
-        self.with_connection_mut(|connection| {
-            let transaction = connection.transaction()?;
-            write_meta(&transaction, &meta, &now)?;
+        self.with_collab_write(collab, &now, |transaction| {
+            write_meta(transaction, &meta, &now)?;
             let existing_position: Option<i64> = transaction
                 .query_row(
                     "SELECT position FROM workspace_pages WHERE id = ?1",
@@ -855,12 +942,12 @@ impl SnapshotStore for SqliteStore {
             match page_position {
                 Some(position) => {
                     let page = &workspace.pages[position];
-                    write_page(&transaction, page, position, &now)?;
-                    delete_blocks_for_page(&transaction, page_id)?;
-                    write_blocks_recursive(&transaction, page_id, None, &page.blocks, &now)?;
+                    write_page(transaction, page, position, &now)?;
+                    delete_blocks_for_page(transaction, page_id)?;
+                    write_blocks_recursive(transaction, page_id, None, &page.blocks, &now)?;
                 }
                 None => {
-                    delete_blocks_for_page(&transaction, page_id)?;
+                    delete_blocks_for_page(transaction, page_id)?;
                     transaction.execute(
                         "DELETE FROM workspace_pages WHERE id = ?1",
                         params![page_id],
@@ -871,12 +958,10 @@ impl SnapshotStore for SqliteStore {
             // needs the O(pages) position refresh.
             let new_position = page_position.map(|position| position as i64);
             if existing_position != new_position {
-                refresh_positions(&transaction, workspace)?;
+                refresh_positions(transaction, workspace)?;
             }
-            write_collab(&transaction, collab, &now)?;
-            transaction.commit()
-        })?;
-        Ok(())
+            Ok(())
+        })
     }
 
     fn persist_block(
@@ -888,21 +973,18 @@ impl SnapshotStore for SqliteStore {
     ) -> io::Result<()> {
         let meta = WorkspaceMeta::from_workspace(workspace);
         let now = now_iso();
-        self.with_connection_mut(|connection| {
-            let transaction = connection.transaction()?;
-            write_meta(&transaction, &meta, &now)?;
-            let Some(page_position) = workspace.pages.iter().position(|page| page.id == page_id)
-            else {
-                // Data-source rows and unknown ids are not part of this table.
-                transaction.commit()?;
-                return Ok(());
-            };
-            let page = &workspace.pages[page_position];
-            write_page(&transaction, page, page_position, &now)?;
+        let Some(page_position) = workspace.pages.iter().position(|page| page.id == page_id) else {
+            // Data-source rows and unknown ids are not part of this table.
+            return self.with_connection(|connection| write_meta(connection, &meta, &now));
+        };
+        let page = &workspace.pages[page_position];
+        self.with_collab_write(collab, &now, |transaction| {
+            write_meta(transaction, &meta, &now)?;
+            write_page(transaction, page, page_position, &now)?;
             match find_block_slot(&page.blocks, block_id, None) {
                 Some((parent_id, position, block)) => {
                     write_block_row(
-                        &transaction,
+                        transaction,
                         page_id,
                         parent_id.as_deref(),
                         position,
@@ -910,12 +992,10 @@ impl SnapshotStore for SqliteStore {
                         &now,
                     )?;
                 }
-                None => delete_block_subtree(&transaction, page_id, block_id)?,
+                None => delete_block_subtree(transaction, page_id, block_id)?,
             }
-            write_collab(&transaction, collab, &now)?;
-            transaction.commit()
-        })?;
-        Ok(())
+            Ok(())
+        })
     }
 }
 
@@ -939,8 +1019,7 @@ impl AuthStore for SqliteStore {
     }
 
     fn delete_account(&self, member_id: &str, collab: &CollabState) -> io::Result<()> {
-        self.with_connection_mut(|connection| {
-            let transaction = connection.transaction()?;
+        self.with_collab_write(collab, &now_iso(), |transaction| {
             transaction.execute(
                 "DELETE FROM sessions WHERE member_id = ?1",
                 params![member_id],
@@ -949,8 +1028,7 @@ impl AuthStore for SqliteStore {
                 "DELETE FROM accounts WHERE member_id = ?1",
                 params![member_id],
             )?;
-            write_collab(&transaction, collab, &crate::model::now_iso())?;
-            transaction.commit()
+            Ok(())
         })
     }
 

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 296: Apply verified SQLite history deltas after a successful commit and fully reconcile when another connection writes.
+
 - Spec 287: Benchmark WebSocket edit delivery, resume and memory with up to 25 subscribers and two editors.
 
 - Spec 300: Audit the native desktop matrix and localize People role labels, with a regression across all desktop locales.

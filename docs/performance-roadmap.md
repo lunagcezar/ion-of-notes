@@ -305,6 +305,28 @@ $env:ION_OF_NOTES_WS_PERF_ROUNDS = '100'
 cargo test --no-default-features --test perf perf_websocket_collaboration -- --nocapture
 ```
 
+### 4.10 SQLite history deltas after a committed baseline (spec-296)
+
+SQLite applies only appended and pruned history rows when the connection has
+a verified previous snapshot. An external commit or a new connection triggers
+full reconciliation. The delta is computed in memory from the submitted and
+last acknowledged histories.
+
+The same unoptimized spec-295 benchmark on Windows produced these p95s in
+one run per revision. Each run used 20 timed saves per size.
+
+| Retained revisions | Full reconciliation | Warm history delta |
+| ---: | ---: | ---: |
+| 50 | 4.71 ms | 12.34 ms |
+| 500 | 16.02 ms | 8.61 ms |
+| 2,500 | 59.92 ms | 17.98 ms |
+| 5,000 | 108.55 ms | 22.54 ms |
+
+The larger histories showed a substantial reduction. The 50-revision case
+was slower in this pair of runs, so the measurements do not establish a
+small-history speedup. The warm path still scans history in memory and
+retains one shared baseline per writer connection.
+
 ## 5. Historical results
 
 ### 5.1 Baseline (spec-097, debug build, Windows)

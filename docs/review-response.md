@@ -266,3 +266,16 @@ items keep their residual limitations visible.
 | R4-10 Coordination coupled to presentation | 4 | Medium | fixed | 281 | `tests/architecture.rs` separation guard; desktop transition suites | `def73e8` | State and coordination remain crate-private rather than a public testable service facade. |
 | R4-11 Visual tests lack interaction coverage | 4 | Medium | fixed with residual | 289 | `tests/visual_matrix.rs` resize, Escape focus, locale, save failure, deep tree/scale | `6b8d340` | Native captures stay opt-in and additional composite menus can add the same scenarios incrementally. |
 | R4-12 Historical documentation consolidation | 4 | Low–Medium | fixed | 290 | `tests/docs.rs`; this ledger and reorganized performance roadmap | spec-290 | Older specs remain historical records; current status lives in this ledger and the roadmaps. |
+
+### Fifth review at eca37fc
+
+| Finding | Status | Specs and evidence | Remaining scope |
+| --- | --- | --- | --- |
+| R5-01 and R5-04, conflicting revisions and identity | Fixed | 291, 293 and 294. Store contracts and legacy migration reject divergent retained keys. | PostgreSQL live validation requires a disposable database. |
+| R5-02, mixed SQLite reads | Fixed | 292. The independent reader/writer integration reproduces the old mixed state and verifies one committed snapshot. | |
+| R5-03 and R5-05, persistence and retained history cost | Measured and reduced | 295–297. The storage benchmark compares adapters and the SQLite warm path applies a verified delta. | Histories remain materialized and the JSON adapter still writes full documents. |
+| R5-06 and R5-07, desktop session and transition coupling | Readiness centralized | 298. The architecture guard and desktop transition tests cover the readiness interface. | Session availability remains a runtime boundary. |
+| R5-08, adapter contract coverage | Shared coverage | 293 and 294. One history contract covers JSON, SQLite and the opt-in PostgreSQL fixture. | |
+| R5-09, collaborative benchmark | Implemented | 287. Loopback WebSocket delivery, resume, SQLite reopen and sampled live allocations across eight cases. | Sustained production load and operating-system memory remain outside the benchmark. |
+| R5-10, visual coverage | Current desktop audited | 299 and 300. Component contracts, interaction tests and seven native screenshots. | Complete reference comparison awaits the missing image sets. |
+| R5-11, documentation | Updated | This ledger, the performance roadmap, the UI guidelines and the reference inventory. | |

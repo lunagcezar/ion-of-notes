@@ -20,6 +20,32 @@ fn sqlite_obeys_collaboration_history_contract() {
 }
 
 #[test]
+fn sqlite_incremental_writer_reconciles_history_after_another_connection_commits() {
+    let path = common::temp_path("sqlite-external-history-commit", "sqlite3");
+    let first_writer = SqliteStore::open(&path).unwrap();
+    let second_writer = SqliteStore::open(&path).unwrap();
+    let mut original = CollabState::new();
+    original.record_version(&Page::new("page", "Original content", ""), "m-owner");
+    first_writer.persist_collab(&original).unwrap();
+    first_writer.persist_collab(&original).unwrap();
+
+    second_writer.persist_collab(&CollabState::new()).unwrap();
+    let mut replacement = CollabState::new();
+    replacement.record_version(&Page::new("page", "New content", ""), "m-owner");
+    second_writer.persist_collab(&replacement).unwrap();
+    assert!(first_writer.persist_collab(&original).is_err());
+    assert_eq!(first_writer.load_collab().unwrap().unwrap(), replacement);
+    first_writer.persist_collab(&replacement).unwrap();
+    drop(first_writer);
+    drop(second_writer);
+
+    let reopened = SqliteStore::open(&path).unwrap();
+    assert_eq!(reopened.load_collab().unwrap().unwrap(), replacement);
+    drop(reopened);
+    common::remove(&path);
+}
+
+#[test]
 fn workspace_and_collab_roundtrip_through_sqlite() {
     let path = common::temp_path("sqlite", "sqlite3");
     let workspace = Workspace::seed("sqlite-tests");
