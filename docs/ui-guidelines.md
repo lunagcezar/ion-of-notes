@@ -475,7 +475,33 @@ scrollbar.
 - [ ] Did `cargo fmt`, clippy and the full quality gate pass?
 - [ ] Did you compare a fresh `--screenshot` with the reference pictures?
 
-## 6. Related documents
+## 6. Component contracts
+
+Use the active palette for text, background and interaction states. Typography,
+padding and gaps come from the named roles and tokens in the shared component
+implementation. Keep labels localized at the call site. Test long labels in
+Portuguese and Esperanto, at a narrow viewport and an increased pixel scale.
+If a constrained row elides visible text, keep its full accessible name.
+
+| Family | Shared implementation and layout | Interaction and accessibility |
+| --- | --- | --- |
+| Actions | `action_button` uses the action radius, variant-specific height and padding, and `BUTTON_CONTENT_GAP` between icon, label and detail. Use the content or small variant where space is limited. | Use the palette for hover, focus, press and disabled feedback. Enter and Space activate focused actions. Disabled actions retain their names and report their disabled state. |
+| Icon actions | `labeled_icon_button` centers the glyph in the surface's named hit area and uses the same control state styling. | The localized tooltip and accessible name describe the action. Provide the label even when the glyph is familiar. |
+| Tabs | Use `tab_strip` with `tab_button` or `tab_button_with_detail`. The strip supplies `TAB_BUTTON_GAP`. The pill uses the tab height and padding tokens. | Expose selection and the full label when collapsed to an icon. Keep counts and icon spacing consistent. Focus and selection remain distinguishable. |
+| Menus and selects | Use `menu_popup`, `menu_button` and the shared select helpers. Keep consistent surface inset and row spacing between choices, section labels and nested menus. | Anchor to the trigger and keep the active path within the viewport. Menu actions retain focus and selection feedback. On Escape, return focus to the invoking control where the surface owns dismissal. |
+| Popovers | Use `popover_frame` and named widths. Place the popup near its trigger and limit its bounds to the viewport. | Keep controls reachable after resize. Define how a click outside and Escape dismiss the current surface, including nested menus. |
+| Dialogs | Use `form_dialog` and `panel_header` for shared framing and insets. Let content scroll within the surface at small heights. | Give the dialog a title and clear dismiss action. Keep the primary and cancel actions reachable with the keyboard. |
+| Fields | Use `text_field`, `form_field`, `credential_field` and `setting_row`. Use `input_field` for compact search or filtering. | Provide a label. Show a clear button only for fields with an explicit clear action. Give that action a localized accessible name and restore field focus after clearing. |
+| Navigation rows | Use the shared page icon and navigation label helpers with `ROW_HEIGHT` and named insets. | Allow titles to truncate before trailing actions. Report the full row name, selection or disclosure state as applicable. Give separate row actions their own names. |
+| Empty states | Use the surface's standard text and spacing roles. Say what is empty and include an action when one is available. | Keep instructions localized and visible without hover. Preserve a meaningful accessible name for any action. |
+| Failure states | Use the shared recovery surface with palette danger text, a concise failure description and a visible recovery action when one exists. | Preserve the user's document context and make retry or export actions accessible. Allow messages to wrap and remain readable at narrow widths. |
+| Progress | Use the shared save and transition status presentation and label the operation. | Keep the status readable without relying on color or animation. For delayed transitions, expose the available actions and preserve the distinction between waiting and failure. |
+
+Verify shared controls in the component gallery. Use the headless matrix for
+position, clipping, accessible names and interaction. Use the native captures
+for rendering and visual comparison with the evidence inventory.
+
+## 7. Related documents
 
 - `spec/spec-072-centralized-ui-metrics.md` - the spec that introduced the
   constants module.

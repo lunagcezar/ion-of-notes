@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 299: Document desktop component contracts for layout, interaction, accessibility and localization.
+
 - Spec 298: Give desktop transitions one readiness interface for local durability, remote edits and catalog publication.
 
 - Spec 297: Compare JSON and SQLite save latency with the same retained-history fixture and verify both stores after reopening.
