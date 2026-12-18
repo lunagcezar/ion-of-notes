@@ -61,6 +61,19 @@ The optional services include Ollama (`OLLAMA_HOST`, default `127.0.0.1:11434`),
 the browser UI served from Axum at `/app` (spec-153), outbound webhooks and
 opt-in Resend delivery for account notifications (spec-184).
 
+## Project Skills
+
+Keep repository-owned agent skills in `.agents/skills/<skill-name>/SKILL.md`
+using the [skills.sh convention](https://github.com/vercel-labs/skills).
+Use a lowercase kebab-case folder name and matching YAML `name`, with a
+`description` that explains when to use the skill. Keep any supporting
+files in the same skill folder.
+
+Use [`$project-review-delivery`](.agents/skills/project-review-delivery/SKILL.md)
+for rounds of bug fixes and improvements based on feedback, screenshots, or
+review findings. Apply this repository's SDD and TDD rules when implementing
+those changes.
+
 ## Development Methodology
 
 ### Spec-Driven Development (SDD)
