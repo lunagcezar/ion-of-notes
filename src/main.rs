@@ -42,7 +42,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         (None, Some(_)) => {
                             return Err(std::io::Error::other("--token requires --server").into());
                         }
-                        _ => Box::new(NotionApp::new(cc, screenshot)),
+                        _ => {
+                            let resume = screenshot.is_none();
+                            let mut app = NotionApp::new(cc, screenshot);
+                            if resume {
+                                app.resume_saved_server();
+                            }
+                            Box::new(app)
+                        }
                     };
                     Ok(app)
                 });

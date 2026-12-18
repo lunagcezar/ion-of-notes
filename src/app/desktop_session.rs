@@ -537,6 +537,20 @@ impl DesktopSession {
         }
     }
 
+    #[cfg(feature = "desktop")]
+    pub(crate) fn is_new_profile(&self) -> bool {
+        [
+            self.workspace_path.clone(),
+            self.collab_path.clone(),
+            self.workspace_path.with_file_name("workspaces.json"),
+        ]
+        .iter()
+        .all(|path| {
+            std::fs::symlink_metadata(path)
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        })
+    }
+
     /// Write a portable recovery copy to a new file without replacing a profile.
     pub fn export_recovery_copy(
         &self,
@@ -616,6 +630,11 @@ impl DesktopSession {
     #[cfg(feature = "desktop")]
     pub(crate) fn read_remembered(&self, url: &str) -> io::Result<Option<RemoteSession>> {
         remote::read_session_at(&self.session_path(), url)
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn startup_session(&self) -> io::Result<Option<RemoteSession>> {
+        remote::read_saved_session_at(&self.session_path())
     }
 
     #[cfg(feature = "desktop")]

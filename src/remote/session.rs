@@ -72,6 +72,12 @@ pub fn load_session_at(path: &Path, base_url: &str) -> Option<RemoteSession> {
 
 /// Read a remembered session, distinguishing a missing file from an invalid one.
 pub fn read_session_at(path: &Path, base_url: &str) -> io::Result<Option<RemoteSession>> {
+    let expected = base_url.trim_end_matches('/');
+    Ok(read_saved_session_at(path)?
+        .filter(|session| session.base_url.trim_end_matches('/') == expected))
+}
+
+pub(crate) fn read_saved_session_at(path: &Path) -> io::Result<Option<RemoteSession>> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -79,8 +85,7 @@ pub fn read_session_at(path: &Path, base_url: &str) -> io::Result<Option<RemoteS
     };
     let session: RemoteSession = serde_json::from_str(&text)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid remembered session"))?;
-    let expected = base_url.trim_end_matches('/');
-    Ok((session.base_url.trim_end_matches('/') == expected).then_some(session))
+    Ok(Some(session))
 }
 
 /// Remove a saved session. Missing files are fine.

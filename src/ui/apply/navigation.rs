@@ -201,6 +201,22 @@ impl NotionApp {
                 self.close_overlays();
                 self.onboarding_open = true;
             }
+            Command::ChooseInitialWorkspace(choice) => {
+                use crate::ui::commands::InitialWorkspaceChoice;
+                match choice {
+                    InitialWorkspaceChoice::Local => {
+                        self.first_run_setup = false;
+                        self.request_server_disconnect();
+                    }
+                    InitialWorkspaceChoice::Anonymous => {
+                        self.invalidate_connection_request();
+                        self.first_run_setup = false;
+                    }
+                    InitialWorkspaceChoice::SelfHosted => {
+                        self.open_server_login(self.server.url.clone());
+                    }
+                }
+            }
             Command::CloseOnboarding => {
                 self.onboarding_open = false;
                 self.workspace.settings.onboarding_completed = true;

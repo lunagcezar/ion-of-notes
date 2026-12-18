@@ -82,6 +82,30 @@ impl NotionApp {
         }
     }
 
+    pub fn resume_saved_server(&mut self) {
+        match self.desktop_session.startup_session() {
+            Ok(Some(session)) => {
+                self.server.url = session.base_url;
+                self.server.email = session.email;
+                self.start_server_connect(
+                    self.server.url.clone(),
+                    self.server.email.clone(),
+                    None,
+                    Some(session.token),
+                );
+                if !self.server.busy {
+                    self.settings.open = true;
+                    self.settings.page = "Server".into();
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                self.open_server_login(self.server.url.clone());
+                self.server.status = Some(ServerStatus::ReadRemembered(error.to_string()));
+            }
+        }
+    }
+
     /// Apply a finished background connection.
     pub(crate) fn poll_server(&mut self) {
         if !self.server.busy {
@@ -228,6 +252,7 @@ impl NotionApp {
                     DesktopStorageMode::Remote,
                 );
                 self.server.connected = true;
+                self.first_run_setup = false;
                 self.server.status = Some(ServerStatus::Connected(connection.url));
                 if let Err(error) = remembered {
                     self.server.status = Some(ServerStatus::SaveRemembered(error.to_string()));

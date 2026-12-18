@@ -222,6 +222,7 @@ pub struct NotionApp {
     pub(super) account: super::account::AccountController,
     pub(super) notifications: super::notifications::Notifications,
     pub(super) onboarding_open: bool,
+    pub(super) first_run_setup: bool,
     pub(super) templates_open: bool,
     pub(super) library_open: bool,
     pub(super) library_tab: String,
@@ -362,19 +363,43 @@ impl NotionApp {
             app.show_component_gallery();
             return app;
         }
-        let local = desktop_session.open_local();
-        let storage_mode = local.storage_mode();
+        let first_run_preview = std::env::var("ION_OF_NOTES_SHOW").as_deref() == Ok("first-run");
+        let first_run_setup =
+            (screenshot.is_none() || first_run_preview) && desktop_session.is_new_profile();
+        let (client, workspace, catalog, catalog_path, storage_mode) = if first_run_setup {
+            let (client, workspace, catalog) = app::fallback_desktop();
+            (
+                client,
+                workspace,
+                catalog,
+                None,
+                DesktopStorageMode::Temporary {
+                    reason: crate::i18n::t("startup_temporary_description"),
+                },
+            )
+        } else {
+            let local = desktop_session.open_local();
+            let mode = local.storage_mode();
+            (
+                local.client,
+                local.workspace,
+                local.catalog,
+                local.catalog_path,
+                mode,
+            )
+        };
         let mut app = Self::with_storage(
             cc,
             screenshot,
-            local.client,
-            local.workspace,
-            Some(local.catalog),
-            local.catalog_path,
+            client,
+            workspace,
+            Some(catalog),
+            catalog_path,
             Arc::new(app::desktop_session::JsonCatalogWriter),
             storage_mode,
         );
         app.desktop_session = desktop_session;
+        app.first_run_setup = first_run_setup;
         app
     }
 
@@ -927,6 +952,7 @@ impl NotionApp {
                 zoom_dirty: false,
             },
             onboarding_open,
+            first_run_setup: false,
             templates_open,
             library_open: demo == "library"
                 || demo == "library-peek"
@@ -1211,6 +1237,9 @@ impl eframe::App for NotionApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         self.poll_server();
+        if self.server.busy {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
         self.poll_account(&ctx);
         self.poll_import(&ctx);
         self.poll_cover(&ctx);
@@ -1236,6 +1265,7 @@ impl eframe::App for NotionApp {
             || self.page_actions_open
             || self.version_history_open
             || self.shortcuts_open
+            || self.first_run_setup
             || self.slash_for.is_some();
         let block_editor_focused = ctx.data(|data| {
             data.get_temp::<bool>(egui::Id::unique("block_editor_focused"))
@@ -1256,8 +1286,10 @@ impl eframe::App for NotionApp {
                 });
             });
         }
+        let welcome_modal = self.first_run_setup && !self.settings.open;
         let mut commands: Vec<Command> = actions
             .iter()
+            .filter(|action| !welcome_modal || **action == crate::shortcuts::Action::Exit)
             .map(|a| self.command_for_action(*a))
             .collect();
 
@@ -1503,6 +1535,9 @@ impl eframe::App for NotionApp {
         }
         if view.onboarding_open {
             render_onboarding(&ctx, &view, &palette, &mut commands);
+        }
+        if self.first_run_setup && !self.settings.open {
+            super::dialogs::render_first_run_setup(&ctx, &palette, &mut commands);
         }
         if view.templates_open {
             render_templates(&ctx, &view, &palette, &mut commands);

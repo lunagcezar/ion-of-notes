@@ -10,6 +10,8 @@ use ion_of_notes::ui::NotionApp;
 // Each scenario changes the process-wide translation locale.
 static VISUAL_LOCALE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+mod common;
+
 fn text_rect(shape: &Shape, label: &str) -> Option<Rect> {
     match shape {
         Shape::Vec(children) => children.iter().find_map(|shape| text_rect(shape, label)),
@@ -114,6 +116,68 @@ fn visible_text(output: &egui::FullOutput, screen: Rect, label: &str) -> Rect {
             .then_some(ink)
         })
         .unwrap_or_else(|| panic!("missing or clipped label {label}"))
+}
+
+#[test]
+fn first_run_defers_local_storage_until_the_user_chooses_it() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    for (choice, persistent) in [
+        ("Use a local workspace", true),
+        ("Continue anonymously", false),
+    ] {
+        let directory = common::temp_dir("first-run-choice");
+        let workspace_path = directory.join("workspace.json");
+        let session = ion_of_notes::app::desktop_session::DesktopSession::new(
+            workspace_path.clone(),
+            directory.join("collab.json"),
+        );
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut app = NotionApp::with_desktop_session(&cc, None, session);
+        ion_of_notes::i18n::set_locale("en");
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
+        let mut render = |events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| eframe::App::ui(&mut app, ui, &mut frame),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        assert!(!workspace_path.exists());
+        render(vec![]);
+        let click = |render: &mut dyn FnMut(Vec<Event>) -> egui::FullOutput, pos| {
+            let button = |pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: Modifiers::NONE,
+            };
+            render(vec![Event::PointerMoved(pos), button(true)]);
+            render(vec![button(false)]);
+            render(vec![]);
+        };
+        let server = visible_text(&render(vec![]), screen, "Connect to a self-hosted server");
+        click(&mut render, server.center());
+        visible_text(&render(vec![]), screen, "Server URL");
+        click(&mut render, egui::pos2(2.0, 2.0));
+        let selection = visible_text(&render(vec![]), screen, choice);
+        click(&mut render, selection.center());
+        let desktop = render(vec![]);
+        visible_text(&desktop, screen, "Overview");
+        assert!(
+            desktop
+                .shapes
+                .iter()
+                .all(|shape| { text_rect(&shape.shape, "Welcome to ion-of-notes").is_none() })
+        );
+        assert_eq!(workspace_path.exists(), persistent);
+    }
 }
 
 #[test]

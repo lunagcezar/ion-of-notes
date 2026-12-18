@@ -158,8 +158,13 @@ cd ion-of-notes
 cargo run --release
 ```
 
-The window opens at 1322×861 logical points. On first start a neutral demo
-workspace is created.
+The window opens at 1322×861 logical points. On first start, choose a local
+workspace, anonymous use, or a self-hosted server. A local workspace starts
+with a demo and saves data on the device. Anonymous use starts with the same
+demo in memory, with an option to export a recovery copy before leaving.
+To sign in to a self-hosted server, enter its URL, email and password.
+The desktop can connect from **Settings → Server** and return to local storage
+without restarting. Normal startup resumes a remembered server session.
 
 ### Build the desktop on Linux
 

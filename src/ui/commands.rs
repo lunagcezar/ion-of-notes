@@ -177,6 +177,13 @@ pub(super) enum SidebarCmd {
     RemoveTab(String),
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) enum InitialWorkspaceChoice {
+    Local,
+    Anonymous,
+    SelfHosted,
+}
+
 /// Every user-visible state change is collected as a `Command` and applied
 /// through the `Client`, so the UI never mutates server state directly.
 #[allow(dead_code)]
@@ -350,6 +357,7 @@ pub(super) enum Command {
     ReopenClosedTab,
     // Onboarding and templates (spec-027).
     OpenOnboarding,
+    ChooseInitialWorkspace(InitialWorkspaceChoice),
     CloseOnboarding,
     CompleteOnboarding(String),
     OpenTemplates,
@@ -655,6 +663,7 @@ impl Command {
             | Command::OpenSettings
             | Command::CloseSettings
             | Command::OpenOnboarding
+            | Command::ChooseInitialWorkspace(_)
             | Command::CloseOnboarding
             | Command::CompleteOnboarding(_)
             | Command::OpenTemplates

@@ -35,6 +35,8 @@ mod crdt;
 mod http;
 mod realtime;
 mod session;
+#[cfg(feature = "desktop")]
+pub(crate) use session::read_saved_session_at;
 #[cfg(windows)]
 mod windows_acl;
 

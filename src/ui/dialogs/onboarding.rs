@@ -5,10 +5,50 @@ use egui::{Align2, CornerRadius, FontId, Sense, Vec2};
 
 use crate::i18n;
 
-use super::super::commands::Command;
+use super::super::commands::{Command, InitialWorkspaceChoice};
 use super::super::palette::{Palette, strong_font};
 use super::super::view::ViewState;
-use super::super::widgets::popover_frame;
+use super::super::widgets::{ButtonStyle, action_button, popover_frame};
+
+pub(crate) fn render_first_run_setup(
+    ctx: &egui::Context,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    egui::Modal::new(egui::Id::unique("first_run_workspace"))
+        .frame(popover_frame(palette))
+        .show(ctx, |ui| {
+            ui.set_width(
+                (ctx.content_rect().width() - metrics::SPACE_40)
+                    .clamp(metrics::SPACE_40, metrics::ONBOARDING_DIALOG_WIDTH),
+            );
+            ui.heading(i18n::t("startup_welcome"));
+            ui.label(i18n::t("startup_workspace_description"));
+            ui.add_space(metrics::SPACE_18);
+            for (label, style, choice) in [
+                (
+                    "startup_local",
+                    ButtonStyle::Primary,
+                    InitialWorkspaceChoice::Local,
+                ),
+                (
+                    "startup_server",
+                    ButtonStyle::Small,
+                    InitialWorkspaceChoice::SelfHosted,
+                ),
+                (
+                    "startup_anonymous",
+                    ButtonStyle::Small,
+                    InitialWorkspaceChoice::Anonymous,
+                ),
+            ] {
+                if action_button(ui, &i18n::t(label), style, None, palette).clicked() {
+                    commands.push(Command::ChooseInitialWorkspace(choice));
+                }
+            }
+            ui.label(i18n::t("startup_temporary_description"));
+        });
+}
 
 fn choice(
     ui: &mut egui::Ui,
