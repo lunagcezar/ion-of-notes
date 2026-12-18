@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 307: Document the native Linux desktop build and dictionary installation. Verified startup and PNG rendering on Arch Linux under WSL2.
+
 - Spec 306: Bundle 54 versioned Hunspell dictionaries with original licenses and independently selectable languages.
 
 - Spec 305: License project-owned code under GNU AGPL version 3 and include the license in packaged releases.

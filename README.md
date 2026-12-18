@@ -161,7 +161,29 @@ cargo run --release
 The window opens at 1322×861 logical points. On first start a neutral demo
 workspace is created.
 
-Data locations:
+### Build the desktop on Linux
+
+On Arch Linux, install the compiler, native libraries and Rust toolchain
+manager. From the source checkout, run:
+
+```sh
+sudo pacman -S --needed base-devel rustup pkgconf libxkbcommon libxkbcommon-x11 wayland mesa
+rustup toolchain install 1.99.1
+cargo build --locked --bin ion-of-notes
+cargo run --locked --bin ion-of-notes
+```
+
+The desktop needs a Wayland or X11 session. On WSL2, start it from a distro
+with WSLg. For a checkout under `/mnt/c`, set
+`CARGO_TARGET_DIR="$HOME/.cache/ion-of-notes/target"` to build on the Linux
+filesystem. The server can be built without the desktop with
+`cargo build --locked --no-default-features --bin ion-of-notes-server`.
+
+When installing the desktop binary separately from the checkout, install
+`vendor/dictionaries/` alongside it as `dictionaries/`, or install the
+directory under `share/ion-of-notes/dictionaries/` in the installation prefix.
+
+### Desktop data locations
 
 - Windows: `%LOCALAPPDATA%\ion-of-notes\workspace.json`, `collab.json` and
   `workspaces.json` (the local workspace catalog)
