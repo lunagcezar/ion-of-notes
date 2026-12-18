@@ -69,7 +69,7 @@ pub(in crate::ui) fn render(
                     let type_menu = menu_button(ui, &i18n::t("change_block_type"), "›", palette);
                     egui::containers::menu::SubMenu::new().show(ui, &type_menu, |ui| {
                         ui.set_min_width(150.0);
-                        types(ui, block, palette, &found, &mut picked);
+                        types(ui, block, palette, found, &mut picked);
                     });
                     let color_menu = menu_button(ui, &i18n::ui_text("Block color"), "›", palette);
                     egui::containers::menu::SubMenu::new().show(ui, &color_menu, |ui| {
@@ -77,7 +77,7 @@ pub(in crate::ui) fn render(
                         crate::ui::autoscroll::ScrollArea::vertical()
                             .max_height(380.0)
                             .show(ui, |ui| {
-                                colors(ui, block, palette, &found, &mut picked);
+                                colors(ui, block, palette, found, &mut picked);
                             });
                     });
                     ui.separator();
@@ -97,8 +97,8 @@ pub(in crate::ui) fn render(
                     }
                 }
                 if !needle.is_empty() {
-                    has_match |= types(ui, block, palette, &found, &mut picked);
-                    has_match |= colors(ui, block, palette, &found, &mut picked);
+                    has_match |= types(ui, block, palette, found, &mut picked);
+                    has_match |= colors(ui, block, palette, found, &mut picked);
                     if !has_match {
                         ui.label(i18n::ui_text("No matching actions"));
                     }

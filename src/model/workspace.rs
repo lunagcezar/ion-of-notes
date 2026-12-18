@@ -312,7 +312,7 @@ impl Workspace {
         let Some(index) = page
             .blocks
             .iter()
-            .position(|block| &block.id == id && block.kind == super::BlockKind::Image)
+            .position(|block| block.id == id && block.kind == super::BlockKind::Image)
         else {
             return false;
         };
