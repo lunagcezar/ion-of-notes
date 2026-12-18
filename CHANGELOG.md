@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 323: Skip the GitLab Cargo cache in documentation checks and upgrade the PDF and XML import dependencies to patched versions.
+
 - Spec 322: Add the deep-code-review skill and its standard review report format.
 
 - Spec 321: Show the sign-in popup flow after logout and while choosing a self-hosted server.

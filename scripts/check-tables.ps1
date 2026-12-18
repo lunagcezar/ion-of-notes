@@ -4,8 +4,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$files = Get-ChildItem -Path $Root -Recurse -File -Filter *.md |
-    Where-Object { $_.FullName -notmatch '[\\/](target|\.git|node_modules)[\\/]' }
+. (Join-Path $PSScriptRoot "markdown-files.ps1")
+$files = Get-RepositoryMarkdownFile -Directory $Root
 
 $issues = @()
 

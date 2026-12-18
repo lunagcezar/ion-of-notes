@@ -81,8 +81,8 @@ redis = { version = "0.32", optional = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 csv = { version = "1.4", optional = true }
 html2text = { version = "0.16", optional = true }
-pdf-extract = { version = "0.10", optional = true }
-quick-xml = { version = "0.39", optional = true }
+pdf-extract = { version = "0.12.1", optional = true }
+quick-xml = { version = "0.41", optional = true }
 
 # Windows-only: session-file DACL and native file drag coordinates.
 [target.'cfg(windows)'.dependencies]

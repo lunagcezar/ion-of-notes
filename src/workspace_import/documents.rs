@@ -36,7 +36,7 @@ pub(super) fn word<R: Read + Seek>(reader: R, budget: &mut usize) -> Result<Vec<
             Event::Start(node) if node.local_name().as_ref() == b"t" => in_text = true,
             Event::End(node) if node.local_name().as_ref() == b"t" => in_text = false,
             Event::Text(value) if in_text => {
-                paragraph.push_str(&value.xml_content().map_err(message)?);
+                paragraph.push_str(&value.xml11_content().map_err(message)?);
             }
             Event::GeneralRef(reference) if in_text => {
                 if let Some(ch) = reference.resolve_char_ref().map_err(message)? {
@@ -128,8 +128,8 @@ fn attributes(
         .map(|attr| {
             let attr = attr.map_err(message)?;
             let key = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
-            let value = attr
-                .decode_and_unescape_value(decoder)
+            let decoded = decoder.decode(&attr.value).map_err(message)?;
+            let value = quick_xml::escape::unescape(&decoded)
                 .map_err(message)?
                 .into_owned();
             Ok((key, value))

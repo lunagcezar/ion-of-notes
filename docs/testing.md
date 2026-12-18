@@ -136,6 +136,9 @@ two passes above; they are the gate used by `scripts/check-tests.ps1`
 crates (with `tests/visual_matrix.rs` and the other desktop-gated tests run by
 the full pass).
 
+The Rust and PowerShell Markdown checks skip the project-local `.cargo`
+directory used by GitLab to cache downloaded dependencies.
+
 ### 3.1 Build profile and feature seam
 
 - `desktop` is a default-on cargo feature; `eframe`, `egui`, `image`, `ui` and

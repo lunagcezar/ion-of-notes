@@ -20,7 +20,7 @@ fn markdown_files(dir: &Path, files: &mut Vec<PathBuf>) {
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name == "target" || name == ".git" || name == "node_modules" {
+        if matches!(name.as_ref(), "target" | ".git" | "node_modules" | ".cargo") {
             continue;
         }
         if path.is_dir() {
