@@ -1541,7 +1541,21 @@ impl eframe::App for NotionApp {
             render_shortcuts(&ctx, &view, &palette, &mut commands);
         }
         if let Some(block) = view.slash_for.as_ref() {
-            render_slash(&ctx, block, &view, &palette, &mut commands);
+            if view.slash_actions {
+                if let Some(target) = self.workspace.block(block) {
+                    super::dialogs::block_actions::render(
+                        &ctx,
+                        target,
+                        view.slash_pos,
+                        &palette,
+                        &mut commands,
+                    );
+                } else {
+                    commands.push(Command::CloseSlash);
+                }
+            } else {
+                render_slash(&ctx, block, &view, &palette, &mut commands);
+            }
         }
         if view.icon_picker_open {
             render_icon_picker(&ctx, &view, &self.workspace.assets, &palette, &mut commands);

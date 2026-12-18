@@ -362,3 +362,23 @@ fn image_blocks_keep_their_asset_width_and_caption_through_the_contract() {
     assert_eq!(image.crop.unwrap().edges(), [250, 100, 750, 600]);
     assert_eq!(dto.rich_text[0].plain_text(), "Caption");
 }
+
+#[test]
+fn block_palette_round_trips_without_creating_text() {
+    let colors = ion_of_notes::model::BlockColors {
+        foreground: Some("green".into()),
+        background: Some("blue".into()),
+    };
+    let block = Block::from_input(
+        BlockInput {
+            colors: Some(colors.clone()),
+            ..Default::default()
+        },
+        "colored-empty".into(),
+        None,
+        None,
+    );
+    let reloaded: Block = serde_json::from_str(&serde_json::to_string(&block).unwrap()).unwrap();
+    assert_eq!(reloaded.to_dto("page").colors, Some(colors));
+    assert!(reloaded.text.is_empty());
+}

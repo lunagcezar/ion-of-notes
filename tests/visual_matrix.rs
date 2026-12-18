@@ -566,6 +566,19 @@ fn focused_block_opens_its_action_menu_with_control_slash() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     let mut workspace = Workspace::seed("Block actions");
     workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().blocks = vec![
+        ion_of_notes::model::Block::new("empty", ion_of_notes::model::BlockKind::Paragraph, ""),
+        ion_of_notes::model::Block::new(
+            "heading",
+            ion_of_notes::model::BlockKind::Heading1,
+            "Overview",
+        ),
+        ion_of_notes::model::Block::new(
+            "after",
+            ion_of_notes::model::BlockKind::Paragraph,
+            "After the heading",
+        ),
+    ];
     let ctx = egui::Context::default();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
@@ -603,7 +616,66 @@ fn focused_block_opens_its_action_menu_with_control_slash() {
     );
     render(shortcut(Key::Slash, false));
     render(vec![]);
-    visible_text(&render(vec![]), screen, "Duplicate");
+    let output = render(vec![]);
+    visible_text(&output, screen, "Duplicate");
+    let color = visible_text(&output, screen, "Block color").center();
+    render(vec![Event::PointerMoved(color)]);
+    visible_text(&render(vec![]), screen, "Green text");
+    let search = visible_text(&output, screen, "Search actions").center();
+    render(vec![Event::PointerMoved(search)]);
+    render(vec![
+        Event::ModifiersChanged(Modifiers::NONE),
+        Event::Text("green".into()),
+    ]);
+    let filtered = render(vec![]);
+    visible_text(&filtered, screen, "Green background");
+    assert!(
+        filtered
+            .shapes
+            .iter()
+            .all(|shape| text_rect(&shape.shape, "Duplicate").is_none())
+    );
+    render(vec![Event::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    let output = render(vec![]);
+    let placeholder = ion_of_notes::i18n::t("block_placeholder");
+    let empty = visible_text(&output, screen, &placeholder);
+    let handle = egui::pos2(empty.left() - 16.0, empty.center().y);
+    let target = visible_text(&output, screen, "After the heading").center() + egui::vec2(0.0, 7.0);
+    let pointer = |pos, pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: Modifiers::NONE,
+    };
+    render(vec![Event::PointerMoved(handle)]);
+    render(vec![pointer(handle, true)]);
+    render(vec![Event::PointerMoved(target)]);
+    render(vec![]);
+    render(vec![pointer(target, false)]);
+    let output = render(vec![]);
+    let empty = visible_text(&output, screen, &placeholder);
+    assert!(empty.top() > visible_text(&output, screen, "After the heading").bottom());
+    let handle = egui::pos2(empty.left() - 16.0, empty.center().y);
+    render(vec![Event::PointerMoved(handle)]);
+    render(vec![pointer(handle, true)]);
+    render(vec![pointer(handle, false)]);
+    render(vec![]);
+    let delete = visible_text(&render(vec![]), screen, "Delete").center();
+    render(vec![Event::PointerMoved(delete), pointer(delete, true)]);
+    render(vec![pointer(delete, false)]);
+    let output = render(vec![]);
+    assert!(
+        output
+            .shapes
+            .iter()
+            .all(|shape| text_rect(&shape.shape, &placeholder).is_none())
+    );
 }
 
 #[test]

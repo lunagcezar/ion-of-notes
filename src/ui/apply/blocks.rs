@@ -19,6 +19,9 @@ impl NotionApp {
                 query,
                 actions,
             } => {
+                if actions {
+                    super::super::dialogs::block_actions::clear_search(ctx, &block);
+                }
                 self.slash_for = Some(block);
                 self.slash_pos = pos;
                 self.slash_query = query;
@@ -32,6 +35,22 @@ impl NotionApp {
                 self.slash_query.clear();
             }
             Command::ClearSlashDismissed => self.slash_dismissed = None,
+            Command::SetBlockColor {
+                block,
+                color,
+                background,
+            } => {
+                if super::super::palette::TEXT_COLOR_NAMES.contains(&color.as_str())
+                    && let Some(block) = self.find_block_mut(&block)
+                {
+                    let slot = if background {
+                        &mut block.colors.background
+                    } else {
+                        &mut block.colors.foreground
+                    };
+                    *slot = (color != "default").then_some(color);
+                }
+            }
             Command::DropImageFiles(target, files) => self.load_dropped_images(target, files, ctx),
             Command::InsertImageBlocks(target, images) => {
                 if let Some(page) = self

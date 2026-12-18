@@ -5,6 +5,7 @@
 //! Each child module owns one surface or one cohesive group of surfaces
 //! (SRP, spec-017); drawing collects `Command`s and never mutates state.
 
+pub(super) mod block_actions;
 #[cfg(debug_assertions)]
 mod component_gallery;
 mod help;

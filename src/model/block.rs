@@ -226,9 +226,25 @@ pub struct BlockData {
     pub child_page_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<ImageBlock>,
+    #[serde(default, skip_serializing_if = "BlockColors::is_default")]
+    pub colors: BlockColors,
     /// Emoji reactions on text ranges (spec-158).
     #[serde(default)]
     pub reactions: Vec<BlockReaction>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockColors {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+}
+
+impl BlockColors {
+    pub(crate) fn is_default(&self) -> bool {
+        self.foreground.is_none() && self.background.is_none()
+    }
 }
 
 impl Block {
@@ -260,6 +276,7 @@ impl Block {
             cells: Vec::new(),
             child_page_title: None,
             image: None,
+            colors: BlockColors::default(),
             reactions: Vec::new(),
         })
     }

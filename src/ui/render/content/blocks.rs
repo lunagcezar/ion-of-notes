@@ -265,6 +265,19 @@ pub(super) fn render_block(
     let row_min = ui.available_rect_before_wrap().min;
     let row_rect = Rect::from_min_size(row_min, Vec2::new(width + gutter, BLOCK_ROW_HEIGHT));
     let is_selected = view.page_selection.iter().any(|id| id == &block.id);
+    let action_selected = view.slash_actions && view.slash_for.as_deref() == Some(&block.id);
+    let block_fill = block
+        .colors
+        .background
+        .as_deref()
+        .map(|name| text_color(name, palette.dark).gamma_multiply(0.21));
+    let foreground = block
+        .colors
+        .foreground
+        .as_deref()
+        .map_or(palette.text, |name| text_color(name, palette.dark));
+    let row_highlight =
+        (action_selected || block_fill.is_some()).then(|| ui.painter().add(egui::Shape::Noop));
     let drag_origin = std::cell::Cell::new(None);
     let selection_layout = std::cell::RefCell::new(None);
     let dragging_text = view
@@ -314,7 +327,7 @@ pub(super) fn render_block(
 
     let mut delete_empty = false;
     let text_selection: std::cell::RefCell<Option<TextSelection>> = std::cell::RefCell::new(None);
-    ui.horizontal_top(|ui| {
+    let body = ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         // Keep layout stable regardless of hover to avoid stealing TextEdit focus.
         let plus_rect = ui
@@ -380,7 +393,11 @@ pub(super) fn render_block(
                         let annotations = &run.annotations;
                         let mut format = egui::TextFormat {
                             font_id: font.clone(),
-                            color: text_color(&annotations.color, palette.dark),
+                            color: if annotations.color == "default" {
+                                foreground
+                            } else {
+                                text_color(&annotations.color, palette.dark)
+                            },
                             italics: annotations.italic,
                             underline: if annotations.underline || run.link.is_some() {
                                 Stroke::new(
@@ -433,7 +450,7 @@ pub(super) fn render_block(
                         0.0,
                         egui::TextFormat {
                             font_id: font.clone(),
-                            color: palette.text,
+                            color: foreground,
                             ..Default::default()
                         },
                     );
@@ -451,7 +468,7 @@ pub(super) fn render_block(
                 .desired_rows(1)
                 .interactive(!locked && !dragging_text)
                 .hint_text(crate::i18n::t("block_placeholder"))
-                .text_color(palette.text)
+                .text_color(foreground)
                 .layouter(&mut layouter)
                 .show(ui);
             *selection_layout.borrow_mut() = Some(super::selection::SelectionLayout {
@@ -836,9 +853,10 @@ pub(super) fn render_block(
                     bounds.contains(pointer) && ui.clip_rect().contains(pointer)
                 })
         });
-        if (hover || hovering_text) && !locked {
+        if !locked {
             let center_y = edit_response
                 .as_ref()
+                .filter(|_| !block.text.is_empty())
                 .and_then(|edit| {
                     edit.galley
                         .rows
@@ -870,14 +888,14 @@ pub(super) fn render_block(
                 ui.painter()
                     .rect_filled(plus_rect, CornerRadius::same(4), palette.hover);
                 draw_plus(ui.painter(), plus_rect, palette.text);
-            } else {
+            } else if hover || hovering_text || action_selected || handle.dragged() {
                 draw_plus(ui.painter(), plus_rect, palette.muted);
             }
-            if handle.hovered() || handle.dragged() {
+            if handle.hovered() || handle.dragged() || handle.has_focus() || action_selected {
                 ui.painter()
                     .rect_filled(handle_rect, CornerRadius::same(4), palette.hover);
                 draw_dots(ui.painter(), handle_rect, palette.text);
-            } else {
+            } else if hover || hovering_text {
                 draw_dots(ui.painter(), handle_rect, palette.muted);
             }
             if plus.clicked() {
@@ -940,6 +958,31 @@ pub(super) fn render_block(
         }
         let _ = index;
     });
+    if let Some(highlight) = row_highlight {
+        let left = row_rect.left() + 2.0 * BLOCK_CONTROL_WIDTH + BLOCK_CONTROL_GAP;
+        let bounds = Rect::from_min_max(
+            Pos2::new(left, row_rect.top()),
+            Pos2::new(
+                row_rect.right(),
+                body.response.rect.bottom().max(row_rect.bottom()),
+            ),
+        );
+        let base = egui::Shape::rect_filled(
+            bounds,
+            ROW_RADIUS,
+            block_fill.unwrap_or(Color32::TRANSPARENT),
+        );
+        let selection =
+            egui::Shape::rect_filled(bounds, ROW_RADIUS, palette.accent.gamma_multiply(0.18));
+        ui.painter().set(
+            highlight,
+            if action_selected {
+                egui::Shape::Vec(vec![base, selection])
+            } else {
+                base
+            },
+        );
+    }
     if view.drag_from.as_deref() == Some(block.id.as_str())
         && let Some(pointer) = ui.ctx().pointer_interact_pos()
     {

@@ -222,6 +222,9 @@ impl WorkspaceServer {
                     block.has_row_header = input.has_row_header;
                     block.cells = input.cells;
                     block.child_page_title = input.child_page_title;
+                    if let Some(colors) = input.colors {
+                        block.colors = colors;
+                    }
                     block.last_edited_time = now_iso();
                     block.last_edited_by = Some(actor);
                     block.to_dto(&page_id)

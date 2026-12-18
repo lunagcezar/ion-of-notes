@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::super::{Block, BlockKind, ImageBlock, RichText, UserRef, block::BlockData, now_iso};
+use super::super::{
+    Block, BlockColors, BlockKind, ImageBlock, RichText, UserRef, block::BlockData, now_iso,
+};
 
 /// A block's parent object in the v2 API.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +55,8 @@ pub struct BlockDto {
     pub child_page_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<ImageBlock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors: Option<BlockColors>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unsupported_type: Option<String>,
 }
@@ -84,6 +88,8 @@ pub struct BlockInput {
     pub children: Vec<BlockInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<ImageBlock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors: Option<BlockColors>,
     #[serde(default)]
     pub unsupported_type: Option<String>,
 }
@@ -135,6 +141,7 @@ impl Block {
             cells: (self.kind == BlockKind::TableRow).then(|| self.cells.clone()),
             child_page_title: self.child_page_title.clone(),
             image: self.image.clone(),
+            colors: (!self.colors.is_default()).then(|| self.colors.clone()),
             unsupported_type: self.unsupported_type.clone(),
         }
     }
@@ -203,6 +210,7 @@ impl Block {
             cells: input.cells,
             child_page_title: input.child_page_title,
             image: input.image.filter(|_| kind == BlockKind::Image),
+            colors: input.colors.unwrap_or_default(),
             reactions: Vec::new(),
         })
     }

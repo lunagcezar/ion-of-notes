@@ -242,6 +242,11 @@ pub(super) enum Command {
     CloseSlash,
     ClearSlashDismissed,
     SetBlockKind(String, BlockKind),
+    SetBlockColor {
+        block: String,
+        color: String,
+        background: bool,
+    },
     DropImageFiles(super::image_drop::ImageDropTarget, Vec<std::path::PathBuf>),
     InsertImageBlocks(
         super::image_drop::ImageDropTarget,
@@ -580,6 +585,7 @@ impl Command {
                 | Command::DuplicateBlockSelection
                 | Command::DuplicateBlock(_)
                 | Command::SetBlockKind(_, _)
+                | Command::SetBlockColor { .. }
                 | Command::InsertImageBlocks(..)
                 | Command::ResizeImageBlock { .. }
                 | Command::SetImageCrop { .. }
@@ -641,6 +647,7 @@ impl Command {
                 | Command::SetDatabaseDisplay(_)
                 | Command::OpenSlash { .. }
                 | Command::SetBlockKind(_, _)
+                | Command::SetBlockColor { .. }
                 | Command::ApplyMarkdown { .. }
                 | Command::InsertBlockAfter(_)
                 | Command::AppendBlock
@@ -730,6 +737,7 @@ impl Command {
             | Command::CloseSlash
             | Command::ClearSlashDismissed
             | Command::SetBlockKind(_, _)
+            | Command::SetBlockColor { .. }
             | Command::DropImageFiles(..)
             | Command::InsertImageBlocks(..)
             | Command::ResizeImageBlock { .. }
