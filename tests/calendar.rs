@@ -1,11 +1,11 @@
 #![cfg(feature = "desktop")]
 
-use chrono::NaiveDate;
 use ion_of_notes::ui::calendar_days;
+use jiff::civil::Date;
 
 #[test]
 fn month_cells_follow_the_first_weekday_and_cover_month_boundaries() {
-    let date = |value| NaiveDate::parse_from_str(value, "%Y-%m-%d").unwrap();
+    let date = |value| str::parse::<Date>(value).unwrap();
     let month = date("2026-02-01");
     let sunday = calendar_days(month, false);
     let monday = calendar_days(month, true);

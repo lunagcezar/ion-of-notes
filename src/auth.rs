@@ -359,13 +359,15 @@ pub fn hash_token(token: &str) -> String {
 
 /// Expiry timestamp for a new session.
 pub fn session_expiry() -> String {
-    (chrono::Utc::now() + chrono::Duration::days(SESSION_DAYS)).to_rfc3339()
+    crate::model::format_timestamp_rfc3339(
+        jiff::Timestamp::now() + jiff::SignedDuration::from_hours(SESSION_DAYS * 24),
+    )
 }
 
 /// Whether a session has expired relative to `now` (RFC 3339).
 pub fn session_is_expired_at(session: &Session, now: &str) -> bool {
-    let expires = chrono::DateTime::parse_from_rfc3339(&session.expires_at);
-    let now = chrono::DateTime::parse_from_rfc3339(now);
+    let expires = session.expires_at.parse::<jiff::Timestamp>();
+    let now = now.parse::<jiff::Timestamp>();
     match (expires, now) {
         (Ok(expires), Ok(now)) => expires <= now,
         _ => true,

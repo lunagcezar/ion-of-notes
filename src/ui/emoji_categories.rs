@@ -1,15 +1,40 @@
 //! Emoji categories and localized CLDR descriptions (spec-168).
 //!
 //! The page-icon picker groups the existing emoji catalog into the same
-//! categories as the reference picker. Descriptions come from the `emoji`
-//! crate's CLDR annotations when the current locale has them (Portuguese and
-//! English), with the existing English catalog as a deterministic fallback.
+//! categories as the reference picker. Emoji names use the bundled CLDR
+//! annotations for Portuguese and English.
 
 use egui_material_icons::{MaterialIcon, icons};
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use crate::i18n;
 
 use super::icon_catalog::Emoji;
+
+struct Annotation {
+    group: &'static str,
+    english: &'static str,
+    portuguese: &'static str,
+}
+
+static ANNOTATIONS: LazyLock<HashMap<&str, Annotation>> = LazyLock::new(|| {
+    include_str!("emoji_data/annotations.tsv")
+        .lines()
+        .map(|line| {
+            let mut fields = line.split('\t');
+            let glyph = fields.next().expect("emoji glyph");
+            let annotation = Annotation {
+                group: fields.next().expect("emoji group"),
+                english: fields.next().expect("English emoji name"),
+                portuguese: fields
+                    .next()
+                    .expect("Portuguese emoji name or fallback marker"),
+            };
+            (glyph, annotation)
+        })
+        .collect()
+});
 
 /// One section in the emoji picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -82,7 +107,7 @@ pub fn category_for(entry: &Emoji) -> EmojiCategory {
 }
 
 pub fn category_for_parts(glyph: &str, name: &str, keywords: &str) -> EmojiCategory {
-    if let Some(emoji) = emoji::lookup_by_glyph::lookup(glyph) {
+    if let Some(emoji) = ANNOTATIONS.get(glyph) {
         return match emoji.group {
             "Smileys & Emotion" | "People & Body" => EmojiCategory::People,
             "Animals & Nature" => EmojiCategory::Animals,
@@ -114,24 +139,18 @@ pub fn category_for_parts(glyph: &str, name: &str, keywords: &str) -> EmojiCateg
 }
 
 /// The emoji description in the current locale, with the English catalog name
-/// as a fallback. `eo` intentionally falls back to English because the CLDR
-/// data shipped by the `emoji` crate has no Esperanto annotations.
+/// as a fallback. Esperanto uses the English annotations.
 pub fn localized_name(entry: &Emoji) -> String {
     localized_name_parts(entry.glyph, entry.name)
 }
 
 pub fn localized_name_parts(glyph: &str, fallback: &str) -> String {
-    let locale = i18n::current_locale();
-    let lang = if locale.starts_with("pt") { "pt" } else { "en" };
-    if let Some(emoji) = emoji::lookup_by_glyph::lookup(glyph) {
-        for candidate in [lang, "en"] {
-            if let Some(annotation) = emoji.annotations.iter().find(|a| a.lang == candidate)
-                && let Some(tts) = annotation.tts
-            {
-                return tts.to_string();
-            }
-        }
-        return emoji.name.to_string();
+    let Some(annotation) = ANNOTATIONS.get(glyph) else {
+        return fallback.to_owned();
+    };
+    if i18n::current_locale().starts_with("pt") && annotation.portuguese != "-" {
+        annotation.portuguese.to_owned()
+    } else {
+        annotation.english.to_owned()
     }
-    fallback.to_string()
 }

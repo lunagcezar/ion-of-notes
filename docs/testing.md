@@ -366,7 +366,7 @@ fn version_history_keeps_the_newest_fifty_snapshots() {
 ## 7. Determinism checklist
 
 - Use `tests/common::temp_path("name")`, not a fixed file name.
-- Never assert on `chrono::Utc::now()` values; assert that a timestamp is
+- Never assert on `jiff::Timestamp::now()` values; assert that a timestamp is
   non-empty or that it changed.
 - Bind the loopback listener to `127.0.0.1:0` and read the assigned port.
 - Join threads and drop listeners before the test returns.

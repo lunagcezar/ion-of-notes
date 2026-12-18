@@ -143,7 +143,9 @@ impl WorkspaceServer {
                 id: id.clone(),
                 created_time: now.clone(),
                 last_edited_time: now,
-                expiry_time: Some((chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339()),
+                expiry_time: Some(crate::model::format_timestamp_rfc3339(
+                    jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1),
+                )),
                 status: UploadStatus::Pending,
                 filename: input.filename,
                 content_type: input.content_type,

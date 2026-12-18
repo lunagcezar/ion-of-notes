@@ -1,5 +1,6 @@
 target/
-vendor/
+vendor/*
+!vendor/yrs/
 .git/
 .github/
 .gitlab-ci.yml

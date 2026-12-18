@@ -604,12 +604,33 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 #[test]
+fn avif_import_normalizes_to_a_static_png() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    // A red 2 by 2 image encoded with ImageMagick.
+    let bytes = STANDARD
+        .decode(concat!(
+            "AAAAHGZ0eXBhdmlmAAAAAG1pZjFhdmlmbWlhZgAAANZtZXRhAAAAAAAAACFoZGxyAAAAAAAA",
+            "AABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAAA+gABAAAAAAAAACgA",
+            "AAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABhdjAxAAAAAA5waXRtAAAAAAABAAAAVmlw",
+            "cnAAAAA4aXBjbwAAAAxhdjFDgUBsAAAAABRpc3BlAAAAAAAAAAIAAAACAAAAEHBpeGkAAAAA",
+            "AwwMDAAAABZpcG1hAAAAAAAAAAEAAQOBAgMAAAAwbWRhdBIACghYADa0BDQbhDIaGUeHhiGJ",
+            "pppmgAAAkD+bDGFLK02PUUVOpCA="
+        ))
+        .unwrap();
+    let image = validate_bytes(&bytes, 256).expect("valid AVIF");
+    assert_eq!((image.width, image.height), (2, 2));
+    assert!(image.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+}
+
+#[test]
 fn localization_formats_follow_the_selected_zone_and_reference_date() {
     use ion_of_notes::ui::{DateStyle, DisplayTimeZone, format_timestamp_at};
     let reference = "2026-07-01T07:00:00Z".parse().unwrap();
-    let zone = DisplayTimeZone::Named("America/Los_Angeles".parse().unwrap());
-    let render =
-        |value, style| format_timestamp_at(value, TimeFormat::Hour24, style, zone, reference);
+    let zone = DisplayTimeZone::Named("America/Los_Angeles".into());
+    let render = |value, style| {
+        format_timestamp_at(value, TimeFormat::Hour24, style, zone.clone(), reference)
+    };
     assert_eq!(
         render("2026-07-01T06:30:00Z", DateStyle::DayMonthYear),
         "30/06/2026 23:30"
@@ -1323,10 +1344,11 @@ fn time_formats_convert_between_24_and_12_hour_clocks() {
 #[test]
 fn iso_timestamps_are_shown_in_local_time() {
     let iso = "2026-12-01T13:29:52.328732300+00:00";
-    let expected = chrono::DateTime::parse_from_rfc3339(iso)
+    let expected = iso
+        .parse::<jiff::Timestamp>()
         .unwrap()
-        .with_timezone(&chrono::Local)
-        .format("%b %d, %Y %H:%M")
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .strftime("%b %d, %Y %H:%M")
         .to_string();
     assert_eq!(format_timestamp(iso, TimeFormat::Hour24), expected);
 }

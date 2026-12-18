@@ -521,7 +521,7 @@ fn accounts_and_sessions_roundtrip_and_prune() {
         token_hash: hash_token(&token),
         member_id: "m-owner".to_string(),
         created_at: now_iso(),
-        expires_at: (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(),
+        expires_at: (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24)).to_string(),
     };
     store.save_session(&session).expect("session");
     assert_eq!(
@@ -533,7 +533,9 @@ fn accounts_and_sessions_roundtrip_and_prune() {
     );
 
     store
-        .prune_sessions(&(chrono::Utc::now() + chrono::Duration::days(2)).to_rfc3339())
+        .prune_sessions(
+            &(jiff::Timestamp::now() + jiff::SignedDuration::from_hours(48)).to_string(),
+        )
         .expect("prune");
     assert!(
         store

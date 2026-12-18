@@ -14,7 +14,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use egui::{ColorImage, TextureHandle, TextureOptions};
-use image::{ImageReader, RgbaImage};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
+use zenpixels_convert::PixelConvertExt as _;
 
 use crate::model::{ImageAsset, ImageAssetKind};
 
@@ -149,20 +150,19 @@ pub fn validate_bytes(bytes: &[u8], max_dimension: u32) -> Result<ValidatedImage
     let reader = ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|error| format!("Could not read the image: {error}"))?;
-    let (width, height) = reader
-        .into_dimensions()
-        .map_err(|error| format!("Could not read the image size: {error}"))?;
-    if width == 0 || height == 0 {
-        return Err("The image has no pixels.".to_string());
-    }
-    if width > MAX_DIMENSION || height > MAX_DIMENSION {
-        return Err(format!(
-            "The image is too large (max {MAX_DIMENSION}px per side)."
-        ));
-    }
-    let decoded = image::load_from_memory(bytes)
-        .map_err(|error| format!("Could not decode the image: {error}"))?;
-    let mut rgba = decoded.to_rgba8();
+    let mut rgba = if reader.format() == Some(ImageFormat::Avif) {
+        decode_avif(bytes)?
+    } else {
+        let decoder = reader
+            .into_decoder()
+            .map_err(|error| format!("Could not read the image size: {error}"))?;
+        let (width, height) = decoder.dimensions();
+        validate_dimensions(width, height)?;
+        DynamicImage::from_decoder(decoder)
+            .map_err(|error| format!("Could not decode the image: {error}"))?
+            .into_rgba8()
+    };
+    let (width, height) = rgba.dimensions();
     if width > max_dimension || height > max_dimension {
         let scale = max_dimension as f32 / width.max(height) as f32;
         let target_w = (width as f32 * scale).round().max(1.0) as u32;
@@ -181,6 +181,33 @@ pub fn validate_bytes(bytes: &[u8], max_dimension: u32) -> Result<ValidatedImage
         height: rgba.height(),
         url: None,
     })
+}
+
+fn validate_dimensions(width: u32, height: u32) -> Result<(), String> {
+    if width == 0 || height == 0 {
+        return Err("The image has no pixels.".to_string());
+    }
+    if width > MAX_DIMENSION || height > MAX_DIMENSION {
+        return Err(format!(
+            "The image is too large (max {MAX_DIMENSION}px per side)."
+        ));
+    }
+    Ok(())
+}
+
+fn decode_avif(bytes: &[u8]) -> Result<RgbaImage, String> {
+    let config = zenavif::DecoderConfig::new()
+        .threads(1)
+        .frame_size_limit(MAX_DIMENSION * MAX_DIMENSION);
+    let pixels = zenavif::decode_with(bytes, &config, &zenavif::Unstoppable)
+        .map_err(|error| format!("Could not decode the image: {error}"))?;
+    let (width, height) = (pixels.width(), pixels.height());
+    validate_dimensions(width, height)?;
+    let rgba = pixels
+        .to_rgba8()
+        .map_err(|error| format!("Could not convert the image: {error}"))?;
+    let bytes = rgba.as_view().rows().flatten().copied().collect();
+    RgbaImage::from_raw(width, height, bytes).ok_or_else(|| "Invalid AVIF pixel data.".to_string())
 }
 
 fn rasterize_svg(bytes: &[u8], max_dimension: u32) -> Result<ValidatedImage, String> {

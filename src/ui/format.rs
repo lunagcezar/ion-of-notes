@@ -3,7 +3,7 @@
 //! These helpers live in the presentation layer because they only turn stored
 //! values into display strings; the domain keeps the raw workspace data.
 
-use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
+use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 
 use crate::model::{NumberFormat, TimeFormat};
 use serde::{Deserialize, Serialize};
@@ -21,28 +21,29 @@ pub enum DateStyle {
     Relative,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DisplayTimeZone {
     #[default]
     Device,
     Utc,
-    Named(chrono_tz::Tz),
+    Named(String),
 }
 
 impl DisplayTimeZone {
-    pub(super) fn convert(self, timestamp: DateTime<FixedOffset>) -> DateTime<FixedOffset> {
-        match self {
-            Self::Device => timestamp.with_timezone(&chrono::Local).fixed_offset(),
-            Self::Utc => timestamp.with_timezone(&Utc).fixed_offset(),
-            Self::Named(zone) => timestamp.with_timezone(&zone).fixed_offset(),
-        }
+    pub(super) fn convert(&self, timestamp: Timestamp) -> DateTime {
+        let zone = match self {
+            Self::Device => TimeZone::system(),
+            Self::Utc => TimeZone::UTC,
+            Self::Named(name) => TimeZone::get(name).unwrap_or(TimeZone::UTC),
+        };
+        timestamp.to_zoned_datetime(zone).datetime()
     }
 
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(&self) -> &str {
         match self {
             Self::Device => "Device time zone",
             Self::Utc => "UTC",
-            Self::Named(zone) => zone.name(),
+            Self::Named(zone) => zone,
         }
     }
 }
@@ -121,7 +122,7 @@ pub fn format_timestamp_with(
     date: DateStyle,
     zone: DisplayTimeZone,
 ) -> String {
-    format_timestamp_at(value, format, date, zone, Utc::now())
+    format_timestamp_at(value, format, date, zone, Timestamp::now())
 }
 
 /// Format a timestamp relative to an explicit clock instant.
@@ -130,16 +131,17 @@ pub fn format_timestamp_at(
     format: TimeFormat,
     date: DateStyle,
     zone: DisplayTimeZone,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> String {
     let trimmed = value.trim();
     // ISO-8601 from the v2 API carries an offset and sub-second precision.
     // Convert it to the machine's local timezone before formatting.
-    let parsed = DateTime::parse_from_rfc3339(trimmed)
-        .map(|instant| zone.convert(instant).naive_local())
-        .or_else(|_| NaiveDateTime::parse_from_str(trimmed, "%b %d, %Y %H:%M"))
-        .or_else(|_| NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S"))
-        .or_else(|_| NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S"));
+    let parsed = trimmed
+        .parse::<Timestamp>()
+        .map(|instant| zone.convert(instant))
+        .or_else(|_| DateTime::strptime("%b %d, %Y %H:%M", trimmed))
+        .or_else(|_| DateTime::strptime("%Y-%m-%dT%H:%M:%S", trimmed))
+        .or_else(|_| DateTime::strptime("%Y-%m-%d %H:%M:%S", trimmed));
     let Ok(timestamp) = parsed else {
         return value.to_string();
     };
@@ -152,12 +154,16 @@ pub fn format_timestamp_at(
         DateStyle::DayMonthYear => "%d/%m/%Y",
         DateStyle::YearMonthDay => "%Y/%m/%d",
         DateStyle::Relative => {
-            let today = zone.convert(now.fixed_offset()).date_naive();
-            match (timestamp.date() - today).num_days() {
-                -1 => "Yesterday",
-                0 => "Today",
-                1 => "Tomorrow",
-                _ => "%b %d, %Y",
+            let today = zone.convert(now).date();
+            let day = timestamp.date();
+            if Some(day) == today.yesterday().ok() {
+                "Yesterday"
+            } else if day == today {
+                "Today"
+            } else if Some(day) == today.tomorrow().ok() {
+                "Tomorrow"
+            } else {
+                "%b %d, %Y"
             }
         }
     };
@@ -167,7 +173,7 @@ pub fn format_timestamp_at(
     };
     format!(
         "{} {}",
-        timestamp.format(date_pattern),
-        timestamp.format(clock)
+        timestamp.strftime(date_pattern),
+        timestamp.strftime(clock)
     )
 }

@@ -43,6 +43,34 @@ fn edit(doc: &Doc, block_id: &str, index: usize, text: &str) -> Vec<u8> {
 }
 
 #[test]
+fn published_yjs_update_keeps_its_wire_bytes_and_unicode_positions() {
+    let update = [
+        1, 1, 7, 0, 4, 1, 1, b't', 7, b'a', 0xf0, 0x9f, 0x98, 0x80, 0xc3, 0xa7, 0,
+    ];
+    let doc = Doc::new();
+    apply(&doc, &update);
+    let text = doc.get_or_insert_text("t");
+    assert_eq!(text.get_string(&doc.transact()), "a😀ç");
+    assert_eq!(
+        doc.transact().encode_diff_v1(&StateVector::default()),
+        update
+    );
+
+    text.insert(&mut doc.transact_mut(), 5, "é");
+    let replica = Doc::new();
+    apply(
+        &replica,
+        &doc.transact().encode_diff_v1(&StateVector::default()),
+    );
+    assert_eq!(
+        replica
+            .get_or_insert_text("t")
+            .get_string(&replica.transact()),
+        "a😀éç"
+    );
+}
+
+#[test]
 fn two_clients_converge_and_the_server_projects_the_text() {
     let mut server = WorkspaceServer::new(Workspace::seed("crdt-tests"));
     let (page_id, block_id) = page_and_block(&server);

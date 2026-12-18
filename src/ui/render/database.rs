@@ -58,8 +58,8 @@ pub(super) fn render_database(
                 .settings
                 .device
                 .time_zone
-                .convert(chrono::Utc::now().fixed_offset())
-                .date_naive();
+                .convert(jiff::Timestamp::now())
+                .date();
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(width);

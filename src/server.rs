@@ -945,7 +945,7 @@ impl WorkspaceServer {
     /// Remove expired pending uploads and files that no upload record references.
     /// Returns true when the workspace record changed.
     pub fn prune_uploads(&mut self) -> bool {
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let directory = self.runtime.uploads_dir.clone();
         let before = self.workspace.file_uploads.len();
         self.workspace.file_uploads.retain(|upload| {
@@ -953,7 +953,7 @@ impl WorkspaceServer {
                 && upload
                     .expiry_time
                     .as_deref()
-                    .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+                    .and_then(|value| value.parse::<jiff::Timestamp>().ok())
                     .is_some_and(|expiry| expiry < now);
             if expired {
                 let _ = std::fs::remove_file(directory.join(&upload.id));

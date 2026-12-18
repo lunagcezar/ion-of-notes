@@ -246,7 +246,7 @@ impl WorkspaceServer {
         if !self.webhooks.outbox_durable && !self.persist_outbox() {
             return Vec::new();
         }
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let subscriptions: std::collections::HashMap<&str, &WebhookSubscription> = self
             .collab
             .webhooks
@@ -268,7 +268,7 @@ impl WorkspaceServer {
             if let Some(next) = delivery
                 .next_attempt_at
                 .as_deref()
-                .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+                .and_then(|value| value.parse::<jiff::Timestamp>().ok())
                 && next > now
             {
                 continue;
@@ -532,5 +532,7 @@ impl WorkspaceServer {
 
 fn backoff_time(attempts: u8) -> String {
     let seconds = 2u64.saturating_pow(attempts as u32).min(3600);
-    (chrono::Utc::now() + chrono::Duration::seconds(seconds as i64)).to_rfc3339()
+    crate::model::format_timestamp_rfc3339(
+        jiff::Timestamp::now() + std::time::Duration::from_secs(seconds),
+    )
 }

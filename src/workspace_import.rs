@@ -226,7 +226,7 @@ fn convert(path: &Path, bytes: &[u8]) -> Result<Page, String> {
         "md" | "markdown" => text::markdown(text::utf8(bytes)?, &mut page.title),
         "csv" => text::csv(bytes)?,
         "html" | "htm" => text::paragraphs(&documents::html(bytes)?),
-        "pdf" => text::paragraphs(&pdf_extract::extract_text_from_mem(bytes).map_err(message)?),
+        "pdf" => text::paragraphs(&documents::pdf(bytes, MAX_FILE_BYTES)?),
         "docx" => documents::word(Cursor::new(bytes), &mut nested_budget)?,
         "epub" => documents::epub(Cursor::new(bytes), &mut nested_budget)?,
         _ => return Err("Unsupported file format.".to_string()),

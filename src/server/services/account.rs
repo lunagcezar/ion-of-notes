@@ -217,7 +217,9 @@ impl WorkspaceServer {
                     collab
                         .weekly_digests
                         .entry(member.id.clone())
-                        .or_insert_with(|| crate::collab::DigestSchedule::new(chrono::Utc::now()));
+                        .or_insert_with(|| {
+                            crate::collab::DigestSchedule::new(jiff::Timestamp::now())
+                        });
                 }
                 Some(false) => {
                     collab.weekly_digests.remove(&member.id);
@@ -229,7 +231,9 @@ impl WorkspaceServer {
                     collab
                         .page_update_digests
                         .entry(member.id.clone())
-                        .or_insert_with(|| crate::collab::DigestSchedule::new(chrono::Utc::now()));
+                        .or_insert_with(|| {
+                            crate::collab::DigestSchedule::new(jiff::Timestamp::now())
+                        });
                 }
                 Some(false) => {
                     collab.page_update_digests.remove(&member.id);

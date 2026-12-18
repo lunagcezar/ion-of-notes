@@ -12,6 +12,14 @@ pub(super) fn html(bytes: &[u8]) -> Result<String, String> {
     html2text::from_read(bytes, 100).map_err(message)
 }
 
+pub(super) fn pdf(bytes: &[u8], max_decompressed_size: usize) -> Result<String, String> {
+    let document = lopdf::Document::load_mem(bytes).map_err(message)?;
+    let pages = document.get_pages().into_keys().collect::<Vec<_>>();
+    document
+        .extract_text_with_limit(&pages, max_decompressed_size)
+        .map_err(message)
+}
+
 fn entry<R: Read + Seek>(
     archive: &mut zip::ZipArchive<R>,
     name: &str,

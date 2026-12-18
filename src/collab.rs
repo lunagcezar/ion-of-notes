@@ -447,7 +447,9 @@ impl CollabState {
             .clone();
         let token = format!("inv_{}", uuid::Uuid::new_v4());
         let created_at = crate::model::now_iso();
-        let expires_at = (chrono::Utc::now() + chrono::Duration::days(7)).to_rfc3339();
+        let expires_at = crate::model::format_timestamp_rfc3339(
+            jiff::Timestamp::now() + jiff::SignedDuration::from_hours(7 * 24),
+        );
         self.invites.retain(|invite| invite.member_id != member.id);
         self.invites.push(Invite {
             member_id: member.id,
@@ -465,8 +467,10 @@ impl CollabState {
         self.invites.iter().any(|invite| {
             invite.token_hash == hash
                 && invite.email.eq_ignore_ascii_case(email)
-                && chrono::DateTime::parse_from_rfc3339(&invite.expires_at)
-                    .map(|expires| expires > chrono::Utc::now())
+                && invite
+                    .expires_at
+                    .parse::<jiff::Timestamp>()
+                    .map(|expires| expires > jiff::Timestamp::now())
                     .unwrap_or(false)
         })
     }
@@ -535,7 +539,7 @@ impl CollabState {
             page_id: page_id.to_string(),
             op,
             actor: actor.to_string(),
-            occurred_at: Some(chrono::Utc::now().timestamp()),
+            occurred_at: Some(jiff::Timestamp::now().as_second()),
         };
         self.next_seq += 1;
         self.version = self.version.wrapping_add(1);

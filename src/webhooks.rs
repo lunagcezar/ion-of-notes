@@ -302,7 +302,7 @@ impl WebhookEvent {
         };
         Self {
             id: uuid::Uuid::new_v4().to_string(),
-            timestamp: chrono::Utc::now().to_rfc3339(),
+            timestamp: crate::model::now_iso(),
             workspace_id: workspace_id.into(),
             subscription_id: subscription_id.into(),
             integration_id: "ion-of-notes".to_string(),

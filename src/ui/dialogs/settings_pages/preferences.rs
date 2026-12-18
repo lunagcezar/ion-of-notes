@@ -123,6 +123,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                     } else {
                         device
                             .manual_time_zone
+                            .clone()
                             .map(DisplayTimeZone::Named)
                             .unwrap_or(DisplayTimeZone::Utc)
                     };
@@ -131,29 +132,25 @@ pub(in crate::ui::dialogs) fn render_preferences(
             "time_zone" => {
                 ui.add_enabled_ui(device.time_zone != DisplayTimeZone::Device, |ui| {
                     let width = ui.available_width();
-                    crate::ui::widgets::select_popup(
-                        ui,
-                        device.time_zone.label(),
-                        Some(width),
-                        palette,
-                        |ui| {
-                            crate::ui::autoscroll::ScrollArea::vertical()
-                                .max_height(320.0)
-                                .show(ui, |ui| {
-                                    for zone in chrono_tz::TZ_VARIANTS {
-                                        if crate::ui::widgets::select_option(
-                                            ui,
-                                            zone.name(),
-                                            device.time_zone.label() == zone.name(),
-                                            palette,
-                                        ) {
-                                            device.manual_time_zone = Some(zone);
-                                            device.time_zone = DisplayTimeZone::Named(zone);
-                                        }
+                    let zone_label = device.time_zone.label().to_owned();
+                    crate::ui::widgets::select_popup(ui, &zone_label, Some(width), palette, |ui| {
+                        crate::ui::autoscroll::ScrollArea::vertical()
+                            .max_height(320.0)
+                            .show(ui, |ui| {
+                                for zone in jiff::tz::db().available() {
+                                    if crate::ui::widgets::select_option(
+                                        ui,
+                                        zone.as_str(),
+                                        device.time_zone.label() == zone.as_str(),
+                                        palette,
+                                    ) {
+                                        let zone = zone.as_str().to_owned();
+                                        device.manual_time_zone = Some(zone.clone());
+                                        device.time_zone = DisplayTimeZone::Named(zone);
                                     }
-                                });
-                        },
-                    );
+                                }
+                            });
+                    });
                 });
             }
             "new_tab_search" => toggle(ui, row, &mut device.new_tab_search, palette),

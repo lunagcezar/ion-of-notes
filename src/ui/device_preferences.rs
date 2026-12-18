@@ -42,7 +42,7 @@ pub(super) struct DevicePreferences {
     pub time_format: Option<TimeFormat>,
     pub date_style: DateStyle,
     pub time_zone: DisplayTimeZone,
-    pub manual_time_zone: Option<chrono_tz::Tz>,
+    pub manual_time_zone: Option<String>,
     pub monday_first: bool,
     pub new_tab_search: bool,
     pub auto_hide_tabs: bool,

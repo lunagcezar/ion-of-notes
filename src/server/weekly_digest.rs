@@ -2,7 +2,11 @@
 
 use super::WorkspaceServer;
 use crate::collab::{Access, ChangeOp, CollabState, DigestAttempt, DigestSchedule};
-use chrono::{DateTime, Datelike, Utc};
+use jiff::{
+    Timestamp,
+    civil::{Weekday, time},
+    tz::Offset,
+};
 use std::collections::BTreeSet;
 use std::io;
 
@@ -22,11 +26,14 @@ pub struct DigestDelivery {
 }
 
 impl DigestSchedule {
-    pub(in crate::server) fn new(now: DateTime<Utc>) -> Self {
-        let today = now.date_naive().and_hms_opt(8, 0, 0).unwrap();
-        let monday = today.and_utc().timestamp()
-            - i64::from(now.weekday().num_days_from_monday()) * 24 * 60 * 60;
-        let start = now.timestamp();
+    pub(in crate::server) fn new(now: Timestamp) -> Self {
+        let today = now.to_zoned_datetime(jiff::tz::TimeZone::UTC).date();
+        let morning = Offset::UTC
+            .to_timestamp(today.to_datetime(time(8, 0, 0, 0)))
+            .unwrap();
+        let monday =
+            morning.as_second() - i64::from(today.weekday().since(Weekday::Monday)) * 24 * 60 * 60;
+        let start = now.as_second();
         Self {
             start,
             due: if monday > start {
@@ -47,24 +54,21 @@ impl DigestSchedule {
 
 impl WorkspaceServer {
     /// Claim a due digest and persist its retry lease before contacting the provider.
-    pub fn claim_weekly_digest(
-        &mut self,
-        now: DateTime<Utc>,
-    ) -> io::Result<Option<DigestDelivery>> {
+    pub fn claim_weekly_digest(&mut self, now: Timestamp) -> io::Result<Option<DigestDelivery>> {
         self.claim_digest(now, false)
     }
 
     /// Claim a weekly summary limited to pages the recipient created or follows.
     pub fn claim_page_update_digest(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> io::Result<Option<DigestDelivery>> {
         self.claim_digest(now, true)
     }
 
     fn claim_digest(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         page_updates: bool,
     ) -> io::Result<Option<DigestDelivery>> {
         let (allowed, schedules) = if page_updates {
@@ -78,7 +82,7 @@ impl WorkspaceServer {
                 &self.collab.weekly_digests,
             )
         };
-        let now = now.timestamp();
+        let now = now.as_second();
         if !allowed
             || !schedules.values().any(|schedule| {
                 schedule.due <= now && schedule.attempt.as_ref().is_none_or(|job| job.retry <= now)

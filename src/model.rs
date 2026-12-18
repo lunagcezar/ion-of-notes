@@ -7,7 +7,7 @@
 //! This root file is a facade: one module per domain group, re-exported here so
 //! `crate::model::*` and the integration tests keep one stable surface.
 
-use chrono::Utc;
+use jiff::{Timestamp, tz::Offset};
 
 mod block;
 mod catalog;
@@ -71,10 +71,29 @@ pub use workspace::Workspace;
 
 /// A short, human-friendly timestamp used for display only.
 pub fn now_label() -> String {
-    Utc::now().format("%b %d, %Y %H:%M").to_string()
+    Timestamp::now().strftime("%b %d, %Y %H:%M").to_string()
 }
 
 /// An ISO-8601 timestamp for the v2 API.
 pub fn now_iso() -> String {
-    Utc::now().to_rfc3339()
+    format_timestamp_rfc3339(Timestamp::now())
+}
+
+/// Preserve the UTC offset and fractional precision used by existing records.
+pub(crate) fn format_timestamp_rfc3339(timestamp: Timestamp) -> String {
+    let nanos = timestamp.subsec_nanosecond();
+    let precision = if nanos == 0 {
+        0
+    } else if nanos % 1_000_000 == 0 {
+        3
+    } else if nanos % 1_000 == 0 {
+        6
+    } else {
+        9
+    };
+    format!(
+        "{:.*}",
+        precision,
+        timestamp.display_with_offset(Offset::UTC)
+    )
 }

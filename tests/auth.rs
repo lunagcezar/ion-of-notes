@@ -249,9 +249,9 @@ fn email_activity_requires_opt_in_and_an_authorized_relevant_comment() {
 
 #[test]
 fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
-    use chrono::{Duration, TimeZone, Utc};
     use ion_of_notes::auth::AccountProfile;
     use ion_of_notes::collab::{Access, Change, ChangeOp, Share};
+    use jiff::{SignedDuration as Duration, Timestamp};
 
     let database = common::temp_path("weekly-digest", "sqlite3");
     let store = SqliteStore::open(&database).unwrap();
@@ -319,10 +319,10 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
     assert_eq!(profile.followed_pages, ["p-home"]);
     assert!(!profile.email_notifications);
 
-    let due = Utc.with_ymd_and_hms(2026, 12, 14, 8, 0, 0).unwrap();
+    let due = "2026-12-14T08:00:00Z".parse::<Timestamp>().unwrap();
     let mut fixture = serde_json::to_value(store.load_collab().unwrap().unwrap()).unwrap();
     fixture["weekly_digests"][&guest.id] = serde_json::json!({
-        "start": (due - Duration::days(6)).timestamp(), "due": due.timestamp(),
+        "start": (due - Duration::from_hours(6 * 24)).as_second(), "due": due.as_second(),
     });
     fixture["page_update_digests"][&guest.id] = fixture["weekly_digests"][&guest.id].clone();
     let mut collab: CollabState = serde_json::from_value(fixture).unwrap();
@@ -339,7 +339,7 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
         page_id: page.into(),
         actor: actor.into(),
         op: ChangeOp::Update,
-        occurred_at: Some((due - Duration::hours(1)).timestamp()),
+        occurred_at: Some((due - Duration::from_hours(1)).as_second()),
     };
     collab.changes = [
         entry(1, "p-home", "m-owner"),
@@ -368,7 +368,7 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
     let mut server = make_server(collab);
     assert!(
         server
-            .claim_weekly_digest(due - Duration::seconds(1))
+            .claim_weekly_digest(due - Duration::from_secs(1))
             .unwrap()
             .is_none()
     );
@@ -385,7 +385,7 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
 
     let mut server = make_server(store.load_collab().unwrap().unwrap());
     let retry = server
-        .claim_weekly_digest(due + Duration::minutes(5))
+        .claim_weekly_digest(due + Duration::from_mins(5))
         .unwrap()
         .unwrap();
     assert_eq!(retry.idempotency_key, first.idempotency_key);
@@ -393,13 +393,13 @@ fn weekly_digest_filters_activity_and_keeps_a_stable_retry_across_restart() {
     server.complete_weekly_digest(&retry).unwrap();
     assert!(
         server
-            .claim_weekly_digest(due + Duration::hours(1))
+            .claim_weekly_digest(due + Duration::from_hours(1))
             .unwrap()
             .is_none()
     );
     assert!(
         server
-            .claim_weekly_digest(due + Duration::days(7))
+            .claim_weekly_digest(due + Duration::from_hours(7 * 24))
             .unwrap()
             .is_none()
     );
@@ -646,7 +646,7 @@ fn session_table_stores_hashes_not_raw_tokens() {
         token_hash: hash.clone(),
         member_id: "m-owner".to_string(),
         created_at: now_iso(),
-        expires_at: (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(),
+        expires_at: (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24)).to_string(),
     };
     store.save_session(&session).expect("save");
     assert!(store.find_session(&hash).expect("find").is_some());
@@ -782,7 +782,7 @@ fn resolved_sessions_are_cached_and_invalidated_on_logout() {
             token_hash: hash_token(token),
             member_id: collab.owner_id(),
             created_at: now_iso(),
-            expires_at: (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339(),
+            expires_at: (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1)).to_string(),
         })
         .expect("session");
     let server =

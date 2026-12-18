@@ -264,7 +264,7 @@ pub(in crate::server) fn configure_resend(server: &Arc<Mutex<WorkspaceServer>>) 
             if std::time::Instant::now() >= check_at {
                 let delivery = {
                     let mut server = server.lock_or_log();
-                    let now = chrono::Utc::now();
+                    let now = jiff::Timestamp::now();
                     match server.claim_weekly_digest(now) {
                         Ok(None) => server.claim_page_update_digest(now),
                         delivery => delivery,

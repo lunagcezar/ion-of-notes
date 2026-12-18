@@ -279,7 +279,9 @@ fn render_mention_menu(
     }
     ui.separator();
     if ui.button(i18n::t("today")).clicked() {
-        let today = chrono::Local::now().format("%Y-%m-%d");
+        let today = jiff::Timestamp::now()
+            .to_zoned_datetime(jiff::tz::TimeZone::system())
+            .date();
         commands.push(set_input(format!("{input} @{today} ")));
         ui.close();
     }

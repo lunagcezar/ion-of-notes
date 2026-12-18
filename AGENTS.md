@@ -52,7 +52,7 @@ and in `docs/adr-002-architecture-guidelines.md`.
 | Remote desktop   | ureq REST + tokio-tungstenite WS    | Remembered session + background connect (spec-055)   |
 | Windows ACL      | windows-sys (target-specific)       | Owner-only DACL for `remote-session.json` (spec-127) |
 | Deployment       | Docker multi-stage + Compose + Caddy | `ion-of-notes-server`, production TLS stack, secrets, `/ready`, `/metrics` (specs 050-056) |
-| IDs / time       | `uuid` (v4), `chrono`               | Stable page/block ids and display timestamps        |
+| IDs / time       | `uuid` (v4), `jiff`                 | Stable page/block ids and display timestamps        |
 | Tests            | `cargo test` (integration crates)   | One file per module in `tests/`, no external framework |
 
 Dependencies are kept deliberately small. No web view and no browser engine.

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 324: Clear the ten remaining RustSec warnings through dependency replacements. Normalize AVIF imports with a bounded decoder and preserve Yjs compatibility with the patched Yrs.
+
 - Spec 323: Skip the GitLab Cargo cache in documentation checks and upgrade the PDF and XML import dependencies to patched versions.
 
 - Spec 322: Add the deep-code-review skill and its standard review report format.

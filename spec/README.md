@@ -334,6 +334,7 @@ Status vocabulary:
 | [289](spec-289-recovery-interaction-visual-matrix.md) | Expand the visual matrix to recovery and interaction flows | implemented | See `CHANGELOG.md` and the spec |
 | [290](spec-290-review-and-performance-docs-consolidation.md) | Consolidate review history and performance results | implemented | See `CHANGELOG.md` and the spec |
 | [323](spec-323-gitlab-quality-and-security.md) | Restore the GitLab quality and security jobs | implemented | See `CHANGELOG.md` and the spec |
+| [324](spec-324-rustsec-dependency-maintenance.md) | Clear the remaining RustSec dependency warnings | implemented | Strict audit and dependency compatibility checks |
 
 ## 3. Work status
 

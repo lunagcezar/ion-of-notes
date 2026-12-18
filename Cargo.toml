@@ -12,12 +12,12 @@ default-run = "ion-of-notes"
 default = ["desktop"]
 desktop = [
     "spelling",
-    "dep:chrono-tz",
     "dep:eframe",
     "dep:egui",
     "dep:egui_material_icons",
-    "dep:emoji",
     "dep:image",
+    "dep:zenavif",
+    "dep:zenpixels-convert",
     "dep:resvg",
     "dep:rfd",
     "dep:arboard",
@@ -25,9 +25,10 @@ desktop = [
     "dep:zip",
     "dep:csv",
     "dep:html2text",
-    "dep:pdf-extract",
+    "dep:lopdf",
     "dep:quick-xml",
     "dep:raw-window-handle",
+    "dep:winit",
 ]
 spelling = ["dep:spellbook", "dep:unicode-segmentation"]
 # Optional external stores (spec-137). Enable with `--features postgres,redis`.
@@ -36,10 +37,19 @@ redis = ["dep:redis"]
 external = ["postgres", "redis"]
 
 [dependencies]
-eframe = { version = "0.37", optional = true }
+eframe = { version = "0.37", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "links",
+    "system_fonts",
+    "wayland",
+    "web_screen_reader",
+    "wgpu",
+    "x11",
+], optional = true }
 egui = { version = "0.37", optional = true }
 egui_material_icons = { version = "0.9", default-features = false, features = ["outline", "filled"], optional = true }
-emoji = { version = "0.2", features = ["pt"], optional = true }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 spellbook = { version = "0.4.2", optional = true }
@@ -49,19 +59,19 @@ image = { version = "0.25", default-features = false, features = [
     "jpeg",
     "gif",
     "webp",
-    "avif",
 ], optional = true }
+zenavif = { version = "0.2", default-features = false, optional = true }
+zenpixels-convert = { version = "0.6.2", default-features = false, features = ["hdr-transfers"], optional = true }
 resvg = { version = "0.50", optional = true }
 rfd = { version = "0.18", optional = true }
 arboard = { version = "3.7", optional = true }
 flate2 = { version = "1.1", optional = true }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-chrono-tz = { version = "0.10", features = ["serde"], optional = true }
+jiff = { version = "1.1.1", features = ["tzdb-bundle-always"] }
 hmac = "0.12"
 sha2 = "0.10"
-rust-i18n = "3"
+rust-i18n = "4.2.4"
 axum = { version = "0.8.9", features = ["ws"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync"] }
 tower = { version = "0.5.3", features = ["util"] }
@@ -74,15 +84,27 @@ futures-util = "0.3.34"
 tokio-tungstenite = "0.29.0"
 ureq = { version = "3.5.1", features = ["rustls"] }
 webpush = "0.1"
-yrs = "0.28.1"
+yrs = { version = "0.28.2", path = "vendor/yrs" }
 base64 = "0.23.1"
 postgres = { version = "0.19", optional = true }
 redis = { version = "0.32", optional = true }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 csv = { version = "1.4", optional = true }
 html2text = { version = "0.16", optional = true }
-pdf-extract = { version = "0.12.1", optional = true }
+lopdf = { version = "0.48", default-features = false, optional = true }
 quick-xml = { version = "0.41", optional = true }
+
+# The desktop draws its own title bar. Keep Wayland and the Adwaita frame
+# without linking its title font renderer.
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+winit = { version = "0.30.13", default-features = false, features = [
+    "wayland-csd-adwaita-notitle",
+    "wayland-dlopen",
+], optional = true }
+
+[patch.crates-io]
+# AccessKit's released Unix adapter still depends on zbus 5.
+accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", rev = "111548494b3af0ad2700359b4d59de4c6a74fabd" }
 
 # Windows-only: session-file DACL and native file drag coordinates.
 [target.'cfg(windows)'.dependencies]

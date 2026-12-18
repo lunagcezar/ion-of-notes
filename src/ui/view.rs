@@ -111,7 +111,7 @@ impl SettingsView {
             value,
             self.time_format,
             self.device.date_style,
-            self.device.time_zone,
+            self.device.time_zone.clone(),
         )
     }
 }

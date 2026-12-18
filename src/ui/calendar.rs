@@ -1,7 +1,10 @@
 //! Date grid and month navigation for the desktop database calendar.
 
 use crate::model::Page;
-use chrono::{DateTime, Datelike, Days, Months, NaiveDate};
+use jiff::{
+    Timestamp, ToSpan,
+    civil::{Date, Weekday},
+};
 
 use super::constants::{FONT_CAPTION, SPACE_4, SPACE_8, SPACE_48};
 use super::palette::Palette;
@@ -9,44 +12,38 @@ use super::widgets::{ButtonStyle, action_button};
 use egui_material_icons::icons::{ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT};
 
 /// Visible days in a six-week calendar grid, including adjacent months.
-pub fn calendar_days(date: NaiveDate, monday_first: bool) -> [NaiveDate; 42] {
-    let first = date.with_day(1).unwrap_or(date);
+pub fn calendar_days(date: Date, monday_first: bool) -> [Date; 42] {
+    let first = date.first_of_month();
     let offset = if monday_first {
-        first.weekday().num_days_from_monday()
+        first.weekday().since(Weekday::Monday)
     } else {
-        first.weekday().num_days_from_sunday()
+        first.weekday().since(Weekday::Sunday)
     };
     std::array::from_fn(|index| {
         let delta = index as i64 - i64::from(offset);
-        if delta < 0 {
-            first
-                .checked_sub_days(Days::new(delta.unsigned_abs()))
-                .unwrap_or(NaiveDate::MIN)
-        } else {
-            first
-                .checked_add_days(Days::new(delta as u64))
-                .unwrap_or(NaiveDate::MAX)
-        }
+        first
+            .checked_add(delta.days())
+            .unwrap_or(if delta < 0 { Date::MIN } else { Date::MAX })
     })
 }
 
 pub(super) fn render(
     ui: &mut egui::Ui,
     page: &Page,
-    today: NaiveDate,
+    today: Date,
     monday_first: bool,
     palette: &Palette,
 ) {
     let id = ui.scope_id().with(("calendar_month", &page.id));
     let mut month = ui
         .data(|data| data.get_temp(id))
-        .unwrap_or_else(|| today.with_day(1).unwrap_or(today));
+        .unwrap_or_else(|| today.first_of_month());
     ui.horizontal(|ui| {
         if action_button(ui, "", ButtonStyle::Small, Some(ICON_CHEVRON_LEFT), palette)
             .on_hover_text("Previous month")
             .clicked()
         {
-            month = month.checked_sub_months(Months::new(1)).unwrap_or(month);
+            month = month.checked_sub(1.month()).unwrap_or(month);
         }
         if action_button(
             ui,
@@ -58,11 +55,11 @@ pub(super) fn render(
         .on_hover_text("Next month")
         .clicked()
         {
-            month = month.checked_add_months(Months::new(1)).unwrap_or(month);
+            month = month.checked_add(1.month()).unwrap_or(month);
         }
-        ui.strong(month.format("%B %Y").to_string());
+        ui.strong(month.strftime("%B %Y").to_string());
         if action_button(ui, "Today", ButtonStyle::Small, None, palette).clicked() {
-            month = today.with_day(1).unwrap_or(today);
+            month = today.first_of_month();
         }
     });
     ui.data_mut(|data| data.insert_temp(id, month));
@@ -70,16 +67,14 @@ pub(super) fn render(
     let mut rows = std::collections::BTreeMap::<_, Vec<_>>::new();
     for row in &page.rows {
         let due = row.due.trim();
-        let day = NaiveDate::parse_from_str(due, "%Y-%m-%d")
+        let day = due
+            .parse::<Date>()
             .ok()
             .or_else(|| {
-                DateTime::parse_from_rfc3339(due)
-                    .ok()
-                    .map(|instant| instant.date_naive())
+                due.parse::<Timestamp>().ok()?;
+                due.get(..10)?.parse::<Date>().ok()
             })
-            .or_else(|| {
-                NaiveDate::parse_from_str(&format!("{due} {}", today.year()), "%b %d %Y").ok()
-            });
+            .or_else(|| Date::strptime("%b %d %Y", format!("{due} {}", today.year())).ok());
         if let Some(day) = day {
             rows.entry(day).or_default().push(row.name.as_str());
         }
