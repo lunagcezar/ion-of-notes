@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 314: Move editor feedback to notifications and retain retry actions for save failures.
+
 - Spec 313: Accept native image drops that arrive without a pointer position.
 
 - Spec 312: Add image captions, comments, crop, download and an expanded viewer with zoom and pan.

@@ -1041,10 +1041,11 @@ fn save_failure_keeps_document_content_and_retry_accessible() {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut failed = render(vec![]);
     loop {
-        let found = failed
-            .shapes
-            .iter()
-            .any(|shape| text_rect(&shape.shape, "Local changes could not be saved.").is_some());
+        let found = failed.shapes.iter().any(|shape| {
+            text_rect(&shape.shape, "Local changes could not be saved.").is_some_and(|text| {
+                screen.contains_rect(text) && shape.clip_rect.contains_rect(text)
+            })
+        });
         if found {
             break;
         }
@@ -1055,7 +1056,10 @@ fn save_failure_keeps_document_content_and_retry_accessible() {
         failed = render(vec![]);
         std::thread::yield_now();
     }
-    visible_text(&failed, screen, "Local changes could not be saved.");
+    assert!(
+        visible_text(&failed, screen, "Local changes could not be saved.").top()
+            > screen.center().y
+    );
     visible_text(&failed, screen, "Editable document failed save");
     visible_text(&failed, screen, "Projects");
     let nodes = failed.platform_output.accesskit_update.unwrap().nodes;

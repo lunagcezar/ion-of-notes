@@ -1455,7 +1455,6 @@ impl eframe::App for NotionApp {
         );
 
         let mut recovery_action = None;
-        let mut retry_catalog = false;
         let workspace_mut = &mut self.workspace;
         if let Some(page_id) = view.discussion_page.clone() {
             egui::Panel::right("discussion_peek")
@@ -1487,33 +1486,8 @@ impl eframe::App for NotionApp {
                     &self.storage_mode,
                     self.recovery_message.as_deref(),
                 );
-                self.saves.local.render(
-                    ui,
-                    &palette,
-                    self.saves.request_error.is_none()
-                        && self.session.catalog().save_error().is_none(),
-                );
-                if self.saves.request_error.is_some() {
-                    ui.label(crate::i18n::ui_text("Could not save all edits. Retrying."));
-                }
-                if let Some(error) = self.session.catalog().save_error() {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(crate::i18n::ui_text(
-                            "Could not save the local workspace catalog.",
-                        ));
-                        retry_catalog = ui
-                            .button(crate::i18n::ui_text("Retry catalog save"))
-                            .on_hover_text(error)
-                            .clicked();
-                    });
-                }
                 render_content(ui, workspace_mut, &view, &palette, &mut commands);
             });
-
-        if retry_catalog {
-            self.session.catalog_mut().submit_retry();
-            ctx.request_repaint();
-        }
 
         // A block drag ends on pointer release anywhere, not only over the
         // six-dot handle. Releasing outside a block cancels the move.
@@ -1596,6 +1570,7 @@ impl eframe::App for NotionApp {
         if view.grid_menu_open {
             render_grid_menu(&ctx, &palette, &mut commands);
         }
+        self.collect_editor_notifications();
         self.notifications.render(
             &ctx,
             &self.workspace,
@@ -1636,6 +1611,7 @@ impl eframe::App for NotionApp {
         let editor_interaction = text_input_active
             || ctx.input(|input| input.pointer.any_down() || input.pointer.any_click());
         self.apply_commands(commands, &ctx, frame_before, editor_interaction);
+        self.render_save_feedback(&ctx, &palette);
         if let Some(action) = recovery_action {
             self.apply_recovery_action(action);
         }

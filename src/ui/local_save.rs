@@ -117,7 +117,15 @@ impl LocalSave {
         self.saved = false;
     }
 
-    pub(super) fn render(&mut self, ui: &mut egui::Ui, palette: &Palette, show_saved: bool) {
+    pub(super) fn take_saved(&mut self) -> bool {
+        std::mem::take(&mut self.saved)
+    }
+
+    pub(super) fn has_feedback(&self) -> bool {
+        self.is_saving() || self.failure.is_some()
+    }
+
+    pub(super) fn render(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         if self.is_saving() {
             ui.label(crate::i18n::ui_text("Saving local changes…"));
         } else if let Some(detail) = &self.failure {
@@ -137,8 +145,6 @@ impl LocalSave {
                 self.retry_requested = true;
                 ui.ctx().request_repaint();
             }
-        } else if self.saved && show_saved {
-            ui.label(crate::i18n::ui_text("Local changes saved."));
         }
     }
 }
