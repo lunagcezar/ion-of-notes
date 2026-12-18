@@ -4296,6 +4296,8 @@ fn structural_save_keeps_frames_responsive_and_close_has_a_deadline() {
         egui::Event::Text("Workspace after the edit".into()),
     ]);
     render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    // A newly opened toast measures its content before egui paints it.
+    render(vec![]);
     let saving = render(vec![]);
     preview_text(&saving, "Saving local changes…");
     let read_catalog = || -> WorkspaceCatalog {
