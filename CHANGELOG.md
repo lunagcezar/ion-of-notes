@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 338: Add missing English, Brazilian Portuguese and Esperanto translations for sidebar menu terms and route sidebar menu labels through the locale catalog.
+
 - Spec 337: Hide sidebar sections already present in the active tab from the Add section menu and prevent duplicate section additions.
 
 - Spec 336: Put the new preset name and Optional/Default dropdown side by side in the shared button-group row and align the icon picker height.

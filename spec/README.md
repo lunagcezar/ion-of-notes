@@ -348,6 +348,7 @@ Status vocabulary:
 | [335](spec-335-people-role-dropdown-and-dropdown-sections.md) | Use shared dropdown style for People roles and add dropdown sections | implemented | Muted section captions and optional trailing separators |
 | [336](spec-336-preset-editor-row-alignment.md) | Align preset name, classification and icon picker in one group row | implemented | Side-by-side preset controls with shared group height |
 | [337](spec-337-hide-already-added-sidebar-sections.md) | Hide already-added sections from Add section menu | implemented | Active-tab filtering and duplicate guard |
+| [338](spec-338-translate-sidebar-menu-and-new-terms.md) | Translate sidebar menu and newly surfaced terms | implemented | Missing en/pt-BR/eo keys and localized sidebar menu labels |
 
 ## 3. Work status
 

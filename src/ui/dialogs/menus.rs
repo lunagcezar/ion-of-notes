@@ -360,14 +360,14 @@ pub(crate) fn render_sidebar_menu(
                 .max_height((screen.bottom() - pos.y - SPACE_14).max(150.0))
                 .show(ui, |ui| {
                     ui.set_width(POPOVER_SIDEBAR_WIDTH);
-                    let title = match menu {
+                    let title = crate::i18n::ui_text(match menu {
                         SidebarMenu::Shortcut => "Add shortcut",
                         SidebarMenu::Section => "Add section",
                         SidebarMenu::RowSettings { .. } => "Row settings",
                         SidebarMenu::Tab(_) => "Sidebar tab",
                         SidebarMenu::RenameTab(_) => "Rename tab",
                         SidebarMenu::AddTab => "Add tab",
-                    };
+                    });
                     ui.label(
                         egui::RichText::new(title)
                             .size(FONT_CAPTION)
@@ -397,7 +397,13 @@ pub(crate) fn render_sidebar_menu(
                                 query.is_empty() || label.to_lowercase().contains(&query)
                             };
                             if matches("New page")
-                                && menu_button(ui, "New page", "Ctrl+N", palette).clicked()
+                                && menu_button(
+                                    ui,
+                                    &crate::i18n::ui_text("New page"),
+                                    "Ctrl+N",
+                                    palette,
+                                )
+                                .clicked()
                             {
                                 commands.push(Command::NewPage(None));
                                 commands.push(Command::CloseSidebarMenu);
@@ -406,7 +412,7 @@ pub(crate) fn render_sidebar_menu(
                                 ["New chat", "New meeting note", "New database", "New agent"]
                             {
                                 if matches(label) {
-                                    menu_button(ui, label, "soon", palette);
+                                    menu_button(ui, &crate::i18n::ui_text(label), "soon", palette);
                                 }
                             }
                             ui.separator();
@@ -415,7 +421,10 @@ pub(crate) fn render_sidebar_menu(
                                 ("Library", "nav:library"),
                                 ("Inbox", "nav:inbox"),
                             ] {
-                                if matches(label) && menu_button(ui, label, "", palette).clicked() {
+                                let display = crate::i18n::ui_text(label);
+                                if (matches(label) || matches(&display))
+                                    && menu_button(ui, &display, "", palette).clicked()
+                                {
                                     commands.push(Command::AddSidebarShortcut(
                                         id.to_string(),
                                         label.to_string(),
@@ -425,7 +434,7 @@ pub(crate) fn render_sidebar_menu(
                             }
                             ui.separator();
                             ui.label(
-                                egui::RichText::new("Pages")
+                                egui::RichText::new(crate::i18n::ui_text("Pages"))
                                     .size(FONT_MICRO)
                                     .color(palette.muted),
                             );
@@ -481,9 +490,10 @@ pub(crate) fn render_sidebar_menu(
                                 ("Developer", crate::model::SidebarSectionSource::Custom),
                             ];
                             for (label, source) in items {
+                                let display = crate::i18n::ui_text(label);
                                 if !layout.has_section(label, *source)
-                                    && matches(label)
-                                    && menu_button(ui, label, "", palette).clicked()
+                                    && (matches(label) || matches(&display))
+                                    && menu_button(ui, &display, "", palette).clicked()
                                 {
                                     commands.push(Command::AddSidebarSection(
                                         (*label).to_string(),
@@ -573,11 +583,11 @@ pub(crate) fn render_sidebar_menu(
                                     && menu_button(
                                         ui,
                                         &tab.title,
-                                        if preset.is_default {
+                                        &crate::i18n::ui_text(if preset.is_default {
                                             "Default"
                                         } else {
                                             "Optional"
-                                        },
+                                        }),
                                         palette,
                                     )
                                     .clicked()
@@ -930,7 +940,7 @@ fn sidebar_row_menu(
     };
     for (label, command) in ["Move up", "Move down"].into_iter().zip(moves) {
         if let Some(command) = command
-            && menu_button(ui, label, "", palette).clicked()
+            && menu_button(ui, &crate::i18n::ui_text(label), "", palette).clicked()
         {
             perform(Command::Sidebar(command));
         }
@@ -994,11 +1004,11 @@ fn sidebar_row_menu(
     }
     if menu_button(
         ui,
-        if shortcut.is_some() {
+        &crate::i18n::ui_text(if shortcut.is_some() {
             "Remove shortcut"
         } else {
             "Remove section"
-        },
+        }),
         "",
         palette,
     )

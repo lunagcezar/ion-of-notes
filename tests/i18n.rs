@@ -139,6 +139,61 @@ fn desktop_ui_literals_have_explicit_keys_in_all_locales() {
 }
 
 #[test]
+fn sidebar_menu_terms_exist_and_translate_in_all_locales() {
+    let _guard = LOCALE.lock().unwrap();
+    let en = keys("locales/en.yml");
+    let pt = keys("locales/pt-BR.yml");
+    let eo = keys("locales/eo.yml");
+    for key in [
+        "ui_add_shortcut",
+        "ui_add_section",
+        "ui_row_settings",
+        "ui_add_tab",
+        "ui_new_page",
+        "ui_new_chat",
+        "ui_new_meeting_note",
+        "ui_new_database",
+        "ui_new_agent",
+        "ui_pages",
+        "ui_library",
+        "ui_settings",
+        "ui_inbox",
+        "ui_sidebar_tab",
+        "ui_rename_tab",
+        "ui_favorites",
+        "ui_private",
+        "ui_shared",
+        "ui_recents",
+        "ui_blank_section",
+        "ui_pinned",
+        "ui_chats",
+        "ui_agents",
+        "ui_upcoming_events",
+        "ui_ai_meeting_notes",
+        "ui_developer",
+        "ui_default",
+        "ui_optional",
+        "ui_move_up",
+        "ui_move_down",
+        "ui_remove_shortcut",
+        "ui_remove_section",
+    ] {
+        assert!(en.contains(key), "missing en {key}");
+        assert!(pt.contains(key), "missing pt-BR {key}");
+        assert!(eo.contains(key), "missing eo {key}");
+    }
+    i18n::set_locale("pt-BR");
+    assert_eq!(i18n::ui_text("Blank section"), "Seção em branco");
+    assert_eq!(i18n::ui_text("Pinned"), "Fixadas");
+    assert_eq!(i18n::ui_text("Add section"), "Adicionar seção");
+    assert_eq!(i18n::ui_text("Favorites"), "Favoritos");
+    i18n::set_locale("eo");
+    assert_eq!(i18n::ui_text("Rename tab"), "Renomi langeton");
+    assert_eq!(i18n::ui_text("Upcoming events"), "Venontaj eventoj");
+    i18n::set_locale("en");
+}
+
+#[test]
 fn dynamic_operation_messages_translate_in_all_locales() {
     let _guard = LOCALE.lock().unwrap();
     for locale in ["en", "pt-BR", "eo"] {
