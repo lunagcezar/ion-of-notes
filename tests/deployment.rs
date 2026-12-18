@@ -139,6 +139,7 @@ fn upstream_dependencies_track_their_advisory_exceptions() {
 fn release_workflow_publishes_checksums_after_both_platforms() {
     let workflow = read(".github/workflows/release.yml");
     assert!(workflow.contains("tags:"));
+    assert!(workflow.contains("vendor/dictionaries"));
     assert!(workflow.contains("needs: [linux-server, windows]"));
     assert!(workflow.contains("sha256sum"));
     assert!(workflow.contains("SHA256SUMS"));

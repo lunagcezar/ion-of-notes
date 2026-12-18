@@ -34,7 +34,9 @@ impl BundledDictionary {
             && let Some(bin) = executable.parent()
         {
             roots.push(bin.join("dictionaries"));
+            roots.push(bin.join("vendor").join("dictionaries"));
             roots.push(bin.join("../share/ion-of-notes/dictionaries"));
+            roots.push(bin.join("../share/ion-of-notes/vendor/dictionaries"));
         }
         roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("vendor/dictionaries"));
         let folder = roots

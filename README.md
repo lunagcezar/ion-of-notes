@@ -210,7 +210,9 @@ against local storage.
 ### Set up spell checking
 
 1. Open **Settings → Features → Dictionaries** to browse and enable the
-   [bundled dictionaries](vendor/dictionaries/README.md).
+   [bundled dictionaries](vendor/dictionaries/README.md). The bundled
+   dictionary matching the interface language is enabled on first use; an
+   explicit empty selection is preserved.
 2. To add another language, choose **Add dictionary…** and select a matching
    UTF-8 Hunspell `.aff` and `.dic` pair. Each file can be up to 32 MiB. Enter
    a display name and language code, such as `English` and `en-us`. The app

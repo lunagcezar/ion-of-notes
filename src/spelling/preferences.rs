@@ -68,6 +68,8 @@ pub struct DictionaryPreference {
 pub struct DictionaryPreferences {
     pub entries: Vec<DictionaryPreference>,
     bundled: BTreeSet<String>,
+    #[serde(default)]
+    defaults_initialized: bool,
 }
 
 impl<'de> Deserialize<'de> for DictionaryPreferences {
@@ -79,43 +81,82 @@ impl<'de> Deserialize<'de> for DictionaryPreferences {
                 entries: Vec<DictionaryPreference>,
                 #[serde(default)]
                 bundled: BTreeSet<String>,
+                #[serde(default)]
+                defaults_initialized: bool,
             },
             Entries(Vec<DictionaryPreference>),
             Legacy(BTreeMap<PathBuf, bool>),
         }
-        let entries = match SavedDictionaries::deserialize(deserializer)? {
-            SavedDictionaries::Current { entries, bundled } => {
-                return Ok(Self { entries, bundled });
-            }
-            SavedDictionaries::Entries(entries) => entries,
-            SavedDictionaries::Legacy(paths) => paths
-                .into_iter()
-                .map(|(aff, enabled)| {
-                    let name = aff
-                        .file_stem()
-                        .unwrap_or(aff.as_os_str())
-                        .to_string_lossy()
-                        .into_owned();
-                    DictionaryPreference {
-                        source: DictionarySource {
-                            name,
-                            code: String::new(),
-                            dic: aff.with_extension("dic"),
-                            aff,
-                        },
-                        enabled,
-                    }
-                })
-                .collect(),
-        };
+        let (entries, bundled, defaults_initialized) =
+            match SavedDictionaries::deserialize(deserializer)? {
+                SavedDictionaries::Current {
+                    entries,
+                    bundled,
+                    defaults_initialized,
+                } => {
+                    return Ok(Self {
+                        entries,
+                        bundled,
+                        defaults_initialized,
+                    });
+                }
+                SavedDictionaries::Entries(entries) => (entries, BTreeSet::new(), false),
+                SavedDictionaries::Legacy(paths) => {
+                    let explicit = !paths.is_empty();
+                    let entries = paths
+                        .into_iter()
+                        .map(|(aff, enabled)| {
+                            let name = aff
+                                .file_stem()
+                                .unwrap_or(aff.as_os_str())
+                                .to_string_lossy()
+                                .into_owned();
+                            DictionaryPreference {
+                                source: DictionarySource {
+                                    name,
+                                    code: String::new(),
+                                    dic: aff.with_extension("dic"),
+                                    aff,
+                                },
+                                enabled,
+                            }
+                        })
+                        .collect();
+                    (entries, BTreeSet::new(), explicit)
+                }
+            };
         Ok(Self {
             entries,
-            bundled: BTreeSet::new(),
+            bundled,
+            defaults_initialized,
         })
     }
 }
 
 impl DictionaryPreferences {
+    /// Preferences with the bundled dictionary for the interface language
+    /// enabled on first use.
+    pub fn default_for_language(language: &str) -> Self {
+        let mut preferences = Self::default();
+        preferences.migrate_default_for_language(language);
+        preferences
+    }
+
+    /// Enable the bundled dictionary matching the interface language once.
+    /// Existing preferences, including an explicit empty selection, are kept.
+    pub fn migrate_default_for_language(&mut self, language: &str) -> bool {
+        if self.defaults_initialized {
+            return false;
+        }
+        self.defaults_initialized = true;
+        if !self.entries.is_empty() || !self.bundled.is_empty() {
+            return false;
+        }
+        let Some(locale) = default_bundled_locale(language) else {
+            return false;
+        };
+        self.set_bundled_enabled(locale, true)
+    }
     pub fn bundled_enabled(&self, locale: &str) -> bool {
         self.bundled.contains(locale)
     }
@@ -227,6 +268,44 @@ impl DictionaryPreferences {
         );
         (!failures.is_empty()).then(|| failures.join("\n"))
     }
+}
+
+pub(super) fn default_bundled_locale(language: &str) -> Option<&'static str> {
+    let language = language.trim();
+    if language.is_empty() {
+        return None;
+    }
+    let dictionaries = bundled_dictionaries();
+    if let Some(item) = dictionaries
+        .iter()
+        .find(|item| item.locale.eq_ignore_ascii_case(language))
+    {
+        return Some(item.locale.as_str());
+    }
+    let alias = match language.to_ascii_lowercase().as_str() {
+        "en" => "en-US",
+        "pt" => "pt-BR",
+        _ => "",
+    };
+    if !alias.is_empty()
+        && let Some(item) = dictionaries.iter().find(|item| item.locale == alias)
+    {
+        return Some(item.locale.as_str());
+    }
+    let prefix = language
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    dictionaries
+        .iter()
+        .find(|item| {
+            item.locale
+                .split('-')
+                .next()
+                .is_some_and(|locale| locale.eq_ignore_ascii_case(&prefix))
+        })
+        .map(|item| item.locale.as_str())
 }
 
 pub(super) fn read_dictionary(path: &Path) -> Result<String, String> {

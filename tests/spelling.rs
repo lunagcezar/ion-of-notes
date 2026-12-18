@@ -31,6 +31,25 @@ fn bundled_dictionaries_are_usable_and_separate_from_custom_sources() {
 }
 
 #[test]
+fn default_dictionaries_follow_the_interface_language_and_migrate_once() {
+    for (language, locale) in [("en", "en-US"), ("pt-BR", "pt-BR"), ("eo", "eo")] {
+        let preferences = DictionaryPreferences::default_for_language(language);
+        assert!(preferences.bundled_enabled(locale), "{language}");
+        assert!(!preferences.load().0.is_empty(), "{language}");
+    }
+
+    let mut legacy: DictionaryPreferences = serde_json::from_str("[]").unwrap();
+    assert!(legacy.migrate_default_for_language("pt-BR"));
+    assert!(legacy.bundled_enabled("pt-BR"));
+    assert!(!legacy.migrate_default_for_language("en"));
+    assert!(legacy.bundled_enabled("pt-BR"));
+    assert!(!legacy.bundled_enabled("en-US"));
+    legacy.set_bundled_enabled("pt-BR", false);
+    assert!(!legacy.migrate_default_for_language("pt-BR"));
+    assert!(!legacy.bundled_enabled("pt-BR"));
+}
+
+#[test]
 fn bundled_dictionary_data_matches_its_provenance_manifest() {
     use sha2::{Digest, Sha256};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/dictionaries");

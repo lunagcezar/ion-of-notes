@@ -509,6 +509,7 @@ impl IonOfNotesApp {
         crate::i18n::set_locale(&initial_locale);
         let language = crate::i18n::current_locale();
         device.language = language.clone();
+        device.dictionaries.migrate_default_for_language(&language);
         if storage_mode == DesktopStorageMode::Persistent {
             DesktopSession::prepare(&mut client);
         }

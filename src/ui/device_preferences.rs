@@ -85,15 +85,21 @@ impl Default for DevicePreferences {
 impl DevicePreferences {
     pub(super) fn load() -> Self {
         let path = crate::store::data_path().with_file_name("desktop-preferences.json");
-        match crate::store::read_json(&path) {
-            Ok(preferences) => preferences,
+        let preferences: Self = match crate::store::read_json::<Self>(&path) {
+            Ok(mut preferences) => {
+                preferences
+                    .dictionaries
+                    .migrate_default_for_language(&preferences.language);
+                preferences
+            }
             Err(error) => {
                 if error.kind() != std::io::ErrorKind::NotFound {
                     tracing::warn!(%error, "could not read desktop preferences");
                 }
                 Self::default()
             }
-        }
+        };
+        preferences
     }
 
     pub(super) fn save(&self) -> std::io::Result<()> {
