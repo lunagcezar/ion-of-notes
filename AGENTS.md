@@ -83,6 +83,12 @@ for rounds of bug fixes and improvements based on feedback, screenshots, or
 review findings. Apply this repository's SDD and TDD rules when implementing
 those changes.
 
+Use [`$deep-code-review`](.agents/skills/deep-code-review/SKILL.md) when
+performing or standardizing a deep code review round written by another
+agent: it defines the required evidence, section order and report format.
+Reviews are read-only unless the user asks to record or implement findings;
+use `$project-review-delivery` to implement them afterwards.
+
 ## Development Methodology
 
 ### Spec-Driven Development (SDD)

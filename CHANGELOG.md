@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 322: Add the deep-code-review skill and its standard review report format.
+
 - Spec 321: Show the sign-in popup flow after logout and while choosing a self-hosted server.
 
 - Spec 320: Highlight empty blocks covered by a drag selection and delete them with Backspace.

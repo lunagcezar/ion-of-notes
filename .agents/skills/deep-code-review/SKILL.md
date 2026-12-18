@@ -1,0 +1,42 @@
+---
+name: deep-code-review
+description: Produce deep, evidence-backed code review rounds in the project's standard review report format, comparing a reviewed commit with the previous round and documenting findings, benchmarks, tests, roadmap and verdict. Use when asked to review code deeply, write a review round, or standardize a review produced by another agent. Not for implementing review feedback; use $project-review-delivery for that.
+---
+
+# Deep code review round
+
+Read [references/review-format.md](references/review-format.md) before writing the report.
+
+## Establish the review baseline
+
+- Identify the reviewed commit (or range), the previous reviewed commit, the specs covered and the diff size from git. Read `docs/review-response.md`, `docs/review-findings.md`, recent ADRs and the relevant specs to recover earlier findings, scores and pending proposals.
+- If the previous review baseline or score history is unavailable, say so and adapt the comparison tables to the evidence that exists. Never invent earlier scores or prior-round results.
+- Use the repository graph tools (Graphify, Serena, Code Review Graph) when they are available. If one is unavailable, state that and trace the code directly. Verify every conclusion in the current source; the graph may be stale.
+
+## Collect evidence
+
+- Run the project's standard test suite and record the exact command, counts, failures and exit code. Run optional benchmarks, native captures, smoke tests or external-store tests only when the review scope calls for them; list what was not run.
+- For each finding, separate `Reproduzido` from static inspection, benchmark evidence, architectural observation and documentation drift. A finding is `Reproduzido` only after a targeted test or command actually failed.
+- When a temporary investigative test is useful, build it against the public API in an isolated fixture, record the observed failure (expected versus actual), and remove the temporary file before finishing unless the user asked to keep it. Report that it was removed.
+- Cite real files with line references using repository-relative links. Keep code excerpts short and relevant; use tables or small text diagrams when they make the failure mode or contract clearer.
+- Do not modify production code, tests, docs or git history in a review-only request. Do not write tentative findings into the repository unless the user asks for that; later fixes belong to `$project-review-delivery` with specs, tests, `docs/review-response.md`, `docs/review-findings.md` and ADRs updated as applicable.
+- Propose specs in the roadmap using the next free numbers found in `spec/`. Label them as proposals, not implemented work, and note any earlier proposal that is missing from the checkout.
+- Write the report in the language the user requests. The canonical project format is Portuguese; keep identifiers, paths, commands, status labels and code verbatim.
+
+## Follow the report format
+
+Use the section order and tables in [references/review-format.md](references/review-format.md):
+
+1. Header metadata for the analyzed commit, previous review, specs, diff size, standard suite and any investigative test.
+2. Opening summary: overall evolution, main challenge, what was executed and what was not.
+3. Evolution scores table and maturity summary (only include review columns with real recorded scores).
+4. Verification of previous recommendations, including missing specs.
+5. Findings table with ID (`R<round>-NN`), problem, severity and evidence type.
+6. Deep dives for each affected area, with severity, status, relevant files, code/diagrams, scenario, observed result, scope limitation, recommendation and required tests.
+7. Performance, architecture, code quality, UI/UX, security and test strategy sections as applicable.
+8. Documentation updates actually made by the review (or explicitly none) and command checks such as `git diff --check`.
+9. Phased roadmap with proposed specs and priorities.
+10. "O que eu faria diferente nas próximas revisões" when a repeated review pattern calls for specialized review tracks.
+11. Final verdict with a round-summary table and prioritized recommendations.
+
+Keep every section proportional to the change being reviewed. Do not pad the report with generic advice, unverified claims or repeated findings. State clearly when a section was not evaluated.
