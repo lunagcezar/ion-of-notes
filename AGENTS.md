@@ -752,6 +752,26 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 - Do not run `opencode mcp auth` from the shell; the interactive flow must be completed through the `/mcps` interface.
 - Operational documentation: `README.md` and `docs/graphify.md`.
 
+## Serena MCP
+
+- Use Serena for symbol-level inspection and edits in the active checkout.
+  The local server entries are in `.codex/config.toml` and `opencode.json`.
+  `.serena/project.yml` enables the Rust language server. The Codex entry
+  loads when the repository is opened as a trusted project.
+- For cross-module questions, start with the Graphify workflow above. Use
+  Serena to verify the relevant definitions and references in the current
+  checkout before editing, particularly when the graph was indexed at a
+  different commit. Use Code Review Graph to inspect the diff and find
+  affected flows and tests when reviewing a multi-file change.
+- Prefer a semantic rename or edit for changes that cross symbol boundaries
+  when Serena is available. Read the resulting diff and run the relevant
+  tests. Use direct reads and patches for literal strings, configuration,
+  documentation, or when the MCP server or language server is unavailable.
+- Treat Serena results and memories as context. Confirm the active checkout
+  before edits, and use repository instructions as the source of project rules.
+- For another MCP client, see the
+  [official Serena project workflow](https://oraios.github.io/serena/02-usage/040_workflow.html).
+
 ## Commands
 
 | Command                                  | Purpose                                  |
