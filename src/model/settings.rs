@@ -196,6 +196,30 @@ impl SidebarPreset {
     pub fn tab(&self) -> Option<&SidebarTab> {
         self.layout.tabs.iter().find(|tab| tab.id == self.id)
     }
+
+    /// Whether this draft differs from the saved preset, or from the fresh
+    /// editor baseline when it has never been saved.
+    pub fn is_dirty(&self, saved: Option<&Self>) -> bool {
+        if let Some(saved) = saved {
+            return saved != self;
+        }
+        let baseline = Self {
+            id: self.id.clone(),
+            is_default: false,
+            layout: SidebarLayout {
+                tabs: vec![SidebarTab {
+                    id: self.id.clone(),
+                    title: "New preset".to_owned(),
+                    icon: None,
+                    preset_id: None,
+                }],
+                active_tab: self.id.clone(),
+                sections: Vec::new(),
+                shortcuts_initialized: true,
+            },
+        };
+        &baseline != self
+    }
 }
 
 impl SidebarLayout {

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 334: Gate Save changes/Cancel on dirty sidebar preset drafts and add shared button-group layout for consistent gaps and button heights.
+
 - Spec 333: Add a named horizontal gap between the sidebar tab list and preview columns without changing inner row spacing.
 
 - Spec 332: Standardize primary action buttons on one shared pill style and radius across settings and dialog helpers.

@@ -151,6 +151,9 @@ pub(crate) const TAB_BUTTON_PAD_X: f32 = SPACE_12;
 pub(crate) const TAB_BUTTON_PAD_Y: f32 = SPACE_6;
 pub(crate) const TAB_BUTTON_GAP: f32 = SPACE_8;
 pub(crate) const BUTTON_CONTENT_GAP: f32 = SPACE_6;
+/// Gap and shared height used when buttons are arranged as a group.
+pub(crate) const BUTTON_GROUP_GAP: f32 = SPACE_8;
+pub(crate) const BUTTON_GROUP_HEIGHT: f32 = TAB_BUTTON_HEIGHT;
 pub(crate) const ACTION_BUTTON_RADIUS: u8 = 8;
 pub(crate) const PEOPLE_ACTION_WIDTH: f32 = 160.0;
 pub(crate) const PEOPLE_DIALOG_WIDTH: f32 = 420.0;

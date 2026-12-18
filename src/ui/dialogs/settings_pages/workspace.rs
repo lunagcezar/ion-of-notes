@@ -612,9 +612,14 @@ fn render_sidebar_presets(
                                 ui.available_width(),
                             );
                         });
-                        if owner {
+                        let saved = ws
+                            .settings
+                            .sidebar_presets
+                            .iter()
+                            .find(|saved| saved.id == preset.id);
+                        if owner && preset.is_dirty(saved) {
                             ui.add_space(SPACE_8);
-                            ui.horizontal_wrapped(|ui| {
+                            crate::ui::widgets::button_group_row(ui, |ui| {
                                 let save = ui
                                     .add_enabled_ui(!tab.title.trim().is_empty(), |ui| {
                                         action_button(

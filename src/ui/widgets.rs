@@ -16,9 +16,9 @@ use crate::ui::constants::{
 
 mod controls;
 pub(super) use controls::{
-    ButtonStyle, action_button, animated_icon_tab, glyph_button, icon_button, labeled_icon_button,
-    menu_button, navigation_hint, paint_control_state, paint_focus_outline, tab_button,
-    tab_button_with_detail, tab_strip,
+    ButtonStyle, action_button, animated_icon_tab, button_group_column, button_group_row,
+    glyph_button, icon_button, labeled_icon_button, menu_button, navigation_hint,
+    paint_control_state, paint_focus_outline, tab_button, tab_button_with_detail, tab_strip,
 };
 
 mod forms;

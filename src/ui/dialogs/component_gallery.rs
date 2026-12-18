@@ -9,9 +9,9 @@ use crate::ui::constants::{SETTINGS_FIELD_WIDTH, SPACE_16, SPACE_24, SPACE_28};
 use crate::ui::icons::{draw_page, draw_search};
 use crate::ui::palette::{Palette, apply_theme};
 use crate::ui::widgets::{
-    ButtonStyle, action_button, form_dialog, input_field, labeled_icon_button, section_heading,
-    select_option, select_popup, setting_row, tab_button, tab_button_with_detail, tab_strip,
-    text_field, toggle_button,
+    ButtonStyle, action_button, button_group_column, button_group_row, form_dialog, input_field,
+    labeled_icon_button, section_heading, select_option, select_popup, setting_row, tab_button,
+    tab_button_with_detail, tab_strip, text_field, toggle_button,
 };
 
 pub(in crate::ui) struct ComponentGallery {
@@ -101,7 +101,7 @@ impl ComponentGallery {
 
     fn render_buttons(&mut self, ui: &mut Ui, ctx: &Context, palette: &Palette) {
         section_heading(ui, "Buttons", palette);
-        tab_strip(ui, |ui| {
+        button_group_row(ui, |ui| {
             for (label, style, icon) in [
                 ("Primary action", ButtonStyle::Primary, Some(ICON_ADD)),
                 ("Small action", ButtonStyle::Small, None),
@@ -113,6 +113,11 @@ impl ComponentGallery {
                 action_button(ui, "Disabled action", ButtonStyle::Small, None, palette);
             });
             labeled_icon_button(ui, SPACE_28, "Search icon button", palette, draw_search);
+        });
+        ui.add_space(SPACE_16);
+        button_group_column(ui, |ui| {
+            action_button(ui, "Primary action", ButtonStyle::Primary, None, palette);
+            action_button(ui, "Small action", ButtonStyle::Small, None, palette);
         });
         ui.add_space(SPACE_16);
         tab_strip(ui, |ui| {

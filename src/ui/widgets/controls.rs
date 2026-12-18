@@ -204,6 +204,34 @@ pub(in crate::ui) fn tab_strip<R>(ui: &mut egui::Ui, tabs: impl FnOnce(&mut egui
     .inner
 }
 
+/// Lay out action buttons in a row with one shared gap and height.
+pub(in crate::ui) fn button_group_row<R>(
+    ui: &mut egui::Ui,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(crate::ui::constants::BUTTON_GROUP_GAP);
+        ui.spacing_mut().interact_size.y = crate::ui::constants::BUTTON_GROUP_HEIGHT;
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), contents)
+            .inner
+    })
+    .inner
+}
+
+/// Lay out action buttons in a column with one shared gap and height.
+pub(in crate::ui) fn button_group_column<R>(
+    ui: &mut egui::Ui,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(crate::ui::constants::BUTTON_GROUP_GAP);
+        ui.spacing_mut().interact_size.y = crate::ui::constants::BUTTON_GROUP_HEIGHT;
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), contents)
+            .inner
+    })
+    .inner
+}
+
 /// Share native button interaction, padding and a visually centered glyph.
 pub(in crate::ui) fn action_button(
     ui: &mut egui::Ui,
@@ -234,16 +262,27 @@ fn button_with_detail(
         style,
         ButtonStyle::Tab(true) | ButtonStyle::AnimatedTab { selected: true, .. }
     );
+    let base_height = if compact {
+        SMALL_BUTTON_HEIGHT
+    } else {
+        TAB_BUTTON_HEIGHT
+    };
+    let group_height = ui.spacing().interact_size.y;
+    let height = if group_height >= SMALL_BUTTON_HEIGHT {
+        base_height.max(group_height)
+    } else {
+        base_height
+    };
     let (height, padding, size, font_size) = if compact {
         (
-            SMALL_BUTTON_HEIGHT,
+            height,
             Vec2::new(SMALL_BUTTON_PAD_X, SMALL_BUTTON_PAD_Y),
             SMALL_BUTTON_ICON,
             FONT_CAPTION,
         )
     } else {
         (
-            TAB_BUTTON_HEIGHT,
+            height,
             Vec2::new(TAB_BUTTON_PAD_X, TAB_BUTTON_PAD_Y),
             SPACE_16,
             FONT_ROW,

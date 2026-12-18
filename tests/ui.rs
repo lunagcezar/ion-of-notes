@@ -2100,6 +2100,29 @@ fn execute_plan_uses_patch_for_one_page_and_put_for_replace() {
 }
 
 #[test]
+fn button_groups_share_gap_and_height_and_presets_only_save_when_dirty() {
+    let constants = include_str!("../src/ui/constants.rs");
+    assert!(constants.contains("BUTTON_GROUP_GAP"));
+    assert!(constants.contains("BUTTON_GROUP_HEIGHT"));
+    let controls = include_str!("../src/ui/widgets/controls.rs");
+    assert!(controls.contains("fn button_group_row"));
+    assert!(controls.contains("fn button_group_column"));
+    let gallery = include_str!("../src/ui/dialogs/component_gallery.rs");
+    assert!(gallery.contains("button_group_row"));
+    assert!(gallery.contains("button_group_column"));
+    let workspace = include_str!("../src/ui/dialogs/settings_pages/workspace.rs");
+    assert!(workspace.contains("button_group_row"));
+    assert!(workspace.contains(".is_dirty(saved)"));
+
+    let baseline = ion_of_notes::model::SidebarPreset::new();
+    assert!(!baseline.is_dirty(None));
+    let mut edited = baseline.clone();
+    edited.layout.tabs[0].title = "Edited".into();
+    assert!(edited.is_dirty(None));
+    assert!(!edited.is_dirty(Some(&edited.clone())));
+}
+
+#[test]
 fn sidebar_preview_columns_keep_a_named_gap() {
     let constants = include_str!("../src/ui/constants.rs");
     assert!(constants.contains("SETTINGS_SIDEBAR_PREVIEW_GAP"));
@@ -3589,6 +3612,14 @@ fn sidebar_presets_share_the_anchored_section_editor() {
         preview_text(&settings, &ion_of_notes::i18n::t("sidebar")),
     );
     let editor = click_preview(&mut render, preview_text(&sidebar, "New tab"));
+    assert!(
+        text_shape(
+            editor.shapes.iter().map(|shape| &shape.shape),
+            "Save changes"
+        )
+        .is_none()
+    );
+    assert!(text_shape(editor.shapes.iter().map(|shape| &shape.shape), "Cancel").is_none());
     let add = preview_text(&editor, "Add section");
     click_preview(&mut render, add);
     let menu = render(vec![]);
