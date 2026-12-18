@@ -345,6 +345,7 @@ Status vocabulary:
 | [332](spec-332-consistent-pill-primary-action-buttons.md) | Standardize primary action buttons on pill geometry | implemented | One shared primary pill style and helper |
 | [333](spec-333-sidebar-settings-column-gap.md) | Add gap between sidebar tab list and preview | implemented | Named settings column gap with preserved inner spacing |
 | [334](spec-334-dirty-gated-sidebar-actions-and-button-groups.md) | Gate sidebar preset actions on dirty drafts and share button groups | implemented | Dirty-aware Save/Cancel and consistent group gap/height |
+| [335](spec-335-people-role-dropdown-and-dropdown-sections.md) | Use shared dropdown style for People roles and add dropdown sections | implemented | Muted section captions and optional trailing separators |
 
 ## 3. Work status
 

@@ -10,8 +10,8 @@ use super::icons::{draw_close, draw_glyph_centered};
 use super::palette::{Palette, strong_font};
 use crate::ui::constants::{
     FONT_BODY, FONT_CAPTION, FONT_ROW, FONT_SUBTITLE, POPOVER_RADIUS, ROW_RADIUS,
-    SECTION_LABEL_HEIGHT, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16, SPACE_18,
-    SPACE_20, SPACE_22, SPACE_24, SPACE_28, SPACE_30, SPACE_40,
+    SECTION_LABEL_HEIGHT, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16,
+    SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_28, SPACE_30, SPACE_40,
 };
 
 mod controls;
@@ -377,6 +377,28 @@ pub(super) fn dropdown_button(
     palette: &Palette,
 ) -> egui::Response {
     action_button(ui, label, ButtonStyle::Dropdown(width), None, palette)
+}
+
+/// Dropdown menu section with a muted caption and a separator after it when
+/// another section follows.
+pub(super) fn select_section<R>(
+    ui: &mut egui::Ui,
+    title: Option<&str>,
+    has_following_section: bool,
+    palette: &Palette,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    if let Some(title) = title {
+        menu_heading(ui, title, palette);
+        ui.add_space(SPACE_4);
+    }
+    let result = contents(ui);
+    if has_following_section {
+        ui.add_space(SPACE_4);
+        ui.separator();
+        ui.add_space(SPACE_4);
+    }
+    result
 }
 
 pub(super) fn select_popup<R>(

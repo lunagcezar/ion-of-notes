@@ -356,70 +356,81 @@ fn member_menu(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let guest = member.role == Role::Guest;
-    let role_label = crate::i18n::ui_text(member.role.label());
-    let trigger = ui
-        .add_enabled_ui(!busy, |ui| {
-            action_button(
-                ui,
-                if guest { "" } else { &role_label },
-                ButtonStyle::Small,
-                Some(if guest {
-                    ICON_MORE_HORIZ
-                } else {
-                    egui_material_icons::icons::ICON_EXPAND_MORE
-                }),
-                palette,
-            )
-        })
-        .inner
-        .on_hover_text(crate::i18n::ui_text(if guest {
-            "Guest actions"
-        } else {
-            "Change role"
-        }));
-    egui::Popup::menu(&trigger)
-        .frame(popover_frame(palette))
-        .show(|ui| {
-            if guest {
-                if actor.can_manage(Role::Admin)
-                    && action_button(
-                        ui,
-                        &crate::i18n::ui_text("Promote to admin"),
-                        ButtonStyle::Small,
-                        None,
-                        palette,
-                    )
-                    .clicked()
+    use crate::ui::widgets::{menu_popup, select_option, select_popup, select_section};
+
+    if member.role == Role::Guest {
+        let trigger = ui
+            .add_enabled_ui(!busy, |ui| {
+                action_button(ui, "", ButtonStyle::Small, Some(ICON_MORE_HORIZ), palette)
+            })
+            .inner
+            .on_hover_text(crate::i18n::ui_text("Guest actions"));
+        menu_popup(&trigger, palette)
+            .align(egui::RectAlign::BOTTOM_END)
+            .show(|ui| {
+                ui.set_width(crate::ui::constants::POPOVER_GRID_WIDTH);
+                if select_option(
+                    ui,
+                    &crate::i18n::ui_text("Promote to admin"),
+                    false,
+                    palette,
+                ) && actor.can_manage(Role::Admin)
                 {
                     commands.push(Command::People(PeopleAction::Run(
                         PeopleOperation::SetRole(member.id.clone(), Role::Admin),
                     )));
-                    ui.close();
                 }
-                if action_button(ui, "Remove guest", ButtonStyle::Danger, None, palette).clicked() {
+                if actor.can_manage(Role::Admin)
+                    && select_option(ui, &crate::i18n::ui_text("Remove guest"), false, palette)
+                {
                     commands.push(Command::People(PeopleAction::Open(PeopleDialog::Remove(
                         member.clone(),
                     ))));
-                    ui.close();
                 }
-            } else {
-                ui.colored_label(palette.muted, crate::i18n::ui_text("Select role"));
-                for role in assignable_roles(actor) {
-                    if ui
-                        .selectable_label(role == member.role, crate::i18n::ui_text(role.label()))
-                        .clicked()
-                    {
-                        if role != member.role {
-                            commands.push(Command::People(PeopleAction::Run(
-                                PeopleOperation::SetRole(member.id.clone(), role),
-                            )));
-                        }
-                        ui.close();
-                    }
-                }
-            }
-        });
+            });
+        return;
+    }
+
+    let role_label = crate::i18n::ui_text(member.role.label());
+    let selected = ui
+        .add_enabled_ui(!busy, |ui| {
+            select_popup(
+                ui,
+                &role_label,
+                Some(crate::ui::constants::PEOPLE_ACTION_WIDTH),
+                palette,
+                |ui| {
+                    select_section(
+                        ui,
+                        Some(&crate::i18n::ui_text("Select role")),
+                        false,
+                        palette,
+                        |ui| {
+                            let mut selected = None;
+                            for role in assignable_roles(actor) {
+                                if select_option(
+                                    ui,
+                                    &crate::i18n::ui_text(role.label()),
+                                    role == member.role,
+                                    palette,
+                                ) && role != member.role
+                                {
+                                    selected = Some(role);
+                                }
+                            }
+                            selected
+                        },
+                    )
+                },
+            )
+            .flatten()
+        })
+        .inner;
+    if let Some(role) = selected {
+        commands.push(Command::People(PeopleAction::Run(
+            PeopleOperation::SetRole(member.id.clone(), role),
+        )));
+    }
 }
 
 fn assignable_roles(actor: Role) -> impl Iterator<Item = Role> {

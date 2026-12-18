@@ -2100,6 +2100,17 @@ fn execute_plan_uses_patch_for_one_page_and_put_for_replace() {
 }
 
 #[test]
+fn dropdown_sections_use_the_shared_menu_style() {
+    let widgets = include_str!("../src/ui/widgets.rs");
+    assert!(widgets.contains("fn select_section"));
+    assert!(widgets.contains("has_following_section"));
+    let people = include_str!("../src/ui/dialogs/settings_pages/people.rs");
+    assert!(people.contains("select_section("));
+    assert!(people.contains("select_popup("));
+    assert!(people.contains("Select role"));
+}
+
+#[test]
 fn button_groups_share_gap_and_height_and_presets_only_save_when_dirty() {
     let constants = include_str!("../src/ui/constants.rs");
     assert!(constants.contains("BUTTON_GROUP_GAP"));

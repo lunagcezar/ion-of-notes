@@ -14,7 +14,7 @@ document explains the rules around them.
 | Layout metrics (spacing, sizes, padding, radii, font sizes) | `src/ui/constants.rs` | Use a named constant; never hardcode a layout number in a UI module. |
 | Colors, text styles and theming | `src/ui/palette.rs` | Use `Palette`; colors do not belong in the constants file. |
 | Icon artwork and path coordinates | `src/ui/icons.rs` | Artwork coordinates stay with the drawing functions. |
-| Shared rows, popovers, labels and buttons | `src/ui/widgets.rs` | Reuse `menu_button`, `section_label`, `surface_frame`, `panel_header`, `avatar`, `picker_cell`, `primary_button` and `secondary_button`. Use `tab_button` and `action_button` in content toolbars. |
+| Shared rows, popovers, labels and buttons | `src/ui/widgets.rs` | Reuse `menu_button`, `section_label`, `surface_frame`, `panel_header`, `avatar`, `picker_cell`, `primary_button` and `secondary_button`. Use `tab_button` and `action_button` in content toolbars. Use `select_section` when a dropdown has a muted section caption, with a trailing separator when another section follows. |
 | Visual evidence | Reference pictures supplied with the task prompt | Compare with the supplied pictures when a surface changes. |
 
 The constants module is private to `ui`. It contains only documentation and
