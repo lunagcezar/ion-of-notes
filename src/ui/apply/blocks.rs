@@ -317,6 +317,7 @@ impl NotionApp {
                 self.inline_selection = None;
             }
             Command::DragBlockSelection(selection) => {
+                let spans_blocks = selection.spans_blocks();
                 self.page_selection = self
                     .workspace
                     .page(&self.current_page)
@@ -332,7 +333,8 @@ impl NotionApp {
                 self.inline_selection = None;
                 self.block_toolbar_panel = None;
                 self.block_text_selection =
-                    (selection.dragging || !self.page_selection.is_empty()).then_some(selection);
+                    (selection.dragging || spans_blocks || !self.page_selection.is_empty())
+                        .then_some(selection);
             }
             Command::ClearBlockSelection => {
                 self.page_selection.clear();

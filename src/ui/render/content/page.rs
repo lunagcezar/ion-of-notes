@@ -1088,21 +1088,25 @@ pub(in crate::ui::render) fn render_page(
         text_selection = None;
     }
 
-    let selected_text = live_selection
+    let active_text_selection = live_selection
         .as_ref()
-        .or(view.block_text_selection.as_ref())
-        .map(|selection| {
-            selection
-                .ranges(&page.blocks)
-                .into_iter()
-                .collect::<HashMap<_, _>>()
-        });
+        .or(view.block_text_selection.as_ref());
+    let text_spans_blocks = active_text_selection.is_some_and(|selection| selection.spans_blocks());
+    let selected_text = active_text_selection.map(|selection| {
+        selection
+            .ranges(&page.blocks)
+            .into_iter()
+            .collect::<HashMap<_, _>>()
+    });
     let whole_blocks: HashSet<_> = view.page_selection.iter().map(String::as_str).collect();
     let row_left = ui.max_rect().left() + gutter;
     let mut selection_rect: Option<Rect> = None;
     for (index, bounds, layout) in rows {
         let block = &page.blocks[index];
         let whole = selected_text.is_none() && whole_blocks.contains(block.id.as_str());
+        let covered_text = selected_text
+            .as_ref()
+            .is_some_and(|ranges| ranges.contains_key(&index));
         let range = if let Some(ranges) = &selected_text {
             ranges.get(&index).cloned()
         } else if whole {
@@ -1114,7 +1118,23 @@ pub(in crate::ui::render) fn render_page(
             .as_ref()
             .zip(range)
             .and_then(|(layout, range)| layout.paint(ui, range));
-        let anchor = highlight.or_else(|| {
+        let empty_row = highlight
+            .is_none()
+            .then_some(())
+            .filter(|_| text_spans_blocks && covered_text && block.text.is_empty())
+            .and_then(|_| {
+                let rect = Rect::from_min_max(
+                    Pos2::new(row_left, bounds.min),
+                    Pos2::new(row_left + width, bounds.max),
+                )
+                .intersect(viewport);
+                let layout = layout.as_ref()?;
+                rect.is_positive().then(|| {
+                    layout.paint_row(ui, rect);
+                    rect
+                })
+            });
+        let anchor = highlight.or(empty_row).or_else(|| {
             whole
                 .then(|| {
                     Rect::from_min_max(
@@ -1149,7 +1169,12 @@ pub(in crate::ui::render) fn render_page(
         );
     }
 
-    if !view.page_selection.is_empty() && ui.memory(|memory| memory.focused().is_none()) {
+    let text_spans_blocks = view
+        .block_text_selection
+        .as_ref()
+        .is_some_and(|selection| selection.spans_blocks());
+    let has_block_selection = !view.page_selection.is_empty() || text_spans_blocks;
+    if has_block_selection && ui.memory(|memory| memory.focused().is_none()) {
         let (copy, cut, delete) = ui.input_mut(|input| {
             let mut copy = input.consume_key(egui::Modifiers::COMMAND, egui::Key::C);
             let mut cut = false;
@@ -1219,7 +1244,7 @@ pub(in crate::ui::render) fn render_page(
         commands.push(Command::ClearInlineSelection);
     }
     if !inside_toolbar
-        && !view.page_selection.is_empty()
+        && has_block_selection
         && drag_origin.is_none()
         && ui.input(|input| {
             input.pointer.primary_clicked()

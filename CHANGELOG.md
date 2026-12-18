@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 320: Highlight empty blocks covered by a drag selection and delete them with Backspace.
+
 - Spec 319: Search image actions, open image discussions, and move or delete image blocks.
 
 - Spec 318: Preview image drop boundaries and reserve the insertion slot while decoding.

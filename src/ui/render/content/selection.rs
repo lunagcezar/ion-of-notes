@@ -39,4 +39,12 @@ impl SelectionLayout {
         );
         rects.into_iter().reduce(Rect::union)
     }
+
+    /// Highlight a covered row whose text is empty and has no glyph rects.
+    pub fn paint_row(&self, ui: &Ui, rect: Rect) {
+        ui.painter().set(
+            self.highlight,
+            Shape::rect_filled(rect, 0.0, ui.visuals().selection.bg_fill),
+        );
+    }
 }

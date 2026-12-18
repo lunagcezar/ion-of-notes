@@ -713,6 +713,88 @@ fn verify_image_drop(positioned: bool) {
 }
 
 #[test]
+fn dragging_over_empty_blocks_then_backspace_removes_the_selected_rows() {
+    use ion_of_notes::model::{Block, BlockKind};
+
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let mut workspace = Workspace::seed("Empty range");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().blocks = vec![
+        Block::new("a", BlockKind::Paragraph, ""),
+        Block::new("b", BlockKind::Paragraph, ""),
+        Block::new("c", BlockKind::Paragraph, ""),
+        Block::new("keep", BlockKind::Paragraph, "Unselected paragraph"),
+    ];
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    ion_of_notes::i18n::set_locale("en");
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
+    let mut render = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let placeholders = |output: &egui::FullOutput| {
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| text_rect(&shape.shape, "Press / to insert blocks"))
+            .collect::<Vec<_>>()
+    };
+    render(vec![]);
+    let places = placeholders(&render(vec![]));
+    assert_eq!(places.len(), 3);
+    let press = |pos, pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: Modifiers::NONE,
+    };
+    let start = places[0].left_center() + Vec2::new(3.0, 0.0);
+    let end = places[2].center();
+    render(vec![Event::PointerMoved(start), press(start, true)]);
+    render(vec![Event::PointerMoved(end)]);
+    let selected = render(vec![press(end, false)]);
+    let selection_fill = ctx.style_of(ctx.theme()).visuals.selection.bg_fill;
+    let highlighted_rows = selected
+        .shapes
+        .iter()
+        .filter(|shape| {
+            matches!(
+                &shape.shape,
+                Shape::Rect(rect) if rect.fill == selection_fill && rect.rect.height() > 8.0
+            )
+        })
+        .count();
+    assert!(
+        highlighted_rows >= places.len(),
+        "covered empty rows show selection highlight"
+    );
+    render(vec![Event::Key {
+        key: Key::Backspace,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    let output = render(vec![]);
+    assert!(placeholders(&output).is_empty());
+    visible_text(&output, screen, "Unselected paragraph");
+}
+
+#[test]
 fn focused_block_opens_its_action_menu_with_control_slash() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     let mut workspace = Workspace::seed("Block actions");

@@ -31,6 +31,11 @@ impl BlockTextSelection {
             (&self.head.block, self.head.offset),
         )
     }
+
+    /// Whether the drag covers more than the block where it started.
+    pub fn spans_blocks(&self) -> bool {
+        self.anchor.block != self.head.block
+    }
 }
 
 pub(super) fn selected_block_ranges(
