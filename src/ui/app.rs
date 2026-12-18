@@ -1594,6 +1594,12 @@ impl eframe::App for NotionApp {
         );
 
         self.render_image_viewer(&ctx, &palette, &mut commands);
+        super::link_preview::render(
+            &ctx,
+            &self.workspace,
+            &palette,
+            !overlay_open && self.image_viewer.is_none() && !self.first_run_setup,
+        );
         // Native file-drop events can arrive after the platform clears the cursor.
         if ctx.pointer_hover_pos().is_none()
             && !overlay_open

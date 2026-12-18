@@ -560,6 +560,7 @@ fn render_subpage_row(
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(width, BLOCK_ROW_HEIGHT), Sense::click());
         if response.hovered() {
+            crate::ui::link_preview::request_page(ui.ctx(), &block.text, rect);
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(ICON_RADIUS), palette.hover);
         }

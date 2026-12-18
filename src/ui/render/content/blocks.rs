@@ -471,6 +471,11 @@ pub(super) fn render_block(
                 .text_color(foreground)
                 .layouter(&mut layouter)
                 .show(ui);
+            if output.response.hovered()
+                && let Some(pointer) = ui.ctx().pointer_hover_pos()
+            {
+                crate::ui::link_preview::request_inline(ui.ctx(), &output, &runs, pointer);
+            }
             *selection_layout.borrow_mut() = Some(super::selection::SelectionLayout {
                 galley: output.galley.clone(),
                 origin: output.galley_pos,

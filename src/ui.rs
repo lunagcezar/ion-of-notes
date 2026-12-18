@@ -36,6 +36,7 @@ mod imports;
 mod input;
 mod invite;
 mod library_filter;
+mod link_preview;
 mod local_save;
 mod notifications;
 mod page_icon;

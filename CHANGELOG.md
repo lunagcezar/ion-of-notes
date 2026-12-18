@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 316: Preview workspace links locally and show only the address for external links.
+
 - Spec 315: Add searchable block actions, block colors, and a full-row highlight while the menu is open.
 
 - Spec 314: Move editor feedback to notifications and retain retry actions for save failures.

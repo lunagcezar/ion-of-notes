@@ -679,6 +679,82 @@ fn focused_block_opens_its_action_menu_with_control_slash() {
 }
 
 #[test]
+fn document_link_hover_previews_local_content_and_external_address() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    use ion_of_notes::model::{Block, BlockKind, Page, RichText};
+    let mut workspace = Workspace::seed("Preview fixture");
+    workspace.settings.landing_page = Some("p-home".into());
+    let mut target = Page::new("preview-target", "Preview target", "");
+    target.blocks.push(Block::new(
+        "excerpt",
+        BlockKind::Callout,
+        "Preview-only callout",
+    ));
+    workspace.add_page(target).unwrap();
+    let mut external = Block::new("external", BlockKind::Paragraph, "External resource");
+    external.rich_text = vec![RichText::with_link(
+        "External resource",
+        "https://example.invalid/reference",
+    )];
+    workspace.page_mut("p-home").unwrap().blocks = vec![
+        Block::new("page-link", BlockKind::ChildPage, "preview-target"),
+        external,
+    ];
+    let (ctx, screen) = (
+        egui::Context::default(),
+        Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0)),
+    );
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    ion_of_notes::i18n::set_locale("en");
+    let mut time = 0.0;
+    let mut render = |events| {
+        time += 0.2;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(vec![]);
+    let document = render(vec![]);
+    let internal = document
+        .shapes
+        .iter()
+        .filter_map(|shape| text_rect(&shape.shape, "Preview target"))
+        .find(|rect| rect.left() > 300.0)
+        .unwrap();
+    let external = visible_text(&document, screen, "External resource");
+    render(vec![Event::PointerMoved(internal.center())]);
+    for _ in 0..4 {
+        render(vec![]);
+    }
+    visible_text(&render(vec![]), screen, "Preview-only callout");
+    render(vec![Event::PointerMoved(external.center())]);
+    for _ in 0..4 {
+        render(vec![]);
+    }
+    let output = render(vec![]);
+    visible_text(&output, screen, "https://example.invalid/reference");
+    assert!(
+        output
+            .shapes
+            .iter()
+            .all(|shape| text_rect(&shape.shape, "Preview-only callout").is_none())
+    );
+}
+
+#[test]
 fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     use egui::accesskit::{Action, ActionRequest, Role, TreeId};
