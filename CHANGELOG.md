@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 339: Draw spelling underlines inside the text row so misspelled words remain visible instead of clipped at the text boundary.
+
 - Spec 338: Add missing English, Brazilian Portuguese and Esperanto translations for sidebar menu terms and route sidebar menu labels through the locale catalog.
 
 - Spec 337: Hide sidebar sections already present in the active tab from the Add section menu and prevent duplicate section additions.

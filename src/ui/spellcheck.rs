@@ -106,8 +106,14 @@ pub fn mark_and_suggest(
         let end = positions.partition_point(|offset| *offset < range.end);
         for rect in super::render::selection_rects(&output.galley, start, end) {
             let rect = rect.translate(output.galley_pos.to_vec2());
+            // Keep the underline inside the row; the row bottom coincides with
+            // the text clip rect, which would clip a line drawn on the edge.
+            let underline_y = rect.bottom() - 1.0;
             painter.line_segment(
-                [rect.left_bottom(), rect.right_bottom()],
+                [
+                    egui::pos2(rect.left(), underline_y),
+                    egui::pos2(rect.right(), underline_y),
+                ],
                 egui::Stroke::new(1.0, color),
             );
         }

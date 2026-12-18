@@ -572,6 +572,49 @@ fn idle_prose_block_paints_spelling_marks_without_focus_or_hover() {
     }));
 }
 
+#[test]
+fn spelling_marks_paint_inside_the_visible_text_clip() {
+    use egui::{Color32, Context, RawInput, TextEdit};
+    use ion_of_notes::spelling::SpellChecker;
+    use std::sync::Arc;
+
+    let mut checker = SpellChecker::default();
+    checker.add("SET UTF-8\n", "1\nhello\n").unwrap();
+    let checker = Arc::new(checker);
+    let mut text = String::from("helllo wrld");
+    let ctx = Context::default();
+    let clip = std::cell::Cell::new(egui::Rect::NOTHING);
+    let mut output = ctx.run_ui(RawInput::default(), |ui| {
+        let mut edit = TextEdit::multiline(&mut text)
+            .frame(egui::Frame::NONE)
+            .desired_width(400.0)
+            .desired_rows(1)
+            .show(ui);
+        clip.set(edit.text_clip_rect);
+        ion_of_notes::ui::mark_and_suggest(ui, &mut edit, &mut text, &checker, Color32::RED, true);
+    });
+    output.textures_delta.clear();
+    let clip = clip.get();
+    let marks: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::LineSegment { points, stroke } if stroke.color == Color32::RED => {
+                Some(*points)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marks.len(), 2, "both misspelled words should be underlined");
+    for points in marks {
+        let y = points[0].y;
+        assert!(
+            y > clip.top() && y < clip.bottom() - 0.5,
+            "spelling mark at {y} is clipped by the text clip rect {clip:?}"
+        );
+    }
+}
+
 use ion_of_notes::client::Client;
 use ion_of_notes::model::{
     Block, BlockKind, BlockReaction, Comment, CommentAnchor, CommentDisplayName, CommentDto,
