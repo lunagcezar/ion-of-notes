@@ -227,7 +227,7 @@ right padding explicitly with `ui.add_space(...)`.
   secondary click. Make the adjacent plus open the child page draft. Persist
   the child only after confirmation and open its editor after creation.
 - Place preset classification selectors on catalog rows, with Home fixed
-  to Default. Use the shared blue action pill for New tab and Add dictionary.
+  to Default. Use the shared blue action button for New tab and Add dictionary.
 - Use one vertical centerline for window controls, navigation, document tabs
   and the new-tab button. Center each icon inside its own control.
 - In a picker, apply padding at the surface edge and size the filter to the

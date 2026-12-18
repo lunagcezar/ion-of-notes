@@ -371,10 +371,7 @@ fn button_with_detail(
         if primary {
             button = button.fill(palette.accent);
         }
-        let radius = if matches!(
-            style,
-            ButtonStyle::Tab(_) | ButtonStyle::AnimatedTab { .. } | ButtonStyle::Primary
-        ) {
+        let radius = if matches!(style, ButtonStyle::Tab(_) | ButtonStyle::AnimatedTab { .. }) {
             (height / 2.0) as u8
         } else {
             ACTION_BUTTON_RADIUS

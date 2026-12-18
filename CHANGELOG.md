@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 341: Return all action buttons to the shared partially rounded radius while keeping pill ends on tab controls.
+
 - Spec 340: Raise the save quiet period to 5 seconds and cover immediate forced saves when closing before the debounce expires.
 
 - Spec 339: Draw spelling underlines inside the text row so misspelled words remain visible instead of clipped at the text boundary.

@@ -2216,12 +2216,15 @@ fn sidebar_preview_columns_keep_a_named_gap() {
 }
 
 #[test]
-fn primary_action_buttons_share_one_pill_style() {
+fn action_buttons_share_partial_radius_and_tabs_keep_pill_ends() {
     let controls = include_str!("../src/ui/widgets/controls.rs");
     assert!(!controls.contains("PrimaryPill"));
     assert!(controls.contains("ButtonStyle::Primary"));
+    assert!(controls.contains("ButtonStyle::Tab(_) | ButtonStyle::AnimatedTab { .. }"));
+    assert!(!controls.contains("AnimatedTab { .. } | ButtonStyle::Primary"));
     let widgets = include_str!("../src/ui/widgets.rs");
-    assert!(widgets.contains("RADIUS_PILL"));
+    assert!(widgets.contains("ACTION_BUTTON_RADIUS"));
+    assert!(!widgets.contains("RADIUS_PILL"));
     for page in [
         include_str!("../src/ui/dialogs/settings_pages/people.rs"),
         include_str!("../src/ui/dialogs/settings_pages/workspace.rs"),

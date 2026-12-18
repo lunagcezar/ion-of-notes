@@ -23,8 +23,14 @@ styles (for example Add members versus New tab).
 
 ## Verification
 
-- `ButtonStyle::Primary` and `primary_button_auto` both render full pill
-  radius; the duplicate `PrimaryPill` variant is gone and all settings callers
-  use the shared primary style.
-- The primary pill regression test passes; formatting and documentation checks
-  pass.
+- `ButtonStyle::Primary` and `primary_button_auto` both use
+  `ACTION_BUTTON_RADIUS` (8 px); tab buttons keep their half-height pill
+  ends. The duplicate `PrimaryPill` variant is gone.
+- The shared action-button regression test passes; formatting and
+  documentation checks pass.
+
+## Follow-up
+
+Superseded by `spec-341` (2026-12-18): the person clarified that all action
+buttons should return to the partially rounded radius and only tabs keep fully
+rounded ends.

@@ -351,6 +351,7 @@ Status vocabulary:
 | [338](spec-338-translate-sidebar-menu-and-new-terms.md) | Translate sidebar menu and newly surfaced terms | implemented | Missing en/pt-BR/eo keys and localized sidebar menu labels |
 | [339](spec-339-spelling-marks-inside-text-clip.md) | Keep spelling marks visible inside the text clip | implemented | Underlines painted inside the row bounds |
 | [340](spec-340-five-second-save-debounce-and-close-flush.md) | Five-second save debounce and immediate close flush | implemented | 5 s quiet period and forced save on close |
+| [341](spec-341-partially-rounded-action-buttons.md) | Partially rounded action buttons | implemented | Shared 8 px action radius; pill ends remain for tabs |
 
 ## 3. Work status
 
