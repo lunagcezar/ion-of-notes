@@ -22,7 +22,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl passwd \
     && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --system --create-home --uid 10001 ion
+RUN useradd --create-home --uid 10001 ion
 
 COPY --from=builder /src/target/release/ion-of-notes-server /usr/local/bin/ion-of-notes-server
 COPY LICENSE /usr/share/licenses/ion-of-notes/LICENSE

@@ -65,6 +65,9 @@ advisories:
 
 The updated lockfile passed the same command using Cargo Audit 0.23.0 and the
 GitLab Linux image. The scan reported zero vulnerabilities and zero warnings.
+The GitLab security job now runs the strict command and installs the Cargo
+Audit 0.23.0 release binary after SHA-256 verification so the installation
+itself does not report yanked transitive crates.
 
 ## Runtime checks
 

@@ -71,8 +71,11 @@ security:
   timeout: 30 minutes
   interruptible: true
   script:
-    - cargo install cargo-audit --locked
-    - cargo audit
+    - mkdir -p "$CARGO_HOME/bin"
+    - wget -q https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz -O /tmp/cargo-audit.tgz
+    - echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  /tmp/cargo-audit.tgz" | sha256sum -c -
+    - tar -xzf /tmp/cargo-audit.tgz --strip-components=1 -C "$CARGO_HOME/bin" cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit
+    - cargo audit --deny warnings
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

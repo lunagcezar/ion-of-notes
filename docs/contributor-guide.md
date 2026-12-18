@@ -30,8 +30,9 @@ docker compose up --build       # server + ion-data volume
 pwsh -File scripts/quality.ps1
 ```
 
-CI runs formatting, clippy, tests, a release build and a `cargo audit`
-security job. GitHub uses `.github/workflows/ci.yml` on Windows plus a Linux
+CI runs formatting, clippy, tests, a release build and a
+`cargo audit --deny warnings` security job. GitHub uses
+`.github/workflows/ci.yml` on Windows plus a Linux
 container smoke job; GitLab uses `.gitlab-ci.yml` on Linux and runs the same
 `scripts/quality.ps1` gate. Actions and base images are pinned; Renovate
 proposes updates.

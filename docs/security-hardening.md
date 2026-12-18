@@ -165,8 +165,8 @@ logs, traces or browser history.
 - [ ] Keep the application port internal; expose only Caddy.
 - [ ] Set or strip `X-Forwarded-For`/`X-Real-IP` at the proxy.
 - [ ] Keep the SQLite database and `remote-session.json` on a private volume.
-- [ ] Run `cargo audit` in CI and review Renovate updates for auth/HTTP
-      dependencies.
+- [ ] Run `cargo audit --deny warnings` in CI and review Renovate updates for
+      auth/HTTP dependencies.
 - [ ] Back up the database and test a restore (see
       `docs/persistence-integrity.md`).
 - [ ] Treat this build as an early-stage project until an independent security

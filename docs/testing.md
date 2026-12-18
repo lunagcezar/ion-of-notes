@@ -198,15 +198,16 @@ The toolchain and CI inputs are pinned (spec-053):
 - GitHub Actions are referenced by commit SHA with a version comment; Docker
   and GitLab base images are referenced by digest.
 - `renovate.json` groups Cargo, GitHub Actions and Docker updates.
-- A `security` job runs `cargo audit` on both CI systems. Locally:
+- Both CI systems run Cargo Audit (`cargo audit --deny warnings` in GitLab;
+  `rustsec/audit-check` in GitHub). Locally:
 
 ```sh
-cargo install cargo-audit --locked   # once
-cargo audit
+cargo install cargo-audit --version 0.23.0   # once; or use the release binary
+cargo audit --deny warnings
 ```
 
-Unmaintained-crate warnings are reported but do not fail the audit; a
-vulnerability fails it. `cargo deny` (licenses/bans) remains a future step.
+Vulnerabilities and advisory warnings both fail the GitLab audit. `cargo deny`
+(licenses/bans) remains a future step.
 
 ### 3.4 Remote and webhook checks
 

@@ -612,7 +612,8 @@ capabilities) is implemented; the rest are planned.
   password in the environment (spec-052).
 - NFR-35: The Rust toolchain is pinned by `rust-toolchain.toml`; CI actions
   are SHA-pinned and Docker/GitLab base images are digest-pinned; Renovate
-  groups dependency updates and both CI systems run `cargo audit`
+  groups dependency updates and both CI systems run Cargo Audit
+  (`cargo audit --deny warnings` in GitLab; `rustsec/audit-check` in GitHub)
   (spec-053).
 - NFR-36: Aggregated webhook events are persisted, a background worker flushes
   and retries them with backoff, exhausted deliveries become dead letters that
