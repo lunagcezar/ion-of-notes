@@ -34,7 +34,7 @@ and in `docs/adr-002-architecture-guidelines.md`.
 
 | Layer            | Technology                          | Notes                                              |
 | ---------------- | ----------------------------------- | -------------------------------------------------- |
-| Language         | Rust 1.99.1 (edition 2024)          | Pinned by `rust-toolchain.toml`; `cargo build`, `cargo test` |
+| Language         | Rust 1.100.1 (edition 2024)         | Pinned by `rust-toolchain.toml`; `cargo build`, `cargo test` |
 | Window / UI      | eframe 0.37 + egui 0.37             | Immediate-mode UI; behind the default-on `desktop` feature |
 | Icons            | `egui_material_icons` 0.9 (outline) | Material Symbols for every chrome glyph (spec-164) |
 | Data model       | `serde` + `serde_json`              | JSON documents; SQLite document store for `--database` |
@@ -112,12 +112,9 @@ Every feature starts with a spec. The order of work is:
 Specs live in `spec/` and are numbered sequentially (`001`, `002`, ... `009`).
 A spec is the boundary of one working session: nothing outside its scope is
 built in that session. Reference example for this workflow: `tcg-matchmaker`.
-The visual evidence is the **98 pictures** in the workspace `reference/`
-folder (`picture-1`…`picture-29` are the original set; `30`…`98` are the later
-build) plus the **72 local `screenshots/` pictures**. `reference/` is the
-primary visual source of truth; every spec that touches the window records
-what was observed there. Historical specs may say "29" because that was the
-set at the time.
+Reference pictures are supplied with the task prompt. Review the supplied
+pictures directly; do not look for a local image folder. Historical specs may
+still name the image sets they originally observed.
 
 ### Test-Driven Development (TDD)
 
@@ -251,7 +248,7 @@ locales/           en.yml, pt-BR.yml, eo.yml key tables
                    NewTabChoice and pure builders
     view.rs        ViewState snapshot passed to render functions
     input.rs       egui key events -> shortcut actions (pure input adapter)
-    app.rs         NotionApp struct, new(), eframe::App shell, preview hook
+    app.rs         IonOfNotesApp struct, new(), eframe::App shell, preview hook
     apply.rs       facade: apply_commands + shared helpers
     apply/         navigation, library, sharing, blocks, workspace, tabs, ai,
                    settings, page_actions, comments, crdt, server
@@ -343,7 +340,7 @@ compose.prod.yml   production app + Caddy TLS + optional backup profile
 .env.prod.example  Production domain/image/backup template
 .dockerignore      build-context exclusions
 docker-bake.hcl    linux/amd64 + linux/arm64 build target
-rust-toolchain.toml pinned Rust 1.99.1 + rustfmt/clippy
+rust-toolchain.toml pinned Rust 1.100.1 + rustfmt/clippy
 renovate.json      Cargo, GitHub Actions and Docker updates
 .editorconfig      indentation and line-ending baseline
 secrets/
@@ -482,7 +479,7 @@ Modules are not just files: they control **visibility and encapsulation**.
   ```
 
 - In-repo examples: `ui.rs` declares five private submodules and re-exports
-  only `NotionApp` and the palette helpers; `lib.rs` re-exports the crate's
+  only `IonOfNotesApp` and the palette helpers; `lib.rs` re-exports the crate's
   public facade; inner `Command` / `ViewState` are `pub(super)`.
 
 #### When to create a file or module
@@ -831,9 +828,9 @@ Do not start long-running watchers or dev servers during a build session.
 ### Commits (automation rule)
 
 **Always commit after completing a spec.** Finishing a spec means: build green,
-`cargo test` green, a fresh `--screenshot` compared with the 98 `reference/`
-pictures (and the 72 `screenshots/` pictures when relevant), and the docs above
-updated (`CHANGELOG.md`, the relevant spec,
+`cargo test` green, a fresh `--screenshot` reviewed against the reference
+pictures supplied in the task prompt, and the docs above updated
+(`CHANGELOG.md`, the relevant spec,
 `AGENTS.md` when foundations change, and any ADR). Then stage the whole
 `app/` tree and create one git commit whose message names the spec. This is
 registered here so the step is automated rather than remembered.
@@ -909,17 +906,15 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
 - Self-hosted collaborative API decision (accounts, sync, sharing, real-time,
   and the workspace export tree): `docs/adr-003-self-hosted-collaborative-api.md`
   and `spec/spec-011-collaborative-server.md`.
-- Keyboard shortcuts: the app menu in `reference/picture-6.png` ..
-  `reference/picture-11.png` and
-  <https://www.notion.com/help/keyboard-shortcuts> (implemented in
+- Keyboard shortcuts: the application menu shown in the supplied reference
+  pictures and <https://www.notion.com/help/keyboard-shortcuts> (implemented in
   `shortcuts.rs`, `spec/spec-012-interaction-polish.md`).
 - AI assistant transport: Ollama — the `ollama` CLI in `PATH` or the service at
   a network `host:port` (`OLLAMA_HOST`, default `127.0.0.1:11434`). See
   `src/ollama.rs` and the Settings → AI assistant page.
 - The earlier free/paid feature references (`/product/features`, `/pricing`)
   informed the now-retired `spec-007` framing. The app no longer emphasizes a
-  free edition; visual scope is the 98 pictures in `reference/` plus the 72
-  `screenshots/` pictures. Mail & Calendar (`reference/picture-22.png`) is
+  free edition; Mail & Calendar shown in the supplied reference pictures is
   deliberately not implemented.
 - Documentation hub, architecture, deployment, testing, glossary, review
   findings, API contract and clean-room guide: `docs/index.md`,

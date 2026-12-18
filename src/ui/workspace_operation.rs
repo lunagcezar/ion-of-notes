@@ -13,7 +13,7 @@ use crate::client::Client;
 use crate::model::{Page, Workspace};
 use uuid::Uuid;
 
-use super::{app::NotionApp, imports::write_import};
+use super::{app::IonOfNotesApp, imports::write_import};
 
 pub(super) enum WorkspaceOperation {
     Import(Vec<Page>),
@@ -59,7 +59,7 @@ impl WorkspaceOperation {
 
     pub(super) fn start(
         &mut self,
-        app: &mut NotionApp,
+        app: &mut IonOfNotesApp,
     ) -> std::io::Result<Receiver<WorkspaceCompletion<WorkspaceOutcome>>> {
         let candidate = app.saves.catalog_candidate.clone();
         let persistent = app.storage_mode == DesktopStorageMode::Persistent;
@@ -77,7 +77,7 @@ impl WorkspaceOperation {
         Ok(result)
     }
 
-    pub(super) fn finish(self, app: &mut NotionApp, result: Result<WorkspaceOutcome, String>) {
+    pub(super) fn finish(self, app: &mut IonOfNotesApp, result: Result<WorkspaceOutcome, String>) {
         match result {
             Ok(WorkspaceOutcome::Imported(pages)) => app.finish_import(Ok(pages)),
             Ok(WorkspaceOutcome::CatalogChanged(workspace)) => {
@@ -193,7 +193,7 @@ impl CatalogChange {
     }
 }
 
-impl NotionApp {
+impl IonOfNotesApp {
     /// Request a catalog selection. The editor installs the target after the
     /// operation confirms storage across subsequent frames.
     pub fn activate_local_workspace(&mut self, id: &str) -> bool {

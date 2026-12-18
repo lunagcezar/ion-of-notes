@@ -6,7 +6,7 @@
 
 ## Purpose and scope
 
-CRDT, realtime and awareness state was spread across seven flat `NotionApp`
+CRDT, realtime and awareness state was spread across seven flat `IonOfNotesApp`
 fields (`crdt`, `crdt_page`, `crdt_rx`, `remote_awareness`,
 `awareness_session`, `awareness_color`, `last_awareness`). This spec groups
 them into one `CollaborationState` value so the collaboration concern has a
@@ -16,7 +16,7 @@ Scope:
 
 - `CollaborationState`: CRDT session, open page, realtime receiver, remote
   awareness, awareness session, awareness color and last broadcast awareness;
-- `NotionApp` holds `collaboration: CollaborationState`;
+- `IonOfNotesApp` holds `collaboration: CollaborationState`;
 - references use `self.collaboration.*`.
 
 Out of scope:

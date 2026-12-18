@@ -4,6 +4,10 @@
 - Related: `spec-052`, `.github/workflows/ci.yml`, `.gitlab-ci.yml`,
   `Dockerfile`, `docs/contributor-guide.md`
 
+> **Update (2026-12-18):** Spec 325 moved the pinned toolchain from Rust
+> 1.99.1 to 1.100.1 and updated the GitLab and container image references.
+> The original 1.99.1 decisions below are historical.
+
 ## Purpose and scope
 
 The CI pipelines build and test the project, but the toolchain and third-party

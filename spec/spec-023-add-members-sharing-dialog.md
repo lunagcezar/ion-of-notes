@@ -74,7 +74,7 @@ Out of scope:
   workspace-general then `Access::None`.
 - `Command` gains `SetInviteInput`, `SetInviteRole`, `SetInviteMessage`,
   `SendInvites` and `SetGeneralAccess`.
-- `NotionApp`/`ViewState` hold the member list, invite fields, role, message,
+- `IonOfNotesApp`/`ViewState` hold the member list, invite fields, role, message,
   status/error and current general access.
 - `OpenShare` calls `refresh_share`; `SendInvites` and `SetGeneralAccess`
   update through the client and refresh.

@@ -438,7 +438,7 @@ async fn opening_desktop_search_does_not_wait_for_the_remote_member_directory() 
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
         let mut frame = eframe::Frame::_new_kittest();
-        let mut desktop = ion_of_notes::ui::NotionApp::with_client(
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
             &creation,
             None,
             remote_client(&base),
@@ -537,7 +537,7 @@ async fn an_explicit_connection_supersedes_a_connection_still_in_flight() {
         let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
             workspace.clone(),
         ))));
-        let mut desktop = ion_of_notes::ui::NotionApp::with_client(
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
             &creation,
             Some(Default::default()),
             client,
@@ -616,7 +616,7 @@ async fn directory_failure_is_distinct_from_an_empty_successful_retry() {
         ctx.enable_accesskit();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
         let mut frame = eframe::Frame::_new_kittest();
-        let mut desktop = ion_of_notes::ui::NotionApp::with_client(
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
             &creation,
             None,
             remote_client(&base),
@@ -762,7 +762,7 @@ async fn departing_during_a_remote_write(disconnect: bool) {
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
         let mut frame = eframe::Frame::_new_kittest();
-        let mut desktop = ion_of_notes::ui::NotionApp::with_desktop_session(
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_desktop_session(
             &creation,
             None,
             ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
@@ -895,7 +895,7 @@ async fn departing_during_a_remote_write(disconnect: bool) {
 #[cfg(feature = "desktop")]
 fn render_remote_frame<'a>(
     ctx: &'a egui::Context,
-    desktop: &'a mut ion_of_notes::ui::NotionApp,
+    desktop: &'a mut ion_of_notes::ui::IonOfNotesApp,
     frame: &'a mut eframe::Frame,
     time: &'a mut f64,
 ) -> impl FnMut(Vec<egui::Event>, bool) -> egui::FullOutput + 'a {
@@ -981,7 +981,7 @@ async fn connecting_during_local_write(close: bool) {
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
         let mut frame = eframe::Frame::_new_kittest();
         let mut desktop =
-            ion_of_notes::ui::NotionApp::with_client(&creation, None, client, workspace);
+            ion_of_notes::ui::IonOfNotesApp::with_client(&creation, None, client, workspace);
         desktop.connect_server_with_token(url, "owner-token".into());
         let mut time = 0.0;
         let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);

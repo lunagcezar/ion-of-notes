@@ -1,24 +1,20 @@
 # Open Questions (reconstruction ledger)
 
-The clean-room boundary forbids looking inside the original program. In the
-first session `reference/` was empty and `capture/` held only its README, so the
-visual design and feature scope were estimates. The person later added the
-first **29 reference pictures** in `reference/` (dark-theme screens of the
-original),
-and pointed to the product features and pricing pages. The "free & open for
-all" note that motivated `spec-007` was later **de-emphasized** (the app is
-open source, not marketed as a free edition), and the person changed the
-direction to a **self-hosted client/server architecture with accounts,
-document sync, sharing and real-time editing**, asking for a **decided API**.
-A later session opened and reviewed the original 29 pictures again, decided
-the API (ADR-003), and rebuilt the window to keep matching them. The reference
-set has since grown to **98 pictures** (`1`–`29` original, `30`–`98` later
-build), and `screenshots/` adds 72 local later-build pictures. The 2026-11-08
-review checked this ledger against the implementation (spec-029).
+The clean-room boundary forbids looking inside the original program. The visual
+design and feature scope were initially estimates until the person supplied
+reference pictures with the task prompts. The person also pointed to the
+product features and pricing pages. The "free & open for all" note that
+motivated `spec-007` was later **de-emphasized** (the app is open source, not
+marketed as a free edition), and the person changed the direction to a
+**self-hosted client/server architecture with accounts, document sync, sharing
+and real-time editing**, asking for a **decided API**. A later session reviewed
+the supplied reference pictures again, decided the API (ADR-003), and rebuilt
+the window to keep matching them. The 2026-11-08 review checked this ledger
+against the implementation (spec-029).
 
 | # | Question | Severity | Probes that would settle it | Status / what I did |
 | - | -------- | -------- | --------------------------- | ------------------- |
-| U-01 | What does the original app look like on screen — layout, colors, typography, sidebar structure, opened page states? | high | Study the 98 pictures in `reference/` (original 29 + later build) and the 72 additional pictures in `screenshots/`. | **Resolved (observed).** Pictures 1–14 show a 1322×861 dark window: a custom top tab strip, a ~266 px sidebar, a breadcrumb bar with Share/link/star/more, and a centered page column with a large book icon, a very large bold title, a grey callout, bold headings and paragraphs. Pictures 3, 4, 12, 13, 14 and 15–29 show the Inbox, quick search, Share, more-actions, Library and Settings opened states. `spec-009` rebuilds the top strip, sidebar, breadcrumbs, page column, typography, floating controls, Library, Share, Inbox and Settings to match. The window now opens at 1322×861 and defaults to dark. Pictures 30–98 and the 72 `screenshots/` pictures show a later build with the new-tab switcher, Add members, richer page actions, Library tabs, onboarding, Settings General/Sidebar/People/Language/Offline, AI/agent surfaces and slash/icon pickers; `docs/visual-reference-inventory.md` records them as UI-observed evidence without copying text or branding. |
+| U-01 | What does the original app look like on screen — layout, colors, typography, sidebar structure, opened page states? | high | Study the reference pictures supplied with the task prompts. | **Resolved (observed).** The pictures show a 1322×861 dark window: a custom top tab strip, a ~266 px sidebar, a breadcrumb bar with Share/link/star/more, and a centered page column with a large book icon, a very large bold title, a grey callout, bold headings and paragraphs. They also show the Inbox, quick search, Share, more-actions, Library and Settings opened states. `spec-009` rebuilds the top strip, sidebar, breadcrumbs, page column, typography, floating controls, Library, Share, Inbox and Settings to match. The window now opens at 1322×861 and defaults to dark. Later reference pictures show the new-tab switcher, Add members, richer page actions, Library tabs, onboarding, Settings General/Sidebar/People/Language/Offline, AI/agent surfaces and slash/icon pickers; they are recorded as UI-observed evidence without copying text or branding. |
 | U-02 | Which core features must the app include? | medium | Person's message + `/product/features` + `/pricing`. | **Refined.** `spec-007` ("free for all, no accounts") is retired. The app is open source (a license fact, not a marketing feature) and the direction is now accounts + a self-hosted server + sync + sharing + real-time editing. See `spec-011` and ADR-003. |
 | U-03 | Should the server be a separate networked process or an embedded local service? | medium | Ask the person; confirm whether a second executable is wanted. | **Resolved (decided).** A **self-hosted server** is the target (ADR-003): REST/JSON + WebSocket CRDT, accounts, sync, sharing. v1 keeps the same contract in-process behind `WorkspaceApi` and the `--serve` loopback adapter; a production Axum/PostgreSQL/WebSocket server is added later behind the same seams, not by rewriting the domain. |
 | U-04 | Does the person own / have permission for original branding or sample content? | low | Ask once if copying brand assets is desired. | **Closed.** Neutral placeholders (`ion-of-notes`, original shape artwork, short English sample copy); the pictured Portuguese document text was not copied. The current license is in `LICENSE`. |
@@ -30,10 +26,10 @@ review checked this ledger against the implementation (spec-029).
 
 ## Status (2026-11-08)
 
-- All 98 pictures in `reference/` and the 72 later pictures in `screenshots/`
-  have been reviewed. They show a dark 1322×861 window with a custom tab strip,
-  a sidebar, a breadcrumb bar and a centered page column, plus the Library,
-  Share, Inbox, Settings, onboarding, template and page-action states.
+- The reference pictures supplied with the task prompts have been reviewed. They
+  show a dark 1322×861 window with a custom tab strip, a sidebar, a breadcrumb
+  bar and a centered page column, plus the Library, Share, Inbox, Settings,
+  onboarding, template and page-action states.
 - U-01 is resolved by observation and implemented in `spec-009`; U-02 is
   refined (the "free for all" note retired); U-03 and U-07 are resolved by
   ADR-003; U-04 is closed; U-05 is a documented estimate; U-06 is mostly

@@ -140,7 +140,7 @@ starts streaming.
 
 ## Requirements
 
-- Rust **1.99.1** (edition 2024), selected by `rust-toolchain.toml`.
+- Rust **1.100.1** (edition 2024), selected by `rust-toolchain.toml`.
 - A C compiler for bundled SQLite:
   - Windows: Visual Studio Build Tools with the MSVC C++ workload.
   - Linux: `build-essential` or equivalent.
@@ -175,7 +175,7 @@ manager. From the source checkout, run:
 
 ```sh
 sudo pacman -S --needed base-devel rustup pkgconf libxkbcommon libxkbcommon-x11 wayland mesa
-rustup toolchain install 1.99.1
+rustup toolchain install 1.100.1
 cargo build --locked --bin ion-of-notes
 cargo run --locked --bin ion-of-notes
 ```
@@ -678,7 +678,7 @@ compose.prod.yml   production app + Caddy TLS + optional backup profile
 .env.example       Compose bind/port/log template
 .env.prod.example  Production domain/image/backup template
 docker-bake.hcl    linux/amd64 + linux/arm64 build target
-rust-toolchain.toml pinned Rust 1.99.1 + rustfmt/clippy
+rust-toolchain.toml pinned Rust 1.100.1 + rustfmt/clippy
 renovate.json      Cargo, GitHub Actions and Docker updates
 .editorconfig      indentation and line-ending baseline
 secrets/
@@ -775,12 +775,11 @@ partnership.
 
 ### Clean-room process
 
-The project follows a strict public-behavior-only clean-room process. The 98
-`reference/` pictures (the original 29 plus the later build) are the primary
-visual source of truth; the 72 `screenshots/` pictures are local later-build
-evidence. No original program, file, asset, traffic capture, source map or
-decompiled code is read, run or copied. This is an independent reimplementation;
-it does **not** claim wire compatibility with any third-party service. See
+The project follows a strict public-behavior-only clean-room process. Reference
+pictures are supplied with the task prompt and reviewed there. No original
+program, file, asset, traffic capture, source map or decompiled code is read,
+run or copied. This is an independent reimplementation; it does **not** claim
+wire compatibility with any third-party service. See
 [`docs/clean-room.md`](docs/clean-room.md) and
 [`docs/reverse-engineering-log.md`](docs/reverse-engineering-log.md).
 

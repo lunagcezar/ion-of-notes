@@ -22,11 +22,10 @@ to untrusted input.
 
 ## Clean-room process
 
-The project follows a strict public-behavior-only clean-room process. The 98
-`reference/` pictures (the original 29 plus the later build) are the primary
-visual source of truth; the 72 `screenshots/` pictures are local later-build
-evidence. No original program, file, asset, traffic capture, source map or
-decompiled code is read, run or copied.
+The project follows a strict public-behavior-only clean-room process. Reference
+pictures are supplied with the task prompt and reviewed there. No original
+program, file, asset, traffic capture, source map or decompiled code is read,
+run or copied.
 
 This is an independent reimplementation; it does **not** claim wire
 compatibility with any third-party service. See

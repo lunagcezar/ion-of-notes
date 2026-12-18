@@ -105,7 +105,7 @@ impl Notifications {
     }
 }
 
-impl super::app::NotionApp {
+impl super::app::IonOfNotesApp {
     pub(super) fn collect_editor_notifications(&mut self, ctx: &egui::Context) {
         if let Some(message) =
             ctx.data_mut(|data| data.remove_temp::<String>(egui::Id::unique("logout_notice")))

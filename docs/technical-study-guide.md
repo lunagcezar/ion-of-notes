@@ -176,7 +176,7 @@ client only after durability is confirmed.
 
 ### Limits and trade-offs
 
-- `NotionApp` still owns a broad state shell; modules are split by
+- `IonOfNotesApp` still owns a broad state shell; modules are split by
   responsibility, not by microservice or crate boundaries.
 - Reads in HTTP mode use a versioned snapshot, but writes still serialize on
   the workspace mutex.
@@ -294,11 +294,11 @@ expose inconsistent state.
 | File | Responsibility |
 | ---- | -------------- |
 | `state.rs` | intent/phase enums, timing constants, working progress and delay calculation |
-| `coordinator.rs` | ownership and departure rules without egui or `NotionApp` |
+| `coordinator.rs` | ownership and departure rules without egui or `IonOfNotesApp` |
 | `presentation.rs` | rendering waiting/recovery screens and returning explicit choices |
 | `recovery.rs` | applying export, reopen, discard, keep-editing and retry choices |
 
-`src/ui/transition/mod.rs` implements the `NotionApp` frame orchestration:
+`src/ui/transition/mod.rs` implements the `IonOfNotesApp` frame orchestration:
 `request_close`, `begin_client_transition`, `begin_workspace_operation`,
 `handle_shutdown` and `advance_shutdown`. During `Saving` it drains edits,
 waits for the persistence barrier and the catalog publication deadline (30 s),

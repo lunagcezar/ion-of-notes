@@ -58,7 +58,7 @@ mod view;
 mod widgets;
 mod workspace_operation;
 
-pub use app::NotionApp;
+pub use app::IonOfNotesApp;
 pub use block_ops::{
     backspace_target, block_outside_viewport, drop_index, estimate_block_height, split_index,
 };

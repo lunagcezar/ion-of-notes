@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::app::NotionApp;
+use super::app::IonOfNotesApp;
 use super::palette::Palette;
 use super::widgets::{ButtonStyle, action_button};
 use crate::app::desktop_session::DesktopStorageMode;
@@ -60,7 +60,7 @@ pub(super) fn render_banner(
     action
 }
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub(in crate::ui) fn has_unexported_temporary_edits(&self) -> bool {
         self.recovery_baseline
             .as_ref()

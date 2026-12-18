@@ -2,9 +2,9 @@
 
 use crate::server::realtime::Awareness;
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::commands::Command;
-impl NotionApp {
+impl IonOfNotesApp {
     /// Retry CRDT updates that could not enter the remote worker queue.
     pub(super) fn flush_pending_crdt(&mut self) {
         while let Some((page_id, block_id, text, update)) = self.pending_crdt.first().cloned() {

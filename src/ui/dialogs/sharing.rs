@@ -54,7 +54,7 @@ pub(crate) fn render_share(
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
             // Header: the two tabs on the left, the help hint and the close
-            // control on the right (reference/share.png).
+            // control on the right (supplied reference pictures).
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(i18n::t("share"))

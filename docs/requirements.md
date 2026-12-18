@@ -85,7 +85,8 @@
 
 - FR-34: The application is open source under GNU AGPL version 3. Being open source is a license
   fact, **not** emphasized in the UI: there is no free-edition card and no
-  plan/feature-tier list. The window defaults to the dark theme in `reference/`.
+  plan/feature-tier list. The window defaults to the dark theme shown in the
+  supplied reference pictures.
 - FR-35: The system is a client/server architecture with a **self-hosted
   server** and **accounts**. It provides a People directory (`Member`, `Role`),
   sharing with permissions (`Share`, `Access`), a versioned document
@@ -133,7 +134,7 @@
   page / the AI chat). Tabs are selectable, closable (Ctrl+W) and reopenable
   (Ctrl+Shift+T); Ctrl+Tab / Ctrl+Shift+Tab cycle them.
 - FR-48: Keyboard shortcuts from the app menu (File / Edit / View / History /
-  Window / Help, `reference/picture-6..11`) and from
+  Window / Help, shown in the supplied reference pictures) and from
   <https://www.notion.com/help/keyboard-shortcuts> are implemented through one
   pure table (`shortcuts.rs`) and translated into `Command`s. `F1` opens an
   in-app shortcut sheet; markdown prefixes (`# `, `* `, `[] `, …) change block
@@ -143,8 +144,8 @@
   OpenAI-compatible HTTP API, with a native HTTP fallback for Ollama. The
   settings test requires a discovered model. It runs in the background and
   reports known loading states and streamed answer generation.
-- FR-50: The preferences window follows `reference/picture-15..29`: a wider
-  navigation rail with glyphs, and the close `×` is a fixed control in the
+- FR-50: The preferences window follows the supplied preferences reference
+  pictures: a wider navigation rail with glyphs, and the close `×` is a fixed control in the
   top-right corner (in a rounded well), never on the heading row.
 - FR-51: Undo / Redo (Ctrl+Z / Ctrl+Shift+Z), duplicate page (Ctrl+D),
   copy link/name (Ctrl+L / Alt+Ctrl+L), zoom (Ctrl++/-/0), full screen (F11),

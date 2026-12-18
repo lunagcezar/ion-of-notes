@@ -62,7 +62,7 @@ Out of scope:
 ## Design
 
 - `ui/library_filter.rs`: pure `pages_for_view(pages, tab, shared)`.
-- `NotionApp`/`ViewState` hold `library_shared: Arc<HashSet<String>>` and
+- `IonOfNotesApp`/`ViewState` hold `library_shared: Arc<HashSet<String>>` and
   `library_owner: String`.
 - `refresh_library` loads all shares, keeps page-specific ids, and finds the
   owner name.

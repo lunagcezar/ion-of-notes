@@ -59,4 +59,4 @@ blocking I/O. Frame timing is not part of the default gate.
 - `cargo test --all-targets --no-default-features` (core)
 - `cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot`
 - `pwsh -File scripts/quality.ps1`
-- `--screenshot` comparison against `reference/` for any visual change
+- `--screenshot` comparison against the supplied reference pictures for any visual change

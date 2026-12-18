@@ -3,9 +3,9 @@
 use crate::model::Workspace;
 use uuid::Uuid;
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::commands::Command;
-impl NotionApp {
+impl IonOfNotesApp {
     pub(super) fn apply_workspace(&mut self, command: Command, ctx: &egui::Context) -> bool {
         let mut had_undo_redo = false;
         match command {

@@ -36,7 +36,7 @@ Out of scope:
 
 ## Evidence
 
-- `src/main.rs` imports `ion_of_notes::ui::NotionApp` and `eframe`; the binary
+- `src/main.rs` imports `ion_of_notes::ui::IonOfNotesApp` and `eframe`; the binary
   declares `required-features = ["desktop"]` in `Cargo.toml`.
 - `src/app.rs` already owns the JSON/SQLite composition (`build_server`,
   `build_server_sqlite`) and `src/server/web.rs` owns `serve_axum`.

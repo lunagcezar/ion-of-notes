@@ -3,11 +3,11 @@
 use crate::i18n;
 use crate::model::{SidebarLayout, SidebarPreset};
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::commands::{Command, SidebarCmd, WorkspaceDialogMode};
 use super::super::spellcheck::DictionaryAction;
 use crate::spelling::{DictionarySource, SpellChecker};
-impl NotionApp {
+impl IonOfNotesApp {
     fn can_manage_sidebar_presets(&self) -> bool {
         self.roster_role() == Some(crate::collab::Role::Owner)
     }

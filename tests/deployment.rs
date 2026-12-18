@@ -93,7 +93,7 @@ fn build_profiles_and_desktop_feature_seam_stay_lean() {
 #[test]
 fn toolchain_and_update_automation_are_pinned() {
     let toolchain = read("rust-toolchain.toml");
-    assert!(toolchain.contains("1.99.1"));
+    assert!(toolchain.contains("1.100.1"));
     assert!(toolchain.contains("rustfmt"));
     assert!(toolchain.contains("clippy"));
     assert!(

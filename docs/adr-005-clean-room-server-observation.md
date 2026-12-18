@@ -74,7 +74,7 @@ behavior to make the client and a self-hosted server compatible.
 | Phase | Status |
 | ----- | ------ |
 | **B1** permission/scope gate | **Done:** public behavior only, strict clean room |
-| **B2** behavioral inventory | **Done:** `docs/api-observations.md` + `docs/visual-reference-inventory.md` |
+| **B2** behavioral inventory | **Done:** `docs/api-observations.md` |
 | **B3** own-account HAR | **Blocked** by the B1 decision; needs a new explicit scope decision |
 | **B4** contract derivation | **In progress:** public Notion developer docs reviewed 2026-11-08; specs 030–037 drafted |
 | **B5** mock server + contract tests | **Pending:** follows B4 |

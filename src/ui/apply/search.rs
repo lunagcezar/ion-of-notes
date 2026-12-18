@@ -5,10 +5,10 @@ use crate::ui::remote_worker::RemoteCommand;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::commands::SearchCommand;
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub(super) fn apply_search(&mut self, command: SearchCommand) {
         match command {
             SearchCommand::OpenSearch => {

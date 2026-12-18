@@ -41,7 +41,7 @@ Out of scope:
   a remembered session.
 - `remote.rs` already owns `RemoteApi::connect` and `login`; the HTTP timeout is
   15 seconds.
-- `NotionApp` already has a background result-slot pattern for Ollama
+- `IonOfNotesApp` already has a background result-slot pattern for Ollama
   (`ai_slot`/`poll_ai`), so the same shape can be reused for the server.
 - `tests/remote.rs` starts an in-process Axum server and covers login and
   REST/WebSocket behavior.

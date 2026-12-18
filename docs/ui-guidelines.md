@@ -15,7 +15,7 @@ document explains the rules around them.
 | Colors, text styles and theming | `src/ui/palette.rs` | Use `Palette`; colors do not belong in the constants file. |
 | Icon artwork and path coordinates | `src/ui/icons.rs` | Artwork coordinates stay with the drawing functions. |
 | Shared rows, popovers, labels and buttons | `src/ui/widgets.rs` | Reuse `menu_button`, `section_label`, `surface_frame`, `panel_header`, `avatar`, `picker_cell`, `primary_button` and `secondary_button`. Use `tab_button` and `action_button` in content toolbars. |
-| Visual evidence | `reference/` and `screenshots/` | Compare with the pictures when a surface changes. |
+| Visual evidence | Reference pictures supplied with the task prompt | Compare with the supplied pictures when a surface changes. |
 
 The constants module is private to `ui`. It contains only documentation and
 `const` declarations: no functions, types or state.

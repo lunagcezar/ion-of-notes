@@ -31,19 +31,19 @@ The four evidence levels are used consistently in
 
 | Level | Meaning | Example |
 | ----- | ------- | ------- |
-| **UI-observed** | Visible in the 98 `reference/` pictures, the 72 `screenshots/` pictures, or normal product behavior. | "The Share popover has Full access / Can edit / Can view / No access." |
+| **UI-observed** | Visible in the reference pictures supplied with the task prompt, or normal product behavior. | "The Share popover has Full access / Can edit / Can view / No access." |
 | **Inferred** | A reasonable server implication, not confirmed by public documentation. | "A page update is probably a page-level request." |
 | **Decided** | Our own contract in ADR-003. Not a claim about the original. | "`GET /api/v1/sync?since=` returns `SyncBatch`." |
 | **Unknown** | Needs public documentation or a future authorized source. | "What are the original session token lifetimes?" |
 
 ## 2. Allowed sources
 
-1. **The 98 pictures** in the workspace `reference/` folder — the primary
-   visual source of truth (`1`–`29` original set, `30`–`98` later build).
-2. **The 72 additional pictures** in `screenshots/` — a later UI build; visual
-   and behavioral evidence only. `screenshots/` is local and git-ignored.
-3. **Behavior visible in the product UI** while using it normally.
-4. **Public help and documentation pages**, for example:
+1. **Reference pictures supplied with the task prompt** — visual and
+   behavioral evidence only; the review happens in the prompt. Observe layout,
+   affordances, states and workflows without copying text, brand assets or
+   proprietary content.
+2. **Behavior visible in the product UI** while using it normally.
+3. **Public help and documentation pages**, for example:
    - <https://www.notion.com/help>
    - <https://developers.notion.com/reference/intro>
    - <https://developers.notion.com/docs>
@@ -52,9 +52,9 @@ The four evidence levels are used consistently in
    - <https://www.notion.com/help/offline-mode>
    - <https://www.notion.com/help/version-history>
    - <https://www.notion.com/help/keyboard-shortcuts>
-5. **Exports the person already owns** (markdown/CSV), used as a behavioral
+4. **Exports the person already owns** (markdown/CSV), used as a behavioral
    shape, not as source code.
-6. **Our own decided contract** in ADR-003 and the tests that exercise it.
+5. **Our own decided contract** in ADR-003 and the tests that exercise it.
 
 Public documentation is the preferred source. The public API reference was
 reviewed in B4 on 2026-11-08; it is a public contract, not a capture.

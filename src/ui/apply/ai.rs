@@ -3,9 +3,9 @@
 use crate::ai_provider::{AiProbe, AiProgress};
 use std::sync::Arc;
 
-use super::super::app::{AiEvent, NotionApp};
+use super::super::app::{AiEvent, IonOfNotesApp};
 use super::super::commands::AiCommand;
-impl NotionApp {
+impl IonOfNotesApp {
     fn refresh_ai_status(&mut self) {
         self.ai.status = AiProbe::default();
         self.ai.status_slot = Default::default();

@@ -474,7 +474,7 @@ pub(crate) fn render_settings(
             });
 
             // The close "×" is a fixed control in the top-right corner of the
-            // preferences window (reference/picture-15.png .. picture-29.png),
+            // preferences window shown in the supplied reference pictures,
             // NOT a button on the heading row. It stays put while content
             // scrolls, and sits in a subtle rounded hover well.
             // The close "x" lives in a foreground layer so scrolling content

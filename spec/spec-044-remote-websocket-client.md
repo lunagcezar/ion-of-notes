@@ -62,7 +62,7 @@ Out of scope:
 ## Design
 
 ```text
-Desktop NotionApp
+Desktop IonOfNotesApp
   └── Client<DesktopApi>
           ├── DesktopApi::Local(Box<WorkspaceServer>)
           └── DesktopApi::Remote(RemoteApi)
@@ -97,7 +97,7 @@ Desktop NotionApp
 - Added REST CRDT routes `POST /api/v2/crdt/sync` and
   `POST /api/v2/crdt/update` with base64 Yrs payloads.
 - Added `DesktopApi::{Local, Remote}`; `build_remote_desktop` and
-  `NotionApp::with_client` keep the UI type stable.
+  `IonOfNotesApp::with_client` keep the UI type stable.
 - Added `--server` and `--token`; remote mode requires both.
 - Remote realtime messages and awareness flow through the same broadcast
   receiver used by the in-process mode.

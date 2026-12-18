@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use crate::model::{CoverDesign, ImageAsset, ImageAssetKind, Page};
-use crate::ui::{app::NotionApp, image_asset};
+use crate::ui::{app::IonOfNotesApp, image_asset};
 use base64::Engine as _;
 use image_asset::{MAX_DIMENSION, ValidatedImage};
 
@@ -54,7 +54,7 @@ pub(super) fn load_status(
     }
 }
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub(in crate::ui) fn apply_cover(&mut self, action: CoverAction, ctx: &egui::Context) {
         match action {
             CoverAction::Load(page_id, source) => self.start_cover_load(page_id, source, ctx),

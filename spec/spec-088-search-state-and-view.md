@@ -6,7 +6,7 @@
 
 ## Purpose and scope
 
-Search state was spread across `NotionApp` as nine `search_*` fields, and the
+Search state was spread across `IonOfNotesApp` as nine `search_*` fields, and the
 same fields were repeated in `ViewState`. This spec groups them into
 `SearchState` (runtime) and `SearchView` (presentation snapshot).
 

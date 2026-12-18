@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::model::{ImageAssetKind, ImageBlock};
-use crate::ui::{app::NotionApp, commands::Command, image_asset};
+use crate::ui::{app::IonOfNotesApp, commands::Command, image_asset};
 
 #[derive(Clone, Debug)]
 pub(super) struct ImageDropTarget {
@@ -22,7 +22,7 @@ pub(super) struct ImageDropJob {
     result: Receiver<ImageResults>,
 }
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub(in crate::ui) fn load_dropped_images(
         &mut self,
         target: ImageDropTarget,

@@ -7,11 +7,11 @@ use crate::collab::{MemberDraft, Share};
 use crate::model::{Page, PageDiff, PageDraft};
 use crate::ui::remote_worker::{RemoteCommand, RemoteResult};
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::edit_queue::CommitPlan;
 use super::set_block_text;
 
-impl NotionApp {
+impl IonOfNotesApp {
     /// Drain finished remote jobs and apply them on the UI thread.
     pub(crate) fn poll_remote(&mut self, now: f64) {
         let Some(worker) = &self.remote.worker else {

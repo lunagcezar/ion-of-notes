@@ -15,12 +15,12 @@ pub(in crate::ui) use state::ClientTransition;
 
 use std::sync::mpsc::TryRecvError;
 
-use super::app::NotionApp;
+use super::app::IonOfNotesApp;
 use super::palette::Palette;
 use super::workspace_operation::WorkspaceOperation;
 use state::{Departure, OperationProgress, POLL_INTERVAL, Phase, SAVE_DEADLINE, WorkingOperation};
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub(in crate::ui) fn request_close(&mut self, ctx: &egui::Context) {
         if self.screenshot.is_some() && !self.shutdown.has_workspace_operation() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

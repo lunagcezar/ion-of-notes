@@ -9,11 +9,11 @@ use crate::model::{
 use std::path::Path;
 use std::sync::Arc;
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::commands::{Command, IconTab};
 use super::super::emoji_categories::EmojiCategory;
 use super::super::image_asset;
-impl NotionApp {
+impl IonOfNotesApp {
     pub(super) fn apply_page_actions(&mut self, command: Command, ctx: &egui::Context) {
         match command {
             // ---- Page icon customization (spec-013) ---------------------

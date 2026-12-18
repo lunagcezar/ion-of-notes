@@ -10,8 +10,7 @@ does not contain captured traffic, secrets or proprietary artifacts.
 
 - **Decision:** public behavior only — **strict clean room**.
 - **Authorized sources:**
-  - the 98 reference pictures in `reference/` (the original 29 plus the later
-    build) and the 72 local `screenshots/` pictures;
+  - the reference pictures supplied with the task prompt;
   - behavior visible in the product UI;
   - public help/documentation pages;
   - exports the person already owns;
@@ -30,17 +29,16 @@ does not contain captured traffic, secrets or proprietary artifacts.
 
 ### B2 — behavioral inventory
 
-- **Output:** `docs/api-observations.md` and
-  `docs/visual-reference-inventory.md`.
-- **Sources used:** the 98 `reference/` pictures, the 72 `screenshots/`
-  pictures, `docs/requirements.md`,
+- **Output:** `docs/api-observations.md`.
+- **Sources used:** the reference pictures supplied with the task prompt,
+  `docs/requirements.md`,
   `docs/adr-003-self-hosted-collaborative-api.md`, `docs/data-model.md`,
   `spec-011` and `spec-015`.
-- **Visual note:** the `screenshots/` set shows a later product build with the
-  new-tab switcher, Add members, richer page actions, Library tabs, onboarding,
-  Settings General/Sidebar/People/Language/Offline, AI/agent surfaces and
-  slash/icon pickers. It is recorded as UI-observed only; no Portuguese text,
-  branding or assets were copied.
+- **Visual note:** the later reference pictures show a later product build with
+  the new-tab switcher, Add members, richer page actions, Library tabs,
+  onboarding, Settings General/Sidebar/People/Language/Offline, AI/agent
+  surfaces and slash/icon pickers. It is recorded as UI-observed only; no
+  Portuguese text, branding or assets were copied.
 - **Result:** every operation is marked **UI-observed**, **Inferred**,
   **Decided** or **Unknown**. No original server response was observed, and no
   entry is presented as a fact about the original implementation.
@@ -69,8 +67,8 @@ does not contain captured traffic, secrets or proprietary artifacts.
 
 ## 2026-11-08 — documentation review and B-phase status
 
-- **Source:** the repository itself (code, tests, Markdown) plus the already
-  authorized 98 `reference/` pictures and 72 `screenshots/` pictures.
+- **Source:** the repository itself (code, tests, Markdown) plus the
+  authorized reference pictures supplied with the task prompts.
 - **Observed:** no new server behavior. The review checked documents against
   the code and recorded drift in `docs/review-findings.md`.
 - **Inferred:** none added. No capture, proxy, source map or decompilation was
@@ -84,7 +82,7 @@ does not contain captured traffic, secrets or proprietary artifacts.
   `docs/contributor-guide.md`, `docs/testing.md`, `docs/glossary.md`,
   `docs/review-findings.md`, `docs/api-contract.md`, `docs/clean-room.md`,
   `spec/README.md` and `spec/spec-029-*`; corrected stale statuses in the
-  requirements, ADRs, specs, unknowns, visual inventory and this log.
+  requirements, ADRs, specs, unknowns and this log.
 - **Verification at that time:** 115 tests green; clippy and
   `cargo fmt --check` clean.
 

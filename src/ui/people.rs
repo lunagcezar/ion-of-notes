@@ -1,6 +1,6 @@
 //! Settings People state and operations shared by local and remote transports.
 
-use super::app::NotionApp;
+use super::app::IonOfNotesApp;
 use super::commands::Command;
 use super::invite::{is_valid_email, parse_invite_emails};
 use super::palette::Palette;
@@ -154,7 +154,7 @@ impl PeopleOperation {
     }
 }
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub(super) fn roster_role(&self) -> Option<Role> {
         if !self.remote.is_remote() {
             return Some(Role::Owner);

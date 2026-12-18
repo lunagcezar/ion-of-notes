@@ -13,11 +13,11 @@ use crate::model::Workspace;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::super::app::{NotionApp, RemoteState, SharingState};
+use super::super::app::{IonOfNotesApp, RemoteState, SharingState};
 use super::super::crdt::CrdtSession;
 use super::super::edit_queue::PendingEdits;
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub(in crate::ui) fn install_local_session(&mut self, local: LocalSession) {
         let storage_mode = local.storage_mode();
         let catalog = DesktopCatalog::new(local.catalog, local.catalog_path);

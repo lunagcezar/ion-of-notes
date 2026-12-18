@@ -12,7 +12,7 @@ without editing transition decisions.
 
 - Given transition state and coordination rules, then they live in
   `src/ui/transition/state.rs` and `coordinator.rs` without egui or
-  `NotionApp` dependencies.
+  `IonOfNotesApp` dependencies.
 - Given delayed, stopped-worker, temporary-discard, failure and waiting
   screens, then `presentation.rs` renders them with shared controls and
   returns explicit choices without mutating application state.
@@ -24,8 +24,8 @@ without editing transition decisions.
 ## Test scenarios
 
 Add an architecture regression asserting that state/coordinator modules do
-not reference egui or `NotionApp`, presentation does not reference
-`NotionApp` and uses shared `action_button` controls, and recovery does not
+not reference egui or `IonOfNotesApp`, presentation does not reference
+`IonOfNotesApp` and uses shared `action_button` controls, and recovery does not
 render panels. Re-run the desktop transition, delayed operation, stopped
 worker, save failure and close regressions.
 

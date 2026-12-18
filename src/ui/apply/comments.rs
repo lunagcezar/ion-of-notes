@@ -14,7 +14,7 @@ use crate::ui::remote_worker::{RemoteCommand, RemoteResult};
 use std::path::Path;
 use uuid::Uuid;
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 
 /// One boolean flag on a comment that can be toggled from the row menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub(super) enum CommentFlag {
     Muted,
 }
 
-impl NotionApp {
+impl IonOfNotesApp {
     /// Apply and persist one state-only comment change.
     pub(super) fn update_comment_state(&mut self, id: &str, input: CommentStateInput) {
         if input.is_empty() {

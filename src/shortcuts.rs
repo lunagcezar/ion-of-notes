@@ -1,7 +1,7 @@
 //! Keyboard shortcuts, kept as a pure, testable table (SRP).
 //!
-//! The bindings come from two sources: the application menu shown in
-//! `reference/picture-6.png` .. `reference/picture-11.png` (File / Edit / View /
+//! The bindings come from two sources: the application menu shown in the
+//! reference pictures supplied with the task prompt (File / Edit / View /
 //! History / Window / Help) and the published list at
 //! <https://www.notion.com/help/keyboard-shortcuts>. This module knows nothing
 //! about egui; `ui::app` translates `egui::Key` events into `Combo`s and turns
@@ -34,18 +34,18 @@ impl Combo {
 /// handles them natively, and consuming those events would break text editing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    // File menu (reference/picture-6.png)
+    // File menu (supplied reference pictures)
     NewTab,
     NewWindow,
     ReopenClosedTab,
     CloseTab,
     Exit,
-    // Edit menu (reference/picture-7.png)
+    // Edit menu (supplied reference pictures)
     Undo,
     Redo,
     CopyLink,
     CopyPageName,
-    // View menu (reference/picture-8.png)
+    // View menu (supplied reference pictures)
     Reload,
     ForceReload,
     ToggleSidebar,
@@ -53,11 +53,11 @@ pub enum Action {
     ZoomOut,
     ZoomReset,
     ToggleFullscreen,
-    // History menu (reference/picture-9.png)
+    // History menu (supplied reference pictures)
     GoBack,
     GoForward,
     SidebarTab(usize),
-    // Window menu (reference/picture-10.png)
+    // Window menu (supplied reference pictures)
     Minimize,
     PreviousTab,
     NextTab,

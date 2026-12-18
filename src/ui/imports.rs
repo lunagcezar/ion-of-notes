@@ -8,7 +8,7 @@ use crate::client::Client;
 use crate::model::{Page, Workspace};
 use crate::workspace_import::{FILE_EXTENSIONS, read_import};
 
-use super::{app::NotionApp, workspace_operation::WorkspaceOperation};
+use super::{app::IonOfNotesApp, workspace_operation::WorkspaceOperation};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum ImportSource {
@@ -22,7 +22,7 @@ pub(super) struct ImportJob {
     result: Receiver<Result<Vec<Page>, String>>,
 }
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub(super) fn start_import(&mut self, source: ImportSource) {
         if self.settings.import_job.is_some() || self.shutdown.is_active() {
             return;

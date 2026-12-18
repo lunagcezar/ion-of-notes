@@ -6,7 +6,7 @@
 
 ## Purpose and scope
 
-`NotionApp::ui` deep-cloned the whole workspace every frame to build an undo
+`IonOfNotesApp::ui` deep-cloned the whole workspace every frame to build an undo
 snapshot, then deep-compared it at the end. `apply_commands` also diffed the
 workspace against `last_committed` every frame. Both happen even when the user
 only scrolls an emoji picker or moves the mouse.

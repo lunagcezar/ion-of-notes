@@ -27,7 +27,7 @@ Scope:
 Out of scope:
 
 - changing the sidebar design or constants;
-- grouping `NotionApp` state;
+- grouping `IonOfNotesApp` state;
 - splitting `render_block` or `render_switcher`.
 
 ## Acceptance criteria

@@ -9,8 +9,8 @@ and asked that improved project guidelines always be added to `AGENTS.md`.
 The review discusses modular monoliths, Clean Architecture, pragmatic DDD,
 feature-based module organization, visibility rules, and the `app`/bootstrap
 layer. The app is a single-crate, clean-room, local-first desktop
-reconstruction whose dark layout already matched the 29 pictures in
-`reference/` at the time (the set has since grown to 98).
+reconstruction whose dark layout already matched the 29 supplied reference
+pictures at the time (the set has since grown to 98).
 
 ## Decision
 
@@ -84,8 +84,8 @@ crate were created, as decided here.
   are explicit for future sessions.
 - Neutral: this is a pure refactor — no production behavior, API contract, or
   visual change. The existing test suite is the regression guard; a fresh
-  `--screenshot` is compared with `reference/` (98 pictures today; 29 at the
-  time of this ADR).
+  `--screenshot` is compared with the supplied reference pictures (98 today; 29
+  at the time of this ADR).
 - Deferred: extracting features into `src/modules/` or separate crates, and
   private-field domain value objects, until there is a real second bounded
   context or real domain behavior.

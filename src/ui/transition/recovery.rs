@@ -1,12 +1,12 @@
 //! Apply recovery and departure choices to the desktop state.
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::temporary_workspace::RecoveryAction;
 use super::presentation::{
     DelayedChoice, FailedChoice, TemporaryDiscardChoice, WorkerStoppedChoice,
 };
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub(super) fn apply_delayed_choice(&mut self, choice: DelayedChoice, ctx: &egui::Context) {
         match choice {
             DelayedChoice::None => {}

@@ -7,7 +7,7 @@ use crate::{
     i18n::t,
     model::{ImageAsset, ImageBlock, ImageCrop},
     ui::{
-        app::NotionApp,
+        app::IonOfNotesApp,
         commands::Command,
         constants::{SPACE_8, SPACE_16, TITLE_BAR_HEIGHT},
         image_asset,
@@ -34,7 +34,7 @@ pub(super) fn image_uv(crop: Option<ImageCrop>) -> Rect {
     )
 }
 
-impl NotionApp {
+impl IonOfNotesApp {
     fn find_image(&self, page: &str, block: &str) -> Option<&ImageBlock> {
         self.workspace
             .page(page)?

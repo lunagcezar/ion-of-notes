@@ -14,7 +14,7 @@ in what order, and which document is the source of truth for each concern.
 | Reviewing a security finding | `docs/review-response.md` → `docs/security-hardening.md` → `docs/authorization.md` → the relevant spec |
 | Deploying the server | `docs/deployment.md` → `compose.yml` → `Dockerfile` → `spec-050`/`spec-051` |
 | Reviewing quality | `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
-| Working on visuals | `docs/ui-guidelines.md` → `docs/visual-reference-inventory.md` → `reference/` and `screenshots/` → the relevant spec |
+| Working on visuals | `docs/ui-guidelines.md` → the relevant spec; review the pictures supplied with the task prompt |
 
 ## Current status (2026-12-16)
 
@@ -59,9 +59,8 @@ in what order, and which document is the source of truth for each concern.
 - **Localization:** English, Brazilian Portuguese and Esperanto; the i18n
   suite enforces locale keys for desktop `ui_text` literals and dynamic
   plural/parameter messages.
-- **Visual evidence:** 98 pictures in the workspace `reference/` folder
-  (original 29 + later build) and 72 local `screenshots/` pictures; see
-  `docs/visual-reference-inventory.md`.
+- **Visual review:** reference pictures are supplied with the task prompt and
+  reviewed there; compare UI changes against them using `--screenshot`.
 
 ## Documentation map
 
@@ -89,7 +88,6 @@ flowchart TD
     INDEX --> REQ[docs/requirements.md]
     INDEX --> DATA[docs/data-model.md]
     INDEX --> UNK[docs/unknowns.md]
-    INDEX --> VIS[docs/visual-reference-inventory.md]
     INDEX --> DEPLOY[docs/deployment.md]
     INDEX --> ADR[docs/adr-*.md]
     INDEX --> SPECS[spec/README.md]
@@ -131,7 +129,6 @@ flowchart TD
 | `docs/public-api-analysis.md` | architects, API contributors | B4 public Notion API analysis, comparison and roadmap |
 | `docs/clean-room.md` | everyone | Allowed sources, observation levels, stop conditions, Wireshark guidance |
 | `docs/reverse-engineering-log.md` | reviewers, agents | Auditable clean-room log of observations vs inferences |
-| `docs/visual-reference-inventory.md` | UI contributors | What the 72 `screenshots/` pictures show and their gaps |
 | `docs/unknowns.md` | everyone | Open reconstruction questions and their status |
 | `docs/security-assurance.md` | maintainers, operators | Security/privacy assurance register and release gate evidence |
 | `docs/research-spellcheck-and-email.md` | contributors | Spellcheck engine and Resend research notes and follow-ups |
@@ -152,9 +149,8 @@ flowchart TD
    contract is unknown and must not be inferred from our implementation.
 5. **UI layout and design constants** are `docs/ui-guidelines.md`; the
    executable values are in `src/ui/constants.rs`.
-6. **Visual evidence** is `reference/` (98 pictures: the original 29 plus the
-   later build) plus `screenshots/` (72 local later-build pictures);
-   `docs/visual-reference-inventory.md` summarizes them.
+6. **Visual evidence** comes from the reference pictures supplied with the
+   task prompt; the review happens in the prompt.
 7. **Clean-room evidence** is `docs/api-observations.md` and
    `docs/reverse-engineering-log.md`; no capture is authorized under B1.
 8. **Public API evidence** is `docs/public-api-analysis.md` plus the
@@ -170,6 +166,4 @@ flowchart TD
   `docs/architecture.md`.
 - UI layout, alignment, spacing or design-token change → update
   `docs/ui-guidelines.md` and the relevant spec.
-- New visual surface → update `docs/visual-reference-inventory.md` if it comes
-  from the pictures.
 - Completed spec → update `CHANGELOG.md`, `spec/README.md`, and commit.

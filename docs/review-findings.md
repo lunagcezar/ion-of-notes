@@ -121,7 +121,7 @@ listed in §5; they are planned in specs 030–038.
 ### RF-D07 — Visual inventory listed implemented surfaces as gaps
 
 - **Severity:** medium
-- **Evidence:** `docs/visual-reference-inventory.md` "Gaps" said onboarding,
+- **Evidence:** the earlier visual inventory "Gaps" said onboarding,
   template library, comments/discussions, archive, offline management and the
   multi-email sharing dialog were "not fully implemented". Specs 023–028
   implemented them.
@@ -228,17 +228,17 @@ listed in §5; they are planned in specs 030–038.
 ### RF-D18 — Visual evidence was undercounted as "29 pictures"
 
 - **Severity:** medium
-- **Evidence:** the workspace `reference/` folder contains **98** pictures
-  (`1`–`29` original, `30`–`98` later build), and `app/screenshots/` contains
-  **72** local later-build pictures. Many documents, `AGENTS.md` included, said
-  only "the 29 pictures in `reference/` are the visual source of truth".
-- **Impact:** a contributor could miss 69 reference pictures and 72 local
+- **Evidence:** the full supplied reference set contains **98** pictures
+  (`1`–`29` original, `30`–`98` later build), with **72** additional later-build
+  pictures. Many documents, `AGENTS.md` included, said only "the 29 pictures"
+  were the visual source of truth.
+- **Impact:** a contributor could miss 69 reference pictures and 72 additional
   pictures that show the later surfaces (new-tab switcher, Add members, Library
   tabs, onboarding, templates, AI/agents, icon/slash pickers).
-- **Resolution:** current docs now state 98 + 72 and distinguish the original
-  29 from the later set. `docs/visual-reference-inventory.md` has a
-  `reference/` range table plus the existing `screenshots/` table. Historical
-  specs and changelog entries keep "29" because that was the set at the time.
+- **Resolution:** visual review now uses the reference pictures supplied with
+  the task prompt, and current docs no longer point to local image folders.
+  Historical specs and changelog entries keep "29" because that was the set at
+  the time.
 
 ## 4. Code and product findings (follow-ups, not doc bugs)
 

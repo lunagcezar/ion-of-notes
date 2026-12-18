@@ -54,7 +54,7 @@ English name as the tooltip (for example `intravenous bag`).
   English because that crate has no Esperanto annotation feature.
 - `emoji_grid_sections` builds virtualized header/cell rows, uses the scroll
   offset for the active section and a temp-data scroll request for tab jumps.
-- `NotionApp` stores the active category and recent glyph list; commands
+- `IonOfNotesApp` stores the active category and recent glyph list; commands
   `SetIconCategory` and `PushRecentEmoji` keep rendering pure.
 - Category names are locale keys in `locales/en.yml`, `pt-BR.yml` and `eo.yml`.
 

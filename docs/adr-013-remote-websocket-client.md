@@ -19,7 +19,7 @@ transport behind the existing `WorkspaceApi` seam.
    Tokio runtime and a `tokio-tungstenite` socket. It reconnects with
    exponential backoff and tracks the last sequence for `?since=`.
 3. **Typed broadcast to the UI.** The socket thread forwards
-   `ServerMessage`s through a Tokio broadcast channel; `NotionApp` drains it
+   `ServerMessage`s through a Tokio broadcast channel; `IonOfNotesApp` drains it
    each frame, exactly like the in-process hub.
 4. **REST CRDT routes.** Remote clients use
    `POST /api/v2/crdt/sync` and `POST /api/v2/crdt/update` with base64 Yrs
@@ -36,7 +36,7 @@ transport behind the existing `WorkspaceApi` seam.
 | Async UI client | egui is synchronous; an async runtime in the UI adds complexity. |
 | reqwest for REST | Larger dependency and async/blocking boundary; ureq fits the sync path. |
 | WebSocket for CRDT sync | Request/response correlation over the socket is more complex than a REST call. |
-| Separate remote `NotionApp` type | Generic UI plumbing and duplicated wiring; the enum keeps one UI type. |
+| Separate remote `IonOfNotesApp` type | Generic UI plumbing and duplicated wiring; the enum keeps one UI type. |
 | Token in an env var only | CLI is explicit and testable; env support can be added later. |
 | Full reconnect/offline queue | Larger reliability slice; the `since` cursor is the first step. |
 

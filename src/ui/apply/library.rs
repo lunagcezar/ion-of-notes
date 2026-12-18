@@ -1,8 +1,8 @@
 //! Command family: library.
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::commands::{Command, PeekMode};
-impl NotionApp {
+impl IonOfNotesApp {
     pub(super) fn apply_library(&mut self, command: Command) {
         match command {
             Command::OpenLibrary => {

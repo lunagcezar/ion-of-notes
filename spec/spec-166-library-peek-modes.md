@@ -44,7 +44,7 @@ full page (the existing behavior remains reachable).
 
 - `PeekMode` lives in `ui::commands` with `Side` as the serde-free default and
   a label for the menu.
-- `NotionApp` stores `peek_page: Option<String>` and `peek_mode: PeekMode`;
+- `IonOfNotesApp` stores `peek_page: Option<String>` and `peek_mode: PeekMode`;
   `ViewState` clones the snapshot so the peek can render another page without
   changing the current page.
 - `Command::OpenPeek` opens the side panel, `ClosePeek` clears it and resets

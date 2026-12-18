@@ -3,9 +3,9 @@
 use crate::model::PageDraft;
 use crate::templates;
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::commands::{Command, PeekMode, SidebarCmd};
-impl NotionApp {
+impl IonOfNotesApp {
     fn create_page(&mut self, parent: Option<String>, title: String, open: PeekMode) {
         let draft = PageDraft {
             title,

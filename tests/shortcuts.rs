@@ -1,7 +1,7 @@
 //! Tests for the pure keyboard-shortcut table (public API only).
 //!
-//! Bindings are taken from the app menu (reference/picture-6..11) and
-//! <https://www.notion.com/help/keyboard-shortcuts>.
+//! Bindings are taken from the app menu shown in the supplied reference
+//! pictures and <https://www.notion.com/help/keyboard-shortcuts>.
 
 use ion_of_notes::shortcuts::{Action, Combo, SHORTCUT_TABLE, lookup, shortcut_context_ok};
 

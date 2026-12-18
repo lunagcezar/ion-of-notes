@@ -67,7 +67,7 @@ Settings → Server
 ```
 
 - `remote::login` posts to `/api/v2/auth/login` and parses the session envelope.
-- `NotionApp` holds the form fields and status; `ViewState` exposes them.
+- `IonOfNotesApp` holds the form fields and status; `ViewState` exposes them.
 - `replace_client` swaps the transport, workspace, tabs/history, pending edits,
   CRDT session and realtime receiver.
 - The password is cleared after a successful connect and is never logged.

@@ -224,7 +224,7 @@ src/
     constants.rs     layout metrics: spacing, sizes, padding, radii, fonts
     view.rs          ViewState + SearchView + SharingView
     input.rs         egui keys -> shortcut actions
-    app.rs           NotionApp shell, grouped runtime state + eframe::App
+    app.rs           IonOfNotesApp shell, grouped runtime state + eframe::App
     apply.rs         facade: apply_commands + shared helpers
     apply/           navigation, library, sharing, blocks, workspace, tabs,
                      ai, settings, page_actions, comments, crdt, server,
@@ -361,9 +361,9 @@ version history/restore, settings change and window close (`on_exit`).
 
 ```mermaid
 flowchart TD
-    NOTION[NotionApp] --> STATE[state fields]
-    NOTION --> VIEW[ViewState snapshot]
-    NOTION --> APPLY[apply_commands]
+    APP[IonOfNotesApp] --> STATE[state fields]
+    APP --> VIEW[ViewState snapshot]
+    APP --> APPLY[apply_commands]
     VIEW --> RENDER[render modules]
     VIEW --> DIALOGS[dialog modules]
     RENDER --> CMDS[Command queue]
@@ -599,7 +599,7 @@ Departure and workspace-operation coordination live under
 phases and delay timing, `coordinator.rs` owns ownership and transition
 rules, `presentation.rs` renders waiting/recovery choices with shared
 controls, and `recovery.rs` applies the chosen side effect. State and
-coordination have no egui or `NotionApp` dependency; the architecture suite
+coordination have no egui or `IonOfNotesApp` dependency; the architecture suite
 guards that boundary (spec-281). Session handles use explicit ownership states
 in `desktop_session.rs` (spec-280), and catalog publication runs through one
 ordered writer (spec-277).

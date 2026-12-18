@@ -6,7 +6,7 @@
 
 ## Purpose and scope
 
-Sharing and invite state was spread across `NotionApp` as eight `share_*` /
+Sharing and invite state was spread across `IonOfNotesApp` as eight `share_*` /
 `invite_*` fields and repeated in `ViewState`. This spec groups them into
 `SharingState` (runtime) and `SharingView` (presentation snapshot).
 

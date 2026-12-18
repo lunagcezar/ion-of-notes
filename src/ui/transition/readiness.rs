@@ -2,12 +2,12 @@
 
 use std::sync::mpsc::TryRecvError;
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::state::{DepartureReadiness, Phase};
 use crate::app::{DesktopApi, desktop_session::DesktopStorageMode};
 use crate::i18n::ui_text;
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub(super) fn departure_readiness(&mut self, now: f64, deadline: f64) -> DepartureReadiness {
         self.session.catalog_mut().poll_publication();
         if matches!(self.storage_mode, DesktopStorageMode::Temporary { .. }) {

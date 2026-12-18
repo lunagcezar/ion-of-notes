@@ -28,7 +28,7 @@ needed without adding a second app shell or a browser page.
 2. **Login before transport swap.** `remote::login` posts to
    `/api/v2/auth/login`; only a successful session builds `RemoteApi` and swaps
    the `DesktopApi`.
-3. **One `NotionApp`.** The local and remote modes share the same app state,
+3. **One `IonOfNotesApp`.** The local and remote modes share the same app state,
    commands, CRDT session and realtime receiver; `replace_client` resets
    workspace-derived state when the transport changes.
 4. **Startup prompt.** `--server` without `--token` starts locally but opens

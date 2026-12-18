@@ -1,6 +1,6 @@
 //! Command application and app-state transitions.
 //!
-//! `NotionApp` owns the state; this module applies the collected `Command`s
+//! `IonOfNotesApp` owns the state; this module applies the collected `Command`s
 //! through the client and keeps navigation, tabs, history and panels coherent.
 //! Splitting it from the struct/eframe shell keeps `ui::app` small (SRP,
 //! spec-017).
@@ -16,7 +16,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::app::NotionApp;
+use super::app::IonOfNotesApp;
 use super::commands::{Command, CommandFamily, PeekMode, SidebarCmd};
 
 mod account;
@@ -52,7 +52,7 @@ pub(super) fn set_block_text(blocks: &mut [Block], block_id: &str, text: &str) -
     false
 }
 
-impl NotionApp {
+impl IonOfNotesApp {
     /// The authenticated member id used for local reaction ownership and
     /// author display. It is an identity, never a display name (spec-182).
     pub(super) fn current_member_id(&self) -> String {

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 325: Move the build to Rust 1.100.1, rename the desktop application shell to `IonOfNotesApp`, and remove local image-folder references from current documentation.
+
 - Spec 324: Clear the ten remaining RustSec warnings through dependency replacements and enforce strict Cargo Audit warnings in GitLab. Normalize AVIF imports with a bounded decoder and preserve Yjs compatibility with the patched Yrs.
 
 - Spec 323: Skip the GitLab Cargo cache in documentation checks and upgrade the PDF and XML import dependencies to patched versions.
@@ -1083,7 +1085,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ### Changed - spec-088 search state and view
 
-- Grouped the nine search fields into `SearchState` on `NotionApp` and
+- Grouped the nine search fields into `SearchState` on `IonOfNotesApp` and
   `SearchView` in `ViewState`; references use `self.search.*` / `view.search.*`.
 - The search cache and selected index stay in the runtime state; the view only
   carries immutable presentation data.
@@ -1582,7 +1584,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Added REST CRDT routes `POST /api/v2/crdt/sync` and
   `POST /api/v2/crdt/update` with base64 Yrs payloads.
 - Added `DesktopApi::{Local, Remote}`, `build_remote_desktop` and
-  `NotionApp::with_client`.
+  `IonOfNotesApp::with_client`.
 - Added `--server` and `--token`; remote mode requires both.
 - Remote changes and awareness use the same broadcast receiver as local mode.
 - Tests: 2 in `tests/remote.rs` plus CLI parsing; the suite is 251 tests.

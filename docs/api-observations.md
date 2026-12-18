@@ -15,10 +15,9 @@ so an inference is never mistaken for a fact about the original service.
 - **B1 decision (2026-11-07): public behavior only — strict clean room.**
 - **B4 review (2026-11-08): public Notion developer docs reviewed.** Public
   documentation is allowed; no capture or private source was used.
-- **Allowed sources:** the 98 `reference/` pictures, the 72 local
-  `screenshots/` pictures, behavior visible in the product UI, public
-  help/documentation pages, exports the person already owns, and the project's
-  own decided contract in ADR-003.
+- **Allowed sources:** the reference pictures supplied with the task prompt,
+  behavior visible in the product UI, public help/documentation pages, exports
+  the person already owns, and the project's own decided contract in ADR-003.
 - **Not allowed:** HAR or packet capture, `mitmproxy`/Charles/Wireshark,
   browser source maps or bundled code, decompilation, or bypassing any
   authentication, certificate pinning, rate limit or terms.
@@ -37,14 +36,11 @@ so an inference is never mistaken for a fact about the original service.
 
 ## Evidence used in this first inventory
 
-- `reference/picture-1.png` … `reference/picture-98.png`: sidebar, page,
-  breadcrumb, Share, Inbox, quick search, Library, Settings, People,
-  export/offline and the later-build surfaces.
-- `screenshots/picture-1.png` … `screenshots/picture-72.png`: a later UI build
-  with the new-tab switcher, Add members, page actions, Settings (General,
-  Sidebar, People, Language & time, Offline), Library tabs, onboarding,
-  template library, AI/agent surfaces and slash/icon pickers. Summarized in
-  `docs/visual-reference-inventory.md`.
+- Reference pictures supplied with the task prompt: sidebar, page, breadcrumb,
+  Share, Inbox, quick search, Library, Settings, People, export/offline and the
+  later-build surfaces (new-tab switcher, Add members, page actions, Language &
+  time, Library tabs, onboarding, template library, AI/agent surfaces and
+  slash/icon pickers).
 - `docs/requirements.md`: FR-01..FR-77, especially the workspace, search,
   sharing, sync and export requirements.
 - `docs/adr-003-self-hosted-collaborative-api.md`: decided REST/JSON and

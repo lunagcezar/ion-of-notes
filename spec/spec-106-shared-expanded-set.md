@@ -8,7 +8,7 @@
 
 `ViewState` cloned the whole expanded-page `HashSet` every frame, even though
 the renderer only reads it. This spec stores it as `Arc<HashSet<String>>` in
-both `NotionApp` and `ViewState`, so building the view snapshot copies one
+both `IonOfNotesApp` and `ViewState`, so building the view snapshot copies one
 pointer. The single mutation site (expand/collapse) uses `Arc::make_mut`, which
 clones only when another frame still holds the previous set.
 

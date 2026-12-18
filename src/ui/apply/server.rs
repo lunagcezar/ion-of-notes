@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::commands::ServerCommand;
 use crate::app::desktop_session::{DesktopSession, DesktopStorageMode};
 use crate::ui::server_status::ServerStatus;
 use crate::ui::transition::ClientTransition;
 
-impl NotionApp {
+impl IonOfNotesApp {
     fn remote_rest(&self) -> Option<crate::remote::RemoteRest> {
         match self.session.client().api() {
             crate::app::DesktopApi::Remote(remote) => Some(remote.rest()),

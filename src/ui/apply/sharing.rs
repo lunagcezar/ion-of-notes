@@ -3,10 +3,10 @@
 use crate::collab::{MemberDraft, Share};
 use crate::i18n;
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::commands::Command;
 use super::super::invite::{is_valid_email, member_name_from_email, parse_invite_emails};
-impl NotionApp {
+impl IonOfNotesApp {
     pub(super) fn apply_sharing(&mut self, command: Command) {
         match command {
             Command::People(action) => self.apply_people_action(action),

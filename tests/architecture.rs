@@ -105,14 +105,14 @@ fn transition_rules_and_presentation_are_separated() {
             .filter(|line| !line.trim_start().starts_with("//"))
         {
             assert!(
-                !line.contains("egui") && !line.contains("NotionApp"),
+                !line.contains("egui") && !line.contains("IonOfNotesApp"),
                 "{path} couples transition rules to the UI: {line}"
             );
         }
     }
     let presentation =
         std::fs::read_to_string(root.join("src/ui/transition/presentation.rs")).unwrap();
-    assert!(!presentation.contains("NotionApp"));
+    assert!(!presentation.contains("IonOfNotesApp"));
     assert!(presentation.contains("action_button"));
     let recovery = std::fs::read_to_string(root.join("src/ui/transition/recovery.rs")).unwrap();
     assert!(!recovery.contains("CentralPanel"));

@@ -335,6 +335,7 @@ Status vocabulary:
 | [290](spec-290-review-and-performance-docs-consolidation.md) | Consolidate review history and performance results | implemented | See `CHANGELOG.md` and the spec |
 | [323](spec-323-gitlab-quality-and-security.md) | Restore the GitLab quality and security jobs | implemented | See `CHANGELOG.md` and the spec |
 | [324](spec-324-rustsec-dependency-maintenance.md) | Clear the remaining RustSec dependency warnings | implemented | Strict audit and dependency compatibility checks |
+| [325](spec-325-current-toolchain-app-rename-and-prompt-visual-review.md) | Current Rust toolchain, app rename and prompt visual review | implemented | Rust 1.100.1, `IonOfNotesApp` and documentation cleanup |
 
 ## 3. Work status
 

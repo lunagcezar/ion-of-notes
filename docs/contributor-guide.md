@@ -6,7 +6,7 @@ code belongs, and how to verify a change.
 
 ## 1. Prerequisites
 
-- Rust 1.99.1 (edition 2024), selected by `rust-toolchain.toml`; `cargo`.
+- Rust 1.100.1 (edition 2024), selected by `rust-toolchain.toml`; `cargo`.
 - Windows is the primary desktop target; the code is otherwise portable.
 - No database, web server or Node.js toolchain is required.
 - Docker + Compose are optional, only for the server container.
@@ -148,7 +148,7 @@ flowchart LR
 
 ### 6.3 UI surface
 
-1. Add the state fields to `NotionApp` (`ui/app.rs`) and `ViewState`
+1. Add the state fields to `IonOfNotesApp` (`ui/app.rs`) and `ViewState`
    (`ui/view.rs`).
 2. Add `Command` variants and their flush/lock classification in
    `ui/commands.rs`.
@@ -195,8 +195,8 @@ See `docs/testing.md` for the full strategy. In short:
 - server/client → `tests/server.rs`, `tests/client.rs`;
 - composition → `tests/app.rs`;
 - end-to-end → `tests/integration.rs`;
-- screenshots → `--screenshot`, compared by eye with `reference/` (98
-  pictures) and `screenshots/` (72 local pictures).
+- screenshots → `--screenshot`, compared by eye with the reference pictures
+  supplied in the task prompt.
 
 Tests must be deterministic: unique temp paths, no wall-clock assertions, no
 listeners left behind.

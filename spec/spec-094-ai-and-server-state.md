@@ -6,7 +6,7 @@
 
 ## Purpose and scope
 
-The AI assistant and server-login fields were still flat on `NotionApp` and
+The AI assistant and server-login fields were still flat on `IonOfNotesApp` and
 repeated in `ViewState`. This spec groups them into runtime and presentation
 values:
 

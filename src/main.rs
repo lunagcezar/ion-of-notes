@@ -2,7 +2,7 @@
 
 use ion_of_notes::app;
 use ion_of_notes::cli::{Args, Mode};
-use ion_of_notes::ui::NotionApp;
+use ion_of_notes::ui::IonOfNotesApp;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse(std::env::args());
@@ -30,12 +30,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Box::new(move |cc: &eframe::CreationContext<'_>| {
                     let app: Box<dyn eframe::App> = match (server.as_deref(), token.as_deref()) {
                         (Some(server), Some(token)) => {
-                            let mut app = NotionApp::new(cc, screenshot);
+                            let mut app = IonOfNotesApp::new(cc, screenshot);
                             app.connect_server_with_token(server.to_string(), token.to_string());
                             Box::new(app)
                         }
                         (Some(server), None) => {
-                            let mut app = NotionApp::new(cc, screenshot);
+                            let mut app = IonOfNotesApp::new(cc, screenshot);
                             app.restore_server_session(server.to_string());
                             Box::new(app)
                         }
@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         _ => {
                             let resume = screenshot.is_none();
-                            let mut app = NotionApp::new(cc, screenshot);
+                            let mut app = IonOfNotesApp::new(cc, screenshot);
                             if resume {
                                 app.resume_saved_server();
                             }

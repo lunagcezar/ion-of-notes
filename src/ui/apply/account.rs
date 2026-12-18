@@ -1,9 +1,9 @@
 //! Bridge account outcomes to desktop session and file selection actions.
 
 use super::super::account::{AccountAction, AccountOutcome};
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub(super) fn start_account_action(&mut self, action: AccountAction) {
         let outcome = self.account.start(self.session.client_mut(), action);
         self.apply_account_outcome(outcome);

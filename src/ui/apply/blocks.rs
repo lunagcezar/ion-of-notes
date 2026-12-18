@@ -4,13 +4,13 @@ use crate::model::{Block, BlockKind, TableRow};
 use std::collections::HashSet;
 use uuid::Uuid;
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::block_selection::{
     clear_text_format, mark_text_equation, selected_block_ranges, set_text_color, set_text_link,
     toggle_block_reaction, toggle_text_format,
 };
 use super::super::commands::{BlockToolbarPanel, Command};
-impl NotionApp {
+impl IonOfNotesApp {
     pub(in crate::ui) fn can_move_image_between_pages(&self) -> bool {
         !self.remote.is_remote() || self.roster_role() == Some(crate::collab::Role::Owner)
     }

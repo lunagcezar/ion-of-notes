@@ -34,7 +34,7 @@ we **decline** the UI replacements and authentication **for the 2026-11-05
 scope**. None of the libraries are added to `Cargo.toml` in that session:
 adding them then would have broken the offline, dependency-light, single-user
 design and would have required replacing the renderer that already matched the
-29 pictures in `reference/` (the set has since grown to 98). The 2026-11-05 and
+29 supplied reference pictures (the set has since grown to 98). The 2026-11-05 and
 2026-11-08 update notes above supersede the account and product-direction parts
 of this decision.
 

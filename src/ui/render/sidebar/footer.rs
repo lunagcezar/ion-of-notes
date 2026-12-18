@@ -220,7 +220,7 @@ pub(super) fn render_sidebar_bottom(
         }
 
         // Customize sidebar toggles the in-place edit mode; the Done button
-        // sits above the invite card, as in reference/customize-sidebar.png.
+        // sits above the invite card, matching the supplied reference pictures.
         if view.sidebar_customize {
             let (done, done_resp) =
                 ui.allocate_exact_size(Vec2::new(width, SIDEBAR_DONE_HEIGHT), Sense::click());

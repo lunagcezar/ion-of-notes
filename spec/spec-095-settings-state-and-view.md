@@ -7,7 +7,7 @@
 ## Purpose and scope
 
 The settings dialog state and the user's appearance preferences were flat on
-`NotionApp` and repeated in `ViewState`. This spec groups them into
+`IonOfNotesApp` and repeated in `ViewState`. This spec groups them into
 `SettingsState` (runtime) and `SettingsView` (presentation):
 
 - open flag, selected page, search query and status message;

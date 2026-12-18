@@ -57,7 +57,7 @@ tests:
 ## 4. Plan & Tasks
 
 1. Write the three palette/menu tests — **red**.
-2. Implement `Palette`, `NotionApp`, panels, block renderer, table/board,
+2. Implement `Palette`, `IonOfNotesApp`, panels, block renderer, table/board,
    dialogs, shortcuts.
 3. Wire every command to `Client`.
 4. Build and visually inspect the screenshot; fix layout issues.

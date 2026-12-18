@@ -63,7 +63,7 @@ Scope:
 
 - [x] Spec + failing tests (red)
 - [x] `ui/settings_search.rs` pure matcher; wire the settings rail
-- [x] `ui/search_cache.rs` pure cache; use it in `NotionApp`
+- [x] `ui/search_cache.rs` pure cache; use it in `IonOfNotesApp`
 - [x] `Client::page_versions`; version-history window + restore command
 - [x] Atomic JSON save + surface persistence errors as `500`
 - [x] Docs, changelog, build/test/screenshot, commit

@@ -194,7 +194,7 @@ service. See `docs/deployment.md` for backups, TLS and upgrade checks.
 
 The toolchain and CI inputs are pinned (spec-053):
 
-- `rust-toolchain.toml` selects Rust `1.99.1` with `rustfmt` and `clippy`.
+- `rust-toolchain.toml` selects Rust `1.100.1` with `rustfmt` and `clippy`.
 - GitHub Actions are referenced by commit SHA with a version comment; Docker
   and GitLab base images are referenced by digest.
 - `renovate.json` groups Cargo, GitHub Actions and Docker updates.
@@ -381,9 +381,8 @@ Unit tests cannot prove the window looks right. After a UI change:
 cargo run -- --screenshot shots/now.png
 ```
 
-Then compare the PNG by eye with `reference/` (98 source-of-truth pictures:
-the original 29 plus the later build) and `screenshots/` (72 local later UI
-pictures). Use the preview hook to open a specific state:
+Then compare the PNG by eye with the reference pictures supplied in the task
+prompt. Use the preview hook to open a specific state:
 
 ```sh
 ION_OF_NOTES_SHOW=settings-general cargo run -- --screenshot shots/settings.png

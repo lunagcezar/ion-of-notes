@@ -67,7 +67,7 @@ Out of scope:
   - `CommitPlan::{None, Update(Vec<String>), Replace}`;
   - `plan_for(&PageDiff)` decides the request shape;
   - `PendingEdits { last_change, debounce, force }` decides when to flush.
-- `NotionApp` keeps `last_committed` as the last successfully sent state.
+- `IonOfNotesApp` keeps `last_committed` as the last successfully sent state.
   `commit_edits(ctx, force)`:
   1. computes `last_committed.diff(&workspace)`;
   2. marks the debounce when non-empty;
@@ -84,5 +84,5 @@ Out of scope:
 - [x] Spec + failing tests (red)
 - [x] `model::PageDiff` + tests
 - [x] `ui::edit_queue` (`CommitPlan`, `PendingEdits`) + tests
-- [x] `NotionApp` integration and force-flush points
+- [x] `IonOfNotesApp` integration and force-flush points
 - [x] Docs, changelog, build/test/clippy/screenshot, commit

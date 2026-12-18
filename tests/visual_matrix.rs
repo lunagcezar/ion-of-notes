@@ -5,7 +5,7 @@ use ion_of_notes::app::DesktopApi;
 use ion_of_notes::client::Client;
 use ion_of_notes::model::Workspace;
 use ion_of_notes::server::WorkspaceServer;
-use ion_of_notes::ui::NotionApp;
+use ion_of_notes::ui::IonOfNotesApp;
 
 // Each scenario changes the process-wide translation locale.
 static VISUAL_LOCALE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -63,7 +63,7 @@ fn desktop_header_layout_survives_theme_locale_and_scale_changes() {
         let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
             workspace.clone(),
         ))));
-        let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+        let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
         ion_of_notes::i18n::set_locale(locale);
         let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 680.0));
         let mut render = |events| {
@@ -134,7 +134,7 @@ fn first_run_defers_local_storage_until_the_user_chooses_it() {
         let ctx = egui::Context::default();
         let cc = eframe::CreationContext::_new_kittest(ctx.clone());
         let mut frame = eframe::Frame::_new_kittest();
-        let mut app = NotionApp::with_desktop_session(&cc, None, session);
+        let mut app = IonOfNotesApp::with_desktop_session(&cc, None, session);
         ion_of_notes::i18n::set_locale("en");
         let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
         let mut render = |events| {
@@ -194,7 +194,7 @@ fn workspace_switcher_footer_displays_workspace_identity() {
     let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
         workspace.clone(),
     ))));
-    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
     let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
     let mut render = |events| {
         let mut output = ctx.run_ui(
@@ -277,7 +277,7 @@ fn workspace_logout_opens_the_sign_in_popup_steps() {
     let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
         workspace.clone(),
     ))));
-    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
     let directory = common::temp_dir("logout-to-login");
     let workspace_file = directory.join("workspace.json");
     app.set_desktop_session(ion_of_notes::app::desktop_session::DesktopSession::new(
@@ -360,7 +360,7 @@ fn sidebar_page_actions_precede_document_tabs_in_keyboard_traversal() {
     let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
         workspace.clone(),
     ))));
-    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
     ion_of_notes::i18n::set_locale("en");
     let mut render = |events| {
         let mut output = ctx.run_ui(
@@ -443,7 +443,7 @@ fn sidebar_move_to_keeps_the_parent_menu_open() {
     let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
         workspace.clone(),
     ))));
-    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
     ion_of_notes::i18n::set_locale("en");
     let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1100.0, 780.0));
     let mut render = |events| {
@@ -524,7 +524,7 @@ fn verify_image_drop(positioned: bool) {
     )
     .unwrap();
     let client = Client::new(DesktopApi::Local(Box::new(server)));
-    let mut app = NotionApp::with_client(&cc, None, client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, None, client, workspace);
     ion_of_notes::i18n::set_locale("en");
     let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
     let mut time = 0.0;
@@ -753,7 +753,7 @@ fn dragging_over_empty_blocks_then_backspace_removes_the_selected_rows() {
     let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
         workspace.clone(),
     ))));
-    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
     ion_of_notes::i18n::set_locale("en");
     let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
     let mut render = |events| {
@@ -840,7 +840,7 @@ fn focused_block_opens_its_action_menu_with_control_slash() {
     let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
         workspace.clone(),
     ))));
-    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
     ion_of_notes::i18n::set_locale("en");
     let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
     let mut render = |events| {
@@ -964,7 +964,7 @@ fn document_link_hover_previews_local_content_and_external_address() {
     let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
         workspace.clone(),
     ))));
-    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
     ion_of_notes::i18n::set_locale("en");
     let mut time = 0.0;
     let mut render = |events| {
@@ -1028,7 +1028,7 @@ fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales()
         let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
             workspace.clone(),
         ))));
-        let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+        let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
         ion_of_notes::i18n::set_locale(locale);
         let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 730.0));
         let mut render = |events| {
@@ -1146,7 +1146,7 @@ fn menu_resize_escape_focus_and_dialog_language_changes_stay_usable() {
     ctx.enable_accesskit();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
-    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
     let mut render = |events, screen: Rect| {
         let mut output = ctx.run_ui(
             egui::RawInput {
@@ -1267,7 +1267,7 @@ fn deep_sidebar_tree_stays_aligned_and_truncated_across_scale() {
     let ctx = egui::Context::default();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
-    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
     let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000.0, 700.0));
     let mut render = |events, scale: f32| {
         let mut input = egui::RawInput {
@@ -1381,7 +1381,7 @@ fn save_failure_keeps_document_content_and_retry_accessible() {
     ctx.enable_accesskit();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
-    let mut app = NotionApp::with_client(&cc, None, client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, None, client, workspace);
     let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000.0, 700.0));
     let clock = std::cell::Cell::new(0.0);
     let mut render = |events| {
@@ -1489,7 +1489,7 @@ fn development_gallery_uses_accessible_actions_and_dialogs() {
     let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
         workspace.clone(),
     ))));
-    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
     app.show_component_gallery();
     let mut render = |events| {
         let mut output = ctx.run_ui(

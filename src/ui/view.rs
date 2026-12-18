@@ -1,6 +1,6 @@
 //! The immutable view snapshot passed to the pure render modules.
 //!
-//! `ViewState` is built once per frame from `NotionApp`; render functions only
+//! `ViewState` is built once per frame from `IonOfNotesApp`; render functions only
 //! read it. Keeping the shape separate from the state machine keeps rendering
 //! independent of command handling (SRP, spec-017).
 

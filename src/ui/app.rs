@@ -201,7 +201,7 @@ impl Default for SearchState {
     }
 }
 
-pub struct NotionApp {
+pub struct IonOfNotesApp {
     pub(super) session: SessionOwnership,
     pub(super) workspace: Workspace,
     pub(super) last_committed: Workspace,
@@ -338,7 +338,7 @@ pub struct NotionApp {
     pub(super) server: ServerState,
 }
 
-impl NotionApp {
+impl IonOfNotesApp {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> Self {
         Self::with_desktop_session(cc, screenshot, DesktopSession::default())
     }
@@ -1153,7 +1153,7 @@ impl NotionApp {
     }
 }
 
-impl NotionApp {
+impl IonOfNotesApp {
     fn capture_requested_screenshot(&mut self, ctx: &egui::Context) {
         // --screenshot: draw ~120 frames, capture the window, save a PNG, exit.
         self.frames += 1;
@@ -1177,7 +1177,7 @@ impl NotionApp {
     }
 }
 
-impl eframe::App for NotionApp {
+impl eframe::App for IonOfNotesApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         super::image_drop::sample_pointer(&ctx, frame);

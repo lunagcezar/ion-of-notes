@@ -2,9 +2,9 @@
 
 use crate::model::PageDraft;
 
-use super::super::app::NotionApp;
+use super::super::app::IonOfNotesApp;
 use super::super::commands::{Command, NewTabChoice, new_tab_choices};
-impl NotionApp {
+impl IonOfNotesApp {
     pub(super) fn apply_tabs(
         &mut self,
         command: Command,

@@ -20,7 +20,7 @@ fn desktop_preview_with_catalog(
 ) -> (
     egui::Context,
     impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
-    std::rc::Rc<std::cell::RefCell<ion_of_notes::ui::NotionApp>>,
+    std::rc::Rc<std::cell::RefCell<ion_of_notes::ui::IonOfNotesApp>>,
 ) {
     desktop_preview_at(workspace, egui::vec2(1320.0, height), catalog)
 }
@@ -32,7 +32,7 @@ fn desktop_preview_at(
 ) -> (
     egui::Context,
     impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
-    std::rc::Rc<std::cell::RefCell<ion_of_notes::ui::NotionApp>>,
+    std::rc::Rc<std::cell::RefCell<ion_of_notes::ui::IonOfNotesApp>>,
 ) {
     let client = Client::new(ion_of_notes::app::DesktopApi::Local(Box::new(
         WorkspaceServer::new(workspace.clone()),
@@ -49,11 +49,11 @@ fn desktop_test_frame(
 ) -> (
     egui::Context,
     impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
-    std::rc::Rc<std::cell::RefCell<ion_of_notes::ui::NotionApp>>,
+    std::rc::Rc<std::cell::RefCell<ion_of_notes::ui::IonOfNotesApp>>,
 ) {
     let ctx = egui::Context::default();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-    let app = ion_of_notes::ui::NotionApp::with_client_catalog(
+    let app = ion_of_notes::ui::IonOfNotesApp::with_client_catalog(
         &creation,
         preview.then(Default::default),
         client,
@@ -650,7 +650,7 @@ fn personal_settings_center_actions_and_space_the_profile_form() {
     let ctx = egui::Context::default();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
     let (client, workspace, _) = ion_of_notes::app::fallback_desktop();
-    let mut app = ion_of_notes::ui::NotionApp::with_client(&creation, None, client, workspace);
+    let mut app = ion_of_notes::ui::IonOfNotesApp::with_client(&creation, None, client, workspace);
     app.open_server_login("http://localhost".into());
     let mut frame = eframe::Frame::_new_kittest();
     let mut render = |width, events| {
@@ -4256,7 +4256,7 @@ fn structural_save_keeps_frames_responsive_and_close_has_a_deadline() {
     ctx.enable_accesskit();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
-    let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+    let mut app = ion_of_notes::ui::IonOfNotesApp::with_client_catalog(
         &creation,
         None,
         client,
@@ -4417,7 +4417,7 @@ fn catalog_publication_keeps_frames_responsive_and_close_waits() {
         ctx.enable_accesskit();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
         let mut frame = eframe::Frame::_new_kittest();
-        let mut app = ion_of_notes::ui::NotionApp::with_client_catalog_writer(
+        let mut app = ion_of_notes::ui::IonOfNotesApp::with_client_catalog_writer(
             &creation,
             None,
             client,
@@ -4564,7 +4564,7 @@ fn viewport_close_waits_for_a_queued_local_write() {
 
     let ctx = egui::Context::default();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-    let mut app = ion_of_notes::ui::NotionApp::with_client(&creation, None, client, workspace);
+    let mut app = ion_of_notes::ui::IonOfNotesApp::with_client(&creation, None, client, workspace);
     let mut frame = eframe::Frame::_new_kittest();
     let mut render = |close: bool| {
         let mut input = egui::RawInput {
@@ -4643,7 +4643,7 @@ fn failed_local_close_keeps_the_edit_available_for_retry() {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-    let mut app = ion_of_notes::ui::NotionApp::with_client(&creation, None, client, workspace);
+    let mut app = ion_of_notes::ui::IonOfNotesApp::with_client(&creation, None, client, workspace);
     let mut frame = eframe::Frame::_new_kittest();
     let mut render = |events, close| {
         let mut input = egui::RawInput {
@@ -4842,7 +4842,7 @@ fn icon_picker_exposes_tabs_and_restores_filter_focus_after_clearing() {
 #[test]
 fn temporary_editor_keeps_unsaved_changes_available_when_closing() {
     use ion_of_notes::app::desktop_session::DesktopSession;
-    use ion_of_notes::ui::NotionApp;
+    use ion_of_notes::ui::IonOfNotesApp;
 
     let directory = common::temp_dir("temporary-editor");
     let workspace_path = directory.join("workspace.json");
@@ -4852,7 +4852,7 @@ fn temporary_editor_keeps_unsaved_changes_available_when_closing() {
     let ctx = egui::Context::default();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
-    let mut desktop = NotionApp::with_desktop_session(&creation, None, session);
+    let mut desktop = IonOfNotesApp::with_desktop_session(&creation, None, session);
     let mut now = 0.0;
     let mut render = |events: Vec<egui::Event>, close: bool| {
         now += 0.5;
@@ -4970,7 +4970,7 @@ fn stopped_workspace_worker_preserves_the_draft_and_reopens_the_profile() {
     ctx.enable_accesskit();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
-    let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+    let mut app = ion_of_notes::ui::IonOfNotesApp::with_client_catalog(
         &creation, None, client, visible, None, None,
     );
     app.set_desktop_session(session);
@@ -5096,7 +5096,7 @@ fn acknowledged_import_rebuilds_the_local_view_from_the_server_when_apply_fails(
     let ctx = egui::Context::default();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
-    let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+    let mut app = ion_of_notes::ui::IonOfNotesApp::with_client_catalog(
         &creation, None, client, stale, None, None,
     );
     let mut render = |events| {
@@ -5155,7 +5155,7 @@ fn importing_workspace_content_keeps_frames_available_until_storage_responds() {
         ))));
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+        let mut app = ion_of_notes::ui::IonOfNotesApp::with_client_catalog(
             &creation,
             None,
             client,
@@ -5274,7 +5274,7 @@ fn delayed_workspace_operation_shows_progress_and_close_waits() {
     let ctx = egui::Context::default();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
-    let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+    let mut app = ion_of_notes::ui::IonOfNotesApp::with_client_catalog(
         &creation,
         None,
         client,
@@ -5424,7 +5424,7 @@ fn held_catalog_switch(case: CatalogSwitchCase) {
         ))));
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut app = ion_of_notes::ui::NotionApp::with_client_catalog(
+        let mut app = ion_of_notes::ui::IonOfNotesApp::with_client_catalog(
             &creation,
             None,
             client,
@@ -5433,7 +5433,7 @@ fn held_catalog_switch(case: CatalogSwitchCase) {
             Some(catalog_path),
         );
         let mut frame = eframe::Frame::_new_kittest();
-        let mut render = |app: &mut ion_of_notes::ui::NotionApp, events| {
+        let mut render = |app: &mut ion_of_notes::ui::IonOfNotesApp, events| {
             let mut output = ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(

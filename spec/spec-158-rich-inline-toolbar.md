@@ -102,7 +102,7 @@ supports and the choice applies to all selected blocks.
   link, equation and async range edits; formatting, color, clear, link,
   equation and reactions build on one `replace_range` helper.
 - Toolbar state: one `BlockToolbarPanel` enum (Type, Color, Link, Comment,
-  React, More) on `NotionApp`/`ViewState`; commands toggle/close it.
+  React, More) on `IonOfNotesApp`/`ViewState`; commands toggle/close it.
 - Emoji reuse: extract the page-icon emoji grid into `ui::emoji_picker` and use
   it for both the page icon and reactions.
 - Comments: the floating composer uses the existing inline-comment fields plus
