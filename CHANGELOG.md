@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 331: Sort bundled and custom spellcheck dictionary lists alphabetically by display name in preferences and dictionary settings.
+
 - Spec 330: Restore spellcheck by enabling the bundled dictionary for the interface language on first use or legacy migration and resolving packaged `vendor/dictionaries` beside the executable.
 
 - Spec 329: Raise the typing debounce to 1 s with a 5 s maximum hold, keeping forced transition flushes and fresh retry windows so typing causes fewer writes without unbounded in-memory edits.

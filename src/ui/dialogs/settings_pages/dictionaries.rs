@@ -38,7 +38,23 @@ pub(in crate::ui::dialogs) fn render_dictionaries(
             crate::i18n::ui_text("No dictionaries added."),
         );
     }
-    for (index, entry) in settings.device.dictionaries.entries.iter().enumerate() {
+    let mut entries: Vec<usize> = (0..settings.device.dictionaries.entries.len()).collect();
+    entries.sort_by(|&left, &right| {
+        let dictionaries = &settings.device.dictionaries.entries;
+        dictionaries[left]
+            .source
+            .name
+            .to_lowercase()
+            .cmp(&dictionaries[right].source.name.to_lowercase())
+            .then_with(|| {
+                dictionaries[left]
+                    .source
+                    .code
+                    .cmp(&dictionaries[right].source.code)
+            })
+    });
+    for index in entries {
+        let entry = &settings.device.dictionaries.entries[index];
         ui.push_id(index, |ui| {
             let state = if entry.enabled { "Enabled" } else { "Disabled" };
             let description = if entry.source.code.is_empty() {
@@ -129,7 +145,22 @@ pub(super) fn render_dictionary_picker(
             crate::ui::autoscroll::ScrollArea::vertical()
                 .max_height(crate::ui::constants::DICTIONARY_PICKER_MAX_HEIGHT)
                 .show(ui, |ui| {
-                    for (index, entry) in dictionaries.entries.iter_mut().enumerate() {
+                    let mut entries: Vec<usize> = (0..dictionaries.entries.len()).collect();
+                    entries.sort_by(|&left, &right| {
+                        dictionaries.entries[left]
+                            .source
+                            .name
+                            .to_lowercase()
+                            .cmp(&dictionaries.entries[right].source.name.to_lowercase())
+                            .then_with(|| {
+                                dictionaries.entries[left]
+                                    .source
+                                    .code
+                                    .cmp(&dictionaries.entries[right].source.code)
+                            })
+                    });
+                    for index in entries {
+                        let entry = &mut dictionaries.entries[index];
                         let source = &entry.source;
                         let label = if source.code.is_empty() {
                             source.name.clone()

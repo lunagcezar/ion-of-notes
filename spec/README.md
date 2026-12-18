@@ -341,6 +341,7 @@ Status vocabulary:
 | [328](spec-328-sdd-workflow-skill.md) | Add the project SDD workflow skill | implemented | End-to-end spec, implementation and commit workflow |
 | [329](spec-329-deliberate-typing-debounce-and-bounded-pending-writes.md) | Bound typing debounce and pending persistence writes | implemented | 1 s idle debounce, 5 s max hold and fresh retry window |
 | [330](spec-330-restore-spellcheck-with-bundled-dictionaries.md) | Restore spellcheck defaults and packaged dictionary lookup | implemented | Locale bundled default, migration and executable vendor root |
+| [331](spec-331-alphabetical-spellcheck-dictionary-lists.md) | Sort spellcheck dictionary lists alphabetically | implemented | Bundled catalog and custom entries sorted by display name |
 
 ## 3. Work status
 

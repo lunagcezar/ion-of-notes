@@ -2,7 +2,9 @@
 
 mod common;
 
-use ion_of_notes::spelling::{DictionaryPreferences, DictionarySource, SpellChecker};
+use ion_of_notes::spelling::{
+    DictionaryPreferences, DictionarySource, SpellChecker, bundled_dictionaries,
+};
 
 #[test]
 fn bundled_dictionaries_are_usable_and_separate_from_custom_sources() {
@@ -47,6 +49,17 @@ fn default_dictionaries_follow_the_interface_language_and_migrate_once() {
     legacy.set_bundled_enabled("pt-BR", false);
     assert!(!legacy.migrate_default_for_language("pt-BR"));
     assert!(!legacy.bundled_enabled("pt-BR"));
+}
+
+#[test]
+fn bundled_dictionary_catalog_is_sorted_by_display_name() {
+    let names: Vec<String> = bundled_dictionaries()
+        .iter()
+        .map(|item| item.name.to_lowercase())
+        .collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(names, sorted);
 }
 
 #[test]

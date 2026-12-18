@@ -21,8 +21,16 @@ pub fn bundled_dictionaries() -> &'static [BundledDictionary] {
     static CATALOG: OnceLock<Manifest> = OnceLock::new();
     &CATALOG
         .get_or_init(|| {
-            serde_json::from_str(include_str!("../../vendor/dictionaries/manifest.json"))
-                .expect("the checked-in dictionary manifest is valid")
+            let mut manifest: Manifest =
+                serde_json::from_str(include_str!("../../vendor/dictionaries/manifest.json"))
+                    .expect("the checked-in dictionary manifest is valid");
+            manifest.dictionaries.sort_by(|left, right| {
+                left.name
+                    .to_lowercase()
+                    .cmp(&right.name.to_lowercase())
+                    .then_with(|| left.locale.cmp(&right.locale))
+            });
+            manifest
         })
         .dictionaries
 }
