@@ -975,17 +975,7 @@ pub(in crate::ui::render) fn render_page(
         && ui.rect_contains_pointer(drop_region)
         && let Some(pointer) = ui.ctx().pointer_interact_pos()
     {
-        let files = ui.input_mut(|input| {
-            let pending = std::mem::take(&mut input.raw.dropped_files);
-            let (images, remaining): (Vec<_>, Vec<_>) = pending
-                .into_iter()
-                .partition(|file| crate::ui::image_drop::is_image_drop(file.path()));
-            input.raw.dropped_files = remaining;
-            images
-                .into_iter()
-                .map(|file| file.path().to_owned())
-                .collect::<Vec<_>>()
-        });
+        let files = crate::ui::image_drop::take_dropped_images(ui.ctx());
         if !files.is_empty() {
             let before = rows
                 .iter()

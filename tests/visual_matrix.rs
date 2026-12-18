@@ -399,6 +399,15 @@ fn sidebar_move_to_keeps_the_parent_menu_open() {
 
 #[test]
 fn dropping_an_image_in_the_editor_persists_an_image_block() {
+    verify_image_drop(true);
+}
+
+#[test]
+fn native_image_drop_without_pointer_appends_to_the_document() {
+    verify_image_drop(false);
+}
+
+fn verify_image_drop(positioned: bool) {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     #[derive(Debug)]
     struct FileDrop(std::path::PathBuf);
@@ -453,7 +462,11 @@ fn dropping_an_image_in_the_editor_persists_an_image_block() {
     let heading = visible_text(&render(vec![], vec![]), screen, "Overview");
     let drop_position = heading.center_top() - egui::vec2(0.0, 4.0);
     render(
-        vec![Event::PointerMoved(drop_position)],
+        if positioned {
+            vec![Event::PointerMoved(drop_position)]
+        } else {
+            vec![Event::PointerGone]
+        },
         vec![std::sync::Arc::new(FileDrop(image_path))],
     );
     let saved = (0..200)
@@ -480,6 +493,14 @@ fn dropping_an_image_in_the_editor_persists_an_image_block() {
     assert_eq!(image.asset.name, "example.png");
     assert_eq!((image.asset.width, image.asset.height), (12, 8));
     assert_eq!(image.width_percent, 100);
+    if !positioned {
+        let workspace = ion_of_notes::store::load(&workspace_path).unwrap();
+        assert_eq!(
+            workspace.page("p-home").unwrap().blocks.last().unwrap().id,
+            saved.id
+        );
+        return;
+    }
     let output = render(vec![], vec![]);
     let pos = output
         .shapes

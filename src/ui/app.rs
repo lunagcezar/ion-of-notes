@@ -1605,6 +1605,27 @@ impl eframe::App for NotionApp {
         );
 
         self.render_image_viewer(&ctx, &palette, &mut commands);
+        // Native file-drop events can arrive after the platform clears the cursor.
+        if ctx.pointer_hover_pos().is_none()
+            && !overlay_open
+            && !self.first_run_setup
+            && !self.library_open
+            && self.peek_page.is_none()
+            && self.image_viewer.is_none()
+            && self.workspace_dialog.is_none()
+            && !self.current_page.is_empty()
+        {
+            let files = super::image_drop::take_dropped_images(&ctx);
+            if !files.is_empty() {
+                commands.push(Command::DropImageFiles(
+                    super::image_drop::ImageDropTarget {
+                        page: self.current_page.clone(),
+                        before: None,
+                    },
+                    files,
+                ));
+            }
+        }
         if frame_before.is_none() && commands.iter().any(Command::forces_undo_snapshot) {
             self.undo_snapshot_at = now;
             frame_before = Some(super::undo::UndoCapture::Snapshot(Box::new(

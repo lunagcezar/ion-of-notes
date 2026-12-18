@@ -79,7 +79,17 @@ impl NotionApp {
     }
 }
 
-pub(in crate::ui) fn is_image_drop(path: &Path) -> bool {
+pub(in crate::ui) fn take_dropped_images(ctx: &egui::Context) -> Vec<PathBuf> {
+    ctx.input_mut(|input| {
+        let (images, other): (Vec<_>, Vec<_>) = std::mem::take(&mut input.raw.dropped_files)
+            .into_iter()
+            .partition(|file| is_image_drop(file.path()));
+        input.raw.dropped_files = other;
+        images.into_iter().map(|file| file.path().into()).collect()
+    })
+}
+
+fn is_image_drop(path: &Path) -> bool {
     path.to_str().is_some_and(image_asset::extension_allowed)
 }
 
