@@ -31,6 +31,7 @@ mod icon_picker;
 mod icons;
 mod image_asset;
 mod image_drop;
+mod image_viewer;
 mod imports;
 mod input;
 mod invite;

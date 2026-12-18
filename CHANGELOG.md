@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 312: Add image captions, comments, crop, download and an expanded viewer with zoom and pan.
+
 - Spec 311: Drop images into document blocks and resize them from either edge.
 
 - Spec 310: Offer local storage, an anonymous session or self-hosted sign-in on first launch.

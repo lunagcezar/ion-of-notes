@@ -252,6 +252,21 @@ pub(super) enum Command {
         block: String,
         width_percent: u8,
     },
+    OpenImageViewer {
+        page: String,
+        block: String,
+        crop: bool,
+    },
+    CloseImageViewer,
+    SetImageCrop {
+        page: String,
+        block: String,
+        crop: Option<crate::model::ImageCrop>,
+    },
+    DownloadImageBlock {
+        page: String,
+        block: String,
+    },
     ApplyMarkdown {
         block: String,
         kind: BlockKind,
@@ -567,6 +582,7 @@ impl Command {
                 | Command::SetBlockKind(_, _)
                 | Command::InsertImageBlocks(..)
                 | Command::ResizeImageBlock { .. }
+                | Command::SetImageCrop { .. }
                 | Command::SetSelectedBlocksKind(_)
                 | Command::ToggleBlockTextFormat { .. }
                 | Command::SetBlockTextColor { .. }
@@ -625,9 +641,6 @@ impl Command {
                 | Command::SetDatabaseDisplay(_)
                 | Command::OpenSlash { .. }
                 | Command::SetBlockKind(_, _)
-                | Command::DropImageFiles(..)
-                | Command::InsertImageBlocks(..)
-                | Command::ResizeImageBlock { .. }
                 | Command::ApplyMarkdown { .. }
                 | Command::InsertBlockAfter(_)
                 | Command::AppendBlock
@@ -720,6 +733,10 @@ impl Command {
             | Command::DropImageFiles(..)
             | Command::InsertImageBlocks(..)
             | Command::ResizeImageBlock { .. }
+            | Command::OpenImageViewer { .. }
+            | Command::CloseImageViewer
+            | Command::SetImageCrop { .. }
+            | Command::DownloadImageBlock { .. }
             | Command::ApplyMarkdown { .. }
             | Command::InsertBlockAfter(_)
             | Command::AppendBlock

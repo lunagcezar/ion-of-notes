@@ -371,7 +371,15 @@ pub fn texture(ctx: &egui::Context, asset: &ImageAsset) -> Result<TextureHandle,
     let bytes = BASE64
         .decode(&asset.data)
         .map_err(|error| format!("Could not decode the asset: {error}"))?;
-    let rgba = image::load_from_memory(&bytes)
+    let mut reader = ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| format!("Could not read the asset image: {error}"))?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DIMENSION);
+    limits.max_image_height = Some(MAX_DIMENSION);
+    reader.limits(limits);
+    let rgba = reader
+        .decode()
         .map_err(|error| format!("Could not decode the asset image: {error}"))?
         .to_rgba8();
     let color = ColorImage::from_rgba_unmultiplied(

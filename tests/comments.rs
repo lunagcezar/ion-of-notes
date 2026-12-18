@@ -740,18 +740,8 @@ fn page_and_block_text_edits_rebase_comment_anchors_on_the_server() {
         .map(RichText::plain_text)
         .collect::<String>();
     let input = ion_of_notes::model::BlockInput {
-        r#type: String::new(),
-        rich_text: Vec::new(),
         text: Some(format!("Y{text}")),
-        checked: false,
-        collapsed: false,
-        table_width: None,
-        has_column_header: false,
-        has_row_header: false,
-        cells: Vec::new(),
-        child_page_title: None,
-        children: Vec::new(),
-        unsupported_type: None,
+        ..ion_of_notes::model::BlockInput::default()
     };
     client.update_block_v2("h3", &input).unwrap();
     let updated = client.get_comment_v2(&comment.id).unwrap();

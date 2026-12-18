@@ -222,6 +222,14 @@ Spell checking runs locally. The desktop preferences remember the file paths,
 so keep the dictionary files at those locations or update their paths in
 **Dictionaries** after moving them.
 
+### Images in a page
+
+Drop an image file into the editor to insert it between blocks. Drag either
+side handle to resize it around the center of the content column. Use the
+image controls to add a caption or comment, crop, open the viewer, or download
+the uncropped PNG. In the viewer, use the zoom buttons or scroll wheel, then
+drag to pan. Escape returns to the page.
+
 ## Run the API server
 
 ### PostgreSQL and Redis

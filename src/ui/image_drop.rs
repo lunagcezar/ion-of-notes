@@ -29,6 +29,13 @@ impl NotionApp {
         files: Vec<PathBuf>,
         ctx: &egui::Context,
     ) {
+        if !self
+            .workspace
+            .page(&target.page)
+            .is_some_and(|page| !page.locked && !page.trashed)
+        {
+            return;
+        }
         let (sender, result) = mpsc::channel();
         let repaint = ctx.clone();
         std::thread::spawn(move || {

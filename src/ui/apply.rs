@@ -296,6 +296,7 @@ impl NotionApp {
         self.sharing.open = false;
         self.inbox_open = false;
         self.slash_for = None;
+        self.image_viewer = None;
         self.new_tab_open = false;
         self.shortcuts_open = false;
         self.icon_picker_open = false;
@@ -416,6 +417,7 @@ impl NotionApp {
             GoUpLevel => Command::GoUpLevel,
             OpenSettings => Command::OpenSettings,
             OpenInNewTab | Confirm => Command::ActivateSelectedNewTab,
+            CloseOverlay if self.image_viewer.is_some() => Command::CloseImageViewer,
             CloseOverlay => Command::CloseAll,
             NextChoice => Command::MoveNewTabSelection(1),
             PreviousChoice => Command::MoveNewTabSelection(-1),

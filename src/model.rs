@@ -44,7 +44,7 @@ pub use dto::{
     CommentStateInput, ParentDto,
 };
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
-pub use image_asset::{ImageAsset, ImageAssetKind, ImageBlock};
+pub use image_asset::{ImageAsset, ImageAssetKind, ImageBlock, ImageCrop};
 pub use page::{
     CoverDesign, CoverGradient, Page, PageAppearance, PageDraft, PageFont, PageSummary,
     SearchResult, WorkspaceError,

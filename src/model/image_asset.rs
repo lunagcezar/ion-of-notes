@@ -24,6 +24,8 @@ pub enum ImageAssetKind {
 pub struct ImageBlock {
     pub asset: std::sync::Arc<ImageAsset>,
     pub width_percent: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<ImageCrop>,
 }
 
 impl ImageBlock {
@@ -31,7 +33,34 @@ impl ImageBlock {
         Self {
             asset: std::sync::Arc::new(asset),
             width_percent: 100,
+            crop: None,
         }
+    }
+}
+
+/// Normalized bounds in thousandths of the original image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ImageCrop([u16; 4]);
+
+impl ImageCrop {
+    pub fn from_edges(left: u16, top: u16, right: u16, bottom: u16) -> Self {
+        Self(Self::normalize([left, top, right, bottom]))
+    }
+
+    pub fn edges(self) -> [u16; 4] {
+        Self::normalize(self.0)
+    }
+
+    fn normalize([left, top, right, bottom]: [u16; 4]) -> [u16; 4] {
+        let l = left.min(right).min(990);
+        let t = top.min(bottom).min(990);
+        [
+            l,
+            t,
+            left.max(right).clamp(l + 10, 1000),
+            top.max(bottom).clamp(t + 10, 1000),
+        ]
     }
 }
 

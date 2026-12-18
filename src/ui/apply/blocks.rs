@@ -69,6 +69,20 @@ impl NotionApp {
                     image.width_percent = width_percent.clamp(10, 100);
                 }
             }
+            Command::OpenImageViewer { page, block, crop } => {
+                self.open_image_viewer(page, block, crop)
+            }
+            Command::CloseImageViewer => self.image_viewer = None,
+            Command::DownloadImageBlock { page, block } => self.download_image_block(&page, &block),
+            Command::SetImageCrop { page, block, crop } => {
+                if let Some(page) = self.workspace.page_mut(&page).filter(|page| !page.locked)
+                    && let Some(block) = page.blocks.iter_mut().find(|item| item.id == block)
+                    && let Some(image) = &mut block.image
+                {
+                    image.crop = crop;
+                }
+                self.image_viewer = None;
+            }
             Command::SetBlockKind(block, kind) => {
                 let clear_slash_input = !self.slash_actions;
                 if let Some(b) = self.find_block_mut(&block) {

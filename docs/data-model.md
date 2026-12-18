@@ -28,7 +28,7 @@ SQLite and PostgreSQL share one shape.
 | `data` | `String` | Base64 PNG bytes |
 | `url` | `Option<String>` | Original https URL when fetched remotely |
 | `width` / `height` | `u32` | Normalized pixel dimensions |
-| `kind` | `ImageAssetKind` | `CustomEmoji`, `PageIcon`, `PageCover` or `ProfilePhoto` |
+| `kind` | `ImageAssetKind` | `CustomEmoji`, `PageIcon`, `PageCover`, `ProfilePhoto`, `WorkspaceIcon` or `BlockImage` |
 
 `Workspace` also holds a private `WorkspaceIndex` (id positions and parent →
 children) that is derived state: it is skipped by serde, rebuilt after
@@ -135,12 +135,19 @@ to empty when loading older snapshots.
 | `kind`      | `BlockKind` | Rendering and behavior variant                  |
 | `text`      | `String`    | Editable text (empty for a divider)             |
 | `rich_text` | `Vec<RichText>` | Inline text, link, mention and equation spans |
+| `image` | `Option<ImageBlock>` | Image asset, content-column width percentage and optional crop |
 | `reactions` | `Vec<BlockReaction>` | Emoji range reactions (spec-158)          |
 | `checked`   | `bool`      | Only meaningful for `Todo`                      |
 | `collapsed` | `bool`      | Reserved for a future toggle variant            |
 
 `BlockKind` variants: `Paragraph`, `Heading1`, `Heading2`, `Heading3`,
-`Bulleted`, `Numbered`, `Todo`, `Quote`, `Callout`, `Code`, `Divider`.
+`Bulleted`, `Numbered`, `Todo`, `Quote`, `Callout`, `Code`, `Divider` and
+`Image`, among other API block types.
+
+An image block holds its normalized PNG in the owning page's block data.
+The caption uses the block's text fields. Width is a percentage of the
+editor column, and crop edges use thousandths of the original image.
+Applying a crop changes the displayed region and preserves the PNG.
 
 `BlockReaction` is `{ emoji, start, end, created_by? }`: a character range
 inside the block's `text` plus the reacting member. The UI renders grouped

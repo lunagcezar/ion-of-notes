@@ -480,6 +480,64 @@ fn dropping_an_image_in_the_editor_persists_an_image_block() {
     assert_eq!(image.asset.name, "example.png");
     assert_eq!((image.asset.width, image.asset.height), (12, 8));
     assert_eq!(image.width_percent, 100);
+    let output = render(vec![], vec![]);
+    let pos = output
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let Shape::Mesh(mesh) = &clipped.shape
+                && mesh.texture_id != egui::TextureId::default()
+            {
+                let visible = mesh.calc_bounds().intersect(clipped.clip_rect);
+                return visible.is_positive().then_some(visible.center());
+            }
+            None
+        })
+        .expect("image renders using a texture");
+    let button = |pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: Modifiers::NONE,
+    };
+    render(vec![Event::PointerMoved(pos), button(true)], vec![]);
+    render(vec![button(false)], vec![]);
+    render(vec![], vec![]);
+    let zoom = visible_text(&render(vec![], vec![]), screen, "Zoom in");
+    assert!(
+        zoom.top() > 36.0,
+        "the viewer starts below the window controls"
+    );
+    let zoom_pos = zoom.center();
+    let zoom_button = |pressed| Event::PointerButton {
+        pos: zoom_pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: Modifiers::NONE,
+    };
+    render(
+        vec![Event::PointerMoved(zoom_pos), zoom_button(true)],
+        vec![],
+    );
+    render(vec![zoom_button(false)], vec![]);
+    visible_text(&render(vec![], vec![]), screen, "125%");
+    render(
+        vec![Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+        vec![],
+    );
+    let output = render(vec![], vec![]);
+    assert!(
+        output
+            .shapes
+            .iter()
+            .all(|shape| text_rect(&shape.shape, "Zoom in").is_none())
+    );
 }
 
 #[test]

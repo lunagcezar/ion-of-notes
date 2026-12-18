@@ -337,7 +337,7 @@ fn client_block_roundtrip() {
 }
 #[test]
 fn image_blocks_keep_their_asset_width_and_caption_through_the_contract() {
-    use ion_of_notes::model::{Block, BlockKind, ImageAsset, ImageBlock};
+    use ion_of_notes::model::{Block, BlockKind, ImageAsset, ImageBlock, ImageCrop};
 
     let image = ImageBlock::new(ImageAsset {
         id: "picture".into(),
@@ -349,6 +349,7 @@ fn image_blocks_keep_their_asset_width_and_caption_through_the_contract() {
     let mut block = Block::new("picture-block", BlockKind::Image, "Caption");
     block.image = Some(ImageBlock {
         width_percent: 60,
+        crop: Some(ImageCrop::from_edges(750, 600, 250, 100)),
         ..image
     });
     let encoded = serde_json::to_string(&block).unwrap();
@@ -356,6 +357,8 @@ fn image_blocks_keep_their_asset_width_and_caption_through_the_contract() {
     assert_eq!(saved, block);
     let dto = saved.to_dto("p-home");
     assert_eq!(dto.r#type, "image");
-    assert_eq!(dto.image.unwrap().width_percent, 60);
+    let image = dto.image.unwrap();
+    assert_eq!(image.width_percent, 60);
+    assert_eq!(image.crop.unwrap().edges(), [250, 100, 750, 600]);
     assert_eq!(dto.rich_text[0].plain_text(), "Caption");
 }

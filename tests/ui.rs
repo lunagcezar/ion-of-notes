@@ -2750,6 +2750,16 @@ fn preview_text(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
     shape.pos + shape.galley.rect.center().to_vec2()
 }
 
+fn preview_workspace_breadcrumb(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), label))
+        .map(|shape| shape.pos + shape.galley.rect.center().to_vec2())
+        .find(|point| (36.0..74.0).contains(&point.y))
+        .unwrap_or_else(|| panic!("missing workspace breadcrumb {label}"))
+}
+
 #[test]
 fn workspace_breadcrumb_reveals_remaining_pages_on_request() {
     let mut workspace = Workspace::new("Breadcrumb fixture");
@@ -2762,7 +2772,10 @@ fn workspace_breadcrumb_reveals_remaining_pages_on_request() {
     let (_, mut render) = desktop_preview(workspace, 830.0);
     render(vec![]);
     let frame = render(vec![]);
-    let menu = hover_preview(&mut render, preview_text(&frame, "Breadcrumb fixture"));
+    let menu = hover_preview(
+        &mut render,
+        preview_workspace_breadcrumb(&frame, "Breadcrumb fixture"),
+    );
     let remaining = preview_text(&menu, "Show 2 more");
     let open = click_preview(&mut render, remaining);
     assert!(text_shape(open.shapes.iter().map(|s| &s.shape), "Show 2 more").is_none());
@@ -2949,7 +2962,10 @@ fn breadcrumb_opens_children_on_row_hover_and_click_navigates() {
     let (_, mut render) = desktop_preview(workspace, 800.0);
     render(vec![]);
     let frame = render(vec![]);
-    let menu = hover_preview(&mut render, preview_text(&frame, "Hover menu fixture"));
+    let menu = hover_preview(
+        &mut render,
+        preview_workspace_breadcrumb(&frame, "Hover menu fixture"),
+    );
     let row = menu
         .shapes
         .iter()
@@ -3341,11 +3357,12 @@ fn title_bar_tab_ink_is_centered_vertically() {
     ))
     .center()
     .y;
-    let tab = text_shape(
-        frame.shapes.iter().map(|shape| &shape.shape),
-        "Centered tab",
-    )
-    .unwrap();
+    let tab = frame
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Centered tab"))
+        .find(|text| text.pos.y < 36.0)
+        .expect("document tab in the window bar");
     let ink_y = tab.pos.y + tab.galley.mesh_bounds.center().y;
     assert!((middle - ink_y).abs() < 2.0, "{middle} vs {ink_y}");
 }
@@ -3361,7 +3378,10 @@ fn breadcrumb_branches_stay_open_under_pointer_and_expire_after_leaving() {
     let (_, mut render) = desktop_preview(workspace, 800.0);
     render(vec![]);
     let frame = render(vec![]);
-    let menu = hover_preview(&mut render, preview_text(&frame, "Exit menu fixture"));
+    let menu = hover_preview(
+        &mut render,
+        preview_workspace_breadcrumb(&frame, "Exit menu fixture"),
+    );
     let root = menu
         .shapes
         .iter()
