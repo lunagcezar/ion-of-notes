@@ -854,7 +854,7 @@ impl IonOfNotesApp {
             recovery_message: None,
             storage_mode,
             last_committed: workspace.clone(),
-            pending_edits: PendingEdits::new(0.25),
+            pending_edits: PendingEdits::typing(),
             comments: std::cell::RefCell::new(crate::ui::comments::CommentCache::default()),
             sidebar_rows: std::cell::RefCell::new(super::sidebar_rows::SidebarCache::default()),
             workspace,

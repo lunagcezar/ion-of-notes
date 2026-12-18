@@ -100,7 +100,7 @@ impl IonOfNotesApp {
         self.closed_tabs.clear();
         self.nav_history.clone_from(&self.tabs);
         self.nav_pos = 0;
-        self.pending_edits = PendingEdits::new(0.25);
+        self.pending_edits = PendingEdits::typing();
         self.pending_reload = false;
         self.undo_stack.clear();
         self.redo_stack.clear();

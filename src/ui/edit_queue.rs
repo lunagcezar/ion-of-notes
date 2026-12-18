@@ -8,6 +8,11 @@ use crate::client::{Client, ClientError};
 use crate::model::{PageDiff, Workspace};
 use crate::server::WorkspaceApi;
 
+/// Quiet period before a pending edit batch is written.
+pub const TYPING_DEBOUNCE_SECS: f64 = 1.0;
+/// Maximum time continuous typing may stay only in memory.
+pub const MAX_PENDING_HOLD_SECS: f64 = 5.0;
+
 /// The request shape for one commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommitPlan {
@@ -129,34 +134,44 @@ pub fn execute_plan_report<A: WorkspaceApi>(
 #[derive(Debug, Clone)]
 pub struct PendingEdits {
     last_change: Option<f64>,
+    first_change: Option<f64>,
     debounce: f64,
+    max_hold: f64,
     force: bool,
     last_diff: PageDiff,
 }
 
 impl PendingEdits {
-    /// Create a debounce window in seconds.
+    /// Create a debounce window in seconds with a bounded hold interval.
     pub fn new(debounce_secs: f64) -> Self {
         Self {
             last_change: None,
+            first_change: None,
             debounce: debounce_secs,
+            max_hold: MAX_PENDING_HOLD_SECS.max(debounce_secs),
             force: false,
             last_diff: PageDiff::default(),
         }
     }
 
-    /// Record a change at `now` (seconds). Repeated marks extend the window.
-    pub fn mark(&mut self, now: f64) {
-        self.last_change = Some(now);
+    /// Debounce state used by the desktop editor.
+    pub fn typing() -> Self {
+        Self::new(TYPING_DEBOUNCE_SECS)
     }
 
-    /// Observe a workspace diff. The debounce timer is reset only when the
-    /// diff actually changes, so an unchanged frame cannot keep postponing the
-    /// flush forever.
+    /// Record a manual change at `now` (seconds), starting a fresh window.
+    pub fn mark(&mut self, now: f64) {
+        self.last_change = Some(now);
+        self.first_change = Some(now);
+    }
+
+    /// Observe a workspace diff. The quiet timer is reset only when the diff
+    /// actually changes; continuous typing still flushes within `max_hold`.
     pub fn observe(&mut self, diff: &PageDiff, now: f64) {
         if &self.last_diff != diff {
             self.last_diff = diff.clone();
             self.last_change = Some(now);
+            self.first_change.get_or_insert(now);
         }
     }
 
@@ -165,12 +180,15 @@ impl PendingEdits {
         self.force = true;
     }
 
-    /// True when the debounce elapsed or a flush was forced.
+    /// True when the quiet period elapsed, the max hold expired or forced.
     pub fn should_flush(&self, now: f64) -> bool {
         self.force
             || self
                 .last_change
                 .is_some_and(|changed_at| now - changed_at >= self.debounce)
+            || self
+                .first_change
+                .is_some_and(|first_at| now - first_at >= self.max_hold)
     }
 
     /// True when there is an unflushed change.
@@ -186,6 +204,7 @@ impl PendingEdits {
     /// Clear the pending state after a successful flush.
     pub fn flushed(&mut self) {
         self.last_change = None;
+        self.first_change = None;
         self.force = false;
         self.last_diff = PageDiff::default();
     }

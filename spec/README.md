@@ -339,6 +339,7 @@ Status vocabulary:
 | [326](spec-326-upstream-yrs-with-audited-advisory-ignore.md) | Return Yrs to crates.io with a tracked advisory exception | implemented | Upstream Yrs, no vendor patch, documented RUSTSEC-2026-0215 ignore |
 | [327](spec-327-upstream-accesskit-with-tracked-exceptions.md) | Return AccessKit Unix adapter to crates.io with tracked exceptions | implemented | Upstream accesskit_unix, no nexaccess fork/notices |
 | [328](spec-328-sdd-workflow-skill.md) | Add the project SDD workflow skill | implemented | End-to-end spec, implementation and commit workflow |
+| [329](spec-329-deliberate-typing-debounce-and-bounded-pending-writes.md) | Bound typing debounce and pending persistence writes | implemented | 1 s idle debounce, 5 s max hold and fresh retry window |
 
 ## 3. Work status
 

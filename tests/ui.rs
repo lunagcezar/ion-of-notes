@@ -2100,6 +2100,51 @@ fn execute_plan_uses_patch_for_one_page_and_put_for_replace() {
 }
 
 #[test]
+fn pending_edits_bounds_continuous_typing_with_a_max_hold() {
+    let mut pending = PendingEdits::new(1.0);
+    pending.observe(
+        &PageDiff {
+            changed: vec!["a".to_string()],
+            ..PageDiff::default()
+        },
+        0.0,
+    );
+    for step in 1..10 {
+        pending.observe(
+            &PageDiff {
+                changed: vec![format!("a{step}")],
+                ..PageDiff::default()
+            },
+            step as f64 * 0.5,
+        );
+        assert!(!pending.should_flush(step as f64 * 0.5 + 0.4));
+    }
+    assert!(pending.should_flush(5.0));
+}
+
+#[test]
+fn pending_edits_retry_gets_a_fresh_debounce_window() {
+    let mut pending = PendingEdits::new(1.0);
+    pending.observe(
+        &PageDiff {
+            changed: vec!["a".to_string()],
+            ..PageDiff::default()
+        },
+        0.0,
+    );
+    assert!(pending.should_flush(5.0));
+    pending.waiting();
+    pending.mark(5.0);
+    assert!(!pending.should_flush(5.5));
+    assert!(pending.should_flush(6.0));
+}
+
+#[test]
+fn typing_debounce_is_deliberate() {
+    assert!(ion_of_notes::ui::TYPING_DEBOUNCE_SECS >= 1.0);
+}
+
+#[test]
 fn pending_edits_does_not_postpone_the_debounce_for_an_unchanged_diff() {
     let diff = PageDiff {
         changed: vec!["a".to_string()],
