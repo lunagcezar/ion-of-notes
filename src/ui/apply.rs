@@ -199,6 +199,7 @@ impl NotionApp {
                     })
                     .count(),
             slash_for: self.slash_for.clone(),
+            slash_actions: self.slash_actions,
             slash_pos: self.slash_pos,
             slash_query: self.slash_query.clone(),
             slash_dismissed: self.slash_dismissed.clone(),

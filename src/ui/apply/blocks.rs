@@ -13,26 +13,35 @@ use super::super::commands::{BlockToolbarPanel, Command};
 impl NotionApp {
     pub(super) fn apply_blocks(&mut self, command: Command, ctx: &egui::Context) {
         match command {
-            Command::OpenSlash { block, pos, query } => {
+            Command::OpenSlash {
+                block,
+                pos,
+                query,
+                actions,
+            } => {
                 self.slash_for = Some(block);
                 self.slash_pos = pos;
                 self.slash_query = query;
+                self.slash_actions = actions;
             }
             Command::CloseSlash => {
                 // Dismissing keeps the typed "/" text and stops the menu from
                 // reopening until the slash is removed (spec-057).
                 self.slash_dismissed = self.slash_for.take();
+                self.slash_actions = false;
                 self.slash_query.clear();
             }
             Command::ClearSlashDismissed => self.slash_dismissed = None,
             Command::SetBlockKind(block, kind) => {
+                let clear_slash_input = !self.slash_actions;
                 if let Some(b) = self.find_block_mut(&block) {
                     b.set_kind(kind);
-                    if kind.is_divider() || b.text.starts_with('/') {
+                    if kind.is_divider() || (clear_slash_input && b.text.starts_with('/')) {
                         b.text.clear();
                     }
                 }
                 self.slash_for = None;
+                self.slash_actions = false;
                 self.slash_query.clear();
             }
             Command::ApplyMarkdown {
@@ -82,6 +91,7 @@ impl NotionApp {
                     page.blocks
                         .insert(at, Block::new(new_id.clone(), BlockKind::Paragraph, ""));
                     self.slash_for = Some(new_id);
+                    self.slash_actions = false;
                     self.slash_pos = pos;
                     self.slash_query.clear();
                 }
@@ -253,8 +263,11 @@ impl NotionApp {
                 self.inline_selection = None;
                 self.sync_crdt_structure();
             }
-            Command::DuplicateBlockSelection => {
-                let selection: HashSet<String> = self.page_selection.iter().cloned().collect();
+            Command::DuplicateBlockSelection | Command::DuplicateBlock(_) => {
+                let selection: HashSet<String> = match command {
+                    Command::DuplicateBlock(id) => HashSet::from([id]),
+                    _ => self.page_selection.iter().cloned().collect(),
+                };
                 let mut duplicates = Vec::new();
                 if let Some(page) = self.current_page_mut() {
                     let mut index = 0;

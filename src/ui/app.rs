@@ -236,6 +236,7 @@ pub struct NotionApp {
     pub(super) nav_history: Vec<String>,
     pub(super) nav_pos: usize,
     pub(super) slash_for: Option<String>,
+    pub(super) slash_actions: bool,
     pub(super) slash_pos: Pos2,
     pub(super) slash_query: String,
     pub(super) slash_dismissed: Option<String>,
@@ -958,6 +959,7 @@ impl NotionApp {
             nav_history,
             nav_pos: 0,
             slash_for: slash_block,
+            slash_actions: false,
             slash_pos: Pos2::new(560.0, 400.0),
             slash_query: if demo == "slash" {
                 "head".to_string()

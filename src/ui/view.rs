@@ -146,6 +146,7 @@ pub(super) struct ViewState {
     pub(super) inbox_open: bool,
     pub(super) inbox_unread: usize,
     pub(super) slash_for: Option<String>,
+    pub(super) slash_actions: bool,
     pub(super) slash_pos: Pos2,
     pub(super) slash_query: String,
     pub(super) slash_dismissed: Option<String>,

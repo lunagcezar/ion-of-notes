@@ -1072,10 +1072,12 @@ pub(crate) fn render_grid_menu(
 fn slash_item(ui: &mut egui::Ui, label: &str, hint: &str, palette: &Palette) -> egui::Response {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), SPACE_28), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     if response.hovered() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(5), palette.hover);
     }
+    crate::ui::widgets::paint_focus_outline(ui, &response, CornerRadius::same(5), palette);
     ui.painter().text(
         rect.min + Vec2::new(SPACE_8, SPACE_14),
         Align2::LEFT_CENTER,
@@ -1209,6 +1211,10 @@ pub(crate) fn render_slash(
         .default_width(POPOVER_SIDEBAR_WIDTH)
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
+            if view.slash_actions {
+                render_block_actions(ui, block, palette, commands);
+                return;
+            }
             crate::ui::autoscroll::ScrollArea::vertical()
                 .auto_shrink([false, true])
                 .max_height(SLASH_MENU_MAX_HEIGHT)
@@ -1282,4 +1288,32 @@ pub(crate) fn render_slash(
     {
         commands.push(Command::CloseSlash);
     }
+}
+
+fn render_block_actions(
+    ui: &mut egui::Ui,
+    block: &str,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    use crate::i18n::t;
+
+    slash_group(ui, &t("block_actions"), palette);
+    for (key, action) in [
+        ("duplicate", Command::DuplicateBlock(block.into())),
+        ("comment", Command::OpenBlockComments(block.into())),
+        ("delete", Command::DeleteBlock(block.into())),
+    ] {
+        if slash_item(ui, &t(key), "", palette).clicked() {
+            commands.push(action);
+            commands.push(Command::CloseSlash);
+        }
+    }
+    egui::CollapsingHeader::new(t("change_block_type")).show(ui, |ui| {
+        for &kind in crate::ui::block_selection::turn_into_kinds() {
+            if slash_item(ui, kind.label(), "", palette).clicked() {
+                commands.push(Command::SetBlockKind(block.into(), kind));
+            }
+        }
+    });
 }

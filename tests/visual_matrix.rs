@@ -334,6 +334,51 @@ fn sidebar_move_to_keeps_the_parent_menu_open() {
 }
 
 #[test]
+fn focused_block_opens_its_action_menu_with_control_slash() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let mut workspace = Workspace::seed("Block actions");
+    workspace.settings.landing_page = Some("p-home".into());
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    ion_of_notes::i18n::set_locale("en");
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
+    let mut render = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(vec![]);
+    let pos = visible_text(&render(vec![]), screen, "Overview").center();
+    let button = |pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: Modifiers::NONE,
+    };
+    render(vec![Event::PointerMoved(pos), button(true)]);
+    render(vec![button(false)]);
+    assert!(
+        ctx.memory(|memory| memory.focused()).is_some(),
+        "clicking the block at {pos:?} should focus the editor"
+    );
+    render(shortcut(Key::Slash, false));
+    render(vec![]);
+    visible_text(&render(vec![]), screen, "Duplicate");
+}
+
+#[test]
 fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     use egui::accesskit::{Action, ActionRequest, Role, TreeId};

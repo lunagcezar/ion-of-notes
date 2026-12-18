@@ -230,6 +230,7 @@ pub(super) enum Command {
         block: String,
         pos: Pos2,
         query: String,
+        actions: bool,
     },
     CloseSlash,
     ClearSlashDismissed,
@@ -270,6 +271,7 @@ pub(super) enum Command {
     SetSelectedBlocksKind(BlockKind),
 
     DuplicateBlockSelection,
+    DuplicateBlock(String),
     DeleteBlockSelection,
     ToggleBlockToolbarPanel(BlockToolbarPanel),
     CloseBlockToolbarPanel,
@@ -543,6 +545,7 @@ impl Command {
             Command::DeleteBlock(_)
                 | Command::DeleteBlockSelection
                 | Command::DuplicateBlockSelection
+                | Command::DuplicateBlock(_)
                 | Command::SetBlockKind(_, _)
                 | Command::SetSelectedBlocksKind(_)
                 | Command::ToggleBlockTextFormat { .. }
@@ -614,6 +617,7 @@ impl Command {
                 | Command::DeleteBlock(_)
                 | Command::SetSelectedBlocksKind(_)
                 | Command::DuplicateBlockSelection
+                | Command::DuplicateBlock(_)
                 | Command::DeleteBlockSelection
                 | Command::ToggleBlockTextFormat { .. }
                 | Command::SetBlockTextColor { .. }
@@ -706,6 +710,7 @@ impl Command {
             | Command::ClearBlockSelection
             | Command::SetSelectedBlocksKind(_)
             | Command::DuplicateBlockSelection
+            | Command::DuplicateBlock(_)
             | Command::DeleteBlockSelection
             | Command::ToggleBlockToolbarPanel(_)
             | Command::CloseBlockToolbarPanel

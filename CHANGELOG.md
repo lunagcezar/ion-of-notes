@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 308: Open block actions from the drag handle or Ctrl+/ in a focused block.
+
 - Spec 307: Document the native Linux desktop build and dictionary installation. Verified startup and PNG rendering on Arch Linux under WSL2.
 
 - Spec 306: Bundle 54 versioned Hunspell dictionaries with original licenses and independently selectable languages.

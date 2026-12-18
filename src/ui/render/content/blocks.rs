@@ -335,11 +335,20 @@ pub(super) fn render_block(
         let page_id_for_edit = view.current_page.clone();
         let edit_id = egui::Id::unique(("block_edit", &block.id, index));
         let pending_commands = std::cell::RefCell::new(Vec::new());
+        let open_actions = |pos| Command::OpenSlash {
+            block: block_id_for_edit.clone(),
+            pos,
+            query: String::new(),
+            actions: true,
+        };
         if !locked && ui.memory(|memory| memory.has_focus(edit_id)) {
             // Notion-style split: Enter creates a new block; Shift+Enter keeps
             // the native newline behavior.
             if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
                 commands.push(Command::SplitBlock(block.id.clone()));
+            }
+            if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Slash)) {
+                commands.push(open_actions(handle_rect.right_top()));
             }
         }
         if view.focus_block.as_deref() == Some(block.id.as_str()) {
@@ -840,7 +849,10 @@ pub(super) fn render_block(
                     ui.make_persistent_id(("block_handle", &block.id)),
                     Sense::click_and_drag(),
                 )
-                .on_hover_text("Drag to move this block");
+                .on_hover_text(i18n::t("block_handle_hint"));
+            handle.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, i18n::t("block_actions"))
+            });
             if plus.hovered() {
                 ui.painter()
                     .rect_filled(plus_rect, CornerRadius::same(4), palette.hover);
@@ -865,6 +877,8 @@ pub(super) fn render_block(
             }
             if handle.drag_started() {
                 commands.push(Command::StartBlockDrag(block.id.clone()));
+            } else if handle.clicked() {
+                commands.push(open_actions(handle_rect.right_top()));
             }
         }
 
@@ -890,6 +904,7 @@ pub(super) fn render_block(
                     prefix: prefix.to_string(),
                 });
             } else if block.text.starts_with('/')
+                && !(view.slash_actions && view.slash_for.as_deref() == Some(block.id.as_str()))
                 && view.slash_dismissed.as_deref() != Some(block.id.as_str())
             {
                 let query = block
@@ -906,6 +921,7 @@ pub(super) fn render_block(
                     block: block.id.clone(),
                     pos,
                     query,
+                    actions: false,
                 });
             }
         }
