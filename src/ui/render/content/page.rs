@@ -882,7 +882,9 @@ pub(in crate::ui::render) fn render_page(
     if page.show_toc {
         render_heading_rail(ui, page, &index, title_top, palette);
     }
-    let content_right = ui.cursor().left() + width + gutter;
+    let content_left = ui.cursor().left();
+    let content_right = content_left + width + gutter;
+    let body_top = ui.cursor().top();
     ui.set_clip_rect(viewport.intersect(Rect::from_min_max(
         viewport.min,
         Pos2::new(content_right, viewport.bottom()),
@@ -964,6 +966,40 @@ pub(in crate::ui::render) fn render_page(
         ui.add_space(trailing);
     }
     ui.set_clip_rect(viewport);
+    let drop_region = viewport.intersect(Rect::from_min_max(
+        Pos2::new(content_left, body_top.max(viewport.top())),
+        Pos2::new(content_right, viewport.bottom()),
+    ));
+    if !page.locked
+        && !page.trashed
+        && ui.rect_contains_pointer(drop_region)
+        && let Some(pointer) = ui.ctx().pointer_interact_pos()
+    {
+        let files = ui.input_mut(|input| {
+            let pending = std::mem::take(&mut input.raw.dropped_files);
+            let (images, remaining): (Vec<_>, Vec<_>) = pending
+                .into_iter()
+                .partition(|file| crate::ui::image_drop::is_image_drop(file.path()));
+            input.raw.dropped_files = remaining;
+            images
+                .into_iter()
+                .map(|file| file.path().to_owned())
+                .collect::<Vec<_>>()
+        });
+        if !files.is_empty() {
+            let before = rows
+                .iter()
+                .find(|(_, bounds, _)| pointer.y < bounds.center())
+                .map(|(index, _, _)| page.blocks[*index].id.clone());
+            commands.push(Command::DropImageFiles(
+                crate::ui::image_drop::ImageDropTarget {
+                    page: page.id.clone(),
+                    before,
+                },
+                files,
+            ));
+        }
+    }
     index.save(ui.ctx());
     if !ui.input(|input| input.pointer.primary_down()) {
         ui.data_mut(|data| data.remove::<(egui::Id, usize)>(press_id));

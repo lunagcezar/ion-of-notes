@@ -82,6 +82,7 @@ en:
   startup_server: "Connect to a self-hosted server"
   startup_anonymous: "Continue anonymously"
   startup_temporary_description: "An anonymous workspace keeps changes in memory for this session."
+  image_drop_unreadable: "This image could not be opened."
   block_handle_hint: "Drag to move · Click or press Ctrl+/ for actions"
   change_block_type: "Change block type"
   workspace: "Workspace"

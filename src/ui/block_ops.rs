@@ -22,6 +22,7 @@ pub fn estimate_block_height(kind: BlockKind, text_chars: usize) -> f32 {
         BlockKind::ChildPage | BlockKind::Toggle => 30.0,
         BlockKind::ColumnList | BlockKind::Column => 40.0,
         BlockKind::Unsupported => 30.0,
+        BlockKind::Image => 260.0,
         BlockKind::Paragraph | BlockKind::Bulleted | BlockKind::Numbered | BlockKind::Todo => {
             26.0 + extra_lines * 20.0
         }

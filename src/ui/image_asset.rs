@@ -37,6 +37,33 @@ pub struct ValidatedImage {
     pub url: Option<String>,
 }
 
+pub(super) fn compact(
+    mut image: ValidatedImage,
+    max_bytes: usize,
+) -> Result<ValidatedImage, String> {
+    if image.png.len() <= max_bytes {
+        return Ok(image);
+    }
+    let mut bitmap = ::image::load_from_memory(&image.png)
+        .map_err(|error| error.to_string())?
+        .to_rgba8();
+    while image.png.len() > max_bytes && (bitmap.width() > 1 || bitmap.height() > 1) {
+        bitmap = ::image::imageops::resize(
+            &bitmap,
+            (bitmap.width() * 3 / 4).max(1),
+            (bitmap.height() * 3 / 4).max(1),
+            ::image::imageops::FilterType::Triangle,
+        );
+        image.png = encode_png(&bitmap)?;
+    }
+    if image.png.len() > max_bytes {
+        return Err("The normalized image exceeds the storage limit.".into());
+    }
+    image.width = bitmap.width();
+    image.height = bitmap.height();
+    Ok(image)
+}
+
 pub fn extension_allowed(path: &str) -> bool {
     Path::new(path)
         .extension()

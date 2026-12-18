@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 311: Drop images into document blocks and resize them from either edge.
+
 - Spec 310: Offer local storage, an anonymous session or self-hosted sign-in on first launch.
 
 - Spec 309: Add an optional Compose configuration for PostgreSQL persistence and Redis rate limits.

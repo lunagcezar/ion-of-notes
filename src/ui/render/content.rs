@@ -7,6 +7,7 @@
 mod blocks;
 mod cursors;
 mod heights;
+mod images;
 mod page;
 mod page_comments;
 mod selection;

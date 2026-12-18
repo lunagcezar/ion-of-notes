@@ -679,6 +679,19 @@ pub(super) fn render_block(
 
         let mut edit_response: Option<egui::widgets::text_edit::TextEditOutput> = None;
         match block.kind {
+            BlockKind::Image => {
+                ui.vertical(|ui| {
+                    super::images::render(
+                        ui,
+                        block,
+                        &view.current_page,
+                        width,
+                        !locked,
+                        palette,
+                        commands,
+                    );
+                });
+            }
             BlockKind::Divider => {
                 let (rect, _) =
                     ui.allocate_exact_size(Vec2::new(width, BLOCK_DIVIDER_HEIGHT), Sense::hover());

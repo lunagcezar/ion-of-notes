@@ -16,6 +16,23 @@ pub enum ImageAssetKind {
     PageCover,
     ProfilePhoto,
     WorkspaceIcon,
+    BlockImage,
+}
+
+/// Media stored with its owning page through the block contract.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageBlock {
+    pub asset: std::sync::Arc<ImageAsset>,
+    pub width_percent: u8,
+}
+
+impl ImageBlock {
+    pub fn new(asset: ImageAsset) -> Self {
+        Self {
+            asset: std::sync::Arc::new(asset),
+            width_percent: 100,
+        }
+    }
 }
 
 /// One validated image stored with the workspace.

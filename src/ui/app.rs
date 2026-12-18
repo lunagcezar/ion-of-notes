@@ -331,6 +331,7 @@ pub struct NotionApp {
     /// (spec-141). They are retried from the UI loop, never by blocking it.
     pub(super) shutdown: super::transition::Shutdown,
     pub(super) pending_crdt: Vec<(String, String, String, Vec<u8>)>,
+    pub(super) pending_image_drops: std::collections::VecDeque<super::image_drop::ImageDropJob>,
     // Server login/settings.
     pub(super) server: ServerState,
 }
@@ -868,6 +869,7 @@ impl NotionApp {
             remote,
             shutdown: Default::default(),
             pending_crdt: Vec::new(),
+            pending_image_drops: Default::default(),
             server: ServerState {
                 url: "http://127.0.0.1:8787".to_string(),
                 email: "owner@workspace.local".to_string(),
@@ -1292,6 +1294,7 @@ impl eframe::App for NotionApp {
             .filter(|action| !welcome_modal || **action == crate::shortcuts::Action::Exit)
             .map(|a| self.command_for_action(*a))
             .collect();
+        self.poll_image_drops(&mut commands);
 
         if !self.settings.open && !ctx.memory(|memory| memory.top_modal_layer().is_some()) {
             ctx.input(|input| {

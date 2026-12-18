@@ -242,6 +242,16 @@ pub(super) enum Command {
     CloseSlash,
     ClearSlashDismissed,
     SetBlockKind(String, BlockKind),
+    DropImageFiles(super::image_drop::ImageDropTarget, Vec<std::path::PathBuf>),
+    InsertImageBlocks(
+        super::image_drop::ImageDropTarget,
+        Vec<crate::model::ImageBlock>,
+    ),
+    ResizeImageBlock {
+        page: String,
+        block: String,
+        width_percent: u8,
+    },
     ApplyMarkdown {
         block: String,
         kind: BlockKind,
@@ -555,6 +565,8 @@ impl Command {
                 | Command::DuplicateBlockSelection
                 | Command::DuplicateBlock(_)
                 | Command::SetBlockKind(_, _)
+                | Command::InsertImageBlocks(..)
+                | Command::ResizeImageBlock { .. }
                 | Command::SetSelectedBlocksKind(_)
                 | Command::ToggleBlockTextFormat { .. }
                 | Command::SetBlockTextColor { .. }
@@ -613,6 +625,9 @@ impl Command {
                 | Command::SetDatabaseDisplay(_)
                 | Command::OpenSlash { .. }
                 | Command::SetBlockKind(_, _)
+                | Command::DropImageFiles(..)
+                | Command::InsertImageBlocks(..)
+                | Command::ResizeImageBlock { .. }
                 | Command::ApplyMarkdown { .. }
                 | Command::InsertBlockAfter(_)
                 | Command::AppendBlock
@@ -702,6 +717,9 @@ impl Command {
             | Command::CloseSlash
             | Command::ClearSlashDismissed
             | Command::SetBlockKind(_, _)
+            | Command::DropImageFiles(..)
+            | Command::InsertImageBlocks(..)
+            | Command::ResizeImageBlock { .. }
             | Command::ApplyMarkdown { .. }
             | Command::InsertBlockAfter(_)
             | Command::AppendBlock

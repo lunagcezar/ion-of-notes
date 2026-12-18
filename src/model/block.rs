@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
-use super::rich_text::RichText;
+use super::{ImageBlock, rich_text::RichText};
 
 /// The rendering and behavior variant of a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +27,7 @@ pub enum BlockKind {
     ChildPage,
     ColumnList,
     Column,
+    Image,
     Unsupported,
 }
 
@@ -68,6 +69,7 @@ impl BlockKind {
             BlockKind::ChildPage => "Child page",
             BlockKind::ColumnList => "Column list",
             BlockKind::Column => "Column",
+            BlockKind::Image => "Image",
             BlockKind::Unsupported => "Unsupported block",
         }
     }
@@ -118,6 +120,7 @@ impl BlockKind {
             "child_page" => BlockKind::ChildPage,
             "column_list" => BlockKind::ColumnList,
             "column" => BlockKind::Column,
+            "image" => BlockKind::Image,
             _ => BlockKind::Unsupported,
         }
     }
@@ -142,6 +145,7 @@ impl BlockKind {
             BlockKind::ChildPage => "child_page",
             BlockKind::ColumnList => "column_list",
             BlockKind::Column => "column",
+            BlockKind::Image => "image",
             BlockKind::Unsupported => unsupported_type.unwrap_or("unsupported"),
         }
         .to_string()
@@ -220,6 +224,8 @@ pub struct BlockData {
     pub cells: Vec<Vec<RichText>>,
     #[serde(default)]
     pub child_page_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageBlock>,
     /// Emoji reactions on text ranges (spec-158).
     #[serde(default)]
     pub reactions: Vec<BlockReaction>,
@@ -253,12 +259,16 @@ impl Block {
             has_row_header: false,
             cells: Vec::new(),
             child_page_title: None,
+            image: None,
             reactions: Vec::new(),
         })
     }
 
     pub fn set_kind(&mut self, kind: BlockKind) {
         self.kind = kind;
+        if kind != BlockKind::Image {
+            self.image = None;
+        }
     }
 
     /// Flip the completed state of a to-do block, returning the new value.

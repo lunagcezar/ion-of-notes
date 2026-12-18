@@ -197,25 +197,10 @@ fn assign_cover(page: &mut Page, design: Option<CoverDesign>) {
     page.cover_focus = 500;
 }
 
-fn compact_asset(mut image: ValidatedImage) -> Result<ImageAsset, String> {
+fn compact_asset(image: ValidatedImage) -> Result<ImageAsset, String> {
     // Keep the base64 page attachment below the transport request budget.
     const MAX_STORED_PNG: usize = 720 * 1024;
-    if image.png.len() > MAX_STORED_PNG {
-        let mut bitmap = ::image::load_from_memory(&image.png)
-            .map_err(|error| error.to_string())?
-            .to_rgba8();
-        while image.png.len() > MAX_STORED_PNG {
-            bitmap = ::image::imageops::resize(
-                &bitmap,
-                (bitmap.width() * 3 / 4).max(1),
-                (bitmap.height() * 3 / 4).max(1),
-                ::image::imageops::FilterType::Triangle,
-            );
-            image.png = image_asset::encode_png(&bitmap)?;
-        }
-        image.width = bitmap.width();
-        image.height = bitmap.height();
-    }
+    let image = image_asset::compact(image, MAX_STORED_PNG)?;
     Ok(image_asset::asset_from_image(
         "Page cover",
         ImageAssetKind::PageCover,

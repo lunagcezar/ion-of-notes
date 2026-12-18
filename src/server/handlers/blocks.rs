@@ -198,7 +198,12 @@ impl WorkspaceServer {
                     } else {
                         input.r#type.clone()
                     };
-                    block.kind = BlockKind::from_api_type(&type_name);
+                    block.set_kind(BlockKind::from_api_type(&type_name));
+                    if block.kind == BlockKind::Image
+                        && let Some(image) = input.image
+                    {
+                        block.image = Some(image);
+                    }
                     block.unsupported_type =
                         (block.kind == BlockKind::Unsupported).then_some(type_name);
                     if !input.rich_text.is_empty() || input.text.is_some() {

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::super::{Block, BlockKind, RichText, UserRef, block::BlockData, now_iso};
+use super::super::{Block, BlockKind, ImageBlock, RichText, UserRef, block::BlockData, now_iso};
 
 /// A block's parent object in the v2 API.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +51,8 @@ pub struct BlockDto {
     pub cells: Option<Vec<Vec<RichText>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub child_page_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageBlock>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unsupported_type: Option<String>,
 }
@@ -80,6 +82,8 @@ pub struct BlockInput {
     pub child_page_title: Option<String>,
     #[serde(default)]
     pub children: Vec<BlockInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageBlock>,
     #[serde(default)]
     pub unsupported_type: Option<String>,
 }
@@ -130,6 +134,7 @@ impl Block {
             has_row_header: (self.kind == BlockKind::Table).then_some(self.has_row_header),
             cells: (self.kind == BlockKind::TableRow).then(|| self.cells.clone()),
             child_page_title: self.child_page_title.clone(),
+            image: self.image.clone(),
             unsupported_type: self.unsupported_type.clone(),
         }
     }
@@ -197,6 +202,7 @@ impl Block {
             has_row_header: input.has_row_header,
             cells: input.cells,
             child_page_title: input.child_page_title,
+            image: input.image.filter(|_| kind == BlockKind::Image),
             reactions: Vec::new(),
         })
     }

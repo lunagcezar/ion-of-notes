@@ -1076,6 +1076,7 @@ fn kind_glyph(kind: BlockKind) -> &'static str {
         BlockKind::ChildPage => "P",
         BlockKind::ColumnList => "[c]",
         BlockKind::Column => "c",
+        BlockKind::Image => "▧",
         BlockKind::Unsupported => "?",
     }
 }

@@ -32,6 +32,43 @@ impl NotionApp {
                 self.slash_query.clear();
             }
             Command::ClearSlashDismissed => self.slash_dismissed = None,
+            Command::DropImageFiles(target, files) => self.load_dropped_images(target, files, ctx),
+            Command::InsertImageBlocks(target, images) => {
+                if let Some(page) = self
+                    .workspace
+                    .page_mut(&target.page)
+                    .filter(|page| !page.locked && !page.trashed)
+                {
+                    let index = target
+                        .before
+                        .and_then(|id| page.blocks.iter().position(|block| block.id == id))
+                        .unwrap_or(page.blocks.len());
+                    page.blocks.splice(
+                        index..index,
+                        images.into_iter().map(|image| {
+                            let mut block =
+                                Block::new(Uuid::new_v4().to_string(), BlockKind::Image, "");
+                            block.image = Some(image);
+                            block
+                        }),
+                    );
+                }
+                if target.page == self.current_page {
+                    self.sync_crdt_structure();
+                }
+            }
+            Command::ResizeImageBlock {
+                page,
+                block,
+                width_percent,
+            } => {
+                if let Some(page) = self.workspace.page_mut(&page).filter(|page| !page.locked)
+                    && let Some(block) = page.blocks.iter_mut().find(|item| item.id == block)
+                    && let Some(image) = &mut block.image
+                {
+                    image.width_percent = width_percent.clamp(10, 100);
+                }
+            }
             Command::SetBlockKind(block, kind) => {
                 let clear_slash_input = !self.slash_actions;
                 if let Some(b) = self.find_block_mut(&block) {

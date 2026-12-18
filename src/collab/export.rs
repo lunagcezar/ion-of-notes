@@ -85,6 +85,7 @@ pub fn page_markdown(page: &Page) -> String {
             | BlockKind::ChildPage
             | BlockKind::ColumnList
             | BlockKind::Column
+            | BlockKind::Image
             | BlockKind::Unsupported => format!("{}\n\n", block.plain_text()),
         };
         out.push_str(&line);

@@ -82,6 +82,7 @@ pt-BR:
   startup_server: "Conectar a um servidor próprio"
   startup_anonymous: "Continuar anonimamente"
   startup_temporary_description: "No espaço anônimo, as alterações ficam na memória durante esta sessão."
+  image_drop_unreadable: "Não foi possível abrir esta imagem."
   block_handle_hint: "Arraste para mover · Clique ou pressione Ctrl+/ para ver as ações"
   change_block_type: "Alterar tipo de bloco"
   workspace: "Espaço de trabalho"

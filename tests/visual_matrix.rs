@@ -398,6 +398,91 @@ fn sidebar_move_to_keeps_the_parent_menu_open() {
 }
 
 #[test]
+fn dropping_an_image_in_the_editor_persists_an_image_block() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    #[derive(Debug)]
+    struct FileDrop(std::path::PathBuf);
+    impl egui::DroppedFile for FileDrop {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|error| error.to_string())
+        }
+    }
+
+    let directory = common::temp_dir("image-block-drop");
+    let workspace_path = directory.join("workspace.json");
+    let image_path = directory.join("example.png");
+    image::RgbaImage::from_pixel(12, 8, image::Rgba([40, 130, 220, 255]))
+        .save(&image_path)
+        .unwrap();
+    let mut workspace = Workspace::seed("Image block workspace");
+    workspace.settings.landing_page = Some("p-home".into());
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let server = WorkspaceServer::with_paths(
+        workspace.clone(),
+        workspace_path.clone(),
+        directory.join("collab.json"),
+    )
+    .unwrap();
+    let client = Client::new(DesktopApi::Local(Box::new(server)));
+    let mut app = NotionApp::with_client(&cc, None, client, workspace);
+    ion_of_notes::i18n::set_locale("en");
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
+    let mut time = 0.0;
+    let mut render = |events, dropped_files| {
+        time += 0.25;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(time),
+                events,
+                dropped_files,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(vec![], vec![]);
+    let heading = visible_text(&render(vec![], vec![]), screen, "Overview");
+    let drop_position = heading.center_top() - egui::vec2(0.0, 4.0);
+    render(
+        vec![Event::PointerMoved(drop_position)],
+        vec![std::sync::Arc::new(FileDrop(image_path))],
+    );
+    let saved = (0..200)
+        .find_map(|_| {
+            render(vec![], vec![]);
+            let block = ion_of_notes::store::load(&workspace_path)
+                .ok()
+                .and_then(|workspace| {
+                    workspace
+                        .page("p-home")?
+                        .blocks
+                        .iter()
+                        .find(|block| block.image.is_some())
+                        .cloned()
+                });
+            if block.is_none() {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            block
+        })
+        .expect("dropped image committed to the page");
+    let image = saved.image.as_ref().unwrap();
+    assert_eq!(saved.kind, ion_of_notes::model::BlockKind::Image);
+    assert_eq!(image.asset.name, "example.png");
+    assert_eq!((image.asset.width, image.asset.height), (12, 8));
+    assert_eq!(image.width_percent, 100);
+}
+
+#[test]
 fn focused_block_opens_its_action_menu_with_control_slash() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     let mut workspace = Workspace::seed("Block actions");

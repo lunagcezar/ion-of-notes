@@ -82,6 +82,7 @@ eo:
   startup_server: "Konektiĝi al propra servilo"
   startup_anonymous: "Daŭrigi anonime"
   startup_temporary_description: "Anonima laborspaco konservas ŝanĝojn en memoro dum ĉi tiu seanco."
+  image_drop_unreadable: "Ne eblis malfermi ĉi tiun bildon."
   block_handle_hint: "Trenu por movi · Alklaku aŭ premu Ctrl+/ por agoj"
   change_block_type: "Ŝanĝi bloktipon"
   workspace: "Laborspaco"

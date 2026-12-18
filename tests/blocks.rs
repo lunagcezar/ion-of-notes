@@ -335,3 +335,27 @@ fn client_block_roundtrip() {
         "paragraph"
     );
 }
+#[test]
+fn image_blocks_keep_their_asset_width_and_caption_through_the_contract() {
+    use ion_of_notes::model::{Block, BlockKind, ImageAsset, ImageBlock};
+
+    let image = ImageBlock::new(ImageAsset {
+        id: "picture".into(),
+        name: "Picture".into(),
+        width: 640,
+        height: 320,
+        ..ImageAsset::default()
+    });
+    let mut block = Block::new("picture-block", BlockKind::Image, "Caption");
+    block.image = Some(ImageBlock {
+        width_percent: 60,
+        ..image
+    });
+    let encoded = serde_json::to_string(&block).unwrap();
+    let saved: Block = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(saved, block);
+    let dto = saved.to_dto("p-home");
+    assert_eq!(dto.r#type, "image");
+    assert_eq!(dto.image.unwrap().width_percent, 60);
+    assert_eq!(dto.rich_text[0].plain_text(), "Caption");
+}
