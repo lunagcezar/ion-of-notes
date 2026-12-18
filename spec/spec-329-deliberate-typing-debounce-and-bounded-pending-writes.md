@@ -33,4 +33,5 @@ typing. Preserve forced flushes on navigation, switching, reload and close.
   memory; a crash before flush loses at most that bounded window, while
   failure retries keep the visible workspace and offer recovery export for
   temporary workspaces.
-- Pending-edit tests and the UI/persistence suites pass.
+- Pending-edit tests and the UI/persistence suites pass. The structural-save
+  UI test waits out the 1 s typing debounce before asserting the saving toast.

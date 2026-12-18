@@ -4467,6 +4467,10 @@ fn structural_save_keeps_frames_responsive_and_close_has_a_deadline() {
         egui::Event::Text("Workspace after the edit".into()),
     ]);
     render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    // Wait out the typing debounce (1.0s) so the snapshot save starts.
+    for _ in 0..6 {
+        render(vec![]);
+    }
     // A newly opened toast measures its content before egui paints it.
     render(vec![]);
     let saving = render(vec![]);
