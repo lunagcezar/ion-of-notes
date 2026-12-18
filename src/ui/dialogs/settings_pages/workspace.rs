@@ -462,7 +462,7 @@ fn render_sidebar_presets(
                             commands.push(Command::Sidebar(SidebarCmd::DiscardPreset));
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            preset_classification(ui, palette, true, false);
+                            preset_classification(ui, palette, true, false, None);
                         });
                     });
                 }
@@ -525,7 +525,7 @@ fn render_sidebar_presets(
                                         });
                                     }
                                     if let Some(default) =
-                                        preset_classification(ui, palette, is_default, owner)
+                                        preset_classification(ui, palette, is_default, owner, None)
                                     {
                                         commands.push(Command::Sidebar(
                                             SidebarCmd::PublishedPresetDefault(
@@ -571,18 +571,31 @@ fn render_sidebar_presets(
                     };
                     ui.push_id(("sidebar_preset_editor", &preset.id), |ui| {
                         ui.add_enabled_ui(owner, |ui| {
-                            ui.horizontal(|ui| {
+                            let new_preset = !ws
+                                .settings
+                                .sidebar_presets
+                                .iter()
+                                .any(|saved| saved.id == preset.id);
+                            crate::ui::widgets::button_group_row(ui, |ui| {
                                 if let Some(icon) =
                                     crate::ui::render::sidebar_icon_picker(ui, tab, palette)
                                 {
                                     commands.push(Command::Sidebar(SidebarCmd::PresetIcon(icon)));
                                 }
                                 let mut name = tab.title.clone();
+                                let classification_width = if new_preset {
+                                    crate::ui::constants::PRESET_CLASSIFICATION_WIDTH
+                                        + crate::ui::constants::BUTTON_GROUP_GAP
+                                } else {
+                                    0.0
+                                };
+                                let name_width =
+                                    (ui.available_width() - classification_width).max(80.0);
                                 if input_field(
                                     ui,
                                     &mut name,
                                     &ui_text("Preset name"),
-                                    ui.available_width(),
+                                    name_width,
                                     false,
                                     80,
                                     palette,
@@ -591,17 +604,19 @@ fn render_sidebar_presets(
                                 {
                                     commands.push(Command::Sidebar(SidebarCmd::PresetName(name)));
                                 }
+                                if new_preset
+                                    && let Some(default) = preset_classification(
+                                        ui,
+                                        palette,
+                                        preset.is_default,
+                                        true,
+                                        Some(crate::ui::constants::PRESET_CLASSIFICATION_WIDTH),
+                                    )
+                                {
+                                    commands
+                                        .push(Command::Sidebar(SidebarCmd::PresetDefault(default)));
+                                }
                             });
-                            if !ws
-                                .settings
-                                .sidebar_presets
-                                .iter()
-                                .any(|saved| saved.id == preset.id)
-                                && let Some(default) =
-                                    preset_classification(ui, palette, preset.is_default, true)
-                            {
-                                commands.push(Command::Sidebar(SidebarCmd::PresetDefault(default)));
-                            }
                             ui.add_space(SPACE_8);
                             render_sidebar_customize(
                                 ui,
@@ -659,6 +674,7 @@ fn preset_classification(
     palette: &Palette,
     is_default: bool,
     editable: bool,
+    width: Option<f32>,
 ) -> Option<bool> {
     use crate::i18n::ui_text;
     use crate::ui::widgets::{select_option, select_popup};
@@ -666,7 +682,7 @@ fn preset_classification(
     select_popup(
         ui,
         &ui_text(if is_default { "Default" } else { "Optional" }),
-        None,
+        width,
         palette,
         |ui| {
             for (default, label, detail) in [

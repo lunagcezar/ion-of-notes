@@ -212,8 +212,7 @@ pub(in crate::ui) fn button_group_row<R>(
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(crate::ui::constants::BUTTON_GROUP_GAP);
         ui.spacing_mut().interact_size.y = crate::ui::constants::BUTTON_GROUP_HEIGHT;
-        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), contents)
-            .inner
+        ui.horizontal(|ui| contents(ui)).inner
     })
     .inner
 }
@@ -226,8 +225,7 @@ pub(in crate::ui) fn button_group_column<R>(
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(crate::ui::constants::BUTTON_GROUP_GAP);
         ui.spacing_mut().interact_size.y = crate::ui::constants::BUTTON_GROUP_HEIGHT;
-        ui.with_layout(egui::Layout::top_down(egui::Align::Min), contents)
-            .inner
+        ui.vertical(|ui| contents(ui)).inner
     })
     .inner
 }

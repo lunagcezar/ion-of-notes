@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 336: Put the new preset name and Optional/Default dropdown side by side in the shared button-group row and align the icon picker height.
+
 - Spec 335: Adopt the shared dropdown/menu style in People role controls and add reusable dropdown sections with muted captions and separators.
 
 - Spec 334: Gate Save changes/Cancel on dirty sidebar preset drafts and add shared button-group layout for consistent gaps and button heights.

@@ -2100,6 +2100,15 @@ fn execute_plan_uses_patch_for_one_page_and_put_for_replace() {
 }
 
 #[test]
+fn preset_editor_places_name_and_classification_in_one_button_group() {
+    let constants = include_str!("../src/ui/constants.rs");
+    assert!(constants.contains("PRESET_CLASSIFICATION_WIDTH"));
+    let workspace = include_str!("../src/ui/dialogs/settings_pages/workspace.rs");
+    assert!(workspace.contains("PRESET_CLASSIFICATION_WIDTH"));
+    assert!(workspace.contains("button_group_row"));
+}
+
+#[test]
 fn dropdown_sections_use_the_shared_menu_style() {
     let widgets = include_str!("../src/ui/widgets.rs");
     assert!(widgets.contains("fn select_section"));
@@ -3631,6 +3640,13 @@ fn sidebar_presets_share_the_anchored_section_editor() {
         .is_none()
     );
     assert!(text_shape(editor.shapes.iter().map(|shape| &shape.shape), "Cancel").is_none());
+    let name = preview_text(&editor, "New preset");
+    let optional = preview_text(&editor, "Optional");
+    assert!(
+        (name.y - optional.y).abs() < 3.0,
+        "preset name and classification should share a row: {name:?} {optional:?}"
+    );
+    assert!(optional.x > name.x);
     let add = preview_text(&editor, "Add section");
     click_preview(&mut render, add);
     let menu = render(vec![]);

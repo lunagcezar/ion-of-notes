@@ -315,6 +315,9 @@ pub(crate) const DATABASE_CHIP_INSET_X: f32 = SPACE_8;
 pub(crate) const DATABASE_CHIP_INSET_Y: f32 = SPACE_10;
 pub(crate) const DATABASE_COLUMN_GAP: f32 = SPACE_30;
 
+/// Width of the classification dropdown beside a preset name.
+pub(crate) const PRESET_CLASSIFICATION_WIDTH: f32 = 112.0;
+
 // ---- Dialogs outside the settings window ----------------------------------
 
 /// Shared dialog padding and the wider variant.
