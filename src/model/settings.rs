@@ -506,6 +506,9 @@ impl SidebarLayout {
     }
 
     pub fn add_section(&mut self, title: &str, source: SidebarSectionSource) {
+        if self.has_section(title, source) {
+            return;
+        }
         let mut number = self.sections.len();
         while self
             .sections
@@ -525,6 +528,15 @@ impl SidebarLayout {
             tab,
             entry_limit: None,
         });
+    }
+
+    /// Whether the active tab already contains this named or built-in section.
+    pub fn has_section(&self, title: &str, source: SidebarSectionSource) -> bool {
+        self.sections.iter().any(|section| {
+            section.tab == self.active_tab
+                && (section.title.eq_ignore_ascii_case(title)
+                    || (source != SidebarSectionSource::Custom && section.source == source))
+        })
     }
 
     /// Move a section to `index` in the persisted section list.

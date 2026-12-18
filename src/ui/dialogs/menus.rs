@@ -481,7 +481,10 @@ pub(crate) fn render_sidebar_menu(
                                 ("Developer", crate::model::SidebarSectionSource::Custom),
                             ];
                             for (label, source) in items {
-                                if matches(label) && menu_button(ui, label, "", palette).clicked() {
+                                if !layout.has_section(label, *source)
+                                    && matches(label)
+                                    && menu_button(ui, label, "", palette).clicked()
+                                {
                                     commands.push(Command::AddSidebarSection(
                                         (*label).to_string(),
                                         *source,

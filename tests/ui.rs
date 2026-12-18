@@ -2109,6 +2109,28 @@ fn preset_editor_places_name_and_classification_in_one_button_group() {
 }
 
 #[test]
+fn section_picker_hides_sections_already_in_the_active_tab() {
+    let menus = include_str!("../src/ui/dialogs/menus.rs");
+    assert!(menus.contains("!layout.has_section(label, *source)"));
+    let mut layout = ion_of_notes::model::SidebarLayout::default();
+    layout.initialize_shortcuts();
+    assert!(layout.has_section(
+        "Favorites",
+        ion_of_notes::model::SidebarSectionSource::Favorites
+    ));
+    assert!(layout.has_section(
+        "Private",
+        ion_of_notes::model::SidebarSectionSource::Private
+    ));
+    assert!(!layout.has_section("Recents", ion_of_notes::model::SidebarSectionSource::Custom));
+    layout.add_section("Recents", ion_of_notes::model::SidebarSectionSource::Custom);
+    assert!(layout.has_section("Recents", ion_of_notes::model::SidebarSectionSource::Custom));
+    let before = layout.sections.len();
+    layout.add_section("Recents", ion_of_notes::model::SidebarSectionSource::Custom);
+    assert_eq!(layout.sections.len(), before);
+}
+
+#[test]
 fn dropdown_sections_use_the_shared_menu_style() {
     let widgets = include_str!("../src/ui/widgets.rs");
     assert!(widgets.contains("fn select_section"));

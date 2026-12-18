@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 337: Hide sidebar sections already present in the active tab from the Add section menu and prevent duplicate section additions.
+
 - Spec 336: Put the new preset name and Optional/Default dropdown side by side in the shared button-group row and align the icon picker height.
 
 - Spec 335: Adopt the shared dropdown/menu style in People role controls and add reusable dropdown sections with muted captions and separators.
