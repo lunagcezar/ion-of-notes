@@ -453,9 +453,10 @@ capabilities) is implemented; the rest are planned.
   descriptions in the current locale; Icons stay English (implemented in
   `spec-168`).
 - FR-135: Custom emoji and image upload/paste use a generic workspace
-  `ImageAsset`, a validated, size-capped, SSRF-safe path and an explicit SVG
-  rasterization policy (implemented in `spec-169`; review in
-  `docs/upload-security.md`).
+  `ImageAsset`, a validated path with a 5 MB per-image cap (larger pixel
+  dimensions are downscaled), SSRF-safe fetching and an explicit SVG
+  rasterization policy (implemented in `spec-169`; limits updated in
+  `spec-342`; review in `docs/upload-security.md`).
 - FR-136: Empty pages offer Add icon/cover/comment; comments support reactions,
   resolve/read/edit/copy/mute/delete; page comments open a Discussion side peek;
   the sidebar distinguishes blank and filled documents (implemented in

@@ -19,7 +19,7 @@ use zenpixels_convert::PixelConvertExt as _;
 
 use crate::model::{ImageAsset, ImageAssetKind};
 
-pub const MAX_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_BYTES: usize = 5 * 1024 * 1024;
 pub const MAX_DIMENSION: u32 = 2048;
 pub const EMOJI_DIMENSION: u32 = 256;
 pub const URL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -183,22 +183,17 @@ pub fn validate_bytes(bytes: &[u8], max_dimension: u32) -> Result<ValidatedImage
     })
 }
 
+/// Reject empty images and accept any pixel dimensions within the byte limit.
+/// Oversized sides are scaled to the caller's target dimension below.
 fn validate_dimensions(width: u32, height: u32) -> Result<(), String> {
     if width == 0 || height == 0 {
         return Err("The image has no pixels.".to_string());
-    }
-    if width > MAX_DIMENSION || height > MAX_DIMENSION {
-        return Err(format!(
-            "The image is too large (max {MAX_DIMENSION}px per side)."
-        ));
     }
     Ok(())
 }
 
 fn decode_avif(bytes: &[u8]) -> Result<RgbaImage, String> {
-    let config = zenavif::DecoderConfig::new()
-        .threads(1)
-        .frame_size_limit(MAX_DIMENSION * MAX_DIMENSION);
+    let config = zenavif::DecoderConfig::new().threads(1);
     let pixels = zenavif::decode_with(bytes, &config, &zenavif::Unstoppable)
         .map_err(|error| format!("Could not decode the image: {error}"))?;
     let (width, height) = (pixels.width(), pixels.height());
@@ -259,7 +254,10 @@ pub fn read_file(path: &Path, max_dimension: u32) -> Result<ValidatedImage, Stri
     let metadata =
         std::fs::metadata(path).map_err(|error| format!("Could not read the file: {error}"))?;
     if metadata.len() as usize > MAX_BYTES {
-        return Err("The file is too large.".to_string());
+        return Err(format!(
+            "The file is too large (max {} MB).",
+            MAX_BYTES / (1024 * 1024)
+        ));
     }
     let bytes = std::fs::read(path).map_err(|error| format!("Could not read the file: {error}"))?;
     validate_bytes(&bytes, max_dimension)
@@ -348,7 +346,10 @@ pub fn fetch_url(raw: &str, max_dimension: u32) -> Result<ValidatedImage, String
         .read_to_end(&mut bytes)
         .map_err(|error| format!("Could not read the image: {error}"))?;
     if bytes.len() > MAX_BYTES {
-        return Err("The remote image is too large.".to_string());
+        return Err(format!(
+            "The remote image is too large (max {} MB).",
+            MAX_BYTES / (1024 * 1024)
+        ));
     }
     let mut image = validate_bytes(&bytes, max_dimension)?;
     image.url = Some(raw.to_string());

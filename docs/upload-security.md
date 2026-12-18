@@ -60,10 +60,11 @@ SVG is accepted after rasterization or rejected. Recommendation:
 - `image` enables PNG/JPEG/GIF/WebP/AVIF; `resvg`/`usvg` rasterizes SVG/SVGZ.
 - All sources are normalized to a static PNG before storage.
 - SVG is rejected when it contains scripts, entities or external references.
-- Size is capped at 2 MB, dimensions at 2048 px, and decoded dimensions are
-  read before full decoding.
+- Size is capped at 5 MB per image; larger pixel dimensions within that byte
+  limit are accepted and downscaled to the target asset side during
+  normalization. AVIF decoding keeps its 120 MP frame safety limit.
 - https-only links, no redirects, 5 s timeout, private/loopback/link-local
-  rejection and a 2 MB body cap.
+  rejection and a 5 MB body cap.
 - Assets are stored in the workspace as `ImageAsset` base64, not by original
   path, and are workspace-scoped.
 - The browser `/app` upload endpoint is not implemented; it is the remaining

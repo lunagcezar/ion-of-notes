@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 342: Raise the image upload/fetch limit to 5 MB per image and accept wider pixel dimensions, scaling them to the target asset size.
+
 - Spec 341: Return all action buttons to the shared partially rounded radius while keeping pill ends on tab controls.
 
 - Spec 340: Raise the save quiet period to 5 seconds and cover immediate forced saves when closing before the debounce expires.

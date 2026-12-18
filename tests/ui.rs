@@ -1215,6 +1215,33 @@ fn image_upload_validation_normalizes_and_rejects_unsafe_svg() {
 }
 
 #[test]
+fn image_limits_use_five_megabytes_not_pixel_dimensions() {
+    use image::ImageEncoder as _;
+    let source = include_str!("../src/ui/image_asset.rs");
+    assert!(source.contains("MAX_BYTES: usize = 5 * 1024 * 1024"));
+    assert!(!source.contains("max {MAX_DIMENSION}px per side"));
+
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(
+            &vec![200_u8; 3000 * 4 * 4],
+            3000,
+            4,
+            image::ExtendedColorType::Rgba8,
+        )
+        .unwrap();
+    assert!(png.len() < 5 * 1024 * 1024);
+    let normalized =
+        validate_bytes(&png, 256).expect("a wide image within the byte limit is accepted");
+    assert_eq!(normalized.width, 256);
+    assert!(normalized.height >= 1);
+
+    let oversized = vec![0_u8; 5 * 1024 * 1024 + 1];
+    let error = validate_bytes(&oversized, 256).unwrap_err();
+    assert!(error.contains("5 MB"), "unexpected size error: {error}");
+}
+
+#[test]
 fn emoji_entries_have_known_categories() {
     for entry in EMOJI.iter().take(50) {
         assert!(EmojiCategory::all().contains(&category_for(entry)));

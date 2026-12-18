@@ -29,12 +29,13 @@ A4. **Given** `Ctrl+V`, **then** an image on the clipboard is normalized
 immediately, otherwise the pasted text is used as the image path/link.
 
 A5. **Given** any source, **then** the bytes are validated before storage:
-maximum 2 MB, maximum 2048 px, magic-byte decoding, re-encoded to PNG, and SVG
+maximum 5 MB, magic-byte decoding, re-encoded to PNG, larger pixel
+dimensions scaled to the target asset side, and SVG
 scripts/entities/external references are rejected before `usvg` rasterization.
 
 A6. **Given** an https link, **then** only https is accepted, redirects are
 disabled, loopback/private/link-local addresses are rejected, the request has
-a 5 s timeout and the body is capped at 2 MB.
+a 5 s timeout and the body is capped at 5 MB.
 
 A7. **Given** a page icon, **then** `asset:<id>` renders the stored image in the
 header, sidebar, breadcrumbs and tab; the same resolver is ready for
