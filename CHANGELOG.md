@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 333: Add a named horizontal gap between the sidebar tab list and preview columns without changing inner row spacing.
+
 - Spec 332: Standardize primary action buttons on one shared pill style and radius across settings and dialog helpers.
 
 - Spec 331: Sort bundled and custom spellcheck dictionary lists alphabetically by display name in preferences and dictionary settings.

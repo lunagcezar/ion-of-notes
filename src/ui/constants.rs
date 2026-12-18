@@ -87,6 +87,8 @@ pub(crate) const SETTINGS_NAV_ICON_INSET: f32 = SPACE_12;
 pub(crate) const SETTINGS_NAV_LABEL_INSET: f32 = SPACE_38;
 /// Gap between the settings rail search and the navigation list.
 pub(crate) const SETTINGS_NAV_GAP: f32 = SPACE_14;
+/// Gap between paired settings columns such as the sidebar tab list and preview.
+pub(crate) const SETTINGS_SIDEBAR_PREVIEW_GAP: f32 = SPACE_16;
 pub(crate) const SERVER_FORM_FIELD_WIDTH: f32 = 360.0;
 pub(crate) const SETTINGS_CONTROL_PAD_Y: f32 = SPACE_6;
 pub(crate) const SETTINGS_CONTROL_WIDTH: f32 = 180.0;

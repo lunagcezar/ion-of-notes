@@ -343,6 +343,7 @@ Status vocabulary:
 | [330](spec-330-restore-spellcheck-with-bundled-dictionaries.md) | Restore spellcheck defaults and packaged dictionary lookup | implemented | Locale bundled default, migration and executable vendor root |
 | [331](spec-331-alphabetical-spellcheck-dictionary-lists.md) | Sort spellcheck dictionary lists alphabetically | implemented | Bundled catalog and custom entries sorted by display name |
 | [332](spec-332-consistent-pill-primary-action-buttons.md) | Standardize primary action buttons on pill geometry | implemented | One shared primary pill style and helper |
+| [333](spec-333-sidebar-settings-column-gap.md) | Add gap between sidebar tab list and preview | implemented | Named settings column gap with preserved inner spacing |
 
 ## 3. Work status
 

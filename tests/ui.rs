@@ -2100,6 +2100,14 @@ fn execute_plan_uses_patch_for_one_page_and_put_for_replace() {
 }
 
 #[test]
+fn sidebar_preview_columns_keep_a_named_gap() {
+    let constants = include_str!("../src/ui/constants.rs");
+    assert!(constants.contains("SETTINGS_SIDEBAR_PREVIEW_GAP"));
+    let workspace = include_str!("../src/ui/dialogs/settings_pages/workspace.rs");
+    assert!(workspace.contains("SETTINGS_SIDEBAR_PREVIEW_GAP"));
+}
+
+#[test]
 fn primary_action_buttons_share_one_pill_style() {
     let controls = include_str!("../src/ui/widgets/controls.rs");
     assert!(!controls.contains("PrimaryPill"));

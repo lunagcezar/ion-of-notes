@@ -431,203 +431,220 @@ fn render_sidebar_presets(
     ui.add_space(SPACE_8);
     ui.separator();
     ui.add_space(SPACE_24);
-    ui.columns(2, |columns| {
-        let [catalog, preview] = columns else {
-            unreachable!()
-        };
-        catalog.spacing_mut().item_spacing.y = SPACE_12;
-        for is_default in [true, false] {
-            catalog.weak(ui_text(if is_default {
-                "Default tabs"
-            } else {
-                "Optional tabs"
-            }));
-            if is_default {
-                catalog.horizontal(|ui| {
-                    if action_button(
-                        ui,
-                        &ui_text("Home"),
-                        ButtonStyle::Tab(draft.is_none()),
-                        Some(ICON_HOME),
-                        palette,
-                    )
-                    .clicked()
-                    {
-                        commands.push(Command::Sidebar(SidebarCmd::DiscardPreset));
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        preset_classification(ui, palette, true, false);
-                    });
-                });
+    ui.scope(|ui| {
+        let spacing_x = ui.spacing().item_spacing.x;
+        ui.spacing_mut().item_spacing.x = crate::ui::constants::SETTINGS_SIDEBAR_PREVIEW_GAP;
+        ui.columns(2, |columns| {
+            for column in columns.iter_mut() {
+                column.spacing_mut().item_spacing.x = spacing_x;
             }
-            for preset in ws
-                .settings
-                .sidebar_presets
-                .iter()
-                .filter(|preset| preset.is_default == is_default)
-            {
-                let Some(tab) = preset.tab() else {
-                    continue;
-                };
-                catalog.push_id(&preset.id, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.allocate_ui_with_layout(
-                            egui::vec2((ui.available_width() - 142.0).max(44.0), 30.0),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                if action_button(
-                                    ui,
-                                    &tab.title,
-                                    ButtonStyle::Tab(
-                                        draft.is_some_and(|current| current.id == preset.id),
-                                    ),
-                                    Some(sidebar_tab_icon(tab)),
-                                    palette,
-                                )
-                                .on_hover_text(&tab.title)
-                                .clicked()
-                                {
-                                    commands.push(Command::Sidebar(SidebarCmd::EditPreset(Some(
-                                        preset.id.clone(),
-                                    ))));
-                                }
-                            },
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if owner {
-                                let more = action_button(
-                                    ui,
-                                    "",
-                                    ButtonStyle::Small,
-                                    Some(egui_material_icons::icons::ICON_MORE_HORIZ),
-                                    palette,
-                                )
-                                .on_hover_text(ui_text("More"));
-                                crate::ui::widgets::menu_popup(&more, palette).show(|ui| {
-                                    if select_option(ui, &ui_text("Delete preset"), false, palette)
-                                    {
-                                        commands.push(Command::Sidebar(SidebarCmd::DeletePreset(
-                                            preset.id.clone(),
-                                        )));
-                                    }
-                                });
-                            }
-                            if let Some(default) =
-                                preset_classification(ui, palette, is_default, owner)
-                            {
-                                commands.push(Command::Sidebar(
-                                    SidebarCmd::PublishedPresetDefault(preset.id.clone(), default),
-                                ));
-                            }
-                        });
-                    });
-                });
-            }
-            catalog.add_space(SPACE_12);
-        }
-
-        egui::Frame::new()
-            .fill(palette.sidebar)
-            .corner_radius(8.0)
-            .inner_margin(12.0)
-            .show(preview, |ui| {
-                ui.set_width(ui.available_width());
-                let Some(preset) = draft.filter(|preset| preset.tab().is_some()) else {
-                    ui.strong(ui_text("Home"));
-                    ui.weak(ui_text("Built-in · Default"));
-                    ui.add_space(SPACE_8);
-                    let mut layout = crate::model::SidebarLayout::default();
-                    layout.initialize_shortcuts();
-                    ui.add_enabled_ui(false, |ui| {
-                        render_sidebar_customize(
+            let [catalog, preview] = columns else {
+                unreachable!()
+            };
+            catalog.spacing_mut().item_spacing.y = SPACE_12;
+            for is_default in [true, false] {
+                catalog.weak(ui_text(if is_default {
+                    "Default tabs"
+                } else {
+                    "Optional tabs"
+                }));
+                if is_default {
+                    catalog.horizontal(|ui| {
+                        if action_button(
                             ui,
-                            ws,
-                            &layout,
+                            &ui_text("Home"),
+                            ButtonStyle::Tab(draft.is_none()),
+                            Some(ICON_HOME),
                             palette,
-                            commands,
-                            ui.available_width(),
-                        );
-                    });
-                    return;
-                };
-                let Some(tab) = preset.tab() else {
-                    return;
-                };
-                ui.push_id(("sidebar_preset_editor", &preset.id), |ui| {
-                    ui.add_enabled_ui(owner, |ui| {
-                        ui.horizontal(|ui| {
-                            if let Some(icon) =
-                                crate::ui::render::sidebar_icon_picker(ui, tab, palette)
-                            {
-                                commands.push(Command::Sidebar(SidebarCmd::PresetIcon(icon)));
-                            }
-                            let mut name = tab.title.clone();
-                            if input_field(
-                                ui,
-                                &mut name,
-                                &ui_text("Preset name"),
-                                ui.available_width(),
-                                false,
-                                80,
-                                palette,
-                            )
-                            .changed()
-                            {
-                                commands.push(Command::Sidebar(SidebarCmd::PresetName(name)));
-                            }
-                        });
-                        if !ws
-                            .settings
-                            .sidebar_presets
-                            .iter()
-                            .any(|saved| saved.id == preset.id)
-                            && let Some(default) =
-                                preset_classification(ui, palette, preset.is_default, true)
+                        )
+                        .clicked()
                         {
-                            commands.push(Command::Sidebar(SidebarCmd::PresetDefault(default)));
+                            commands.push(Command::Sidebar(SidebarCmd::DiscardPreset));
                         }
-                        ui.add_space(SPACE_8);
-                        render_sidebar_customize(
-                            ui,
-                            ws,
-                            &preset.layout,
-                            palette,
-                            commands,
-                            ui.available_width(),
-                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            preset_classification(ui, palette, true, false);
+                        });
                     });
-                    if owner {
-                        ui.add_space(SPACE_8);
-                        ui.horizontal_wrapped(|ui| {
-                            let save = ui
-                                .add_enabled_ui(!tab.title.trim().is_empty(), |ui| {
-                                    action_button(
+                }
+                for preset in ws
+                    .settings
+                    .sidebar_presets
+                    .iter()
+                    .filter(|preset| preset.is_default == is_default)
+                {
+                    let Some(tab) = preset.tab() else {
+                        continue;
+                    };
+                    catalog.push_id(&preset.id, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.allocate_ui_with_layout(
+                                egui::vec2((ui.available_width() - 142.0).max(44.0), 30.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    if action_button(
                                         ui,
-                                        &ui_text("Save changes"),
-                                        ButtonStyle::Primary,
-                                        None,
+                                        &tab.title,
+                                        ButtonStyle::Tab(
+                                            draft.is_some_and(|current| current.id == preset.id),
+                                        ),
+                                        Some(sidebar_tab_icon(tab)),
                                         palette,
                                     )
-                                })
-                                .inner;
-                            if save.clicked() {
-                                commands.push(Command::Sidebar(SidebarCmd::SavePreset));
-                            }
-                            if action_button(
-                                ui,
-                                &ui_text("Cancel"),
-                                ButtonStyle::Small,
-                                None,
-                                palette,
-                            )
-                            .clicked()
-                            {
-                                commands.push(Command::Sidebar(SidebarCmd::DiscardPreset));
-                            }
+                                    .on_hover_text(&tab.title)
+                                    .clicked()
+                                    {
+                                        commands.push(Command::Sidebar(SidebarCmd::EditPreset(
+                                            Some(preset.id.clone()),
+                                        )));
+                                    }
+                                },
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if owner {
+                                        let more = action_button(
+                                            ui,
+                                            "",
+                                            ButtonStyle::Small,
+                                            Some(egui_material_icons::icons::ICON_MORE_HORIZ),
+                                            palette,
+                                        )
+                                        .on_hover_text(ui_text("More"));
+                                        crate::ui::widgets::menu_popup(&more, palette).show(|ui| {
+                                            if select_option(
+                                                ui,
+                                                &ui_text("Delete preset"),
+                                                false,
+                                                palette,
+                                            ) {
+                                                commands.push(Command::Sidebar(
+                                                    SidebarCmd::DeletePreset(preset.id.clone()),
+                                                ));
+                                            }
+                                        });
+                                    }
+                                    if let Some(default) =
+                                        preset_classification(ui, palette, is_default, owner)
+                                    {
+                                        commands.push(Command::Sidebar(
+                                            SidebarCmd::PublishedPresetDefault(
+                                                preset.id.clone(),
+                                                default,
+                                            ),
+                                        ));
+                                    }
+                                },
+                            );
                         });
-                    }
+                    });
+                }
+                catalog.add_space(SPACE_12);
+            }
+
+            egui::Frame::new()
+                .fill(palette.sidebar)
+                .corner_radius(8.0)
+                .inner_margin(12.0)
+                .show(preview, |ui| {
+                    ui.set_width(ui.available_width());
+                    let Some(preset) = draft.filter(|preset| preset.tab().is_some()) else {
+                        ui.strong(ui_text("Home"));
+                        ui.weak(ui_text("Built-in · Default"));
+                        ui.add_space(SPACE_8);
+                        let mut layout = crate::model::SidebarLayout::default();
+                        layout.initialize_shortcuts();
+                        ui.add_enabled_ui(false, |ui| {
+                            render_sidebar_customize(
+                                ui,
+                                ws,
+                                &layout,
+                                palette,
+                                commands,
+                                ui.available_width(),
+                            );
+                        });
+                        return;
+                    };
+                    let Some(tab) = preset.tab() else {
+                        return;
+                    };
+                    ui.push_id(("sidebar_preset_editor", &preset.id), |ui| {
+                        ui.add_enabled_ui(owner, |ui| {
+                            ui.horizontal(|ui| {
+                                if let Some(icon) =
+                                    crate::ui::render::sidebar_icon_picker(ui, tab, palette)
+                                {
+                                    commands.push(Command::Sidebar(SidebarCmd::PresetIcon(icon)));
+                                }
+                                let mut name = tab.title.clone();
+                                if input_field(
+                                    ui,
+                                    &mut name,
+                                    &ui_text("Preset name"),
+                                    ui.available_width(),
+                                    false,
+                                    80,
+                                    palette,
+                                )
+                                .changed()
+                                {
+                                    commands.push(Command::Sidebar(SidebarCmd::PresetName(name)));
+                                }
+                            });
+                            if !ws
+                                .settings
+                                .sidebar_presets
+                                .iter()
+                                .any(|saved| saved.id == preset.id)
+                                && let Some(default) =
+                                    preset_classification(ui, palette, preset.is_default, true)
+                            {
+                                commands.push(Command::Sidebar(SidebarCmd::PresetDefault(default)));
+                            }
+                            ui.add_space(SPACE_8);
+                            render_sidebar_customize(
+                                ui,
+                                ws,
+                                &preset.layout,
+                                palette,
+                                commands,
+                                ui.available_width(),
+                            );
+                        });
+                        if owner {
+                            ui.add_space(SPACE_8);
+                            ui.horizontal_wrapped(|ui| {
+                                let save = ui
+                                    .add_enabled_ui(!tab.title.trim().is_empty(), |ui| {
+                                        action_button(
+                                            ui,
+                                            &ui_text("Save changes"),
+                                            ButtonStyle::Primary,
+                                            None,
+                                            palette,
+                                        )
+                                    })
+                                    .inner;
+                                if save.clicked() {
+                                    commands.push(Command::Sidebar(SidebarCmd::SavePreset));
+                                }
+                                if action_button(
+                                    ui,
+                                    &ui_text("Cancel"),
+                                    ButtonStyle::Small,
+                                    None,
+                                    palette,
+                                )
+                                .clicked()
+                                {
+                                    commands.push(Command::Sidebar(SidebarCmd::DiscardPreset));
+                                }
+                            });
+                        }
+                    });
                 });
-            });
+        });
     });
     ui.add_space(SPACE_24);
 }
