@@ -9,7 +9,7 @@ use crate::model::{PageDiff, Workspace};
 use crate::server::WorkspaceApi;
 
 /// Quiet period before a pending edit batch is written.
-pub const TYPING_DEBOUNCE_SECS: f64 = 1.0;
+pub const TYPING_DEBOUNCE_SECS: f64 = 5.0;
 /// Maximum time continuous typing may stay only in memory.
 pub const MAX_PENDING_HOLD_SECS: f64 = 5.0;
 

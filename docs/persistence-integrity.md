@@ -41,7 +41,9 @@ single-process mode. Use SQLite for multi-user or remote deployments.
 ### 2.1 Local background writes (spec-183)
 
 The desktop app enables one bounded background persistence worker for its
-local in-process transport. Page and block mutations wait for admission when
+local in-process transport. Closing while a debounced edit is still in memory
+forces the edit to be submitted immediately and waits for the durable
+acknowledgment (`spec-340`). Page and block mutations wait for admission when
 the queue is full. The worker writes accepted jobs in order and drains the
 queue on shutdown. Queued snapshots own their revision while sharing page
 data, the derived block lookup and immutable version JSON bodies. Edits copy

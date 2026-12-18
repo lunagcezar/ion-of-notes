@@ -350,6 +350,7 @@ Status vocabulary:
 | [337](spec-337-hide-already-added-sidebar-sections.md) | Hide already-added sections from Add section menu | implemented | Active-tab filtering and duplicate guard |
 | [338](spec-338-translate-sidebar-menu-and-new-terms.md) | Translate sidebar menu and newly surfaced terms | implemented | Missing en/pt-BR/eo keys and localized sidebar menu labels |
 | [339](spec-339-spelling-marks-inside-text-clip.md) | Keep spelling marks visible inside the text clip | implemented | Underlines painted inside the row bounds |
+| [340](spec-340-five-second-save-debounce-and-close-flush.md) | Five-second save debounce and immediate close flush | implemented | 5 s quiet period and forced save on close |
 
 ## 3. Work status
 

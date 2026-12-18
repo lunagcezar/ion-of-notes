@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 340: Raise the save quiet period to 5 seconds and cover immediate forced saves when closing before the debounce expires.
+
 - Spec 339: Draw spelling underlines inside the text row so misspelled words remain visible instead of clipped at the text boundary.
 
 - Spec 338: Add missing English, Brazilian Portuguese and Esperanto translations for sidebar menu terms and route sidebar menu labels through the locale catalog.

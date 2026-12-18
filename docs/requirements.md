@@ -525,9 +525,10 @@ capabilities) is implemented; the rest are planned.
   server, accounts and network/auth concerns are adapters behind `WorkspaceApi`
   (ADR-003), never domain rules.
 - NFR-05: The UI stays responsive: a single-page edit is sent with `PATCH` and
-  a 1 s typing debounce with a 5 s maximum hold while typing continuously,
+  a 5 s typing debounce with a 5 s maximum hold while typing continuously,
   and the full snapshot is reserved for structural or
-  settings changes (`spec-020`).
+  settings changes (`spec-020`). Closing before the debounce ends forces an
+  immediate save and waits for acknowledgment (`spec-340`).
 - NFR-06: All colors and fonts come from a single palette module
   (`ui::Palette`); all layout metrics (spacing, sizes, padding, radii) come
   from `ui::constants`. Layout constants use even numbers except the documented

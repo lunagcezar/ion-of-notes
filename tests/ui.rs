@@ -2273,7 +2273,25 @@ fn pending_edits_retry_gets_a_fresh_debounce_window() {
 
 #[test]
 fn typing_debounce_is_deliberate() {
-    const { assert!(ion_of_notes::ui::TYPING_DEBOUNCE_SECS >= 1.0) };
+    const { assert!(ion_of_notes::ui::TYPING_DEBOUNCE_SECS >= 5.0) };
+}
+
+#[test]
+fn typing_debounce_waits_five_seconds_of_quiet() {
+    let mut pending = PendingEdits::typing();
+    pending.mark(0.0);
+    assert!(!pending.should_flush(4.9));
+    assert!(pending.should_flush(5.0));
+    pending.flushed();
+    pending.observe(
+        &PageDiff {
+            changed: vec!["a".to_string()],
+            ..PageDiff::default()
+        },
+        10.0,
+    );
+    assert!(!pending.should_flush(14.9));
+    assert!(pending.should_flush(15.0));
 }
 
 #[test]
@@ -4427,6 +4445,133 @@ fn commit_report_preserves_acknowledged_pages_and_failed_request() {
 }
 
 #[test]
+fn close_flushes_pending_typing_before_the_debounce_elapses() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::model::WorkspaceCatalog;
+    use std::time::{Duration, Instant};
+
+    let folder = common::temp_dir("immediate-close");
+    let catalog_path = folder.join("workspaces.json");
+    let workspace = Workspace::seed("Workspace before immediate close");
+    let catalog = WorkspaceCatalog::new(workspace.clone());
+    ion_of_notes::store::save_catalog(&catalog_path, &catalog).unwrap();
+
+    let (store, release) = common::paused_workspace_store();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_store(
+        workspace.clone(),
+        store,
+    ))));
+    let ctx = egui::Context::default();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut app = ion_of_notes::ui::IonOfNotesApp::with_client_catalog(
+        &creation,
+        None,
+        client,
+        workspace,
+        Some(catalog),
+        Some(catalog_path.clone()),
+    );
+    app.open_server_login("http://127.0.0.1:1".into());
+    ion_of_notes::i18n::set_locale("en");
+    let clock = std::cell::Cell::new(0.0);
+    let close_requested = std::cell::Cell::new(false);
+    let mut render = |events| {
+        clock.set(clock.get() + 0.25);
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1320.0, 930.0),
+            )),
+            events,
+            time: Some(clock.get()),
+            ..Default::default()
+        };
+        if close_requested.replace(false) {
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .events
+                .push(egui::ViewportEvent::Close);
+        }
+        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
+        output.textures_delta.clear();
+        output
+    };
+    render(vec![]);
+    let server_settings = render(vec![]);
+    click_preview(&mut render, preview_text(&server_settings, "General"));
+    let general = render(vec![]);
+    let name = general
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            text_shape(
+                std::iter::once(&shape.shape),
+                "Workspace before immediate close",
+            )
+        })
+        .find(|text| text.pos.x > 350.0 && text.pos.y > 100.0)
+        .expect("workspace name input");
+    click_preview(&mut render, name.pos + name.galley.rect.center().to_vec2());
+    let select_all = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    render(vec![
+        egui::Event::ModifiersChanged(select_all),
+        egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: select_all,
+        },
+        egui::Event::Text("Workspace after immediate close".into()),
+    ]);
+    render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    let edited_at = clock.get();
+    close_requested.set(true);
+    let closing = render(vec![]);
+    assert!(
+        clock.get() - edited_at < ion_of_notes::ui::TYPING_DEBOUNCE_SECS,
+        "the close request should arrive before the debounce elapses"
+    );
+    assert!(
+        closing.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::CancelClose)
+    );
+    let read_catalog = || -> WorkspaceCatalog {
+        serde_json::from_slice(&std::fs::read(&catalog_path).unwrap()).unwrap()
+    };
+    assert_eq!(
+        read_catalog().active().unwrap().name,
+        "Workspace before immediate close"
+    );
+    release.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let output = render(vec![]);
+        let closed = output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::Close);
+        if closed && read_catalog().active().unwrap().name == "Workspace after immediate close" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "closing did not flush and publish the pending edit promptly"
+        );
+        std::thread::yield_now();
+    }
+    common::remove(&catalog_path);
+    let _ = std::fs::remove_dir(&folder);
+}
+
+#[test]
 fn structural_save_keeps_frames_responsive_and_close_has_a_deadline() {
     use egui::accesskit::{Action, ActionRequest, TreeId};
     use ion_of_notes::app::DesktopApi;
@@ -4457,6 +4602,7 @@ fn structural_save_keeps_frames_responsive_and_close_has_a_deadline() {
         Some(catalog_path.clone()),
     );
     app.open_server_login("http://127.0.0.1:1".into());
+    ion_of_notes::i18n::set_locale("en");
     let clock = std::cell::Cell::new(0.0);
     let close_requested = std::cell::Cell::new(false);
     let mut render = |events| {
@@ -4510,8 +4656,8 @@ fn structural_save_keeps_frames_responsive_and_close_has_a_deadline() {
         egui::Event::Text("Workspace after the edit".into()),
     ]);
     render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
-    // Wait out the typing debounce (1.0s) so the snapshot save starts.
-    for _ in 0..6 {
+    // Wait out the typing debounce (5.0s) so the snapshot save starts.
+    for _ in 0..24 {
         render(vec![]);
     }
     // A newly opened toast measures its content before egui paints it.

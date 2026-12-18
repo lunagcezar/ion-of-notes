@@ -34,4 +34,6 @@ typing. Preserve forced flushes on navigation, switching, reload and close.
   failure retries keep the visible workspace and offer recovery export for
   temporary workspaces.
 - Pending-edit tests and the UI/persistence suites pass. The structural-save
-  UI test waits out the 1 s typing debounce before asserting the saving toast.
+  UI test waits out the typing debounce before asserting the saving toast.
+  Spec 340 later raises the quiet period to 5 s while keeping the 5 s maximum
+  hold and forced flush on close.
