@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 309: Add an optional Compose configuration for PostgreSQL persistence and Redis rate limits.
+
 - Spec 308: Open block actions from the drag handle or Ctrl+/ in a focused block.
 
 - Spec 307: Document the native Linux desktop build and dictionary installation. Verified startup and PNG rendering on Arch Linux under WSL2.

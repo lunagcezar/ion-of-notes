@@ -219,6 +219,29 @@ so keep the dictionary files at those locations or update their paths in
 
 ## Run the API server
 
+### PostgreSQL and Redis
+
+A server compiled with `external` can store workspace data, collaboration and
+accounts in PostgreSQL and share workspace rate-limit counters through Redis.
+Provision both services on a network the server can reach. PostgreSQL uses
+the native adapter's unencrypted database connection, so keep that connection
+on a private network or behind a secure tunnel.
+
+Set `ION_OF_NOTES_POSTGRES_URL` and `ION_OF_NOTES_REDIS_URL` in the
+environment before starting the server. Keep credentials out of version
+control. The native and Compose build commands are:
+
+```sh
+cargo build --locked --no-default-features --features external --bin ion-of-notes-server
+docker compose -f compose.yml -f compose.external.yml up --build
+```
+
+The Compose override uses the owner-password secret and container controls
+from the base stack. PostgreSQL takes precedence over the SQLite path in
+the base stack. Use a separate migration for data already stored in SQLite.
+
+### SQLite and JSON
+
 The server is optional. Without `--database` it uses the JSON documents; with
 `--database` it uses SQLite.
 

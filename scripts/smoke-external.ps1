@@ -13,8 +13,12 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
-$postgres = "ion-of-notes-smoke-pg"
-$redis = "ion-of-notes-smoke-redis"
+$suffix = [guid]::NewGuid().ToString("N").Substring(0, 8)
+$postgres = "ion-smoke-pg-$suffix"
+$redis = "ion-smoke-redis-$suffix"
+$server = "ion-smoke-server-$suffix"
+$network = "ion-smoke-net-$suffix"
+$image = "ion-of-notes-server:smoke-$suffix"
 $password = "smoke-password"
 $database = "ion_smoke"
 
@@ -34,14 +38,17 @@ function Wait-Container([string]$name, [string]$command, [int]$seconds) {
 }
 
 try {
-    docker run -d --name $postgres `
+    docker network create $network | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "could not create the isolated network" }
+
+    docker run -d --name $postgres --network $network `
         -e POSTGRES_PASSWORD=$password `
         -e POSTGRES_DB=$database `
-        -p "${PostgresPort}:5432" `
+        -p "127.0.0.1:${PostgresPort}:5432" `
         postgres:16-alpine | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "could not start PostgreSQL" }
 
-    docker run -d --name $redis -p "${RedisPort}:6379" redis:7-alpine | Out-Null
+    docker run -d --name $redis --network $network -p "127.0.0.1:${RedisPort}:6379" redis:7-alpine | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "could not start Redis" }
 
     Wait-Container $postgres "pg_isready -U postgres" $TimeoutSec
@@ -55,9 +62,20 @@ try {
         --test postgres_store --test redis_limits
     if ($LASTEXITCODE -ne 0) { Fail "integration tests failed" }
 
+    docker build --build-arg ION_SERVER_FEATURES=external -t $image .
+    if ($LASTEXITCODE -ne 0) { Fail "external server image did not build" }
+    docker run -d --name $server --network $network `
+        -e "ION_OF_NOTES_POSTGRES_URL=postgres://postgres:${password}@${postgres}:5432/${database}" `
+        -e "ION_OF_NOTES_REDIS_URL=redis://${redis}:6379" `
+        -e "ION_OF_NOTES_OWNER_PASSWORD=$password" $image | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "could not start the external server image" }
+    Wait-Container $server "curl -fsS http://127.0.0.1:8787/ready" $TimeoutSec
+
     Write-Host "External PostgreSQL/Redis smoke passed." -ForegroundColor Green
 }
 finally {
-    docker rm -f $postgres $redis 2>$null | Out-Null
+    docker rm -f $server $postgres $redis 2>$null | Out-Null
+    docker network rm $network 2>$null | Out-Null
+    docker image rm $image 2>$null | Out-Null
     Pop-Location
 }

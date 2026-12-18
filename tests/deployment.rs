@@ -39,6 +39,18 @@ fn development_compose_keeps_the_hardening_and_data_volume() {
 }
 
 #[test]
+fn external_store_override_builds_the_matching_server_and_requires_both_urls() {
+    let dockerfile = read("Dockerfile");
+    let external = read("compose.external.yml");
+    assert!(dockerfile.contains("ARG ION_SERVER_FEATURES="));
+    assert!(dockerfile.contains("--features \"$ION_SERVER_FEATURES\""));
+    assert!(external.contains("ION_SERVER_FEATURES: external"));
+    for key in ["ION_OF_NOTES_POSTGRES_URL", "ION_OF_NOTES_REDIS_URL"] {
+        assert!(external.contains(&format!("{key}: \"${{{key}:?")));
+    }
+}
+
+#[test]
 fn production_compose_puts_caddy_in_front_and_keeps_the_app_private() {
     let compose = read("compose.prod.yml");
     assert!(compose.contains("caddy:"));

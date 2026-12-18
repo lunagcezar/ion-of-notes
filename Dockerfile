@@ -9,7 +9,8 @@ COPY src ./src
 COPY locales ./locales
 COPY tests ./tests
 
-RUN cargo build --release --locked --no-default-features --bin ion-of-notes-server
+ARG ION_SERVER_FEATURES=""
+RUN cargo build --release --locked --no-default-features --bin ion-of-notes-server --features "$ION_SERVER_FEATURES"
 
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS runtime
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"

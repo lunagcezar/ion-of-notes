@@ -1,0 +1,10 @@
+# Use only with compose.yml and operator-provisioned external services.
+services:
+  ion-of-notes:
+    build:
+      args:
+        ION_SERVER_FEATURES: external
+    image: ion-of-notes-server:external-local
+    environment:
+      ION_OF_NOTES_POSTGRES_URL: "${ION_OF_NOTES_POSTGRES_URL:?Set the PostgreSQL connection URL}"
+      ION_OF_NOTES_REDIS_URL: "${ION_OF_NOTES_REDIS_URL:?Set the Redis connection URL}"
