@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 317: Return to sign-in after workspace logout and revoke remote sessions in the background.
+
 - Spec 316: Preview workspace links locally and show only the address for external links.
 
 - Spec 315: Add searchable block actions, block colors, and a full-row highlight while the menu is open.

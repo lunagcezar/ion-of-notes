@@ -9,4 +9,5 @@ pub(in crate::ui) enum ServerCommand {
     ResetServerPassword,
     ConnectServer,
     DisconnectServer,
+    LogOut,
 }

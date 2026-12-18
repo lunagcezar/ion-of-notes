@@ -165,6 +165,8 @@ demo in memory, with an option to export a recovery copy before leaving.
 To sign in to a self-hosted server, enter its URL, email and password.
 The desktop can connect from **Settings → Server** and return to local storage
 without restarting. Normal startup resumes a remembered server session.
+**Log out** in the workspace menu returns to sign-in. Closing the sign-in
+form returns to the startup choices.
 
 ### Build the desktop on Linux
 
@@ -229,6 +231,10 @@ side handle to resize it around the center of the content column. Use the
 image controls to add a caption or comment, crop, open the viewer, or download
 the uncropped PNG. In the viewer, use the zoom buttons or scroll wheel, then
 drag to pan. Escape returns to the page.
+
+Open a block's actions from its handle or with **Ctrl+/**. Search includes
+block types and block colors. Hover a link to another workspace page for a
+short excerpt. External links show their address in plain text.
 
 ## Run the API server
 

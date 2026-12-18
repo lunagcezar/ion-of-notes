@@ -97,7 +97,7 @@ impl NotionApp {
                         ctx.request_repaint();
                     }
                     Departure::ChangeClient(transition) => {
-                        self.finish_client_transition(transition);
+                        self.finish_client_transition(transition, &ctx);
                         ctx.request_repaint();
                     }
                     Departure::Close => {

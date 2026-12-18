@@ -106,7 +106,12 @@ impl Notifications {
 }
 
 impl super::app::NotionApp {
-    pub(super) fn collect_editor_notifications(&mut self) {
+    pub(super) fn collect_editor_notifications(&mut self, ctx: &egui::Context) {
+        if let Some(message) =
+            ctx.data_mut(|data| data.remove_temp::<String>(egui::Id::unique("logout_notice")))
+        {
+            self.notifications.system(message);
+        }
         let saved = self.saves.local.take_saved()
             && self.saves.request_error.is_none()
             && self.session.catalog().save_error().is_none();

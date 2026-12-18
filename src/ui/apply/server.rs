@@ -233,6 +233,10 @@ impl NotionApp {
                 }
             }
             ServerCommand::DisconnectServer => self.request_server_disconnect(),
+            ServerCommand::LogOut => {
+                self.invalidate_connection_request();
+                self.begin_client_transition(ClientTransition::LogOut);
+            }
         }
     }
 
@@ -242,7 +246,11 @@ impl NotionApp {
         self.begin_client_transition(ClientTransition::Disconnect);
     }
 
-    pub(in crate::ui) fn finish_client_transition(&mut self, transition: ClientTransition) {
+    pub(in crate::ui) fn finish_client_transition(
+        &mut self,
+        transition: ClientTransition,
+        ctx: &egui::Context,
+    ) {
         match transition {
             ClientTransition::Connect(connection) => {
                 let remembered = self.desktop_session.remember(&connection);
@@ -259,6 +267,40 @@ impl NotionApp {
                 }
             }
             ClientTransition::Disconnect => self.install_disconnected_session(),
+            ClientTransition::LogOut => self.return_to_sign_in(ctx),
+        }
+    }
+
+    fn return_to_sign_in(&mut self, ctx: &egui::Context) {
+        if let Some(remote) = self.remote_rest() {
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                if remote.log_out().is_err() {
+                    let message = crate::i18n::ui_text("Could not revoke the remote session.");
+                    ctx.data_mut(|data| {
+                        data.insert_temp(egui::Id::unique("logout_notice"), message)
+                    });
+                    ctx.request_repaint();
+                }
+            });
+        }
+        let remembered = self.desktop_session.forget();
+        let url = self.server.url.clone();
+        let (client, workspace, _) = crate::app::fallback_desktop();
+        self.replace_client(
+            client,
+            workspace,
+            DesktopStorageMode::Temporary {
+                reason: crate::i18n::ui_text("Signed out"),
+            },
+        );
+        self.server.connected = false;
+        self.server.register = false;
+        self.server.credentials = Default::default();
+        self.first_run_setup = true;
+        self.open_server_login(url);
+        if let Err(error) = remembered {
+            self.server.status = Some(ServerStatus::RemoveRemembered(error.to_string()));
         }
     }
 

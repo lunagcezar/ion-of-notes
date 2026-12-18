@@ -266,6 +266,68 @@ fn workspace_switcher_footer_displays_workspace_identity() {
 }
 
 #[test]
+fn workspace_logout_returns_to_the_existing_sign_in_form() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let workspace = Workspace::seed("Workspace before signing out");
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let mut app = NotionApp::with_client(&cc, Some(Default::default()), client, workspace);
+    let directory = common::temp_dir("logout-to-login");
+    let workspace_file = directory.join("workspace.json");
+    app.set_desktop_session(ion_of_notes::app::desktop_session::DesktopSession::new(
+        workspace_file.clone(),
+        directory.join("collab.json"),
+    ));
+    ion_of_notes::i18n::set_locale("en");
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
+    let mut time = 0.0;
+    let mut render = |events| {
+        time += 0.25;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let click = |pos, render: &mut dyn FnMut(Vec<Event>) -> egui::FullOutput| {
+        let button = |pressed| Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: Modifiers::NONE,
+        };
+        render(vec![Event::PointerMoved(pos), button(true)]);
+        render(vec![button(false)]);
+        render(vec![]);
+    };
+    render(vec![]);
+    let footer = render(vec![])
+        .shapes
+        .iter()
+        .filter_map(|shape| text_rect(&shape.shape, "Workspace before signing out"))
+        .find(|rect| rect.top() > 680.0 && rect.left() < 265.0)
+        .unwrap();
+    click(footer.center(), &mut render);
+    let logout = visible_text(&render(vec![]), screen, "Log out");
+    click(logout.center(), &mut render);
+    for _ in 0..5 {
+        render(vec![]);
+    }
+    visible_text(&render(vec![]), screen, "Server URL");
+    assert!(!workspace_file.exists());
+}
+
+#[test]
 fn sidebar_page_actions_precede_document_tabs_in_keyboard_traversal() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     let ctx = egui::Context::default();

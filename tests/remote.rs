@@ -54,7 +54,7 @@ fn remote_session_roundtrip_and_clear() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn login_returns_a_session_token() {
+async fn login_creates_a_session_and_logout_revokes_it() {
     let workspace = Workspace::seed("remote-tests");
     let collab = CollabState::new();
     let owner = collab
@@ -78,6 +78,17 @@ async fn login_returns_a_session_token() {
     let session = login(&base, "owner@workspace.local", "secret").expect("login");
     assert!(session.token.starts_with("sess_"));
     assert!(login(&base, "owner@workspace.local", "wrong").is_err());
+    let remote = RemoteRest::connect(&base, &session.token);
+    let mut client = Client::with_token(remote.clone(), &session.token);
+    client
+        .workspace_v2()
+        .expect("active session can read workspace");
+
+    remote.log_out().expect("log out");
+    assert!(
+        client.workspace_v2().is_err(),
+        "revoked session still has access to the workspace"
+    );
 
     handle.abort();
 }

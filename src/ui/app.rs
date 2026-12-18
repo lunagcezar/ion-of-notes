@@ -1584,7 +1584,7 @@ impl eframe::App for NotionApp {
         if view.grid_menu_open {
             render_grid_menu(&ctx, &palette, &mut commands);
         }
-        self.collect_editor_notifications();
+        self.collect_editor_notifications(&ctx);
         self.notifications.render(
             &ctx,
             &self.workspace,

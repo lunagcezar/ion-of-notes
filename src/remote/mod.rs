@@ -172,6 +172,12 @@ impl RemoteRest {
         &self.token
     }
 
+    /// Revoke the current session on the server.
+    pub fn log_out(&self) -> Result<(), String> {
+        let _: String = self.post_json("/api/v2/auth/logout", &())?;
+        Ok(())
+    }
+
     /// Change the caller's password and return a fresh session.
     pub fn change_password(
         &self,

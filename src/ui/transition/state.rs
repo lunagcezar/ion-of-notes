@@ -49,6 +49,7 @@ impl WorkingOperation {
 pub(in crate::ui) enum ClientTransition {
     Connect(Box<ServerConnection>),
     Disconnect,
+    LogOut,
 }
 
 pub(super) enum Departure {
