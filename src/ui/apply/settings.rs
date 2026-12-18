@@ -90,6 +90,28 @@ impl IonOfNotesApp {
         }
     }
 
+    fn add_sidebar_page_shortcut(&mut self) {
+        let draft = crate::model::PageDraft {
+            title: "Untitled".to_owned(),
+            icon: String::new(),
+            parent: None,
+        };
+        if self.remote.is_remote() && self.dispatch_create_sidebar_page(draft.clone()) {
+            return;
+        }
+        match self.session.client_mut().create_page(&draft) {
+            Ok(page) => self.finish_created_sidebar_shortcut(page),
+            Err(error) => self.page_status = Some(error.to_string()),
+        }
+    }
+
+    pub(super) fn finish_created_sidebar_shortcut(&mut self, page: crate::model::Page) {
+        let page_id = page.id.clone();
+        let title = page.title.clone();
+        self.edit_sidebar(|layout| layout.add_shortcut(&page_id, &title));
+        self.pending_reload = true;
+    }
+
     pub(super) fn apply_settings(&mut self, command: Command) {
         match command {
             // ---- Settings / help / window ------------------------------
@@ -230,6 +252,7 @@ impl IonOfNotesApp {
             Command::AddSidebarShortcut(page, label) => {
                 self.edit_sidebar(|layout| layout.add_shortcut(&page, &label));
             }
+            Command::AddSidebarPageShortcut => self.add_sidebar_page_shortcut(),
             Command::AddSidebarSection(title, source) => {
                 self.edit_sidebar(|layout| layout.add_section(&title, source));
             }
@@ -360,6 +383,7 @@ impl IonOfNotesApp {
                 }
             }
             Command::Sidebar(SidebarCmd::EditPreset(id)) => {
+                self.sidebar_menu = None;
                 self.sidebar_preset = match id {
                     Some(id) => self
                         .workspace
@@ -372,11 +396,30 @@ impl IonOfNotesApp {
                     None => None,
                 };
             }
+            Command::Sidebar(SidebarCmd::DuplicatePreset) => {
+                if self.can_manage_sidebar_presets() {
+                    let source = self.sidebar_preset.clone().unwrap_or_else(|| {
+                        let mut layout = SidebarLayout::default();
+                        layout.initialize_shortcuts();
+                        SidebarPreset {
+                            id: "workspace".to_owned(),
+                            is_default: true,
+                            layout,
+                        }
+                    });
+                    let title = source.tab().map_or("New preset", |tab| tab.title.as_str());
+                    let copied_title =
+                        i18n::t_arg("preset_copy_name", "title", &i18n::ui_text(title));
+                    self.sidebar_preset = Some(source.duplicate(copied_title));
+                    self.sidebar_menu = None;
+                }
+            }
             Command::Sidebar(SidebarCmd::DiscardPreset) => {
                 self.sidebar_preset = None;
                 self.sidebar_menu = None;
             }
             Command::Sidebar(SidebarCmd::SavePreset) => {
+                self.sidebar_menu = None;
                 if self.can_manage_sidebar_presets()
                     && self
                         .sidebar_preset
@@ -399,6 +442,14 @@ impl IonOfNotesApp {
                         .settings
                         .sidebar_presets
                         .retain(|preset| preset.id != id);
+                    if self
+                        .sidebar_preset
+                        .as_ref()
+                        .is_some_and(|preset| preset.id == id)
+                    {
+                        self.sidebar_preset = None;
+                    }
+                    self.sidebar_menu = None;
                 }
             }
             Command::Sidebar(SidebarCmd::PresetName(name)) => {

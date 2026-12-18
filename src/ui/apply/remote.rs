@@ -73,7 +73,18 @@ impl IonOfNotesApp {
         let Some(worker) = self.remote.worker.as_ref() else {
             return false;
         };
-        worker.send(RemoteCommand::CreatePage { draft, open })
+        worker.send(RemoteCommand::CreatePage {
+            draft,
+            open: Some(open),
+        })
+    }
+
+    /// Enqueue a page creation for a sidebar shortcut without navigating.
+    pub(crate) fn dispatch_create_sidebar_page(&mut self, draft: PageDraft) -> bool {
+        let Some(worker) = self.remote.worker.as_ref() else {
+            return false;
+        };
+        worker.send(RemoteCommand::CreatePage { draft, open: None })
     }
 
     /// Enqueue one invite batch.
@@ -226,9 +237,11 @@ impl IonOfNotesApp {
                 }
                 self.finish_remote_commit(now);
             }
-            RemoteResult::CreatePage { result, open } => match result {
-                Ok(page) => self.finish_created_page(*page, open),
-                Err(error) => self.page_creation_failed(open, error),
+            RemoteResult::CreatePage { result, open } => match (result, open) {
+                (Ok(page), Some(open)) => self.finish_created_page(*page, open),
+                (Ok(page), None) => self.finish_created_sidebar_shortcut(*page),
+                (Err(error), Some(open)) => self.page_creation_failed(open, error),
+                (Err(error), None) => self.page_status = Some(error),
             },
             RemoteResult::Members(result) => self.finish_members(result),
             RemoteResult::PageShares { page_id, result } => {

@@ -439,6 +439,24 @@ pub(super) fn select_option(
     select_option_with_detail(ui, text, None, selected, palette)
 }
 
+/// Width needed for a compact menu sized by the widest item label.
+pub(super) fn menu_text_width(ui: &egui::Ui, labels: &[&str], palette: &Palette) -> f32 {
+    let widest = labels
+        .iter()
+        .map(|label| {
+            ui.painter()
+                .layout_no_wrap(
+                    (*label).to_owned(),
+                    FontId::proportional(MENU_TEXT_SIZE),
+                    palette.text,
+                )
+                .size()
+                .x
+        })
+        .fold(0.0_f32, f32::max);
+    widest + 2.0 * SPACE_10 + SPACE_4
+}
+
 /// Select option with an optional muted description inside the same button.
 pub(super) fn select_option_with_detail(
     ui: &mut egui::Ui,

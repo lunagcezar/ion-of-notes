@@ -260,7 +260,14 @@ pub(in crate::ui) fn render_sidebar_customize(
             );
         }
     }
-    let add = customize_row(ui, width, "Add shortcut", false, palette, draw_plus);
+    let add = customize_row(
+        ui,
+        width,
+        &crate::i18n::ui_text("Add shortcut"),
+        false,
+        palette,
+        draw_plus,
+    );
     if add.clicked() {
         open_sidebar_menu(ui, add.rect, SidebarMenu::Shortcut, commands);
     }
@@ -294,7 +301,14 @@ pub(in crate::ui) fn render_sidebar_customize(
             SidebarDropKind::Section { index },
         );
     }
-    let add = customize_row(ui, width, "Add section", false, palette, draw_plus);
+    let add = customize_row(
+        ui,
+        width,
+        &crate::i18n::ui_text("Add section"),
+        false,
+        palette,
+        draw_plus,
+    );
     if add.clicked() {
         open_sidebar_menu(ui, add.rect, SidebarMenu::Section, commands);
     }

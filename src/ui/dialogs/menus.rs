@@ -396,23 +396,19 @@ pub(crate) fn render_sidebar_menu(
                             let matches = |label: &str| {
                                 query.is_empty() || label.to_lowercase().contains(&query)
                             };
-                            if matches("New page")
-                                && menu_button(
-                                    ui,
-                                    &crate::i18n::ui_text("New page"),
-                                    "Ctrl+N",
-                                    palette,
-                                )
-                                .clicked()
+                            let new_page = crate::i18n::ui_text("New page");
+                            if (matches("New page") || matches(&new_page))
+                                && menu_button(ui, &new_page, "Ctrl+N", palette).clicked()
                             {
-                                commands.push(Command::NewPage(None));
+                                commands.push(Command::AddSidebarPageShortcut);
                                 commands.push(Command::CloseSidebarMenu);
                             }
                             for label in
                                 ["New chat", "New meeting note", "New database", "New agent"]
                             {
-                                if matches(label) {
-                                    menu_button(ui, &crate::i18n::ui_text(label), "soon", palette);
+                                let display = crate::i18n::ui_text(label);
+                                if matches(label) || matches(&display) {
+                                    menu_button(ui, &display, "soon", palette);
                                 }
                             }
                             ui.separator();

@@ -89,6 +89,10 @@ pub(crate) const SETTINGS_NAV_LABEL_INSET: f32 = SPACE_38;
 pub(crate) const SETTINGS_NAV_GAP: f32 = SPACE_14;
 /// Gap between paired settings columns such as the sidebar tab list and preview.
 pub(crate) const SETTINGS_SIDEBAR_PREVIEW_GAP: f32 = SPACE_16;
+/// Width of the read-only/editable sidebar preview beside the preset catalog.
+pub(crate) const SETTINGS_SIDEBAR_PREVIEW_WIDTH: f32 = 300.0;
+/// Height of one clickable sidebar preset row in settings.
+pub(crate) const SIDEBAR_PRESET_ROW_HEIGHT: f32 = SPACE_36;
 pub(crate) const SERVER_FORM_FIELD_WIDTH: f32 = 360.0;
 pub(crate) const SETTINGS_CONTROL_PAD_Y: f32 = SPACE_6;
 pub(crate) const SETTINGS_CONTROL_WIDTH: f32 = 180.0;

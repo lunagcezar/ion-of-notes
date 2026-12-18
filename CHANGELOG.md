@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 345: Refine the sidebar preset settings layout with a narrower preview, persistent icon/title/copy header, full-row preset buttons with overlaid controls, compact options menu and New page shortcuts that keep Settings open.
+
 - Spec 344: Add descriptions inside shared select option buttons and use the detailed option for sidebar preset classification.
 
 - Spec 343: Add a shared vertically centered checkbox control and use it in dictionaries, people groups, server settings and onboarding.

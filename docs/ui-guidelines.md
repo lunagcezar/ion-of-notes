@@ -219,8 +219,19 @@ right padding explicitly with `ui.add_space(...)`.
   keyboard shortcut in the tooltip for the first nine tabs.
 - Separate shortcuts from sections with a divider in the sidebar layout editor.
   Reuse that editor for workspace presets and personal tabs. Place the preset
-  catalog beside its layout editor. Sidebar sections and shortcuts own the
-  navigation contents.
+  catalog beside its narrow fixed-width preview (do not split the area in half)
+  with a moderate top gap. Sidebar sections and shortcuts own the navigation
+  contents.
+- Keep the preview header's icon, title and copy button visible whether the
+  preview is showing the built-in Home tab or an editable preset. The copy
+  button creates an unsaved duplicate draft.
+- Make each preset catalog row one full-width button that selects the preset;
+  keep the classification dropdown and the three-dot options button as
+  overlaid controls that intercept their own clicks. Size an options menu to
+  its item text instead of the full settings width.
+- Adding a New page shortcut while editing a sidebar tab creates the page and
+  adds its shortcut without closing Settings or navigating away from the
+  current page.
 - A click on an inactive sidebar tab selects it. A click on the active tab
   opens actions. Put name and icon editing in a separate popup.
 - Give sidebar page rows one action menu. Open it through the ellipsis or

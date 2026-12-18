@@ -713,6 +713,7 @@ pt-BR:
   imported_page_apply_failed: "Não foi possível aplicar uma página importada: %{detail}"
   page_already_exists_locally: "A página %{id} já existe localmente."
   elapsed_seconds: "Tempo decorrido: %{seconds}s"
+  preset_copy_name: "Cópia de %{title}"
   ui_new_page: "Nova página"
   ui_new_chat: "Novo chat"
   ui_new_meeting_note: "Nova nota de reunião"

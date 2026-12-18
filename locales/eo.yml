@@ -713,6 +713,7 @@ eo:
   imported_page_apply_failed: "Ne eblis apliki importitan pagon: %{detail}"
   page_already_exists_locally: "Pago %{id} jam ekzistas loke."
   elapsed_seconds: "Pasinta tempo: %{seconds}s"
+  preset_copy_name: "Kopio de %{title}"
   ui_new_page: "Nova pago"
   ui_new_chat: "Nova babilado"
   ui_new_meeting_note: "Nova kunvennoto"

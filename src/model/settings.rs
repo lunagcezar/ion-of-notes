@@ -197,6 +197,36 @@ impl SidebarPreset {
         self.layout.tabs.iter().find(|tab| tab.id == self.id)
     }
 
+    /// Clone this preset into a new unsaved draft with a fresh id and title.
+    pub fn duplicate(&self, title: String) -> Self {
+        let id = uuid::Uuid::new_v4().to_string();
+        let old_id = self.id.clone();
+        let mut layout = self.layout.clone();
+        if let Some(tab) = layout.tabs.iter_mut().find(|tab| tab.id == old_id) {
+            tab.id.clone_from(&id);
+            tab.preset_id = None;
+            tab.title = title;
+        }
+        if layout.active_tab == old_id {
+            layout.active_tab.clone_from(&id);
+        }
+        let shortcuts = format!("shortcuts-{old_id}");
+        let new_shortcuts = format!("shortcuts-{id}");
+        for section in &mut layout.sections {
+            if section.tab == old_id {
+                section.tab.clone_from(&id);
+            }
+            if section.id == shortcuts {
+                section.id.clone_from(&new_shortcuts);
+            }
+        }
+        Self {
+            id,
+            is_default: false,
+            layout,
+        }
+    }
+
     /// Whether this draft differs from the saved preset, or from the fresh
     /// editor baseline when it has never been saved.
     pub fn is_dirty(&self, saved: Option<&Self>) -> bool {

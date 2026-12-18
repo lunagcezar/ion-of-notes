@@ -34,7 +34,7 @@ pub(super) enum RemoteCommand {
     },
     CreatePage {
         draft: PageDraft,
-        open: crate::ui::commands::PeekMode,
+        open: Option<crate::ui::commands::PeekMode>,
     },
     InviteMembers {
         drafts: Vec<MemberDraft>,
@@ -94,7 +94,7 @@ pub(super) enum RemoteResult {
     },
     CreatePage {
         result: Result<Box<Page>, String>,
-        open: crate::ui::commands::PeekMode,
+        open: Option<crate::ui::commands::PeekMode>,
     },
     InviteMembers {
         invited: usize,

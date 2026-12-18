@@ -1214,6 +1214,150 @@ fn image_upload_validation_normalizes_and_rejects_unsafe_svg() {
     assert!(validate_bytes(unsafe_svg, 32).is_err());
 }
 
+fn open_sidebar_settings(
+    render: &mut impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
+) -> egui::FullOutput {
+    render(vec![]);
+    let modifiers = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    render(vec![
+        egui::Event::PointerMoved(egui::pos2(400.0, 300.0)),
+        egui::Event::ModifiersChanged(modifiers),
+        egui::Event::Key {
+            key: egui::Key::Comma,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        },
+    ]);
+    render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    let settings = render(vec![]);
+    click_preview(
+        render,
+        preview_text(&settings, &ion_of_notes::i18n::t("sidebar")),
+    )
+}
+
+#[test]
+fn sidebar_preset_preview_always_shows_icon_title_and_copy_button() {
+    let (_, mut render) = desktop_preview(Workspace::seed("Preset copy fixture"), 930.0);
+    let sidebar = open_sidebar_settings(&mut render);
+    let copy = preview_text(
+        &sidebar,
+        egui_material_icons::icons::ICON_CONTENT_COPY.codepoint,
+    );
+    click_preview(&mut render, copy);
+    let copied = render(vec![]);
+    let copy_after = preview_text(
+        &copied,
+        egui_material_icons::icons::ICON_CONTENT_COPY.codepoint,
+    );
+    let optional = preview_text(&copied, "Optional");
+    let name = preview_text(&copied, "Copy of Home");
+    assert!(
+        copy_after.x < 1220.0 && copy_after.x > optional.x,
+        "copy {copy_after:?} optional {optional:?} name {name:?}"
+    );
+    preview_text(&copied, "Copy of Home");
+    preview_text(&copied, "Optional");
+    assert!(
+        text_shape(
+            copied.shapes.iter().map(|shape| &shape.shape),
+            egui_material_icons::icons::ICON_CONTENT_COPY.codepoint
+        )
+        .is_some(),
+        "the copy button should remain visible while editing"
+    );
+}
+
+#[test]
+fn adding_new_page_shortcut_keeps_sidebar_settings_open() {
+    let (_, mut render) = desktop_preview(Workspace::seed("Sidebar shortcut page"), 930.0);
+    let sidebar = open_sidebar_settings(&mut render);
+    let editor = click_preview(&mut render, preview_text(&sidebar, "New tab"));
+    click_preview(&mut render, preview_text(&editor, "Add shortcut"));
+    let menu = render(vec![]);
+    click_preview(&mut render, preview_text(&menu, "New page"));
+    for _ in 0..3 {
+        render(vec![]);
+    }
+    let result = render(vec![]);
+    preview_text(&result, "Tab presets");
+    preview_text(&result, "Untitled");
+}
+
+#[test]
+fn sidebar_catalog_row_is_a_full_button_with_overlay_controls() {
+    let mut workspace = Workspace::seed("Catalog row fixture");
+    let mut preset = ion_of_notes::model::SidebarPreset::new();
+    preset.layout.tabs[0].title = "Custom preset".into();
+    preset
+        .layout
+        .add_shortcut("p-custom-shortcut", "Preset shortcut");
+    workspace.settings.sidebar_presets.push(preset);
+    let (_, mut render) = desktop_preview(workspace, 930.0);
+    let sidebar = open_sidebar_settings(&mut render);
+    assert!(
+        text_shape(
+            sidebar.shapes.iter().map(|shape| &shape.shape),
+            "Preset shortcut"
+        )
+        .is_none()
+    );
+    let title = preview_text(&sidebar, "Custom preset");
+    let more = sidebar
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            text_shape(
+                std::iter::once(&shape.shape),
+                egui_material_icons::icons::ICON_MORE_HORIZ.codepoint,
+            )
+        })
+        .map(|text| text.pos + text.galley.rect.center().to_vec2())
+        .find(|point| (point.y - title.y).abs() < 8.0 && point.x > title.x)
+        .expect("preset row more button");
+    let opened = click_preview(&mut render, more);
+    let delete_label = preview_text(&opened, "Delete preset");
+    let popup_width = opened
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect)
+                if rect.rect.contains(delete_label) && rect.rect.width() > 40.0 =>
+            {
+                Some(rect.rect.width())
+            }
+            _ => None,
+        })
+        .min_by(f32::total_cmp)
+        .expect("preset options popup frame");
+    assert!(
+        popup_width < 220.0,
+        "preset options menu should fit its label, got {popup_width}"
+    );
+    assert!(
+        text_shape(
+            opened.shapes.iter().map(|shape| &shape.shape),
+            "Preset shortcut"
+        )
+        .is_none(),
+        "the overlay menu must not activate the row behind it"
+    );
+    render(vec![egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    render(vec![]);
+    let row_point = egui::pos2(title.x + 120.0, title.y);
+    click_preview(&mut render, row_point);
+    let selected = render(vec![]);
+    preview_text(&selected, "Preset shortcut");
+}
+
 #[test]
 fn detailed_select_option_description_is_inside_the_clickable_button() {
     let (_, mut render) = desktop_preview(Workspace::seed("Preset dropdown fixture"), 930.0);

@@ -166,6 +166,7 @@ pub(super) enum SidebarCmd {
     ResetPresetTab(String),
     RenameTab(String, String, Option<String>),
     EditPreset(Option<String>),
+    DuplicatePreset,
     DiscardPreset,
     SavePreset,
     DeletePreset(String),
@@ -512,6 +513,7 @@ pub(super) enum Command {
     OpenSidebarMenu(SidebarMenu),
     CloseSidebarMenu,
     AddSidebarShortcut(String, String),
+    AddSidebarPageShortcut,
     AddSidebarSection(String, crate::model::SidebarSectionSource),
     RemoveSidebarSection(String),
     RemoveSidebarShortcut(String, String),
@@ -574,6 +576,7 @@ impl Command {
                 | Command::Reload
                 | Command::ConfirmSidebarChild(_)
                 | Command::NewPage(_)
+                | Command::AddSidebarPageShortcut
                 | Command::DeletePage(_)
                 | Command::RestorePage(_)
                 | Command::ConfirmWorkspaceDialog
@@ -629,6 +632,7 @@ impl Command {
                 | Command::MovePage { .. }
                 | Command::ConfirmSidebarChild(_)
                 | Command::NewPage(_)
+                | Command::AddSidebarPageShortcut
                 | Command::DuplicateSidebarPage(_)
                 | Command::DuplicatePage
                 | Command::RestoreVersion(_)
@@ -856,6 +860,7 @@ impl Command {
             | Command::OpenSidebarMenu(_)
             | Command::CloseSidebarMenu
             | Command::AddSidebarShortcut(_, _)
+            | Command::AddSidebarPageShortcut
             | Command::AddSidebarSection(_, _)
             | Command::Sidebar(SidebarCmd::ToggleSectionHidden(_))
             | Command::Sidebar(SidebarCmd::ToggleShortcutHidden(_, _))
@@ -877,6 +882,7 @@ impl Command {
             | Command::Sidebar(SidebarCmd::ResetPresetTab(_))
             | Command::Sidebar(SidebarCmd::RenameTab(_, _, _))
             | Command::Sidebar(SidebarCmd::EditPreset(_))
+            | Command::Sidebar(SidebarCmd::DuplicatePreset)
             | Command::Sidebar(SidebarCmd::DiscardPreset)
             | Command::Sidebar(SidebarCmd::SavePreset)
             | Command::Sidebar(SidebarCmd::DeletePreset(_))

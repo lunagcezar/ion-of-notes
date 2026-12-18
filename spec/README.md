@@ -355,6 +355,7 @@ Status vocabulary:
 | [342](spec-342-image-limit-five-megabytes.md) | Five-megabyte image limit instead of pixel limit | implemented | 5 MB source cap with post-decode scaling to target side |
 | [343](spec-343-vertically-aligned-checkbox-rows.md) | Vertically aligned shared checkbox rows | implemented | Shared centered checkbox control across settings and onboarding |
 | [344](spec-344-detailed-select-options-inside-buttons.md) | Detailed select options inside the shared option button | implemented | Title, description and check mark in one clickable menu row |
+| [345](spec-345-sidebar-preset-settings-layout-and-shortcut-actions.md) | Sidebar preset settings layout, row buttons and shortcut creation | implemented | Narrow preview, persistent copy header, full-row buttons, compact menu and non-navigating New page shortcut |
 
 ## 3. Work status
 
