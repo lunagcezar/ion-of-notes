@@ -95,7 +95,7 @@ pub use format::{
 };
 pub use icon_catalog::{EMOJI, ICON_FONT_FAMILY, ICONS, catalog_matches, warmup_batch};
 pub use icons::page_icon_letter;
-pub use image_asset::{extension_allowed, validate_bytes};
+pub use image_asset::{canonical_media_name, extension_allowed, validate_bytes};
 pub use invite::{is_valid_email, member_name_from_email, parse_invite_emails};
 pub use library_filter::{LibraryRow, library_outline, pages_for_view};
 pub use palette::{

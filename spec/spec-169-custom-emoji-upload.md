@@ -29,13 +29,16 @@ A4. **Given** `Ctrl+V`, **then** an image on the clipboard is normalized
 immediately, otherwise the pasted text is used as the image path/link.
 
 A5. **Given** any source, **then** the bytes are validated before storage:
-maximum 5 MB, magic-byte decoding, re-encoded to PNG, larger pixel
-dimensions scaled to the target asset side, and SVG
-scripts/entities/external references are rejected before `usvg` rasterization.
+maximum 5 MB, magic-byte decoding, raster images re-encoded to WebP 90% except
+1-bit PNGs (kept lossless up to 5 MB), larger pixel dimensions scaled to the
+target asset side, SVG/SVGZ sanitized and kept as SVG, and SVG
+scripts/entities/external references rejected.
 
 A6. **Given** an https link, **then** only https is accepted, redirects are
 disabled, loopback/private/link-local addresses are rejected, the request has
-a 5 s timeout and the body is capped at 5 MB.
+a 5 s timeout and the body is capped at 5 MB. Media names follow
+`workspace-page-subpage-YYYYMMDD.webp` (or `.png`/`.svg`) with collision
+suffixes (spec-346).
 
 A7. **Given** a page icon, **then** `asset:<id>` renders the stored image in the
 header, sidebar, breadcrumbs and tab; the same resolver is ready for

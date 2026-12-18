@@ -88,11 +88,14 @@ impl IonOfNotesApp {
                 };
                 match image {
                     Ok(image) => {
-                        let asset = image_asset::asset_from_image(
-                            &name,
-                            ImageAssetKind::CustomEmoji,
-                            image,
+                        let name = image_asset::next_media_name(
+                            &self.workspace,
+                            Some(&self.current_page),
+                            image.mime,
+                            &[],
                         );
+                        let asset =
+                            image_asset::asset_from_image(name, ImageAssetKind::CustomEmoji, image);
                         let id = asset.id.clone();
                         self.workspace.upsert_asset(asset);
                         if let Some(page) = self.current_page_mut() {
@@ -111,21 +114,14 @@ impl IonOfNotesApp {
             Command::PickPageIconFile => {
                 if let Some(path) = image_asset::pick_file() {
                     match image_asset::read_file(&path, image_asset::MAX_DIMENSION) {
-                        Ok(image) => {
-                            let name = path
-                                .file_stem()
-                                .and_then(|name| name.to_str())
-                                .unwrap_or("Image")
-                                .to_string();
-                            self.install_page_image(name, image);
-                        }
+                        Ok(image) => self.install_page_image(image),
                         Err(error) => self.upload_status = Some(error),
                     }
                 }
             }
             Command::PastePageIcon => {
                 if let Ok(Some(image)) = image_asset::clipboard_image(image_asset::MAX_DIMENSION) {
-                    self.install_page_image("Pasted image".to_string(), image);
+                    self.install_page_image(image);
                 } else if let Some(text) = image_asset::clipboard_text() {
                     self.upload_source = text;
                     self.upload_status = Some(i18n::t("link_pasted"));
@@ -135,7 +131,7 @@ impl IonOfNotesApp {
             }
             Command::UploadPageIcon => {
                 match load_source(&self.upload_source, image_asset::MAX_DIMENSION) {
-                    Ok(image) => self.install_page_image("Image".to_string(), image),
+                    Ok(image) => self.install_page_image(image),
                     Err(error) => self.upload_status = Some(error),
                 }
             }
@@ -504,7 +500,13 @@ impl IonOfNotesApp {
             })
     }
 
-    fn install_page_image(&mut self, name: String, image: image_asset::ValidatedImage) {
+    fn install_page_image(&mut self, image: image_asset::ValidatedImage) {
+        let name = image_asset::next_media_name(
+            &self.workspace,
+            Some(&self.current_page),
+            image.mime,
+            &[],
+        );
         let asset = image_asset::asset_from_image(name, ImageAssetKind::PageIcon, image);
         let id = asset.id.clone();
         self.workspace.upsert_asset(asset);

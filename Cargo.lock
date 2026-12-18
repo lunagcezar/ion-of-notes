@@ -2703,6 +2703,7 @@ dependencies = [
  "hmac 0.12.1",
  "html2text",
  "image",
+ "image-webp",
  "jiff",
  "lopdf",
  "postgres",

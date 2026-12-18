@@ -221,13 +221,15 @@ impl ImageViewer {
 }
 
 fn download(asset: &ImageAsset) -> Result<(), String> {
-    let name = std::path::Path::new(&asset.name)
-        .file_stem()
-        .and_then(|name| name.to_str())
-        .unwrap_or("image");
+    let extension = image_asset::extension_for_mime(&asset.mime);
+    let filter = match extension {
+        "png" => ("PNG image", vec!["png"]),
+        "svg" => ("SVG image", vec!["svg"]),
+        _ => ("WebP image", vec!["webp"]),
+    };
     if let Some(path) = rfd::FileDialog::new()
-        .add_filter("PNG image", &["png"])
-        .set_file_name(format!("{name}.png"))
+        .add_filter(filter.0, &filter.1)
+        .set_file_name(&asset.name)
         .save_file()
     {
         let bytes = base64::engine::general_purpose::STANDARD

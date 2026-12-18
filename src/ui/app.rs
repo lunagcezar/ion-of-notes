@@ -822,8 +822,9 @@ impl IonOfNotesApp {
             if let Ok(image) =
                 super::image_asset::validate_bytes(DEMO_SVG, super::image_asset::EMOJI_DIMENSION)
             {
+                let name = super::image_asset::next_media_name(&workspace, None, image.mime, &[]);
                 let asset = super::image_asset::asset_from_image(
-                    "Demo",
+                    name,
                     crate::model::ImageAssetKind::PageIcon,
                     image,
                 );

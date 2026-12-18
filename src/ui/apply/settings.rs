@@ -145,10 +145,12 @@ impl IonOfNotesApp {
                 if let Some(path) = image_asset::pick_file() {
                     match image_asset::read_file(&path, image_asset::EMOJI_DIMENSION) {
                         Ok(image) => {
-                            let name = path
-                                .file_stem()
-                                .and_then(|name| name.to_str())
-                                .unwrap_or("Workspace icon");
+                            let name = image_asset::next_media_name(
+                                &self.workspace,
+                                None,
+                                image.mime,
+                                &[],
+                            );
                             let asset = image_asset::asset_from_image(
                                 name,
                                 crate::model::ImageAssetKind::WorkspaceIcon,

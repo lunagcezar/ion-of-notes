@@ -647,7 +647,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 #[test]
-fn avif_import_normalizes_to_a_static_png() {
+fn avif_import_normalizes_to_webp() {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
 
     // A red 2 by 2 image encoded with ImageMagick.
@@ -663,7 +663,9 @@ fn avif_import_normalizes_to_a_static_png() {
         .unwrap();
     let image = validate_bytes(&bytes, 256).expect("valid AVIF");
     assert_eq!((image.width, image.height), (2, 2));
-    assert!(image.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert_eq!(image.mime, "image/webp");
+    assert!(image.data.starts_with(b"RIFF"));
+    assert_eq!(&image.data[8..12], b"WEBP");
 }
 
 #[test]
@@ -1204,14 +1206,58 @@ fn image_upload_validation_normalizes_and_rejects_unsafe_svg() {
     assert!(!extension_allowed("notes.txt"));
     let png = validate_bytes(PNG, 256).expect("valid png");
     assert_eq!((png.width, png.height), (1, 1));
-    assert!(png.png.starts_with(&[137, 80, 78, 71]));
+    assert_eq!(png.mime, "image/webp");
+    assert!(png.data.starts_with(b"RIFF"));
+    assert_eq!(&png.data[8..12], b"WEBP");
+
+    // 1-bit PNG line art stays lossless PNG.
+    use base64::Engine as _;
+    let one_bit = base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAEAQAAAACbtkNdAAAAEElEQVR4nGNYxRDKsIohFAAIqgH/HV1+1gAAAABJRU5ErkJggg==")
+        .unwrap();
+    let kept = validate_bytes(&one_bit, 256).expect("valid 1-bit png");
+    assert_eq!(kept.mime, "image/png");
+    assert_eq!((kept.width, kept.height), (8, 4));
+    assert_eq!(kept.data[24], 1);
+    assert!(kept.data.starts_with(b"\x89PNG\r\n\x1a\n"));
 
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="red"/></svg>"#;
     let rendered = validate_bytes(svg, 32).expect("valid svg");
     assert_eq!((rendered.width, rendered.height), (32, 32));
+    assert_eq!(rendered.mime, "image/svg+xml");
+    assert!(rendered.data.starts_with(b"<svg"));
+    let sanitized = String::from_utf8(rendered.data).unwrap();
+    assert!(!sanitized.contains("<script"));
 
     let unsafe_svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
     assert!(validate_bytes(unsafe_svg, 32).is_err());
+    let event_svg = br#"<svg xmlns="http://www.w3.org/2000/svg" onmouseover="alert(1)"><rect width="4" height="4"/></svg>"#;
+    assert!(validate_bytes(event_svg, 32).is_err());
+    let external_svg =
+        br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="file:///etc/passwd"/></svg>"#;
+    assert!(validate_bytes(external_svg, 32).is_err());
+
+    let existing = vec!["ion-workspace-getting-started-subpage-20261218.webp".to_string()];
+    assert_eq!(
+        ion_of_notes::ui::canonical_media_name(
+            "Ion Workspace",
+            &["Getting Started".to_string(), "Subpage".to_string()],
+            "webp",
+            "20261218",
+            &[],
+        ),
+        "ion-workspace-getting-started-subpage-20261218.webp"
+    );
+    assert_eq!(
+        ion_of_notes::ui::canonical_media_name(
+            "Ion Workspace",
+            &["Getting Started".to_string(), "Subpage".to_string()],
+            "webp",
+            "20261218",
+            &existing,
+        ),
+        "ion-workspace-getting-started-subpage-20261218-2.webp"
+    );
 }
 
 fn open_sidebar_settings(
@@ -1512,6 +1558,7 @@ fn image_limits_use_five_megabytes_not_pixel_dimensions() {
         validate_bytes(&png, 256).expect("a wide image within the byte limit is accepted");
     assert_eq!(normalized.width, 256);
     assert!(normalized.height >= 1);
+    assert_eq!(normalized.mime, "image/webp");
 
     let oversized = vec![0_u8; 5 * 1024 * 1024 + 1];
     let error = validate_bytes(&oversized, 256).unwrap_err();

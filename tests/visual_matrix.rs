@@ -597,7 +597,16 @@ fn verify_image_drop(positioned: bool) {
         .expect("dropped image committed to the page");
     let image = saved.image.as_ref().unwrap();
     assert_eq!(saved.kind, ion_of_notes::model::BlockKind::Image);
-    assert_eq!(image.asset.name, "example.png");
+    assert!(
+        image
+            .asset
+            .name
+            .starts_with("image-block-workspace-home-2026"),
+        "{}",
+        image.asset.name
+    );
+    assert!(image.asset.name.ends_with(".webp"), "{}", image.asset.name);
+    assert_eq!(image.asset.mime, "image/webp");
     assert_eq!((image.asset.width, image.asset.height), (12, 8));
     assert_eq!(image.width_percent, 100);
     let workspace = ion_of_notes::store::load(&workspace_path).unwrap();

@@ -34,4 +34,10 @@ scaled to the target asset dimension during normalization.
   5 MB cap.
 - `cargo test --test ui image_limits_use_five_megabytes_not_pixel_dimensions`,
   `image_upload_validation_normalizes_and_rejects_unsafe_svg` and
-  `avif_import_normalizes_to_a_static_png` pass.
+  `avif_import_normalizes_to_webp` pass.
+
+## Follow-up
+
+Updated by `spec-346`: raster images standardize on WebP 90%, only 1-bit PNGs
+stay lossless PNG (hard 5 MB input cap), SVG/SVGZ remain sanitized SVG, and
+asset names use the standardized workspace-page-date filename.

@@ -13,19 +13,20 @@ pages (spec-019). No egui types appear here.
 | `pages`    | `Vec<Page>`         | All pages, order is the sidebar order        |
 | `version`  | `u64`               | Increments on every successful write         |
 | `settings` | `WorkspaceSettings` | Persisted workspace preferences (spec-025)   |
-| `assets` | `Vec<ImageAsset>` | Generic validated images: custom emoji, page icons, future covers/avatars (spec-169) |
+| `assets` | `Vec<ImageAsset>` | Validated media assets: custom emoji, page icons, covers, block images and avatars (spec-169, spec-346) |
 
 ## Entity: ImageAsset
 
-One validated image normalized to a static PNG and stored as base64 so JSON,
-SQLite and PostgreSQL share one shape.
+One validated media asset stored as base64 so JSON, SQLite and PostgreSQL share
+one shape. Raster images are normalized to static WebP quality 90, except 1-bit
+PNG line art (≤ 5 MB), which keeps lossless PNG. Sanitized vectors stay SVG.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `id` | `String` | Stable asset id; referenced as `asset:<id>` |
-| `name` | `String` | Custom emoji name or source label |
-| `mime` | `String` | Normalized MIME, currently `image/png` |
-| `data` | `String` | Base64 PNG bytes |
+| `name` | `String` | Standardized filename: `workspace-page-subpage-YYYYMMDD.webp` (or `.png`/`.svg`) with collision suffix |
+| `mime` | `String` | Normalized MIME: `image/webp`, `image/png` (1-bit PNG) or `image/svg+xml` |
+| `data` | `String` | Base64 encoded normalized bytes |
 | `url` | `Option<String>` | Original https URL when fetched remotely |
 | `width` / `height` | `u32` | Normalized pixel dimensions |
 | `kind` | `ImageAssetKind` | `CustomEmoji`, `PageIcon`, `PageCover`, `ProfilePhoto`, `WorkspaceIcon` or `BlockImage` |

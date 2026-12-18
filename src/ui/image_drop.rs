@@ -14,7 +14,7 @@ pub(super) struct ImageDropTarget {
     pub before: Option<String>,
 }
 
-type ImageResults = Vec<Result<ImageBlock, String>>;
+type ImageResults = Vec<Result<image_asset::ValidatedImage, String>>;
 
 pub(super) struct ImageDropJob {
     session: String,
@@ -66,9 +66,23 @@ impl IonOfNotesApp {
             let target = job.target.clone();
             self.pending_image_drops.pop_front();
             let mut images = Vec::new();
+            let mut names = Vec::new();
             for item in result {
                 match item {
-                    Ok(image) => images.push(image),
+                    Ok(image) => {
+                        let name = image_asset::next_media_name(
+                            &self.workspace,
+                            Some(&target.page),
+                            image.mime,
+                            &names,
+                        );
+                        names.push(name.clone());
+                        images.push(ImageBlock::new(image_asset::asset_from_image(
+                            name,
+                            ImageAssetKind::BlockImage,
+                            image,
+                        )));
+                    }
                     Err(error) => self.page_status = Some(error),
                 }
             }
@@ -157,17 +171,7 @@ fn is_image_drop(path: &Path) -> bool {
     path.to_str().is_some_and(image_asset::extension_allowed)
 }
 
-fn load_image(path: PathBuf) -> Result<ImageBlock, String> {
-    let name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
+fn load_image(path: PathBuf) -> Result<image_asset::ValidatedImage, String> {
     let image = image_asset::read_file(&path, image_asset::MAX_DIMENSION)?;
-    let image = image_asset::compact(image, 256 * 1024)?;
-    Ok(ImageBlock::new(image_asset::asset_from_image(
-        name,
-        ImageAssetKind::BlockImage,
-        image,
-    )))
+    image_asset::compact(image, 256 * 1024)
 }

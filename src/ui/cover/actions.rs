@@ -1,13 +1,13 @@
 use std::sync::{Arc, Mutex};
 
-use crate::model::{CoverDesign, ImageAsset, ImageAssetKind, Page};
+use crate::model::{CoverDesign, ImageAssetKind, Page};
 use crate::ui::{app::IonOfNotesApp, image_asset};
 use base64::Engine as _;
 use image_asset::{MAX_DIMENSION, ValidatedImage};
 
 use super::{CoverAction, CoverSource};
 
-type ResultSlot = Arc<Mutex<Option<Result<ImageAsset, String>>>>;
+type ResultSlot = Arc<Mutex<Option<Result<ValidatedImage, String>>>>;
 
 #[derive(Clone)]
 struct CoverJob {
@@ -165,14 +165,23 @@ impl IonOfNotesApp {
             return;
         };
         ctx.data_mut(|data| data.remove::<ImportState>(key()));
-        if let Some(page) = self.workspace.page_mut(&job.page_id)
-            && !page.locked
-            && page.cover == job.snapshot.0
-            && page.cover_design == job.snapshot.1
-        {
+        let valid = self.workspace.page(&job.page_id).is_some_and(|page| {
+            !page.locked && page.cover == job.snapshot.0 && page.cover_design == job.snapshot.1
+        });
+        if valid {
             match result {
-                Ok(asset) => {
-                    assign_cover(page, Some(CoverDesign::Image(Box::new(asset))));
+                Ok(image) => {
+                    let name = image_asset::next_media_name(
+                        &self.workspace,
+                        Some(&job.page_id),
+                        image.mime,
+                        &[],
+                    );
+                    let asset =
+                        image_asset::asset_from_image(name, ImageAssetKind::PageCover, image);
+                    if let Some(page) = self.workspace.page_mut(&job.page_id) {
+                        assign_cover(page, Some(CoverDesign::Image(Box::new(asset))));
+                    }
                     self.pending_edits.mark(ctx.input(|input| input.time));
                 }
                 Err(message) => ctx.data_mut(|data| {
@@ -197,38 +206,54 @@ fn assign_cover(page: &mut Page, design: Option<CoverDesign>) {
     page.cover_focus = 500;
 }
 
-fn compact_asset(image: ValidatedImage) -> Result<ImageAsset, String> {
+fn compact_asset(image: ValidatedImage) -> Result<ValidatedImage, String> {
     // Keep the base64 page attachment below the transport request budget.
-    const MAX_STORED_PNG: usize = 720 * 1024;
-    let image = image_asset::compact(image, MAX_STORED_PNG)?;
-    Ok(image_asset::asset_from_image(
-        "Page cover",
-        ImageAssetKind::PageCover,
-        image,
-    ))
+    const MAX_STORED_BYTES: usize = 720 * 1024;
+    image_asset::compact(image, MAX_STORED_BYTES)
 }
 
 fn download(ctx: &egui::Context, page: &Page) -> Result<(), String> {
+    let (bytes, name, filter_name, extensions): (Vec<u8>, String, &str, &[&str]) =
+        if let Some(CoverDesign::Gradient(gradient)) = page.cover_design {
+            let sample = super::picker::gradient_sampler(gradient);
+            let bitmap = ::image::RgbaImage::from_fn(1440, 360, |x, y| {
+                let [r, g, b] = sample(x as f32 / 1439.0, y as f32 / 359.0);
+                ::image::Rgba([r, g, b, 255])
+            });
+            (
+                image_asset::encode_png(&bitmap)?,
+                "page-cover.png".to_string(),
+                "PNG image",
+                &["png"],
+            )
+        } else if let Some(asset) = super::image(ctx, page) {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(asset.data.as_bytes())
+                .map_err(|error| error.to_string())?;
+            let extensions: &[&str] = if asset.mime == image_asset::PNG_MIME {
+                &["png"]
+            } else if asset.mime == "image/svg+xml" {
+                &["svg"]
+            } else {
+                &["webp"]
+            };
+            let filter_name = if asset.mime == image_asset::PNG_MIME {
+                "PNG image"
+            } else if asset.mime == "image/svg+xml" {
+                "SVG image"
+            } else {
+                "WebP image"
+            };
+            (bytes, asset.name.clone(), filter_name, extensions)
+        } else {
+            return Err("There is no cover to download.".to_string());
+        };
     let Some(path) = rfd::FileDialog::new()
-        .add_filter("PNG image", &["png"])
-        .set_file_name("page-cover.png")
+        .add_filter(filter_name, extensions)
+        .set_file_name(name)
         .save_file()
     else {
         return Ok(());
-    };
-    let bytes = if let Some(CoverDesign::Gradient(gradient)) = page.cover_design {
-        let sample = super::picker::gradient_sampler(gradient);
-        let bitmap = ::image::RgbaImage::from_fn(1440, 360, |x, y| {
-            let [r, g, b] = sample(x as f32 / 1439.0, y as f32 / 359.0);
-            ::image::Rgba([r, g, b, 255])
-        });
-        image_asset::encode_png(&bitmap)?
-    } else if let Some(asset) = super::image(ctx, page) {
-        base64::engine::general_purpose::STANDARD
-            .decode(asset.data.as_bytes())
-            .map_err(|error| error.to_string())?
-    } else {
-        return Err("There is no cover to download.".to_string());
     };
     std::fs::write(path, bytes).map_err(|error| error.to_string())
 }

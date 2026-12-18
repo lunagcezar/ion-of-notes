@@ -57,12 +57,19 @@ SVG is accepted after rasterization or rejected. Recommendation:
 
 ## Implemented controls
 
-- `image` enables PNG/JPEG/GIF/WebP/AVIF; `resvg`/`usvg` rasterizes SVG/SVGZ.
-- All sources are normalized to a static PNG before storage.
-- SVG is rejected when it contains scripts, entities or external references.
-- Size is capped at 5 MB per image; larger pixel dimensions within that byte
-  limit are accepted and downscaled to the target asset side during
-  normalization. AVIF decoding keeps its 120 MP frame safety limit.
+- `image` enables PNG/JPEG/GIF/WebP/AVIF; `image-webp` encodes lossy WebP 90%;
+  `resvg`/`usvg` rasterizes and re-serializes SVG/SVGZ.
+- All raster images are normalized to static WebP 90%, except 1-bit PNGs up to
+  5 MB which keep lossless 1-bit PNG. SVG/SVGZ stay SVG after sanitization.
+- SVG sanitization rejects scripts, event attributes, entities/DOCTYPE,
+  animation/form/iframe tags, external hrefs and CSS injection markers, then
+  stores the re-serialized static tree with external image loading disabled.
+- Size is capped at 5 MB per image for every format, including SVGZ after
+  bounded decompression; larger pixel dimensions within that byte limit are
+  accepted and downscaled to the target asset side during normalization. AVIF
+  decoding keeps its 120 MP frame safety limit.
+- Asset names are standardized from workspace + page breadcrumbs + date with
+  the extension matching the final MIME and numeric collision suffixes.
 - https-only links, no redirects, 5 s timeout, private/loopback/link-local
   rejection and a 5 MB body cap.
 - Assets are stored in the workspace as `ImageAsset` base64, not by original

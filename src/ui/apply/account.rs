@@ -34,7 +34,7 @@ impl IonOfNotesApp {
         };
         let side = crate::model::ProfileAvatar::SIDE as u32;
         let result = super::super::image_asset::read_file(&path, 128).and_then(|image| {
-            let raster = image::load_from_memory_with_format(&image.png, image::ImageFormat::Png)
+            let raster = image::load_from_memory(&image.data)
                 .map_err(|error| error.to_string())?
                 .resize_to_fill(side, side, image::imageops::FilterType::Lanczos3)
                 .into_rgba8();
