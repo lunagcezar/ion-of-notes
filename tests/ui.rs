@@ -2230,7 +2230,7 @@ fn pending_edits_retry_gets_a_fresh_debounce_window() {
 
 #[test]
 fn typing_debounce_is_deliberate() {
-    assert!(ion_of_notes::ui::TYPING_DEBOUNCE_SECS >= 1.0);
+    const { assert!(ion_of_notes::ui::TYPING_DEBOUNCE_SECS >= 1.0) };
 }
 
 #[test]
