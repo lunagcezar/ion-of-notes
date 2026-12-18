@@ -10,8 +10,8 @@ use crate::ui::icons::{draw_page, draw_search};
 use crate::ui::palette::{Palette, apply_theme};
 use crate::ui::widgets::{
     ButtonStyle, action_button, button_group_column, button_group_row, form_dialog, input_field,
-    labeled_icon_button, section_heading, select_option, select_popup, setting_row, tab_button,
-    tab_button_with_detail, tab_strip, text_field, toggle_button,
+    labeled_icon_button, section_heading, select_option_with_detail, select_popup, setting_row,
+    tab_button, tab_button_with_detail, tab_strip, text_field, toggle_button,
 };
 
 pub(in crate::ui) struct ComponentGallery {
@@ -202,11 +202,20 @@ impl ComponentGallery {
 
     fn render_overlays(&mut self, ui: &mut Ui, palette: &Palette) {
         section_heading(ui, "Menus and dialogs", palette);
-        let choices = ["First option", "Second option"];
+        let choices = [
+            ("First option", "Includes a short description"),
+            ("Second option", "Also shown inside the option row"),
+        ];
         tab_strip(ui, |ui| {
-            select_popup(ui, choices[self.selected_option], None, palette, |ui| {
-                for (index, label) in choices.into_iter().enumerate() {
-                    if select_option(ui, label, self.selected_option == index, palette) {
+            select_popup(ui, choices[self.selected_option].0, None, palette, |ui| {
+                for (index, (label, detail)) in choices.into_iter().enumerate() {
+                    if select_option_with_detail(
+                        ui,
+                        label,
+                        Some(detail),
+                        self.selected_option == index,
+                        palette,
+                    ) {
                         self.selected_option = index;
                     }
                 }

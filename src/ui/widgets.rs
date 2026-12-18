@@ -9,9 +9,10 @@ use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
 use super::icons::{draw_close, draw_glyph_centered};
 use super::palette::{Palette, strong_font};
 use crate::ui::constants::{
-    FONT_BODY, FONT_CAPTION, FONT_ROW, FONT_SUBTITLE, POPOVER_RADIUS, ROW_RADIUS,
-    SECTION_LABEL_HEIGHT, SPACE_4, SPACE_6, SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16,
-    SPACE_18, SPACE_20, SPACE_22, SPACE_24, SPACE_28, SPACE_30, SPACE_40,
+    FONT_BODY, FONT_CAPTION, FONT_ROW, FONT_SUBTITLE, MENU_ROW_HEIGHT, MENU_ROW_RADIUS,
+    MENU_TEXT_SIZE, POPOVER_RADIUS, ROW_RADIUS, SECTION_LABEL_HEIGHT, SPACE_2, SPACE_4, SPACE_6,
+    SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16, SPACE_18, SPACE_20, SPACE_22, SPACE_24,
+    SPACE_28, SPACE_30, SPACE_40,
 };
 
 mod controls;
@@ -435,11 +436,80 @@ pub(super) fn select_option(
     selected: bool,
     palette: &Palette,
 ) -> bool {
-    let response = menu_button(ui, text, if selected { "✓" } else { "" }, palette);
-    if response.clicked() {
+    select_option_with_detail(ui, text, None, selected, palette)
+}
+
+/// Select option with an optional muted description inside the same button.
+pub(super) fn select_option_with_detail(
+    ui: &mut egui::Ui,
+    text: &str,
+    detail: Option<&str>,
+    selected: bool,
+    palette: &Palette,
+) -> bool {
+    let Some(detail) = detail else {
+        let response = menu_button(ui, text, if selected { "✓" } else { "" }, palette);
+        let clicked = response.clicked();
+        if clicked {
+            ui.close();
+        }
+        return clicked;
+    };
+    let enabled = ui.is_enabled();
+    let title_color = if enabled { palette.text } else { palette.muted };
+    let width = ui.available_width();
+    let text_width = (width - 2.0 * SPACE_10 - SPACE_18).max(1.0);
+    let mut title_job = egui::text::LayoutJob::simple_singleline(
+        text.to_owned(),
+        FontId::proportional(MENU_TEXT_SIZE),
+        title_color,
+    );
+    title_job.wrap.max_width = text_width;
+    title_job.wrap.max_rows = 1;
+    title_job.wrap.break_anywhere = true;
+    let title = ui.painter().layout_job(title_job);
+    let detail_job = egui::text::LayoutJob::simple(
+        detail.to_owned(),
+        FontId::proportional(FONT_CAPTION),
+        palette.muted,
+        text_width,
+    );
+    let detail_galley = ui.painter().layout_job(detail_job);
+    let height =
+        (title.size().y + SPACE_2 + detail_galley.size().y + 2.0 * SPACE_4).max(MENU_ROW_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    paint_control_state(ui, &response, MENU_ROW_RADIUS, palette);
+    let accessible = format!("{text} {detail}");
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::Button,
+            response.enabled(),
+            selected,
+            &accessible,
+        )
+    });
+    let top = rect.center().y - (title.size().y + SPACE_2 + detail_galley.size().y) / 2.0;
+    let left = rect.left() + SPACE_10;
+    let title_height = title.size().y;
+    ui.painter()
+        .galley(Pos2::new(left, top), title, title_color);
+    ui.painter().galley(
+        Pos2::new(left, top + title_height + SPACE_2),
+        detail_galley,
+        palette.muted,
+    );
+    if selected {
+        let check = Rect::from_center_size(
+            Pos2::new(rect.right() - SPACE_12, rect.center().y),
+            Vec2::splat(SPACE_14),
+        );
+        crate::ui::icons::draw_check(ui.painter(), check, palette.text);
+    }
+    let clicked = response.clicked();
+    if clicked {
         ui.close();
     }
-    response.clicked()
+    clicked
 }
 
 /// A row with a small on/off pill on the right.

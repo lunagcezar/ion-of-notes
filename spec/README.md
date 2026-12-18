@@ -354,6 +354,7 @@ Status vocabulary:
 | [341](spec-341-partially-rounded-action-buttons.md) | Partially rounded action buttons | implemented | Shared 8 px action radius; pill ends remain for tabs |
 | [342](spec-342-image-limit-five-megabytes.md) | Five-megabyte image limit instead of pixel limit | implemented | 5 MB source cap with post-decode scaling to target side |
 | [343](spec-343-vertically-aligned-checkbox-rows.md) | Vertically aligned shared checkbox rows | implemented | Shared centered checkbox control across settings and onboarding |
+| [344](spec-344-detailed-select-options-inside-buttons.md) | Detailed select options inside the shared option button | implemented | Title, description and check mark in one clickable menu row |
 
 ## 3. Work status
 

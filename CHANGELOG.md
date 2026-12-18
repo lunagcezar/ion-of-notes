@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 344: Add descriptions inside shared select option buttons and use the detailed option for sidebar preset classification.
+
 - Spec 343: Add a shared vertically centered checkbox control and use it in dictionaries, people groups, server settings and onboarding.
 
 - Spec 342: Raise the image upload/fetch limit to 5 MB per image and accept wider pixel dimensions, scaling them to the target asset size.

@@ -677,7 +677,8 @@ fn preset_classification(
     width: Option<f32>,
 ) -> Option<bool> {
     use crate::i18n::ui_text;
-    use crate::ui::widgets::{select_option, select_popup};
+    use crate::ui::widgets::select_option_with_detail;
+    use crate::ui::widgets::select_popup;
     let mut selected = None;
     select_popup(
         ui,
@@ -689,13 +690,19 @@ fn preset_classification(
                 (true, "Default", "New members start with this preset"),
                 (false, "Optional", "Members can choose to add this preset"),
             ] {
+                let title = ui_text(label);
+                let description = ui_text(detail);
                 ui.add_enabled_ui(editable || is_default == default, |ui| {
-                    if select_option(ui, &ui_text(label), is_default == default, palette)
-                        && is_default != default
+                    if select_option_with_detail(
+                        ui,
+                        &title,
+                        Some(&description),
+                        is_default == default,
+                        palette,
+                    ) && is_default != default
                     {
                         selected = Some(default);
                     }
-                    ui.weak(ui_text(detail));
                 });
             }
         },

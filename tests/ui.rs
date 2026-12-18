@@ -1215,6 +1215,53 @@ fn image_upload_validation_normalizes_and_rejects_unsafe_svg() {
 }
 
 #[test]
+fn detailed_select_option_description_is_inside_the_clickable_button() {
+    let (_, mut render) = desktop_preview(Workspace::seed("Preset dropdown fixture"), 930.0);
+    render(vec![]);
+    let modifiers = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    render(vec![
+        egui::Event::PointerMoved(egui::pos2(400.0, 300.0)),
+        egui::Event::ModifiersChanged(modifiers),
+        egui::Event::Key {
+            key: egui::Key::Comma,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        },
+    ]);
+    render(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+    let settings = render(vec![]);
+    let sidebar = click_preview(
+        &mut render,
+        preview_text(&settings, &ion_of_notes::i18n::t("sidebar")),
+    );
+    let editor = click_preview(&mut render, preview_text(&sidebar, "New tab"));
+    let optional = preview_text(&editor, "Optional");
+    click_preview(&mut render, optional);
+    let popup = render(vec![]);
+    let detail = preview_text(&popup, "New members start with this preset");
+    let selected = click_preview(&mut render, detail);
+    let default_option = selected
+        .shapes
+        .iter()
+        .filter_map(|shape| text_shape(std::iter::once(&shape.shape), "Default"))
+        .map(|text| text.pos + text.galley.rect.center().to_vec2())
+        .find(|point| (point.y - optional.y).abs() < 4.0)
+        .unwrap_or_else(|| panic!("classification trigger did not switch to Default"));
+    assert!(default_option.x > 400.0);
+    let after = render(vec![]);
+    assert!(
+        text_shape(
+            after.shapes.iter().map(|shape| &shape.shape),
+            "New members start with this preset"
+        )
+        .is_none(),
+        "the option popup should close after choosing the description row"
+    );
+}
+
+#[test]
 fn shared_checkbox_centers_box_and_label_and_uses_shared_control() {
     use egui::{Context, RawInput};
     use ion_of_notes::ui::Palette;
