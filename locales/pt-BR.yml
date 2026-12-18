@@ -425,6 +425,8 @@ pt-BR:
   ui_favorite: "Favoritar"
   ui_copy_link: "Copiar link"
   ui_search_actions: "Buscar ações…"
+  image_drop_editor_required: "Solte a imagem dentro da área de conteúdo do documento."
+  image_drop_loading: "Carregando imagem…"
   ui_block_color: "Cor do bloco"
   ui_no_matching_actions: "Nenhuma ação encontrada"
   ui_text_color: "Cor do texto"

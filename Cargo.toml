@@ -27,6 +27,7 @@ desktop = [
     "dep:html2text",
     "dep:pdf-extract",
     "dep:quick-xml",
+    "dep:raw-window-handle",
 ]
 spelling = ["dep:spellbook", "dep:unicode-segmentation"]
 # Optional external stores (spec-137). Enable with `--features postgres,redis`.
@@ -83,13 +84,16 @@ html2text = { version = "0.16", optional = true }
 pdf-extract = { version = "0.10", optional = true }
 quick-xml = { version = "0.39", optional = true }
 
-# Windows-only: explicit DACL for the remembered session token (spec-127).
+# Windows-only: session-file DACL and native file drag coordinates.
 [target.'cfg(windows)'.dependencies]
+raw-window-handle = { version = "0.6.2", optional = true }
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [[bin]]

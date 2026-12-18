@@ -425,6 +425,8 @@ en:
   ui_favorite: "Favorite"
   ui_copy_link: "Copy link"
   ui_search_actions: "Search actions…"
+  image_drop_editor_required: "Drop the image inside the document's content area."
+  image_drop_loading: "Loading image…"
   ui_block_color: "Block color"
   ui_no_matching_actions: "No matching actions"
   ui_text_color: "Text color"

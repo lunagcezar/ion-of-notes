@@ -1176,8 +1176,9 @@ impl NotionApp {
 }
 
 impl eframe::App for NotionApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        super::image_drop::sample_pointer(&ctx, frame);
         if self.screenshot.is_none()
             && !self.shutdown.has_workspace_operation()
             && self.storage_mode == DesktopStorageMode::Persistent
@@ -1600,26 +1601,14 @@ impl eframe::App for NotionApp {
             &palette,
             !overlay_open && self.image_viewer.is_none() && !self.first_run_setup,
         );
-        // Native file-drop events can arrive after the platform clears the cursor.
-        if ctx.pointer_hover_pos().is_none()
-            && !overlay_open
+        if !overlay_open
             && !self.first_run_setup
             && !self.library_open
-            && self.peek_page.is_none()
             && self.image_viewer.is_none()
             && self.workspace_dialog.is_none()
-            && !self.current_page.is_empty()
+            && !super::image_drop::take_dropped_images(&ctx).is_empty()
         {
-            let files = super::image_drop::take_dropped_images(&ctx);
-            if !files.is_empty() {
-                commands.push(Command::DropImageFiles(
-                    super::image_drop::ImageDropTarget {
-                        page: self.current_page.clone(),
-                        before: None,
-                    },
-                    files,
-                ));
-            }
+            self.page_status = Some(crate::i18n::t("image_drop_editor_required"));
         }
         if frame_before.is_none() && commands.iter().any(Command::forces_undo_snapshot) {
             self.undo_snapshot_at = now;

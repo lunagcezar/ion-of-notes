@@ -425,6 +425,8 @@ eo:
   ui_favorite: "Aldoni al favoratoj"
   ui_copy_link: "Kopii ligilon"
   ui_search_actions: "Serĉi agojn…"
+  image_drop_editor_required: "Demetu la bildon en la enhavareo de la dokumento."
+  image_drop_loading: "Ŝargante bildon…"
   ui_block_color: "Bloka koloro"
   ui_no_matching_actions: "Neniu kongrua ago"
   ui_text_color: "Tekstkoloro"

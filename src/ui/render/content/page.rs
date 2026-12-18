@@ -900,6 +900,20 @@ pub(in crate::ui::render) fn render_page(
         numbered = index.numbered_before(start);
     }
     let mut rows = Vec::new();
+    let reserve_image_slot = |ui: &mut egui::Ui, page: &str, before: Option<&str>| {
+        for _ in view
+            .image_drop_slots
+            .iter()
+            .filter(|slot| slot.page == page && slot.before.as_deref() == before)
+        {
+            ui.add_space(SPACE_6);
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.colored_label(palette.muted, i18n::t("image_drop_loading"));
+            });
+            ui.add_space(SPACE_6);
+        }
+    };
     let mut text_selection: Option<TextSelection> = None;
     let mut cursor = start;
     while cursor < block_count
@@ -908,6 +922,7 @@ pub(in crate::ui::render) fn render_page(
         let page = &mut **page;
         let first_subpage = cursor == 0 || !page.blocks[cursor - 1].kind.is_child_page();
         let block = &mut page.blocks[cursor];
+        reserve_image_slot(ui, &page.id, Some(&block.id));
         if block.kind.is_heading() {
             ui.add_space(BLOCK_HEADING_GAP);
         }
@@ -966,29 +981,56 @@ pub(in crate::ui::render) fn render_page(
     if trailing > 0.0 {
         ui.add_space(trailing);
     }
+    if cursor == block_count {
+        reserve_image_slot(ui, &page.id, None);
+    }
     ui.set_clip_rect(viewport);
     let drop_region = viewport.intersect(Rect::from_min_max(
         Pos2::new(content_left, body_top.max(viewport.top())),
         Pos2::new(content_right, viewport.bottom()),
     ));
-    if !page.locked
-        && !page.trashed
-        && ui.rect_contains_pointer(drop_region)
-        && let Some(pointer) = ui.ctx().pointer_interact_pos()
-    {
-        let files = crate::ui::image_drop::take_dropped_images(ui.ctx());
-        if !files.is_empty() {
-            let before = rows
-                .iter()
-                .find(|(_, bounds, _)| pointer.y < bounds.center())
-                .map(|(index, _, _)| page.blocks[*index].id.clone());
-            commands.push(Command::DropImageFiles(
-                crate::ui::image_drop::ImageDropTarget {
-                    page: page.id.clone(),
-                    before,
-                },
-                files,
-            ));
+    let anchor_key = ui.scope_id().with(("image_drop_anchor", &page.id));
+    let prior = ui.data_mut(|data| data.remove_temp::<Option<String>>(anchor_key));
+    if !page.locked && !page.trashed {
+        let pointer = crate::ui::image_drop::pointer(ui.ctx());
+        let boundary = pointer
+            .filter(|pos| {
+                drop_region.contains(*pos) && ui.ctx().layer_id_at(*pos) == Some(ui.layer_id())
+            })
+            .map(|pos| {
+                let next = rows.iter().find(|(_, range, _)| pos.y < range.center());
+                let (index, y) = next.map_or_else(
+                    || {
+                        rows.last()
+                            .map_or((0, body_top), |(i, range, _)| (i + 1, range.max))
+                    },
+                    |(index, range, _)| (*index, range.min),
+                );
+                (page.blocks.get(index).map(|block| block.id.clone()), y)
+            });
+        if let Some((before, y)) = &boundary
+            && crate::ui::image_drop::hovering_image(ui.ctx())
+        {
+            ui.data_mut(|data| data.insert_temp(anchor_key, before.clone()));
+            ui.painter().line_segment(
+                [Pos2::new(content_left, *y), Pos2::new(content_right, *y)],
+                egui::Stroke::new(2.0, palette.accent),
+            );
+        }
+        if let Some(before) = boundary
+            .map(|(before, _)| before)
+            .or_else(|| pointer.is_none().then_some(prior).flatten())
+        {
+            let files = crate::ui::image_drop::take_dropped_images(ui.ctx());
+            if !files.is_empty() {
+                commands.push(Command::DropImageFiles(
+                    crate::ui::image_drop::ImageDropTarget {
+                        page: page.id.clone(),
+                        before,
+                    },
+                    files,
+                ));
+            }
         }
     }
     index.save(ui.ctx());

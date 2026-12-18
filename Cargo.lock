@@ -2806,6 +2806,7 @@ dependencies = [
  "pdf-extract",
  "postgres",
  "quick-xml 0.39.4",
+ "raw-window-handle",
  "redis",
  "resvg",
  "rfd",

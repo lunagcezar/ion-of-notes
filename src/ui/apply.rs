@@ -100,6 +100,11 @@ impl NotionApp {
             .unwrap_or_default();
         ViewState {
             current_page: self.current_page.clone(),
+            image_drop_slots: self
+                .pending_image_drops
+                .iter()
+                .map(|job| job.target.clone())
+                .collect(),
             comments,
             tree_rows,
             page_icon,

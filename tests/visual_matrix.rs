@@ -465,7 +465,7 @@ fn dropping_an_image_in_the_editor_persists_an_image_block() {
 }
 
 #[test]
-fn native_image_drop_without_pointer_appends_to_the_document() {
+fn native_image_drop_without_pointer_uses_the_last_editor_boundary() {
     verify_image_drop(false);
 }
 
@@ -505,6 +505,8 @@ fn verify_image_drop(positioned: bool) {
     ion_of_notes::i18n::set_locale("en");
     let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1040.0, 740.0));
     let mut time = 0.0;
+    let hovering_file = std::cell::Cell::new(false);
+    let hovered_image = image_path.clone();
     let mut render = |events, dropped_files| {
         time += 0.25;
         let mut output = ctx.run_ui(
@@ -513,6 +515,14 @@ fn verify_image_drop(positioned: bool) {
                 time: Some(time),
                 events,
                 dropped_files,
+                hovered_files: if hovering_file.get() {
+                    vec![egui::HoveredFile {
+                        path: Some(hovered_image.clone()),
+                        ..Default::default()
+                    }]
+                } else {
+                    vec![]
+                },
                 ..Default::default()
             },
             |ui| eframe::App::ui(&mut app, ui, &mut frame),
@@ -523,6 +533,18 @@ fn verify_image_drop(positioned: bool) {
     render(vec![], vec![]);
     let heading = visible_text(&render(vec![], vec![]), screen, "Overview");
     let drop_position = heading.center_top() - egui::vec2(0.0, 4.0);
+    hovering_file.set(true);
+    let hover = render(vec![Event::PointerMoved(drop_position)], vec![]);
+    assert!(
+        hover.shapes.iter().any(|shape| {
+            matches!(&shape.shape, Shape::LineSegment { points, stroke }
+            if points[0].y == points[1].y
+                && (points[0].y - drop_position.y).abs() <= 24.0
+                && points[1].x - points[0].x > 240.0 && stroke.width >= 2.0)
+        }),
+        "show the insertion boundary during file drag"
+    );
+    hovering_file.set(false);
     render(
         if positioned {
             vec![Event::PointerMoved(drop_position)]
@@ -555,12 +577,14 @@ fn verify_image_drop(positioned: bool) {
     assert_eq!(image.asset.name, "example.png");
     assert_eq!((image.asset.width, image.asset.height), (12, 8));
     assert_eq!(image.width_percent, 100);
+    let workspace = ion_of_notes::store::load(&workspace_path).unwrap();
+    let blocks = &workspace.page("p-home").unwrap().blocks;
+    let inserted = blocks
+        .iter()
+        .position(|block| block.id == saved.id)
+        .unwrap();
+    assert_eq!(blocks[inserted + 1].text, "Overview");
     if !positioned {
-        let workspace = ion_of_notes::store::load(&workspace_path).unwrap();
-        assert_eq!(
-            workspace.page("p-home").unwrap().blocks.last().unwrap().id,
-            saved.id
-        );
         return;
     }
     let output = render(vec![], vec![]);

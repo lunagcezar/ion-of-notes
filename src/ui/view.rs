@@ -120,6 +120,7 @@ impl SettingsView {
 #[derive(Clone)]
 pub(super) struct ViewState {
     pub(super) current_page: String,
+    pub(super) image_drop_slots: Vec<super::image_drop::ImageDropTarget>,
     /// Cached threads, counters, marks and page-level rows for `current_page`.
     pub(super) comments: Arc<super::comments::PageCommentProjection>,
     /// Cached flattened sidebar rows.

@@ -18,7 +18,7 @@ type ImageResults = Vec<Result<ImageBlock, String>>;
 
 pub(super) struct ImageDropJob {
     session: String,
-    target: ImageDropTarget,
+    pub(super) target: ImageDropTarget,
     result: Receiver<ImageResults>,
 }
 
@@ -77,6 +77,70 @@ impl NotionApp {
             }
         }
     }
+}
+
+const SAMPLE_KEY: &str = "native_image_drag_pointer";
+
+pub(super) fn sample_pointer(ctx: &egui::Context, frame: &eframe::Frame) {
+    let id = egui::Id::unique(SAMPLE_KEY);
+    let position = (hovering_image(ctx)
+        || ctx.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .any(|file| is_image_drop(file.path()))
+        }))
+    .then(|| native_pointer(ctx, frame))
+    .flatten();
+    ctx.data_mut(|data| {
+        data.remove_temp::<egui::Pos2>(id);
+        if let Some(position) = position {
+            data.insert_temp(id, position);
+        }
+    });
+    if hovering_image(ctx) {
+        ctx.request_repaint_after(std::time::Duration::from_millis(16));
+    }
+}
+
+pub(super) fn pointer(ctx: &egui::Context) -> Option<egui::Pos2> {
+    ctx.data(|data| data.get_temp(egui::Id::unique(SAMPLE_KEY)))
+        .or_else(|| ctx.pointer_hover_pos())
+}
+
+pub(super) fn hovering_image(ctx: &egui::Context) -> bool {
+    ctx.input(|input| {
+        input.raw.hovered_files.iter().any(|file| {
+            file.path.as_deref().is_some_and(is_image_drop) || file.mime.starts_with("image/")
+        })
+    })
+}
+
+#[cfg(windows)]
+fn native_pointer(ctx: &egui::Context, frame: &eframe::Frame) -> Option<egui::Pos2> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::{
+        Foundation::POINT, Graphics::Gdi::ScreenToClient, UI::WindowsAndMessaging::GetCursorPos,
+    };
+
+    let RawWindowHandle::Win32(window) = frame.window_handle().ok()?.as_raw() else {
+        return None;
+    };
+    let mut point = POINT::default();
+    // The frame owns a live HWND and the OS writes both results into `point`.
+    if unsafe {
+        GetCursorPos(&mut point) == 0 || ScreenToClient(window.hwnd.get() as _, &mut point) == 0
+    } {
+        return None;
+    }
+    let scale = ctx.pixels_per_point();
+    Some(egui::pos2(point.x as f32 / scale, point.y as f32 / scale))
+}
+
+#[cfg(not(windows))]
+fn native_pointer(_: &egui::Context, _: &eframe::Frame) -> Option<egui::Pos2> {
+    None
 }
 
 pub(in crate::ui) fn take_dropped_images(ctx: &egui::Context) -> Vec<PathBuf> {
