@@ -206,8 +206,12 @@ cargo install cargo-audit --version 0.23.0   # once; or use the release binary
 cargo audit --deny warnings
 ```
 
-Vulnerabilities and advisory warnings both fail the GitLab audit. `cargo deny`
-(licenses/bans) remains a future step.
+Vulnerabilities and advisory warnings both fail the GitLab audit.
+`.cargo/audit.toml` holds one documented temporary exception:
+`RUSTSEC-2026-0215` (`smallstr` is unmaintained, informational only) while Yrs
+still depends on it; upstream tracks the migration at
+<https://github.com/y-crdt/y-crdt/issues/755>. Remove the entry when Yrs
+updates. `cargo deny` (licenses/bans) remains a future step.
 
 ### 3.4 Remote and webhook checks
 

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 326: Return Yrs to the crates.io dependency, remove the vendored patch, and document the temporary `RUSTSEC-2026-0215` exception tracked upstream.
+
 - Spec 325: Move the build to Rust 1.100.1, rename the desktop application shell to `IonOfNotesApp`, and remove local image-folder references from current documentation.
 
 - Spec 324: Clear the ten remaining RustSec warnings through dependency replacements and enforce strict Cargo Audit warnings in GitLab. Normalize AVIF imports with a bounded decoder and preserve Yjs compatibility with the patched Yrs.

@@ -61,7 +61,6 @@ quality:
     name: "ion-of-notes-$CI_COMMIT_SHORT_SHA"
     paths:
       - target/release/ion-of-notes
-      - vendor/yrs/LICENSE-yrs
       - vendor/nexaccess-notices/
       - src/ui/emoji_data/LICENSE-unicode
     expire_in: 1 week

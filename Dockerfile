@@ -5,7 +5,6 @@ FROM rust:1.100.1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e996
 
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
-COPY vendor/yrs ./vendor/yrs
 COPY src ./src
 COPY locales ./locales
 COPY tests ./tests
@@ -26,7 +25,6 @@ RUN useradd --create-home --uid 10001 ion
 
 COPY --from=builder /src/target/release/ion-of-notes-server /usr/local/bin/ion-of-notes-server
 COPY LICENSE /usr/share/licenses/ion-of-notes/LICENSE
-COPY vendor/yrs/LICENSE-yrs /usr/share/licenses/ion-of-notes/LICENSE-yrs
 
 RUN mkdir -p /data && chown ion:ion /data
 USER ion

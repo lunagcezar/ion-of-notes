@@ -84,7 +84,7 @@ futures-util = "0.3.34"
 tokio-tungstenite = "0.29.0"
 ureq = { version = "3.5.1", features = ["rustls"] }
 webpush = "0.1"
-yrs = { version = "0.28.2", path = "vendor/yrs" }
+yrs = "0.28.2"
 base64 = "0.23.1"
 postgres = { version = "0.19", optional = true }
 redis = { version = "0.32", optional = true }

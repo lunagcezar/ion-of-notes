@@ -1,5 +1,9 @@
 # Spec 324 - RustSec dependency maintenance
 
+> **Update (2026-12-18):** Spec 326 removed the vendored Yrs copy and returned
+> to crates.io `yrs` 0.28.2 with a documented `RUSTSEC-2026-0215` exception
+> tracked in upstream issue #755. The vendor notes below are historical.
+
 Address the advisory warnings observed after spec 323. Use the Cargo Audit
 output from the GitLab Linux image and the locked dependency graph as evidence.
 

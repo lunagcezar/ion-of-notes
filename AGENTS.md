@@ -48,7 +48,7 @@ and in `docs/adr-002-architecture-guidelines.md`.
 | Real-time        | Axum WebSocket + Tokio broadcast    | Change feed, presence and resume (spec-040)          |
 | Webhooks         | ureq + rustls, no redirects         | Persistent outbox, background worker, dead-letter store (spec-054) |
 | Shared limits    | SQLite `rate_limits` + `RateLimitStore` | Multi-server workspace budgets (spec-041)        |
-| CRDT             | Yrs per-page text documents         | Server merge (042) + client session/awareness (043) |
+| CRDT             | Yrs per-page text documents (crates.io) | Server merge (042) + client session/awareness (043) |
 | Remote desktop   | ureq REST + tokio-tungstenite WS    | Remembered session + background connect (spec-055)   |
 | Windows ACL      | windows-sys (target-specific)       | Owner-only DACL for `remote-session.json` (spec-127) |
 | Deployment       | Docker multi-stage + Compose + Caddy | `ion-of-notes-server`, production TLS stack, secrets, `/ready`, `/metrics` (specs 050-056) |
@@ -714,6 +714,11 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 - **Persistence:** mutations commit workspace and collaboration state through
   `SnapshotStore` when available; SQLite uses one transaction and a failed
   write reloads the durable state. See `docs/persistence-integrity.md`.
+- **Dependency advisory exception:** `.cargo/audit.toml` temporarily ignores
+  `RUSTSEC-2026-0215` (`smallstr` unmaintained, informational only) while Yrs
+  still depends on it; upstream tracks the migration at
+  <https://github.com/y-crdt/y-crdt/issues/755>. Remove the entry when Yrs
+  updates.
 - **Webhooks:** reject private/loopback/link-local HTTPS targets and resolve
   the destination before delivery. See `docs/security-hardening.md`.
 - **Review response:** `docs/review-response.md` maps every review finding

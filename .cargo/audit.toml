@@ -1,0 +1,7 @@
+# Temporary downstream exception while Yrs still depends on smallstr.
+# RUSTSEC-2026-0215 is an informational "unmaintained" advisory on smallstr,
+# not a vulnerability; upstream tracks the migration at
+# https://github.com/y-crdt/y-crdt/issues/755.
+# Remove this entry once a Yrs release replaces smallstr.
+[advisories]
+ignore = ["RUSTSEC-2026-0215"]
