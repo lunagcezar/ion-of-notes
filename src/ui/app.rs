@@ -223,6 +223,7 @@ pub struct NotionApp {
     pub(super) notifications: super::notifications::Notifications,
     pub(super) onboarding_open: bool,
     pub(super) first_run_setup: bool,
+    pub(super) sign_in_step: super::commands::SignInStep,
     pub(super) templates_open: bool,
     pub(super) library_open: bool,
     pub(super) library_tab: String,
@@ -957,6 +958,7 @@ impl NotionApp {
             },
             onboarding_open,
             first_run_setup: false,
+            sign_in_step: Default::default(),
             templates_open,
             library_open: demo == "library"
                 || demo == "library-peek"
@@ -1524,7 +1526,15 @@ impl eframe::App for NotionApp {
             render_onboarding(&ctx, &view, &palette, &mut commands);
         }
         if self.first_run_setup && !self.settings.open {
-            super::dialogs::render_first_run_setup(&ctx, &palette, &mut commands);
+            let step = self.sign_in_step;
+            super::dialogs::render_first_run_setup(
+                &ctx,
+                &view.server,
+                &mut self.server.credentials,
+                step,
+                &palette,
+                &mut commands,
+            );
         }
         if view.templates_open {
             render_templates(&ctx, &view, &palette, &mut commands);

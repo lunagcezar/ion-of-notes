@@ -202,18 +202,22 @@ impl NotionApp {
                 self.onboarding_open = true;
             }
             Command::ChooseInitialWorkspace(choice) => {
-                use crate::ui::commands::InitialWorkspaceChoice;
+                use crate::ui::commands::{InitialWorkspaceChoice, SignInStep};
                 match choice {
                     InitialWorkspaceChoice::Local => {
                         self.first_run_setup = false;
+                        self.sign_in_step = SignInStep::Choice;
                         self.request_server_disconnect();
                     }
                     InitialWorkspaceChoice::Anonymous => {
                         self.invalidate_connection_request();
                         self.first_run_setup = false;
+                        self.sign_in_step = SignInStep::Choice;
                     }
                     InitialWorkspaceChoice::SelfHosted => {
-                        self.open_server_login(self.server.url.clone());
+                        self.invalidate_connection_request();
+                        self.server.status = None;
+                        self.sign_in_step = SignInStep::Server;
                     }
                 }
             }

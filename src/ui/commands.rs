@@ -184,6 +184,15 @@ pub(super) enum InitialWorkspaceChoice {
     SelfHosted,
 }
 
+/// The active panel of the first-run and signed-out sign-in popup flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum SignInStep {
+    #[default]
+    Choice,
+    Server,
+    Credentials,
+}
+
 /// Every user-visible state change is collected as a `Command` and applied
 /// through the `Client`, so the UI never mutates server state directly.
 #[allow(dead_code)]

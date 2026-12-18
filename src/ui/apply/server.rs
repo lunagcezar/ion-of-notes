@@ -133,8 +133,10 @@ impl NotionApp {
             }
             Err(error) => {
                 self.server.status = Some(ServerStatus::RequestFailed(error));
-                self.settings.open = true;
-                self.settings.page = "Server".to_string();
+                if !self.first_run_setup {
+                    self.settings.open = true;
+                    self.settings.page = "Server".to_string();
+                }
             }
         }
     }
@@ -237,6 +239,28 @@ impl NotionApp {
                 self.invalidate_connection_request();
                 self.begin_client_transition(ClientTransition::LogOut);
             }
+            ServerCommand::ConfirmServerAddress => {
+                use crate::ui::commands::SignInStep;
+                let url = self.server.url.trim().trim_end_matches('/').to_string();
+                match crate::remote::validate_remote_url(&url) {
+                    Ok(()) => {
+                        self.server.url = url;
+                        self.server.status = None;
+                        self.sign_in_step = SignInStep::Credentials;
+                    }
+                    Err(message) => {
+                        self.server.status = Some(ServerStatus::InvalidEndpoint(message));
+                    }
+                }
+            }
+            ServerCommand::BackToSignInChoice => {
+                self.server.status = None;
+                self.sign_in_step = crate::ui::commands::SignInStep::Choice;
+            }
+            ServerCommand::BackToServerAddress => {
+                self.server.status = None;
+                self.sign_in_step = crate::ui::commands::SignInStep::Server;
+            }
         }
     }
 
@@ -261,6 +285,7 @@ impl NotionApp {
                 );
                 self.server.connected = true;
                 self.first_run_setup = false;
+                self.sign_in_step = crate::ui::commands::SignInStep::Choice;
                 self.server.status = Some(ServerStatus::Connected(connection.url));
                 if let Err(error) = remembered {
                     self.server.status = Some(ServerStatus::SaveRemembered(error.to_string()));
@@ -285,7 +310,6 @@ impl NotionApp {
             });
         }
         let remembered = self.desktop_session.forget();
-        let url = self.server.url.clone();
         let (client, workspace, _) = crate::app::fallback_desktop();
         self.replace_client(
             client,
@@ -297,8 +321,10 @@ impl NotionApp {
         self.server.connected = false;
         self.server.register = false;
         self.server.credentials = Default::default();
+        self.server.status = None;
+        self.settings.open = false;
         self.first_run_setup = true;
-        self.open_server_login(url);
+        self.sign_in_step = crate::ui::commands::SignInStep::Choice;
         if let Err(error) = remembered {
             self.server.status = Some(ServerStatus::RemoveRemembered(error.to_string()));
         }

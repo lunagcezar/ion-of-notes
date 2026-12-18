@@ -5,49 +5,204 @@ use egui::{Align2, CornerRadius, FontId, Sense, Vec2};
 
 use crate::i18n;
 
-use super::super::commands::{Command, InitialWorkspaceChoice};
+use super::super::commands::ServerCommand;
+use super::super::commands::{Command, InitialWorkspaceChoice, SignInStep};
 use super::super::palette::{Palette, strong_font};
-use super::super::view::ViewState;
-use super::super::widgets::{ButtonStyle, action_button, popover_frame};
+use super::super::view::{ServerView, ViewState};
+use super::super::widgets::{
+    ButtonStyle, action_button, credential_field, form_field, popover_frame,
+};
+
+fn dialog_width(ctx: &egui::Context) -> f32 {
+    (ctx.content_rect().width() - metrics::SPACE_40)
+        .clamp(metrics::SPACE_40, metrics::ONBOARDING_DIALOG_WIDTH)
+}
+
+fn sign_in_status(ui: &mut egui::Ui, status: Option<&str>, palette: &Palette) {
+    if let Some(status) = status {
+        ui.add_space(metrics::SPACE_10);
+        ui.label(
+            egui::RichText::new(status)
+                .size(metrics::FONT_CAPTION)
+                .color(palette.muted),
+        );
+    }
+}
 
 pub(crate) fn render_first_run_setup(
     ctx: &egui::Context,
+    server: &ServerView,
+    credentials: &mut crate::ui::app::ServerCredentials,
+    step: SignInStep,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    egui::Modal::new(egui::Id::unique("first_run_workspace"))
-        .frame(popover_frame(palette))
-        .show(ctx, |ui| {
-            ui.set_width(
-                (ctx.content_rect().width() - metrics::SPACE_40)
-                    .clamp(metrics::SPACE_40, metrics::ONBOARDING_DIALOG_WIDTH),
-            );
-            ui.heading(i18n::t("startup_welcome"));
-            ui.label(i18n::t("startup_workspace_description"));
-            ui.add_space(metrics::SPACE_18);
-            for (label, style, choice) in [
-                (
-                    "startup_local",
-                    ButtonStyle::Primary,
-                    InitialWorkspaceChoice::Local,
-                ),
-                (
-                    "startup_server",
-                    ButtonStyle::Small,
-                    InitialWorkspaceChoice::SelfHosted,
-                ),
-                (
-                    "startup_anonymous",
-                    ButtonStyle::Small,
-                    InitialWorkspaceChoice::Anonymous,
-                ),
-            ] {
-                if action_button(ui, &i18n::t(label), style, None, palette).clicked() {
-                    commands.push(Command::ChooseInitialWorkspace(choice));
-                }
-            }
-            ui.label(i18n::t("startup_temporary_description"));
-        });
+    match step {
+        SignInStep::Choice => {
+            egui::Modal::new(egui::Id::unique("first_run_workspace"))
+                .frame(popover_frame(palette))
+                .show(ctx, |ui| {
+                    ui.set_width(dialog_width(ctx));
+                    ui.heading(i18n::t("startup_welcome"));
+                    ui.label(i18n::t("startup_workspace_description"));
+                    ui.add_space(metrics::SPACE_18);
+                    for (label, style, choice) in [
+                        (
+                            "startup_local",
+                            ButtonStyle::Primary,
+                            InitialWorkspaceChoice::Local,
+                        ),
+                        (
+                            "startup_server",
+                            ButtonStyle::Small,
+                            InitialWorkspaceChoice::SelfHosted,
+                        ),
+                        (
+                            "startup_anonymous",
+                            ButtonStyle::Small,
+                            InitialWorkspaceChoice::Anonymous,
+                        ),
+                    ] {
+                        if action_button(ui, &i18n::t(label), style, None, palette).clicked() {
+                            commands.push(Command::ChooseInitialWorkspace(choice));
+                        }
+                    }
+                    ui.label(i18n::t("startup_temporary_description"));
+                    sign_in_status(ui, server.status.as_deref(), palette);
+                });
+        }
+        SignInStep::Server => {
+            egui::Modal::new(egui::Id::unique("sign_in_server"))
+                .frame(popover_frame(palette))
+                .show(ctx, |ui| {
+                    ui.set_width(dialog_width(ctx));
+                    ui.heading(i18n::t("startup_server_title"));
+                    ui.label(i18n::t("startup_server_description"));
+                    ui.add_space(metrics::SPACE_18);
+                    let mut url = server.url.clone();
+                    if form_field(
+                        ui,
+                        "Server URL",
+                        "http://127.0.0.1:8787",
+                        &mut url,
+                        metrics::SERVER_FORM_FIELD_WIDTH,
+                        palette,
+                    )
+                    .changed()
+                    {
+                        commands.push(Command::Server(ServerCommand::SetServerUrl(url)));
+                    }
+                    sign_in_status(ui, server.status.as_deref(), palette);
+                    ui.add_space(metrics::SPACE_16);
+                    ui.horizontal(|ui| {
+                        if action_button(
+                            ui,
+                            &i18n::t("startup_back"),
+                            ButtonStyle::Small,
+                            None,
+                            palette,
+                        )
+                        .clicked()
+                        {
+                            commands.push(Command::Server(ServerCommand::BackToSignInChoice));
+                        }
+                        if action_button(
+                            ui,
+                            &i18n::t("startup_continue"),
+                            ButtonStyle::Primary,
+                            None,
+                            palette,
+                        )
+                        .clicked()
+                        {
+                            commands.push(Command::Server(ServerCommand::ConfirmServerAddress));
+                        }
+                    });
+                });
+        }
+        SignInStep::Credentials => {
+            egui::Modal::new(egui::Id::unique("sign_in_credentials"))
+                .frame(popover_frame(palette))
+                .show(ctx, |ui| {
+                    ui.set_width(dialog_width(ctx));
+                    ui.heading(i18n::t("startup_sign_in_title"));
+                    ui.label(i18n::t("startup_sign_in_description"));
+                    ui.add_space(metrics::SPACE_18);
+                    let mut email = server.email.clone();
+                    if form_field(
+                        ui,
+                        "Email",
+                        "owner@workspace.local",
+                        &mut email,
+                        metrics::SERVER_FORM_FIELD_WIDTH,
+                        palette,
+                    )
+                    .changed()
+                    {
+                        commands.push(Command::Server(ServerCommand::SetServerEmail(email)));
+                    }
+                    ui.add_space(metrics::SPACE_10);
+                    credential_field(
+                        ui,
+                        Some("Password"),
+                        "",
+                        &mut credentials.password,
+                        metrics::SERVER_FORM_FIELD_WIDTH,
+                        palette,
+                    );
+                    ui.add_space(metrics::SPACE_12);
+                    let mut register = server.register;
+                    if ui
+                        .checkbox(
+                            &mut register,
+                            crate::i18n::ui_text("Create an account for an invited email"),
+                        )
+                        .changed()
+                    {
+                        commands.push(Command::Server(ServerCommand::SetServerRegister(register)));
+                    }
+                    if server.register {
+                        credential_field(
+                            ui,
+                            None,
+                            "Invitation token (inv_...)",
+                            &mut credentials.invite_token,
+                            metrics::SERVER_FORM_FIELD_WIDTH,
+                            palette,
+                        );
+                    }
+                    sign_in_status(ui, server.status.as_deref(), palette);
+                    ui.add_space(metrics::SPACE_16);
+                    ui.horizontal(|ui| {
+                        if action_button(
+                            ui,
+                            &i18n::t("startup_back"),
+                            ButtonStyle::Small,
+                            None,
+                            palette,
+                        )
+                        .clicked()
+                        {
+                            commands.push(Command::Server(ServerCommand::BackToServerAddress));
+                        }
+                        let label = if server.busy {
+                            crate::i18n::ui_text("Connecting...")
+                        } else {
+                            crate::i18n::ui_text("Connect")
+                        };
+                        if ui
+                            .add_enabled_ui(!server.busy, |ui| {
+                                action_button(ui, &label, ButtonStyle::Primary, None, palette)
+                            })
+                            .inner
+                            .clicked()
+                        {
+                            commands.push(Command::Server(ServerCommand::ConnectServer));
+                        }
+                    });
+                });
+        }
+    }
 }
 
 fn choice(

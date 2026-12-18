@@ -165,7 +165,9 @@ fn first_run_defers_local_storage_until_the_user_chooses_it() {
         let server = visible_text(&render(vec![]), screen, "Connect to a self-hosted server");
         click(&mut render, server.center());
         visible_text(&render(vec![]), screen, "Server URL");
-        click(&mut render, egui::pos2(2.0, 2.0));
+        visible_text(&render(vec![]), screen, "Continue");
+        let back = visible_text(&render(vec![]), screen, "Back");
+        click(&mut render, back.center());
         let selection = visible_text(&render(vec![]), screen, choice);
         click(&mut render, selection.center());
         let desktop = render(vec![]);
@@ -266,7 +268,7 @@ fn workspace_switcher_footer_displays_workspace_identity() {
 }
 
 #[test]
-fn workspace_logout_returns_to_the_existing_sign_in_form() {
+fn workspace_logout_opens_the_sign_in_popup_steps() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     let workspace = Workspace::seed("Workspace before signing out");
     let ctx = egui::Context::default();
@@ -323,6 +325,26 @@ fn workspace_logout_returns_to_the_existing_sign_in_form() {
     for _ in 0..5 {
         render(vec![]);
     }
+    let popup = render(vec![]);
+    visible_text(&popup, screen, "Welcome to ion-of-notes");
+    assert!(
+        popup
+            .shapes
+            .iter()
+            .all(|shape| text_rect(&shape.shape, "Search settings").is_none()),
+        "logout keeps the settings window closed"
+    );
+    let server = visible_text(&render(vec![]), screen, "Connect to a self-hosted server");
+    click(server.center(), &mut render);
+    let server_step = render(vec![]);
+    visible_text(&server_step, screen, "Server URL");
+    let continue_button = visible_text(&server_step, screen, "Continue");
+    click(continue_button.center(), &mut render);
+    let credentials = render(vec![]);
+    visible_text(&credentials, screen, "Sign in");
+    visible_text(&credentials, screen, "Connect");
+    let back = visible_text(&render(vec![]), screen, "Back");
+    click(back.center(), &mut render);
     visible_text(&render(vec![]), screen, "Server URL");
     assert!(!workspace_file.exists());
 }

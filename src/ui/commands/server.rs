@@ -10,4 +10,7 @@ pub(in crate::ui) enum ServerCommand {
     ConnectServer,
     DisconnectServer,
     LogOut,
+    ConfirmServerAddress,
+    BackToSignInChoice,
+    BackToServerAddress,
 }

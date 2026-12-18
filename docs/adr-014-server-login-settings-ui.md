@@ -6,8 +6,10 @@ Login/connect now runs in the background with status and session restore
 owner-private files (`0600` on Unix, protected DACL on Windows); invitation
 registration, password change and owner-driven reset exist (specs 152, 155,
 288); and desktop account/workspace settings cover profile, sessions, people
-and deletion (specs 184, 205, 206, 214). The synchronous-login and no-reset
-notes below describe the original slice only.
+and deletion (specs 184, 205, 206, 214). First-run, signed-out and server
+choice sign-in now use modal popups with server address and credentials steps
+while Settings > Server stays available (spec 321). The synchronous-login and
+no-reset notes below describe the original slice only.
 
 - **Status:** Accepted (2026-11-10)
 - **Related:** ADR-013 (remote transport), spec-039 (sessions),

@@ -14,3 +14,7 @@ connection restores the welcome screen.
 
 Drive the real native frame in a new profile and assert the welcome
 choices, click-through and filesystem effects.
+
+Status note (2026-12-18): the self-hosted choice now continues through the
+server address and credentials popups (spec-321) instead of opening Settings
+Server directly. The rest of this spec remains current.
