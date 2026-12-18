@@ -703,15 +703,7 @@ pub(super) fn render_block(
         match block.kind {
             BlockKind::Image => {
                 ui.vertical(|ui| {
-                    super::images::render(
-                        ui,
-                        block,
-                        &view.current_page,
-                        width,
-                        !locked,
-                        palette,
-                        commands,
-                    );
+                    super::images::render(ui, block, view, width, !locked, palette, commands);
                 });
             }
             BlockKind::Divider => {

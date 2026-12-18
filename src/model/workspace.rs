@@ -293,6 +293,37 @@ impl Workspace {
         self.index.rebuild_blocks(&self.pages);
     }
 
+    /// Remove a top-level image or append it to another editable page.
+    pub fn relocate_image(&mut self, source: &str, id: &str, destination: Option<&str>) -> bool {
+        if let Some(destination) = destination
+            && (source == destination
+                || !self
+                    .page(destination)
+                    .is_some_and(|page| !page.locked && !page.trashed && !page.archived))
+        {
+            return false;
+        }
+        let Some(page) = self
+            .page_mut(source)
+            .filter(|page| !page.locked && !page.trashed && !page.archived)
+        else {
+            return false;
+        };
+        let Some(index) = page
+            .blocks
+            .iter()
+            .position(|block| &block.id == id && block.kind == super::BlockKind::Image)
+        else {
+            return false;
+        };
+        let image = page.blocks.remove(index);
+        if let Some(page) = destination.and_then(|destination| self.page_mut(destination)) {
+            page.blocks.push(image);
+        }
+        self.blocks_changed();
+        true
+    }
+
     /// Direct children of a block, or the top-level blocks of a page id.
     pub fn block_children(&self, id: &str) -> Option<&[Block]> {
         if let Some(page) = self.page(id) {

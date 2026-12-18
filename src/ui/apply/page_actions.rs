@@ -146,6 +146,14 @@ impl NotionApp {
             }
             Command::CloseDiscussion => self.discussion_page = None,
             Command::OpenBlockComments(block_id) => {
+                if self
+                    .workspace
+                    .block(&block_id)
+                    .is_some_and(|block| block.kind == crate::model::BlockKind::Image)
+                {
+                    self.page_selection.clear();
+                    self.block_text_selection = None;
+                }
                 self.open_comment_block = Some(block_id.clone());
                 self.open_comment_focus = None;
                 self.inline_comment_block = Some(block_id);
@@ -376,7 +384,10 @@ impl NotionApp {
                     });
                 }
                 let first = ranges[0].clone();
-                let page_id = self.current_page.clone();
+                let page_id = self
+                    .workspace
+                    .page_id_for_block(&block_id)
+                    .unwrap_or_else(|| self.current_page.clone());
                 let parent = if ranges.len() > 1 {
                     ParentDto::Page {
                         page_id: page_id.clone(),

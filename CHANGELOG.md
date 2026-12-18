@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 319: Search image actions, open image discussions, and move or delete image blocks.
+
 - Spec 318: Preview image drop boundaries and reserve the insertion slot while decoding.
 
 - Spec 317: Return to sign-in after workspace logout and revoke remote sessions in the background.

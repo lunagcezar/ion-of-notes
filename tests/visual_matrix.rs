@@ -492,6 +492,7 @@ fn verify_image_drop(positioned: bool) {
     let mut workspace = Workspace::seed("Image block workspace");
     workspace.settings.landing_page = Some("p-home".into());
     let ctx = egui::Context::default();
+    ctx.enable_accesskit();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
     let server = WorkspaceServer::with_paths(
@@ -644,6 +645,70 @@ fn verify_image_drop(positioned: bool) {
             .shapes
             .iter()
             .all(|shape| text_rect(&shape.shape, "Zoom in").is_none())
+    );
+    let mut click_image_action = |label| {
+        let output = render(vec![Event::PointerMoved(pos)], vec![]);
+        let action = output
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .find(|(_, node)| node.label() == Some(label))
+            .expect("image toolbar action")
+            .0;
+        render(
+            vec![Event::AccessKitActionRequest(
+                egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::Click,
+                    target_tree: egui::accesskit::TreeId::ROOT,
+                    target_node: action,
+                    data: None,
+                },
+            )],
+            vec![],
+        );
+        render(vec![], vec![]);
+        render(vec![], vec![])
+    };
+    let comments = click_image_action("Comment");
+    visible_text(&comments, screen, "No comments yet.");
+    let menu = click_image_action("More image actions");
+    visible_text(&menu, screen, "Move to");
+    let filtered = render(vec![Event::Text("delete".into())], vec![]);
+    let delete = visible_text(&filtered, screen, "Delete").center();
+    assert!(
+        filtered
+            .shapes
+            .iter()
+            .all(|shape| text_rect(&shape.shape, "Download PNG").is_none())
+    );
+    for pressed in [true, false] {
+        render(
+            vec![
+                Event::PointerMoved(delete),
+                Event::PointerButton {
+                    pos: delete,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+            vec![],
+        );
+    }
+    assert!(
+        (0..200).any(|_| {
+            render(vec![], vec![]);
+            if ion_of_notes::store::load(&workspace_path)
+                .is_ok_and(|workspace| workspace.block(&saved.id).is_none())
+            {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            false
+        }),
+        "deleting the image from its own menu persists the removal"
     );
 }
 

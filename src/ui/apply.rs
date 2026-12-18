@@ -100,6 +100,18 @@ impl NotionApp {
             .unwrap_or_default();
         ViewState {
             current_page: self.current_page.clone(),
+            image_move_pages: self
+                .workspace
+                .pages
+                .iter()
+                .filter(|page| {
+                    self.can_move_image_between_pages()
+                        && !page.locked
+                        && !page.trashed
+                        && !page.archived
+                })
+                .map(|page| (page.id.clone(), page.title.clone()))
+                .collect(),
             image_drop_slots: self
                 .pending_image_drops
                 .iter()

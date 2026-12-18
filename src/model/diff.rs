@@ -25,6 +25,8 @@ pub struct PageDiff {
     /// page tree, so page equality alone cannot see resolve/read/mute/reaction
     /// edits (spec-182).
     pub comments_changed: bool,
+    /// An image changed owners and both pages must be saved atomically.
+    pub moved_image: bool,
 }
 
 impl PageDiff {
@@ -35,6 +37,7 @@ impl PageDiff {
             && !self.reordered
             && !self.settings_changed
             && !self.comments_changed
+            && !self.moved_image
     }
 
     /// A structural or workspace-level change needs the full snapshot.
@@ -44,6 +47,7 @@ impl PageDiff {
             || self.reordered
             || self.settings_changed
             || self.comments_changed
+            || self.moved_image
     }
 }
 
@@ -80,6 +84,19 @@ impl Workspace {
                 .eq(after.pages.iter().map(|p| p.id.as_str()));
         diff.settings_changed = self.name != after.name || self.settings != after.settings;
         diff.comments_changed = self.comments != after.comments;
+        if diff.changed.len() > 1 {
+            diff.moved_image = diff.changed.iter().any(|source| {
+                before_by_id[source.as_str()]
+                    .blocks
+                    .iter()
+                    .filter(|block| block.kind == super::BlockKind::Image)
+                    .any(|block| {
+                        after
+                            .page_id_for_block(&block.id)
+                            .is_some_and(|owner| &owner != source)
+                    })
+            });
+        }
         diff
     }
 }

@@ -34,6 +34,33 @@ fn seed_has_expected_pages() {
 }
 
 #[test]
+fn image_moves_append_and_require_an_atomic_snapshot() {
+    let mut workspace = Workspace::seed("Image move");
+    let image = block("image-block", BlockKind::Image, "A caption");
+    workspace
+        .page_mut("p-home")
+        .unwrap()
+        .blocks
+        .push(image.clone());
+    workspace.blocks_changed();
+    let before = workspace.clone();
+
+    assert!(!workspace.relocate_image("p-home", "image-block", Some("missing")));
+    assert!(workspace.relocate_image("p-home", "image-block", Some("p-notes")));
+    assert_eq!(
+        workspace.page("p-notes").unwrap().blocks.last(),
+        Some(&image)
+    );
+    assert_eq!(
+        workspace.page_id_for_block("image-block").as_deref(),
+        Some("p-notes")
+    );
+    assert!(before.diff(&workspace).requires_full_replace());
+    assert!(workspace.relocate_image("p-notes", "image-block", None));
+    assert!(workspace.block("image-block").is_none());
+}
+
+#[test]
 fn view_row_indices_materialize_the_same_rows_as_the_legacy_query() {
     let mut ws = Workspace::seed("indices");
     ws.ensure_data_sources();

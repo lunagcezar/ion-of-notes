@@ -248,6 +248,11 @@ pub(super) enum Command {
         background: bool,
     },
     DropImageFiles(super::image_drop::ImageDropTarget, Vec<std::path::PathBuf>),
+    RelocateImage {
+        page: String,
+        block: String,
+        destination: Option<String>,
+    },
     InsertImageBlocks(
         super::image_drop::ImageDropTarget,
         Vec<crate::model::ImageBlock>,
@@ -587,6 +592,7 @@ impl Command {
                 | Command::SetBlockKind(_, _)
                 | Command::SetBlockColor { .. }
                 | Command::InsertImageBlocks(..)
+                | Command::RelocateImage { .. }
                 | Command::ResizeImageBlock { .. }
                 | Command::SetImageCrop { .. }
                 | Command::SetSelectedBlocksKind(_)
@@ -740,6 +746,7 @@ impl Command {
             | Command::SetBlockColor { .. }
             | Command::DropImageFiles(..)
             | Command::InsertImageBlocks(..)
+            | Command::RelocateImage { .. }
             | Command::ResizeImageBlock { .. }
             | Command::OpenImageViewer { .. }
             | Command::CloseImageViewer

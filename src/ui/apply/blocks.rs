@@ -11,6 +11,10 @@ use super::super::block_selection::{
 };
 use super::super::commands::{BlockToolbarPanel, Command};
 impl NotionApp {
+    pub(in crate::ui) fn can_move_image_between_pages(&self) -> bool {
+        !self.remote.is_remote() || self.roster_role() == Some(crate::collab::Role::Owner)
+    }
+
     pub(super) fn apply_blocks(&mut self, command: Command, ctx: &egui::Context) {
         match command {
             Command::OpenSlash {
@@ -52,6 +56,25 @@ impl NotionApp {
                 }
             }
             Command::DropImageFiles(target, files) => self.load_dropped_images(target, files, ctx),
+            Command::RelocateImage {
+                page,
+                block,
+                destination,
+            } => {
+                if destination.is_some() && !self.can_move_image_between_pages() {
+                    return;
+                }
+                if self
+                    .workspace
+                    .relocate_image(&page, &block, destination.as_deref())
+                {
+                    if self.open_comment_block.as_deref() == Some(&block) {
+                        self.open_comment_block = None;
+                        self.inline_comment_block = None;
+                    }
+                    self.sync_crdt_structure();
+                }
+            }
             Command::InsertImageBlocks(target, images) => {
                 if let Some(page) = self
                     .workspace

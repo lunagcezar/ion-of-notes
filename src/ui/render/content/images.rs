@@ -15,19 +15,23 @@ use crate::{
         image_asset,
         image_viewer::image_uv,
         palette::Palette,
-        widgets::{labeled_icon_button, menu_button, menu_popup, popover_frame_compact},
+        view::ViewState,
+        widgets::{
+            input_field, labeled_icon_button, menu_button, menu_popup, popover_frame_compact,
+        },
     },
 };
 
 pub(super) fn render(
     ui: &mut egui::Ui,
     block: &mut Block,
-    page: &str,
+    view: &ViewState,
     content_width: f32,
     editable: bool,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
+    let page = view.current_page.as_str();
     let Some(ImageBlock {
         asset,
         width_percent,
@@ -46,6 +50,14 @@ pub(super) fn render(
         (asset.width.max(1) as f32 * uv.width()) / (asset.height.max(1) as f32 * uv.height());
     let (row, _) = ui.allocate_exact_size(Vec2::new(content_width, width / aspect), Sense::hover());
     let rect = Rect::from_center_size(row.center(), Vec2::new(width, row.height()));
+    if view.open_comment_block.as_deref() == Some(&block.id) {
+        ui.data_mut(|data| {
+            data.insert_temp(
+                egui::Id::unique(("block_comment_anchor", block.id.as_str())),
+                rect,
+            )
+        });
+    }
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     if let Ok(texture) = image_asset::texture(ui.ctx(), asset) {
         painter.image(texture.id(), rect, uv, Color32::WHITE);
@@ -132,7 +144,7 @@ pub(super) fn render(
             ui,
             row,
             rect,
-            page,
+            view,
             &block.id,
             editable,
             caption_id,
@@ -168,7 +180,7 @@ fn render_actions(
     ui: &mut egui::Ui,
     row: Rect,
     rect: Rect,
-    page: &str,
+    view: &ViewState,
     block: &str,
     editable: bool,
     caption_id: egui::Id,
@@ -176,6 +188,7 @@ fn render_actions(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
+    let page = view.current_page.as_str();
     let actions_width = SPACE_24 * 5.0 + SPACE_4 * 6.0;
     let right = rect
         .right()
@@ -208,7 +221,7 @@ fn render_actions(
             };
             if editable {
                 if icon(ui, ICON_CHAT_BUBBLE, "comment").clicked() {
-                    commands.push(Command::OpenBlockCommentsAt(page.into(), block.into()));
+                    commands.push(Command::OpenBlockComments(block.into()));
                 }
                 if icon(ui, ICON_SUBTITLES, "image_add_caption").clicked() {
                     ui.data_mut(|data| data.insert_temp(caption_id, true));
@@ -222,36 +235,114 @@ fn render_actions(
                 commands.push(open(false));
             }
             let more = icon(ui, ICON_MORE_HORIZ, "image_more_actions");
+            let search_id = focused_actions.with("search");
+            if more.clicked() {
+                ui.data_mut(|data| data.remove_temp::<String>(search_id));
+            }
             menu_popup(&more, palette)
                 .id(focused_actions.with("menu"))
                 .show(|ui| {
                     ui.set_width(crate::ui::constants::POPOVER_SIDEBAR_WIDTH);
-                    if menu_button(ui, &i18n::t("image_download"), "", palette).clicked() {
-                        commands.push(Command::DownloadImageBlock {
-                            page: page.into(),
-                            block: block.into(),
-                        });
-                        ui.close();
+                    let previous = ui.data(|data| data.get_temp::<String>(search_id));
+                    let focus = previous.is_none();
+                    let mut query = previous.unwrap_or_default();
+                    let width = ui.available_width();
+                    let search = input_field(
+                        ui,
+                        &mut query,
+                        &i18n::ui_text("Search actions"),
+                        width,
+                        false,
+                        100,
+                        palette,
+                    );
+                    if focus {
+                        search.request_focus();
                     }
-                    if editable
-                        && menu_button(ui, &i18n::t("image_reset_width"), "", palette).clicked()
-                    {
-                        commands.push(Command::ResizeImageBlock {
-                            page: page.into(),
-                            block: block.into(),
-                            width_percent: 100,
-                        });
-                        ui.close();
+                    ui.data_mut(|data| data.insert_temp(search_id, query.clone()));
+                    ui.add_space(SPACE_6);
+                    let needle = query.trim().to_lowercase();
+                    let matches = |label: &str| label.to_lowercase().contains(&needle);
+                    let image_command = |destination| Command::RelocateImage {
+                        page: page.into(),
+                        block: block.into(),
+                        destination,
+                    };
+                    let mut found = false;
+                    for (key, edit, action) in [
+                        ("image_expand", false, open(false)),
+                        (
+                            "image_download",
+                            false,
+                            Command::DownloadImageBlock {
+                                page: page.into(),
+                                block: block.into(),
+                            },
+                        ),
+                        ("image_crop", true, open(true)),
+                        (
+                            "image_reset_width",
+                            true,
+                            Command::ResizeImageBlock {
+                                page: page.into(),
+                                block: block.into(),
+                                width_percent: 100,
+                            },
+                        ),
+                        (
+                            "image_reset_crop",
+                            true,
+                            Command::SetImageCrop {
+                                page: page.into(),
+                                block: block.into(),
+                                crop: None,
+                            },
+                        ),
+                        ("comment", true, Command::OpenBlockComments(block.into())),
+                        ("delete", true, image_command(None)),
+                    ] {
+                        let label = i18n::t(key);
+                        if (!edit || editable) && matches(&label) {
+                            found = true;
+                            if menu_button(ui, &label, "", palette).clicked() {
+                                commands.push(action);
+                                ui.close();
+                            }
+                        }
                     }
+                    if editable && matches(&i18n::t("image_add_caption")) {
+                        found = true;
+                        if menu_button(ui, &i18n::t("image_add_caption"), "", palette).clicked() {
+                            ui.data_mut(|data| data.insert_temp(caption_id, true));
+                            ui.memory_mut(|memory| memory.request_focus(caption_id.with("input")));
+                            ui.close();
+                        }
+                    }
+                    let move_to = i18n::t("move_to");
                     if editable
-                        && menu_button(ui, &i18n::t("image_reset_crop"), "", palette).clicked()
+                        && matches(&move_to)
+                        && view.image_move_pages.iter().any(|(id, _)| id != page)
                     {
-                        commands.push(Command::SetImageCrop {
-                            page: page.into(),
-                            block: block.into(),
-                            crop: None,
+                        found = true;
+                        let trigger = menu_button(ui, &move_to, "›", palette);
+                        egui::containers::menu::SubMenu::new().show(ui, &trigger, |ui| {
+                            ui.set_width(crate::ui::constants::POPOVER_SIDEBAR_WIDTH);
+                            crate::ui::autoscroll::ScrollArea::vertical()
+                                .max_height(250.0)
+                                .show(ui, |ui| {
+                                    for (id, title) in
+                                        view.image_move_pages.iter().filter(|(id, _)| id != page)
+                                    {
+                                        if menu_button(ui, title, "", palette).clicked() {
+                                            commands.push(image_command(Some(id.clone())));
+                                            ui.close_kind(egui::UiKind::Menu);
+                                        }
+                                    }
+                                });
                         });
-                        ui.close();
+                    }
+                    if !found {
+                        ui.label(i18n::ui_text("No matching actions"));
                     }
                 });
         });
