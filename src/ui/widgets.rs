@@ -22,6 +22,7 @@ pub(super) use controls::{
 };
 
 mod forms;
+pub use forms::checkbox;
 pub(super) use forms::{credential_field, form_field, input_field, setting_row, text_field};
 
 mod navigation;

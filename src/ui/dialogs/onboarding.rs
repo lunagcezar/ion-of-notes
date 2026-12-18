@@ -10,7 +10,7 @@ use super::super::commands::{Command, InitialWorkspaceChoice, SignInStep};
 use super::super::palette::{Palette, strong_font};
 use super::super::view::{ServerView, ViewState};
 use super::super::widgets::{
-    ButtonStyle, action_button, credential_field, form_field, popover_frame,
+    ButtonStyle, action_button, checkbox, credential_field, form_field, popover_frame,
 };
 
 fn dialog_width(ctx: &egui::Context) -> f32 {
@@ -152,12 +152,13 @@ pub(crate) fn render_first_run_setup(
                     );
                     ui.add_space(metrics::SPACE_12);
                     let mut register = server.register;
-                    if ui
-                        .checkbox(
-                            &mut register,
-                            crate::i18n::ui_text("Create an account for an invited email"),
-                        )
-                        .changed()
+                    if checkbox(
+                        ui,
+                        &mut register,
+                        &i18n::ui_text("Create an account for an invited email"),
+                        palette,
+                    )
+                    .changed()
                     {
                         commands.push(Command::Server(ServerCommand::SetServerRegister(register)));
                     }

@@ -94,9 +94,13 @@ pub(in crate::ui::dialogs) fn render_dictionaries(
         ui.push_id(("bundled", &item.locale), |ui| {
             let mut enabled = settings.device.dictionaries.bundled_enabled(&item.locale);
             setting_row(ui, &item.name, &item.locale, palette, |ui| {
-                if ui
-                    .checkbox(&mut enabled, crate::i18n::ui_text("Enabled"))
-                    .changed()
+                if crate::ui::widgets::checkbox(
+                    ui,
+                    &mut enabled,
+                    &crate::i18n::ui_text("Enabled"),
+                    palette,
+                )
+                .changed()
                 {
                     commands.push(Command::Dictionary(DictionaryAction::SetBundledEnabled(
                         item.locale.clone(),
@@ -167,13 +171,17 @@ pub(super) fn render_dictionary_picker(
                         } else {
                             format!("{} ({})", source.name, source.code)
                         };
-                        ui.push_id(index, |ui| ui.checkbox(&mut entry.enabled, label));
+                        ui.push_id(index, |ui| {
+                            crate::ui::widgets::checkbox(ui, &mut entry.enabled, &label, palette);
+                        });
                     }
                     for item in bundled_dictionaries() {
                         let mut enabled = dictionaries.bundled_enabled(&item.locale);
                         let label = format!("{} ({})", item.name, item.locale);
                         ui.push_id(("bundled", &item.locale), |ui| {
-                            if ui.checkbox(&mut enabled, label).changed() {
+                            if crate::ui::widgets::checkbox(ui, &mut enabled, &label, palette)
+                                .changed()
+                            {
                                 dictionaries.set_bundled_enabled(&item.locale, enabled);
                             }
                         });

@@ -110,3 +110,4 @@ pub use settings_search::{SettingsRow, rows_for, section_matches, settings_match
 pub use sidebar_rows::{TreeRow, visible_tree_rows};
 pub use spellcheck::mark_and_suggest;
 pub use undo::{UndoCapture, UndoEntry};
+pub use widgets::checkbox;

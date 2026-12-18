@@ -13,7 +13,7 @@ use crate::ui::people::{InviteDraft, PeopleAction, PeopleDialog, PeopleOperation
 use crate::ui::settings_search::SettingsRow;
 use crate::ui::view::{SharingView, ViewState};
 use crate::ui::widgets::{
-    ButtonStyle, action_button, identity_row, input_field, popover_frame, primary_button,
+    ButtonStyle, action_button, checkbox, identity_row, input_field, popover_frame, primary_button,
     tab_button, tab_button_with_detail, tab_strip,
 };
 use egui_material_icons::icons::{ICON_GROUP, ICON_MORE_HORIZ, ICON_PERSON_ADD};
@@ -312,7 +312,7 @@ fn groups(
             .show(ui, |ui| {
                 for person in sharing.members.iter() {
                     let mut included = group.members.contains(&person.id);
-                    if ui.checkbox(&mut included, &person.name).changed() {
+                    if checkbox(ui, &mut included, &person.name, palette).changed() {
                         if included {
                             group.members.push(person.id.clone());
                         } else {

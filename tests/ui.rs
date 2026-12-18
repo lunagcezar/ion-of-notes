@@ -1215,6 +1215,92 @@ fn image_upload_validation_normalizes_and_rejects_unsafe_svg() {
 }
 
 #[test]
+fn shared_checkbox_centers_box_and_label_and_uses_shared_control() {
+    use egui::{Context, RawInput};
+    use ion_of_notes::ui::Palette;
+
+    let palette = Palette::for_theme(true);
+    let ctx = Context::default();
+    let mut checked = false;
+    let mut output = ctx.run_ui(RawInput::default(), |ui| {
+        ion_of_notes::ui::checkbox(ui, &mut checked, "Ativado", &palette);
+    });
+    output.textures_delta.clear();
+    let mut box_center = None;
+    let mut text_center = None;
+    for shape in &output.shapes {
+        match &shape.shape {
+            egui::Shape::Rect(rect)
+                if (rect.rect.width() - 16.0).abs() < 0.5
+                    && (rect.rect.height() - 16.0).abs() < 0.5 =>
+            {
+                box_center = Some(rect.rect.center().y);
+            }
+            egui::Shape::Text(text) if text.galley.text() == "Ativado" => {
+                text_center = Some(
+                    (text.pos.y + text.galley.mesh_bounds.top())
+                        .midpoint(text.pos.y + text.galley.mesh_bounds.bottom()),
+                );
+            }
+            _ => {}
+        }
+    }
+    let box_center = box_center.expect("checkbox box");
+    let text_center = text_center.expect("checkbox label");
+    assert!(
+        (box_center - text_center).abs() < 0.75,
+        "checkbox {box_center} and label {text_center} centers differ"
+    );
+
+    let click = egui::pos2(30.0, 10.0);
+    for events in [
+        vec![egui::Event::PointerMoved(click)],
+        vec![
+            egui::Event::PointerMoved(click),
+            egui::Event::PointerButton {
+                pos: click,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        vec![
+            egui::Event::PointerMoved(click),
+            egui::Event::PointerButton {
+                pos: click,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    ] {
+        let mut output = ctx.run_ui(
+            RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                ion_of_notes::ui::checkbox(ui, &mut checked, "Ativado", &palette);
+            },
+        );
+        output.textures_delta.clear();
+    }
+    assert!(checked, "clicking the label should toggle the checkbox");
+
+    let source = include_str!("../src/ui/dialogs/settings_pages/dictionaries.rs");
+    assert!(!source.contains(".checkbox("), "raw ui.checkbox remains");
+    assert!(source.contains("checkbox("), "shared checkbox missing");
+    for page in [
+        include_str!("../src/ui/dialogs/settings_pages/people.rs"),
+        include_str!("../src/ui/dialogs/settings_pages/server.rs"),
+        include_str!("../src/ui/dialogs/onboarding.rs"),
+    ] {
+        assert!(!page.contains(".checkbox("), "raw ui.checkbox remains");
+        assert!(page.contains("checkbox("), "shared checkbox missing");
+    }
+}
+
+#[test]
 fn image_limits_use_five_megabytes_not_pixel_dimensions() {
     use image::ImageEncoder as _;
     let source = include_str!("../src/ui/image_asset.rs");

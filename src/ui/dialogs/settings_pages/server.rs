@@ -5,7 +5,7 @@ use super::super::super::palette::{Palette, strong_font};
 use super::super::super::view::ServerView;
 use crate::ui::commands::ServerCommand;
 use crate::ui::constants as metrics;
-use crate::ui::widgets::{credential_field, form_field};
+use crate::ui::widgets::{checkbox, credential_field, form_field};
 
 pub(in crate::ui::dialogs) fn render_server_settings(
     ui: &mut egui::Ui,
@@ -71,12 +71,13 @@ pub(in crate::ui::dialogs) fn render_server_settings(
 
     if !server.connected {
         let mut register = server.register;
-        if ui
-            .checkbox(
-                &mut register,
-                crate::i18n::ui_text("Create an account for an invited email"),
-            )
-            .changed()
+        if checkbox(
+            ui,
+            &mut register,
+            &crate::i18n::ui_text("Create an account for an invited email"),
+            palette,
+        )
+        .changed()
         {
             commands.push(Command::Server(ServerCommand::SetServerRegister(register)));
         }

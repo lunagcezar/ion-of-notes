@@ -1,13 +1,87 @@
 //! Shared form fields and settings row layout.
 
 use crate::ui::constants::{
-    FONT_CAPTION, FONT_ROW, ROW_RADIUS, SETTINGS_CONTROL_WIDTH, SPACE_4, SPACE_6, SPACE_8,
-    SPACE_10, SPACE_12, SPACE_14, SPACE_28,
+    FONT_CAPTION, FONT_ROW, ICON_RADIUS, ROW_RADIUS, SETTINGS_CONTROL_WIDTH, SPACE_4, SPACE_6,
+    SPACE_8, SPACE_10, SPACE_12, SPACE_14, SPACE_16, SPACE_20, SPACE_28, STROKE_HAIRLINE,
 };
 use crate::ui::palette::{Palette, strong_font};
 use egui::{
-    Align, Align2, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Vec2,
+    Align, Align2, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2,
 };
+
+/// Labeled checkbox with the box and the label ink centered on one line.
+///
+/// Clicking either the box or the label toggles the bound value.
+pub fn checkbox(
+    ui: &mut egui::Ui,
+    checked: &mut bool,
+    label: &str,
+    palette: &Palette,
+) -> egui::Response {
+    let available = ui.available_width();
+    let max_text = (available - SPACE_16 - SPACE_8).max(1.0);
+    let galley = egui::WidgetText::from(RichText::new(label).size(FONT_ROW).color(palette.text))
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            max_text,
+            egui::FontSelection::Default,
+        );
+    let height = galley.size().y.max(SPACE_20);
+    let width = (SPACE_16 + SPACE_8 + galley.size().x).min(available);
+    let (rect, mut response) =
+        ui.allocate_exact_size(Vec2::new(width.max(SPACE_16), height), Sense::click());
+    if response.enabled() && response.clicked() {
+        *checked = !*checked;
+        response.mark_changed();
+    }
+    let enabled = response.enabled();
+    let selected = *checked;
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, selected, label));
+    if ui.is_rect_visible(rect) {
+        let box_rect = Rect::from_center_size(
+            Pos2::new(rect.left() + SPACE_16 / 2.0, rect.center().y),
+            Vec2::splat(SPACE_16),
+        );
+        let fill = if selected {
+            palette.accent
+        } else if response.hovered() {
+            palette.selected
+        } else {
+            palette.hover
+        };
+        let border = if selected {
+            palette.accent
+        } else {
+            palette.muted
+        };
+        ui.painter().rect_filled(
+            box_rect,
+            CornerRadius::same(ICON_RADIUS),
+            if enabled { fill } else { palette.hover },
+        );
+        ui.painter().rect_stroke(
+            box_rect,
+            CornerRadius::same(ICON_RADIUS),
+            Stroke::new(STROKE_HAIRLINE, border),
+            egui::StrokeKind::Inside,
+        );
+        if selected {
+            crate::ui::icons::draw_check(
+                ui.painter(),
+                box_rect.shrink(SPACE_4),
+                egui::Color32::WHITE,
+            );
+        }
+        let ink = crate::ui::icons::galley_ink_bounds(&galley);
+        let text_pos = Pos2::new(box_rect.right() + SPACE_8, rect.center().y - ink.center().y);
+        let color = if enabled { palette.text } else { palette.muted };
+        ui.painter().galley(text_pos, galley, color);
+    }
+    super::controls::paint_focus_outline(ui, &response, CornerRadius::same(ROW_RADIUS), palette);
+    response
+}
 
 /// Standard field styling for forms, including password and validation fields.
 pub(in crate::ui) fn text_field(value: &mut String) -> egui::TextEdit<'_> {

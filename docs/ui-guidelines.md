@@ -290,6 +290,8 @@ right padding explicitly with `ui.add_space(...)`.
 - Use `dropdown_button` and `select_popup` for dropdown controls. The
   button includes a centered trailing chevron. Use regular menu rows for
   selection and reserve checkbox rows for multiple-selection controls.
+  Use the shared `checkbox` control so the checkbox box and label ink share
+  one vertical centerline; keep the whole label clickable.
 - Anchor picker tabs to one trigger and size the popup to the active
   contents. Bound long grids with a scroll area and let short tabs shrink.
 - Animate the sidebar and side peek using the shared pane duration. Keep
