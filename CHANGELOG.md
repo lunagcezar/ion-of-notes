@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 327: Return the AccessKit Unix adapter to crates.io, remove the nexaccess Git override and vendor notices, and track the three informational zbus 5 advisories upstream.
+
 - Spec 326: Return Yrs to the crates.io dependency, remove the vendored patch, and document the temporary `RUSTSEC-2026-0215` exception tracked upstream.
 
 - Spec 325: Move the build to Rust 1.100.1, rename the desktop application shell to `IonOfNotesApp`, and remove local image-folder references from current documentation.

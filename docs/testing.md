@@ -207,11 +207,16 @@ cargo audit --deny warnings
 ```
 
 Vulnerabilities and advisory warnings both fail the GitLab audit.
-`.cargo/audit.toml` holds one documented temporary exception:
-`RUSTSEC-2026-0215` (`smallstr` is unmaintained, informational only) while Yrs
-still depends on it; upstream tracks the migration at
-<https://github.com/y-crdt/y-crdt/issues/755>. Remove the entry when Yrs
-updates. `cargo deny` (licenses/bans) remains a future step.
+`.cargo/audit.toml` holds documented temporary exceptions for informational
+unmaintained crates only:
+`RUSTSEC-2026-0215` (`smallstr`, pulled by Yrs; tracked at
+<https://github.com/y-crdt/y-crdt/issues/755>), and
+`RUSTSEC-2026-0370`, `RUSTSEC-2026-0371`, `RUSTSEC-2026-0372`
+(`zvariant`, `zbus_names`, `zvariant_derive`, pulled by the upstream AccessKit
+Unix adapter while it still uses zbus 5; tracked at
+<https://github.com/AccessKit/accesskit/issues/881> and already ignored by
+AccessKit in PR 834). Remove each entry when its upstream dependency migrates.
+`cargo deny` (licenses/bans) remains a future step.
 
 ### 3.4 Remote and webhook checks
 

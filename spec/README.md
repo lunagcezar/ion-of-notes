@@ -337,6 +337,7 @@ Status vocabulary:
 | [324](spec-324-rustsec-dependency-maintenance.md) | Clear the remaining RustSec dependency warnings | implemented | Strict audit and dependency compatibility checks |
 | [325](spec-325-current-toolchain-app-rename-and-prompt-visual-review.md) | Current Rust toolchain, app rename and prompt visual review | implemented | Rust 1.100.1, `IonOfNotesApp` and documentation cleanup |
 | [326](spec-326-upstream-yrs-with-audited-advisory-ignore.md) | Return Yrs to crates.io with a tracked advisory exception | implemented | Upstream Yrs, no vendor patch, documented RUSTSEC-2026-0215 ignore |
+| [327](spec-327-upstream-accesskit-with-tracked-exceptions.md) | Return AccessKit Unix adapter to crates.io with tracked exceptions | implemented | Upstream accesskit_unix, no nexaccess fork/notices |
 
 ## 3. Work status
 

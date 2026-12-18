@@ -1,7 +1,21 @@
-# Temporary downstream exception while Yrs still depends on smallstr.
-# RUSTSEC-2026-0215 is an informational "unmaintained" advisory on smallstr,
-# not a vulnerability; upstream tracks the migration at
-# https://github.com/y-crdt/y-crdt/issues/755.
-# Remove this entry once a Yrs release replaces smallstr.
+# Temporary downstream exceptions while upstream crates still pull these
+# unmaintained-but-informational transitive dependencies.
+#
+# RUSTSEC-2026-0215: smallstr (Yrs 0.28.2); upstream tracks the migration at
+# https://github.com/y-crdt/y-crdt/issues/755
+#
+# RUSTSEC-2026-0370, RUSTSEC-2026-0371, RUSTSEC-2026-0372: zvariant,
+# zbus_names and zvariant_derive (AccessKit Unix adapter 0.24.2, which still
+# depends on zbus 5); upstream tracks zbus 6 migration at
+# https://github.com/AccessKit/accesskit/issues/881 and ignores these same
+# advisories in https://github.com/AccessKit/accesskit/pull/834
+#
+# Remove each entry once the corresponding upstream release no longer pulls
+# the affected crate.
 [advisories]
-ignore = ["RUSTSEC-2026-0215"]
+ignore = [
+    "RUSTSEC-2026-0215",
+    "RUSTSEC-2026-0370",
+    "RUSTSEC-2026-0371",
+    "RUSTSEC-2026-0372",
+]

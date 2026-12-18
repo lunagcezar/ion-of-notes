@@ -102,10 +102,6 @@ winit = { version = "0.30.13", default-features = false, features = [
     "wayland-dlopen",
 ], optional = true }
 
-[patch.crates-io]
-# AccessKit's released Unix adapter still depends on zbus 5.
-accesskit_unix = { git = "https://github.com/thirawat27/nexaccess", rev = "111548494b3af0ad2700359b4d59de4c6a74fabd" }
-
 # Windows-only: session-file DACL and native file drag coordinates.
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = { version = "0.6.2", optional = true }

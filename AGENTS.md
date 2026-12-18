@@ -714,11 +714,14 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 - **Persistence:** mutations commit workspace and collaboration state through
   `SnapshotStore` when available; SQLite uses one transaction and a failed
   write reloads the durable state. See `docs/persistence-integrity.md`.
-- **Dependency advisory exception:** `.cargo/audit.toml` temporarily ignores
-  `RUSTSEC-2026-0215` (`smallstr` unmaintained, informational only) while Yrs
-  still depends on it; upstream tracks the migration at
-  <https://github.com/y-crdt/y-crdt/issues/755>. Remove the entry when Yrs
-  updates.
+- **Dependency advisory exceptions:** `.cargo/audit.toml` temporarily ignores
+  informational unmaintained advisories tracked upstream:
+  `RUSTSEC-2026-0215` (`smallstr`, pulled by Yrs; issue
+  <https://github.com/y-crdt/y-crdt/issues/755>) and
+  `RUSTSEC-2026-0370`/`0371`/`0372` (`zvariant`/`zbus_names`/`zvariant_derive`,
+  pulled by upstream `accesskit_unix` while it uses zbus 5; issue
+  <https://github.com/AccessKit/accesskit/issues/881>, also ignored upstream
+  in PR 834). Remove each entry when its upstream dependency migrates.
 - **Webhooks:** reject private/loopback/link-local HTTPS targets and resolve
   the destination before delivery. See `docs/security-hardening.md`.
 - **Review response:** `docs/review-response.md` maps every review finding

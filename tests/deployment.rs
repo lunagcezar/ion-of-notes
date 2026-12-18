@@ -104,19 +104,35 @@ fn toolchain_and_update_automation_are_pinned() {
 }
 
 #[test]
-fn yrs_uses_the_registry_and_tracks_the_advisory_exception() {
+fn upstream_dependencies_track_their_advisory_exceptions() {
     let cargo = read("Cargo.toml");
     assert!(cargo.contains("yrs = \"0.28.2\""));
     assert!(!cargo.contains("vendor/yrs"));
+    assert!(!cargo.contains("nexaccess"));
+    assert!(!cargo.contains("[patch.crates-io]"));
     let audit = read(".cargo/audit.toml");
-    assert!(audit.contains("RUSTSEC-2026-0215"));
+    for id in [
+        "RUSTSEC-2026-0215",
+        "RUSTSEC-2026-0370",
+        "RUSTSEC-2026-0371",
+        "RUSTSEC-2026-0372",
+    ] {
+        assert!(audit.contains(id), "missing audit exception {id}");
+    }
     assert!(audit.contains("y-crdt/y-crdt/issues/755"));
+    assert!(audit.contains("AccessKit/accesskit/issues/881"));
     let dockerfile = read("Dockerfile");
     assert!(!dockerfile.contains("vendor/yrs"));
     let gitlab = read(".gitlab-ci.yml");
     assert!(!gitlab.contains("vendor/yrs"));
+    assert!(!gitlab.contains("vendor/nexaccess-notices"));
     let release = read(".github/workflows/release.yml");
     assert!(!release.contains("vendor/yrs"));
+    assert!(
+        !std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
+            .join("vendor/nexaccess-notices")
+            .exists()
+    );
 }
 
 #[test]

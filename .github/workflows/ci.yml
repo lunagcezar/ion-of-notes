@@ -95,4 +95,4 @@ jobs:
         uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          ignore: RUSTSEC-2026-0215
+          ignore: RUSTSEC-2026-0215,RUSTSEC-2026-0370,RUSTSEC-2026-0371,RUSTSEC-2026-0372

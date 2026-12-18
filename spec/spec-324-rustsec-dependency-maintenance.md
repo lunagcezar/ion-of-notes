@@ -2,7 +2,10 @@
 
 > **Update (2026-12-18):** Spec 326 removed the vendored Yrs copy and returned
 > to crates.io `yrs` 0.28.2 with a documented `RUSTSEC-2026-0215` exception
-> tracked in upstream issue #755. The vendor notes below are historical.
+> tracked in upstream issue #755. Spec 327 removed the nexaccess Git override
+> and its notice copies, returning `accesskit_unix` to crates.io with the three
+> informational zbus 5 exceptions tracked upstream in issue #881. The vendor
+> notes below are historical.
 
 Address the advisory warnings observed after spec 323. Use the Cargo Audit
 output from the GitLab Linux image and the locked dependency graph as evidence.
