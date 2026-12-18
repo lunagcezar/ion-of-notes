@@ -2100,6 +2100,22 @@ fn execute_plan_uses_patch_for_one_page_and_put_for_replace() {
 }
 
 #[test]
+fn primary_action_buttons_share_one_pill_style() {
+    let controls = include_str!("../src/ui/widgets/controls.rs");
+    assert!(!controls.contains("PrimaryPill"));
+    assert!(controls.contains("ButtonStyle::Primary"));
+    let widgets = include_str!("../src/ui/widgets.rs");
+    assert!(widgets.contains("RADIUS_PILL"));
+    for page in [
+        include_str!("../src/ui/dialogs/settings_pages/people.rs"),
+        include_str!("../src/ui/dialogs/settings_pages/workspace.rs"),
+        include_str!("../src/ui/dialogs/settings_pages/dictionaries.rs"),
+    ] {
+        assert!(!page.contains("PrimaryPill"));
+    }
+}
+
+#[test]
 fn pending_edits_bounds_continuous_typing_with_a_max_hold() {
     let mut pending = PendingEdits::new(1.0);
     pending.observe(

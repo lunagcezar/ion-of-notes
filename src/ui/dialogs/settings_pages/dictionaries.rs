@@ -21,7 +21,7 @@ pub(in crate::ui::dialogs) fn render_dictionaries(
             crate::ui::widgets::action_button(
                 ui,
                 &crate::i18n::ui_text("Add dictionary…"),
-                crate::ui::widgets::ButtonStyle::PrimaryPill,
+                crate::ui::widgets::ButtonStyle::Primary,
                 Some(egui_material_icons::icons::ICON_ADD),
                 palette,
             )

@@ -418,7 +418,7 @@ fn render_sidebar_presets(
                 && action_button(
                     ui,
                     &ui_text("New tab"),
-                    ButtonStyle::PrimaryPill,
+                    ButtonStyle::Primary,
                     Some(ICON_ADD),
                     palette,
                 )

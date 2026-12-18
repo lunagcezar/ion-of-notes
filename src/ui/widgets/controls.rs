@@ -149,7 +149,6 @@ pub(in crate::ui) enum ButtonStyle {
     Small,
     Danger,
     Primary,
-    PrimaryPill,
     Dropdown(Option<f32>),
 }
 
@@ -230,7 +229,7 @@ fn button_with_detail(
         TAB_BUTTON_PAD_Y,
     };
     let compact = matches!(style, ButtonStyle::Small | ButtonStyle::Danger);
-    let primary = matches!(style, ButtonStyle::Primary | ButtonStyle::PrimaryPill);
+    let primary = matches!(style, ButtonStyle::Primary);
     let selected = matches!(
         style,
         ButtonStyle::Tab(true) | ButtonStyle::AnimatedTab { selected: true, .. }
@@ -337,7 +336,7 @@ fn button_with_detail(
         }
         let radius = if matches!(
             style,
-            ButtonStyle::Tab(_) | ButtonStyle::AnimatedTab { .. } | ButtonStyle::PrimaryPill
+            ButtonStyle::Tab(_) | ButtonStyle::AnimatedTab { .. } | ButtonStyle::Primary
         ) {
             (height / 2.0) as u8
         } else {

@@ -203,7 +203,7 @@ pub(super) fn primary_button_auto(label: &str, palette: &Palette) -> egui::Butto
     )
     .fill(palette.accent)
     .min_size(Vec2::new(0.0, 28.0))
-    .corner_radius(CornerRadius::same(ROW_RADIUS))
+    .corner_radius(CornerRadius::same(crate::ui::constants::RADIUS_PILL))
 }
 
 /// Quiet secondary action: no frame, muted ink.

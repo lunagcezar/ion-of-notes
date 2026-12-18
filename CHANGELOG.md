@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 332: Standardize primary action buttons on one shared pill style and radius across settings and dialog helpers.
+
 - Spec 331: Sort bundled and custom spellcheck dictionary lists alphabetically by display name in preferences and dictionary settings.
 
 - Spec 330: Restore spellcheck by enabling the bundled dictionary for the interface language on first use or legacy migration and resolving packaged `vendor/dictionaries` beside the executable.
