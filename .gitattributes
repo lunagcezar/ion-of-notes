@@ -1,0 +1,2 @@
+# Keep byte-for-byte upstream dictionaries, including their license texts.
+vendor/dictionaries/** -text

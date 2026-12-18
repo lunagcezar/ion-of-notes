@@ -133,6 +133,7 @@ pub(crate) const DIALOG_RADIUS: u8 = 10;
 pub(crate) const FORM_DIALOG_INSET: f32 = SPACE_24;
 pub(crate) const ACCOUNT_CONFIRMATION_WIDTH: f32 = 360.0;
 pub(crate) const DICTIONARY_DIALOG_WIDTH: f32 = 420.0;
+pub(crate) const DICTIONARY_PICKER_MAX_HEIGHT: f32 = 320.0;
 pub(crate) const DIALOG_INSET: f32 = 40.0;
 
 // ---- Content page and breadcrumbs ----------------------------------------

@@ -1,0 +1,764 @@
+{
+  "upstream": {
+    "repository": "https://github.com/wooorm/dictionaries",
+    "revision": "8cfea406b505e4d7df52d5a19bce525df98c54ab"
+  },
+  "dictionaries": [
+    {
+      "locale": "ca",
+      "name": "Catalan",
+      "path": "ca",
+      "upstream_path": "dictionaries/ca",
+      "package": "dictionary-ca",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1)",
+      "sha256": {
+        "index.aff": "bfc7d8412c9450ec63e00d13f2153191a11d04868b14d51cf6c50eace71efdb2",
+        "index.dic": "e272aeff4b2d1a92b428a22b52c685292d04936e34dfe7786e27539175cbef2e",
+        "license": "0287b97b6dc8932f58d8d91dc8364aa0be78d6800517875a76624af7cc92782b"
+      }
+    },
+    {
+      "locale": "ca-valencia",
+      "name": "Catalan (Valencia)",
+      "path": "ca-valencia",
+      "upstream_path": "dictionaries/ca-valencia",
+      "package": "dictionary-ca-valencia",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1)",
+      "sha256": {
+        "index.aff": "b4c50941df5a8e3116b706ceb6010b09a8e6b15a99e20c4f281fcbee2d2544e4",
+        "index.dic": "80ada66b789096a526ab05d106e4658cd39bcc2c4442c4c893051bf4e8fa514c",
+        "license": "0287b97b6dc8932f58d8d91dc8364aa0be78d6800517875a76624af7cc92782b"
+      }
+    },
+    {
+      "locale": "da",
+      "name": "Danish",
+      "path": "da",
+      "upstream_path": "dictionaries/da",
+      "package": "dictionary-da",
+      "version": "6.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "cb5ef704de0ab8575c883c97981d5d242260c7ebe47b28c15c205443aca15976",
+        "index.dic": "9a12345e1881c96f18cc460dbd062e47509571d5f2a2a9bf041da169856dc19e",
+        "license": "ef2785b76dbcb1d0b620435158624a9002b995ee4521cf5d41b055e29eb9d1af"
+      }
+    },
+    {
+      "locale": "de-AT",
+      "name": "German (Austria)",
+      "path": "de-AT",
+      "upstream_path": "dictionaries/de-AT",
+      "package": "dictionary-de-at",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR GPL-3.0)",
+      "sha256": {
+        "index.aff": "04ebc966a0b1130d8fc62886bb801e77bf7d6a11accf205954c364d3c0c68864",
+        "index.dic": "02cbbeb74af85497b861b5782413b6c8c8ffab5c9423ef2e92265599b9359870",
+        "license": "03abf202c6e207d41f054083cafccbb174a30f6b330ea8dba3aeef0a279cb83e"
+      }
+    },
+    {
+      "locale": "de-CH",
+      "name": "German (Switzerland)",
+      "path": "de-CH",
+      "upstream_path": "dictionaries/de-CH",
+      "package": "dictionary-de-ch",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR GPL-3.0)",
+      "sha256": {
+        "index.aff": "11d773a903ece02c71b5094d71dcf3afe27cad0383cfe063fddbde26b8443785",
+        "index.dic": "abb1abcc1951abba255d4e6289e5d44293338ae29d1331dea16c75bd89a43e1c",
+        "license": "03abf202c6e207d41f054083cafccbb174a30f6b330ea8dba3aeef0a279cb83e"
+      }
+    },
+    {
+      "locale": "de-DE",
+      "name": "German",
+      "path": "de-DE",
+      "upstream_path": "dictionaries/de",
+      "package": "dictionary-de",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR GPL-3.0)",
+      "sha256": {
+        "index.aff": "57fdd1b16aac2131003c91e0cf2a488becb970382a402a9ce089307301cb3ef0",
+        "index.dic": "b5c781a0cf6f285fb6b9b8ab02fbea104b987104a1efdda8a835837e89e3ec77",
+        "license": "03abf202c6e207d41f054083cafccbb174a30f6b330ea8dba3aeef0a279cb83e"
+      }
+    },
+    {
+      "locale": "el",
+      "name": "Greek",
+      "path": "el",
+      "upstream_path": "dictionaries/el",
+      "package": "dictionary-el",
+      "version": "4.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "5d2e3580af6d3523ac4470335a4b05968e59dddc58e1a7f2b260c81342e80063",
+        "index.dic": "f08daefb302600beb1b345e4fd77f4ecf6617aa080a72efe6ae7eec0ad5b2ac7",
+        "license": "53970cbce0276c3cc4ba4fff842789e95fb167458d257568faa0ff5f68ffe61a"
+      }
+    },
+    {
+      "locale": "el-polyton",
+      "name": "Greek (Polyton)",
+      "path": "el-polyton",
+      "upstream_path": "dictionaries/el-polyton",
+      "package": "dictionary-el-polyton",
+      "version": "2.0.0",
+      "license": "GPL-3.0",
+      "sha256": {
+        "index.aff": "e734b5c534d9f5f48fc9edce2e75ac695b3620ebd1f9817cd43fda887f81107f",
+        "index.dic": "2368557909c26a368234623c199a70f4322e62a4c933dd32da43cb55bb26efa8",
+        "license": "702981347ca9ac2e660915a28627cd7a0388e7ce7b45a00500611867ca13493b"
+      }
+    },
+    {
+      "locale": "en-AU",
+      "name": "English (Australia)",
+      "path": "en-AU",
+      "upstream_path": "dictionaries/en-AU",
+      "package": "dictionary-en-au",
+      "version": "3.0.0",
+      "license": "(MIT AND BSD)",
+      "sha256": {
+        "index.aff": "8ae1f19d4840d957728ad90555d5a8dff6cc5c046279c95ff0c00fc0a0136c7b",
+        "index.dic": "aa07c46571f306b79fc1bc534357ed357af15687381b26f891ba66e8a2caed89",
+        "license": "510a37a13ae92cd25989211834b342747d6b96bceb80c48301e4d15142fd6d0a"
+      }
+    },
+    {
+      "locale": "en-CA",
+      "name": "English (Canada)",
+      "path": "en-CA",
+      "upstream_path": "dictionaries/en-CA",
+      "package": "dictionary-en-ca",
+      "version": "3.0.0",
+      "license": "(MIT AND BSD)",
+      "sha256": {
+        "index.aff": "8ae1f19d4840d957728ad90555d5a8dff6cc5c046279c95ff0c00fc0a0136c7b",
+        "index.dic": "53096689870246a78fa408b1e7a8c49bc140bd466a84a384cfb509445fff7173",
+        "license": "5df9138713211272cc2da7e8595cf5898f4b9793fb67eb6ebff494de4052fdd6"
+      }
+    },
+    {
+      "locale": "en-GB",
+      "name": "English (United Kingdom)",
+      "path": "en-GB",
+      "upstream_path": "dictionaries/en-GB",
+      "package": "dictionary-en-gb",
+      "version": "3.0.0",
+      "license": "(MIT AND BSD)",
+      "sha256": {
+        "index.aff": "8ae1f19d4840d957728ad90555d5a8dff6cc5c046279c95ff0c00fc0a0136c7b",
+        "index.dic": "869fe17ba4ee4b5401c60a666ee2d6a3dcc237f460b7294435df1cc6a799aa57",
+        "license": "81b644347b40804c25811267efbea024a30b2bb1642fefa9c9c50f7b0bbcb67f"
+      }
+    },
+    {
+      "locale": "en-US",
+      "name": "English",
+      "path": "en-US",
+      "upstream_path": "dictionaries/en",
+      "package": "dictionary-en",
+      "version": "4.0.0",
+      "license": "(MIT AND BSD)",
+      "sha256": {
+        "index.aff": "8ae1f19d4840d957728ad90555d5a8dff6cc5c046279c95ff0c00fc0a0136c7b",
+        "index.dic": "f0b1a234bd178bdd01875b2a392a9647f888b8fe879f79c52aae62c2759b3647",
+        "license": "2a7e8d8ae9e8facc84818546ae2a8d83aec5e9c80a675ff789acd1c338b53b3d"
+      }
+    },
+    {
+      "locale": "en-ZA",
+      "name": "English (South Africa)",
+      "path": "en-ZA",
+      "upstream_path": "dictionaries/en-ZA",
+      "package": "dictionary-en-za",
+      "version": "3.0.0",
+      "license": "LGPL-2.1",
+      "sha256": {
+        "index.aff": "d39436eedc236c02e5d2b904352a51c487e421ca33e803f500713b5a21c007d1",
+        "index.dic": "cde2b8460049ec0f87933f56b20396fbb693e322f852b4878706eb5b2acfd768",
+        "license": "15f9c6bc800d53d7b6be0b659f326096533fbf0182209d2e5d9212987f681521"
+      }
+    },
+    {
+      "locale": "eo",
+      "name": "Esperanto",
+      "path": "eo",
+      "upstream_path": "dictionaries/eo",
+      "package": "dictionary-eo",
+      "version": "2.0.0",
+      "license": "GPL-2.0",
+      "sha256": {
+        "index.aff": "a668bb25baccb39a758692a94325c47195a70fe723fe9875d1b3a3b4545412a5",
+        "index.dic": "75b09812254cd6b49c2849ed3b92f1c252117906f5a2ce281d25e1798c437ac1",
+        "license": "e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4"
+      }
+    },
+    {
+      "locale": "es",
+      "name": "Spanish",
+      "path": "es",
+      "upstream_path": "dictionaries/es",
+      "package": "dictionary-es",
+      "version": "4.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "892039d59db11d747061b81c3a92a52d48ba0e055b5835af1943cbd3c2fba85b",
+        "index.dic": "907f786a8ceb3456722b20ad91dd4dbe99c5c16e45015ea63155e36f26b06d2c",
+        "license": "a21581497f07b5e550e438d26890ea2b1704492357de67740613bd589b1c652a"
+      }
+    },
+    {
+      "locale": "es-AR",
+      "name": "Spanish (Argentina)",
+      "path": "es-AR",
+      "upstream_path": "dictionaries/es-AR",
+      "package": "dictionary-es-ar",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "9d210c1a32da44bf8a0baa992c2bf3e9ae4730beb392c5e7e948948b48ff5474",
+        "index.dic": "f4c9cd45bd56ad670200798f271a33360692ab29bdbc15661ac98fedc03ef714",
+        "license": "8ccf2973df0d0c75eebe90ec9b47f1abe5763ed46561329ee52127bfc2c8b1e9"
+      }
+    },
+    {
+      "locale": "es-BO",
+      "name": "Spanish (Bolivia)",
+      "path": "es-BO",
+      "upstream_path": "dictionaries/es-BO",
+      "package": "dictionary-es-bo",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "8096a7bdd06aec4fdfab48586d0703da445eda8aaf9398bd210a96b3759f6d4e",
+        "license": "6d3231b1c88af0607e6d82cf959933f8f5af3dc82075e06c932fee2cf8cdaf54"
+      }
+    },
+    {
+      "locale": "es-CL",
+      "name": "Spanish (Chile)",
+      "path": "es-CL",
+      "upstream_path": "dictionaries/es-CL",
+      "package": "dictionary-es-cl",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "e52d2a4c4cefdd1a5fab9e66f13a13e2af7f41078781cf0b59bc2f285e90063a",
+        "license": "d19c9f3b0196311bcf0afcb2fdd6d65251911da6af4533d3ddd5d7c2006d70e1"
+      }
+    },
+    {
+      "locale": "es-CO",
+      "name": "Spanish (Colombia)",
+      "path": "es-CO",
+      "upstream_path": "dictionaries/es-CO",
+      "package": "dictionary-es-co",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "4dc9ddafc140e0fc27a40fe808ff3d77138e12bf3db5748832f03d780aadecfa",
+        "index.dic": "3fbc134bbdd2c6724e6f8cc5375bdaef05b33e59aefb007a2ed1864b5a4f6d8e",
+        "license": "9220057fa1d872f6ffeea65f7cbf4d9ecc69bc9b276771f6eb77cf8dbdf41d2b"
+      }
+    },
+    {
+      "locale": "es-CR",
+      "name": "Spanish (Costa Rica)",
+      "path": "es-CR",
+      "upstream_path": "dictionaries/es-CR",
+      "package": "dictionary-es-cr",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "9e5f628c5e43cc185530f788e6ae25407ab1eae9b8dfae291f61b31517d25b57",
+        "license": "309859a7f9926d31266855fcdd15a3571d4a41d8e2fec1bee0c4af3441ace472"
+      }
+    },
+    {
+      "locale": "es-CU",
+      "name": "Spanish (Cuba)",
+      "path": "es-CU",
+      "upstream_path": "dictionaries/es-CU",
+      "package": "dictionary-es-cu",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "277f32d936d004ab345d6c0c35bc21455fb0451fe395ebe9a7e085588a1f34be",
+        "license": "f5155ed6464618a9d336976781dded6f04361b3caa88d054821c571f9737ec66"
+      }
+    },
+    {
+      "locale": "es-DO",
+      "name": "Spanish (Dominican Republic)",
+      "path": "es-DO",
+      "upstream_path": "dictionaries/es-DO",
+      "package": "dictionary-es-do",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "4ff3ecbe2087bc139e4b1e9580a0d1e28a5a875c85895ac48ac998612446e5ba",
+        "license": "c1faefb4cdc9c64b0b7c1c63b5de7d01b511f8a741ce7da8f018e2c567dd4adc"
+      }
+    },
+    {
+      "locale": "es-EC",
+      "name": "Spanish (Ecuador)",
+      "path": "es-EC",
+      "upstream_path": "dictionaries/es-EC",
+      "package": "dictionary-es-ec",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "05f56b308775ed9320f50e7107148385a7ded87dcb18d96c9dacba11817c6337",
+        "license": "961383e65a6d7f4f3264111860c09af96878f7b10ff9e09f872cd3e6bf5a207b"
+      }
+    },
+    {
+      "locale": "es-GT",
+      "name": "Spanish (Guatemala)",
+      "path": "es-GT",
+      "upstream_path": "dictionaries/es-GT",
+      "package": "dictionary-es-gt",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "c8bdd478feef7731fa0e6c8f029ec6a62e7b32488c0d976e3b0edbcbbf4dd4e2",
+        "index.dic": "674714464aae795aaaf442a0b08cfef2a178e08c6e6313160bc32df96bf4de6a",
+        "license": "16f6d22f0001197ef3c74ed77811c1d55b1c93256561fd6e78d2928e25eb7df2"
+      }
+    },
+    {
+      "locale": "es-HN",
+      "name": "Spanish (Honduras)",
+      "path": "es-HN",
+      "upstream_path": "dictionaries/es-HN",
+      "package": "dictionary-es-hn",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "9364e9c6d3d76793f502669e250338b257054ee0b37cb392aca0abe66381444b",
+        "license": "4920441e227db1041cbc246bb6c3c7cfd87152bc49d2f4eb3e9e75f32ba24b25"
+      }
+    },
+    {
+      "locale": "es-MX",
+      "name": "Spanish (Mexico)",
+      "path": "es-MX",
+      "upstream_path": "dictionaries/es-MX",
+      "package": "dictionary-es-mx",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "4dc9ddafc140e0fc27a40fe808ff3d77138e12bf3db5748832f03d780aadecfa",
+        "index.dic": "bfb17f2e285505fbe7a2d8c1785906e7ed2cd7f6fd6182afb9d8ac0e7e16d202",
+        "license": "6292642265f1e6e105550e1212c5931b9d106480a370868e95620faaa5848495"
+      }
+    },
+    {
+      "locale": "es-NI",
+      "name": "Spanish (Nicaragua)",
+      "path": "es-NI",
+      "upstream_path": "dictionaries/es-NI",
+      "package": "dictionary-es-ni",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "7ab17d5634d2e1bf4f9e7b4d124eb0c69079d61bf9590818a8dac2e8b7192337",
+        "license": "e6f2c46e06b0fee4024a6eb44b3a31142e552b59b649f6c22326f1df48eae721"
+      }
+    },
+    {
+      "locale": "es-PA",
+      "name": "Spanish (Panama)",
+      "path": "es-PA",
+      "upstream_path": "dictionaries/es-PA",
+      "package": "dictionary-es-pa",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "6ff67ff57bfed406a740815a7f1f58deeea0a88262b60e555b7442830b4334e7",
+        "license": "1c3958f0d749c90877705c6d62dca16aace5bb81b8771e4fa438e2148c536215"
+      }
+    },
+    {
+      "locale": "es-PE",
+      "name": "Spanish (Peru)",
+      "path": "es-PE",
+      "upstream_path": "dictionaries/es-PE",
+      "package": "dictionary-es-pe",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "4dc9ddafc140e0fc27a40fe808ff3d77138e12bf3db5748832f03d780aadecfa",
+        "index.dic": "ef7bcc2f62bfa4de1a6266ba4dd8a0d2f65b22e005a3946d9572fb7fcbbbc6f9",
+        "license": "77948a170352cd29abd04e63daa91149907c0704af882c779a69b71e01358047"
+      }
+    },
+    {
+      "locale": "es-PH",
+      "name": "Spanish (Philippines)",
+      "path": "es-PH",
+      "upstream_path": "dictionaries/es-PH",
+      "package": "dictionary-es-ph",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "459fcfa76382eb2333a3c2833053b3c37bb92345add3f8ad61e94e4413402c40",
+        "index.dic": "7655fb1ed746387c92f69e41fefad229c0c8715154606c673fb38a6de958c588",
+        "license": "1deef2b8a2331faf3c6462e552a7403bf216f7689b7c8414324dff5da343dc46"
+      }
+    },
+    {
+      "locale": "es-PR",
+      "name": "Spanish (Puerto Rico)",
+      "path": "es-PR",
+      "upstream_path": "dictionaries/es-PR",
+      "package": "dictionary-es-pr",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "7da63fd40658d0487862db0da3b42bf3046322eb68390ff123595d14732bfde4",
+        "license": "9620457e871cee7ec84db935907cee525f49f0a84d693655b2877ec5d2bbed0b"
+      }
+    },
+    {
+      "locale": "es-PY",
+      "name": "Spanish (Paraguay)",
+      "path": "es-PY",
+      "upstream_path": "dictionaries/es-PY",
+      "package": "dictionary-es-py",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "3bcce5995c0f3382ded300ceb9a0fd48b47e04fb1bc516d8a0f42dc3934457eb",
+        "license": "ebc2dfe48b05e46a62ba6a15ca554fffbfbdf11eb18b05060e6bfd800c2ae6c5"
+      }
+    },
+    {
+      "locale": "es-SV",
+      "name": "Spanish (El Salvador)",
+      "path": "es-SV",
+      "upstream_path": "dictionaries/es-SV",
+      "package": "dictionary-es-sv",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "7642f7cb031166ae3960e2354f98c80ab7511c57690d0c9a43ca70a4ac28672d",
+        "license": "9da80bea94cd60fd3a7b5b95d83ded49f409546fa3b5ff88a797355ea63ca578"
+      }
+    },
+    {
+      "locale": "es-US",
+      "name": "Spanish (United States of America)",
+      "path": "es-US",
+      "upstream_path": "dictionaries/es-US",
+      "package": "dictionary-es-us",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "459fcfa76382eb2333a3c2833053b3c37bb92345add3f8ad61e94e4413402c40",
+        "index.dic": "37e8e1cb67121f37a622fc559ffb80bab26144883bf723bbfe184e8645215dc0",
+        "license": "51e08ed1037e3db5dbb372fde3e7749727cf2424635e9250a4469a8d5ffd8077"
+      }
+    },
+    {
+      "locale": "es-UY",
+      "name": "Spanish (Uruguay)",
+      "path": "es-UY",
+      "upstream_path": "dictionaries/es-UY",
+      "package": "dictionary-es-uy",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "7b52471a40dde29f06dc5ca5071fd4124225ad1dedaaaa932009eb4acc4e1bb7",
+        "index.dic": "8ed4cc0c6a95dca239312a99b21d860c0c6cc93e5ad70f44cf34ec6cf8970a8a",
+        "license": "6c7e32822f8d8ee95187fd769c334714a5489e26a0ea01b825e1b4287ffa0420"
+      }
+    },
+    {
+      "locale": "es-VE",
+      "name": "Spanish (Venezuela)",
+      "path": "es-VE",
+      "upstream_path": "dictionaries/es-VE",
+      "package": "dictionary-es-ve",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "4dc9ddafc140e0fc27a40fe808ff3d77138e12bf3db5748832f03d780aadecfa",
+        "index.dic": "1a855f3a06e48a341f4d509729cfd65a309bf544d90faef67499071226f482de",
+        "license": "1f3804889644c810fa13561417dac5fb1fe6b5477cc45ba2b44f36bb718193ae"
+      }
+    },
+    {
+      "locale": "fr",
+      "name": "French",
+      "path": "fr",
+      "upstream_path": "dictionaries/fr",
+      "package": "dictionary-fr",
+      "version": "3.0.0",
+      "license": "MPL-2.0",
+      "sha256": {
+        "index.aff": "05a735d34c912e4e381ff08ee7c747923ccf5cf9dca81d8467982fa1ca51c2b7",
+        "index.dic": "984e933237bc1224a48f42828233be9b03228260ef67aa8e2bdddcd03a26230d",
+        "license": "0c785aebc7aae8aa00b8163e9b3219a8785a9900b71e85475204e48a5651ced4"
+      }
+    },
+    {
+      "locale": "gl",
+      "name": "Galician",
+      "path": "gl",
+      "upstream_path": "dictionaries/gl",
+      "package": "dictionary-gl",
+      "version": "3.0.0",
+      "license": "GPL-3.0",
+      "sha256": {
+        "index.aff": "e2abc4122548c5f9e914fbbbcbebad3486b1492ac352fef72b95be93e32a0617",
+        "index.dic": "ca5f8d735a13225c1dabab042ddac8c58fd5e820ffba807ba8024d0fa0a68170",
+        "license": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+      }
+    },
+    {
+      "locale": "ia",
+      "name": "Interlingua",
+      "path": "ia",
+      "upstream_path": "dictionaries/ia",
+      "package": "dictionary-ia",
+      "version": "2.0.0",
+      "license": "GPL-3.0",
+      "sha256": {
+        "index.aff": "08fa657fc641f6b2db0e9179d4219a14a0e7091a23471b794a5c5e9805283d18",
+        "index.dic": "22ee44726f058c904541b83db9bc3f4652e51186188fadd475619e3a596ada47",
+        "license": "6aa5a02caa670f3073868d681dd9626ab69c21a3f54426d317c97be677a2295f"
+      }
+    },
+    {
+      "locale": "la",
+      "name": "Latin",
+      "path": "la",
+      "upstream_path": "dictionaries/la",
+      "package": "dictionary-la",
+      "version": "2.0.0",
+      "license": "GPL-2.0",
+      "sha256": {
+        "index.aff": "6d78952f21ddd6158227544d573958a3d05b759c6219a2e1ac924daf24210e71",
+        "index.dic": "8e0910e623800110cf9cc70b6adaea813857d02916b7c9a7dd9d9e9dd72a98ef",
+        "license": "2a1c6cdc97e95d92c8c9efee32d4e08224bc87549abb52f1eeec66684ecd4f72"
+      }
+    },
+    {
+      "locale": "nb",
+      "name": "Norwegian Bokmål",
+      "path": "nb",
+      "upstream_path": "dictionaries/nb",
+      "package": "dictionary-nb",
+      "version": "3.0.0",
+      "license": "GPL-2.0",
+      "sha256": {
+        "index.aff": "515a1e5f32ffa555d253c827830420dc5bb1d9a59ea9f720729acb0874c6a8c3",
+        "index.dic": "e97fdf7f441b3c46e1d0761a8ad25fa1883d0977d70ea8cb04751cb1c47fa10e",
+        "license": "583b1f60fd05cd7dec21293ebfb1f9f1d5b50d217521ef4f76287b50f2824770"
+      }
+    },
+    {
+      "locale": "nn",
+      "name": "Norwegian Nynorsk",
+      "path": "nn",
+      "upstream_path": "dictionaries/nn",
+      "package": "dictionary-nn",
+      "version": "3.0.0",
+      "license": "GPL-2.0",
+      "sha256": {
+        "index.aff": "e50821655063f5680a3e4cf775b0a69c87de74bd6d2bbbb5da14ff8de4633beb",
+        "index.dic": "eaf1dc7ee7c848358df9aa231640b054ca4e388f2a870185528e4b229626faa6",
+        "license": "85fbc8cb7925ce44e34d5c6a96abf2a8a45c4a66ab542044a6c827a44af9c526"
+      }
+    },
+    {
+      "locale": "pt-BR",
+      "name": "Portuguese",
+      "path": "pt-BR",
+      "upstream_path": "dictionaries/pt",
+      "package": "dictionary-pt",
+      "version": "4.0.0",
+      "license": "(LGPL-3.0 OR MPL-2.0)",
+      "sha256": {
+        "index.aff": "a9f3621b94eb4d6838474bf9982027758e77dcb248815f49409b1a4a477dbd27",
+        "index.dic": "32e2edd83541d58613bcc83ef731a79aadf85ed57e977a16c6b5f711a7a36cee",
+        "license": "bb064f3db7ba5f5536da7d079773f692c5f928822e8aebc3d78259ff6cceb9e5"
+      }
+    },
+    {
+      "locale": "pt-PT",
+      "name": "Portuguese (Portugal)",
+      "path": "pt-PT",
+      "upstream_path": "dictionaries/pt-PT",
+      "package": "dictionary-pt-pt",
+      "version": "2.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "975a209fcc892cb382fa5f34a28c391a39668661ce373ae071287809c5fcae24",
+        "index.dic": "fcac21564163586df74ba88cde362bb75560548b35bcaa780558c8f97f43de04",
+        "license": "a5d807381c41a7186b235f17cdf472f53d83831cb05a2bae3c44581cc818570c"
+      }
+    },
+    {
+      "locale": "ro",
+      "name": "Romanian",
+      "path": "ro",
+      "upstream_path": "dictionaries/ro",
+      "package": "dictionary-ro",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
+      "sha256": {
+        "index.aff": "3ee127a667bdec829faee546ae32033e8f10f7c63117f9b572ef03ad9df2b76b",
+        "index.dic": "c26a9356f598a0ae89e7be650f6bdd9ba70acce66b41d7ab14c0c68639b6ed33",
+        "license": "854c3b7e6575da37d066d5a09945af336a8ecc62c5e3c1049e97504dc67cbd81"
+      }
+    },
+    {
+      "locale": "ru",
+      "name": "Russian",
+      "path": "ru",
+      "upstream_path": "dictionaries/ru",
+      "package": "dictionary-ru",
+      "version": "3.0.0",
+      "license": "BSD-3-Clause",
+      "sha256": {
+        "index.aff": "38ce7d4af78e211e9bafe4bf7e3d6a2c420591136cb738ec6648f8fdf6524cd7",
+        "index.dic": "f6047416a0204adbecf3a451b874ec8a97ee37e2cbc714466ef04d8dbcc0d6fc",
+        "license": "262af2f6ad70a61e5ee1332ff44fa8ee50edca819cf33207d8ad6ba6a0c9be52"
+      }
+    },
+    {
+      "locale": "sr",
+      "name": "Serbian",
+      "path": "sr",
+      "upstream_path": "dictionaries/sr",
+      "package": "dictionary-sr",
+      "version": "4.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1 OR CC-BY-SA-3.0)",
+      "sha256": {
+        "index.aff": "10e11edbd55742975f0720b26a2b6669187e9b91fabc5063ee81f0db2f73279f",
+        "index.dic": "8bdbbe464f20a5a600ccad1ff0257883c42bb6170a55440d45b4b39e002f433a",
+        "license": "272cfe7e4b339cbad1750806139576f062f9dbb8a966a55acd3d8700c51daeca"
+      }
+    },
+    {
+      "locale": "sr-Latn",
+      "name": "Serbian (Latin script)",
+      "path": "sr-Latn",
+      "upstream_path": "dictionaries/sr-Latn",
+      "package": "dictionary-sr-latn",
+      "version": "4.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1 OR CC-BY-SA-3.0)",
+      "sha256": {
+        "index.aff": "9112fdbd53c8a20ac06397e736884450d61df0c6c5be6f5512210ed58229f939",
+        "index.dic": "a41302b3e707c7a344560bc7df6db739db254f87be0442108a68f4ed2a34782d",
+        "license": "8f0c179268ac54bdbd9d2096eacde31aaf74383c02b50b3a99e71b4ebfc2611f"
+      }
+    },
+    {
+      "locale": "sv",
+      "name": "Swedish",
+      "path": "sv",
+      "upstream_path": "dictionaries/sv",
+      "package": "dictionary-sv",
+      "version": "4.0.0",
+      "license": "LGPL-3.0",
+      "sha256": {
+        "index.aff": "ff8ddb979daa9f128e7489ece5edd666ada7af787933221543b7cecb2b3ed478",
+        "index.dic": "540ff8d0d9b05aae66dd919625d3a0bd25026d1e157027e6602e5dd11a07b645",
+        "license": "1314b6004bff32053ca25aca5fc419e905d75a6d49f9f9825baf4f02298af6d9"
+      }
+    },
+    {
+      "locale": "sv-FI",
+      "name": "Swedish (Finland)",
+      "path": "sv-FI",
+      "upstream_path": "dictionaries/sv-FI",
+      "package": "dictionary-sv-fi",
+      "version": "2.0.0",
+      "license": "LGPL-3.0",
+      "sha256": {
+        "index.aff": "1a8fa2740a552b9d9fbc99c034d0a70eff80fa3f8a1c1603033867220220bd38",
+        "index.dic": "62874b2ca0080ae663c5e241940097161bb277e5b99bbc40f2cdda1548b38eaa",
+        "license": "1314b6004bff32053ca25aca5fc419e905d75a6d49f9f9825baf4f02298af6d9"
+      }
+    },
+    {
+      "locale": "tlh",
+      "name": "Klingon",
+      "path": "tlh",
+      "upstream_path": "dictionaries/tlh",
+      "package": "dictionary-tlh",
+      "version": "2.0.0",
+      "license": "Apache-2.0",
+      "sha256": {
+        "index.aff": "26f0ec79d36476e271496848a6453e713981bfb651ee4a51ca792426faca6b07",
+        "index.dic": "90c8fc2d019d0698a7b11455c07901b8f5e78f4eae7dda7d4416ced3d2cced2c",
+        "license": "c95bae1d1ce0235ecccd3560b772ec1efb97f348a79f0fbe0a634f0c2ccefe2c"
+      }
+    },
+    {
+      "locale": "tlh-Latn",
+      "name": "Klingon (Latin script)",
+      "path": "tlh-Latn",
+      "upstream_path": "dictionaries/tlh-Latn",
+      "package": "dictionary-tlh-latn",
+      "version": "2.0.0",
+      "license": "Apache-2.0",
+      "sha256": {
+        "index.aff": "3f2c2beb38884f725b0965340a032c134fbf11e6f0e09224fb669e1a512c7323",
+        "index.dic": "ad443c9f2c8fce9fd3474cf34084f0285f4716c9c9aa803b1f7dc63f0b424217",
+        "license": "c95bae1d1ce0235ecccd3560b772ec1efb97f348a79f0fbe0a634f0c2ccefe2c"
+      }
+    },
+    {
+      "locale": "uk",
+      "name": "Ukrainian",
+      "path": "uk",
+      "upstream_path": "dictionaries/uk",
+      "package": "dictionary-uk",
+      "version": "4.0.0",
+      "license": "GPL-3.0",
+      "sha256": {
+        "index.aff": "4243327a3aa19c6db5a4fb2e0c4e3eba6ad26e7ccb8a3f4e634c28d9a2d18956",
+        "index.dic": "48cbe32567a2c3c98f83d437bcd84ad3c11310e9df4d6c15d888b1e67654be31",
+        "license": "d62f065830aa3739cc031156b9690805c7b2e811b4a178c8b4acd8725d561c94"
+      }
+    },
+    {
+      "locale": "vi",
+      "name": "Vietnamese",
+      "path": "vi",
+      "upstream_path": "dictionaries/vi",
+      "package": "dictionary-vi",
+      "version": "3.0.0",
+      "license": "GPL-2.0",
+      "sha256": {
+        "index.aff": "0d836ebf1d4f1e9964d931fbb76464b24037b71995c73784166a07c43e2a7ae5",
+        "index.dic": "9c56725b43e66de33d28aac8e58124e38247c8b2be34a8469b3113169110256c",
+        "license": "4765f3b113b57fec3fff1d790128b4dca78069bebb156bf0e241a29cf4fe3984"
+      }
+    }
+  ]
+}

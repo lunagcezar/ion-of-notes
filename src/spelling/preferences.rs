@@ -1,6 +1,6 @@
-use super::SpellChecker;
+use super::{SpellChecker, bundled_dictionaries};
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -48,7 +48,7 @@ impl DictionarySource {
         })
     }
 
-    fn add_to(&self, checker: &mut SpellChecker) -> Result<(), String> {
+    pub(super) fn add_to(&self, checker: &mut SpellChecker) -> Result<(), String> {
         let aff = read_dictionary(&self.aff)?;
         let dic = read_dictionary(&self.dic)?;
         if aff.trim_matches('\u{feff}').trim().is_empty() {
@@ -65,9 +65,9 @@ pub struct DictionaryPreference {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
 pub struct DictionaryPreferences {
     pub entries: Vec<DictionaryPreference>,
+    bundled: BTreeSet<String>,
 }
 
 impl<'de> Deserialize<'de> for DictionaryPreferences {
@@ -75,10 +75,18 @@ impl<'de> Deserialize<'de> for DictionaryPreferences {
         #[derive(Deserialize)]
         #[serde(untagged)]
         enum SavedDictionaries {
+            Current {
+                entries: Vec<DictionaryPreference>,
+                #[serde(default)]
+                bundled: BTreeSet<String>,
+            },
             Entries(Vec<DictionaryPreference>),
             Legacy(BTreeMap<PathBuf, bool>),
         }
         let entries = match SavedDictionaries::deserialize(deserializer)? {
+            SavedDictionaries::Current { entries, bundled } => {
+                return Ok(Self { entries, bundled });
+            }
             SavedDictionaries::Entries(entries) => entries,
             SavedDictionaries::Legacy(paths) => paths
                 .into_iter()
@@ -100,11 +108,29 @@ impl<'de> Deserialize<'de> for DictionaryPreferences {
                 })
                 .collect(),
         };
-        Ok(Self { entries })
+        Ok(Self {
+            entries,
+            bundled: BTreeSet::new(),
+        })
     }
 }
 
 impl DictionaryPreferences {
+    pub fn bundled_enabled(&self, locale: &str) -> bool {
+        self.bundled.contains(locale)
+    }
+
+    pub fn set_bundled_enabled(&mut self, locale: &str, enabled: bool) -> bool {
+        if enabled {
+            bundled_dictionaries()
+                .iter()
+                .any(|item| item.locale == locale)
+                && self.bundled.insert(locale.to_owned())
+        } else {
+            self.bundled.remove(locale)
+        }
+    }
+
     /// Update an existing entry while retaining its position and enabled state.
     pub fn replace(
         &mut self,
@@ -177,7 +203,7 @@ impl DictionaryPreferences {
     }
 
     fn load_into(&self, checker: &mut SpellChecker) -> Option<String> {
-        let failures: Vec<_> = self
+        let mut failures: Vec<_> = self
             .entries
             .iter()
             .filter(|entry| entry.enabled)
@@ -189,11 +215,21 @@ impl DictionaryPreferences {
                     .map(|error| format!("{}: {error}", entry.source.name))
             })
             .collect();
+        failures.extend(
+            bundled_dictionaries()
+                .iter()
+                .filter(|item| self.bundled_enabled(&item.locale))
+                .filter_map(|item| {
+                    item.add_to(checker)
+                        .err()
+                        .map(|error| format!("{}: {error}", item.name))
+                }),
+        );
         (!failures.is_empty()).then(|| failures.join("\n"))
     }
 }
 
-fn read_dictionary(path: &Path) -> Result<String, String> {
+pub(super) fn read_dictionary(path: &Path) -> Result<String, String> {
     const MAX_BYTES: u64 = 32 * 1024 * 1024;
     let error = |error: std::io::Error| format!("{}: {error}", path.display());
     let file = std::fs::File::open(path).map_err(error)?;

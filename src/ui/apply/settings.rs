@@ -595,6 +595,12 @@ impl NotionApp {
                     self.set_device_preferences(device);
                 }
             }
+            DictionaryAction::SetBundledEnabled(locale, enabled) => {
+                let mut device = self.settings.device.clone();
+                if device.dictionaries.set_bundled_enabled(&locale, enabled) {
+                    self.set_device_preferences(device);
+                }
+            }
             DictionaryAction::Close => self.settings.dictionary_draft = None,
             DictionaryAction::Edit(draft) => self.settings.dictionary_draft = Some(draft),
             DictionaryAction::Pick(file) => {

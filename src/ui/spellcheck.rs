@@ -42,6 +42,7 @@ pub(super) enum DictionaryAction {
     Open,
     EditEntry(usize),
     Remove(usize),
+    SetBundledEnabled(String, bool),
     Close,
     Edit(DictionaryDraft),
     Pick(DictionaryFile),

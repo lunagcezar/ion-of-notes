@@ -5,6 +5,8 @@ use unicode_segmentation::UnicodeSegmentation;
 
 mod preferences;
 pub use preferences::{DictionaryPreferences, DictionarySource};
+mod bundled;
+pub use bundled::{BundledDictionary, bundled_dictionaries};
 
 #[derive(Default)]
 pub struct SpellChecker {

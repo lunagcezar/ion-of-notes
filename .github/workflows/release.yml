@@ -115,7 +115,7 @@ jobs:
       - name: Package desktop
         shell: pwsh
         run: |
-          Compress-Archive -Path target/release/ion-of-notes.exe, LICENSE `
+          Compress-Archive -Path target/release/ion-of-notes.exe, LICENSE, THIRD_PARTY_NOTICES.md, vendor/dictionaries `
             -DestinationPath "ion-of-notes-${env:GITHUB_REF_NAME}-x86_64-pc-windows-msvc.zip" -Force
 
       - name: Package server

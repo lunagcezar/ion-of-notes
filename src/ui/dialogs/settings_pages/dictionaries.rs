@@ -1,7 +1,7 @@
 //! Multi-selection and import form for local Hunspell dictionaries.
 
 use super::controls::setting_row;
-use crate::spelling::DictionaryPreferences;
+use crate::spelling::{DictionaryPreferences, bundled_dictionaries};
 use crate::ui::commands::Command;
 use crate::ui::constants::{SPACE_8, SPACE_16};
 use crate::ui::palette::Palette;
@@ -31,6 +31,7 @@ pub(in crate::ui::dialogs) fn render_dictionaries(
         commands.push(Command::Dictionary(DictionaryAction::Open));
     }
     ui.add_space(SPACE_16);
+    super::section_heading(ui, "Custom dictionaries", palette);
     if settings.device.dictionaries.entries.is_empty() {
         ui.colored_label(
             palette.muted,
@@ -71,6 +72,24 @@ pub(in crate::ui::dialogs) fn render_dictionaries(
             });
         });
     }
+    ui.add_space(SPACE_16);
+    super::section_heading(ui, "Bundled dictionaries", palette);
+    for item in bundled_dictionaries() {
+        ui.push_id(("bundled", &item.locale), |ui| {
+            let mut enabled = settings.device.dictionaries.bundled_enabled(&item.locale);
+            setting_row(ui, &item.name, &item.locale, palette, |ui| {
+                if ui
+                    .checkbox(&mut enabled, crate::i18n::ui_text("Enabled"))
+                    .changed()
+                {
+                    commands.push(Command::Dictionary(DictionaryAction::SetBundledEnabled(
+                        item.locale.clone(),
+                        enabled,
+                    )));
+                }
+            });
+        });
+    }
     for error in [
         settings.status.as_deref(),
         settings.spelling_error.as_deref(),
@@ -94,7 +113,11 @@ pub(super) fn render_dictionary_picker(
         .entries
         .iter()
         .filter(|entry| entry.enabled)
-        .count();
+        .count()
+        + bundled_dictionaries()
+            .iter()
+            .filter(|item| dictionaries.bundled_enabled(&item.locale))
+            .count();
     let label = match enabled {
         0 => "Select dictionaries".to_string(),
         1 => "1 dictionary selected".to_string(),
@@ -103,15 +126,28 @@ pub(super) fn render_dictionary_picker(
     let width = ui.available_width();
     ui.push_id(row.id, |ui| {
         crate::ui::widgets::select_popup(ui, &label, Some(width), palette, |ui| {
-            for (index, entry) in dictionaries.entries.iter_mut().enumerate() {
-                let source = &entry.source;
-                let label = if source.code.is_empty() {
-                    source.name.clone()
-                } else {
-                    format!("{} ({})", source.name, source.code)
-                };
-                ui.push_id(index, |ui| ui.checkbox(&mut entry.enabled, label));
-            }
+            crate::ui::autoscroll::ScrollArea::vertical()
+                .max_height(crate::ui::constants::DICTIONARY_PICKER_MAX_HEIGHT)
+                .show(ui, |ui| {
+                    for (index, entry) in dictionaries.entries.iter_mut().enumerate() {
+                        let source = &entry.source;
+                        let label = if source.code.is_empty() {
+                            source.name.clone()
+                        } else {
+                            format!("{} ({})", source.name, source.code)
+                        };
+                        ui.push_id(index, |ui| ui.checkbox(&mut entry.enabled, label));
+                    }
+                    for item in bundled_dictionaries() {
+                        let mut enabled = dictionaries.bundled_enabled(&item.locale);
+                        let label = format!("{} ({})", item.name, item.locale);
+                        ui.push_id(("bundled", &item.locale), |ui| {
+                            if ui.checkbox(&mut enabled, label).changed() {
+                                dictionaries.set_bundled_enabled(&item.locale, enabled);
+                            }
+                        });
+                    }
+                });
             if crate::ui::widgets::action_button(
                 ui,
                 "Add dictionary…",

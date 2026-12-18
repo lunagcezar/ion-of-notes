@@ -180,12 +180,13 @@ against local storage.
 
 ### Set up spell checking
 
-1. Get a matching Hunspell `.aff` and `.dic` pair in UTF-8 for each language
-   you want to check. Each file can be up to 32 MiB.
-2. In the desktop app, open **Settings → Features → Dictionaries** and choose
-   **Add dictionary…**. Enter a display name and language code, such as
-   `English` and `en-us`, and choose the two files. The app validates the pair
-   before enabling it. This page also lets you edit or remove dictionaries.
+1. Open **Settings → Features → Dictionaries** to browse and enable the
+   [bundled dictionaries](vendor/dictionaries/README.md).
+2. To add another language, choose **Add dictionary…** and select a matching
+   UTF-8 Hunspell `.aff` and `.dic` pair. Each file can be up to 32 MiB. Enter
+   a display name and language code, such as `English` and `en-us`. The app
+   validates the pair before enabling it. You can edit or remove your additions
+   from this page.
 3. Under **Settings → Preferences → Language and time**, open **Spellchecker
    languages** and select the dictionaries you want to use together. A word is
    accepted when any enabled dictionary recognizes it.
