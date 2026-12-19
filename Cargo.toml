@@ -131,6 +131,10 @@ winit = { version = "0.30.13", default-features = false, features = [
     "wayland-dlopen",
 ], optional = true }
 
+# Native OS credential stores: macOS Keychain and Linux/BSD Secret Service.
+[target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
+
 # Windows-only: session-file DACL and native file drag coordinates.
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = { version = "0.6.2", optional = true }

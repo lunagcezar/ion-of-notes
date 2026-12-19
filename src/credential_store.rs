@@ -1,8 +1,9 @@
 //! Credential store port for remembered remote session tokens (spec-362).
 //!
 //! The default remembers tokens in the operating system credential store when
-//! available (Windows Credential Manager on Windows); otherwise it uses a
-//! private file with the same 0600/owner-DACL protections as the session file.
+//! available (Windows Credential Manager, macOS Keychain, Linux/BSD Secret
+//! Service); otherwise it uses a private file with the same 0600/owner-DACL
+//! protections as the session file.
 
 use std::io;
 use std::path::PathBuf;
@@ -113,25 +114,157 @@ impl CredentialStore for FileCredentialStore {
     }
 
     fn delete(&self, key: &str) -> io::Result<()> {
+        if !self.path.exists() {
+            return Ok(());
+        }
         let mut map = self.read_map()?;
         map.remove(key);
+        if map.is_empty() {
+            return match std::fs::remove_file(&self.path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error),
+            };
+        }
         self.write_map(&map)
     }
 }
 
-/// System credential store: Windows Credential Manager when compiled for
-/// Windows, otherwise the private-file fallback.
-#[derive(Debug, Default, Clone)]
-pub struct SystemCredentialStore;
+/// System credential store: Windows Credential Manager on Windows, Keychain
+/// on macOS and Secret Service on other Unix desktops. Falls back to a private
+/// file when the platform store is unavailable (headless hosts, locked session,
+/// Android until Keystore is wired, or explicit opt-out).
+#[derive(Debug, Clone)]
+pub struct SystemCredentialStore {
+    fallback: PathBuf,
+}
 
 impl SystemCredentialStore {
     pub fn new() -> Self {
-        Self
+        Self {
+            fallback: Self::fallback_path(),
+        }
     }
 
-    #[cfg(not(windows))]
+    /// Use a specific fallback path (tests and injected desktop flows).
+    pub fn with_fallback(fallback: PathBuf) -> Self {
+        Self { fallback }
+    }
+
     fn fallback_path() -> PathBuf {
         crate::remote::session_path().with_extension("cred")
+    }
+
+    fn fallback_file(&self) -> FileCredentialStore {
+        FileCredentialStore::new(self.fallback.clone())
+    }
+
+    fn native_disabled() -> bool {
+        std::env::var_os("ION_OF_NOTES_DISABLE_CREDENTIAL_STORE").is_some_and(|value| {
+            let value = value.to_string_lossy();
+            value == "1" || value.eq_ignore_ascii_case("true")
+        })
+    }
+}
+
+impl Default for SystemCredentialStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Outcome of calling the native platform store.
+#[allow(dead_code)] // `Unavailable` is not produced on Windows.
+enum NativeFailure {
+    /// The platform store is not reachable on this host/session: use the
+    /// hardened private file instead.
+    Unavailable(io::Error),
+    /// A real operation failure on a reachable store: surface it.
+    Failed(io::Error),
+}
+
+#[cfg(windows)]
+mod native_store {
+    use super::*;
+
+    pub(super) fn set(key: &str, secret: &str) -> Result<(), NativeFailure> {
+        windows_store::set(key, secret).map_err(NativeFailure::Failed)
+    }
+
+    pub(super) fn get(key: &str) -> Result<Option<String>, NativeFailure> {
+        windows_store::get(key).map_err(NativeFailure::Failed)
+    }
+
+    pub(super) fn delete(key: &str) -> Result<(), NativeFailure> {
+        windows_store::delete(key).map_err(NativeFailure::Failed)
+    }
+}
+
+#[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
+mod native_store {
+    use super::*;
+    use keyring::{Entry, Error};
+
+    /// Service name under which entries are registered in Keychain / Secret
+    /// Service; the user part is a hash of server + account so arbitrary URLs
+    /// or e-mails never hit platform attribute limits.
+    const SERVICE: &str = "ion-of-notes";
+
+    fn entry(key: &str) -> Result<Entry, Error> {
+        Entry::new(
+            SERVICE,
+            &format!("session-{}", crate::auth::hash_token(key)),
+        )
+    }
+
+    fn unavailable(error: Error) -> NativeFailure {
+        NativeFailure::Unavailable(io::Error::other(error))
+    }
+
+    pub(super) fn set(key: &str, secret: &str) -> Result<(), NativeFailure> {
+        let entry = entry(key).map_err(unavailable)?;
+        entry.set_password(secret).map_err(unavailable)
+    }
+
+    pub(super) fn get(key: &str) -> Result<Option<String>, NativeFailure> {
+        let entry = entry(key).map_err(unavailable)?;
+        match entry.get_password() {
+            Ok(secret) => Ok(Some(secret)),
+            Err(Error::NoEntry) => Ok(None),
+            Err(error) => Err(unavailable(error)),
+        }
+    }
+
+    pub(super) fn delete(key: &str) -> Result<(), NativeFailure> {
+        let entry = entry(key).map_err(unavailable)?;
+        match entry.delete_credential() {
+            Ok(()) | Err(Error::NoEntry) => Ok(()),
+            Err(error) => Err(unavailable(error)),
+        }
+    }
+}
+
+#[cfg(not(any(windows, all(unix, not(any(target_os = "android", target_os = "ios"))))))]
+mod native_store {
+    use super::*;
+
+    fn unsupported() -> NativeFailure {
+        NativeFailure::Unavailable(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "no system credential store on this target",
+        ))
+    }
+
+    pub(super) fn set(_key: &str, _secret: &str) -> Result<(), NativeFailure> {
+        Err(unsupported())
+    }
+
+    pub(super) fn get(_key: &str) -> Result<Option<String>, NativeFailure> {
+        Err(unsupported())
+    }
+
+    pub(super) fn delete(_key: &str) -> Result<(), NativeFailure> {
+        Err(unsupported())
     }
 }
 
@@ -231,35 +364,44 @@ mod windows_store {
 
 impl CredentialStore for SystemCredentialStore {
     fn set(&self, key: &str, secret: &str) -> io::Result<()> {
-        #[cfg(windows)]
-        {
-            windows_store::set(key, secret)
+        if Self::native_disabled() {
+            return self.fallback_file().set(key, secret);
         }
-        #[cfg(not(windows))]
-        {
-            FileCredentialStore::new(Self::fallback_path()).set(key, secret)
+        match native_store::set(key, secret) {
+            Ok(()) => Ok(()),
+            Err(NativeFailure::Unavailable(error)) => {
+                let _ = error;
+                self.fallback_file().set(key, secret)
+            }
+            Err(NativeFailure::Failed(error)) => Err(error),
         }
     }
 
     fn get(&self, key: &str) -> io::Result<Option<String>> {
-        #[cfg(windows)]
-        {
-            windows_store::get(key)
+        if Self::native_disabled() {
+            return self.fallback_file().get(key);
         }
-        #[cfg(not(windows))]
-        {
-            FileCredentialStore::new(Self::fallback_path()).get(key)
+        match native_store::get(key) {
+            Ok(Some(secret)) => Ok(Some(secret)),
+            Ok(None) => match self.fallback_file().get(key) {
+                Ok(fallback) => Ok(fallback),
+                Err(_) => Ok(None),
+            },
+            Err(NativeFailure::Unavailable(_)) => self.fallback_file().get(key),
+            Err(NativeFailure::Failed(error)) => Err(error),
         }
     }
 
     fn delete(&self, key: &str) -> io::Result<()> {
-        #[cfg(windows)]
-        {
-            windows_store::delete(key)
-        }
-        #[cfg(not(windows))]
-        {
-            FileCredentialStore::new(Self::fallback_path()).delete(key)
-        }
+        let native = if Self::native_disabled() {
+            Ok(())
+        } else {
+            match native_store::delete(key) {
+                Ok(()) | Err(NativeFailure::Unavailable(_)) => Ok(()),
+                Err(NativeFailure::Failed(error)) => Err(error),
+            }
+        };
+        let fallback = self.fallback_file().delete(key);
+        native.and(fallback)
     }
 }

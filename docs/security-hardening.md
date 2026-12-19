@@ -207,7 +207,7 @@ permissions still apply.
 
 ## Remembered session credential store
 
-The credential-store port (src/credential_store.rs) stores remembered remote session tokens in Windows Credential Manager on Windows, with a mode-0600/DACL companion file fallback elsewhere. Session metadata remains in the private session file with an empty token field; legacy full-token files migrate into the store on load. Tests use an injected in-memory store (spec-362).
+The credential-store port (src/credential_store.rs) stores remembered remote session tokens in the OS credential store: Windows Credential Manager, macOS Keychain and Linux/BSD Secret Service (via the `keyring` crate, hashed server+account entry keys). When the platform store is unavailable (headless hosts, locked session, Android until Keystore is wired) or explicitly disabled with `ION_OF_NOTES_DISABLE_CREDENTIAL_STORE=1`, it falls back to a mode-0600/DACL companion file. Session metadata remains in the private session file with an empty token field; legacy full-token files migrate into the store on load. Tests use an injected in-memory store plus a system-store round trip with a temporary fallback path (spec-362).
 
 
 ## Webhook egress allowlist

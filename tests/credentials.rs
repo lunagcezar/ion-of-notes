@@ -1,6 +1,8 @@
 mod common;
 
-use ion_of_notes::credential_store::{CredentialStore, FileCredentialStore, MemoryCredentialStore};
+use ion_of_notes::credential_store::{
+    CredentialStore, FileCredentialStore, MemoryCredentialStore, SystemCredentialStore,
+};
 use ion_of_notes::remote::{
     RemoteSession, clear_session_with_store, load_session_with_store, read_session_at,
     save_session_at, save_session_with_store,
@@ -76,7 +78,8 @@ fn credential_store_keeps_tokens_out_of_metadata_file_and_supports_migration() {
 #[test]
 fn file_credential_store_fallback_roundtrips_and_deletes() {
     let dir = common::temp_dir("file-credential-store");
-    let store = FileCredentialStore::new(dir.join("credentials.json"));
+    let path = dir.join("credentials.json");
+    let store = FileCredentialStore::new(path.clone());
     store.set("server|user", "secret-token").unwrap();
     assert_eq!(
         store.get("server|user").unwrap().as_deref(),
@@ -84,5 +87,24 @@ fn file_credential_store_fallback_roundtrips_and_deletes() {
     );
     store.delete("server|user").unwrap();
     assert!(store.get("server|user").unwrap().is_none());
+    assert!(!path.exists(), "empty fallback file is removed");
+    // Deleting a missing key/path stays idempotent.
+    store.delete("server|user").unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn system_credential_store_uses_native_store_or_private_fallback() {
+    let dir = common::temp_dir("system-credential-store");
+    let fallback = dir.join("credentials.json");
+    let store = SystemCredentialStore::with_fallback(fallback.clone());
+    let key = format!(
+        "https://{}.invalid|owner@workspace.local",
+        dir.file_name().unwrap().to_string_lossy()
+    );
+    store.set(&key, "session-secret").unwrap();
+    assert_eq!(store.get(&key).unwrap().as_deref(), Some("session-secret"));
+    store.delete(&key).unwrap();
+    assert!(store.get(&key).unwrap().is_none());
     let _ = std::fs::remove_dir_all(dir);
 }
