@@ -360,7 +360,7 @@ Status vocabulary:
 | [347](spec-347-generic-email-transport-and-smtp.md) | Generic email transport port and authenticated SMTP delivery | implemented | Transport port, Resend adapter migration, SMTP submission |
 | [348](spec-348-email-verification-and-password-reset.md) | Email verification and self-service password reset | implemented | Single-use email tokens, anti-enumeration, session revocation |
 | [349](spec-349-shared-media-validation-and-upload-endpoint.md) | Shared server media validation and authenticated upload endpoint | implemented | Core media rules, 5 MB upload endpoint, quota |
-| [350](spec-350-browser-app-media-upload.md) | Browser `/app` media upload integration | plan | DOM upload control using the shared endpoint |
+| [350](spec-350-browser-app-media-upload.md) | Browser `/app` media upload integration | implemented | DOM upload control using the shared endpoint |
 | [351](spec-351-video-media-policy-and-validation.md) | Video media policy, validation, naming and storage | plan | Formats/limit, sniffing, blob reference storage |
 | [352](spec-352-video-playback-and-transcoding.md) | Video playback, viewer integration and transcoding decision | plan | ADR first; range streaming and playback path |
 | [353](spec-353-web-ui-strategy-and-shared-dom-surface.md) | Web UI strategy: shared DOM client and ADR-020 | plan | Enforce DOM `/app` over shared contracts, no egui-WASM |

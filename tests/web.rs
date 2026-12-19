@@ -442,6 +442,15 @@ async fn browser_app_is_served_with_a_restrictive_csp() {
     let (_, _, html) = send(&app, request("GET", "/app", None)).await;
     assert!(html.contains("/app.js"));
     assert!(html.contains("/app.css"));
+    assert!(html.contains("upload-page-image"));
+    assert!(html.contains("page-image-file"));
+    let (_, _, js) = send(&app, request("GET", "/app.js", None)).await;
+    assert!(js.contains("/api/v2/media"));
+    assert!(js.contains("uploadPageImage"));
+    assert!(
+        !js.contains("innerHTML"),
+        "browser updates must use DOM APIs"
+    );
 }
 
 #[tokio::test]

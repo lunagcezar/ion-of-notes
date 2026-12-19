@@ -414,7 +414,9 @@ v1 routes stay stable.
 - `POST /api/v2/auth/verify-email` takes `{token}` and marks the account's
   email verified; verification tokens are issued on invite registration and
   expire after 24 hours. Reset tokens expire after 60 minutes.
-- `POST /api/v2/media` accepts raw image bytes (up to 5 MB, within the
+- `GET /api/v2/media/{id}` returns the stored workspace asset (including its
+  base64 data) to a signed-in reader; `POST /api/v2/media` accepts raw image
+  bytes (up to 5 MB, within the
   dedicated transport body cap), validates/normalizes them through the shared
   media policy and stores a workspace asset. Optional query parameters are
   `page_id` (write authorization + canonical naming), `kind` and

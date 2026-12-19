@@ -155,6 +155,16 @@ pub const ROUTES: &[RoutePolicy] = &[
         page_scoped: false,
     },
     RoutePolicy {
+        methods: &[Method::Get],
+        path: "/api/v2/media/",
+        kind: MatchKind::Prefix,
+        suffix: None,
+        capability: Capability::ReadContent,
+        block_limit: BlockLimit::None,
+        owner_only: false,
+        page_scoped: false,
+    },
+    RoutePolicy {
         methods: &[Method::Post],
         path: "/api/v2/media",
         kind: MatchKind::Exact,

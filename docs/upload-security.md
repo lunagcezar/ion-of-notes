@@ -79,4 +79,6 @@ SVG is accepted after rasterization or rejected. Recommendation:
   naming for desktop and server builds; `POST /api/v2/media` validates raw
   bytes with the same policy, enforces role/page write access and the workspace
   upload quota, stores the asset in the workspace and returns its descriptor.
-- The `/app` browser upload controls are added in spec 350.
+- The `/app` browser UI provides a page-image upload control using this
+  endpoint, keeps a safe DOM preview/data URL and persists the page icon asset
+  reference.

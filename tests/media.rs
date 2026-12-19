@@ -143,6 +143,17 @@ fn media_upload_requires_auth_validates_and_stores_workspace_assets() {
         server.workspace.assets[0].id,
         descriptor["id"].as_str().unwrap()
     );
+    let asset_id = descriptor["id"].as_str().unwrap();
+    let fetch = server.handle(&common::v2_request_as(
+        &token,
+        Method::Get,
+        &format!("/api/v2/media/{asset_id}"),
+        None,
+    ));
+    assert_eq!(fetch.status, 200, "{}", fetch.body);
+    let stored: serde_json::Value = common::data(&fetch);
+    assert_eq!(stored["mime"], "image/webp");
+    assert!(stored["data"].as_str().is_some_and(|data| !data.is_empty()));
 
     let unsafe_svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
     let rejected = server.handle(&media_request(&token, "/api/v2/media", unsafe_svg));

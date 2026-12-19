@@ -42,6 +42,23 @@ impl WorkspaceServer {
         request_id: &str,
         connection: &Connection,
     ) -> HandlerResult<Option<ApiResponse>> {
+        if request.method == Method::Get
+            && let Some(id) = path.strip_prefix("/api/v2/media/")
+        {
+            if id.is_empty() || id.contains('/') {
+                return Ok(None);
+            }
+            return match self.workspace.assets.iter().find(|asset| asset.id == id) {
+                Some(asset) => ok(json(200, Envelope::ok(asset.clone()))),
+                None => fail(v2_error(
+                    404,
+                    CODE_NOT_FOUND,
+                    "media asset not found",
+                    request_id,
+                    None,
+                )),
+            };
+        }
         if path != "/api/v2/media" {
             return Ok(None);
         }

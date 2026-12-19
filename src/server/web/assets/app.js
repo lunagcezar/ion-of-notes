@@ -198,12 +198,17 @@
   }
 
   async function api(path, options = {}) {
+    const { headers: extraHeaders, ...fetchOptions } = options;
+    const rawBody =
+      typeof Blob !== "undefined" && options.body instanceof Blob ||
+      typeof ArrayBuffer !== "undefined" && options.body instanceof ArrayBuffer;
     const headers = Object.assign(
       { "ion-of-notes-version": VERSION },
-      options.body ? { "content-type": "application/json" } : {},
+      options.body && !rawBody ? { "content-type": "application/json" } : {},
       state.token ? { authorization: `Bearer ${state.token}` } : {},
+      extraHeaders || {},
     );
-    const response = await fetch(`${baseUrl()}${path}`, { ...options, headers });
+    const response = await fetch(`${baseUrl()}${path}`, { ...fetchOptions, headers });
     const text = await response.text();
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = null; }
@@ -306,6 +311,7 @@
         link.classList.toggle("active", link.textContent === (page.title || "Untitled"));
       }
       renderBlocks(page);
+      await loadPageImage(page);
       if (narrowViewport.matches && preferences.closePageList) setPageList(false);
     } catch (error) {
       status(error.message);
@@ -321,6 +327,55 @@
       return;
     }
     renderBlockTree(host, blocks, 0);
+  }
+
+  async function loadPageImage(page) {
+    const preview = $("page-image-preview");
+    if (!page || !page.icon || !page.icon.startsWith("asset:")) {
+      preview.hidden = true;
+      preview.removeAttribute("src");
+      return;
+    }
+    try {
+      const asset = await api(`/api/v2/media/${encodeURIComponent(page.icon.slice(6))}`);
+      if (!state.page || state.page.id !== page.id) return;
+      preview.src = `data:${asset.mime};base64,${asset.data}`;
+      preview.hidden = false;
+    } catch (error) {
+      preview.hidden = true;
+      status(error.message, "media-status");
+    }
+  }
+
+  async function uploadPageImage() {
+    const input = $("page-image-file");
+    const file = input.files && input.files[0];
+    if (!state.page) return status("Select a page first.", "media-status");
+    if (!file) return status("Choose an image to upload.", "media-status");
+    if (file.size > 5 * 1024 * 1024) return status("The image is too large (max 5 MB).", "media-status");
+    const button = $("upload-page-image");
+    button.disabled = true;
+    status("Uploading image...", "media-status");
+    try {
+      const page = await api(`/api/v2/pages/${encodeURIComponent(state.page.id)}`);
+      const asset = await api(
+        `/api/v2/media?page_id=${encodeURIComponent(page.id)}&kind=page_icon`,
+        { method: "POST", body: file },
+      );
+      page.icon = `asset:${asset.id}`;
+      const updated = await api(`/api/v2/pages/${encodeURIComponent(page.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(page),
+      });
+      state.page = updated;
+      await loadPageImage(updated);
+      status(`Page image uploaded as ${asset.name}.`, "media-status");
+    } catch (error) {
+      status(error.message, "media-status");
+    } finally {
+      button.disabled = false;
+      input.value = "";
+    }
   }
 
   function renderBlockTree(host, blocks, depth) {
@@ -471,6 +526,7 @@
   $("search").addEventListener("input", search);
   $("change-password").addEventListener("click", changePassword);
   $("reset-member").addEventListener("click", resetMember);
+  $("upload-page-image").addEventListener("click", uploadPageImage);
 
   if (state.token) {
     showWorkspace();
