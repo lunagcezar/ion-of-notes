@@ -460,9 +460,12 @@ ion-of-notes-server --restore /backups/ion-of-notes.sqlite3 /data-restored/ion-o
 - `--backup` uses SQLite `VACUUM INTO` and refuses to overwrite an existing
   destination; stop the server or use the online backup profile for a live
   snapshot.
-- `--restore` runs `PRAGMA integrity_check` before copying to a **fresh** path
-  and refuses to overwrite an existing target; a corrupt backup leaves no
-  target file.
+- `--restore` reads a standalone backup file and verifies the staged copy
+  over a read-only SQLite connection. It checks database integrity, schema
+  compatibility and the saved page and block hierarchy. It publishes the
+  verified file to a **fresh** path on a filesystem that supports hard links.
+  For backups referencing external uploads, use `--restore-workspace` with a
+  complete bundle.
 
 ### Complete SQLite workspace backup
 
@@ -485,7 +488,9 @@ Use destinations that do not exist and start the restored server after the
 restore command succeeds. The bundle contains `manifest.json`,
 `database.sqlite3` and `uploads/`. The manifest records the format version,
 SQLite schema version, workspace revision, capture time, sizes and SHA-256
-digests. Restore checks these values and rejects missing or damaged files.
+digests. Restore checks the backup's application data and the files recorded
+in the manifest before publishing. Use a compatible server for an older or
+newer schema.
 An interrupted process can leave an incomplete directory. Use a fresh target
 for a retry and remove abandoned outputs after verifying their contents.
 

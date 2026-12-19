@@ -25,6 +25,120 @@ fn require_success(output: Output) {
 }
 
 #[test]
+fn sqlite_restore_rejects_invalid_application_databases() {
+    let root = common::temp_dir("restore-application-validity");
+    let missing = root.join("missing.db");
+    let target = root.join("target.db");
+    assert_eq!(
+        restore_sqlite(&missing, &target).unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
+    assert!(!missing.exists());
+    assert!(!target.exists());
+
+    for (name, mutation, expected) in [
+        ("empty", "", "schema"),
+        ("other", "CREATE TABLE unrelated (id INTEGER)", "schema"),
+        (
+            "newer",
+            "UPDATE schema_migrations SET version = 1000",
+            "unsupported",
+        ),
+        (
+            "missing-workspace",
+            "DELETE FROM workspace_meta",
+            "workspace",
+        ),
+        (
+            "orphan-page",
+            "UPDATE workspace_pages SET json = json_set(json, '$.parent', 'absent') WHERE id = 'p-home'",
+            "page hierarchy",
+        ),
+        (
+            "cyclic-page",
+            "UPDATE workspace_pages SET json = json_set(json, '$.parent', id) WHERE id = 'p-home'",
+            "page hierarchy",
+        ),
+        (
+            "orphan-block",
+            "UPDATE workspace_blocks SET parent_id = 'absent'",
+            "block hierarchy",
+        ),
+        ("missing-auth", "DROP TABLE accounts", "accounts"),
+    ] {
+        let source = root.join(format!("{name}.db"));
+        if !matches!(name, "empty" | "other") {
+            let store = SqliteStore::open(&source).unwrap();
+            store
+                .persist_workspace(&Workspace::seed("restore validity"))
+                .unwrap();
+        }
+        {
+            let connection = rusqlite::Connection::open(&source).unwrap();
+            connection.execute_batch(mutation).unwrap();
+        }
+        let original = std::fs::read(&source).unwrap();
+        let error = restore_sqlite(&source, &target).unwrap_err().to_string();
+        assert!(error.contains(expected), "{name}: {error}");
+        assert!(!target.exists(), "{name}");
+        assert_eq!(std::fs::read(&source).unwrap(), original, "{name}");
+    }
+    assert!(
+        std::fs::read_dir(&root)
+            .unwrap()
+            .all(|entry| { entry.unwrap().file_type().unwrap().is_file() })
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn sqlite_restore_owns_its_staging_without_overwriting_other_paths() {
+    let root = common::temp_dir("restore-exclusive-staging");
+    let source = root.join("source.db");
+    let target = root.join("target.db");
+    let old_staging = target.with_extension("restore.tmp");
+    {
+        let store = SqliteStore::open(&source).unwrap();
+        store
+            .persist_workspace(&Workspace::seed("restore staging"))
+            .unwrap();
+    }
+    std::fs::write(&old_staging, b"owned by another operation").unwrap();
+    restore_sqlite(&source, &target).unwrap();
+    assert_eq!(
+        std::fs::read(&old_staging).unwrap(),
+        b"owned by another operation"
+    );
+    let original = std::fs::read(&target).unwrap();
+    assert_eq!(
+        restore_sqlite(&source, &target).unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(std::fs::read(&target).unwrap(), original);
+    let unpublishable = root.join("x".repeat(300));
+    assert!(restore_sqlite(&source, &unpublishable).is_err());
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 3);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn sqlite_restore_requires_a_standalone_snapshot() {
+    let root = common::temp_dir("restore-active-wal");
+    let source = root.join("live.db");
+    let target = root.join("restored.db");
+    {
+        let store = SqliteStore::open(&source).unwrap();
+        store
+            .persist_workspace(&Workspace::seed("uncheckpointed backup"))
+            .unwrap();
+        let error = restore_sqlite(&source, &target).unwrap_err().to_string();
+        assert!(error.contains("standalone backup"), "{error}");
+        assert!(!target.exists());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn workspace_bundle_recovers_media_accounts_and_history() {
     use ion_of_notes::app::build_server_sqlite_at_with_password;
     use ion_of_notes::auth::{LoginInput, SessionResponse};
@@ -113,6 +227,14 @@ fn workspace_bundle_recovers_media_accounts_and_history() {
         "--backup-workspace",
         &[&source_database, &source_uploads, &bundle],
     ));
+    let database_only = root.join("database-only.db");
+    let rejection = server_command(
+        "--restore",
+        &[&bundle.join("database.sqlite3"), &database_only],
+    );
+    assert!(!rejection.status.success());
+    assert!(String::from_utf8_lossy(&rejection.stderr).contains("--restore-workspace"));
+    assert!(!database_only.exists());
     std::fs::rename(&source, root.join("unavailable-source")).unwrap();
 
     let bundle_blob = bundle.join("uploads").join(&video_id);

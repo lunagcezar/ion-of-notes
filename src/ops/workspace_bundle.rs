@@ -1,8 +1,8 @@
 //! Offline single-node SQLite backups with their externally stored uploads.
 
-use super::{backup_sqlite, verify_sqlite};
+use super::backup_sqlite;
 use crate::model::{UploadStatus, now_iso};
-use crate::store::sqlite::{BackupSnapshot, backup_snapshot};
+use crate::store::sqlite::{BackupSnapshot, verify_backup};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -41,7 +41,7 @@ pub fn backup_workspace(database: &Path, uploads: &Path, destination: &Path) -> 
         .write(true)
         .open(&staged_database)?
         .sync_all()?;
-    let snapshot = backup_snapshot(&staged_database)?;
+    let snapshot = verify_backup(&staged_database)?;
     let staged_uploads = stage.path.join(UPLOADS);
     fs::create_dir(&staged_uploads)?;
     let mut upload_integrity = BTreeMap::new();
@@ -85,8 +85,7 @@ pub fn restore_workspace(bundle: &Path, destination: &Path) -> io::Result<()> {
             "database integrity does not match the manifest",
         ));
     }
-    verify_sqlite(&staged_database)?;
-    let snapshot = backup_snapshot(&staged_database)?;
+    let snapshot = verify_backup(&staged_database)?;
     if snapshot.schema_version != manifest.schema_version
         || snapshot.workspace_revision != manifest.workspace_revision
     {
@@ -172,8 +171,8 @@ fn copy_file(source: &Path, destination: &Path) -> io::Result<FileIntegrity> {
     integrity(destination)
 }
 
-struct OwnedDirectory {
-    path: PathBuf,
+pub(super) struct OwnedDirectory {
+    pub(super) path: PathBuf,
     published: bool,
 }
 
@@ -194,7 +193,7 @@ impl OwnedDirectory {
         })
     }
 
-    fn staging_for(destination: &Path) -> io::Result<Self> {
+    pub(super) fn staging_for(destination: &Path) -> io::Result<Self> {
         let parent = destination
             .parent()
             .filter(|path| !path.as_os_str().is_empty())

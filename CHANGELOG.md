@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 382: Verify SQLite application data and hierarchy before recovery, reject database-only restore of external uploads, and publish through an owned staging directory.
+
 - Spec 381: Add offline SQLite workspace bundles with verified upload bodies and recovery to a fresh data directory.
 
 - Spec 380: Coordinate SQLite startup across processes, bound contention while switching to WAL, and report the failed initialization phase.

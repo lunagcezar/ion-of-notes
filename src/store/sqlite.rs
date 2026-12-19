@@ -23,6 +23,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod verification;
+pub(crate) use verification::{BackupSnapshot, verify_backup};
+
+const BASELINE_SCHEMA_VERSION: u32 = 1;
+
 /// SQLite adapter implementing all three persistence ports.
 #[derive(Clone)]
 pub struct SqliteStore {
@@ -90,34 +95,6 @@ impl WorkspaceMeta {
             self.assets,
         )
     }
-}
-
-/// The SQLite snapshot fields needed to associate the database with upload bodies.
-pub(crate) struct BackupSnapshot {
-    pub schema_version: u32,
-    pub workspace_revision: u64,
-    pub uploads: Vec<FileUpload>,
-}
-
-pub(crate) fn backup_snapshot(path: &Path) -> io::Result<BackupSnapshot> {
-    let database = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(io::Error::other)?;
-    let schema_version = database
-        .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
-            row.get(0)
-        })
-        .map_err(io::Error::other)?;
-    let json: String = database
-        .query_row("SELECT json FROM workspace_meta WHERE id = 1", [], |row| {
-            row.get(0)
-        })
-        .map_err(io::Error::other)?;
-    let meta: WorkspaceMeta = serde_json::from_str(&json).map_err(io::Error::other)?;
-    Ok(BackupSnapshot {
-        schema_version,
-        workspace_revision: meta.version,
-        uploads: meta.file_uploads,
-    })
 }
 
 fn serialize_page(page: &Page) -> rusqlite::Result<String> {
@@ -738,7 +715,10 @@ fn initialize_schema(connection: &Connection) -> io::Result<()> {
          CREATE TABLE IF NOT EXISTS email_verified (
              email TEXT PRIMARY KEY
          );";
-    apply_sqlite_migrations(connection, &[(1, "baseline schema", SCHEMA)])
+    apply_sqlite_migrations(
+        connection,
+        &[(BASELINE_SCHEMA_VERSION, "baseline schema", SCHEMA)],
+    )
 }
 
 fn apply_sqlite_migrations(
