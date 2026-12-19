@@ -357,6 +357,39 @@ Status vocabulary:
 | [344](spec-344-detailed-select-options-inside-buttons.md) | Detailed select options inside the shared option button | implemented | Title, description and check mark in one clickable menu row |
 | [345](spec-345-sidebar-preset-settings-layout-and-shortcut-actions.md) | Sidebar preset settings layout, row buttons and shortcut creation | implemented | Narrow preview, persistent copy header, full-row buttons, compact menu and non-navigating New page shortcut |
 | [346](spec-346-webp-one-bit-png-and-sanitized-svg-media-pipeline.md) | Standardized media pipeline: WebP, 1-bit PNG and sanitized SVG | implemented | WebP 90% normalization, lossless 1-bit PNG, sanitized SVG and standardized names |
+| [347](spec-347-generic-email-transport-and-smtp.md) | Generic email transport port and authenticated SMTP delivery | implemented | Transport port, Resend adapter migration, SMTP submission |
+| [348](spec-348-email-verification-and-password-reset.md) | Email verification and self-service password reset | plan | Single-use email tokens, anti-enumeration, session revocation |
+| [349](spec-349-shared-media-validation-and-upload-endpoint.md) | Shared server media validation and authenticated upload endpoint | plan | Core media rules, 5 MB upload endpoint, quota |
+| [350](spec-350-browser-app-media-upload.md) | Browser `/app` media upload integration | plan | DOM upload control using the shared endpoint |
+| [351](spec-351-video-media-policy-and-validation.md) | Video media policy, validation, naming and storage | plan | Formats/limit, sniffing, blob reference storage |
+| [352](spec-352-video-playback-and-transcoding.md) | Video playback, viewer integration and transcoding decision | plan | ADR first; range streaming and playback path |
+| [353](spec-353-web-ui-strategy-and-shared-dom-surface.md) | Web UI strategy: shared DOM client and ADR-020 | plan | Enforce DOM `/app` over shared contracts, no egui-WASM |
+| [354](spec-354-invite-message-delivery.md) | Invite message end-to-end or removal | plan | Wire `MemberDraft.message` delivery safely or remove field |
+| [355](spec-355-workspace-deletion-danger-zone.md) | Workspace deletion danger-zone flow | plan | Typed confirmation, local catalog/storage deletion |
+| [356](spec-356-page-move-to.md) | Real page "Move to" action | plan | Reparent with destination authorization and cycle checks |
+| [357](spec-357-placeholder-surface-disposition.md) | Placeholder surface disposition | plan | Wire real actions, remove dead "soon" entries |
+| [358](spec-358-custom-workspace-templates-and-search.md) | Custom workspace templates and template search | plan | Persisted template entity, CRUD, search |
+| [359](spec-359-filtered-list-pagination-cursors.md) | Filtered list pagination and cursor semantics | plan | Filtered `has_more`, cursor query binding |
+| [360](spec-360-local-mode-sharing-flow.md) | Local-mode sharing flow consistency | plan | Route sharing through client/actor boundary or disable clearly |
+| [361](spec-361-android-eframe-build-spike.md) | Android build spike with eframe/egui on the NDK | plan | Verify NDK build, lifecycle/IME, ADR go/no-go |
+| [362](spec-362-os-credential-store-integration.md) | OS credential store integration for remembered sessions | plan | Platform credential stores with hardened file fallback |
+| [363](spec-363-webhook-egress-allowlist.md) | Webhook egress allowlist hardening | plan | Operator allowlist plus existing SSRF rejection |
+| [364](spec-364-postgresql-and-redis-connection-pools.md) | Connection pooling for PostgreSQL and Redis adapters | plan | Bounded pools, timeouts, concurrency tests |
+| [365](spec-365-versioned-schema-migrations-and-adapter-ci.md) | Versioned schema migrations and adapter CI matrix | plan | SQLite/PostgreSQL migrations, Docker CI services |
+| [366](spec-366-postgresql-incremental-history.md) | PostgreSQL incremental page history parity | plan | Normalized version rows, migration, prune |
+| [367](spec-367-release-readiness-and-backup-rehearsal.md) | Release readiness and backup/restore rehearsal automation | plan | Preflight checks and executable restore rehearsal |
+| [368](spec-368-multi-process-crash-recovery.md) | Multi-process crash recovery and concurrent writer suite | plan | Child-process crash/kill durability tests |
+| [369](spec-369-scheduled-performance-benchmarks.md) | Scheduled performance benchmarks with artifacts and regression tracking | plan | Periodic job, JSON artifacts, thresholds |
+| [370](spec-370-incremental-json-history.md) | Incremental JSON history persistence | plan | Per-version incremental JSON layout and migration |
+| [371](spec-371-awareness-deltas-and-coalescing.md) | Awareness deltas and coalesced updates | plan | Delta protocol and coalesced cursor broadcasts |
+| [372](spec-372-deep-snapshot-publication.md) | Snapshot publication without deep workspace/collaboration clone | plan | Measured publication sharing via CoW |
+| [373](spec-373-per-workspace-write-coordination.md) | Per-workspace write coordination and mutex reduction | plan | Measure first, bounded write coordination decision |
+| [374](spec-374-extract-auth-and-webhook-services.md) | Extract AuthService and WebhookService from WorkspaceServer | plan | Behavior-preserving service extraction |
+| [375](spec-375-domain-events-remaining-families.md) | Route remaining mutation families through DomainEvent | plan | Block/database/share event coverage |
+| [376](spec-376-dto-domain-separation.md) | DTO/domain separation for page, database, view, file and user | plan | Shared DTO modules and conversions |
+| [377](spec-377-narrow-render-view-models.md) | Narrow renderer view models for sidebar, content and chrome | plan | Replace ViewState parameters renderer by renderer |
+| [378](spec-378-remove-legacy-serve-once-parser.md) | Remove the legacy serve_once HTTP/1.1 parser | plan | Port tests to Axum and delete duplicate parser |
+| [379](spec-379-documentation-status-reconciliation.md) | Documentation status reconciliation | plan | Fix stale ranges, counts, backlog and statuses |
 
 ## 3. Work status
 
@@ -378,6 +411,10 @@ Status vocabulary:
 | Send or remove the invite message | spec-023 follow-up | Add `message` to `MemberDraft` or drop the UI field |
 | Block-anchored inline comments | spec-026 follow-up | **Implemented:** anchored threads and per-block lists (specs 131, 136, 171-182) |
 | Production auth / WebSocket / PostgreSQL | ADR-003 | **Implemented:** sessions/SQLite (039, 152), WebSocket/CRDT (040, 042, 043, 044), shared limits (041), optional PostgreSQL/Redis (137); multi-node fan-out remains out of scope |
+| Pending plan specs | specs 347–379 | **Plan:** created 2026-12-19; implementation pending |
+| Web UI strategy | ADR-020 / spec 353 | **Decided:** DOM `/app` over shared contracts; no egui-WASM |
+| Android build evaluation | spec 361 | **Plan:** eframe/egui NDK spike; Android SDK available locally |
+| Multi-node fan-out | roadmap | **Deferred:** group excluded from specs 347–379 pending detailed specs |
 
 ## 4. Spec template
 
