@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 352: Record ADR-021 (native browser video streaming, no server transcoding) and add the authenticated range-capable `GET /api/v2/media/blob/{id}` stream endpoint for validated MP4/WebM blobs.
+
 - Spec 351: Add video media validation/naming (MP4/WebM, 50 MB) with blob-reference storage through the existing upload directory and quota, keeping video bytes out of workspace snapshots.
 
 - Spec 350: Add `/app` page-image upload controls that call the shared media endpoint, persist the page icon asset reference, preview/reload it safely and keep the strict CSP/DOM-only script style.

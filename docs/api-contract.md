@@ -414,6 +414,10 @@ v1 routes stay stable.
 - `POST /api/v2/auth/verify-email` takes `{token}` and marks the account's
   email verified; verification tokens are issued on invite registration and
   expire after 24 hours. Reset tokens expire after 60 minutes.
+- `GET /api/v2/media/blob/{id}` streams a validated video blob to an
+  authenticated reader with `Accept-Ranges` and HTTP `Range` support
+  (`200`/`206`/`416`), safe MIME/Disposition headers and no transcoding
+  (ADR-021).
 - `POST /api/v2/media/video` accepts raw MP4 (H.264/AAC) or WebM
   (VP8/VP9/Opus) bytes up to 50 MB, validates the container signature without
   decoding, stores the blob in the workspace upload directory with a canonical

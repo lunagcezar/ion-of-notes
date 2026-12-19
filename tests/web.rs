@@ -8,7 +8,8 @@ use ion_of_notes::collab::{Access, CollabState, Member, Role, Share};
 use ion_of_notes::model::{PageSummary, Workspace, now_iso};
 use ion_of_notes::server::web::{router, serve_axum};
 use ion_of_notes::server::{
-    API_VERSION, ApiError, Envelope, ListResponse, OWNER_TOKEN, WorkspaceServer,
+    API_VERSION, ApiError, ApiRequest, Envelope, ListResponse, Method, OWNER_TOKEN,
+    RequestTransport, WorkspaceServer,
 };
 use ion_of_notes::store::{NoCollabStore, NoStore};
 use ion_of_notes::webhooks::{WebhookCreatedDto, WebhookSubscriptionDto};
@@ -451,6 +452,60 @@ async fn browser_app_is_served_with_a_restrictive_csp() {
         !js.contains("innerHTML"),
         "browser updates must use DOM APIs"
     );
+}
+
+#[tokio::test]
+async fn media_video_blob_streams_with_range_and_auth() {
+    let mut server = server();
+    let directory = std::env::temp_dir().join(format!("ion-media-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&directory).unwrap();
+    server.use_uploads_dir(directory.clone());
+    let mut upload = ApiRequest::new(Method::Post, "/api/v2/media/video?page_id=p-home", None)
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}"));
+    upload.body_bytes = Some(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2".to_vec());
+    let uploaded = server.handle(&upload);
+    assert_eq!(uploaded.status, 201, "{}", uploaded.body);
+    let data: serde_json::Value = serde_json::from_str(&uploaded.body).unwrap();
+    let id = data["data"]["id"].as_str().expect("video id");
+    let app = router(server);
+
+    let unauthenticated = Request::builder()
+        .method("GET")
+        .uri(format!("/api/v2/media/blob/{id}"))
+        .header("authorization", "Bearer invalid-token")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(unauthenticated).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    let ranged = Request::builder()
+        .method("GET")
+        .uri(format!("/api/v2/media/blob/{id}"))
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .header("range", "bytes=4-7")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(ranged).await.unwrap();
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(response.headers().get("content-type").unwrap(), "video/mp4");
+    assert_eq!(
+        response.headers().get("content-range").unwrap(),
+        "bytes 4-7/24"
+    );
+    let body = to_bytes(response.into_body(), 1024).await.unwrap();
+    assert_eq!(&body[..], b"ftyp");
+
+    let invalid_range = Request::builder()
+        .method("GET")
+        .uri(format!("/api/v2/media/blob/{id}"))
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .header("range", "bytes=999-1000")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(invalid_range).await.unwrap();
+    assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    let _ = std::fs::remove_dir_all(directory);
 }
 
 #[tokio::test]

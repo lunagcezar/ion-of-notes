@@ -9,8 +9,141 @@ use crate::server::response::{
 };
 use crate::server::{Connection, Envelope, V2ReadContext, WorkspaceSnapshot, new_request_id};
 use axum::extract::ConnectInfo;
+use axum::extract::Path;
+use axum::http::{HeaderMap as HttpHeaders, header as http_header};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{OnceLock, RwLock};
+
+pub(super) async fn media_blob(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HttpHeaders,
+) -> Response {
+    if id.is_empty() || id.contains('/') || id.contains("..") {
+        return plain_error(StatusCode::NOT_FOUND, "media not found");
+    }
+    let auth_request = ApiRequest {
+        method: Method::Get,
+        path: format!("/api/v2/media/blob/{id}"),
+        body: None,
+        body_bytes: None,
+        headers: headers
+            .iter()
+            .filter_map(|(name, value)| {
+                value
+                    .to_str()
+                    .ok()
+                    .map(|value| (name.as_str().to_string(), value.to_string()))
+            })
+            .collect(),
+        client_ip: None,
+    };
+    let (meta, bytes) = {
+        let guard = state.server.lock_or_log();
+        let connection = match guard.authenticate_local_or_session(&auth_request) {
+            Ok(connection) => connection,
+            Err(error) => {
+                return plain_error(
+                    StatusCode::from_u16(error.status()).unwrap_or(StatusCode::UNAUTHORIZED),
+                    error.message(),
+                );
+            }
+        };
+        if !connection.has(crate::server::Capability::ReadContent) {
+            return plain_error(StatusCode::FORBIDDEN, "read content capability is required");
+        }
+        let Some(upload) = guard.workspace.file_uploads.iter().find(|upload| {
+            upload.id == id
+                && upload
+                    .content_type
+                    .as_deref()
+                    .is_some_and(|mime| mime.starts_with("video/"))
+        }) else {
+            return plain_error(StatusCode::NOT_FOUND, "media not found");
+        };
+        let path = guard.uploads_dir().join(&id);
+        let Ok(bytes) = std::fs::read(path) else {
+            return plain_error(StatusCode::NOT_FOUND, "media not found");
+        };
+        (
+            (
+                upload.content_type.clone().unwrap_or_default(),
+                upload.filename.clone().unwrap_or_else(|| id.clone()),
+            ),
+            bytes,
+        )
+    };
+    let (mime, filename) = meta;
+    let total = bytes.len();
+    let range = headers
+        .get(http_header::RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("bytes="))
+        .and_then(|value| value.split(',').next())
+        .map(str::trim);
+    let (status, start, end) = match range {
+        None => (StatusCode::OK, 0usize, total.saturating_sub(1)),
+        Some(spec) => {
+            let (from, to) = spec.split_once('-').unwrap_or((spec, ""));
+            let parsed = if let Ok(start) = from.parse::<usize>() {
+                if to.is_empty() {
+                    Some((start, total.saturating_sub(1)))
+                } else if let Ok(end) = to.parse::<usize>() {
+                    Some((start, end.min(total.saturating_sub(1))))
+                } else {
+                    None
+                }
+            } else if to.is_empty() || from.is_empty() {
+                let suffix = to.parse::<usize>().ok().filter(|n| *n > 0);
+                suffix.map(|n| (total.saturating_sub(n), total.saturating_sub(1)))
+            } else {
+                None
+            };
+            match parsed.filter(|(start, end)| start <= end && *start < total) {
+                Some((start, end)) => (StatusCode::PARTIAL_CONTENT, start, end),
+                None => return plain_error(StatusCode::RANGE_NOT_SATISFIABLE, "invalid range"),
+            }
+        }
+    };
+    let slice = if total == 0 {
+        Vec::new()
+    } else {
+        bytes[start..=end].to_vec()
+    };
+    let slice_len = if total == 0 { 0 } else { end - start + 1 };
+    let mut response = (status, slice).into_response();
+    let out = response.headers_mut();
+    out.insert(
+        http_header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_str(&mime).unwrap_or(axum::http::HeaderValue::from_static(
+            "application/octet-stream",
+        )),
+    );
+    out.insert(
+        http_header::ACCEPT_RANGES,
+        axum::http::HeaderValue::from_static("bytes"),
+    );
+    out.insert(
+        http_header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("private, no-store"),
+    );
+    if let Ok(value) = axum::http::HeaderValue::from_str(&format!(
+        "inline; filename=\"{}\"",
+        filename.replace('"', "")
+    )) {
+        out.insert(http_header::CONTENT_DISPOSITION, value);
+    }
+    if status == StatusCode::PARTIAL_CONTENT
+        && let Ok(value) =
+            axum::http::HeaderValue::from_str(&format!("bytes {start}-{end}/{total}"))
+    {
+        out.insert(http_header::CONTENT_RANGE, value);
+    }
+    if let Ok(value) = axum::http::HeaderValue::from_str(&slice_len.to_string()) {
+        out.insert(http_header::CONTENT_LENGTH, value);
+    }
+    response
+}
 
 pub(super) async fn handle(State(state): State<AppState>, request: Request) -> Response {
     state.requests.fetch_add(1, Ordering::Relaxed);
