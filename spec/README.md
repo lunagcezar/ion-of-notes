@@ -379,7 +379,7 @@ Status vocabulary:
 | [366](spec-366-postgresql-incremental-history.md) | PostgreSQL incremental page history parity | implemented | Normalized version rows, migration, prune |
 | [367](spec-367-release-readiness-and-backup-rehearsal.md) | Release readiness and backup/restore rehearsal automation | implemented | Preflight checks and executable restore rehearsal |
 | [368](spec-368-multi-process-crash-recovery.md) | Multi-process crash recovery and concurrent writer suite | implemented | Child-process crash/kill durability tests |
-| [369](spec-369-scheduled-performance-benchmarks.md) | Scheduled performance benchmarks with artifacts and regression tracking | plan | Periodic job, JSON artifacts, thresholds |
+| [369](spec-369-scheduled-performance-benchmarks.md) | Scheduled performance benchmarks with artifacts and regression tracking | implemented | Periodic job, JSON artifacts, thresholds |
 | [370](spec-370-incremental-json-history.md) | Incremental JSON history persistence | plan | Per-version incremental JSON layout and migration |
 | [371](spec-371-awareness-deltas-and-coalescing.md) | Awareness deltas and coalesced updates | plan | Delta protocol and coalesced cursor broadcasts |
 | [372](spec-372-deep-snapshot-publication.md) | Snapshot publication without deep workspace/collaboration clone | plan | Measured publication sharing via CoW |

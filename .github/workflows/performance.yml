@@ -1,0 +1,43 @@
+name: Performance benchmark
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.100.1"
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+
+      - name: Run benchmark
+        env:
+          ION_OF_NOTES_BENCH: "1"
+          ION_OF_NOTES_BENCH_OUT: target/bench/artifact.json
+        run: cargo test --locked --release --no-default-features --test bench_report -- --nocapture --test-threads=1
+
+      - name: Upload benchmark artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: performance-${{ github.sha }}
+          path: target/bench/artifact.json
+          retention-days: 90
+          if-no-files-found: error

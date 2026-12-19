@@ -21,6 +21,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 pub mod ai_provider;
 pub mod app;
 pub mod auth;
+pub mod benchmark;
 pub mod cli;
 pub mod client;
 pub mod collab;
