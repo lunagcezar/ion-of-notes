@@ -135,3 +135,8 @@ roadmap; do not treat a collaboration invite as a working login.
 5. Add a positive and a negative test with a member and a guest session.
 6. Return `403 restricted_resource` with a stable `required_access` or
    `required_role` value in `additional_data`.
+
+## Local-mode sharing
+
+In a local NoAuthStore workspace, sharing and invitation actions go through the same Client API and ordered persistence path as remote workspaces. Local invitations never mint remote registration tokens and report mail_queued: false; the local owner remains the only signed-in principal until a remote server is configured.
+
