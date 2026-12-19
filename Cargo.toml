@@ -25,6 +25,19 @@ desktop = [
     "dep:raw-window-handle",
     "dep:winit",
 ]
+# Native eframe/egui target for Android tablets (spec-361).
+android = [
+    "spelling",
+    "dep:eframe",
+    "dep:egui",
+    "dep:egui_material_icons",
+    "dep:zip",
+    "dep:csv",
+    "dep:html2text",
+    "dep:lopdf",
+    "dep:quick-xml",
+    "dep:winit",
+]
 spelling = ["dep:spellbook", "dep:unicode-segmentation"]
 # Optional external stores (spec-137). Enable with `--features postgres,redis`.
 postgres = ["dep:postgres"]
@@ -32,19 +45,6 @@ redis = ["dep:redis"]
 external = ["postgres", "redis"]
 
 [dependencies]
-eframe = { version = "0.37", default-features = false, features = [
-    "accesskit",
-    "clipboard",
-    "default_fonts",
-    "links",
-    "system_fonts",
-    "wayland",
-    "web_screen_reader",
-    "wgpu",
-    "x11",
-], optional = true }
-egui = { version = "0.37", optional = true }
-egui_material_icons = { version = "0.9", default-features = false, features = ["outline", "filled"], optional = true }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 spellbook = { version = "0.4.2", optional = true }
@@ -92,6 +92,37 @@ html2text = { version = "0.16", optional = true }
 lopdf = { version = "0.48", default-features = false, optional = true }
 quick-xml = { version = "0.41", optional = true }
 
+# Desktop window stack (all non-Android targets).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.37", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "links",
+    "system_fonts",
+    "wayland",
+    "web_screen_reader",
+    "wgpu",
+    "x11",
+], optional = true }
+egui = { version = "0.37", optional = true }
+egui_material_icons = { version = "0.9", default-features = false, features = ["outline", "filled"], optional = true }
+
+# Native Android tablet target: NativeActivity avoids a Java/WebView shell.
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.37", default-features = false, features = [
+    "android-native-activity",
+    "clipboard",
+    "default_fonts",
+    "links",
+    "wgpu",
+], optional = true }
+egui = { version = "0.37", optional = true }
+egui_material_icons = { version = "0.9", default-features = false, features = ["outline", "filled"], optional = true }
+winit = { version = "0.30.13", default-features = false, features = [
+    "android-native-activity",
+], optional = true }
+
 # The desktop draws its own title bar. Keep Wayland and the Adwaita frame
 # without linking its title font renderer.
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
@@ -112,6 +143,11 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[lib]
+name = "ion_of_notes"
+path = "src/lib.rs"
+crate-type = ["lib", "cdylib"]
 
 [[bin]]
 name = "ion-of-notes"

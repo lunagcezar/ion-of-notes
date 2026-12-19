@@ -190,9 +190,8 @@ impl IonOfNotesApp {
                 }
             }
             Command::ExportWorkspace => {
-                if let Some(folder) = rfd::FileDialog::new()
-                    .set_title("Choose export destination")
-                    .pick_folder()
+                if let Some(folder) =
+                    super::super::platform::pick_folder("Choose export destination")
                 {
                     self.settings.status =
                         Some(match write_workspace_export(&self.workspace, &folder) {
@@ -658,9 +657,10 @@ impl IonOfNotesApp {
             DictionaryAction::Edit(draft) => self.settings.dictionary_draft = Some(draft),
             DictionaryAction::Pick(file) => {
                 if let Some(draft) = &mut self.settings.dictionary_draft
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Hunspell dictionary", &[file.extension()])
-                        .pick_file()
+                    && let Some(path) = super::super::platform::pick_file(&[(
+                        "Hunspell dictionary",
+                        std::slice::from_ref(&file.extension()),
+                    )])
                 {
                     *file.path(draft) = path;
                     draft.error = None;

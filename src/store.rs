@@ -33,9 +33,10 @@ use std::path::{Path, PathBuf};
 /// This is an infrastructure decision owned by the persistence adapter, not
 /// by the presentation layer; the composition root (`app`) is its only caller.
 pub fn data_path() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .or_else(|| std::env::var_os("HOME"))
+    let base = std::env::var_os("ION_OF_NOTES_DATA_DIR")
         .map(PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(std::env::temp_dir);
     base.join("ion-of-notes").join("workspace.json")
 }

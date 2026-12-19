@@ -27,13 +27,13 @@ impl IonOfNotesApp {
         if self.settings.import_job.is_some() || self.shutdown.is_active() {
             return;
         }
-        let dialog = rfd::FileDialog::new().set_title("Import workspace content");
         let paths = match source {
-            ImportSource::Files => dialog
-                .add_filter("Supported documents", FILE_EXTENSIONS)
-                .pick_files()
-                .unwrap_or_default(),
-            ImportSource::Folder => dialog.pick_folder().into_iter().collect(),
+            ImportSource::Files => {
+                super::platform::pick_files(&[("Supported documents", FILE_EXTENSIONS)])
+            }
+            ImportSource::Folder => super::platform::pick_folder("Import workspace content")
+                .into_iter()
+                .collect(),
             ImportSource::Dropped(paths) => paths,
         };
         self.import_workspace_paths(paths);

@@ -1,42 +1,57 @@
-# Android native build spike (spec 361)
+# Android tablet target (spec 361)
 
-The native eframe/egui Android target is a **spike, not a shipped client**.
-This document records the verified local prerequisites and the steps needed
-before promising an Android build.
+The first Android target is a **tablet** (large screen, landscape), keeping the
+desktop sidebar + content layout instead of adapting it for phones yet. Phone
+layout is a later case: small screens will need some chrome/elements hidden or
+re-organized after a dedicated study.
 
-## Local environment (verified 2026-12-19)
+## Verified environment (2026-12-19)
 
-- Android SDK is installed at `%LOCALAPPDATA%\Android\Sdk` (`adb`, platforms,
-  build-tools and emulator directories exist).
-- No Android NDK was present under `<sdk>\ndk` during the spike, so compiling
-  the native Rust target is **blocked on installing the NDK side-by-side**.
-- The host Rust toolchain has only `x86_64-pc-windows-msvc`; add
-  `rustup target add aarch64-linux-android`.
-- `cargo-apk`/`xbuild`/`cargo-ndk` and a Gradle/Android scaffold are not yet
-  part of this repository.
+- Android SDK at `C:\Users\Luna\AppData\Local\Android\Sdk`
+  (platform `android-37.0`, build-tools `36.0.0`/`38.0.0-rc2`, emulator).
+- NDK `30.0.16248370` at `<sdk>\ndk\30.0.16248370`.
+- Rust Android targets installed: `aarch64-linux-android`,
+  `x86_64-linux-android`.
+- JDK 25 (`JAVA_HOME` set) provides `keytool`; APK signing uses the standard
+  `~/.android/debug.keystore` (created on first build, never committed).
 
-## Commands
+## Build
 
 ```powershell
-pwsh -File scripts/android-spike.ps1
-rustup target add aarch64-linux-android
+pwsh -File scripts/build-android.ps1 -Abi arm64-v8a -Profile debug
+pwsh -File scripts/build-android.ps1 -Abi x86_64 -Profile debug
+# or -Abi both; output defaults to target/android/ion-of-notes.apk
 ```
 
-Install the NDK with Android Studio's SDK Manager or `sdkmanager "ndk;27.x"`,
-set `ANDROID_NDK_HOME`, and choose `cargo-apk` (Gradle project) or
-`xbuild`/`cargo-ndk` during the next spike session. The desktop build and the
-server-only build remain independent of Android.
+The script sets the NDK linker/CC/AR environment, builds the Rust `cdylib`
+with `--no-default-features --features android`, packages
+`lib/<abi>/libion_of_notes.so` with the NativeActivity manifest
+(`android/AndroidManifest.xml`), zipaligns and signs a debug APK with
+`aapt2`/`zipalign`/`apksigner` from the installed build-tools.
 
-## Architecture notes for the follow-up
+## Target shape
 
-- The app should launch as a remote client first, reusing `Client` and
-  `remote.rs` over HTTPS/WSS; local in-process mode is optional and must not
-  expose a listening server daemon on a phone.
-- The existing frameless 1322x861 sidebar/content layout is not mobile-ready;
-  touch targets, safe-area insets, virtual keyboard/IME and pause/resume flush
-  need a real mobile layout.
-- `rfd`/`arboard` file/clipboard dialogs, spellcheck dictionary paths and
-  desktop-only crates need a target/feature split before Android compilation.
-- No APK, Gradle cache, SDK path or signing key is committed.
+- NativeActivity (`android:hasCode="false"`) loads `libion_of_notes.so` and
+  calls `android_main`; there is no Java UI, no WebView and no Gradle project.
+- eframe uses `android-native-activity` (accesskit is disabled on Android
+  because eframe restricts it to game-activity).
+- Data paths use the app's internal data directory via
+  `ION_OF_NOTES_DATA_DIR` (set by `android_main` from
+  `AndroidApp::internal_data_path()`); session storage remains the existing
+  private file path under that directory.
+- Desktop-only file/clipboard APIs are stubbed on Android (`ui/platform.rs`):
+  dialogs return no selection and clipboard paste reports unavailable until
+  native SAF/clipboard integrations are added.
+- Tablet layout: full desktop sidebar/content layout, landscape orientation;
+  phone/mobile layout and its hidden-element study are not part of this slice.
 
-See `docs/adr-022-android-eframe-spike.md` for the decision record.
+## First run
+
+Install the APK on a tablet/emulator (`adb install -r target/android/ion-of-notes.apk`)
+and launch `ion-of-notes`. A local workspace starts in the app's internal data
+directory; connect to a self-hosted server through Settings → Server (the
+server must be reachable over HTTPS/WSS, or loopback only with an explicit
+development setup).
+
+See `docs/adr-022-android-eframe-spike.md` for the original spike and the
+follow-up status.

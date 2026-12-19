@@ -42,6 +42,7 @@ mod notifications;
 mod page_icon;
 mod palette;
 mod people;
+mod platform;
 mod remote_worker;
 mod render;
 mod search_cache;

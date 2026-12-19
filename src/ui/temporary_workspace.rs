@@ -82,11 +82,10 @@ impl IonOfNotesApp {
     pub(super) fn apply_recovery_action(&mut self, action: RecoveryAction) {
         match action {
             RecoveryAction::Export => {
-                let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Workspace JSON", &["json"])
-                    .set_file_name("workspace-recovery.json")
-                    .save_file()
-                else {
+                let Some(path) = super::platform::save_file(
+                    &[("Workspace JSON", &["json"])],
+                    "workspace-recovery.json",
+                ) else {
                     return;
                 };
                 if let Err(error) = self.export_recovery_copy_to(&path) {

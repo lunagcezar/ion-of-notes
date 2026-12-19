@@ -19,6 +19,8 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
 pub mod ai_provider;
+#[cfg(target_os = "android")]
+mod android;
 pub mod app;
 pub mod auth;
 pub mod benchmark;
@@ -35,7 +37,7 @@ pub mod model;
 pub mod ollama;
 pub mod ops;
 pub mod remote;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub mod screenshot;
 pub mod server;
 pub mod shortcuts;
@@ -43,10 +45,10 @@ pub mod shortcuts;
 pub mod spelling;
 pub mod store;
 pub mod templates;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub mod ui;
 pub mod webhooks;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub mod workspace_import;
 
 pub use app::{

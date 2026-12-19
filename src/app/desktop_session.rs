@@ -1,12 +1,12 @@
 //! Local profile and authenticated connection lifecycle for the desktop.
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 use super::build_remote_desktop;
 use super::{
     Client, DesktopApi, Workspace, build_desktop_catalog_at_paths, fallback_desktop, io, store,
 };
 use crate::model::{WorkspaceCatalog, WorkspaceSummary};
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 use crate::remote::{self, RemoteSession};
 use crate::server::RequestTransport;
 use std::path::{Path, PathBuf};
@@ -339,7 +339,7 @@ impl DesktopCatalog {
         }
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn checkpoint(&mut self, candidate: Option<Workspace>) -> io::Result<()> {
         match candidate {
             Some(workspace) => self.persist_active(&workspace),
@@ -347,7 +347,7 @@ impl DesktopCatalog {
         }
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn transition(
         &mut self,
         client: &mut Client<DesktopApi>,
@@ -424,7 +424,7 @@ impl SessionOwnership {
             .catalog
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     fn take(&mut self) -> Option<DesktopSessionHandles> {
         let current = std::mem::replace(self, Self::InOperation);
         match current {
@@ -436,23 +436,23 @@ impl SessionOwnership {
         }
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn install(&mut self, handles: DesktopSessionHandles) {
         *self = Self::Available(Box::new(handles));
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn mark_recovery(&mut self) {
         *self = Self::Recovery;
     }
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) type WorkspaceCompletion<T> = (DesktopSessionHandles, Result<T, String>);
 
 /// Give a workspace operation exclusive use of the client and catalog off the
 /// desktop thread. The caller must suspend use of both until completion.
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) fn start_workspace_operation<T: Send + 'static>(
     session: &mut SessionOwnership,
     operation: impl FnOnce(&mut Client<DesktopApi>, &mut DesktopCatalog) -> Result<T, String>
@@ -485,7 +485,7 @@ pub(crate) fn start_workspace_operation<T: Send + 'static>(
     Ok(result)
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) struct ServerConnection {
     pub client: Client<DesktopApi>,
     pub workspace: Workspace,
@@ -537,7 +537,7 @@ impl DesktopSession {
         }
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn is_new_profile(&self) -> bool {
         [
             self.workspace_path.clone(),
@@ -581,7 +581,7 @@ impl DesktopSession {
     ///
     /// A returned revision is admitted. The persistence barrier confirms
     /// whether that revision reached storage.
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub fn submit_workspace_snapshot(
         client: &mut Client<DesktopApi>,
         workspace: Workspace,
@@ -599,7 +599,7 @@ impl DesktopSession {
         server.submit_workspace_snapshot(workspace)
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn connect(
         url: String,
         email: String,
@@ -627,17 +627,17 @@ impl DesktopSession {
         })
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn read_remembered(&self, url: &str) -> io::Result<Option<RemoteSession>> {
         remote::read_session_at(&self.session_path(), url)
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn startup_session(&self) -> io::Result<Option<RemoteSession>> {
         remote::read_saved_session_at(&self.session_path())
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn remember(&self, connection: &ServerConnection) -> io::Result<()> {
         match &connection.remember {
             Some(session) => remote::save_session_at(&self.session_path(), session),
@@ -645,12 +645,12 @@ impl DesktopSession {
         }
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn forget(&self) -> io::Result<()> {
         remote::clear_session_at(&self.session_path())
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     fn session_path(&self) -> PathBuf {
         self.workspace_path.with_file_name("remote-session.json")
     }

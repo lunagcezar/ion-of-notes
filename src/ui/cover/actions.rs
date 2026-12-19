@@ -248,11 +248,7 @@ fn download(ctx: &egui::Context, page: &Page) -> Result<(), String> {
         } else {
             return Err("There is no cover to download.".to_string());
         };
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter(filter_name, extensions)
-        .set_file_name(name)
-        .save_file()
-    else {
+    let Some(path) = super::super::platform::save_file(&[(filter_name, extensions)], &name) else {
         return Ok(());
     };
     std::fs::write(path, bytes).map_err(|error| error.to_string())

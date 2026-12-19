@@ -227,10 +227,7 @@ fn download(asset: &ImageAsset) -> Result<(), String> {
         "svg" => ("SVG image", vec!["svg"]),
         _ => ("WebP image", vec!["webp"]),
     };
-    if let Some(path) = rfd::FileDialog::new()
-        .add_filter(filter.0, &filter.1)
-        .set_file_name(&asset.name)
-        .save_file()
+    if let Some(path) = super::platform::save_file(&[(filter.0, filter.1.as_slice())], &asset.name)
     {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(&asset.data)

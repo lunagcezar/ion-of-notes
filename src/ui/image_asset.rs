@@ -72,31 +72,22 @@ pub fn read_file(path: &Path, max_dimension: u32) -> Result<ValidatedImage, Stri
 
 /// Open the native image picker.
 pub fn pick_file() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .add_filter("Images", EXTENSIONS)
-        .pick_file()
+    super::platform::pick_file(&[("Images", EXTENSIONS)])
 }
 
 /// Read an image from the clipboard, if present.
 pub fn clipboard_image(max_dimension: u32) -> Result<Option<ValidatedImage>, String> {
-    let mut clipboard =
-        arboard::Clipboard::new().map_err(|error| format!("Clipboard unavailable: {error}"))?;
-    let image = clipboard
-        .get_image()
-        .map_err(|error| format!("Could not read the clipboard image: {error}"))?;
-    let rgba = RgbaImage::from_raw(
-        image.width as u32,
-        image.height as u32,
-        image.bytes.to_vec(),
-    )
-    .ok_or_else(|| "The clipboard image is malformed.".to_string())?;
+    let Some((width, height, bytes)) = super::platform::clipboard_rgba()? else {
+        return Ok(None);
+    };
+    let rgba = RgbaImage::from_raw(width as u32, height as u32, bytes)
+        .ok_or_else(|| "The clipboard image is malformed.".to_string())?;
     let png = crate::media::encode_png(&rgba)?;
     validate_bytes(&png, max_dimension).map(Some)
 }
 
 pub fn clipboard_text() -> Option<String> {
-    let mut clipboard = arboard::Clipboard::new().ok()?;
-    clipboard.get_text().ok()
+    super::platform::clipboard_text()
 }
 
 fn private_ip(ip: IpAddr) -> bool {

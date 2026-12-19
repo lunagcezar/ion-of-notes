@@ -71,7 +71,7 @@ impl AsyncPersist {
         })
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     fn try_send(&self, job: PersistJob) -> io::Result<()> {
         match self.try_enqueue(self.sender()?, job) {
             Ok(()) => Ok(()),
@@ -244,7 +244,7 @@ impl WorkspaceServer {
     }
 
     /// Request an ordered barrier without waiting for queue capacity or storage.
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn begin_persistence_barrier(
         &self,
     ) -> io::Result<Option<mpsc::Receiver<FlushResult>>> {
@@ -257,12 +257,12 @@ impl WorkspaceServer {
     }
 
     /// Queue the full snapshot that can recover an earlier background failure.
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn begin_persistence_recovery(&self) -> io::Result<()> {
         self.try_queue_snapshot()
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(feature = "desktop", feature = "android"))]
     pub(super) fn try_queue_snapshot(&self) -> io::Result<()> {
         let writer = self
             .persistence

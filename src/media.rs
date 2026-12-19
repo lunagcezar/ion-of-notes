@@ -362,7 +362,7 @@ pub fn validate_bytes(bytes: &[u8], max_dimension: u32) -> Result<ValidatedImage
     })
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) fn rasterize_svg_rgba(
     bytes: &[u8],
     width: u32,
@@ -396,7 +396,7 @@ pub(crate) fn rasterize_svg_rgba(
     Ok(rgba)
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) fn encode_png(rgba: &RgbaImage) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     image::DynamicImage::ImageRgba8(rgba.clone())

@@ -35,7 +35,7 @@ mod crdt;
 mod http;
 mod realtime;
 mod session;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) use session::read_saved_session_at;
 #[cfg(windows)]
 pub(crate) mod windows_acl;

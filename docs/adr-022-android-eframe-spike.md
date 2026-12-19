@@ -1,6 +1,6 @@
 # ADR-022 - Android native build spike and NDK blocker
 
-- **Status:** Accepted (spike; production Android build deferred)
+- **Status:** Accepted; native tablet build implemented (spec-361)
 - **Date:** 2026-12-19
 - **Related:** `spec-361`, `docs/android-build.md`, `docs/adr-020-web-ui-strategy.md`
 
@@ -33,3 +33,14 @@ the lightweight DOM/PWA path (ADR-020); a WebView wrapper is not selected.
   next steps; until then the spike is honestly recorded as blocked rather than
   claiming Android support.
 - Full mobile layout, file pickers and Play Store signing remain future work.
+
+## Follow-up: tablet target implemented
+
+The native eframe/egui target now compiles for aarch64-linux-android and
+x86_64-linux-android with NDK r30 and packages a NativeActivity APK
+(scripts/build-android.ps1, android/AndroidManifest.xml, src/android.rs). The
+first device class is a **tablet** in landscape using the existing desktop
+sidebar/content layout; phone layout and hidden-element study are deferred.
+Desktop-only dialogs/clipboard are stubbed through ui/platform.rs on Android.
+Verified locally: debug arm64 APK builds and passes apksigner verify;
+emulator/device runtime smoke still pending.

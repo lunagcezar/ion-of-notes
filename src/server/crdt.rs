@@ -6,7 +6,7 @@
 //! durable page document.
 
 use crate::lock::LockExt;
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 use crate::model::DataSource;
 use crate::model::{Block, Page, PageProperty, ParentDto, Workspace};
 use serde::{Deserialize, Serialize};
@@ -204,7 +204,7 @@ pub(crate) fn project_page_rows(
 }
 
 /// Set one block structure entry and return the full document update.
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) fn set_structure(
     doc: &Doc,
     block: &Block,
@@ -226,7 +226,7 @@ pub(crate) fn set_structure(
 }
 
 /// Remove one block structure entry.
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) fn remove_structure(doc: &Doc, block_id: &str) -> Vec<u8> {
     let map = doc.get_or_insert_map("structure");
     let mut txn = doc.transact_mut();
@@ -235,7 +235,7 @@ pub(crate) fn remove_structure(doc: &Doc, block_id: &str) -> Vec<u8> {
 }
 
 /// Set one page property.
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) fn set_property(
     doc: &Doc,
     key: &str,
@@ -249,7 +249,7 @@ pub(crate) fn set_property(
 }
 
 /// Remove one page property.
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) fn remove_property(doc: &Doc, key: &str) -> Vec<u8> {
     let map = doc.get_or_insert_map("properties");
     let mut txn = doc.transact_mut();
@@ -258,7 +258,7 @@ pub(crate) fn remove_property(doc: &Doc, key: &str) -> Vec<u8> {
 }
 
 /// Set one data-source row register.
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) fn set_row(doc: &Doc, data_source_id: &str, row: &Page) -> Result<Vec<u8>, String> {
     let entry = RowRegister {
         data_source_id: data_source_id.to_string(),
@@ -273,7 +273,7 @@ pub(crate) fn set_row(doc: &Doc, data_source_id: &str, row: &Page) -> Result<Vec
 }
 
 /// Mark one data-source row register deleted.
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) fn remove_row(doc: &Doc, data_source_id: &str, row_id: &str) -> Vec<u8> {
     let entry = RowRegister {
         data_source_id: data_source_id.to_string(),
@@ -293,7 +293,7 @@ pub(crate) fn remove_row(doc: &Doc, data_source_id: &str, row_id: &str) -> Vec<u
 /// Returns `None` when the change includes fields outside this CRDT scope
 /// (title, page flags, data-source schema) so the caller can use the REST
 /// path instead.
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 pub(crate) fn plan_page_changes(
     doc: &Doc,
     old: &Page,
@@ -368,7 +368,7 @@ pub(crate) fn plan_page_changes(
     Ok(Some(txn.encode_diff_v1(&StateVector::default())))
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 fn flatten_blocks(
     blocks: &[Block],
     parent: Option<&str>,
@@ -386,7 +386,7 @@ fn flatten_blocks(
     out
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 fn structure_equivalent(left: &Block, right: &Block) -> bool {
     fn normalize(mut block: Block) -> Block {
         block.text.clear();
@@ -399,7 +399,7 @@ fn structure_equivalent(left: &Block, right: &Block) -> bool {
     normalize(left.clone()) == normalize(right.clone())
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 fn page_meta_equal(left: &Page, right: &Page) -> bool {
     fn normalize(mut page: Page) -> Page {
         page.title.clear();
@@ -411,7 +411,7 @@ fn page_meta_equal(left: &Page, right: &Page) -> bool {
     normalize(left.clone()) == normalize(right.clone())
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 fn attached_rows(
     workspace: &Workspace,
     page_id: &str,
@@ -434,7 +434,7 @@ fn attached_rows(
     rows
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 fn data_source_schema_equal(left: &Workspace, right: &Workspace, page_id: &str) -> bool {
     fn schemas(workspace: &Workspace, page_id: &str) -> BTreeMap<String, DataSource> {
         workspace

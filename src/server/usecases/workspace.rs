@@ -22,7 +22,7 @@ pub(in crate::server) fn replace_workspace(
     Ok(server.workspace.clone())
 }
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "android"))]
 impl WorkspaceServer {
     pub(crate) fn submit_workspace_snapshot(
         &mut self,
