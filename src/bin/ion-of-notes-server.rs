@@ -36,12 +36,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map_err(|error| std::io::Error::other(format!("restore failed: {error}")))?;
             println!("restore verified: {}", target.display());
         }
+        Mode::BackupWorkspace {
+            database,
+            uploads,
+            destination,
+        } => {
+            ops::backup_workspace(&database, &uploads, &destination)?;
+            println!("workspace backup written: {}", destination.display());
+        }
+        Mode::RestoreWorkspace {
+            bundle,
+            destination,
+        } => {
+            ops::restore_workspace(&bundle, &destination)?;
+            println!("workspace restored: {}", destination.display());
+        }
         other => {
             eprintln!(
                 "usage: ion-of-notes-server --serve <addr> [--database <path>]\n\
                  \x20      ion-of-notes-server --preflight\n\
                  \x20      ion-of-notes-server --backup <source.sqlite3> <destination.sqlite3>\n\
-                 \x20      ion-of-notes-server --restore <backup.sqlite3> <fresh-target.sqlite3>"
+                 \x20      ion-of-notes-server --restore <backup.sqlite3> <fresh-target.sqlite3>\n\
+                 \x20      ion-of-notes-server --backup-workspace <source.sqlite3> <uploads-dir> <fresh-bundle-dir>\n\
+                 \x20      ion-of-notes-server --restore-workspace <bundle-dir> <fresh-data-dir>"
             );
             let _ = other;
             std::process::exit(2);

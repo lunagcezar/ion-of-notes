@@ -92,6 +92,34 @@ impl WorkspaceMeta {
     }
 }
 
+/// The SQLite snapshot fields needed to associate the database with upload bodies.
+pub(crate) struct BackupSnapshot {
+    pub schema_version: u32,
+    pub workspace_revision: u64,
+    pub uploads: Vec<FileUpload>,
+}
+
+pub(crate) fn backup_snapshot(path: &Path) -> io::Result<BackupSnapshot> {
+    let database = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(io::Error::other)?;
+    let schema_version = database
+        .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+            row.get(0)
+        })
+        .map_err(io::Error::other)?;
+    let json: String = database
+        .query_row("SELECT json FROM workspace_meta WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .map_err(io::Error::other)?;
+    let meta: WorkspaceMeta = serde_json::from_str(&json).map_err(io::Error::other)?;
+    Ok(BackupSnapshot {
+        schema_version,
+        workspace_revision: meta.version,
+        uploads: meta.file_uploads,
+    })
+}
+
 fn serialize_page(page: &Page) -> rusqlite::Result<String> {
     // Blocks live in their own table; the page row keeps only page metadata.
     let mut stored = page.clone();

@@ -5,6 +5,147 @@ use ion_of_notes::model::{Workspace, now_iso};
 use ion_of_notes::ops::{backup_sqlite, preflight_config, restore_sqlite};
 use ion_of_notes::store::{SqliteStore, WorkspaceStore};
 use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn server_command(verb: &str, paths: &[&Path]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_ion-of-notes-server"))
+        .arg(verb)
+        .args(paths)
+        .output()
+        .expect("run server operations CLI")
+}
+
+fn require_success(output: Output) {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn workspace_bundle_recovers_media_accounts_and_history() {
+    use ion_of_notes::app::build_server_sqlite_at_with_password;
+    use ion_of_notes::auth::{LoginInput, SessionResponse};
+    use ion_of_notes::server::{Method, RequestTransport, WorkspaceServer};
+
+    fn login(server: &mut WorkspaceServer) -> String {
+        let login = LoginInput {
+            email: "owner@workspace.local".into(),
+            password: "bundle test password".into(),
+        };
+        let response = server.handle(&common::v2_request(
+            Method::Post,
+            "/api/v2/auth/login",
+            Some(serde_json::to_string(&login).unwrap()),
+        ));
+        assert_eq!(response.status, 200, "{}", response.body);
+        common::data::<SessionResponse>(&response).token
+    }
+
+    let root = common::temp_dir("workspace-bundle");
+    let source = root.join("source");
+    let bundle = root.join("bundle");
+    let restored = root.join("restored");
+    let source_database = source.join("database.sqlite3");
+    let source_uploads = source.join("uploads");
+    let open = |directory: &Path, password| {
+        let mut server = build_server_sqlite_at_with_password(
+            directory.join("database.sqlite3"),
+            directory.join("never-workspace.json"),
+            directory.join("never-collab.json"),
+            password,
+        )
+        .expect("open workspace");
+        server.use_uploads_dir(directory.join("uploads"));
+        server
+    };
+    let image = br#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="red"/></svg>"#;
+    let video = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
+    let (image_asset, video_id, versions) = {
+        let mut server = open(&source, Some("bundle test password"));
+        let token = login(&mut server);
+        let mut upload = |path, bytes: &[u8]| {
+            let mut request = common::v2_request_as(&token, Method::Post, path, None);
+            request.body_bytes = Some(bytes.to_vec());
+            let response = server.handle(&request);
+            assert_eq!(response.status, 201, "{}", response.body);
+            common::data::<serde_json::Value>(&response)
+        };
+        let image_id = upload("/api/v2/media", image)["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let video_id = upload("/api/v2/media/video?page_id=p-home", video)["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let asset = server
+            .workspace
+            .assets
+            .iter()
+            .find(|asset| asset.id == image_id)
+            .unwrap()
+            .clone();
+        let page = server.workspace.page("p-home").unwrap();
+        server.collab.record_version(page, "owner");
+        let mut page = page.clone();
+        page.title = "Historical revision".into();
+        server.collab.record_version(&page, "owner");
+        SqliteStore::open(&source_database)
+            .unwrap()
+            .persist_collab(&server.collab)
+            .unwrap();
+        (asset, video_id, server.collab.versions.clone())
+    };
+
+    let source_blob = source_uploads.join(&video_id);
+    std::fs::remove_file(&source_blob).unwrap();
+    let missing = server_command(
+        "--backup-workspace",
+        &[&source_database, &source_uploads, &bundle],
+    );
+    assert!(!missing.status.success());
+    assert!(!bundle.exists());
+    std::fs::write(&source_blob, video).unwrap();
+    require_success(server_command(
+        "--backup-workspace",
+        &[&source_database, &source_uploads, &bundle],
+    ));
+    std::fs::rename(&source, root.join("unavailable-source")).unwrap();
+
+    let bundle_blob = bundle.join("uploads").join(&video_id);
+    std::fs::remove_file(&bundle_blob).unwrap();
+    assert!(
+        !server_command("--restore-workspace", &[&bundle, &restored])
+            .status
+            .success()
+    );
+    std::fs::write(&bundle_blob, vec![0; video.len()]).unwrap();
+    assert!(
+        !server_command("--restore-workspace", &[&bundle, &restored])
+            .status
+            .success()
+    );
+    assert!(!restored.exists());
+    std::fs::write(&bundle_blob, video).unwrap();
+
+    require_success(server_command("--restore-workspace", &[&bundle, &restored]));
+    assert!(
+        !server_command("--restore-workspace", &[&bundle, &restored])
+            .status
+            .success()
+    );
+    for _ in 0..2 {
+        let mut server = open(&restored, None);
+        login(&mut server);
+        assert_eq!(server.workspace.assets, vec![image_asset.clone()]);
+        assert_eq!(server.read_video_blob(&video_id).unwrap(), video);
+        assert_eq!(server.collab.versions, versions);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
 
 #[test]
 fn preflight_validates_secrets_urls_and_email_without_leaking_values() {

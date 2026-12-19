@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
+mod workspace_bundle;
+pub use workspace_bundle::{backup_workspace, restore_workspace};
+
 /// Validate an operator configuration before starting a production server.
 ///
 /// Errors name settings, never secret values.
@@ -97,7 +100,9 @@ pub fn backup_sqlite(source: &Path, backup: &Path) -> io::Result<()> {
     if let Some(parent) = backup.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let connection = rusqlite::Connection::open(source).map_err(io::Error::other)?;
+    let connection =
+        rusqlite::Connection::open_with_flags(source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(io::Error::other)?;
     connection
         .busy_timeout(std::time::Duration::from_secs(5))
         .map_err(io::Error::other)?;

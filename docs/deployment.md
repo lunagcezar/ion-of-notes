@@ -464,6 +464,36 @@ ion-of-notes-server --restore /backups/ion-of-notes.sqlite3 /data-restored/ion-o
   and refuses to overwrite an existing target; a corrupt backup leaves no
   target file.
 
+### Complete SQLite workspace backup
+
+Use a workspace bundle when recovering a server that accepts file or video
+uploads. The SQLite-only commands and hot backup profile cover the database
+snapshot. The complete bundle also includes the bytes of every completed
+upload referenced by that snapshot. Embedded images are already in SQLite.
+
+Stop all server processes and upload writers before creating a bundle. Pass
+the running server's actual upload directory. With `ION_OF_NOTES_DATA_DIR=/data`,
+the default upload directory is `/data/ion-of-notes/uploads`.
+
+```sh
+ion-of-notes-server --backup-workspace /data/ion-of-notes.sqlite3 /data/ion-of-notes/uploads /backups/workspace
+ion-of-notes-server --restore-workspace /backups/workspace /data-restored/ion-of-notes
+ION_OF_NOTES_DATA_DIR=/data-restored ion-of-notes-server --serve 127.0.0.1:8787 --database /data-restored/ion-of-notes/database.sqlite3
+```
+
+Use destinations that do not exist and start the restored server after the
+restore command succeeds. The bundle contains `manifest.json`,
+`database.sqlite3` and `uploads/`. The manifest records the format version,
+SQLite schema version, workspace revision, capture time, sizes and SHA-256
+digests. Restore checks these values and rejects missing or damaged files.
+An interrupted process can leave an incomplete directory. Use a fresh target
+for a retry and remove abandoned outputs after verifying their contents.
+
+Keep the backup and restore directories accessible only to their operators
+and the restored server account. They contain workspace data, account records
+and the uploaded file bytes. Preserve deployment configuration and secrets
+separately when migrating to another host.
+
 The operational checklist and its manual/automated status:
 
 | Item | Status | Command / note |
@@ -473,6 +503,7 @@ The operational checklist and its manual/automated status:
 | HTTPS public URL / trusted proxies | automated | `--preflight`, `tests/release.rs` |
 | Optional email configuration | automated | `--preflight` |
 | SQLite consistent backup + verified restore | automated | `--backup`/`--restore`, `tests/release.rs` |
+| Whole SQLite workspace with upload bodies | integration verified | `--backup-workspace`/`--restore-workspace`, `tests/release.rs` |
 | Docker volume backup/restore rehearsal | automated (opt-in) | `scripts/smoke-backup-restore.*`, CI `container` job |
 | TLS reverse proxy / certificate renewal | manual | Compose/Caddy `docs/deployment.md` §2-4 |
 | `/health`, `/ready`, `/metrics` | automated | `tests/web.rs`, `scripts/smoke-server.ps1` |

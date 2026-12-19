@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 381: Add offline SQLite workspace bundles with verified upload bodies and recovery to a fresh data directory.
+
 - Spec 380: Coordinate SQLite startup across processes, bound contention while switching to WAL, and report the failed initialization phase.
 
 - Spec 359: Add filtered pagination contract regressions (filtered `has_more`, cursor query binding/mismatch and malformed cursor errors) and document the filtered-result semantics.

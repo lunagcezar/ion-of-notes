@@ -590,6 +590,9 @@ capabilities) is implemented; the rest are planned.
   Concurrent opens coordinate schema and legacy data migrations through SQLite.
   Startup reports which phase failed when database contention exceeds the wait
   budget (spec-380).
+- NFR-26a: Offline SQLite workspace backups include completed upload bodies
+  referenced by the database snapshot. A verified bundle restores to a fresh
+  data directory with accounts, history and media (spec-381).
 - NFR-27: CRDT updates converge, are ordered per document and never replace the
   REST-owned block structure (ADR-011, spec-042).
 - NFR-28: Client CRDT edits do not trigger whole-page REST writes that would

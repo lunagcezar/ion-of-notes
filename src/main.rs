@@ -83,5 +83,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("restore verified: {}", target.display());
             Ok(())
         }
+        Mode::BackupWorkspace {
+            database,
+            uploads,
+            destination,
+        } => {
+            ops::backup_workspace(&database, &uploads, &destination)?;
+            println!("workspace backup written: {}", destination.display());
+            Ok(())
+        }
+        Mode::RestoreWorkspace {
+            bundle,
+            destination,
+        } => {
+            ops::restore_workspace(&bundle, &destination)?;
+            println!("workspace restored: {}", destination.display());
+            Ok(())
+        }
     }
 }

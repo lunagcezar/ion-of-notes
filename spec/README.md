@@ -391,6 +391,7 @@ Status vocabulary:
 | [378](spec-378-remove-legacy-serve-once-parser.md) | Remove the legacy serve_once HTTP/1.1 parser | implemented | `serve_once` removed; Axum serves listeners; parser helpers retained as test support |
 | [379](spec-379-documentation-status-reconciliation.md) | Documentation status reconciliation | implemented | Fix stale ranges, counts, backlog and statuses |
 | [380](spec-380-concurrent-sqlite-initialization.md) | Concurrent SQLite initialization | implemented | Bounded WAL setup and cross-process migration coordination |
+| [381](spec-381-complete-workspace-backup.md) | Complete SQLite workspace backup | implemented | Offline database and upload bundle |
 
 ## 3. Work status
 

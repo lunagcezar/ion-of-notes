@@ -22,6 +22,17 @@ pub enum Mode {
         backup: PathBuf,
         target: PathBuf,
     },
+    /// Capture an offline SQLite workspace and its upload bodies.
+    BackupWorkspace {
+        database: PathBuf,
+        uploads: PathBuf,
+        destination: PathBuf,
+    },
+    /// Recover an entire workspace into a fresh data directory.
+    RestoreWorkspace {
+        bundle: PathBuf,
+        destination: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +85,25 @@ impl Args {
                         mode = Mode::Restore {
                             backup: PathBuf::from(backup),
                             target: PathBuf::from(target),
+                        };
+                    }
+                }
+                "--backup-workspace" => {
+                    if let (Some(database), Some(uploads), Some(destination)) =
+                        (args.next(), args.next(), args.next())
+                    {
+                        mode = Mode::BackupWorkspace {
+                            database: PathBuf::from(database),
+                            uploads: PathBuf::from(uploads),
+                            destination: PathBuf::from(destination),
+                        };
+                    }
+                }
+                "--restore-workspace" => {
+                    if let (Some(bundle), Some(destination)) = (args.next(), args.next()) {
+                        mode = Mode::RestoreWorkspace {
+                            bundle: PathBuf::from(bundle),
+                            destination: PathBuf::from(destination),
                         };
                     }
                 }
