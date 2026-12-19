@@ -422,3 +422,6 @@ JSON shape.
 New history revisions hold an immutable page snapshot. The JSON string
 inside the persisted `snapshot` field is encoded on demand. Revisions
 loaded from earlier profiles keep their stored string.
+
+PostgreSQL stores page history in normalized `collab_versions` rows (`page_id, version, title, actor, updated_at, snapshot`) with a unique `(page_id, version)` key; the `collab` JSON row keeps only metadata and non-history state. Legacy inline history migrates into rows on the next save, conflicts/duplicates are rejected atomically and retention pruning deletes rows in the same transaction (spec-366).
+

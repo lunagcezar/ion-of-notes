@@ -10,7 +10,7 @@ use crate::model::{
     Block, CommentDto, DataSource, Database, FileUpload, Page, View, Workspace, WorkspaceSettings,
     now_iso,
 };
-use crate::store::{CollabStore, SnapshotStore, StoredHistory, WorkspaceStore, validate_history};
+use crate::store::{CollabStore, SnapshotStore, StoredHistory, WorkspaceStore};
 use postgres::{Client, NoTls, Transaction};
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -72,6 +72,16 @@ CREATE INDEX IF NOT EXISTS email_tokens_email ON email_tokens(email);
 CREATE TABLE IF NOT EXISTS email_verified (
     email TEXT PRIMARY KEY
 );
+CREATE TABLE IF NOT EXISTS collab_versions (
+    id BIGSERIAL PRIMARY KEY,
+    page_id TEXT NOT NULL,
+    version BIGINT NOT NULL,
+    title TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
+    UNIQUE (page_id, version)
+);
 ";
 
 /// Ordered PostgreSQL migration runner (spec-365). The schema version is
@@ -97,7 +107,7 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 1i32;
+    let latest = 2i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -111,8 +121,31 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         transaction
             .execute(
                 "INSERT INTO schema_migrations (version, description, applied_at)
-                 VALUES ($1, $2, $3)",
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
                 &[&1i32, &"baseline schema", &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 2 {
+        transaction
+            .batch_execute(
+                "CREATE TABLE IF NOT EXISTS collab_versions (
+                    id BIGSERIAL PRIMARY KEY,
+                    page_id TEXT NOT NULL,
+                    version BIGINT NOT NULL,
+                    title TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    snapshot TEXT NOT NULL,
+                    UNIQUE (page_id, version)
+                )",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[&2i32, &"incremental collab versions", &now_iso()],
             )
             .map_err(io::Error::other)?;
     }
@@ -236,9 +269,35 @@ impl PostgresStore {
             return Ok(None);
         };
         let json: String = row.get(0);
-        serde_json::from_str(&json)
-            .map(Some)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        let mut collab: CollabState = serde_json::from_str(&json)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let rows = client
+            .query(
+                "SELECT page_id, version, title, actor, updated_at, snapshot
+                 FROM collab_versions ORDER BY id",
+                &[],
+            )
+            .map_err(io::Error::other)?;
+        if !rows.is_empty() {
+            let mut versions = Vec::with_capacity(rows.len());
+            for row in rows {
+                let version: i64 = row.get(1);
+                let snapshot_json: String = row.get(5);
+                let snapshot: crate::collab::PageSnapshot =
+                    serde_json::from_value(serde_json::Value::String(snapshot_json))
+                        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                versions.push(crate::collab::PageVersion {
+                    page_id: row.get(0),
+                    version: version as u64,
+                    title: row.get(2),
+                    actor: row.get(3),
+                    updated_at: row.get(4),
+                    snapshot: std::sync::Arc::new(snapshot),
+                });
+            }
+            collab.versions = versions;
+        }
+        Ok(Some(collab))
     }
 
     /// Persist one collaboration snapshot.
@@ -701,20 +760,52 @@ fn write_collab(transaction: &mut Transaction<'_>, collab: &CollabState) -> io::
     transaction
         .batch_execute("LOCK TABLE collab IN SHARE ROW EXCLUSIVE MODE")
         .map_err(io::Error::other)?;
-    let previous = match transaction
+    let legacy_versions = match transaction
         .query_opt("SELECT json FROM collab WHERE id = 1", &[])
         .map_err(io::Error::other)?
     {
         Some(row) => {
-            let json: &str = row.get(0);
-            serde_json::from_str::<StoredHistory>(json)
+            let json: String = row.get(0);
+            serde_json::from_str::<StoredHistory>(&json)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
                 .versions
         }
         None => Vec::new(),
     };
-    validate_history(&previous, &collab.versions)?;
-    let json = serde_json::to_string(collab).map_err(io::Error::other)?;
+    let existing_rows = transaction
+        .query(
+            "SELECT page_id, version, title, actor, updated_at, snapshot
+             FROM collab_versions",
+            &[],
+        )
+        .map_err(io::Error::other)?;
+    let mut existing = std::collections::HashMap::new();
+    for row in existing_rows {
+        let version: i64 = row.get(1);
+        let snapshot_json: String = row.get(5);
+        let snapshot: crate::collab::PageSnapshot =
+            serde_json::from_value(serde_json::Value::String(snapshot_json))
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let revision = crate::collab::PageVersion {
+            page_id: row.get(0),
+            version: version as u64,
+            title: row.get(2),
+            actor: row.get(3),
+            updated_at: row.get(4),
+            snapshot: std::sync::Arc::new(snapshot),
+        };
+        existing.insert((revision.page_id.clone(), revision.version), revision);
+    }
+    let previous: Vec<crate::collab::PageVersion> = if existing.is_empty() {
+        legacy_versions
+    } else {
+        existing.values().cloned().collect()
+    };
+    crate::store::validate_history(&previous, &collab.versions)?;
+
+    let mut metadata = collab.clone();
+    metadata.versions.clear();
+    let json = serde_json::to_string(&metadata).map_err(io::Error::other)?;
     transaction
         .execute(
             "INSERT INTO collab (id, json, updated_at) VALUES (1, $1, $2)
@@ -722,6 +813,48 @@ fn write_collab(transaction: &mut Transaction<'_>, collab: &CollabState) -> io::
             &[&json, &now_iso()],
         )
         .map_err(io::Error::other)?;
+
+    let incoming: std::collections::HashSet<(&str, u64)> = collab
+        .versions
+        .iter()
+        .map(|revision| (revision.page_id.as_str(), revision.version))
+        .collect();
+    for (key, revision) in &existing {
+        if !incoming.contains(&(key.0.as_str(), key.1)) {
+            transaction
+                .execute(
+                    "DELETE FROM collab_versions WHERE page_id = $1 AND version = $2",
+                    &[&key.0, &(key.1 as i64)],
+                )
+                .map_err(io::Error::other)?;
+            let _ = revision;
+        }
+    }
+    for revision in &collab.versions {
+        if existing.contains_key(&(revision.page_id.clone(), revision.version)) {
+            continue;
+        }
+        let snapshot = revision
+            .snapshot
+            .encoded()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.message()))?;
+        transaction
+            .execute(
+                "INSERT INTO collab_versions
+                    (page_id, version, title, actor, updated_at, snapshot)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (page_id, version) DO NOTHING",
+                &[
+                    &revision.page_id,
+                    &(revision.version as i64),
+                    &revision.title,
+                    &revision.actor,
+                    &revision.updated_at,
+                    &snapshot,
+                ],
+            )
+            .map_err(io::Error::other)?;
+    }
     Ok(())
 }
 
