@@ -56,5 +56,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eframe::run_native("ion-of-notes", options, creator)?;
             Ok(())
         }
+        Mode::Preflight => {
+            let vars: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+            match crate::ops::preflight_config(&vars) {
+                Ok(()) => println!("preflight ok"),
+                Err(errors) => {
+                    for error in errors {
+                        eprintln!("preflight error: {error}");
+                    }
+                    std::process::exit(1);
+                }
+            }
+            Ok(())
+        }
+        Mode::Backup {
+            source,
+            destination,
+        } => {
+            crate::ops::backup_sqlite(&source, &destination)?;
+            println!("backup written: {}", destination.display());
+            Ok(())
+        }
+        Mode::Restore { backup, target } => {
+            crate::ops::restore_sqlite(&backup, &target)?;
+            println!("restore verified: {}", target.display());
+            Ok(())
+        }
     }
 }

@@ -13,6 +13,7 @@ from the repository root and do not modify files.
 | `quality.ps1` | Full gate: `cargo fmt --check`, clippy, core + desktop tests and documentation checks. |
 | `smoke-server.ps1` | Builds/runs the headless server with a temporary SQLite database and authenticates, checks health and the API, and reads the page after restarting with the same database. |
 | `smoke-docker.ps1` | Opt-in Compose smoke: build, health, page write/read and volume persistence across recreate. |
+| `smoke-backup-restore.ps1` / `.sh` | Opt-in Docker backup/restore rehearsal: server data, consistent backup, fresh-volume restore, history/credential/edit persistence and corrupt-backup rejection. |
 
 ## Usage
 
@@ -25,6 +26,8 @@ pwsh -File scripts/check-tests.ps1
 pwsh -File scripts/check-tests.ps1 -VerboseOutput
 pwsh -File scripts/smoke-server.ps1
 pwsh -File scripts/smoke-docker.ps1
+pwsh -File scripts/smoke-backup-restore.ps1
+bash scripts/smoke-backup-restore.sh ion-of-notes-server:local --skip-build
 ```
 
 Each script exits `0` on success and non-zero on failure, so it works in CI or

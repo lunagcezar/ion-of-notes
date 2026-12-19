@@ -141,6 +141,12 @@ copy the database file while WAL writes are in flight.
    read.
 
 A backup that has never been restored is not a verified backup. Run the drill
+with `ion-of-notes-server --restore <backup.sqlite3> <fresh-path.sqlite3>`
+(the command checks `PRAGMA integrity_check` and refuses overwrites), then
+start a server on the restored copy and confirm login, pages and version
+history. The end-to-end Docker rehearsal is
+`pwsh -File scripts/smoke-backup-restore.ps1` (or the `.sh` counterpart in
+CI); failures leave the original data directory and volumes untouched.
 on a schedule and record the date.
 
 ## 5. Operational notes

@@ -27,7 +27,21 @@ pub fn preflight_config(vars: &BTreeMap<String, String>) -> Result<(), Vec<Strin
     }
     if let Some(path) = password_file {
         match std::fs::read_to_string(path) {
-            Ok(text) if !text.trim().is_empty() => {}
+            Ok(text) if !text.trim().is_empty() => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    if std::fs::metadata(path)
+                        .map(|metadata| metadata.permissions().mode() & 0o077 != 0)
+                        .unwrap_or(true)
+                    {
+                        errors.push(
+                            "owner password file must not be group/world accessible (chmod 600)"
+                                .to_string(),
+                        );
+                    }
+                }
+            }
             Ok(_) => errors.push("owner password file is empty".to_string()),
             Err(_) => errors.push("owner password file is not readable".to_string()),
         }

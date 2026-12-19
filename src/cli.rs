@@ -4,8 +4,24 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
-    Desktop { screenshot: Option<PathBuf> },
-    Serve { addr: String },
+    Desktop {
+        screenshot: Option<PathBuf>,
+    },
+    Serve {
+        addr: String,
+    },
+    /// Validate deployment configuration from the process environment.
+    Preflight,
+    /// Create a consistent SQLite backup (`--backup <source> <destination>`).
+    Backup {
+        source: PathBuf,
+        destination: PathBuf,
+    },
+    /// Restore a verified SQLite backup to a fresh path (`--restore <backup> <target>`).
+    Restore {
+        backup: PathBuf,
+        target: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +56,25 @@ impl Args {
                 "--serve" => {
                     if let Some(addr) = args.next() {
                         mode = Mode::Serve { addr };
+                    }
+                }
+                "--preflight" => {
+                    mode = Mode::Preflight;
+                }
+                "--backup" => {
+                    if let (Some(source), Some(destination)) = (args.next(), args.next()) {
+                        mode = Mode::Backup {
+                            source: PathBuf::from(source),
+                            destination: PathBuf::from(destination),
+                        };
+                    }
+                }
+                "--restore" => {
+                    if let (Some(backup), Some(target)) = (args.next(), args.next()) {
+                        mode = Mode::Restore {
+                            backup: PathBuf::from(backup),
+                            target: PathBuf::from(target),
+                        };
                     }
                 }
                 "--database" => {

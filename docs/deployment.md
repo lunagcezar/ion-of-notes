@@ -433,5 +433,48 @@ The optional PostgreSQL and Redis adapters use a bounded lazy pool (src/store/po
 
 Before a production rollout run the configuration preflight (ops::preflight_config) and require explicit owner credentials, an HTTPS public URL (loopback HTTP only for local development), valid optional email settings and IP-only trusted proxies. The checklist includes secrets files, TLS/reverse proxy, /ready and /metrics, and the adapter integration CI job.
 
-For SQLite, ops::backup_sqlite creates a consistent backup with VACUUM INTO (never overwriting) and ops::restore_sqlite verifies integrity before restoring to a fresh path; rehearse backup and restore as exercised by `tests/release.rs`: workspace pages, accounts, sessions and history must match and edits after restore must persist. See `docs/persistence-integrity.md`.
+The container service runs the same backup/restore rehearsal in CI
+(`bash scripts/smoke-backup-restore.sh ion-of-notes-server:ci --skip-build`);
+locally run `pwsh -File scripts/smoke-backup-restore.ps1` (or the `.sh`
+counterpart with an already built image and `--skip-build`). It is opt-in and
+skips gracefully when Docker is unavailable. The script creates a disposable
+SQLite container/volume, writes a page and its first edit, stops the container,
+takes a consistent backup with the server's own `--backup` subcommand, rejects
+a corrupt backup without leaving a target, restores with `--restore` into a
+fresh volume, verifies the same credentials login, page content and version
+history, edits the restored page, restarts and verifies persistence, then
+removes containers/volumes/temp files.
+
+### Operational commands (headless server binary)
+
+```sh
+ion-of-notes-server --preflight
+ion-of-notes-server --backup /data/ion-of-notes.sqlite3 /backups/ion-of-notes.sqlite3
+ion-of-notes-server --restore /backups/ion-of-notes.sqlite3 /data-restored/ion-of-notes.sqlite3
+```
+
+- `--preflight` reads the process environment, checks owner credentials,
+  password-file readability (and `0600` on Unix), HTTPS public URL, optional
+  email settings and trusted proxy IPs, prints only setting names/errors and
+  exits non-zero on failure.
+- `--backup` uses SQLite `VACUUM INTO` and refuses to overwrite an existing
+  destination; stop the server or use the online backup profile for a live
+  snapshot.
+- `--restore` runs `PRAGMA integrity_check` before copying to a **fresh** path
+  and refuses to overwrite an existing target; a corrupt backup leaves no
+  target file.
+
+The operational checklist and its manual/automated status:
+
+| Item | Status | Command / note |
+| --- | --- | --- |
+| Owner password/secret present and strong | automated | `--preflight`, `tests/release.rs` |
+| Secret file permissions | semi-automated | `--preflight` checks `0600` on Unix; Windows ACL is a manual check |
+| HTTPS public URL / trusted proxies | automated | `--preflight`, `tests/release.rs` |
+| Optional email configuration | automated | `--preflight` |
+| SQLite consistent backup + verified restore | automated | `--backup`/`--restore`, `tests/release.rs` |
+| Docker volume backup/restore rehearsal | automated (opt-in) | `scripts/smoke-backup-restore.*`, CI `container` job |
+| TLS reverse proxy / certificate renewal | manual | Compose/Caddy `docs/deployment.md` §2-4 |
+| `/health`, `/ready`, `/metrics` | automated | `tests/web.rs`, `scripts/smoke-server.ps1` |
+| PostgreSQL/Redis integration | automated (opt-in CI) | `scripts/smoke-external.ps1`, CI `adapters` job |
 

@@ -70,3 +70,41 @@ fn cli_parses_a_database_path() {
     );
     assert_eq!(args.database, Some(PathBuf::from("data/workspace.sqlite3")));
 }
+
+#[test]
+fn cli_parses_operational_modes() {
+    assert_eq!(
+        Args::parse(vec![
+            "ion-of-notes-server".to_string(),
+            "--preflight".to_string()
+        ])
+        .mode,
+        Mode::Preflight
+    );
+    assert_eq!(
+        Args::parse(vec![
+            "ion-of-notes-server".to_string(),
+            "--backup".to_string(),
+            "live.sqlite3".to_string(),
+            "backup.sqlite3".to_string(),
+        ])
+        .mode,
+        Mode::Backup {
+            source: PathBuf::from("live.sqlite3"),
+            destination: PathBuf::from("backup.sqlite3"),
+        }
+    );
+    assert_eq!(
+        Args::parse(vec![
+            "ion-of-notes-server".to_string(),
+            "--restore".to_string(),
+            "backup.sqlite3".to_string(),
+            "fresh.sqlite3".to_string(),
+        ])
+        .mode,
+        Mode::Restore {
+            backup: PathBuf::from("backup.sqlite3"),
+            target: PathBuf::from("fresh.sqlite3"),
+        }
+    );
+}
