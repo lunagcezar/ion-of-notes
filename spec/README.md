@@ -373,7 +373,7 @@ Status vocabulary:
 | [360](spec-360-local-mode-sharing-flow.md) | Local-mode sharing flow consistency | implemented | Route sharing through client/actor boundary or disable clearly |
 | [361](spec-361-android-eframe-build-spike.md) | Android build spike with eframe/egui on the NDK | implemented | Spike prereq script, docs and ADR-022 (NDK blocker recorded) |
 | [362](spec-362-os-credential-store-integration.md) | OS credential store integration for remembered sessions | implemented | Platform credential stores with hardened file fallback |
-| [363](spec-363-webhook-egress-allowlist.md) | Webhook egress allowlist hardening | plan | Operator allowlist plus existing SSRF rejection |
+| [363](spec-363-webhook-egress-allowlist.md) | Webhook egress allowlist hardening | implemented | Operator allowlist plus existing SSRF rejection |
 | [364](spec-364-postgresql-and-redis-connection-pools.md) | Connection pooling for PostgreSQL and Redis adapters | plan | Bounded pools, timeouts, concurrency tests |
 | [365](spec-365-versioned-schema-migrations-and-adapter-ci.md) | Versioned schema migrations and adapter CI matrix | plan | SQLite/PostgreSQL migrations, Docker CI services |
 | [366](spec-366-postgresql-incremental-history.md) | PostgreSQL incremental page history parity | plan | Normalized version rows, migration, prune |

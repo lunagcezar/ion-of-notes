@@ -401,12 +401,47 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     difference == 0
 }
 
-/// Accept HTTPS anywhere public; allow loopback HTTP only for explicit
-/// development. Private, loopback and link-local HTTPS targets are rejected.
+/// Whether a destination host matches the operator egress allowlist.
+///
+/// An empty allowlist allows every public host; entries are comma-separated
+/// hostnames, `*.example.com` subdomain patterns or `*`. This only narrows
+/// destinations and never bypasses the private-address rejection.
+pub fn host_matches_allowlist(host: &str, allowlist: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let mut configured = false;
+    for entry in allowlist
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+    {
+        configured = true;
+        let entry = entry.trim_end_matches('.').to_ascii_lowercase();
+        if entry == "*" || entry == host {
+            return true;
+        }
+        if let Some(suffix) = entry.strip_prefix("*.")
+            && (host == suffix || host.ends_with(&format!(".{suffix}")))
+        {
+            return true;
+        }
+    }
+    !configured
+}
+
+fn webhook_allowlist() -> String {
+    std::env::var("ION_OF_NOTES_WEBHOOK_ALLOWED_HOSTS").unwrap_or_default()
+}
+
+/// Accept HTTPS anywhere public (within the optional operator allowlist);
+/// allow loopback HTTP only for explicit development. Private, loopback and
+/// link-local HTTPS targets are rejected.
 pub fn is_allowed_url(url: &str, allow_insecure: bool) -> bool {
     let Some((scheme, host)) = url_host(url) else {
         return false;
     };
+    if !host_matches_allowlist(host, &webhook_allowlist()) {
+        return false;
+    }
     if scheme.eq_ignore_ascii_case("https") {
         return !is_private_host(host);
     }

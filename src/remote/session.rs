@@ -127,7 +127,11 @@ pub fn save_session_with_store(
     session: &RemoteSession,
     store: &dyn crate::credential_store::CredentialStore,
 ) -> io::Result<()> {
-    let key = format!("{}|{}", session.base_url.trim_end_matches('/'), session.email.to_lowercase());
+    let key = format!(
+        "{}|{}",
+        session.base_url.trim_end_matches('/'),
+        session.email.to_lowercase()
+    );
     let mut metadata = session.clone();
     metadata.token.clear();
     if store.set(&key, &session.token).is_ok() {
@@ -145,7 +149,11 @@ pub fn load_session_with_store(
     store: &dyn crate::credential_store::CredentialStore,
 ) -> Option<RemoteSession> {
     let mut session = read_session_at(path, base_url).ok().flatten()?;
-    let key = format!("{}|{}", session.base_url.trim_end_matches('/'), session.email.to_lowercase());
+    let key = format!(
+        "{}|{}",
+        session.base_url.trim_end_matches('/'),
+        session.email.to_lowercase()
+    );
     if !session.token.is_empty() {
         if store.set(&key, &session.token).is_ok() {
             let token = session.token.clone();
@@ -165,7 +173,11 @@ pub fn clear_session_with_store(
     session: &RemoteSession,
     store: &dyn crate::credential_store::CredentialStore,
 ) -> io::Result<()> {
-    let key = format!("{}|{}", session.base_url.trim_end_matches('/'), session.email.to_lowercase());
+    let key = format!(
+        "{}|{}",
+        session.base_url.trim_end_matches('/'),
+        session.email.to_lowercase()
+    );
     store.delete(&key)?;
     clear_session_at(path)
 }

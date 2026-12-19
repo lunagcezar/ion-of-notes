@@ -24,8 +24,8 @@ pub mod auth;
 pub mod cli;
 pub mod client;
 pub mod collab;
-pub mod credential_store;
 mod crdt_text;
+pub mod credential_store;
 pub mod email;
 pub mod i18n;
 mod lock;
@@ -101,5 +101,6 @@ pub use templates::{Template, catalog, find, template_for_purpose};
 pub use webhooks::{
     ActorRef, EntityRef, SubscriptionStatus, WebhookDelivery, WebhookEvent, WebhookEventType,
     WebhookRequeueInput, WebhookStats, WebhookSubscription, WebhookSubscriptionInput,
-    WebhookVerificationInput, aggregate_events, is_allowed_url, sign, verify,
+    WebhookVerificationInput, aggregate_events, host_matches_allowlist, is_allowed_url, sign,
+    verify,
 };

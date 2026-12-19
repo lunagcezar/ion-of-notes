@@ -91,6 +91,10 @@ impl Default for UreqWebhookSender {
 impl WebhookSender for UreqWebhookSender {
     fn send(&self, url: &str, body: &str, signature: &str) -> Result<u16, String> {
         let (scheme, host) = url_host(url).ok_or_else(|| "invalid webhook URL".to_string())?;
+        let allowlist = std::env::var("ION_OF_NOTES_WEBHOOK_ALLOWED_HOSTS").unwrap_or_default();
+        if !crate::webhooks::host_matches_allowlist(host, &allowlist) {
+            return Err("webhook target is not allowed".to_string());
+        }
         let port = url_port(url).unwrap_or(if scheme.eq_ignore_ascii_case("https") {
             443
         } else {

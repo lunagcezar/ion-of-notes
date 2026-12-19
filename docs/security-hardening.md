@@ -209,3 +209,8 @@ permissions still apply.
 
 The credential-store port (src/credential_store.rs) stores remembered remote session tokens in Windows Credential Manager on Windows, with a mode-0600/DACL companion file fallback elsewhere. Session metadata remains in the private session file with an empty token field; legacy full-token files migrate into the store on load. Tests use an injected in-memory store (spec-362).
 
+
+## Webhook egress allowlist
+
+Set ION_OF_NOTES_WEBHOOK_ALLOWED_HOSTS to a comma-separated list of hostnames, *.subdomain patterns or * to narrow outbound webhook destinations. The allowlist is enforced at subscription validation and again at delivery; it is an intersection with the existing public-address/SSRF rejection and cannot authorize private or loopback targets (spec-363).
+
