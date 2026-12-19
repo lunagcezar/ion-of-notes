@@ -607,7 +607,9 @@ impl WorkspaceServer {
     }
 
     /// Publish the current state for lock-free readers. Called by writes; the
-    /// clone happens on the write path, not in a reader (spec-151).
+    /// clone happens on the write path, not in a reader (spec-151). A write
+    /// that did not change the collaboration version reuses the previous
+    /// published collaboration snapshot instead of cloning it (spec-373).
     pub fn publish_snapshot(&self) {
         if !self
             .publish_reads
@@ -615,15 +617,39 @@ impl WorkspaceServer {
         {
             return;
         }
-        let snapshot = WorkspaceSnapshot {
+        let version = self.workspace.version;
+        let collab_version = self.collab.version;
+        let Ok(mut cell) = self.snapshot_cell.write() else {
+            return;
+        };
+        if let Some(previous) = cell.as_ref() {
+            if previous.version == version && previous.collab_version == collab_version {
+                return;
+            }
+            let collab = if previous.collab_version == collab_version {
+                Arc::clone(&previous.collab)
+            } else {
+                Arc::new(self.collab.clone())
+            };
+            let workspace = if previous.version == version {
+                Arc::clone(&previous.workspace)
+            } else {
+                Arc::new(self.workspace.clone())
+            };
+            *cell = Some(WorkspaceSnapshot {
+                workspace,
+                collab,
+                version,
+                collab_version,
+            });
+            return;
+        }
+        *cell = Some(WorkspaceSnapshot {
             workspace: Arc::new(self.workspace.clone()),
             collab: Arc::new(self.collab.clone()),
-            version: self.workspace.version,
-            collab_version: self.collab.version,
-        };
-        if let Ok(mut cell) = self.snapshot_cell.write() {
-            *cell = Some(snapshot);
-        }
+            version,
+            collab_version,
+        });
     }
 
     /// Best-effort publish for high-frequency CRDT updates.

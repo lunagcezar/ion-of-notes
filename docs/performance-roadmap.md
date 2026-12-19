@@ -492,3 +492,8 @@ The weekly/manual `.github/workflows/performance.yml` runs the release `tests/be
 
 Published `WorkspaceSnapshot` values are immutable `Arc` pairs. Workspace pages are copy-on-write (`Page` wraps an `Arc`), block payloads and history snapshots are shared arcs, so preparing the next version shares unchanged page/block/history data instead of deep-copying them; only metadata handles are collected. `tests/snapshot_publication.rs` verifies a published snapshot remains unchanged after a later page edit and repeated reads share the same `Arc` pointers. Measure write-path p95 with `tests/perf.rs` before changing the publication representation further.
 
+
+## 11. Write coordination decision (spec-373)
+
+Outcome: keep the single ordered server mutex for single-node operation and reduce write-path allocation instead of introducing a writer actor or per-workspace lock split. Publication now skips re-publishing unchanged version pairs and reuses the previous published collaboration `Arc` when only workspace state changed (workspace-page changes are copy-on-write). The opt-in `ION_OF_NOTES_WRITE_BENCH=1 cargo test --no-default-features --test write_coordination -- --nocapture` harness records mixed 8-thread read/write latency as a reproducible baseline; revisit a writer actor only if that measurement demonstrates contention or when multi-node support is designed.
+
