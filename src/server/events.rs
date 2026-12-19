@@ -24,6 +24,21 @@ pub(in crate::server) enum DomainEvent {
     PageDeleted {
         page_id: String,
     },
+    PageMoved {
+        page_id: String,
+    },
+    PagePropertiesUpdated {
+        page_id: String,
+    },
+    DatabaseCreated {
+        database_id: String,
+    },
+    DatabaseUpdated {
+        database_id: String,
+    },
+    DatabaseDeleted {
+        database_id: String,
+    },
     CommentCreated {
         comment_id: String,
         data: String,
@@ -85,6 +100,36 @@ impl WorkspaceServer {
                 WebhookEventType::PageDeleted,
                 "page",
                 &page_id,
+                serde_json::json!({}).to_string(),
+            ),
+            DomainEvent::PageMoved { page_id } => self.emit_webhook(
+                WebhookEventType::PageMoved,
+                "page",
+                &page_id,
+                serde_json::json!({}).to_string(),
+            ),
+            DomainEvent::PagePropertiesUpdated { page_id } => self.emit_webhook(
+                WebhookEventType::PagePropertiesUpdated,
+                "page",
+                &page_id,
+                serde_json::json!({}).to_string(),
+            ),
+            DomainEvent::DatabaseCreated { database_id } => self.emit_webhook(
+                WebhookEventType::DatabaseCreated,
+                "database",
+                &database_id,
+                serde_json::json!({}).to_string(),
+            ),
+            DomainEvent::DatabaseUpdated { database_id } => self.emit_webhook(
+                WebhookEventType::DatabaseContentUpdated,
+                "database",
+                &database_id,
+                serde_json::json!({}).to_string(),
+            ),
+            DomainEvent::DatabaseDeleted { database_id } => self.emit_webhook(
+                WebhookEventType::DatabaseDeleted,
+                "database",
+                &database_id,
                 serde_json::json!({}).to_string(),
             ),
             DomainEvent::CommentCreated { comment_id, data } => self.emit_webhook(

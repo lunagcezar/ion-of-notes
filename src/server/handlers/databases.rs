@@ -85,6 +85,9 @@ impl WorkspaceServer {
                     None,
                 ));
             }
+            self.notify(super::super::events::DomainEvent::PagePropertiesUpdated {
+                page_id: page_id.to_string(),
+            });
             return ok(json(200, Envelope::ok(dto)));
         }
 
@@ -217,6 +220,9 @@ impl WorkspaceServer {
                         None,
                     ));
                 }
+                self.notify(super::super::events::DomainEvent::DatabaseCreated {
+                    database_id: database.id.clone(),
+                });
                 ok(json(201, Envelope::ok(database)))
             }
             (Method::Get, _, Some(id), _) if !id.is_empty() && !id.contains('/') => {
@@ -291,6 +297,9 @@ impl WorkspaceServer {
                         None,
                     ));
                 }
+                self.notify(super::super::events::DomainEvent::DatabaseUpdated {
+                    database_id: dto.id.clone(),
+                });
                 ok(json(200, Envelope::ok(dto)))
             }
             (Method::Delete, _, Some(id), _) if !id.is_empty() && !id.contains('/') => {
@@ -318,6 +327,9 @@ impl WorkspaceServer {
                         None,
                     ));
                 }
+                self.notify(super::super::events::DomainEvent::DatabaseDeleted {
+                    database_id: dto.id.clone(),
+                });
                 ok(json(200, Envelope::ok(dto)))
             }
             (Method::Get, _, Some(id), _) if id.ends_with("/data_sources") => {

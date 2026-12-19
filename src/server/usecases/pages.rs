@@ -146,7 +146,7 @@ pub(in crate::server) fn move_page(
     server
         .write(ChangeOp::Update, id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
-    server.notify(DomainEvent::PageContentUpdated {
+    server.notify(DomainEvent::PageMoved {
         page_id: id.to_string(),
     });
     Ok(moved)
