@@ -18,32 +18,41 @@ in what order, and which document is the source of truth for each concern.
 
 ## Current status (2026-12-19)
 
-- **Specs:** `spec-001` .. `spec-346` are implemented except `spec-007`
-  (retired); specs `347-363` are implemented in the current pass and specs
-  `364-379` remain planned (PostgreSQL pooling/migrations/history, backup and
-  crash recovery, scheduled benchmarks, incremental JSON history, awareness
-  deltas, snapshot publication, write coordination, server/UI refactors and
-  documentation reconciliation). `spec-016` remains a tracking plan with B3
-  blocked and the other
-  tracks complete; `spec-287` was a suggested roadmap number and is covered by
-  the future benchmark matrix in `docs/performance-roadmap.md` rather than a
-  separate spec file. The recent passes cover personal/account/workspace/people
-  settings, spellchecking, localization formats, calendar/mobile browser
-  preferences, browser push, Resend digests and page updates, workspace
-  import, desktop navigation/covers/controls, sidebar presets, AI provider
+- **Specs:** `spec-001` .. `spec-379` are implemented except `spec-007`
+  (retired). The 347-379 pass covers provider-neutral email, password reset,
+  shared media/video playback, Web UI, templates, Android native tablet target,
+  credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
+  history, crash recovery, scheduled benchmarks, incremental JSON history,
+  awareness deltas, snapshot publication/write-coordination decisions,
+  Auth/Webhook services, DTO/view-model narrowing, legacy HTTP parser removal
+  and documentation reconciliation. `spec-016` remains a tracking plan with B3
+  blocked and the other tracks complete; `spec-287` was a suggested roadmap
+  number and is covered by the future benchmark matrix in
+  `docs/performance-roadmap.md` rather than a separate spec file. The recent
+  passes cover personal/account/workspace/people settings, spellchecking,
+  localization formats, calendar/mobile browser preferences, browser push,
+  Resend digests and page updates, workspace import, desktop
+  navigation/covers/controls, sidebar presets, AI provider
   discovery/progress, ordered persistence and recovery (specs 222-290),
   lazy history snapshots, incremental SQLite history versions and the
   consolidated review ledger.
 - **Tests:** the core suite (`cargo test --no-default-features --all-targets`),
   targeted desktop checks, clippy and `tests/docs.rs` are the current gates;
-  new specs 347-363 add dedicated email, token, media, template, pagination,
-  local-sharing, Android-spike, credential-store and webhook-allowlist tests.
+  specs 347-379 add dedicated email, token, media, template, pagination,
+  local-sharing, Android, credential-store, webhook, pool/migration,
+  crash-recovery, benchmark, snapshot/write-benchmark and event-boundary
+  tests. Opt-in Docker backup/restore and PG/Redis adapter jobs run in CI.
 - **Runtime:** in-process server plus Axum HTTP/WebSocket adapter; `--database`
   selects SQLite with Argon2id accounts, sessions, normalized pages/blocks and
   incremental `collab_versions` history rows. Optional PostgreSQL and Redis
   adapters sit behind features. The desktop connects remotely with
   `--server`/`--token` or Settings → Server and remembers the session token
-  privately on Unix and Windows.
+  through the OS credential store (Windows Credential Manager, macOS Keychain,
+  Linux/BSD Secret Service) with a private-file fallback.
+- **Android:** native eframe/egui NativeActivity tablet target (landscape,
+  desktop layout; phone adaptation deferred) builds signed debug APKs for
+  `arm64-v8a` and `x86_64` via `scripts/build-android.ps1`; emulator runtime
+  smoke is pending an installed system image/AVD. See `docs/android-build.md`.
 - **Deployment:** `ion-of-notes-server` builds without the desktop stack;
   `Dockerfile`, `compose.yml`, `compose.prod.yml` (Caddy TLS) and the optional
   email/browser-push configuration run it with the `ion-data` volume, loopback
