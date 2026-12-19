@@ -7,6 +7,7 @@
 
 mod block;
 mod comment;
+pub(super) mod user;
 
 pub use block::{BlockChildrenRequest, BlockDto, BlockInput, ParentDto};
 pub use comment::{

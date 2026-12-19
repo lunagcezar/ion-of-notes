@@ -386,7 +386,7 @@ Status vocabulary:
 | [373](spec-373-per-workspace-write-coordination.md) | Per-workspace write coordination and mutex reduction | implemented | Measured baseline; snapshot reuse and keep-mutex decision |
 | [374](spec-374-extract-auth-and-webhook-services.md) | Extract AuthService and WebhookService from WorkspaceServer | implemented | Behavior-preserving service extraction |
 | [375](spec-375-domain-events-remaining-families.md) | Route remaining mutation families through DomainEvent | implemented | Page move/properties and database lifecycle event coverage |
-| [376](spec-376-dto-domain-separation.md) | DTO/domain separation for page, database, view, file and user | plan | Shared DTO modules and conversions |
+| [376](spec-376-dto-domain-separation.md) | DTO/domain separation for page, database, view, file and user | implemented | User DTO family moved to model/dto with stable re-exports |
 | [377](spec-377-narrow-render-view-models.md) | Narrow renderer view models for sidebar, content and chrome | plan | Replace ViewState parameters renderer by renderer |
 | [378](spec-378-remove-legacy-serve-once-parser.md) | Remove the legacy serve_once HTTP/1.1 parser | plan | Port tests to Axum and delete duplicate parser |
 | [379](spec-379-documentation-status-reconciliation.md) | Documentation status reconciliation | implemented | Fix stale ranges, counts, backlog and statuses |
