@@ -370,3 +370,36 @@ fn media_upload_requires_auth_validates_and_stores_workspace_assets() {
     assert!(quota.body.contains("quota"), "{}", quota.body);
     let _ = std::fs::remove_dir_all(server.uploads_dir());
 }
+
+#[test]
+fn rejected_or_failed_media_staging_leaves_no_files() {
+    use ion_of_notes::media::MAX_VIDEO_BYTES;
+
+    let directory = common::temp_dir("media-staging-cleanup");
+    let root = directory.join("media-staging");
+    let staging = MediaStaging::new(root.clone(), uuid::Uuid::new_v4());
+    assert!(staging.stage("empty.mp4", "video/mp4", b"").is_err());
+    assert!(
+        staging
+            .stage("large.mp4", "video/mp4", &vec![0u8; MAX_VIDEO_BYTES + 1])
+            .is_err()
+    );
+    assert!(
+        !root.exists(),
+        "rejected input must not create staging roots"
+    );
+
+    let staged = staging
+        .stage("recording.mp4", "video/mp4", b"video bytes")
+        .unwrap();
+    let video = staged.path().to_owned();
+    let stage = video.parent().unwrap().to_owned();
+    let session = stage.parent().unwrap().to_owned();
+    let failure = staged.hand_off(|_| Err("player rejected the handoff".into()));
+    assert!(failure.is_err());
+    assert!(!video.exists());
+    assert!(!stage.exists());
+    assert!(!session.exists());
+    assert!(root.is_dir());
+    std::fs::remove_dir_all(directory).unwrap();
+}

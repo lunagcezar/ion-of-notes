@@ -23,6 +23,32 @@ fn video_viewer_localizes_file_errors_and_preserves_the_detail() {
     i18n::set_locale("en");
 }
 
+#[test]
+fn video_media_messages_translate_in_all_locales() {
+    let _guard = LOCALE.lock().unwrap_or_else(|error| error.into_inner());
+    for locale in ["en", "pt-BR", "eo"] {
+        i18n::set_locale(locale);
+        for (key, argument, detail) in [
+            ("video_read_failed", "detail", "denied"),
+            ("video_upload_failed", "detail", "timeout"),
+            ("video_stage_failed", "detail", "read-only"),
+            ("video_start_failed", "detail", "no thread"),
+        ] {
+            let message = i18n::t_arg(key, argument, detail);
+            assert_ne!(message, key, "{locale}: missing translation for {key}");
+            assert!(message.contains(detail), "{locale}: {message}");
+        }
+        let size = i18n::t_arg("video_size_mb", "size", "2.5");
+        assert!(size.contains("2.5"), "{locale}: {size}");
+        let unavailable = i18n::t("video_player_unavailable");
+        assert_ne!(
+            unavailable, "video_player_unavailable",
+            "{locale}: missing translation for video_player_unavailable"
+        );
+    }
+    i18n::set_locale("en");
+}
+
 fn keys(path: &str) -> HashSet<String> {
     let text = std::fs::read_to_string(Path::new(path)).unwrap();
     text.lines()

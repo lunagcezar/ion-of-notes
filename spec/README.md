@@ -400,6 +400,7 @@ Status vocabulary:
 | [387](spec-387-authoritative-video-upload-metadata.md) | Authoritative video upload metadata | implemented | Reconcile the persisted server record after upload |
 | [388](spec-388-private-media-staging.md) | Private temporary media lifecycle | implemented | Profile-private staging and bounded startup cleanup |
 | [389](spec-389-shared-localized-video-viewer.md) | Shared and localized video viewer | implemented | Borrowed rows, shared floating components and localized media feedback |
+| [390](spec-390-media-interaction-and-session-transition-tests.md) | Media interaction and session-transition tests | implemented | Remote completion isolation, staging cleanup and localized message regressions |
 
 ## 3. Work status
 

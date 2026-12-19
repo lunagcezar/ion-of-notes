@@ -1016,6 +1016,149 @@ async fn remote_video_transfer_keeps_frames_available_and_close_waits() {
 
 #[cfg(feature = "desktop")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_video_completion_after_session_replacement_is_ignored() {
+    use axum::{extract::Request, middleware::Next, response::IntoResponse};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    use std::time::Instant;
+    use tokio::sync::Notify;
+
+    let entered = Arc::new(AtomicBool::new(false));
+    let finished = Arc::new(AtomicBool::new(false));
+    let release = Arc::new(Notify::new());
+    let gate_entered = Arc::clone(&entered);
+    let gate_finished = Arc::clone(&finished);
+    let gate_release = Arc::clone(&release);
+    let mut workspace = Workspace::seed("Remote video replacement");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().title = "Video transition source".into();
+    let app = router(WorkspaceServer::new(workspace.clone())).layer(axum::middleware::from_fn(
+        move |request: Request, next: Next| {
+            let entered = Arc::clone(&gate_entered);
+            let finished = Arc::clone(&gate_finished);
+            let release = Arc::clone(&gate_release);
+            async move {
+                let path = request.uri().path();
+                let gated =
+                    path == "/api/v2/media/video" && request.method() == axum::http::Method::POST;
+                if gated && !entered.swap(true, Ordering::SeqCst) {
+                    release.notified().await;
+                }
+                let response = next.run(request).await.into_response();
+                if gated {
+                    finished.store(true, Ordering::SeqCst);
+                }
+                response
+            }
+        },
+    ));
+    let (base, server) = start_router(app).await;
+    let profile = common::temp_dir("remote-video-replacement");
+    let workspace_path = profile.join("workspace.json");
+    let collab_path = profile.join("collab.json");
+    let source_dir = common::temp_dir("remote-video-source");
+    let source = source_dir.join("recording.mp4");
+    std::fs::write(&source, b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2").unwrap();
+    let test_release = Arc::clone(&release);
+    let test_finished = Arc::clone(&finished);
+    let test_base = base.clone();
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_desktop_session(
+            &creation,
+            None,
+            ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
+        );
+        desktop.connect_server_with_token(test_base, "owner-token".into());
+        let mut time = 0.0;
+        {
+            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !frame_shows(&render(vec![], false), "Video transition source") {
+                assert!(
+                    Instant::now() < deadline,
+                    "the remote workspace did not open"
+                );
+                std::thread::yield_now();
+            }
+        }
+
+        assert!(desktop.upload_video_from_path(source.clone()));
+        assert!(!desktop.upload_video_from_path(source));
+        {
+            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !entered.load(Ordering::SeqCst) {
+                let active = render(vec![], false);
+                assert!(
+                    frame_shows(&active, "Video transition source"),
+                    "the application stayed interactive while the upload waited"
+                );
+                assert!(
+                    Instant::now() < deadline,
+                    "the upload never reached the gated endpoint"
+                );
+                std::thread::yield_now();
+            }
+        }
+
+        desktop.request_server_disconnect();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+        loop {
+            let output = render(vec![], false);
+            if frame_shows(&output, "Home") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "disconnect did not install the local workspace"
+            );
+            std::thread::yield_now();
+        }
+        test_release.notify_one();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !test_finished.load(Ordering::SeqCst) {
+            let output = render(vec![], false);
+            assert!(frame_shows(&output, "Home"));
+            assert!(
+                Instant::now() < deadline,
+                "the departed upload never completed"
+            );
+            std::thread::yield_now();
+        }
+        for _ in 0..8 {
+            let output = render(vec![], false);
+            assert!(frame_shows(&output, "Home"));
+            assert!(
+                !frame_shows(&output, "Video uploaded as recording.mp4."),
+                "a departed video completion reached the replacement session"
+            );
+            assert!(
+                !frame_shows(&output, "recording.mp4"),
+                "a departed upload leaked into the replacement session"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    })
+    .await;
+    let uploads = tokio::task::spawn_blocking(move || {
+        remote_client(&base).workspace().unwrap().file_uploads.len()
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+    assert_eq!(uploads.unwrap(), 1);
+    let _ = std::fs::remove_dir_all(profile);
+    let _ = std::fs::remove_dir_all(source_dir);
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connecting_waits_for_a_queued_local_write() {
     connecting_during_local_write(false).await;
 }
