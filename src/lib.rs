@@ -24,6 +24,7 @@ pub mod auth;
 pub mod cli;
 pub mod client;
 pub mod collab;
+pub mod credential_store;
 mod crdt_text;
 pub mod email;
 pub mod i18n;

@@ -38,14 +38,15 @@ mod session;
 #[cfg(feature = "desktop")]
 pub(crate) use session::read_saved_session_at;
 #[cfg(windows)]
-mod windows_acl;
+pub(crate) mod windows_acl;
 
 pub use awareness::PendingAwareness;
 use http::{agent, execute, get_json};
 use realtime::spawn_ws;
 pub use session::{
-    RemoteSession, clear_session, clear_session_at, load_session, load_session_at, read_session_at,
-    save_session, save_session_at, session_path,
+    RemoteSession, clear_session, clear_session_at, clear_session_with_store, load_session,
+    load_session_at, load_session_with_store, read_session_at, save_session, save_session_at,
+    save_session_with_store, session_path,
 };
 
 /// Reject plaintext remote transports outside loopback (spec-155).

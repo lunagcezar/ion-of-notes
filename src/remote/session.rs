@@ -118,3 +118,54 @@ pub fn load_session(base_url: &str) -> Option<RemoteSession> {
 pub fn clear_session() -> io::Result<()> {
     clear_session_at(&session_path())
 }
+
+/// Store the token in a credential store and keep only non-secret metadata in
+/// the session file (spec-362). Falls back to the hardened private file when
+/// the store is unavailable.
+pub fn save_session_with_store(
+    path: &Path,
+    session: &RemoteSession,
+    store: &dyn crate::credential_store::CredentialStore,
+) -> io::Result<()> {
+    let key = format!("{}|{}", session.base_url.trim_end_matches('/'), session.email.to_lowercase());
+    let mut metadata = session.clone();
+    metadata.token.clear();
+    if store.set(&key, &session.token).is_ok() {
+        save_session_at(path, &metadata)
+    } else {
+        save_session_at(path, session)
+    }
+}
+
+/// Load a session stored with `save_session_with_store`, migrating a legacy
+/// full-token file into the credential store when possible.
+pub fn load_session_with_store(
+    path: &Path,
+    base_url: &str,
+    store: &dyn crate::credential_store::CredentialStore,
+) -> Option<RemoteSession> {
+    let mut session = read_session_at(path, base_url).ok().flatten()?;
+    let key = format!("{}|{}", session.base_url.trim_end_matches('/'), session.email.to_lowercase());
+    if !session.token.is_empty() {
+        if store.set(&key, &session.token).is_ok() {
+            let token = session.token.clone();
+            session.token.clear();
+            let _ = save_session_at(path, &session);
+            session.token = token;
+        }
+        return Some(session);
+    }
+    session.token = store.get(&key).ok().flatten()?;
+    Some(session)
+}
+
+/// Delete both the credential-store secret and its metadata file.
+pub fn clear_session_with_store(
+    path: &Path,
+    session: &RemoteSession,
+    store: &dyn crate::credential_store::CredentialStore,
+) -> io::Result<()> {
+    let key = format!("{}|{}", session.base_url.trim_end_matches('/'), session.email.to_lowercase());
+    store.delete(&key)?;
+    clear_session_at(path)
+}

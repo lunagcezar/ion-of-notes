@@ -204,3 +204,8 @@ the form buffers. The desktop writes a remembered token only when it accepts
 the connection result. Errors reading, saving or removing the file are
 reported separately from the active connection. The existing private file
 permissions still apply.
+
+## Remembered session credential store
+
+The credential-store port (src/credential_store.rs) stores remembered remote session tokens in Windows Credential Manager on Windows, with a mode-0600/DACL companion file fallback elsewhere. Session metadata remains in the private session file with an empty token field; legacy full-token files migrate into the store on load. Tests use an injected in-memory store (spec-362).
+

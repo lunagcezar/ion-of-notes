@@ -25,7 +25,7 @@ const DESCRIPTOR_REVISION: u32 = 1;
 
 /// Restrict `path` to the current user (full control) and remove inherited
 /// entries.
-pub(super) fn restrict_to_current_user(path: &Path) -> io::Result<()> {
+pub(crate) fn restrict_to_current_user(path: &Path) -> io::Result<()> {
     let mut token: HANDLE = std::ptr::null_mut();
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
         return Err(io::Error::last_os_error());
