@@ -42,5 +42,6 @@ x86_64-linux-android with NDK r30 and packages a NativeActivity APK
 first device class is a **tablet** in landscape using the existing desktop
 sidebar/content layout; phone layout and hidden-element study are deferred.
 Desktop-only dialogs/clipboard are stubbed through ui/platform.rs on Android.
-Verified locally: debug arm64 APK builds and passes apksigner verify;
-emulator/device runtime smoke still pending.
+Verified locally: debug `arm64-v8a` and `x86_64` APKs build, package the
+NativeActivity library, declare landscape support and pass `apksigner verify`;
+emulator/device runtime smoke still pending (no AVD/system image installed).

@@ -22,5 +22,6 @@ if (-not $ndk -or -not (Test-Path (Join-Path $ndk 'toolchains'))) {
     exit 2
 }
 Write-Host "Android NDK: $ndk"
-Write-Host "This spike still requires an Android target scaffold and emulator/device smoke before an APK can ship; see docs/android-build.md and ADR-022."
+Write-Host "Preflight OK. Build a signed tablet APK with: pwsh -File scripts/build-android.ps1 -Abi arm64-v8a|x86_64|both"
+Write-Host "Emulator/device runtime smoke still needs an installed system image/AVD; see docs/android-build.md and ADR-022."
 exit 0

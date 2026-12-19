@@ -14,6 +14,10 @@ re-organized after a dedicated study.
   `x86_64-linux-android`.
 - JDK 25 (`JAVA_HOME` set) provides `keytool`; APK signing uses the standard
   `~/.android/debug.keystore` (created on first build, never committed).
+- Verified locally: `arm64-v8a` and `x86_64` debug APKs build, package
+  `lib/<abi>/libion_of_notes.so`, declare `android.app.NativeActivity` with
+  landscape support and pass `apksigner verify`. No system image/AVD is
+  installed yet, so emulator/device runtime smoke is still pending.
 
 ## Build
 
