@@ -302,6 +302,8 @@ pub struct WorkspaceServer {
     snapshot_cell: Arc<std::sync::RwLock<Option<WorkspaceSnapshot>>>,
     last_snapshot_publish: std::sync::Mutex<std::time::Instant>,
     publish_reads: std::sync::atomic::AtomicBool,
+    public_url: Option<String>,
+    email_token_requests: BTreeMap<String, std::time::Instant>,
 }
 
 mod persistence;
@@ -583,6 +585,11 @@ impl WorkspaceServer {
                 std::time::Instant::now() - Duration::from_secs(1),
             ),
             publish_reads: std::sync::atomic::AtomicBool::new(false),
+            public_url: std::env::var("ION_OF_NOTES_PUBLIC_URL")
+                .ok()
+                .map(|url| url.trim().trim_end_matches('/').to_string())
+                .filter(|url| !url.is_empty()),
+            email_token_requests: BTreeMap::new(),
         }
     }
 

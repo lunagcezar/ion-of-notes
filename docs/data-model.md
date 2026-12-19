@@ -370,6 +370,8 @@ erDiagram
 | `WebhookDelivery` | `id`, `subscription_id`, `event_id`, `payload`, `attempts`, `last_status`, `last_error`, `delivered`, `next_attempt_at` | 036 |
 | `Account` | `id`, `member_id`, `email`, `password_hash` (Argon2id PHC), `created_at` | 039 |
 | `Session` | `token_hash` (SHA-256), `member_id`, `created_at`, `expires_at` | 039 |
+| `EmailToken` | `token_hash` (SHA-256), `email`, `purpose` (`verify_email`/`reset_password`), `created_at`, `expires_at`, `consumed_at` | 347, 348 |
+| `email_verified` | verified email row keyed by address | 348 |
 | `RateLimitEntry` | `key`, `window_start`, `count` (SQLite `rate_limits`) | 041 |
 | `CrdtDocument` | one Yrs `Doc` per page: `title` + `block:<id>` text | 042 |
 | `Awareness` | `session_id`, `member_id`, `name`, `color`, `page_id`, `block_id`, `index`, `selection_end` | 043 |

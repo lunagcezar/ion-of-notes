@@ -38,21 +38,18 @@ impl EmailTest {
 }
 
 enum EmailPurpose {
-    Comment {
-        page_id: String,
-    },
+    Comment { page_id: String },
     Test(Arc<EmailTest>),
-    Invitation {
-        token: String,
-        message: String,
-        workspace: String,
-    },
+    Invitation { token: String },
+    Account,
 }
 
-/// An opt-in notification for one workspace account.
+/// An opt-in or account email for one workspace account.
 pub struct NotificationEmail {
     pub recipient: String,
     pub idempotency_key: String,
+    pub subject: String,
+    pub body: String,
     member_id: String,
     purpose: EmailPurpose,
 }
@@ -127,6 +124,8 @@ impl WorkspaceServer {
             recipient: member.email.clone(),
             member_id: member.id.clone(),
             idempotency_key: format!("test/{}", uuid::Uuid::new_v4()),
+            subject: "Your ion-of-notes test email".into(),
+            body: "This is the test email you requested from your notification settings.".into(),
             purpose: EmailPurpose::Test(test.clone()),
         };
         if sender.try_send(notice).is_err() {
@@ -146,20 +145,58 @@ impl WorkspaceServer {
         token: &str,
         message: &str,
     ) -> bool {
+        let mut body = format!(
+            "You were invited to {}. Open ion-of-notes and enter the invitation token when registering with this email address.\n\n{token}",
+            self.workspace.name
+        );
+        if !message.is_empty() {
+            body.push_str("\n\nMessage from the inviter\n");
+            body.push_str(message);
+        }
         self.notification_emails.as_ref().is_some_and(|sender| {
             sender
                 .try_send(NotificationEmail {
                     recipient: member.email.clone(),
                     member_id: member.id.clone(),
                     idempotency_key: crate::auth::hash_token(token),
+                    subject: "Your ion-of-notes workspace invitation".into(),
+                    body,
                     purpose: EmailPurpose::Invitation {
                         token: token.to_owned(),
-                        message: message.to_owned(),
-                        workspace: self.workspace.name.clone(),
                     },
                 })
                 .is_ok()
         })
+    }
+
+    /// Queue a service email (verification/reset) for a registered account.
+    pub(in crate::server) fn queue_account_email(
+        &self,
+        email: &str,
+        subject: &str,
+        body: &str,
+        idempotency_key: &str,
+    ) -> bool {
+        let Some(sender) = &self.notification_emails else {
+            return false;
+        };
+        let member_id = self
+            .collab
+            .members
+            .iter()
+            .find(|member| member.email.eq_ignore_ascii_case(email))
+            .map(|member| member.id.clone())
+            .unwrap_or_else(|| email.to_ascii_lowercase());
+        sender
+            .try_send(NotificationEmail {
+                recipient: email.to_string(),
+                member_id,
+                idempotency_key: idempotency_key.to_string(),
+                subject: subject.to_string(),
+                body: body.to_string(),
+                purpose: EmailPurpose::Account,
+            })
+            .is_ok()
     }
 
     pub(in crate::server) fn enqueue_comment_email(&self, page_id: &str, comment: &CommentDto) {
@@ -180,6 +217,8 @@ impl WorkspaceServer {
                 .try_send(NotificationEmail {
                     recipient: member.email.clone(),
                     member_id: member.id.clone(),
+                    subject: "New activity in ion-of-notes".into(),
+                    body: "You were mentioned or received a reply. Open your workspace to see the discussion.".into(),
                     purpose: EmailPurpose::Comment {
                         page_id: page_id.to_string(),
                     },
@@ -325,8 +364,12 @@ pub(in crate::server) fn configure_email(server: &Arc<Mutex<WorkspaceServer>>) {
                 let server = server.lock_or_log();
                 server.collab.members.iter().any(|member| member.id == notice.member_id && member.email == notice.recipient)
                     && match &notice.purpose {
-                        EmailPurpose::Invitation { token, .. } =>
+                        EmailPurpose::Invitation { token } =>
                             server.collab.invite_valid(token, &notice.recipient),
+                        EmailPurpose::Account =>
+                            server.collab.members.iter().any(|member| {
+                                member.email.eq_ignore_ascii_case(&notice.recipient)
+                            }),
                         EmailPurpose::Test(test) => test.status() == EmailTestStatus::Queued,
                         EmailPurpose::Comment { page_id } => {
                             server.collab.email_notification_members.contains(&notice.member_id)
@@ -339,49 +382,33 @@ pub(in crate::server) fn configure_email(server: &Arc<Mutex<WorkspaceServer>>) {
                 notice.finish_test(EmailTestStatus::Unconfirmed);
                 continue;
             }
+            let outcome = send_email(
+                transport.as_ref(),
+                &notice.recipient,
+                &notice.idempotency_key,
+                &notice.subject,
+                &notice.body,
+            );
             match &notice.purpose {
                 EmailPurpose::Test(_) => {
-                    let outcome = send_email(
-                        transport.as_ref(),
-                        &notice.recipient,
-                        &notice.idempotency_key,
-                        "Your ion-of-notes test email",
-                        "This is the test email you requested from your notification settings.",
-                    );
                     notice.finish_test(match outcome {
                         DeliveryOutcome::Accepted => EmailTestStatus::Accepted,
                         DeliveryOutcome::Retry => EmailTestStatus::Unconfirmed,
                         DeliveryOutcome::Rejected => EmailTestStatus::Rejected,
                     });
                 }
-                EmailPurpose::Invitation { token, message, workspace } => {
-                    let mut text = format!(
-                        "You were invited to {workspace}. Open ion-of-notes and enter the invitation token when registering with this email address.\n\n{token}"
-                    );
-                    if !message.is_empty() {
-                        text.push_str("\n\nMessage from the inviter\n");
-                        text.push_str(message);
-                    }
-                    if send_email(
-                        transport.as_ref(),
-                        &notice.recipient,
-                        &notice.idempotency_key,
-                        "Your ion-of-notes workspace invitation",
-                        &text,
-                    ) != DeliveryOutcome::Accepted
-                    {
+                EmailPurpose::Invitation { .. } => {
+                    if outcome != DeliveryOutcome::Accepted {
                         tracing::warn!("workspace invitation email could not be sent");
                     }
                 }
+                EmailPurpose::Account => {
+                    if outcome != DeliveryOutcome::Accepted {
+                        tracing::warn!("account email could not be sent");
+                    }
+                }
                 EmailPurpose::Comment { .. } => {
-                    if send_email(
-                        transport.as_ref(),
-                        &notice.recipient,
-                        &notice.idempotency_key,
-                        "New activity in ion-of-notes",
-                        "You were mentioned or received a reply. Open your workspace to see the discussion.",
-                    ) != DeliveryOutcome::Accepted
-                    {
+                    if outcome != DeliveryOutcome::Accepted {
                         tracing::warn!("comment notification email could not be sent");
                     }
                 }

@@ -389,6 +389,9 @@ docker compose --env-file .env.prod -f compose.prod.yml -f compose.email.yml up 
 
 Use **Settings → Notifications → Test email delivery** on desktop or
 **Send test email** in the browser client to check the configured sender.
+Actionable account links (email verification and self-service password reset)
+use `ION_OF_NOTES_PUBLIC_URL` as their base URL; configure it to the public
+HTTPS origin of the deployment (for example `https://notes.example.com`).
 The test goes to the signed-in account address. Provider acceptance confirms
 the API request, and arrival can be checked in the recipient's inbox. Use a
 member account registered with a real inbox. The seeded

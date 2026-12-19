@@ -4,7 +4,7 @@
 //! `ION_OF_NOTES_POSTGRES_URL`. The schema mirrors the SQLite tables, including
 //! page rows without blocks and one `workspace_blocks` row per block.
 
-use crate::auth::{Account, AuthStore, Session};
+use crate::auth::{Account, AuthStore, EmailToken, EmailTokenPurpose, Session};
 use crate::collab::CollabState;
 use crate::lock::LockExt;
 use crate::model::{
@@ -60,6 +60,18 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_member ON sessions(member_id);
 CREATE INDEX IF NOT EXISTS sessions_expires_at ON sessions(expires_at);
+CREATE TABLE IF NOT EXISTS email_tokens (
+    token_hash TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS email_tokens_email ON email_tokens(email);
+CREATE TABLE IF NOT EXISTS email_verified (
+    email TEXT PRIMARY KEY
+);
 ";
 
 /// PostgreSQL implementation of the persistence and auth ports.
@@ -420,6 +432,105 @@ impl AuthStore for PostgresStore {
         let mut client = self.lock();
         client
             .execute("DELETE FROM sessions WHERE expires_at < $1", &[&now])
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn save_email_token(&self, token: &EmailToken) -> io::Result<()> {
+        let mut client = self.lock();
+        client
+            .execute(
+                "INSERT INTO email_tokens
+                    (token_hash, email, purpose, created_at, expires_at, consumed_at)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (token_hash) DO UPDATE SET
+                    email = EXCLUDED.email,
+                    purpose = EXCLUDED.purpose,
+                    created_at = EXCLUDED.created_at,
+                    expires_at = EXCLUDED.expires_at,
+                    consumed_at = EXCLUDED.consumed_at",
+                &[
+                    &token.token_hash,
+                    &token.email,
+                    &token.purpose.as_str(),
+                    &token.created_at,
+                    &token.expires_at,
+                    &token.consumed_at,
+                ],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn consume_email_token(
+        &self,
+        token_hash: &str,
+        purpose: EmailTokenPurpose,
+        now: &str,
+    ) -> io::Result<Option<EmailToken>> {
+        let mut client = self.lock();
+        let changed = client
+            .execute(
+                "UPDATE email_tokens SET consumed_at = $1
+                 WHERE token_hash = $2 AND purpose = $3
+                   AND consumed_at IS NULL AND expires_at > $1",
+                &[&now, &token_hash, &purpose.as_str()],
+            )
+            .map_err(io::Error::other)?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        let row = client
+            .query_opt(
+                "SELECT token_hash, email, purpose, created_at, expires_at, consumed_at
+                 FROM email_tokens WHERE token_hash = $1",
+                &[&token_hash],
+            )
+            .map_err(io::Error::other)?;
+        Ok(row.map(|row| {
+            let purpose_text: String = row.get(2);
+            EmailToken {
+                token_hash: row.get(0),
+                email: row.get(1),
+                purpose: EmailTokenPurpose::parse(&purpose_text)
+                    .unwrap_or(EmailTokenPurpose::VerifyEmail),
+                created_at: row.get(3),
+                expires_at: row.get(4),
+                consumed_at: row.get(5),
+            }
+        }))
+    }
+
+    fn prune_email_tokens(&self, now: &str) -> io::Result<()> {
+        let mut client = self.lock();
+        client
+            .execute(
+                "DELETE FROM email_tokens WHERE expires_at <= $1 OR consumed_at IS NOT NULL",
+                &[&now],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn email_verified(&self, email: &str) -> io::Result<bool> {
+        let mut client = self.lock();
+        let row = client
+            .query_one(
+                "SELECT EXISTS(SELECT 1 FROM email_verified WHERE lower(email) = lower($1))",
+                &[&email],
+            )
+            .map_err(io::Error::other)?;
+        Ok(row.get::<_, bool>(0))
+    }
+
+    fn set_email_verified(&self, email: &str) -> io::Result<()> {
+        let mut client = self.lock();
+        client
+            .execute(
+                "INSERT INTO email_verified (email) VALUES (lower($1))
+                 ON CONFLICT (email) DO NOTHING",
+                &[&email],
+            )
             .map_err(io::Error::other)?;
         Ok(())
     }

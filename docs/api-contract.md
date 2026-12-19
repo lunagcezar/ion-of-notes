@@ -403,6 +403,17 @@ v1 routes stay stable.
   every session for the member and returns a fresh session.
 - `POST /api/v2/auth/reset` is owner-only: `{email, new_password}` resets the
   member's password and revokes their sessions.
+- `POST /api/v2/auth/password/forgot` takes `{email}` and always returns
+  `{status:"requested"}` without enumerating accounts. When an account exists
+  and email delivery is configured, a single-use reset token link is emailed.
+  Requests are rate-limited per address.
+- `POST /api/v2/auth/password/reset` takes `{token, new_password}`, consumes
+  the unexpired single-use token, replaces the password hash and revokes every
+  session for the account. Invalid, expired, reused or wrong-purpose tokens
+  return `400 validation_error`.
+- `POST /api/v2/auth/verify-email` takes `{token}` and marks the account's
+  email verified; verification tokens are issued on invite registration and
+  expire after 24 hours. Reset tokens expire after 60 minutes.
 - `POST /api/v2/auth/logout` revokes the current session.
 - `GET /api/v2/auth/session` returns the current member and expiry.
 - Passwords are Argon2id PHC strings; only the SHA-256 hash of a session token
@@ -484,6 +495,9 @@ Implemented v2 routes:
 | ------ | ---- | ------------------- |
 | `POST` | `/api/v2/auth/login` | none (version header only) |
 | `POST` | `/api/v2/auth/register` | none (version header only) |
+| `POST` | `/api/v2/auth/password/forgot` | none (version header only) |
+| `POST` | `/api/v2/auth/password/reset` | none (version header only) |
+| `POST` | `/api/v2/auth/verify-email` | none (version header only) |
 | `POST` | `/api/v2/members/{id}/invite` | insert content (owner only) |
 | `POST` | `/api/v2/auth/password` | read content |
 | `POST` | `/api/v2/auth/reset` | update content (owner only) |

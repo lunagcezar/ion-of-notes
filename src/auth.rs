@@ -9,6 +9,7 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -96,6 +97,42 @@ pub struct Session {
     pub expires_at: String,
 }
 
+/// Why a single-use email token was issued (spec-348).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmailTokenPurpose {
+    VerifyEmail,
+    ResetPassword,
+}
+
+impl EmailTokenPurpose {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::VerifyEmail => "verify_email",
+            Self::ResetPassword => "reset_password",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "verify_email" => Some(Self::VerifyEmail),
+            "reset_password" => Some(Self::ResetPassword),
+            _ => None,
+        }
+    }
+}
+
+/// A single-use email token record. Only the token hash is persisted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmailToken {
+    pub token_hash: String,
+    pub email: String,
+    pub purpose: EmailTokenPurpose,
+    pub created_at: String,
+    pub expires_at: String,
+    pub consumed_at: Option<String>,
+}
+
 /// `POST /api/v2/auth/login` body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoginInput {
@@ -143,6 +180,8 @@ pub struct AccountProfile {
     pub email_delivery_available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email_test: Option<EmailTestStatus>,
+    #[serde(default)]
+    pub email_verified: bool,
     pub sessions: Vec<AccountDevice>,
 }
 
@@ -201,6 +240,42 @@ pub trait AuthStore: Send + Sync {
     fn requires_auth(&self) -> bool {
         true
     }
+
+    /// Persist a single-use email verification/reset token record.
+    fn save_email_token(&self, _token: &EmailToken) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "email tokens are not supported by this auth store",
+        ))
+    }
+
+    /// Atomically consume a valid unexpired token with the expected purpose.
+    fn consume_email_token(
+        &self,
+        _token_hash: &str,
+        _purpose: EmailTokenPurpose,
+        _now: &str,
+    ) -> io::Result<Option<EmailToken>> {
+        Ok(None)
+    }
+
+    /// Remove expired or already consumed token records.
+    fn prune_email_tokens(&self, _now: &str) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Whether an account's email address has been verified.
+    fn email_verified(&self, _email: &str) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    /// Mark an account's email address as verified.
+    fn set_email_verified(&self, _email: &str) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "email verification is not supported by this auth store",
+        ))
+    }
 }
 
 /// Null adapter: the demo owner token remains the only credential.
@@ -246,6 +321,8 @@ impl AuthStore for NoAuthStore {
 pub struct MemoryAuthStore {
     accounts: Arc<Mutex<Vec<Account>>>,
     sessions: Arc<Mutex<Vec<Session>>>,
+    email_tokens: Arc<Mutex<Vec<EmailToken>>>,
+    email_verified: Arc<Mutex<HashSet<String>>>,
 }
 
 impl AuthStore for MemoryAuthStore {
@@ -325,6 +402,53 @@ impl AuthStore for MemoryAuthStore {
             .retain(|session| !session_is_expired_at(session, now));
         Ok(())
     }
+
+    fn save_email_token(&self, token: &EmailToken) -> io::Result<()> {
+        let mut tokens = self.email_tokens.lock_or_log();
+        tokens.retain(|existing| existing.token_hash != token.token_hash);
+        tokens.push(token.clone());
+        Ok(())
+    }
+
+    fn consume_email_token(
+        &self,
+        token_hash: &str,
+        purpose: EmailTokenPurpose,
+        now: &str,
+    ) -> io::Result<Option<EmailToken>> {
+        let mut tokens = self.email_tokens.lock_or_log();
+        let Some(token) = tokens.iter_mut().find(|token| {
+            token.token_hash == token_hash
+                && token.purpose == purpose
+                && token.consumed_at.is_none()
+                && !email_token_is_expired_at(token, now)
+        }) else {
+            return Ok(None);
+        };
+        token.consumed_at = Some(now.to_string());
+        Ok(Some(token.clone()))
+    }
+
+    fn prune_email_tokens(&self, now: &str) -> io::Result<()> {
+        self.email_tokens
+            .lock_or_log()
+            .retain(|token| token.consumed_at.is_none() && !email_token_is_expired_at(token, now));
+        Ok(())
+    }
+
+    fn email_verified(&self, email: &str) -> io::Result<bool> {
+        Ok(self
+            .email_verified
+            .lock_or_log()
+            .contains(&email.to_ascii_lowercase()))
+    }
+
+    fn set_email_verified(&self, email: &str) -> io::Result<()> {
+        self.email_verified
+            .lock_or_log()
+            .insert(email.to_ascii_lowercase());
+        Ok(())
+    }
 }
 
 /// Hash a password with Argon2id (PHC string, random salt).
@@ -362,6 +486,28 @@ pub fn session_expiry() -> String {
     crate::model::format_timestamp_rfc3339(
         jiff::Timestamp::now() + jiff::SignedDuration::from_hours(SESSION_DAYS * 24),
     )
+}
+
+/// Create a new opaque email token (`et_<uuid>`).
+pub fn new_email_token() -> String {
+    format!("et_{}", uuid::Uuid::new_v4().simple())
+}
+
+/// Expiry timestamp for an email token issued for `minutes`.
+pub fn email_token_expiry(minutes: i64) -> String {
+    crate::model::format_timestamp_rfc3339(
+        jiff::Timestamp::now() + jiff::SignedDuration::from_secs(minutes * 60),
+    )
+}
+
+/// Whether an email token is expired at `now` (RFC 3339).
+pub fn email_token_is_expired_at(token: &EmailToken, now: &str) -> bool {
+    let expires = token.expires_at.parse::<jiff::Timestamp>();
+    let now = now.parse::<jiff::Timestamp>();
+    match (expires, now) {
+        (Ok(expires), Ok(now)) => expires <= now,
+        _ => true,
+    }
 }
 
 /// Whether a session has expired relative to `now` (RFC 3339).

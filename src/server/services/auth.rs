@@ -247,6 +247,7 @@ impl WorkspaceServer {
         if let Err(error) = self.persist_collab() {
             return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
         }
+        self.queue_verification_email(&email);
         match self.issue_session(&member) {
             Ok(session) => json(200, Envelope::ok(session)),
             Err(error) => v2_error(500, CODE_INTERNAL, error, request_id, None),

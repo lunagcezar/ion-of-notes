@@ -358,7 +358,7 @@ Status vocabulary:
 | [345](spec-345-sidebar-preset-settings-layout-and-shortcut-actions.md) | Sidebar preset settings layout, row buttons and shortcut creation | implemented | Narrow preview, persistent copy header, full-row buttons, compact menu and non-navigating New page shortcut |
 | [346](spec-346-webp-one-bit-png-and-sanitized-svg-media-pipeline.md) | Standardized media pipeline: WebP, 1-bit PNG and sanitized SVG | implemented | WebP 90% normalization, lossless 1-bit PNG, sanitized SVG and standardized names |
 | [347](spec-347-generic-email-transport-and-smtp.md) | Generic email transport port and authenticated SMTP delivery | implemented | Transport port, Resend adapter migration, SMTP submission |
-| [348](spec-348-email-verification-and-password-reset.md) | Email verification and self-service password reset | plan | Single-use email tokens, anti-enumeration, session revocation |
+| [348](spec-348-email-verification-and-password-reset.md) | Email verification and self-service password reset | implemented | Single-use email tokens, anti-enumeration, session revocation |
 | [349](spec-349-shared-media-validation-and-upload-endpoint.md) | Shared server media validation and authenticated upload endpoint | plan | Core media rules, 5 MB upload endpoint, quota |
 | [350](spec-350-browser-app-media-upload.md) | Browser `/app` media upload integration | plan | DOM upload control using the shared endpoint |
 | [351](spec-351-video-media-policy-and-validation.md) | Video media policy, validation, naming and storage | plan | Formats/limit, sniffing, blob reference storage |

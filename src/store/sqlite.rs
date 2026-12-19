@@ -5,7 +5,7 @@
 //! Normalized page/block tables are a later spec; the store ports stay the
 //! same.
 
-use crate::auth::{Account, AuthStore, Session};
+use crate::auth::{Account, AuthStore, EmailToken, EmailTokenPurpose, Session};
 use crate::collab::{CollabState, PageSnapshot, PageVersion};
 use crate::lock::LockExt;
 use crate::model::{
@@ -679,6 +679,18 @@ fn configure_connection(connection: &Connection) -> io::Result<()> {
              key TEXT PRIMARY KEY,
              window_start INTEGER NOT NULL,
              count INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS email_tokens (
+             token_hash TEXT PRIMARY KEY,
+             email TEXT NOT NULL,
+             purpose TEXT NOT NULL,
+             created_at TEXT NOT NULL,
+             expires_at TEXT NOT NULL,
+             consumed_at TEXT
+         );
+         CREATE INDEX IF NOT EXISTS email_tokens_email ON email_tokens(email);
+         CREATE TABLE IF NOT EXISTS email_verified (
+             email TEXT PRIMARY KEY
          );";
     for attempt in 0..50 {
         match connection.execute_batch(SCHEMA) {
@@ -1136,6 +1148,99 @@ impl AuthStore for SqliteStore {
     fn prune_sessions(&self, now: &str) -> io::Result<()> {
         self.with_connection(|connection| {
             connection.execute("DELETE FROM sessions WHERE expires_at <= ?1", params![now])
+        })?;
+        Ok(())
+    }
+
+    fn save_email_token(&self, token: &EmailToken) -> io::Result<()> {
+        self.with_connection(|connection| {
+            connection.execute(
+                "INSERT INTO email_tokens
+                    (token_hash, email, purpose, created_at, expires_at, consumed_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(token_hash) DO UPDATE SET
+                    email = excluded.email,
+                    purpose = excluded.purpose,
+                    created_at = excluded.created_at,
+                    expires_at = excluded.expires_at,
+                    consumed_at = excluded.consumed_at",
+                params![
+                    token.token_hash,
+                    token.email,
+                    token.purpose.as_str(),
+                    token.created_at,
+                    token.expires_at,
+                    token.consumed_at
+                ],
+            )
+        })?;
+        Ok(())
+    }
+
+    fn consume_email_token(
+        &self,
+        token_hash: &str,
+        purpose: EmailTokenPurpose,
+        now: &str,
+    ) -> io::Result<Option<EmailToken>> {
+        self.with_connection(|connection| {
+            let changed = connection.execute(
+                "UPDATE email_tokens SET consumed_at = ?1
+                 WHERE token_hash = ?2 AND purpose = ?3
+                   AND consumed_at IS NULL AND expires_at > ?1",
+                params![now, token_hash, purpose.as_str()],
+            )?;
+            if changed == 0 {
+                return Ok(None);
+            }
+            let token = connection.query_row(
+                "SELECT token_hash, email, purpose, created_at, expires_at, consumed_at
+                 FROM email_tokens WHERE token_hash = ?1",
+                params![token_hash],
+                |row| {
+                    let purpose_text: String = row.get(2)?;
+                    Ok(EmailToken {
+                        token_hash: row.get(0)?,
+                        email: row.get(1)?,
+                        purpose: EmailTokenPurpose::parse(&purpose_text)
+                            .unwrap_or(EmailTokenPurpose::VerifyEmail),
+                        created_at: row.get(3)?,
+                        expires_at: row.get(4)?,
+                        consumed_at: row.get(5)?,
+                    })
+                },
+            )?;
+            Ok(Some(token))
+        })
+    }
+
+    fn prune_email_tokens(&self, now: &str) -> io::Result<()> {
+        self.with_connection(|connection| {
+            connection.execute(
+                "DELETE FROM email_tokens WHERE expires_at <= ?1 OR consumed_at IS NOT NULL",
+                params![now],
+            )
+        })?;
+        Ok(())
+    }
+
+    fn email_verified(&self, email: &str) -> io::Result<bool> {
+        self.with_connection(|connection| {
+            connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM email_verified WHERE email = ?1 COLLATE NOCASE)",
+                params![email],
+                |row| row.get::<_, i64>(0),
+            )
+        })
+        .map(|value| value != 0)
+    }
+
+    fn set_email_verified(&self, email: &str) -> io::Result<()> {
+        self.with_connection(|connection| {
+            connection.execute(
+                "INSERT OR IGNORE INTO email_verified (email) VALUES (?1)",
+                params![email.to_lowercase()],
+            )
         })?;
         Ok(())
     }

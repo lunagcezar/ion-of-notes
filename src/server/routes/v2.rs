@@ -115,6 +115,9 @@ impl WorkspaceServer {
             pipeline::check_login_rate(self, request, request_id)?;
             return Ok(self.register(request, request_id));
         }
+        if let Some(response) = self.handle_public_email_token_routes(request, path, request_id) {
+            return Ok(response);
+        }
 
         let connection = pipeline::authenticate(self, request, request_id)?;
         // Attribute this request's writes to the authenticated member

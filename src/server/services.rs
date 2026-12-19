@@ -6,4 +6,5 @@
 
 mod account;
 mod auth;
+mod email_tokens;
 mod webhooks;

@@ -105,11 +105,17 @@ impl WorkspaceServer {
                     user_id: member.id,
                     name: member.name,
                     email: if signed_in {
-                        member.email
+                        member.email.clone()
                     } else {
                         String::new()
                     },
                     can_delete: signed_in && member.role != Role::Owner,
+                    email_verified: signed_in
+                        && self
+                            .persistence
+                            .auth_store
+                            .email_verified(&member.email)
+                            .unwrap_or(false),
                     sessions: sessions
                         .into_iter()
                         .map(|session| AccountDevice {

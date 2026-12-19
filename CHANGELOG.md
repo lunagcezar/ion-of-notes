@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 348: Add email verification and self-service password reset with single-use hashed tokens, non-enumerating requests, cooldown/rate bounds, session revocation and persistent verified state.
+
 - Spec 347: Route email delivery through a transport port with explicit Resend or authenticated SMTP submission configuration, canonical message rendering and failure classification.
 
 - Spec 346: Standardize media as WebP 90% (lossless 1-bit PNG and sanitized SVG exceptions), with workspace-page-date asset names and future-video-ready naming/validation seam.
