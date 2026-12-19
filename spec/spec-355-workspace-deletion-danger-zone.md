@@ -37,10 +37,11 @@ Deliver a safe, accessible destructive flow with explicit typed confirmation.
 - Given the typed name does not match (case/whitespace trimmed per documented
   rule), when Confirm is attempted, then the action stays disabled or returns a
   validation error and nothing is deleted.
-- Given the name matches and the user confirms, when deletion completes, then
-  the catalog entry and local storage for that workspace are gone after reopen,
-  pending edits were flushed/acknowledged first, and another workspace or the
-  onboarding state is active.
+- Given the name matches (leading/trailing whitespace is trimmed), when the
+  user confirms, then deletion runs through the ordered catalog operation;
+  other remaining workspaces stay intact and become active. The last local
+  workspace is intentionally kept (the danger-zone control stays disabled with
+  an explanation) so the desktop always has an active store.
 - Given the workspace is remote/connected, when Danger zone is shown, then
   Delete workspace is unavailable with an explanation that disconnecting does
   not delete server data.

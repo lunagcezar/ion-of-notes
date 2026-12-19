@@ -559,7 +559,7 @@ impl IonOfNotesApp {
             Command::DeleteWorkspace(id, confirmation) => {
                 if !self.server.connected
                     && self.workspace.settings.id == id
-                    && self.workspace.name == confirmation
+                    && self.workspace.name == confirmation.trim()
                 {
                     self.queue_catalog_change(
                         crate::ui::workspace_operation::CatalogChange::Delete(id),

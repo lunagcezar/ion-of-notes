@@ -352,7 +352,7 @@ fn deletion(
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(
-                            text == &ws.name,
+                            text.trim() == ws.name.trim(),
                             egui::Button::new(
                                 egui::RichText::new("Delete workspace").color(palette.danger),
                             ),
@@ -361,7 +361,7 @@ fn deletion(
                     {
                         commands.push(Command::DeleteWorkspace(
                             ws.settings.id.clone(),
-                            text.clone(),
+                            text.trim().to_string(),
                         ));
                         return true;
                     }
