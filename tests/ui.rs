@@ -4922,7 +4922,7 @@ fn close_flushes_pending_typing_before_the_debounce_elapses() {
         std::thread::yield_now();
     }
     common::remove(&catalog_path);
-    let _ = std::fs::remove_dir(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -5079,7 +5079,7 @@ fn structural_save_keeps_frames_responsive_and_close_has_a_deadline() {
         std::thread::yield_now();
     }
     common::remove(&catalog_path);
-    let _ = std::fs::remove_dir(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -5240,7 +5240,7 @@ fn catalog_publication_keeps_frames_responsive_and_close_waits() {
         .expect("desktop did not close after catalog publication");
     desktop.join().unwrap();
     common::remove(&catalog_path);
-    let _ = std::fs::remove_dir(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -5623,7 +5623,7 @@ fn temporary_editor_keeps_unsaved_changes_available_when_closing() {
     preview_text(&close, "Export recovery copy");
     assert_eq!(std::fs::read(&workspace_path).unwrap(), b"preserve me");
     common::remove(&workspace_path);
-    std::fs::remove_dir(directory).unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -5767,7 +5767,7 @@ fn stopped_workspace_worker_preserves_the_draft_and_reopens_the_profile() {
     ] {
         common::remove(&folder.join(name));
     }
-    let _ = std::fs::remove_dir(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -5822,7 +5822,7 @@ fn acknowledged_import_rebuilds_the_local_view_from_the_server_when_apply_fails(
     assert_eq!(imported.parent.as_deref(), Some("import-parent"));
     assert!(workspace.page("import-parent").is_some());
     common::remove(&recovery);
-    let _ = std::fs::remove_dir(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -5948,7 +5948,7 @@ fn importing_workspace_content_keeps_frames_available_until_storage_responds() {
     );
     common::remove(&observed_catalog);
     common::remove(&folder.join("Imported notes.txt"));
-    let _ = std::fs::remove_dir(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -6057,7 +6057,7 @@ fn delayed_workspace_operation_shows_progress_and_close_waits() {
     );
     common::remove(&catalog_path);
     common::remove(&source);
-    let _ = std::fs::remove_dir(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -6259,7 +6259,7 @@ fn held_catalog_switch(case: CatalogSwitchCase) {
         "the target was selected while storage was blocked"
     );
     if rollback_rejected {
-        std::fs::remove_dir(&blocked_temp_file).unwrap();
+        std::fs::remove_dir_all(&blocked_temp_file).unwrap();
     }
     assert_eq!(
         read_catalog().active_id,
@@ -6270,5 +6270,5 @@ fn held_catalog_switch(case: CatalogSwitchCase) {
         }
     );
     common::remove(&observed_catalog);
-    let _ = std::fs::remove_dir(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
 }

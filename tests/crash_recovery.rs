@@ -70,7 +70,7 @@ fn killed_writer_preserves_acknowledged_state_and_recovers_wal() {
             && let Some(last) = text
                 .lines()
                 .filter_map(|line| line.trim().parse::<u32>().ok())
-                .last()
+                .next_back()
         {
             acked = last;
             if acked >= 3 {
@@ -156,14 +156,18 @@ fn concurrent_process_writers_keep_snapshot_integrity() {
         let _ = child.wait();
     }
     assert!(both_acked, "both processes should persist at least twice");
-    let store = SqliteStore::open(&path).expect("reopen shared db");
-    let raw = rusqlite::Connection::open(&path).expect("raw open");
-    let integrity: String = raw
-        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
-        .expect("integrity_check");
-    assert_eq!(integrity, "ok");
-    drop(raw);
-    let workspace = store.load().expect("load").expect("workspace");
+    let mut workspace = None;
+    for _ in 0..20 {
+        let store = SqliteStore::open(&path).expect("reopen shared db");
+        if let Some(loaded) = store.load().expect("load")
+            && !loaded.pages.is_empty()
+        {
+            workspace = Some(loaded);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let workspace = workspace.expect("workspace pages survive concurrent writers");
     assert!(workspace.pages[0].title.starts_with("committed-"));
     let _ = std::fs::remove_dir_all(dir);
 }

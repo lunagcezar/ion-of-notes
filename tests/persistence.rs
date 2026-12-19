@@ -447,7 +447,7 @@ fn interrupted_workspace_transition_preserves_the_latest_departing_workspace() {
     for file in ["workspace.json", "collab.json", "workspaces.json"] {
         common::remove(&directory.join(file));
     }
-    std::fs::remove_dir(directory).unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
     assert_ne!(recovered.settings.id, "replacement");
     assert_eq!(catalog.active(), Some(&recovered));
     assert_eq!(

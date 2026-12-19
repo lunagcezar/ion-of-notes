@@ -887,7 +887,7 @@ async fn departing_during_a_remote_write(disconnect: bool) {
     for name in ["workspace.json", "collab.json", "workspaces.json"] {
         common::remove(&profile.join(name));
     }
-    let _ = std::fs::remove_dir(&profile);
+    let _ = std::fs::remove_dir_all(&profile);
     desktop.unwrap();
     assert_eq!(observed.unwrap(), "Remote close title first second");
 }

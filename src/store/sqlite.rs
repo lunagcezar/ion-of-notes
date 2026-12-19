@@ -804,15 +804,18 @@ impl SqliteStore {
         <Self as CollabStore>::persist(self, state)
     }
 
-    /// Load the workspace document, if present.
+    /// Load the workspace document, if present, from one read transaction so
+    /// metadata and page rows always come from one committed snapshot.
     pub fn load_workspace(&self) -> io::Result<Option<Workspace>> {
-        self.with_connection(|connection| {
-            let meta_json: Option<String> = connection
+        self.with_connection_mut(|connection| {
+            let transaction = connection.transaction()?;
+            let meta_json: Option<String> = transaction
                 .query_row("SELECT json FROM workspace_meta WHERE id = 1", [], |row| {
                     row.get(0)
                 })
                 .optional()?;
             let Some(meta_json) = meta_json else {
+                transaction.commit()?;
                 return Ok(None);
             };
             let meta: WorkspaceMeta = serde_json::from_str(&meta_json).map_err(|error| {
@@ -822,11 +825,12 @@ impl SqliteStore {
                     Box::new(error),
                 )
             })?;
-            let mut pages = read_pages(connection)?;
-            let mut blocks = read_blocks(connection)?;
+            let mut pages = read_pages(&transaction)?;
+            let mut blocks = read_blocks(&transaction)?;
             for page in &mut pages {
                 attach_blocks(page, blocks.remove(&page.id).unwrap_or_default());
             }
+            transaction.commit()?;
             Ok(Some(meta.into_workspace(pages)))
         })
     }
@@ -957,9 +961,12 @@ impl WorkspaceStore for SqliteStore {
     fn persist(&self, workspace: &Workspace) -> io::Result<()> {
         let meta = WorkspaceMeta::from_workspace(workspace);
         let now = now_iso();
-        self.with_connection(|connection| {
-            write_meta(connection, &meta, &now)?;
-            write_all_pages(connection, workspace, &now)
+        self.with_connection_mut(|connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            write_meta(&transaction, &meta, &now)?;
+            write_all_pages(&transaction, workspace, &now)?;
+            transaction.commit()
         })?;
         Ok(())
     }

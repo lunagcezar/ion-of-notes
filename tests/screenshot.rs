@@ -99,7 +99,7 @@ fn capture_native_desktop_visual_matrix() {
         for name in ["workspace.json", "workspaces.json", "collab.json"] {
             common::remove(&data.join(name));
         }
-        let _ = std::fs::remove_dir(data);
-        let _ = std::fs::remove_dir(profile);
+        let _ = std::fs::remove_dir_all(data);
+        let _ = std::fs::remove_dir_all(profile);
     }
 }

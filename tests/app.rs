@@ -134,7 +134,7 @@ fn desktop_restart_does_not_open_another_workspace_or_overwrite_corrupt_content(
     remove(&path);
     remove(&collab);
     remove(&catalog);
-    std::fs::remove_dir(folder).unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn desktop_session_fallback_has_no_catalog_write_target() {
     assert_eq!(std::fs::read(&catalog).unwrap(), b"broken catalog");
     assert_eq!(opened.catalog.active(), Some(&opened.workspace));
     remove(&catalog);
-    std::fs::remove_dir(directory).unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -191,8 +191,8 @@ fn desktop_catalog_publishes_the_snapshot_only_after_the_store_accepts_it() {
         Some(&updated)
     );
     remove(&path);
-    std::fs::remove_dir(parent).unwrap();
-    std::fs::remove_dir(directory).unwrap();
+    std::fs::remove_dir_all(parent).unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -408,7 +408,7 @@ fn failed_local_storage_is_temporary_and_never_acknowledges_durability() {
         ] {
             remove(&directory.join(name));
         }
-        std::fs::remove_dir(directory).unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }
 
