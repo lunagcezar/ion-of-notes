@@ -679,6 +679,11 @@ eo:
   ui_connection_change_canceled_your_current_workspace_is_still_open: "Ŝanĝo de konekto nuligita. Via nuna laborspaco restas malfermita."
 
   ui_retry_catalog_save: "Reprovi konservi la katalogon"
+  ui_search_templates: "Serci ŝablonojn"
+  ui_save_current_page_as_template: "Konservi nunan paĝon kiel ŝablonon"
+  ui_template_saved: "Ŝablono konservita."
+  ui_select_a_page_first: "Elektu paĝon unue."
+  ui_delete: "Forigi"
   ui_page_moved: "Paĝo movita."
   ui_a_page_cannot_be_moved_under_itself_or_its_descendants: "Paĝo ne povas esti movita sub sin mem aŭ sub siajn idojn."
   ui_the_server_is_busy_try_again: "La servilo estas okupita. Reprovi."
@@ -748,4 +753,5 @@ eo:
 "Saving before changing workspace…": "Konservante antaŭ ŝanĝi laborspacon…"
 
 "Changing workspace…": "Ŝanĝante laborspacon…"
+
 

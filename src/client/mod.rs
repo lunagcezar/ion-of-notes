@@ -72,6 +72,7 @@ mod comments;
 mod databases;
 mod pages;
 mod sharing;
+mod templates;
 mod views;
 mod webhooks;
 

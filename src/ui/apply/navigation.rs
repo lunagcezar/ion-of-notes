@@ -261,6 +261,9 @@ impl IonOfNotesApp {
             }
             Command::CloseTemplates => self.templates_open = false,
             Command::ApplyTemplate(id) => self.apply_template(&id),
+            Command::SaveCurrentPageAsTemplate => self.save_current_page_as_template(),
+            Command::ApplyCustomTemplate(id) => self.apply_custom_template(&id),
+            Command::DeleteCustomTemplate(id) => self.delete_custom_template(&id),
             Command::ToggleTheme => {
                 use super::super::device_preferences::ThemeChoice;
                 let mut device = self.settings.device.clone();

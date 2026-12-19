@@ -679,6 +679,11 @@ en:
   ui_connection_change_canceled_your_current_workspace_is_still_open: "Connection change canceled. Your current workspace is still open."
 
   ui_retry_catalog_save: "Retry catalog save"
+  ui_search_templates: "Search templates"
+  ui_save_current_page_as_template: "Save current page as template"
+  ui_template_saved: "Template saved."
+  ui_select_a_page_first: "Select a page first."
+  ui_delete: "Delete"
   ui_page_moved: "Page moved."
   ui_a_page_cannot_be_moved_under_itself_or_its_descendants: "A page cannot be moved under itself or its descendants."
   ui_the_server_is_busy_try_again: "The server is busy. Try again."
@@ -748,4 +753,5 @@ en:
 "Saving before changing workspace…": "Saving before changing workspace…"
 
 "Changing workspace…": "Changing workspace…"
+
 

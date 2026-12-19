@@ -181,6 +181,7 @@ pub(super) struct ViewState {
     pub(super) workspace_name: String,
     pub(super) workspace_icon: String,
     pub(super) workspace_icon_asset: Option<std::sync::Arc<crate::model::ImageAsset>>,
+    pub(super) custom_templates: Vec<crate::model::CustomTemplate>,
     pub(super) new_tab_open: bool,
     pub(super) new_tab_query: String,
     pub(super) new_tab_selected: usize,

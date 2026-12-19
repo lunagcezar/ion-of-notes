@@ -183,6 +183,7 @@ impl IonOfNotesApp {
             },
             onboarding_open: self.onboarding_open,
             templates_open: self.templates_open,
+            custom_templates: self.workspace.settings.custom_templates.clone(),
             library_open: self.library_open,
             library_tab: self.library_tab.clone(),
             peek_page: self.peek_page.clone(),
@@ -461,6 +462,60 @@ impl IonOfNotesApp {
             worker.send(super::remote_worker::RemoteCommand::PageShares(page_id));
         } else if let Ok(shares) = self.session.client_mut().list_shares(Some(&page_id)) {
             self.sharing.general_access = general_access(&shares, &page_id);
+        }
+    }
+
+    /// Save the current page as a workspace custom template (spec-358 UI).
+    fn save_current_page_as_template(&mut self) {
+        let Some(page) = self.workspace.page(&self.current_page).cloned() else {
+            self.page_status = Some(crate::i18n::ui_text("Select a page first."));
+            return;
+        };
+        let title = page.title.trim();
+        let name = if title.is_empty() {
+            "Untitled template".to_string()
+        } else {
+            format!("{title} template")
+        };
+        match self
+            .session
+            .client_mut()
+            .create_template_v2(&name, "", &page.id)
+        {
+            Ok(_) => {
+                if let Ok(templates) = self.session.client_mut().list_templates_v2("") {
+                    self.workspace.settings.custom_templates = templates;
+                }
+                self.page_status = Some(crate::i18n::ui_text("Template saved."));
+            }
+            Err(error) => self.page_status = Some(error.to_string()),
+        }
+    }
+
+    fn apply_custom_template(&mut self, template_id: &str) {
+        match self.session.client_mut().apply_template_v2(template_id) {
+            Ok(page) => {
+                let id = page.id.clone();
+                let _ = self.workspace.add_page(page);
+                self.current_page = id.clone();
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    *tab = id.clone();
+                }
+                self.templates_open = false;
+                self.push_history(id);
+            }
+            Err(error) => self.page_status = Some(error.to_string()),
+        }
+    }
+
+    fn delete_custom_template(&mut self, template_id: &str) {
+        match self.session.client_mut().delete_template_v2(template_id) {
+            Ok(_) => {
+                if let Ok(templates) = self.session.client_mut().list_templates_v2("") {
+                    self.workspace.settings.custom_templates = templates;
+                }
+            }
+            Err(error) => self.page_status = Some(error.to_string()),
         }
     }
 

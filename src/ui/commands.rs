@@ -407,6 +407,9 @@ pub(super) enum Command {
     OpenTemplates,
     CloseTemplates,
     ApplyTemplate(String),
+    SaveCurrentPageAsTemplate,
+    ApplyCustomTemplate(String),
+    DeleteCustomTemplate(String),
     // Settings, help and window zoom.
     SetSettingsPage(String),
     SetSettingsQuery(String),
@@ -652,6 +655,7 @@ impl Command {
                 | Command::DeleteInlineComment(_)
                 | Command::CompleteOnboarding(_)
                 | Command::ApplyTemplate(_)
+                | Command::ApplyCustomTemplate(_)
         )
     }
 
@@ -722,6 +726,9 @@ impl Command {
             | Command::OpenTemplates
             | Command::CloseTemplates
             | Command::ApplyTemplate(_)
+            | Command::SaveCurrentPageAsTemplate
+            | Command::ApplyCustomTemplate(_)
+            | Command::DeleteCustomTemplate(_)
             | Command::ToggleTheme
             | Command::Sidebar(SidebarCmd::Toggle)
             | Command::SetDatabaseDisplay(_)
