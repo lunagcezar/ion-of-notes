@@ -136,6 +136,20 @@ fn upstream_dependencies_track_their_advisory_exceptions() {
 }
 
 #[test]
+fn performance_workflow_is_scheduled_and_compares_stored_baseline() {
+    let workflow = read(".github/workflows/performance.yml");
+    assert!(workflow.contains("schedule:"));
+    assert!(workflow.contains("workflow_dispatch:"));
+    assert!(!workflow.contains("pull_request:"));
+    assert!(workflow.contains("ION_OF_NOTES_BENCH: \"1\""));
+    assert!(workflow.contains("--release"));
+    assert!(workflow.contains("actions/upload-artifact@"));
+    assert!(workflow.contains("perf/baseline.json"));
+    assert!(workflow.contains("--test bench_compare"));
+    assert!(read("perf/baseline.json").contains("\"schema\""));
+}
+
+#[test]
 fn release_workflow_publishes_checksums_after_both_platforms() {
     let workflow = read(".github/workflows/release.yml");
     assert!(workflow.contains("tags:"));

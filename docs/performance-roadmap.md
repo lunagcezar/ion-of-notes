@@ -414,8 +414,7 @@ and 8,390,349 requested allocation bytes p95.
 - Awareness broadcasts build and deliver a full participant list per update.
 - Deep snapshot publication clones the workspace/collaboration before
   publishing the read snapshot.
-- The perf harness is opt-in; there is no scheduled benchmark job with
-  recorded artifacts yet.
+- The `bench_report` microbenchmark is scheduled weekly; the broad `tests/perf.rs`/`tests/load.rs` workloads remain opt-in locally.
 - Large server/UI files remain candidates for responsibility-based splits when
   the owning feature next changes.
 
@@ -485,7 +484,7 @@ environment, recorded with commit, configuration and concurrency):
 
 ## 9. Scheduled benchmark artifacts (spec-369)
 
-The weekly/manual `.github/workflows/performance.yml` runs the release `tests/bench_report.rs` opt-in benchmark and uploads `target/bench/artifact.json` (schema 1: commit, Rust version, OS/arch, profile and per-scenario p50/p95/samples/bytes). Compare a run against a stored artifact with `benchmark::compare_artifacts` and optional `ION_OF_NOTES_BENCH_BASELINE` / `ION_OF_NOTES_BENCH_MAX_REGRESSION` (default 25%); a missing baseline records a first artifact without failing. The heavy job is not part of per-PR CI.
+The weekly/manual `.github/workflows/performance.yml` runs the release `tests/bench_report.rs` opt-in benchmark and uploads `target/bench/artifact.json` (schema 1: commit, Rust version, OS/arch, profile, CPU, threads, fixture, timestamp and per-scenario p50/p95/samples/bytes). The stored repository baseline is `perf/baseline.json` (first recorded on Windows x86_64, Intel 12-thread host, release, 1000-block fixture); the workflow uploads the artifact even when the comparison fails and then runs `tests/bench_compare.rs` against the baseline with `ION_OF_NOTES_BENCH_MAX_REGRESSION=50` (percent p95). Missing scenarios or a missing baseline are informational; regressions above the threshold fail the job. Refresh locally with `ION_OF_NOTES_BENCH=1 ION_OF_NOTES_BENCH_OUT=perf/baseline.json cargo test --locked --release --no-default-features --test bench_report -- --nocapture --test-threads=1` and include the measured host/commit in the change. The heavy job is not part of per-PR CI.
 
 
 ## 10. Snapshot publication (spec-372)

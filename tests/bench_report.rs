@@ -1,8 +1,8 @@
 mod common;
 
 use ion_of_notes::benchmark::{
-    ARTIFACT_SCHEMA, BenchmarkArtifact, ScenarioMeasurement, compare_artifacts, read_artifact,
-    write_artifact,
+    ARTIFACT_SCHEMA, BenchmarkArtifact, ScenarioMeasurement, available_threads, compare_artifacts,
+    cpu_model, read_artifact, write_artifact,
 };
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
 use ion_of_notes::server::WorkspaceServer;
@@ -29,6 +29,10 @@ fn benchmark_artifact_roundtrip_and_regression_threshold() {
         rust_version: "1.100.1".into(),
         os: "test".into(),
         profile: "test".into(),
+        cpu: "test-cpu".into(),
+        threads: 8,
+        fixture: "unit".into(),
+        generated_at: "2026-12-19T00:00:00Z".into(),
         scenarios: vec![ScenarioMeasurement {
             name: "search".into(),
             unit: "us".into(),
@@ -103,6 +107,10 @@ fn opt_in_benchmark_writes_artifact_and_checks_optional_baseline() {
             "release"
         }
         .into(),
+        cpu: cpu_model(),
+        threads: available_threads(),
+        fixture: "20 pages x 50 blocks (1000 blocks), 25 samples/scenario".into(),
+        generated_at: jiff::Timestamp::now().to_string(),
         scenarios: vec![
             ScenarioMeasurement {
                 name: "search".into(),

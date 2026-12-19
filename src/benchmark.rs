@@ -24,7 +24,51 @@ pub struct BenchmarkArtifact {
     pub rust_version: String,
     pub os: String,
     pub profile: String,
+    /// CPU model or architecture identifier when available.
+    #[serde(default)]
+    pub cpu: String,
+    /// Logical parallelism used by the host at run time.
+    #[serde(default)]
+    pub threads: usize,
+    /// Human-readable fixture/workload description.
+    #[serde(default)]
+    pub fixture: String,
+    /// ISO-8601 timestamp of the run.
+    #[serde(default)]
+    pub generated_at: String,
     pub scenarios: Vec<ScenarioMeasurement>,
+}
+
+/// Describe the host CPU without requiring a native system-information crate.
+pub fn cpu_model() -> String {
+    if let Ok(value) = std::env::var("PROCESSOR_IDENTIFIER") {
+        if !value.trim().is_empty() {
+            return value;
+        }
+    }
+    if let Ok(value) = std::env::var("HOST_CPU") {
+        if !value.trim().is_empty() {
+            return value;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(text) = std::fs::read_to_string("/proc/cpuinfo") {
+        if let Some(model) = text.lines().find_map(|line| {
+            line.strip_prefix("model name")
+                .and_then(|rest| rest.split_once(':'))
+                .map(|(_, value)| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        }) {
+            return model;
+        }
+    }
+    std::env::consts::ARCH.to_string()
+}
+
+pub fn available_threads() -> usize {
+    std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(1)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

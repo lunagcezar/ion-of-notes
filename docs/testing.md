@@ -461,3 +461,7 @@ public Notion service.
 
 cargo test --no-default-features --test crash_recovery spawns child test processes against one SQLite database, kills a writer after acknowledged snapshots, reopens the database with leftover WAL/SHM state and verifies PRAGMA integrity_check plus committed state. A concurrent two-process writer test verifies snapshot integrity after simultaneous writes.
 
+
+## Scheduled performance baseline
+
+The weekly/manual .github/workflows/performance.yml job runs the release ench_report artifact, uploads it, and compares its p95 values with the stored perf/baseline.json via 	ests/bench_compare.rs (50% p95 threshold). Refresh the baseline with ION_OF_NOTES_BENCH=1 ION_OF_NOTES_BENCH_OUT=perf/baseline.json cargo test --locked --release --no-default-features --test bench_report -- --nocapture --test-threads=1. Local comparison: set ION_OF_NOTES_BENCH_CURRENT=<artifact> and run cargo test --release --no-default-features --test bench_compare -- --nocapture. The default PR gate does not run timing assertions.

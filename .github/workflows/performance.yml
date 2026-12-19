@@ -35,9 +35,17 @@ jobs:
         run: cargo test --locked --release --no-default-features --test bench_report -- --nocapture --test-threads=1
 
       - name: Upload benchmark artifact
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: performance-${{ github.sha }}
           path: target/bench/artifact.json
           retention-days: 90
           if-no-files-found: error
+
+      - name: Compare against stored baseline
+        env:
+          ION_OF_NOTES_BENCH_CURRENT: target/bench/artifact.json
+          ION_OF_NOTES_BENCH_BASELINE: perf/baseline.json
+          ION_OF_NOTES_BENCH_MAX_REGRESSION: "50"
+        run: cargo test --locked --release --no-default-features --test bench_compare -- --nocapture --test-threads=1
