@@ -103,7 +103,7 @@ fn desktop_restart_recovers_the_newer_durable_workspace_after_a_stale_catalog() 
     remove(&folder.join("workspace.json"));
     remove(&folder.join("collab.json"));
     remove(&folder.join("workspaces.json"));
-    std::fs::remove_dir(folder).unwrap();
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]

@@ -1,9 +1,7 @@
 //! Loopback HTTP/1.1 transport adapter.
 
-use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use super::{ApiRequest, ApiResponse, Method, WorkspaceServer};
 

@@ -105,7 +105,6 @@ fn json_history_is_incremental_migrates_legacy_and_reports_corruption() {
     assert_eq!(load_collab(&path).unwrap(), state);
 
     // Corrupt revision file is explicit and preserved.
-    let corrupt = dir.join(&pruned_name.replace("-1.json", "-2.json"));
     let target = std::fs::read_dir(&dir)
         .unwrap()
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
@@ -117,5 +116,4 @@ fn json_history_is_incremental_migrates_legacy_and_reports_corruption() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "not json");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_file(&path);
-    let _ = corrupt;
 }
