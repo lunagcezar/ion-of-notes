@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 358: Add workspace-scoped custom templates (snapshot a page, list/search, apply with fresh block ids, delete) with persistent settings storage and v2 API routes.
+
 - Spec 357: Remove dead "soon" compose/shortcut entries and unsupported Library AI/Agents tabs; keep New page and Templates (opening the real starter template library) plus archive/trash views.
 
 - Spec 356: Add the authorized v2 page move endpoint with destination write checks and cycle rejection, and connect remote page-action moves through the client; document the operation in the API contract.

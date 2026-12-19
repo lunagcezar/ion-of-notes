@@ -55,9 +55,9 @@ pub use property::{
 };
 pub use rich_text::{Annotations, Equation, Mention, RichText, TextContent, TextLink};
 pub use settings::{
-    NumberFormat, ShortcutOpen, SidebarLayout, SidebarPreset, SidebarSection, SidebarSectionSource,
-    SidebarShortcut, SidebarTab, TimeFormat, WorkspaceGroup, WorkspaceSettings,
-    normalize_email_domain,
+    CustomTemplate, NumberFormat, ShortcutOpen, SidebarLayout, SidebarPreset, SidebarSection,
+    SidebarSectionSource, SidebarShortcut, SidebarTab, TimeFormat, WorkspaceGroup,
+    WorkspaceSettings, normalize_email_domain,
 };
 pub use text_edit::{
     TextEdit, rebase_comment_anchor, rebase_comments_between_pages, rebase_comments_for_block,

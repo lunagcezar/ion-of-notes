@@ -661,6 +661,58 @@ pub struct WorkspaceSettings {
     pub sidebar_layout: SidebarLayout,
     #[serde(default)]
     pub sidebar_presets: Vec<SidebarPreset>,
+    /// Workspace-owned custom templates (spec-358).
+    #[serde(default)]
+    pub custom_templates: Vec<CustomTemplate>,
+}
+
+/// A workspace-scoped page template captured from an existing page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomTemplate {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub created_at: String,
+    pub page: crate::model::Page,
+}
+
+impl CustomTemplate {
+    /// Build a fresh page from this template, giving every block a new id.
+    pub fn apply(&self, id: String) -> crate::model::Page {
+        fn reid(blocks: &mut [crate::model::Block], parent: Option<&str>) {
+            for block in blocks {
+                let new_id = format!("blk-{}", uuid::Uuid::new_v4());
+                block.id = new_id.clone();
+                block.parent_block = parent.map(str::to_string);
+                block.created_time.clear();
+                block.last_edited_time.clear();
+                block.created_by = None;
+                block.last_edited_by = None;
+                reid(&mut block.children, Some(&new_id));
+            }
+        }
+        let mut page = self.page.clone();
+        page.id = id;
+        page.parent = None;
+        page.favorite = false;
+        page.locked = false;
+        page.archived = false;
+        page.trashed = false;
+        page.cover = None;
+        page.cover_design = None;
+        page.comments.clear();
+        reid(&mut page.blocks, None);
+        page
+    }
+
+    pub fn matches_query(&self, query: &str) -> bool {
+        let query = query.trim().to_lowercase();
+        query.is_empty()
+            || self.name.to_lowercase().contains(&query)
+            || self.description.to_lowercase().contains(&query)
+            || self.page.title.to_lowercase().contains(&query)
+    }
 }
 
 impl Default for WorkspaceSettings {
@@ -692,6 +744,7 @@ impl Default for WorkspaceSettings {
             time_format: TimeFormat::Hour24,
             sidebar_layout: SidebarLayout::default(),
             sidebar_presets: Vec::new(),
+            custom_templates: Vec::new(),
         }
     }
 }

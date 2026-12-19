@@ -1,50 +1,113 @@
-//! Tests for the starter template catalog (spec-027).
+mod common;
 
-use ion_of_notes::model::BlockKind;
-use ion_of_notes::templates::{catalog, find, template_for_purpose};
-use std::collections::HashSet;
-
-#[test]
-fn template_ids_are_unique_and_non_empty() {
-    let ids: HashSet<&str> = catalog().iter().map(|template| template.id).collect();
-    assert_eq!(ids.len(), catalog().len());
-    assert!(catalog().iter().all(|template| !template.name.is_empty()));
-    assert!(catalog().iter().all(|template| !template.title.is_empty()));
-}
+use ion_of_notes::model::{Page, Workspace};
+use ion_of_notes::server::{Method, RequestTransport, WorkspaceServer};
 
 #[test]
-fn template_builds_a_page_with_blocks_and_rows() {
-    let template = find("work-project").expect("work project template");
-    let page = template.to_page("page-1");
-    assert_eq!(page.id, "page-1");
-    assert_eq!(page.title, "Project tracker");
-    assert_eq!(
-        page.blocks.first().map(|block| block.kind),
-        Some(BlockKind::Heading1)
+fn custom_templates_create_search_apply_independently_and_delete() {
+    let mut server = WorkspaceServer::new(Workspace::seed("templates"));
+    let create = |server: &mut WorkspaceServer, name: &str, page_id: &str| {
+        server.handle(&common::v2_request(
+            Method::Post,
+            "/api/v2/templates",
+            Some(
+                serde_json::json!({
+                    "name": name,
+                    "description": "Reusable layout",
+                    "page_id": page_id,
+                })
+                .to_string(),
+            ),
+        ))
+    };
+    let response = create(&mut server, "Launch plan", "p-start");
+    assert_eq!(response.status, 201, "{}", response.body);
+    let template: serde_json::Value = common::data(&response);
+    let template_id = template["id"].as_str().expect("template id").to_string();
+    let original = server.workspace.page("p-start").unwrap().clone();
+
+    let second = create(&mut server, "Second template", "p-home");
+    assert_eq!(second.status, 201);
+    let invalid = create(&mut server, "  ", "p-start");
+    assert_eq!(invalid.status, 400, "{}", invalid.body);
+    let missing = create(&mut server, "Missing", "nope");
+    assert_eq!(missing.status, 404, "{}", missing.body);
+
+    let list = server.handle(&common::v2_request(Method::Get, "/api/v2/templates", None));
+    assert_eq!(list.status, 200);
+    let listed: Vec<serde_json::Value> = common::data(&list);
+    assert_eq!(listed.len(), 2);
+
+    let filtered = server.handle(&common::v2_request(
+        Method::Get,
+        "/api/v2/templates?q=launch",
+        None,
+    ));
+    let filtered: Vec<serde_json::Value> = common::data(&filtered);
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0]["name"], "Launch plan");
+
+    let applied = server.handle(&common::v2_request(
+        Method::Post,
+        &format!("/api/v2/templates/{template_id}/apply"),
+        None,
+    ));
+    assert_eq!(applied.status, 201, "{}", applied.body);
+    let page: Page = common::data(&applied);
+    assert_ne!(page.id, "p-start");
+    assert_ne!(page.id, original.id);
+    assert_eq!(page.title, original.title);
+    assert_ne!(
+        page.blocks[0].id, original.blocks[0].id,
+        "template blocks get fresh ids"
     );
-    assert_eq!(page.rows.len(), 2);
     assert!(
-        page.blocks
+        server
+            .workspace
+            .pages
             .iter()
-            .all(|block| block.id.starts_with("page-1-b"))
+            .filter(|candidate| candidate.blocks.iter().any(|b| b.id == page.blocks[0].id))
+            .count()
+            == 1
     );
-    assert!(page.rows.iter().all(|row| row.id.starts_with("page-1-r")));
-}
 
-#[test]
-fn onboarding_purposes_map_to_templates() {
+    let again = server.handle(&common::v2_request(
+        Method::Post,
+        &format!("/api/v2/templates/{template_id}/apply"),
+        None,
+    ));
+    let again: Page = common::data(&again);
+    assert_ne!(again.id, page.id);
+    assert_ne!(again.blocks[0].id, page.blocks[0].id);
+
     assert_eq!(
-        template_for_purpose("work").map(|t| t.id),
-        Some("work-project")
+        server
+            .handle(&common::v2_request(
+                Method::Post,
+                &format!("/api/v2/templates/{template_id}/apply"),
+                None
+            ))
+            .status,
+        201
     );
-    assert_eq!(
-        template_for_purpose("personal").map(|t| t.id),
-        Some("personal-notes")
+    let delete = server.handle(&common::v2_request(
+        Method::Delete,
+        &format!("/api/v2/templates/{template_id}"),
+        None,
+    ));
+    assert_eq!(delete.status, 200, "{}", delete.body);
+    let gone = server.handle(&common::v2_request(
+        Method::Post,
+        &format!("/api/v2/templates/{template_id}/apply"),
+        None,
+    ));
+    assert_eq!(gone.status, 404, "{}", gone.body);
+    assert!(
+        server.workspace.page("p-start").is_some(),
+        "applying or deleting a template never mutates the source page"
     );
-    assert_eq!(
-        template_for_purpose("school").map(|t| t.id),
-        Some("school-course")
-    );
-    assert!(template_for_purpose("unknown").is_none());
-    assert!(find("missing").is_none());
+
+    let json = serde_json::to_string(&server.workspace).unwrap();
+    let restored: Workspace = serde_json::from_str(&json).unwrap();
+    assert_eq!(restored.settings.custom_templates.len(), 1);
 }

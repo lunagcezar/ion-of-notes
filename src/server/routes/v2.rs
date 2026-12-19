@@ -140,6 +140,12 @@ impl WorkspaceServer {
             return Ok(response);
         }
         if let Some(response) = self
+            .handle_v2_templates(request, path, query, request_id, &connection)
+            .map_err(|error| handler_error(error, request_id))?
+        {
+            return Ok(response);
+        }
+        if let Some(response) = self
             .handle_v2_auth(request, path, request_id, &connection)
             .map_err(|error| handler_error(error, request_id))?
         {

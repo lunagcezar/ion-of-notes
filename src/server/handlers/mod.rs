@@ -8,5 +8,6 @@ mod databases;
 mod lists;
 mod media;
 mod shared;
+mod templates;
 mod user_file;
 mod views;

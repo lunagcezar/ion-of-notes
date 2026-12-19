@@ -390,6 +390,14 @@ v1 routes stay stable.
 
 ### 8.1.2 v2 authentication (implemented, spec-039)
 
+- `GET /api/v2/templates?q=` lists workspace custom templates filtered by
+  name/description/title. `POST /api/v2/templates` takes
+  `{name, description?, page_id}` and snapshots a page (write access required,
+  name 1–100 printable chars) into a workspace template. `POST
+  /api/v2/templates/{id}/apply` creates a fresh page with regenerated block ids
+  and records a page version; `DELETE /api/v2/templates/{id}` removes the
+  template. Templates persist in workspace settings and are included in
+  workspace snapshots.
 - `POST /api/v2/pages/{id}/move` with `{parent: string|null}` moves a page
   (and its subtree) under the destination or root. Source and destination
   write access are required; self/descendant cycles and unknown destinations
