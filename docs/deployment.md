@@ -433,17 +433,22 @@ The optional PostgreSQL and Redis adapters use a bounded lazy pool (src/store/po
 
 Before a production rollout run the configuration preflight (ops::preflight_config) and require explicit owner credentials, an HTTPS public URL (loopback HTTP only for local development), valid optional email settings and IP-only trusted proxies. The checklist includes secrets files, TLS/reverse proxy, /ready and /metrics, and the adapter integration CI job.
 
-The container service runs the same backup/restore rehearsal in CI
-(`bash scripts/smoke-backup-restore.sh ion-of-notes-server:ci --skip-build`);
-locally run `pwsh -File scripts/smoke-backup-restore.ps1` (or the `.sh`
-counterpart with an already built image and `--skip-build`). It is opt-in and
-skips gracefully when Docker is unavailable. The script creates a disposable
-SQLite container/volume, writes a page and its first edit, stops the container,
-takes a consistent backup with the server's own `--backup` subcommand, rejects
-a corrupt backup without leaving a target, restores with `--restore` into a
-fresh volume, verifies the same credentials login, page content and version
-history, edits the restored page, restarts and verifies persistence, then
-removes containers/volumes/temp files.
+The container CI job runs the complete disaster-recovery rehearsal on pull
+requests, pushes and a weekly schedule. The release assurance matrix also runs
+it before publishing release assets. Run it locally with Docker and Python 3
+using `pwsh -File scripts/smoke-backup-restore.ps1` or
+`bash scripts/smoke-backup-restore.sh`. To use an already built image, pass
+`-Image <image> -SkipBuild` in PowerShell or `<image> --skip-build` in Bash.
+The rehearsal exits unsuccessfully when Docker is unavailable.
+
+The rehearsal creates two accounts, a shared page with historical revisions,
+a comment, a database, an image and a video. It backs up the stopped server
+and removes the source volume. It checks that corrupt SQLite and missing media
+leave no restore target, then recovers into a fresh volume. The recovered
+server serves the data and media bytes, honors the original share and accepts
+login for both accounts. A post-recovery edit and the media survive another
+restart, and a new backup includes both. The script cleans up its disposable
+container and volumes.
 
 ### Operational commands (headless server binary)
 
@@ -509,7 +514,7 @@ The operational checklist and its manual/automated status:
 | Optional email configuration | automated | `--preflight` |
 | SQLite consistent backup + verified restore | automated | `--backup`/`--restore`, `tests/release.rs` |
 | Whole SQLite workspace with upload bodies | integration verified | `--backup-workspace`/`--restore-workspace`, `tests/release.rs` |
-| Docker volume backup/restore rehearsal | automated (opt-in) | `scripts/smoke-backup-restore.*`, CI `container` job |
+| Docker volume backup/restore rehearsal | automated | `scripts/smoke-backup-restore.*`, CI `container` job, release assurance |
 | TLS reverse proxy / certificate renewal | manual | Compose/Caddy `docs/deployment.md` §2-4 |
 | `/health`, `/ready`, `/metrics` | automated | `tests/web.rs`, `scripts/smoke-server.ps1` |
 | PostgreSQL/Redis integration | automated (opt-in CI) | `scripts/smoke-external.ps1`, CI `adapters` job |

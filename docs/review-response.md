@@ -11,6 +11,7 @@ single place to check whether a finding was fixed, mitigated or planned.
 | R6-01: SQLite backup omits externally stored media | Fixed for offline SQLite | Bundle snapshots the database together with its completed upload bodies and validates both during restore | [Spec 381](../spec/spec-381-complete-workspace-backup.md), `tests/release.rs` |
 | R6-02: Concurrent SQLite initialization can return `SQLITE_BUSY` | Fixed | Bounded journal setup retry and one SQLite write transaction for schema and legacy migrations | [Spec 380](../spec/spec-380-concurrent-sqlite-initialization.md), `tests/shared_limits.rs` |
 | R6-03: SQLite restore lacks application validation | Fixed | Read-only verification checks compatible schema and application data. Recovery publishes verified content through exclusive staging | [Spec 382](../spec/spec-382-application-aware-restore.md), `tests/release.rs` |
+| Complete Docker recovery rehearsal (review §9.1) | Operationally verified | Fresh-volume restore recovered both accounts and media after the source volume was removed. A second backup captured an edit after recovery | [Spec 383](../spec/spec-383-docker-disaster-recovery.md), `scripts/smoke_backup_restore.py` |
 
 ## 0. 2026-11-24 review convergence (Kimi + ChatGPT)
 

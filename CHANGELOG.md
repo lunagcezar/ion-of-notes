@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 383: Rehearse complete Docker workspace recovery with independent volumes, uploaded media and post-restore edits. Run the rehearsal in scheduled CI and before releases.
+
 - Spec 382: Verify SQLite application data and hierarchy before recovery, reject database-only restore of external uploads, and publish through an owned staging directory.
 
 - Spec 381: Add offline SQLite workspace bundles with verified upload bodies and recovery to a fresh data directory.

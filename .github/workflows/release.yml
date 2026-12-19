@@ -42,6 +42,10 @@ jobs:
           --test comments --test persistence --test sqlite_store --test smoke
           --test remote
 
+      - name: Rehearse complete workspace disaster recovery
+        if: runner.os == 'Linux'
+        run: bash scripts/smoke-backup-restore.sh ion-of-notes-server:release-assurance
+
       - name: Verify Windows desktop recovery and session privacy
         if: runner.os == 'Windows'
         shell: pwsh

@@ -3,6 +3,8 @@ name: CI
 on:
   push:
   pull_request:
+  schedule:
+    - cron: "30 6 * * 1"
 
 permissions:
   contents: read
@@ -13,6 +15,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event_name != 'schedule'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -79,6 +82,7 @@ jobs:
           docker volume rm ion-ci-data || true
 
   security:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -101,6 +105,7 @@ jobs:
           ignore: RUSTSEC-2026-0215,RUSTSEC-2026-0370,RUSTSEC-2026-0371,RUSTSEC-2026-0372
 
   adapters:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:

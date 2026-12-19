@@ -393,6 +393,7 @@ Status vocabulary:
 | [380](spec-380-concurrent-sqlite-initialization.md) | Concurrent SQLite initialization | implemented | Bounded WAL setup and cross-process migration coordination |
 | [381](spec-381-complete-workspace-backup.md) | Complete SQLite workspace backup | implemented | Offline database and upload bundle |
 | [382](spec-382-application-aware-restore.md) | Application-aware SQLite restore | implemented | Verify schema and workspace records before publication |
+| [383](spec-383-docker-disaster-recovery.md) | Docker disaster-recovery rehearsal | implemented | Recover independent storage and check authenticated media after restart |
 
 ## 3. Work status
 

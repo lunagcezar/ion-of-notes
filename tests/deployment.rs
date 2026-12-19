@@ -28,6 +28,32 @@ fn server_image_is_multi_stage_non_root_and_health_checked() {
 }
 
 #[test]
+fn docker_recovery_rehearses_complete_bundles_before_release() {
+    let rehearsal = read("scripts/smoke_backup_restore.py");
+    for required in [
+        "--backup-workspace",
+        "--restore-workspace",
+        "/api/v2/media/blob/",
+        "second-bundle",
+    ] {
+        assert!(
+            rehearsal.contains(required),
+            "missing recovery check: {required}"
+        );
+    }
+    for wrapper in [
+        "scripts/smoke-backup-restore.sh",
+        "scripts/smoke-backup-restore.ps1",
+    ] {
+        assert!(read(wrapper).contains("smoke_backup_restore.py"));
+    }
+    let ci = read(".github/workflows/ci.yml");
+    assert!(ci.contains("schedule:"));
+    assert!(ci.contains("bash scripts/smoke-backup-restore.sh"));
+    assert!(read(".github/workflows/release.yml").contains("bash scripts/smoke-backup-restore.sh"));
+}
+
+#[test]
 fn development_compose_keeps_the_hardening_and_data_volume() {
     let compose = read("compose.yml");
     assert!(compose.contains("read_only: true"));
