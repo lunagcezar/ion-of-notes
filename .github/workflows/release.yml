@@ -40,7 +40,7 @@ jobs:
           cargo test --locked --no-default-features
           --test deployment --test security --test auth --test authorization
           --test comments --test persistence --test sqlite_store --test smoke
-          --test remote --test credentials
+          --test remote --test credentials --test media
 
       - name: Rehearse complete workspace disaster recovery
         if: runner.os == 'Linux'
@@ -52,7 +52,7 @@ jobs:
         run: |
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ion-release-assurance'
           $env:ION_OF_NOTES_LOCALE = 'en'
-          cargo test --locked --test app --test remote --test credentials --test ui --test visual_matrix
+          cargo test --locked --test app --test remote --test credentials --test media --test ui --test visual_matrix
 
       - name: Verify restart of the release server
         if: runner.os == 'Windows'

@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub mod desktop_session;
+pub mod media_staging;
 pub use desktop_session::transition_local_workspace;
 
 /// The desktop transport: local in-process server or remote HTTP/WebSocket.

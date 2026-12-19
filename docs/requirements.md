@@ -518,7 +518,9 @@ capabilities) is implemented; the rest are planned.
 - FR-152: The desktop transfers and stages video in the background, preserves
   the initiating page and session, and coordinates pending media with window
   close (spec-385). The desktop reconciles video uploads with the canonical
-  record from the server (spec-387).
+  record from the server (spec-387). Playback files are private to the local
+  profile and eligible for bounded cleanup after their retention period
+  (spec-388).
 
 ## 2. Non-functional requirements
 

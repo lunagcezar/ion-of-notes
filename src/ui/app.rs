@@ -369,6 +369,9 @@ impl IonOfNotesApp {
             return app;
         }
         let first_run_preview = std::env::var("ION_OF_NOTES_SHOW").as_deref() == Ok("first-run");
+        if screenshot.is_none() {
+            desktop_session.start_media_cleanup();
+        }
         let first_run_setup =
             (screenshot.is_none() || first_run_preview) && desktop_session.is_new_profile();
         let (client, workspace, catalog, catalog_path, storage_mode) = if first_run_setup {

@@ -640,6 +640,10 @@ desktop adapter and REST worker implement binary reads separately from JSON
 requests, sharing the client error types. The local and streaming server paths
 share the video upload lookup and its authorization rules.
 
+[`app/media_staging.rs`](../src/app/media_staging.rs) owns the profile-local
+playback file, private permissions and startup sweep. A stage is passed to the
+external player only after the initiating desktop session accepts the result.
+
 
 ### Desktop search lifecycle
 

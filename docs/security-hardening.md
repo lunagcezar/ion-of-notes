@@ -228,6 +228,21 @@ trip and the Windows file-sharing failure that can block metadata replacement.
 Set `ION_OF_NOTES_DISABLE_CREDENTIAL_STORE=1` for a run that explicitly
 exercises the companion-file path (specs 362 and 384).
 
+### Temporary video playback files
+
+The desktop stages downloaded videos in `media-staging/` beside the active
+profile's workspace file. Each session and playback request has its own
+directory. Unix directories use mode `0700` and files use `0600`. On Windows
+both directories and files use the current user's DACL.
+
+A failed, cancelled or stale handoff releases its staging files. After a
+successful handoff, the player may still need the file after logout or window
+close. Those files are eligible for cleanup 24 hours after staging. Startup
+checks a bounded number of owned entries and leaves locked entries eligible
+for a later run. It preserves unrecognized entries and links. Media already
+opened or copied by an external player is under that player's control
+(spec-388).
+
 
 ## Webhook egress allowlist
 

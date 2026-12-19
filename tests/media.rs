@@ -1,6 +1,7 @@
 mod common;
 
 use base64::Engine as _;
+use ion_of_notes::app::media_staging::MediaStaging;
 use ion_of_notes::auth::{
     Account, AuthStore, LoginInput, MemoryAuthStore, SessionResponse, hash_password,
 };
@@ -20,6 +21,107 @@ const PNG: &[u8] = &[
     195, 1, 199, 111, 168, 100, 0, 0, 0, 13, 73, 68, 65, 84, 24, 87, 99, 248, 207, 192, 240, 31, 0,
     5, 0, 1, 255, 166, 92, 155, 93, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 ];
+
+#[test]
+fn staged_video_is_private_and_has_a_bounded_handoff_lifecycle() {
+    use std::time::{Duration, SystemTime};
+
+    let directory = common::temp_dir("private-media-staging");
+    let root = directory.join("media-staging");
+    let first = MediaStaging::new(root.clone(), uuid::Uuid::new_v4());
+    let second = MediaStaging::new(root.clone(), uuid::Uuid::new_v4());
+    let cancelled = first
+        .stage("same video.mp4", "video/mp4", b"first bytes")
+        .unwrap();
+    let accepted = second
+        .stage("same video.mp4", "video/mp4", b"second bytes")
+        .unwrap();
+    let dropped_path = cancelled.path().to_owned();
+    let accepted_path = accepted.path().to_owned();
+    assert_ne!(
+        dropped_path.parent().unwrap().parent(),
+        accepted_path.parent().unwrap().parent()
+    );
+    assert_eq!(std::fs::read(&accepted_path).unwrap(), b"second bytes");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&root).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            std::fs::metadata(&accepted_path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+    #[cfg(windows)]
+    {
+        common::assert_owner_private_acl(&root);
+        common::assert_owner_private_acl(&accepted_path);
+    }
+
+    drop(cancelled);
+    assert!(!dropped_path.exists());
+    let rejected = first
+        .stage("same video.mp4", "video/mp4", b"never opened")
+        .unwrap();
+    let rejected_path = rejected.path().to_owned();
+    assert!(rejected.hand_off(|_| Err("no player".to_owned())).is_err());
+    assert!(!rejected_path.exists());
+    accepted
+        .hand_off(|path| {
+            assert_eq!(path, accepted_path);
+            Ok(())
+        })
+        .unwrap();
+    assert!(accepted_path.exists());
+
+    let unrelated = root.join("keep.txt");
+    std::fs::write(&unrelated, b"outside the staging inventory").unwrap();
+    #[cfg(unix)]
+    let (linked_session, outside_video) = {
+        let outside = MediaStaging::new(directory.join("outside"), uuid::Uuid::new_v4());
+        let video = outside
+            .stage("outside.mp4", "video/mp4", b"outside")
+            .unwrap();
+        let video_path = video.path().to_owned();
+        video.hand_off(|_| Ok(())).unwrap();
+        let link = root.join(format!("session-{}", uuid::Uuid::new_v4()));
+        std::os::unix::fs::symlink(video_path.parent().unwrap().parent().unwrap(), &link).unwrap();
+        (link, video_path)
+    };
+    assert_eq!(MediaStaging::sweep(&root, SystemTime::now()).unwrap(), 0);
+    let later = SystemTime::now() + Duration::from_secs(25 * 3600);
+    let unexpected = accepted_path.parent().unwrap().join("keep-also.txt");
+    std::fs::write(&unexpected, b"not owned by media staging").unwrap();
+    assert_eq!(MediaStaging::sweep(&root, later).unwrap(), 0);
+    assert!(unexpected.is_file());
+    assert!(accepted_path.exists());
+    std::fs::remove_file(unexpected).unwrap();
+    assert_eq!(MediaStaging::sweep(&root, later).unwrap(), 1);
+    assert!(!accepted_path.exists());
+    assert_eq!(
+        std::fs::read(unrelated).unwrap(),
+        b"outside the staging inventory"
+    );
+    #[cfg(unix)]
+    {
+        assert!(
+            std::fs::symlink_metadata(linked_session)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read(outside_video).unwrap(), b"outside");
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
 
 fn server_with_account() -> WorkspaceServer {
     let workspace = Workspace::seed("media-test");

@@ -1,12 +1,13 @@
 //! Worker-owned video transfers and session-scoped completion handling.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use crate::app::DesktopApi;
+use crate::app::media_staging::{MediaStaging, StagedVideo};
 use crate::client::{Client, ConfirmedVideoUpload, MediaTransport};
 use crate::i18n;
 use crate::media::MAX_VIDEO_BYTES;
@@ -26,12 +27,15 @@ pub(super) struct VideoOperation {
 #[derive(Clone)]
 enum VideoTask {
     Upload(PathBuf),
-    Play(Box<FileUpload>),
+    Play {
+        upload: Box<FileUpload>,
+        staging: MediaStaging,
+    },
 }
 
 pub(super) enum VideoOutcome {
     Uploaded(Box<ConfirmedVideoUpload>),
-    Playback(StagedVideo),
+    Playback { video: StagedVideo, name: String },
 }
 
 pub(super) struct VideoJob {
@@ -43,7 +47,7 @@ impl VideoOperation {
     pub(super) fn working_label(&self) -> &'static str {
         match self.task {
             VideoTask::Upload(_) => "Uploading video…",
-            VideoTask::Play(_) => "Preparing video playback…",
+            VideoTask::Play { .. } => "Preparing video playback…",
         }
     }
 
@@ -63,11 +67,19 @@ impl VideoOperation {
                     .map(|upload| VideoOutcome::Uploaded(Box::new(upload)))
                     .map_err(|error| error.to_string())
             }
-            VideoTask::Play(upload) => {
+            VideoTask::Play { upload, staging } => {
                 let bytes = client
                     .download_video(&upload.id)
                     .map_err(|error| error.to_string())?;
-                StagedVideo::write(&upload, &bytes).map(VideoOutcome::Playback)
+                let mime = upload
+                    .content_type
+                    .as_deref()
+                    .unwrap_or(crate::media::MP4_MIME);
+                let name = upload.filename.unwrap_or(upload.id);
+                let video = staging
+                    .stage(&name, mime, &bytes)
+                    .map_err(|error| format!("Could not stage the video: {error}"))?;
+                Ok(VideoOutcome::Playback { video, name })
             }
         }
     }
@@ -108,7 +120,16 @@ impl IonOfNotesApp {
                 .page_id
                 .clone()
                 .unwrap_or_else(|| self.current_page.clone());
-            self.queue_video(page, VideoTask::Play(Box::new(upload.clone())));
+            let session = uuid::Uuid::parse_str(&self.collaboration.session)
+                .expect("the desktop collaboration session is a UUID");
+            let staging = MediaStaging::new(self.desktop_session.media_staging_root(), session);
+            self.queue_video(
+                page,
+                VideoTask::Play {
+                    upload: Box::new(upload.clone()),
+                    staging,
+                },
+            );
         } else {
             self.set_video_status(&self.current_page.clone(), i18n::t("video_not_found"));
         }
@@ -189,11 +210,13 @@ impl IonOfNotesApp {
                     i18n::t_arg("video_metadata_unavailable", "detail", &error.to_string())
                 }
             },
-            Ok(VideoOutcome::Playback(video)) => match video.open() {
-                Ok(name) => i18n::t_arg("video_opened", "name", &name),
-                Err(error) => i18n::t_arg("video_retry_playback", "detail", &error),
-            },
-            Err(error) if matches!(operation.task, VideoTask::Play(_)) => {
+            Ok(VideoOutcome::Playback { video, name }) => {
+                match video.hand_off(super::platform::open_video_file) {
+                    Ok(()) => i18n::t_arg("video_opened", "name", &name),
+                    Err(error) => i18n::t_arg("video_retry_playback", "detail", &error),
+                }
+            }
+            Err(error) if matches!(operation.task, VideoTask::Play { .. }) => {
                 i18n::t_arg("video_retry_playback", "detail", &error)
             }
             Err(error) => error,
@@ -253,70 +276,4 @@ fn validate_length(bytes: u64) -> Result<(), String> {
         return Err(i18n::t("video_too_large"));
     }
     Ok(())
-}
-
-/// Staged bytes are discarded unless the active desktop hands them to a player.
-pub(super) struct StagedVideo {
-    path: PathBuf,
-    directory: PathBuf,
-    name: String,
-    handed_off: bool,
-}
-
-impl StagedVideo {
-    fn write(upload: &FileUpload, bytes: &[u8]) -> Result<Self, String> {
-        validate_length(bytes.len() as u64)?;
-        let stage_error = |error: std::io::Error| format!("Could not stage the video: {error}");
-        let root = std::env::temp_dir().join("ion-of-notes-media");
-        fs::create_dir_all(&root).map_err(stage_error)?;
-        let directory = root.join(uuid::Uuid::new_v4().to_string());
-        fs::create_dir(&directory).map_err(stage_error)?;
-        let stage = Self {
-            path: directory.join(safe_video_filename(upload)),
-            directory,
-            name: upload.filename.as_deref().unwrap_or(&upload.id).to_string(),
-            handed_off: false,
-        };
-        fs::write(&stage.path, bytes).map_err(stage_error)?;
-        Ok(stage)
-    }
-
-    fn open(mut self) -> Result<String, String> {
-        super::platform::open_video_file(&self.path)?;
-        self.handed_off = true;
-        Ok(std::mem::take(&mut self.name))
-    }
-}
-
-impl Drop for StagedVideo {
-    fn drop(&mut self) {
-        if !self.handed_off {
-            let _ = fs::remove_file(&self.path);
-            let _ = fs::remove_dir(&self.directory);
-        }
-    }
-}
-
-fn safe_video_filename(upload: &FileUpload) -> String {
-    let original = upload.filename.as_deref().unwrap_or(&upload.id);
-    let extension = if upload.content_type.as_deref() == Some(crate::media::WEBM_MIME) {
-        "webm"
-    } else {
-        "mp4"
-    };
-    let stem: String = original
-        .rsplit_once('.')
-        .map_or(original, |(stem, _)| stem)
-        .chars()
-        .take(64)
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                ch
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let stem = if stem.is_empty() { "video" } else { &stem };
-    format!("{stem}.{extension}")
 }

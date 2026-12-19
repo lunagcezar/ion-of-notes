@@ -675,6 +675,28 @@ impl DesktopSession {
     fn session_path(&self) -> PathBuf {
         self.workspace_path.with_file_name("remote-session.json")
     }
+
+    #[cfg(any(feature = "desktop", feature = "android"))]
+    pub(crate) fn media_staging_root(&self) -> PathBuf {
+        self.workspace_path.with_file_name("media-staging")
+    }
+
+    #[cfg(any(feature = "desktop", feature = "android"))]
+    pub(crate) fn start_media_cleanup(&self) {
+        let root = self.media_staging_root();
+        let result = std::thread::Builder::new()
+            .name("media-cleanup".into())
+            .spawn(move || {
+                if let Err(error) =
+                    super::media_staging::MediaStaging::sweep(&root, std::time::SystemTime::now())
+                {
+                    tracing::warn!(kind = ?error.kind(), "private media cleanup failed");
+                }
+            });
+        if let Err(error) = result {
+            tracing::warn!(kind = ?error.kind(), "could not start private media cleanup");
+        }
+    }
 }
 
 /// Change the local server workspace and publish the selected catalog only after

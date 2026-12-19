@@ -398,6 +398,7 @@ Status vocabulary:
 | [385](spec-385-asynchronous-media-operations.md) | Asynchronous desktop media operations | implemented | Background transfers and page/session ownership |
 | [386](spec-386-typed-binary-media-client.md) | Typed binary media client | implemented | Shared typed read contract for local and HTTP video |
 | [387](spec-387-authoritative-video-upload-metadata.md) | Authoritative video upload metadata | implemented | Reconcile the persisted server record after upload |
+| [388](spec-388-private-media-staging.md) | Private temporary media lifecycle | implemented | Profile-private staging and bounded startup cleanup |
 
 ## 3. Work status
 

@@ -34,6 +34,68 @@ pub fn remove(path: &Path) {
     let _ = std::fs::remove_file(path);
 }
 
+#[cfg(windows)]
+pub fn assert_owner_private_acl(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LocalFree};
+    use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
+    use windows_sys::Win32::Security::{
+        ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation, DACL_SECURITY_INFORMATION,
+        GetAce, GetAclInformation, INHERITED_ACE,
+    };
+
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut descriptor: *mut std::ffi::c_void = std::ptr::null_mut();
+    let status = unsafe {
+        GetNamedSecurityInfoW(
+            wide.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut dacl,
+            std::ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    assert_eq!(status, ERROR_SUCCESS, "read private DACL");
+    assert!(!dacl.is_null());
+    let mut info: ACL_SIZE_INFORMATION = unsafe { std::mem::zeroed() };
+    assert_ne!(
+        unsafe {
+            GetAclInformation(
+                dacl,
+                (&mut info as *mut ACL_SIZE_INFORMATION).cast(),
+                std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
+                AclSizeInformation,
+            )
+        },
+        0,
+        "read ACL size"
+    );
+    assert_eq!(info.AceCount, 1, "private path grants only one identity");
+    let mut ace: *mut std::ffi::c_void = std::ptr::null_mut();
+    assert_ne!(
+        unsafe { GetAce(dacl, 0, &mut ace) },
+        0,
+        "read the single ACE"
+    );
+    let header = unsafe { &*(ace as *const ACE_HEADER) };
+    assert_eq!(
+        header.AceFlags & INHERITED_ACE as u8,
+        0,
+        "private path must not inherit ACEs"
+    );
+    unsafe {
+        LocalFree(descriptor);
+    }
+}
+
 /// A unique temporary directory for one test artifact.
 pub fn temp_dir(tag: &str) -> PathBuf {
     let path = temp_path(tag, "dir");
