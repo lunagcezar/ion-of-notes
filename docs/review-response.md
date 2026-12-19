@@ -4,6 +4,12 @@ This document maps the external review findings (Kimi, ChatGPT, Claude) to the
 work done in this cycle and to the items deliberately deferred. It is the
 single place to check whether a finding was fixed, mitigated or planned.
 
+## Sixth comprehensive review (`78005ad`)
+
+| Finding | Status | Response | Evidence |
+| ------- | ------ | -------- | -------- |
+| R6-02: Concurrent SQLite initialization can return `SQLITE_BUSY` | Fixed | Bounded journal setup retry and one SQLite write transaction for schema and legacy migrations | [Spec 380](../spec/spec-380-concurrent-sqlite-initialization.md), `tests/shared_limits.rs` |
+
 ## 0. 2026-11-24 review convergence (Kimi + ChatGPT)
 
 | Finding | Status | Response | Evidence |

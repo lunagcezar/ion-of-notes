@@ -587,6 +587,9 @@ capabilities) is implemented; the rest are planned.
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server
   instances using the same SQLite database (ADR-010, spec-041).
+  Concurrent opens coordinate schema and legacy data migrations through SQLite.
+  Startup reports which phase failed when database contention exceeds the wait
+  budget (spec-380).
 - NFR-27: CRDT updates converge, are ordered per document and never replace the
   REST-owned block structure (ADR-011, spec-042).
 - NFR-28: Client CRDT edits do not trigger whole-page REST writes that would

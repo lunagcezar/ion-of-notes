@@ -16,12 +16,12 @@ use crate::store::{
     CollabStore, HistoryDelta, RateLimitHit, RateLimitStore, SnapshotStore, StoredHistory,
     WorkspaceStore, history_conflict, validate_history,
 };
-use rusqlite::{Connection, OptionalExtension, Statement, TransactionBehavior, params};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Statement, TransactionBehavior, params};
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// SQLite adapter implementing all three persistence ports.
 #[derive(Clone)]
@@ -529,7 +529,7 @@ fn build_block_level(
         .collect()
 }
 
-fn migrate_legacy(connection: &mut Connection) -> io::Result<()> {
+fn migrate_legacy(connection: &Connection) -> io::Result<()> {
     let has_meta: bool = connection
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM workspace_meta WHERE id = 1)",
@@ -552,26 +552,18 @@ fn migrate_legacy(connection: &mut Connection) -> io::Result<()> {
     let workspace: Workspace = serde_json::from_str(&json)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     let now = now_iso();
-    let transaction = connection.transaction().map_err(io::Error::other)?;
-    write_meta(
-        &transaction,
-        &WorkspaceMeta::from_workspace(&workspace),
-        &now,
-    )
-    .map_err(io::Error::other)?;
-    write_all_pages(&transaction, &workspace, &now).map_err(io::Error::other)?;
-    transaction.commit().map_err(io::Error::other)?;
-    Ok(())
+    write_meta(connection, &WorkspaceMeta::from_workspace(&workspace), &now)
+        .map_err(io::Error::other)?;
+    write_all_pages(connection, &workspace, &now).map_err(io::Error::other)
 }
 
 /// Split pages written by older versions into `workspace_blocks` rows.
 ///
 /// The operation is idempotent: after the first run, page rows no longer carry
 /// blocks and the loop does nothing.
-fn migrate_blocks(connection: &mut Connection) -> io::Result<()> {
-    let transaction = connection.transaction().map_err(io::Error::other)?;
+fn migrate_blocks(connection: &Connection) -> io::Result<()> {
     let now = now_iso();
-    let mut statement = transaction
+    let mut statement = connection
         .prepare("SELECT id, position, json FROM workspace_pages ORDER BY position, id")
         .map_err(io::Error::other)?;
     let rows: Vec<(String, i64, String)> = statement
@@ -586,7 +578,7 @@ fn migrate_blocks(connection: &mut Connection) -> io::Result<()> {
         if page.blocks.is_empty() {
             continue;
         }
-        let has_blocks: bool = transaction
+        let has_blocks: bool = connection
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM workspace_blocks WHERE page_id = ?1)",
                 params![page_id],
@@ -594,12 +586,12 @@ fn migrate_blocks(connection: &mut Connection) -> io::Result<()> {
             )
             .map_err(io::Error::other)?;
         if !has_blocks {
-            write_blocks_recursive(&transaction, &page_id, None, &page.blocks, &now)
+            write_blocks_recursive(connection, &page_id, None, &page.blocks, &now)
                 .map_err(io::Error::other)?;
         }
-        write_page(&transaction, &page, position as usize, &now).map_err(io::Error::other)?;
+        write_page(connection, &page, position as usize, &now).map_err(io::Error::other)?;
     }
-    transaction.commit().map_err(io::Error::other)
+    Ok(())
 }
 
 impl std::fmt::Debug for SqliteStore {
@@ -611,14 +603,37 @@ impl std::fmt::Debug for SqliteStore {
     }
 }
 
-/// Apply pragmas and versioned schema migrations, retrying while another
-/// instance is switching the journal mode or creating the initial tables.
-fn configure_connection(connection: &mut Connection) -> io::Result<()> {
-    connection
-        .execute_batch(
-            "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;",
-        )
-        .map_err(io::Error::other)?;
+const SQLITE_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn configure_journal(connection: &Connection) -> rusqlite::Result<()> {
+    const RETRY_INTERVAL: Duration = Duration::from_millis(20);
+    let started = Instant::now();
+    loop {
+        let remaining = SQLITE_BUSY_TIMEOUT.saturating_sub(started.elapsed());
+        connection.busy_timeout(remaining.min(RETRY_INTERVAL))?;
+        match connection.query_row("PRAGMA journal_mode = WAL", [], |row| {
+            row.get::<_, String>(0)
+        }) {
+            Ok(_) => return connection.busy_timeout(SQLITE_BUSY_TIMEOUT),
+            // SQLite can skip its busy handler during a journal lock upgrade.
+            Err(error)
+                if matches!(
+                    error.sqlite_error_code(),
+                    Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+                ) && started.elapsed() < SQLITE_BUSY_TIMEOUT =>
+            {
+                std::thread::sleep(
+                    SQLITE_BUSY_TIMEOUT
+                        .saturating_sub(started.elapsed())
+                        .min(RETRY_INTERVAL),
+                );
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn initialize_schema(connection: &Connection) -> io::Result<()> {
     const SCHEMA: &str = "
          CREATE TABLE IF NOT EXISTS workspace (
              id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -695,35 +710,14 @@ fn configure_connection(connection: &mut Connection) -> io::Result<()> {
          CREATE TABLE IF NOT EXISTS email_verified (
              email TEXT PRIMARY KEY
          );";
-    for attempt in 0..50 {
-        match apply_sqlite_migrations(connection, &[(1, "baseline schema", SCHEMA)]) {
-            Ok(()) => return Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock && attempt < 49 => {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(error) if error.to_string().contains("database is locked") && attempt < 49 => {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    Err(io::Error::other("SQLite schema setup kept returning busy"))
+    apply_sqlite_migrations(connection, &[(1, "baseline schema", SCHEMA)])
 }
 
 fn apply_sqlite_migrations(
-    connection: &mut Connection,
+    connection: &Connection,
     migrations: &[(u32, &str, &str)],
 ) -> io::Result<()> {
-    let transaction = connection
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| {
-            if error.to_string().contains("locked") {
-                io::Error::from(io::ErrorKind::WouldBlock)
-            } else {
-                io::Error::other(error)
-            }
-        })?;
-    transaction
+    connection
         .execute_batch(
             "CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY,
@@ -732,7 +726,7 @@ fn apply_sqlite_migrations(
             );",
         )
         .map_err(io::Error::other)?;
-    let current: u32 = transaction
+    let current: u32 = connection
         .query_row(
             "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
             [],
@@ -749,8 +743,8 @@ fn apply_sqlite_migrations(
     let now = now_iso();
     for (version, description, sql) in migrations {
         if *version > current {
-            transaction.execute_batch(sql).map_err(io::Error::other)?;
-            transaction
+            connection.execute_batch(sql).map_err(io::Error::other)?;
+            connection
                 .execute(
                     "INSERT INTO schema_migrations (version, description, applied_at)
                      VALUES (?1, ?2, ?3)",
@@ -759,7 +753,7 @@ fn apply_sqlite_migrations(
                 .map_err(io::Error::other)?;
         }
     }
-    transaction.commit().map_err(io::Error::other)
+    Ok(())
 }
 
 impl SqliteStore {
@@ -771,15 +765,31 @@ impl SqliteStore {
         {
             std::fs::create_dir_all(parent)?;
         }
-        let mut connection = Connection::open(&path).map_err(io::Error::other)?;
-        // Set the busy timeout before the first write pragma: concurrent
-        // instance opens otherwise race on `journal_mode = WAL`.
+        let context = |phase, error: io::Error| {
+            io::Error::new(
+                error.kind(),
+                format!("SQLite {phase} for {}: {error}", path.display()),
+            )
+        };
+        let mut connection =
+            Connection::open(&path).map_err(|error| context("open", io::Error::other(error)))?;
+        configure_journal(&connection)
+            .map_err(|error| context("journal mode", io::Error::other(error)))?;
         connection
-            .busy_timeout(Duration::from_secs(5))
-            .map_err(io::Error::other)?;
-        configure_connection(&mut connection)?;
-        migrate_legacy(&mut connection)?;
-        migrate_blocks(&mut connection)?;
+            .pragma_update(None, "foreign_keys", true)
+            .map_err(|error| context("enable foreign keys", io::Error::other(error)))?;
+        // Acquire the write lock before reading any state used by migrations.
+        // SQLite coordinates this transaction across both threads and processes.
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| context("begin migrations", io::Error::other(error)))?;
+        initialize_schema(&transaction).map_err(|error| context("schema migrations", error))?;
+        migrate_legacy(&transaction)
+            .map_err(|error| context("legacy workspace migration", error))?;
+        migrate_blocks(&transaction).map_err(|error| context("block migration", error))?;
+        transaction
+            .commit()
+            .map_err(|error| context("commit migrations", io::Error::other(error)))?;
         Ok(Self {
             path,
             connection: Arc::new(Mutex::new(StoreConnection {
