@@ -1,7 +1,8 @@
 # Upload and clipboard security review
 
-Status: implemented (desktop) in `spec-169`; the browser `/app` upload endpoint
-still needs the same server-side validator.
+Status: implemented for the desktop (spec-169/346) and the shared server
+validator/endpoint (spec-349). The `/app` browser UI uses the endpoint in
+spec-350.
 
 This review covers the Custom emoji and Upload tab in the page-icon/emoji
 picker: local image files, the listed image formats and `Ctrl+V` paste of an
@@ -74,5 +75,8 @@ SVG is accepted after rasterization or rejected. Recommendation:
   rejection and a 5 MB body cap.
 - Assets are stored in the workspace as `ImageAsset` base64, not by original
   path, and are workspace-scoped.
-- The browser `/app` upload endpoint is not implemented; it is the remaining
-  surface that must reuse this validator.
+- The shared `src/media.rs` pipeline now owns validation, normalization and
+  naming for desktop and server builds; `POST /api/v2/media` validates raw
+  bytes with the same policy, enforces role/page write access and the workspace
+  upload quota, stores the asset in the workspace and returns its descriptor.
+- The `/app` browser upload controls are added in spec 350.

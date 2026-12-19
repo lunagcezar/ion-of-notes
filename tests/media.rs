@@ -1,0 +1,167 @@
+mod common;
+
+use base64::Engine as _;
+use ion_of_notes::auth::{
+    Account, AuthStore, LoginInput, MemoryAuthStore, SessionResponse, hash_password,
+};
+use ion_of_notes::collab::CollabState;
+use ion_of_notes::media::{MAX_BYTES, canonical_media_name, extension_allowed, validate_bytes};
+use ion_of_notes::model::{Workspace, now_iso};
+use ion_of_notes::server::{Method, RequestTransport, WorkspaceServer};
+use ion_of_notes::store::{NoCollabStore, NoStore};
+
+const PNG: &[u8] = &[
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
+    0, 0, 31, 21, 196, 137, 0, 0, 0, 1, 115, 82, 71, 66, 0, 174, 206, 28, 233, 0, 0, 0, 4, 103, 65,
+    77, 65, 0, 0, 177, 143, 11, 252, 97, 5, 0, 0, 0, 9, 112, 72, 89, 115, 0, 0, 14, 195, 0, 0, 14,
+    195, 1, 199, 111, 168, 100, 0, 0, 0, 13, 73, 68, 65, 84, 24, 87, 99, 248, 207, 192, 240, 31, 0,
+    5, 0, 1, 255, 166, 92, 155, 93, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
+fn server_with_account() -> WorkspaceServer {
+    let workspace = Workspace::seed("media-test");
+    let collab = CollabState::new();
+    let owner = collab
+        .members
+        .iter()
+        .find(|member| member.role == ion_of_notes::collab::Role::Owner)
+        .unwrap();
+    let store = MemoryAuthStore::default();
+    store
+        .upsert_account(&Account {
+            id: format!("account-{}", owner.id),
+            member_id: owner.id.clone(),
+            email: owner.email.to_lowercase(),
+            password_hash: hash_password("secret").unwrap(),
+            created_at: now_iso(),
+        })
+        .unwrap();
+    WorkspaceServer::with_stores_and_auth(workspace, collab, NoStore, NoCollabStore, store)
+}
+
+fn login(server: &mut WorkspaceServer) -> String {
+    let response = server.handle(&common::v2_request(
+        Method::Post,
+        "/api/v2/auth/login",
+        Some(
+            serde_json::to_string(&LoginInput {
+                email: "owner@workspace.local".into(),
+                password: "secret".into(),
+            })
+            .unwrap(),
+        ),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    common::data::<SessionResponse>(&response).token
+}
+
+fn media_request(token: &str, path: &str, bytes: &[u8]) -> ion_of_notes::server::ApiRequest {
+    let mut request = common::v2_request_as(token, Method::Post, path, None);
+    request.body_bytes = Some(bytes.to_vec());
+    request
+}
+
+#[test]
+fn shared_media_pipeline_enforces_policy_without_desktop() {
+    assert_eq!(MAX_BYTES, 5 * 1024 * 1024);
+    assert!(extension_allowed("photo.PNG"));
+    assert!(!extension_allowed("notes.txt"));
+
+    let image = validate_bytes(PNG, 256).expect("valid png");
+    assert_eq!(image.mime, "image/webp");
+    assert!(image.data.starts_with(b"RIFF"));
+    assert_eq!(&image.data[8..12], b"WEBP");
+
+    let one_bit = base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAEAQAAAACbtkNdAAAAEElEQVR4nGNYxRDKsIohFAAIqgH/HV1+1gAAAABJRU5ErkJggg==")
+        .unwrap();
+    let kept = validate_bytes(&one_bit, 256).expect("valid 1-bit png");
+    assert_eq!(kept.mime, "image/png");
+    assert_eq!((kept.width, kept.height), (8, 4));
+
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="red"/></svg>"#;
+    let sanitized = validate_bytes(svg, 32).expect("valid svg");
+    assert_eq!(sanitized.mime, "image/svg+xml");
+    assert!(
+        String::from_utf8(sanitized.data)
+            .unwrap()
+            .starts_with("<svg")
+    );
+
+    let unsafe_svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
+    assert!(validate_bytes(unsafe_svg, 32).is_err());
+    let event_svg = br#"<svg xmlns="http://www.w3.org/2000/svg" onmouseover="alert(1)"><rect width="4" height="4"/></svg>"#;
+    assert!(validate_bytes(event_svg, 32).is_err());
+    assert!(validate_bytes(&vec![0u8; MAX_BYTES + 1], 32).is_err());
+
+    let existing = vec!["ion-workspace-getting-started-subpage-20261218.webp".to_string()];
+    assert_eq!(
+        canonical_media_name(
+            "Ion Workspace",
+            &["Getting Started".into(), "Subpage".into()],
+            "webp",
+            "20261218",
+            &[],
+        ),
+        "ion-workspace-getting-started-subpage-20261218.webp"
+    );
+    assert_eq!(
+        canonical_media_name(
+            "Ion Workspace",
+            &["Getting Started".into(), "Subpage".into()],
+            "webp",
+            "20261218",
+            &existing,
+        ),
+        "ion-workspace-getting-started-subpage-20261218-2.webp"
+    );
+}
+
+#[test]
+fn media_upload_requires_auth_validates_and_stores_workspace_assets() {
+    let mut server = server_with_account();
+    server.use_uploads_dir(common::temp_dir("media-uploads"));
+    let anonymous = server.handle(&media_request("bad-token", "/api/v2/media", PNG));
+    assert_eq!(anonymous.status, 401, "{}", anonymous.body);
+
+    let token = login(&mut server);
+    let response = server.handle(&media_request(
+        &token,
+        "/api/v2/media?page_id=p-home&kind=page_icon",
+        PNG,
+    ));
+    assert_eq!(response.status, 201, "{}", response.body);
+    let descriptor: serde_json::Value = common::data(&response);
+    assert_eq!(descriptor["mime"], "image/webp");
+    assert_eq!(descriptor["extension"], "webp");
+    assert_eq!(descriptor["kind"], "PageIcon");
+    let name = descriptor["name"].as_str().expect("name");
+    assert!(name.starts_with("media-test-home-"), "{name}");
+    assert!(name.ends_with(".webp"), "{name}");
+    assert_eq!(server.workspace.assets.len(), 1);
+    assert_eq!(
+        server.workspace.assets[0].id,
+        descriptor["id"].as_str().unwrap()
+    );
+
+    let unsafe_svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
+    let rejected = server.handle(&media_request(&token, "/api/v2/media", unsafe_svg));
+    assert_eq!(rejected.status, 400, "{}", rejected.body);
+    assert_eq!(server.workspace.assets.len(), 1);
+
+    let oversized = server.handle(&media_request(
+        &token,
+        "/api/v2/media",
+        &vec![0u8; MAX_BYTES + 1],
+    ));
+    assert_eq!(oversized.status, 400, "{}", oversized.body);
+
+    let missing_page = server.handle(&media_request(&token, "/api/v2/media?page_id=missing", PNG));
+    assert_eq!(missing_page.status, 404, "{}", missing_page.body);
+
+    server.configure_upload_limits(10, 10);
+    let quota = server.handle(&media_request(&token, "/api/v2/media", PNG));
+    assert_eq!(quota.status, 400, "{}", quota.body);
+    assert!(quota.body.contains("quota"), "{}", quota.body);
+    let _ = std::fs::remove_dir_all(server.uploads_dir());
+}

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 349: Share the media validation/normalization/naming pipeline between desktop and server builds and add the authenticated `POST /api/v2/media` upload endpoint with quota and page-write checks.
+
 - Spec 348: Add email verification and self-service password reset with single-use hashed tokens, non-enumerating requests, cooldown/rate bounds, session revocation and persistent verified state.
 
 - Spec 347: Route email delivery through a transport port with explicit Resend or authenticated SMTP submission configuration, canonical message rendering and failure classification.

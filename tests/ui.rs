@@ -1540,7 +1540,7 @@ fn shared_checkbox_centers_box_and_label_and_uses_shared_control() {
 #[test]
 fn image_limits_use_five_megabytes_not_pixel_dimensions() {
     use image::ImageEncoder as _;
-    let source = include_str!("../src/ui/image_asset.rs");
+    let source = include_str!("../src/media.rs");
     assert!(source.contains("MAX_BYTES: usize = 5 * 1024 * 1024"));
     assert!(!source.contains("max {MAX_DIMENSION}px per side"));
 

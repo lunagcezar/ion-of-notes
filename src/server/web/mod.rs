@@ -45,7 +45,7 @@ use websocket::ws_handler;
 
 /// Transport-level body cap. The v2 contract still enforces its own 500 KB
 /// limit below this, so clients see the documented `validation_error`.
-const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+const MAX_BODY_BYTES: usize = 6 * 1024 * 1024;
 /// Upper bound for one HTTP request (the synchronous server runs in
 /// `spawn_blocking`, so this protects the proxy from hung requests).
 const REQUEST_TIMEOUT_SECS: u64 = 30;

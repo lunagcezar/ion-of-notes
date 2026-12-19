@@ -28,6 +28,7 @@ mod crdt_text;
 pub mod email;
 pub mod i18n;
 mod lock;
+pub mod media;
 pub mod model;
 pub mod ollama;
 pub mod remote;

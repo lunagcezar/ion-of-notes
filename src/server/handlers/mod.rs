@@ -6,6 +6,7 @@ mod comments;
 mod crdt;
 mod databases;
 mod lists;
+mod media;
 mod shared;
 mod user_file;
 mod views;
