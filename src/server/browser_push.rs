@@ -133,8 +133,7 @@ impl WorkspaceServer {
     }
 
     fn push_session_active(&self, saved: &BrowserSubscription) -> bool {
-        self.persistence
-            .auth_store
+        self.auth
             .find_session(&saved.session)
             .ok()
             .flatten()

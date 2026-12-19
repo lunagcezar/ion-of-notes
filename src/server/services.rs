@@ -5,6 +5,9 @@
 //! seam for a later owned-service extraction.
 
 mod account;
-mod auth;
+pub(crate) mod auth;
 mod email_tokens;
-mod webhooks;
+pub(crate) mod webhooks;
+
+pub(crate) use auth::AuthService;
+pub(crate) use webhooks::WebhookService;

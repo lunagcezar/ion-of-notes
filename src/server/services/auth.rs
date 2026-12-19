@@ -1,4 +1,6 @@
-//! v2 login, logout and session routes.
+//! Owned auth/account/session service and v2 auth routes (spec-374).
+
+use std::io;
 
 use super::super::contract::{
     CODE_CONFLICT, CODE_INTERNAL, CODE_INVALID_JSON, CODE_UNAUTHORIZED, CODE_VALIDATION_ERROR,
@@ -6,22 +8,27 @@ use super::super::contract::{
 use super::super::error::{HandlerResult, fail, ok};
 use super::super::response::{json, parse_body, v2_error};
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
-use crate::auth::{self, Account, LoginInput, Session, SessionInfo, SessionResponse};
+use crate::auth::{
+    self, Account, AuthStore, EmailToken, EmailTokenPurpose, LoginInput, Session, SessionInfo,
+    SessionResponse,
+};
 use crate::collab::Member;
 use crate::model::now_iso;
 use serde::Deserialize;
 
-/// Auth use-case helpers extracted from `WorkspaceServer` (spec-374).
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct AuthService;
+/// Owns the auth store and the auth use-case helpers extracted from
+/// `WorkspaceServer` (spec-374).
+pub(crate) struct AuthService {
+    store: Box<dyn AuthStore>,
+}
 
 impl AuthService {
     /// A fixed Argon2id PHC hash used to spend the same time on an unknown
     /// email as on a wrong password.
     const DUMMY_PASSWORD_HASH: &'static str = "$argon2id$v=19$m=19456,t=2,p=1$eNIxuRokkbdzdfoxHu4L5A$4E/l20JT6e/N/w/QRO3naDcbmqS7GDcU2FvibgIbQOc";
 
-    pub(crate) fn dummy_password_hash() -> &'static str {
-        Self::DUMMY_PASSWORD_HASH
+    pub(crate) fn new(store: Box<dyn AuthStore>) -> Self {
+        Self { store }
     }
 
     pub(crate) fn validate_new_password(password: &str) -> Result<(), &'static str> {
@@ -33,6 +40,119 @@ impl AuthService {
 
     pub(crate) fn hash_password(password: &str) -> Result<String, String> {
         auth::hash_password(password)
+    }
+
+    pub(crate) fn requires_auth(&self) -> bool {
+        self.store.requires_auth()
+    }
+
+    pub(crate) fn find_account(&self, email: &str) -> io::Result<Option<Account>> {
+        self.store.find_account(email)
+    }
+
+    pub(crate) fn upsert_account(&self, account: &Account) -> io::Result<()> {
+        self.store.upsert_account(account)
+    }
+
+    pub(crate) fn find_session(&self, token_hash: &str) -> io::Result<Option<Session>> {
+        self.store.find_session(token_hash)
+    }
+
+    pub(crate) fn delete_session(&self, token_hash: &str) -> io::Result<()> {
+        self.store.delete_session(token_hash)
+    }
+
+    pub(crate) fn delete_member_sessions(&self, member_id: &str) -> io::Result<()> {
+        self.store.delete_member_sessions(member_id)
+    }
+
+    pub(crate) fn member_sessions(&self, member_id: &str) -> io::Result<Vec<Session>> {
+        self.store.member_sessions(member_id)
+    }
+
+    pub(crate) fn delete_account(
+        &self,
+        member_id: &str,
+        collab: &crate::collab::CollabState,
+    ) -> io::Result<()> {
+        self.store.delete_account(member_id, collab)
+    }
+
+    pub(crate) fn save_email_token(&self, token: &EmailToken) -> io::Result<()> {
+        self.store.save_email_token(token)
+    }
+
+    pub(crate) fn consume_email_token(
+        &self,
+        token_hash: &str,
+        purpose: EmailTokenPurpose,
+        now: &str,
+    ) -> io::Result<Option<EmailToken>> {
+        self.store.consume_email_token(token_hash, purpose, now)
+    }
+
+    pub(crate) fn prune_email_tokens(&self, now: &str) -> io::Result<()> {
+        self.store.prune_email_tokens(now)
+    }
+
+    pub(crate) fn email_verified(&self, email: &str) -> io::Result<bool> {
+        self.store.email_verified(email)
+    }
+
+    pub(crate) fn set_email_verified(&self, email: &str) -> io::Result<()> {
+        self.store.set_email_verified(email)
+    }
+
+    /// Verify an email/password pair. Unknown emails still pay one dummy hash
+    /// verification to avoid user enumeration; storage failures propagate.
+    pub(crate) fn verify_login(&self, email: &str, password: &str) -> io::Result<Option<Account>> {
+        if let Err(error) = self.store.prune_sessions(&now_iso()) {
+            tracing::warn!(kind = ?error.kind(), "could not prune expired sessions");
+        }
+        let Some(account) = self.store.find_account(email)? else {
+            let _ = auth::verify_password(Self::DUMMY_PASSWORD_HASH, password);
+            return Ok(None);
+        };
+        if !auth::verify_password(&account.password_hash, password) {
+            return Ok(None);
+        }
+        Ok(Some(account))
+    }
+
+    /// Persist a fresh opaque session for one member and return its payload.
+    pub(crate) fn create_session(&self, member: &Member) -> io::Result<SessionResponse> {
+        let token = auth::new_session_token();
+        let session = Session {
+            token_hash: auth::hash_token(&token),
+            member_id: member.id.clone(),
+            created_at: now_iso(),
+            expires_at: auth::session_expiry(),
+        };
+        self.store.save_session(&session)?;
+        Ok(SessionResponse {
+            token,
+            expires_at: session.expires_at,
+            member_id: member.id.clone(),
+            email: member.email.clone(),
+            name: member.name.clone(),
+        })
+    }
+
+    /// Resolve a stored session by token hash, removing expired entries.
+    pub(crate) fn resolve_session(&self, token_hash: &str) -> io::Result<Option<Session>> {
+        let Some(session) = self.store.find_session(token_hash)? else {
+            return Ok(None);
+        };
+        if auth::session_is_expired(&session) {
+            let _ = self.store.delete_session(token_hash);
+            return Ok(None);
+        }
+        Ok(Some(session))
+    }
+
+    /// Revoke the session associated with one bearer token.
+    pub(crate) fn logout_token(&self, token: &str) -> io::Result<()> {
+        self.store.delete_session(&auth::hash_token(token))
     }
 }
 
@@ -79,15 +199,9 @@ impl WorkspaceServer {
             );
         }
         let email = input.email.trim().to_lowercase();
-        if let Err(error) = self.persistence.auth_store.prune_sessions(&now_iso()) {
-            tracing::warn!(kind = ?error.kind(), "could not prune expired sessions");
-        }
-        let account = match self.persistence.auth_store.find_account(&email) {
+        let account = match self.auth.verify_login(&email, &input.password) {
             Ok(Some(account)) => account,
             Ok(None) => {
-                // Verify a dummy hash so an unknown email does not return
-                // noticeably faster than a wrong password (user enumeration).
-                let _ = auth::verify_password(AuthService::dummy_password_hash(), &input.password);
                 return v2_error(
                     401,
                     CODE_UNAUTHORIZED,
@@ -100,15 +214,6 @@ impl WorkspaceServer {
                 return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
             }
         };
-        if !auth::verify_password(&account.password_hash, &input.password) {
-            return v2_error(
-                401,
-                CODE_UNAUTHORIZED,
-                "invalid email or password",
-                request_id,
-                None,
-            );
-        }
         let Some(member) = self
             .collab
             .members
@@ -124,50 +229,19 @@ impl WorkspaceServer {
                 None,
             );
         };
-        let token = auth::new_session_token();
-        let session = Session {
-            token_hash: auth::hash_token(&token),
-            member_id: member.id.clone(),
-            created_at: now_iso(),
-            expires_at: auth::session_expiry(),
-        };
-        if let Err(error) = self.persistence.auth_store.save_session(&session) {
-            return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
-        }
         // Sessions are resolved from the auth store on every request; do not
         // retain one connection object per login (spec-073).
-        json(
-            200,
-            Envelope::ok(SessionResponse {
-                token,
-                expires_at: session.expires_at,
-                member_id: member.id,
-                email: member.email,
-                name: member.name,
-            }),
-        )
+        match self.auth.create_session(&member) {
+            Ok(session) => json(200, Envelope::ok(session)),
+            Err(error) => v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None),
+        }
     }
 
     /// Create one persisted session and its response payload.
     fn issue_session(&mut self, member: &Member) -> Result<SessionResponse, String> {
-        let token = auth::new_session_token();
-        let session = Session {
-            token_hash: auth::hash_token(&token),
-            member_id: member.id.clone(),
-            created_at: now_iso(),
-            expires_at: auth::session_expiry(),
-        };
-        self.persistence
-            .auth_store
-            .save_session(&session)
-            .map_err(|error| error.to_string())?;
-        Ok(SessionResponse {
-            token,
-            expires_at: session.expires_at,
-            member_id: member.id.clone(),
-            email: member.email.clone(),
-            name: member.name.clone(),
-        })
+        self.auth
+            .create_session(member)
+            .map_err(|error| error.to_string())
     }
 
     /// `POST /api/v2/auth/register`: an invited member claims an account with a
@@ -211,7 +285,7 @@ impl WorkspaceServer {
                 None,
             );
         };
-        match self.persistence.auth_store.find_account(&email) {
+        match self.auth.find_account(&email) {
             Ok(Some(_)) => {
                 return v2_error(
                     409,
@@ -249,7 +323,7 @@ impl WorkspaceServer {
             },
             created_at: now_iso(),
         };
-        if let Err(error) = self.persistence.auth_store.upsert_account(&account) {
+        if let Err(error) = self.auth.upsert_account(&account) {
             return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
         }
         self.collab.consume_invite(&input.invite_token, &email);
@@ -295,7 +369,7 @@ impl WorkspaceServer {
                 None,
             );
         };
-        let mut account = match self.persistence.auth_store.find_account(&member.email) {
+        let mut account = match self.auth.find_account(&member.email) {
             Ok(Some(account)) => account,
             Ok(None) => {
                 return v2_error(
@@ -325,7 +399,7 @@ impl WorkspaceServer {
                 return v2_error(500, CODE_INTERNAL, error, request_id, None);
             }
         };
-        if let Err(error) = self.persistence.auth_store.upsert_account(&account) {
+        if let Err(error) = self.auth.upsert_account(&account) {
             return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
         }
         if let Err(error) = self.revoke_member_sessions(&member.id) {
@@ -379,7 +453,7 @@ impl WorkspaceServer {
                 None,
             );
         };
-        let mut account = match self.persistence.auth_store.find_account(&email) {
+        let mut account = match self.auth.find_account(&email) {
             Ok(Some(account)) => account,
             Ok(None) => {
                 return v2_error(
@@ -400,7 +474,7 @@ impl WorkspaceServer {
                 return v2_error(500, CODE_INTERNAL, error, request_id, None);
             }
         };
-        if let Err(error) = self.persistence.auth_store.upsert_account(&account) {
+        if let Err(error) = self.auth.upsert_account(&account) {
             return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
         }
         if let Err(error) = self.revoke_member_sessions(&member.id) {
@@ -439,8 +513,7 @@ impl WorkspaceServer {
             return ok(self.reset_password(request, connection, request_id));
         }
         if path == "/api/v2/auth/logout" && request.method == Method::Post {
-            let token_hash = auth::hash_token(&connection.token);
-            if let Err(error) = self.persistence.auth_store.delete_session(&token_hash) {
+            if let Err(error) = self.auth.logout_token(&connection.token) {
                 return fail(v2_error(
                     500,
                     CODE_INTERNAL,
@@ -460,7 +533,7 @@ impl WorkspaceServer {
         }
         if path == "/api/v2/auth/session" && request.method == Method::Get {
             let token_hash = auth::hash_token(&connection.token);
-            let session = match self.persistence.auth_store.find_session(&token_hash) {
+            let session = match self.auth.find_session(&token_hash) {
                 Ok(Some(session)) => session,
                 Ok(None) => {
                     return fail(v2_error(
@@ -482,7 +555,7 @@ impl WorkspaceServer {
                 }
             };
             if auth::session_is_expired(&session) {
-                if let Err(error) = self.persistence.auth_store.delete_session(&token_hash) {
+                if let Err(error) = self.auth.delete_session(&token_hash) {
                     tracing::warn!(kind = ?error.kind(), "could not remove the expired session");
                 }
                 return fail(v2_error(

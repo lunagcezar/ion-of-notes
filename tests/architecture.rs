@@ -224,6 +224,29 @@ fn android_spike_documents_toolchain_and_does_not_touch_default_build() {
 }
 
 #[test]
+fn auth_and_webhook_services_own_their_runtime_state() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let persistence = std::fs::read_to_string(root.join("src/server/persistence.rs")).unwrap();
+    assert!(
+        !persistence.contains("auth_store"),
+        "Persistence must not own the auth store after spec-374"
+    );
+    let server = std::fs::read_to_string(root.join("src/server.rs")).unwrap();
+    assert!(server.contains("auth: services::AuthService"));
+    assert!(server.contains("webhooks: services::WebhookService"));
+    assert!(!server.contains("struct WebhookRuntime"));
+    let auth = std::fs::read_to_string(root.join("src/server/services/auth.rs")).unwrap();
+    assert!(auth.contains("store: Box<dyn AuthStore>"));
+    assert!(auth.contains("fn verify_login("));
+    assert!(auth.contains("fn create_session("));
+    assert!(auth.contains("fn resolve_session("));
+    let webhooks = std::fs::read_to_string(root.join("src/server/services/webhooks.rs")).unwrap();
+    assert!(webhooks.contains("struct WebhookService {"));
+    assert!(webhooks.contains("fn prepare_jobs("));
+    assert!(webhooks.contains("fn apply_delivery_results("));
+}
+
+#[test]
 fn only_the_domain_event_boundary_calls_emit_webhook() {
     fn walk(path: &Path, events_file: &Path) {
         if path.is_dir() {

@@ -62,11 +62,10 @@ impl WorkspaceServer {
             expires_at: auth::email_token_expiry(minutes),
             consumed_at: None,
         };
-        self.persistence
-            .auth_store
+        self.auth
             .save_email_token(&token)
             .map_err(|error| error.to_string())?;
-        if let Err(error) = self.persistence.auth_store.prune_email_tokens(&now) {
+        if let Err(error) = self.auth.prune_email_tokens(&now) {
             tracing::warn!(kind = ?error.kind(), "could not prune email tokens");
         }
         Ok(raw)
@@ -139,12 +138,7 @@ impl WorkspaceServer {
             );
         }
         let allowed = self.cooldown_allows(&email, Instant::now());
-        let account = self
-            .persistence
-            .auth_store
-            .find_account(&email)
-            .ok()
-            .flatten();
+        let account = self.auth.find_account(&email).ok().flatten();
         if allowed
             && account.is_some()
             && self.can_send_account_email()
@@ -198,7 +192,7 @@ impl WorkspaceServer {
             );
         }
         let now = now_iso();
-        let token = match self.persistence.auth_store.consume_email_token(
+        let token = match self.auth.consume_email_token(
             &auth::hash_token(input.token.trim()),
             EmailTokenPurpose::ResetPassword,
             &now,
@@ -217,7 +211,7 @@ impl WorkspaceServer {
                 return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
             }
         };
-        let mut account = match self.persistence.auth_store.find_account(&token.email) {
+        let mut account = match self.auth.find_account(&token.email) {
             Ok(Some(account)) => account,
             Ok(None) => {
                 return v2_error(
@@ -238,7 +232,7 @@ impl WorkspaceServer {
                 return v2_error(500, CODE_INTERNAL, error, request_id, None);
             }
         };
-        if let Err(error) = self.persistence.auth_store.upsert_account(&account) {
+        if let Err(error) = self.auth.upsert_account(&account) {
             return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
         }
         if let Err(error) = self.revoke_member_sessions(&account.member_id) {
@@ -261,7 +255,7 @@ impl WorkspaceServer {
             }
         };
         let now = now_iso();
-        let token = match self.persistence.auth_store.consume_email_token(
+        let token = match self.auth.consume_email_token(
             &auth::hash_token(input.token.trim()),
             EmailTokenPurpose::VerifyEmail,
             &now,
@@ -280,7 +274,7 @@ impl WorkspaceServer {
                 return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
             }
         };
-        if let Err(error) = self.persistence.auth_store.set_email_verified(&token.email) {
+        if let Err(error) = self.auth.set_email_verified(&token.email) {
             return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
         }
         json(

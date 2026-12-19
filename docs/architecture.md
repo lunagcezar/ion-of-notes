@@ -173,7 +173,8 @@ src/
     authorization.rs owning-page resolution, resource access and
                      principal-aware workspace/search/sync projections
     authentication.rs bearer/local authentication seam shared by the HTTP adapters
-    services/        auth/account and webhook service modules
+    services/        auth/account/email-token and webhook services (owned
+                     AuthService store and WebhookService runtime)
     events.rs        DomainEvent + notify for webhook-emitting writes
     error.rs         HandlerError, HandlerResult and body() for v2 handlers
     response.rs      Envelope/json/error helpers

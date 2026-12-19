@@ -99,8 +99,7 @@ impl WorkspaceServer {
         };
         let (token, expires_at) = if self.requires_auth()
             && self
-                .persistence
-                .auth_store
+                .auth
                 .find_account(&email)
                 .map_err(storage_error)?
                 .is_none()
@@ -194,9 +193,7 @@ impl WorkspaceServer {
             .retain(|invite| invite.member_id != member.id);
         collab.version = collab.version.saturating_add(1);
         if self.requires_auth() {
-            self.persistence
-                .auth_store
-                .delete_account(&member.id, &collab)?;
+            self.auth.delete_account(&member.id, &collab)?;
         } else {
             self.persist_collab_state(&collab)?;
         }

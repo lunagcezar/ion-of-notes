@@ -12,6 +12,7 @@ use crate::webhooks::{
     WebhookSubscriptionDto, WebhookSubscriptionInput, WebhookVerificationInput, aggregate_events,
     is_allowed_url, sign,
 };
+use std::sync::Arc;
 
 /// Hard bound for events waiting to become deliveries. The delivery outbox has
 /// its own, larger bound and never discards pending deliveries (spec-139).
@@ -37,11 +38,46 @@ impl WebhookSendJob {
     }
 }
 
-/// Webhook delivery helpers extracted from `WorkspaceServer` (spec-374).
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct WebhookService;
+/// Owned webhook runtime state and delivery helpers extracted from
+/// `WorkspaceServer` (spec-374).
+pub(crate) struct WebhookService {
+    allow_insecure: bool,
+    sender: Arc<dyn WebhookSender>,
+    /// False when the last outbox persistence failed; the worker then refuses
+    /// to send records that a restart would not replay (spec-139).
+    outbox_durable: bool,
+}
 
 impl WebhookService {
+    pub(crate) fn new() -> Self {
+        Self {
+            allow_insecure: false,
+            sender: Arc::new(crate::server::UreqWebhookSender::new()),
+            outbox_durable: true,
+        }
+    }
+
+    pub(crate) fn set_allow_insecure(&mut self, allow: bool) {
+        self.allow_insecure = allow;
+        self.sender.allow_private_targets(allow);
+    }
+
+    pub(crate) fn sender(&self) -> Arc<dyn WebhookSender> {
+        Arc::clone(&self.sender)
+    }
+
+    pub(crate) fn set_sender(&mut self, sender: Arc<dyn WebhookSender>) {
+        self.sender = sender;
+    }
+
+    pub(crate) fn outbox_durable(&self) -> bool {
+        self.outbox_durable
+    }
+
+    pub(crate) fn set_outbox_durable(&mut self, durable: bool) {
+        self.outbox_durable = durable;
+    }
+
     pub(crate) fn backoff_time(attempts: u8) -> String {
         backoff_time(attempts)
     }
@@ -56,6 +92,230 @@ impl WebhookService {
                 .count(),
             deliveries: collab.webhook_deliveries.len(),
         }
+    }
+
+    pub(crate) fn create_subscription(
+        &self,
+        collab: &mut crate::collab::CollabState,
+        input: WebhookSubscriptionInput,
+    ) -> Result<WebhookSubscription, String> {
+        if input.url.trim().is_empty() || input.events.is_empty() {
+            return Err("url and at least one event are required".to_string());
+        }
+        if !is_allowed_url(&input.url, self.allow_insecure) {
+            return Err(
+                "webhook URL must be HTTPS (loopback HTTP requires the development override)"
+                    .to_string(),
+            );
+        }
+        let subscription = WebhookSubscription {
+            id: format!("wh-{}", uuid::Uuid::new_v4()),
+            url: input.url,
+            events: input.events,
+            verification_token: format!("secret_{}", uuid::Uuid::new_v4().simple()),
+            status: SubscriptionStatus::Pending,
+            created_at: now_iso(),
+        };
+        collab.webhooks.push(subscription.clone());
+        Ok(subscription)
+    }
+
+    pub(crate) fn verify_subscription(
+        collab: &mut crate::collab::CollabState,
+        id: &str,
+        token: &str,
+    ) -> Result<(), String> {
+        let Some(subscription) = collab
+            .webhooks
+            .iter_mut()
+            .find(|subscription| subscription.id == id)
+        else {
+            return Err("webhook not found".to_string());
+        };
+        if subscription.verification_token != token {
+            return Err("verification token does not match".to_string());
+        }
+        subscription.status = SubscriptionStatus::Active;
+        Ok(())
+    }
+
+    pub(crate) fn delete_subscription(
+        collab: &mut crate::collab::CollabState,
+        id: &str,
+    ) -> Result<(), String> {
+        let before = collab.webhooks.len();
+        collab.webhooks.retain(|subscription| subscription.id != id);
+        if collab.webhooks.len() == before {
+            return Err("webhook not found".to_string());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn requeue_delivery(
+        collab: &mut crate::collab::CollabState,
+        id: &str,
+    ) -> Result<WebhookDelivery, String> {
+        let Some(delivery) = collab
+            .webhook_deliveries
+            .iter_mut()
+            .find(|delivery| delivery.id == id)
+        else {
+            return Err("delivery not found".to_string());
+        };
+        delivery.dead_lettered = false;
+        delivery.delivered = false;
+        delivery.attempts = 0;
+        delivery.last_error = None;
+        delivery.next_attempt_at = Some(now_iso());
+        Ok(delivery.clone())
+    }
+
+    pub(crate) fn retry_pending(collab: &mut crate::collab::CollabState) {
+        let now = now_iso();
+        for delivery in &mut collab.webhook_deliveries {
+            if !delivery.delivered && !delivery.dead_lettered {
+                delivery.next_attempt_at = Some(now.clone());
+            }
+        }
+    }
+
+    pub(crate) fn enqueue_delivery(
+        collab: &mut crate::collab::CollabState,
+        subscription: &WebhookSubscription,
+        mut event: WebhookEvent,
+        now: &str,
+    ) -> bool {
+        if collab.webhook_deliveries.len() >= MAX_WEBHOOK_DELIVERIES
+            && !collab
+                .webhook_deliveries
+                .iter()
+                .any(|delivery| delivery.delivered || delivery.dead_lettered)
+        {
+            // Backpressure: never discard a pending delivery just to respect
+            // the retention bound (spec-139).
+            return false;
+        }
+        event.attempt_number = 1;
+        let payload = serde_json::to_string(&event).unwrap_or_default();
+        collab.webhook_deliveries.push(WebhookDelivery {
+            id: format!("delivery-{}", uuid::Uuid::new_v4()),
+            subscription_id: subscription.id.clone(),
+            event_id: event.id.clone(),
+            payload,
+            attempts: 0,
+            last_status: None,
+            last_error: None,
+            delivered: false,
+            next_attempt_at: Some(now.to_string()),
+            dead_lettered: false,
+        });
+        true
+    }
+
+    pub(crate) fn prune_deliveries(collab: &mut crate::collab::CollabState) {
+        while collab.webhook_deliveries.len() > MAX_WEBHOOK_DELIVERIES {
+            let Some(position) = collab
+                .webhook_deliveries
+                .iter()
+                .position(|delivery| delivery.delivered || delivery.dead_lettered)
+            else {
+                // Everything left is pending; keep it and stop adding new
+                // deliveries instead of dropping one (spec-139).
+                break;
+            };
+            collab.webhook_deliveries.remove(position);
+        }
+    }
+
+    /// Collect due deliveries as send jobs. Pure state mutation; the caller
+    /// persists the outbox when `changed` is true.
+    pub(crate) fn prepare_jobs(
+        &self,
+        collab: &mut crate::collab::CollabState,
+    ) -> (Vec<WebhookSendJob>, bool) {
+        let now = jiff::Timestamp::now();
+        let subscriptions: std::collections::HashMap<&str, &WebhookSubscription> = collab
+            .webhooks
+            .iter()
+            .map(|subscription| (subscription.id.as_str(), subscription))
+            .collect();
+        let mut jobs = Vec::new();
+        let mut changed = false;
+        for delivery in &mut collab.webhook_deliveries {
+            if delivery.delivered || delivery.dead_lettered {
+                continue;
+            }
+            if delivery.attempts >= 8 {
+                delivery.dead_lettered = true;
+                delivery.next_attempt_at = None;
+                changed = true;
+                continue;
+            }
+            if let Some(next) = delivery
+                .next_attempt_at
+                .as_deref()
+                .and_then(|value| value.parse::<jiff::Timestamp>().ok())
+                && next > now
+            {
+                continue;
+            }
+            let Some(subscription) = subscriptions.get(delivery.subscription_id.as_str()) else {
+                continue;
+            };
+            let signature = sign(&subscription.verification_token, &delivery.payload);
+            jobs.push(WebhookSendJob {
+                delivery_id: delivery.id.clone(),
+                url: subscription.url.clone(),
+                payload: delivery.payload.clone(),
+                signature,
+            });
+        }
+        (jobs, changed)
+    }
+
+    /// Apply the results of jobs sent outside the lock. Returns true when any
+    /// delivery state changed.
+    pub(crate) fn apply_delivery_results(
+        collab: &mut crate::collab::CollabState,
+        results: Vec<WebhookSendResult>,
+    ) -> bool {
+        let mut changed = false;
+        for result in results {
+            let Some(delivery) = collab
+                .webhook_deliveries
+                .iter_mut()
+                .find(|delivery| delivery.id == result.delivery_id)
+            else {
+                continue;
+            };
+            delivery.attempts = delivery.attempts.saturating_add(1);
+            changed = true;
+            match result.result {
+                Ok(status) => {
+                    delivery.last_status = Some(status);
+                    delivery.last_error = None;
+                    let delivered = (200..300).contains(&status);
+                    delivery.delivered = delivered;
+                    delivery.dead_lettered = !delivered && delivery.attempts >= 8;
+                    delivery.next_attempt_at = if delivered || delivery.dead_lettered {
+                        None
+                    } else {
+                        Some(Self::backoff_time(delivery.attempts))
+                    };
+                }
+                Err(error) => {
+                    delivery.last_status = None;
+                    delivery.last_error = Some(error);
+                    delivery.dead_lettered = delivery.attempts >= 8;
+                    delivery.next_attempt_at = if delivery.dead_lettered {
+                        None
+                    } else {
+                        Some(Self::backoff_time(delivery.attempts))
+                    };
+                }
+            }
+        }
+        changed
     }
 }
 
@@ -75,52 +335,18 @@ impl WorkspaceServer {
         &mut self,
         input: WebhookSubscriptionInput,
     ) -> Result<WebhookSubscription, String> {
-        if input.url.trim().is_empty() || input.events.is_empty() {
-            return Err("url and at least one event are required".to_string());
-        }
-        if !is_allowed_url(&input.url, self.webhooks.allow_insecure) {
-            return Err(
-                "webhook URL must be HTTPS (loopback HTTP requires the development override)"
-                    .to_string(),
-            );
-        }
-        let subscription = WebhookSubscription {
-            id: format!("wh-{}", uuid::Uuid::new_v4()),
-            url: input.url,
-            events: input.events,
-            verification_token: format!("secret_{}", uuid::Uuid::new_v4().simple()),
-            status: SubscriptionStatus::Pending,
-            created_at: now_iso(),
-        };
-        self.collab.webhooks.push(subscription.clone());
+        let subscription = self.webhooks.create_subscription(&mut self.collab, input)?;
         self.persist_collab().map_err(|error| error.to_string())?;
         Ok(subscription)
     }
 
     pub fn verify_webhook(&mut self, id: &str, token: &str) -> Result<(), String> {
-        let Some(subscription) = self
-            .collab
-            .webhooks
-            .iter_mut()
-            .find(|subscription| subscription.id == id)
-        else {
-            return Err("webhook not found".to_string());
-        };
-        if subscription.verification_token != token {
-            return Err("verification token does not match".to_string());
-        }
-        subscription.status = SubscriptionStatus::Active;
+        WebhookService::verify_subscription(&mut self.collab, id, token)?;
         self.persist_collab().map_err(|error| error.to_string())
     }
 
     pub fn delete_webhook(&mut self, id: &str) -> Result<(), String> {
-        let before = self.collab.webhooks.len();
-        self.collab
-            .webhooks
-            .retain(|subscription| subscription.id != id);
-        if self.collab.webhooks.len() == before {
-            return Err("webhook not found".to_string());
-        }
+        WebhookService::delete_subscription(&mut self.collab, id)?;
         self.persist_collab().map_err(|error| error.to_string())
     }
 
@@ -145,20 +371,7 @@ impl WorkspaceServer {
 
     /// Reset a dead-lettered delivery so the worker can try again.
     pub fn requeue_webhook_delivery(&mut self, id: &str) -> Result<WebhookDelivery, String> {
-        let Some(delivery) = self
-            .collab
-            .webhook_deliveries
-            .iter_mut()
-            .find(|delivery| delivery.id == id)
-        else {
-            return Err("delivery not found".to_string());
-        };
-        delivery.dead_lettered = false;
-        delivery.delivered = false;
-        delivery.attempts = 0;
-        delivery.last_error = None;
-        delivery.next_attempt_at = Some(now_iso());
-        let updated = delivery.clone();
+        let updated = WebhookService::requeue_delivery(&mut self.collab, id)?;
         self.persist_collab().map_err(|error| error.to_string())?;
         Ok(updated)
     }
@@ -256,47 +469,10 @@ impl WorkspaceServer {
     pub(crate) fn prepare_webhook_deliveries(&mut self) -> Vec<WebhookSendJob> {
         // Never send a record the durable store does not have yet
         // (spec-139).
-        if !self.webhooks.outbox_durable && !self.persist_outbox() {
+        if !self.webhooks.outbox_durable() && !self.persist_outbox() {
             return Vec::new();
         }
-        let now = jiff::Timestamp::now();
-        let subscriptions: std::collections::HashMap<&str, &WebhookSubscription> = self
-            .collab
-            .webhooks
-            .iter()
-            .map(|subscription| (subscription.id.as_str(), subscription))
-            .collect();
-        let mut jobs = Vec::new();
-        let mut changed = false;
-        for delivery in &mut self.collab.webhook_deliveries {
-            if delivery.delivered || delivery.dead_lettered {
-                continue;
-            }
-            if delivery.attempts >= 8 {
-                delivery.dead_lettered = true;
-                delivery.next_attempt_at = None;
-                changed = true;
-                continue;
-            }
-            if let Some(next) = delivery
-                .next_attempt_at
-                .as_deref()
-                .and_then(|value| value.parse::<jiff::Timestamp>().ok())
-                && next > now
-            {
-                continue;
-            }
-            let Some(subscription) = subscriptions.get(delivery.subscription_id.as_str()) else {
-                continue;
-            };
-            let signature = sign(&subscription.verification_token, &delivery.payload);
-            jobs.push(WebhookSendJob {
-                delivery_id: delivery.id.clone(),
-                url: subscription.url.clone(),
-                payload: delivery.payload.clone(),
-                signature,
-            });
-        }
+        let (jobs, changed) = self.webhooks.prepare_jobs(&mut self.collab);
         if changed {
             self.persist_outbox();
         }
@@ -305,44 +481,7 @@ impl WorkspaceServer {
 
     /// Apply the results of jobs sent outside the lock.
     pub(crate) fn apply_webhook_delivery_results(&mut self, results: Vec<WebhookSendResult>) {
-        let mut changed = false;
-        for result in results {
-            let Some(delivery) = self
-                .collab
-                .webhook_deliveries
-                .iter_mut()
-                .find(|delivery| delivery.id == result.delivery_id)
-            else {
-                continue;
-            };
-            delivery.attempts = delivery.attempts.saturating_add(1);
-            changed = true;
-            match result.result {
-                Ok(status) => {
-                    delivery.last_status = Some(status);
-                    delivery.last_error = None;
-                    let delivered = (200..300).contains(&status);
-                    delivery.delivered = delivered;
-                    delivery.dead_lettered = !delivered && delivery.attempts >= 8;
-                    delivery.next_attempt_at = if delivered || delivery.dead_lettered {
-                        None
-                    } else {
-                        Some(WebhookService::backoff_time(delivery.attempts))
-                    };
-                }
-                Err(error) => {
-                    delivery.last_status = None;
-                    delivery.last_error = Some(error);
-                    delivery.dead_lettered = delivery.attempts >= 8;
-                    delivery.next_attempt_at = if delivery.dead_lettered {
-                        None
-                    } else {
-                        Some(WebhookService::backoff_time(delivery.attempts))
-                    };
-                }
-            }
-        }
-        if changed {
+        if WebhookService::apply_delivery_results(&mut self.collab, results) {
             self.prune_deliveries();
             self.persist_outbox();
         }
@@ -364,47 +503,17 @@ impl WorkspaceServer {
     /// delivery. The worker performs the send on its next tick; the method
     /// itself performs no network I/O under the workspace lock.
     pub fn retry_webhook_deliveries(&mut self) {
-        let now = now_iso();
-        for delivery in &mut self.collab.webhook_deliveries {
-            if !delivery.delivered && !delivery.dead_lettered {
-                delivery.next_attempt_at = Some(now.clone());
-            }
-        }
+        WebhookService::retry_pending(&mut self.collab);
         self.persist_outbox();
     }
 
     fn enqueue_delivery(
         &mut self,
         subscription: &WebhookSubscription,
-        mut event: WebhookEvent,
+        event: WebhookEvent,
         now: &str,
     ) -> bool {
-        if self.collab.webhook_deliveries.len() >= MAX_WEBHOOK_DELIVERIES
-            && !self
-                .collab
-                .webhook_deliveries
-                .iter()
-                .any(|delivery| delivery.delivered || delivery.dead_lettered)
-        {
-            // Backpressure: never discard a pending delivery just to respect
-            // the retention bound (spec-139).
-            return false;
-        }
-        event.attempt_number = 1;
-        let payload = serde_json::to_string(&event).unwrap_or_default();
-        self.collab.webhook_deliveries.push(WebhookDelivery {
-            id: format!("delivery-{}", uuid::Uuid::new_v4()),
-            subscription_id: subscription.id.clone(),
-            event_id: event.id.clone(),
-            payload,
-            attempts: 0,
-            last_status: None,
-            last_error: None,
-            delivered: false,
-            next_attempt_at: Some(now.to_string()),
-            dead_lettered: false,
-        });
-        true
+        WebhookService::enqueue_delivery(&mut self.collab, subscription, event, now)
     }
 
     /// Persist the outbox. A failure marks the outbox as not durable so the
@@ -412,11 +521,11 @@ impl WorkspaceServer {
     fn persist_outbox(&mut self) -> bool {
         match self.persist_collab() {
             Ok(()) => {
-                self.webhooks.outbox_durable = true;
+                self.webhooks.set_outbox_durable(true);
                 true
             }
             Err(error) => {
-                self.webhooks.outbox_durable = false;
+                self.webhooks.set_outbox_durable(false);
                 eprintln!("webhook persistence error: {error}");
                 false
             }
@@ -424,19 +533,7 @@ impl WorkspaceServer {
     }
 
     fn prune_deliveries(&mut self) {
-        while self.collab.webhook_deliveries.len() > MAX_WEBHOOK_DELIVERIES {
-            let Some(position) = self
-                .collab
-                .webhook_deliveries
-                .iter()
-                .position(|delivery| delivery.delivered || delivery.dead_lettered)
-            else {
-                // Everything left is pending; keep it and stop adding new
-                // deliveries instead of dropping one (spec-139).
-                break;
-            };
-            self.collab.webhook_deliveries.remove(position);
-        }
+        WebhookService::prune_deliveries(&mut self.collab);
     }
 
     pub(in crate::server) fn handle_v2_webhook(

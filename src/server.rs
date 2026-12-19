@@ -291,8 +291,9 @@ pub struct WorkspaceServer {
     pub workspace: Workspace,
     pub collab: CollabState,
     persistence: Persistence,
+    auth: services::AuthService,
     runtime: Runtime,
-    webhooks: WebhookRuntime,
+    webhooks: services::WebhookService,
     notification_emails: Option<std::sync::mpsc::SyncSender<NotificationEmail>>,
     email_tests: BTreeMap<String, std::sync::Arc<email_notifications::EmailTest>>,
     browser_push: Option<browser_push::BrowserPush>,
@@ -537,14 +538,6 @@ pub const DEFAULT_UPLOAD_MAX_BYTES: u64 = 2 * 1024 * 1024;
 pub const DEFAULT_UPLOAD_QUOTA_BYTES: u64 = 1024 * 1024 * 1024;
 /// Maximum simultaneous pending uploads before the server refuses new ones.
 pub const MAX_PENDING_UPLOADS: usize = 64;
-/// Webhook delivery state, separate from the collaboration records.
-struct WebhookRuntime {
-    allow_insecure: bool,
-    sender: Arc<dyn WebhookSender>,
-    /// False when the last outbox persistence failed; the worker then refuses
-    /// to send records that a restart would not replay (spec-139).
-    outbox_durable: bool,
-}
 
 impl WorkspaceServer {
     /// An in-memory server with no persistence (the null-object adapters).
@@ -626,10 +619,10 @@ impl WorkspaceServer {
             persistence: Persistence {
                 workspace_store: Arc::new(store),
                 collab_store: Arc::new(collab_store),
-                auth_store: Box::new(auth_store),
                 snapshot_store: None,
                 async_writer: None,
             },
+            auth: services::AuthService::new(Box::new(auth_store)),
             runtime: Runtime {
                 connections,
                 request_log: Vec::new(),
@@ -657,11 +650,7 @@ impl WorkspaceServer {
                 realtime_tickets: std::sync::Mutex::new(TicketStore::new()),
                 media_tickets: std::sync::Mutex::new(MediaTicketStore::new()),
             },
-            webhooks: WebhookRuntime {
-                allow_insecure: false,
-                sender: Arc::new(UreqWebhookSender::new()),
-                outbox_durable: true,
-            },
+            webhooks: services::WebhookService::new(),
             notification_emails: None,
             email_tests: BTreeMap::new(),
             browser_push: None,
@@ -759,7 +748,7 @@ impl WorkspaceServer {
 
     /// Whether this server requires a persisted session token.
     pub fn requires_auth(&self) -> bool {
-        self.persistence.auth_store.requires_auth()
+        self.auth.requires_auth()
     }
 
     /// Register an additional connection (used by tests and, later, by the
@@ -793,13 +782,9 @@ impl WorkspaceServer {
         {
             return Ok(Some(connection));
         }
-        let Some(session) = self.persistence.auth_store.find_session(&token_hash)? else {
+        let Some(session) = self.auth.resolve_session(&token_hash)? else {
             return Ok(None);
         };
-        if auth::session_is_expired(&session) {
-            let _ = self.persistence.auth_store.delete_session(&token_hash);
-            return Ok(None);
-        }
         let member = self
             .collab
             .members
@@ -833,9 +818,7 @@ impl WorkspaceServer {
     /// Remove every session for one member and clear the in-memory auth caches
     /// (password change/reset, spec-152).
     pub fn revoke_member_sessions(&mut self, member_id: &str) -> std::io::Result<()> {
-        self.persistence
-            .auth_store
-            .delete_member_sessions(member_id)?;
+        self.auth.delete_member_sessions(member_id)?;
         self.clear_session_caches();
         Ok(())
     }
@@ -938,8 +921,7 @@ impl WorkspaceServer {
 
     /// Allow loopback HTTP webhook URLs for local development and tests.
     pub fn allow_insecure_webhooks(&mut self, allow: bool) {
-        self.webhooks.allow_insecure = allow;
-        self.webhooks.sender.allow_private_targets(allow);
+        self.webhooks.set_allow_insecure(allow);
     }
 
     /// The workspace plan used for operational limits (not billing).
@@ -1187,12 +1169,12 @@ impl WorkspaceServer {
 
     /// Inject a custom webhook sender (tests, alternate TLS adapters).
     pub fn set_webhook_sender(&mut self, sender: impl WebhookSender + 'static) {
-        self.webhooks.sender = Arc::new(sender);
+        self.webhooks.set_sender(Arc::new(sender));
     }
 
     /// Clone the sender handle so a worker can deliver outside the server lock.
     pub(crate) fn webhook_sender(&self) -> Arc<dyn WebhookSender> {
-        Arc::clone(&self.webhooks.sender)
+        self.webhooks.sender()
     }
 
     /// Simulate a temporarily overloaded service (`529 service_overload`).

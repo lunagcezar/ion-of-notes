@@ -9,16 +9,14 @@ use std::sync::{
 use std::{thread, time::Duration};
 
 use super::WorkspaceServer;
-use crate::auth::AuthStore;
 use crate::collab::CollabState;
 use crate::model::Workspace;
 use crate::store::{CollabStore, SnapshotStore, WorkspaceStore};
 
-/// The three injected persistence ports.
+/// The injected workspace and collaboration persistence ports.
 pub(super) struct Persistence {
     pub(super) workspace_store: Arc<dyn WorkspaceStore>,
     pub(super) collab_store: Arc<dyn CollabStore>,
-    pub(super) auth_store: Box<dyn AuthStore>,
     pub(super) snapshot_store: Option<Arc<dyn crate::store::SnapshotStore>>,
     pub(super) async_writer: Option<AsyncPersist>,
 }

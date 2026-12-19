@@ -61,14 +61,11 @@ impl WorkspaceServer {
             if !signed_in {
                 return Ok(Vec::new());
             }
-            self.persistence
-                .auth_store
-                .member_sessions(&member.id)
-                .map(|mut sessions| {
-                    sessions.retain(|session| !auth::session_is_expired(session));
-                    sessions.sort_by(|left, right| right.created_at.cmp(&left.created_at));
-                    sessions
-                })
+            self.auth.member_sessions(&member.id).map(|mut sessions| {
+                sessions.retain(|session| !auth::session_is_expired(session));
+                sessions.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+                sessions
+            })
         };
 
         if request.method == Method::Get {
@@ -111,11 +108,7 @@ impl WorkspaceServer {
                     },
                     can_delete: signed_in && member.role != Role::Owner,
                     email_verified: signed_in
-                        && self
-                            .persistence
-                            .auth_store
-                            .email_verified(&member.email)
-                            .unwrap_or(false),
+                        && self.auth.email_verified(&member.email).unwrap_or(false),
                     sessions: sessions
                         .into_iter()
                         .map(|session| AccountDevice {
@@ -275,11 +268,7 @@ impl WorkspaceServer {
                         .as_ref()
                         .is_none_or(|id| *id == auth::hash_token(&session.token_hash))
             }) {
-                if let Err(err) = self
-                    .persistence
-                    .auth_store
-                    .delete_session(&session.token_hash)
-                {
+                if let Err(err) = self.auth.delete_session(&session.token_hash) {
                     return internal(err);
                 }
             }
