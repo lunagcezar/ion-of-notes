@@ -364,7 +364,7 @@ Status vocabulary:
 | [351](spec-351-video-media-policy-and-validation.md) | Video media policy, validation, naming and storage | implemented | Formats/limit, sniffing, blob reference storage |
 | [352](spec-352-video-playback-and-transcoding.md) | Video playback, viewer integration and transcoding decision | implemented | ADR-021; range streaming and playback path |
 | [353](spec-353-web-ui-strategy-and-shared-dom-surface.md) | Web UI strategy: shared DOM client and ADR-020 | implemented | Enforce DOM `/app` over shared contracts, no egui-WASM |
-| [354](spec-354-invite-message-delivery.md) | Invite message end-to-end or removal | plan | Wire `MemberDraft.message` delivery safely or remove field |
+| [354](spec-354-invite-message-delivery.md) | Invite message end-to-end or removal | implemented | Wire `MemberDraft.message` delivery safely or remove field |
 | [355](spec-355-workspace-deletion-danger-zone.md) | Workspace deletion danger-zone flow | plan | Typed confirmation, local catalog/storage deletion |
 | [356](spec-356-page-move-to.md) | Real page "Move to" action | plan | Reparent with destination authorization and cycle checks |
 | [357](spec-357-placeholder-surface-disposition.md) | Placeholder surface disposition | plan | Wire real actions, remove dead "soon" entries |

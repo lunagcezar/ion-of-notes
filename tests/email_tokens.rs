@@ -214,6 +214,41 @@ fn password_reset_is_non_enumerating_rate_limited_and_revokes_sessions() {
 }
 
 #[test]
+fn invitation_message_is_delivered_safely_and_validated() {
+    let (mut server, _store) = server_with_account();
+    server.configure_login_rate_limits(100, 100, std::time::Duration::from_secs(60));
+    let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+    server.set_notification_email_queue(sender);
+    let owner: SessionResponse =
+        common::data(&login(&mut server, "owner@workspace.local", "secret"));
+    let mut invite = |message: &str| {
+        server.handle(&common::v2_request_as(
+            &owner.token,
+            Method::Post,
+            "/api/v2/members/invitations",
+            Some(
+                serde_json::json!({
+                    "email": "alex@workspace.local",
+                    "role": "Guest",
+                    "message": message,
+                })
+                .to_string(),
+            ),
+        ))
+    };
+    let response = invite("Welcome\r\nSee you soon");
+    assert_eq!(response.status, 201, "{}", response.body);
+    let notice = receiver.try_recv().expect("invitation email");
+    assert!(notice.body.contains("Welcome\nSee you soon"));
+    assert!(!notice.body.contains("Welcome\r\nSee you soon"));
+
+    let injected = invite("Hi\u{0007}there");
+    assert_eq!(injected.status, 400, "{}", injected.body);
+    let too_long = invite(&"x".repeat(1001));
+    assert_eq!(too_long.status, 400, "{}", too_long.body);
+}
+
+#[test]
 fn tokens_are_bound_to_purpose_and_expiry() {
     let (mut server, store) = server_with_account();
     let raw = new_email_token();

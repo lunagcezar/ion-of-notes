@@ -54,7 +54,20 @@ impl WorkspaceServer {
             })
             .map(|(local, _)| local.to_owned())
             .ok_or_else(|| HandlerError::validation("Enter a valid email address."))?;
-        let message = input.message.trim();
+        let normalized_message = input
+            .message
+            .trim()
+            .replace("\r\n", "\n")
+            .replace('\r', "\n");
+        if normalized_message
+            .chars()
+            .any(|character| character.is_control() && character != '\n')
+        {
+            return Err(HandlerError::validation(
+                "The invitation message contains unsupported control characters.",
+            ));
+        }
+        let message = normalized_message.as_str();
         if message.chars().count() > 1000 {
             return Err(HandlerError::validation(
                 "Keep the invitation message within 1000 characters.",

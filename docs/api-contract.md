@@ -390,6 +390,10 @@ v1 routes stay stable.
 
 ### 8.1.2 v2 authentication (implemented, spec-039)
 
+- `POST /api/v2/members/invitations` takes `{email, role, message?}`; the
+  optional inviter message is limited to 1000 characters, control characters
+  are rejected, line endings are normalized and the message is included in the
+  invitation email body (or reported as queued/not queued).
 - `POST /api/v2/auth/login` takes `{email, password}` and returns
   `{token, expires_at, member_id, email, name}`. The raw `sess_<uuid>` token is
   returned once.
