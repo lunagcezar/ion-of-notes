@@ -1,7 +1,7 @@
 //! Tests for the client layer (public API only).
 
 use ion_of_notes::client::{Client, ClientError, RetryPolicy, encode_body};
-use ion_of_notes::model::{Page, PageDraft, Workspace};
+use ion_of_notes::model::{FileUpload, Page, PageDraft, Workspace};
 use ion_of_notes::server::{
     ApiRequest, ApiResponse, CollabTransport, Method, RequestTransport, WorkspaceServer,
 };
@@ -57,6 +57,70 @@ impl CollabTransport for Stub {
 
 fn server() -> WorkspaceServer {
     WorkspaceServer::new(Workspace::seed("client-tests"))
+}
+
+#[test]
+fn receipt_only_video_upload_resolves_the_record_without_repeating_the_upload() {
+    struct LegacyVideo {
+        uploads: usize,
+        lookups: usize,
+        record: Option<FileUpload>,
+    }
+
+    impl RequestTransport for LegacyVideo {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let (status, body) = match (request.method, request.path.as_str()) {
+                (Method::Post, "/api/v2/media/video?page_id=p-home") => {
+                    self.uploads += 1;
+                    (
+                        201,
+                        serde_json::json!({"data": {
+                            "id": "media-video-legacy", "name": "legacy.mp4", "mime": "video/mp4",
+                            "extension": "mp4", "size": 24, "stream_url": "/api/v2/media/blob/media-video-legacy"
+                        }}),
+                    )
+                }
+                (Method::Get, "/api/v2/file_uploads/media-video-legacy") => {
+                    self.lookups += 1;
+                    match &self.record {
+                        Some(record) => (200, serde_json::json!({"data": record})),
+                        None => (503, serde_json::json!({"error": "metadata unavailable"})),
+                    }
+                }
+                _ => panic!("unexpected request: {}", request.path),
+            };
+            ApiResponse {
+                status,
+                body: body.to_string(),
+                request_id: None,
+            }
+        }
+    }
+
+    let record: FileUpload = serde_json::from_value(serde_json::json!({
+        "object": "file_upload", "id": "media-video-legacy", "status": "uploaded",
+        "created_time": "2026-11-08T00:00:00Z", "last_edited_time": "2026-11-08T00:01:00Z",
+        "created_by": "m-owner", "page_id": "p-home", "filename": "legacy.mp4",
+        "content_type": "video/mp4", "content_length": 24
+    }))
+    .unwrap();
+    for expected in [Some(record), None] {
+        let mut client = Client::new(LegacyVideo {
+            uploads: 0,
+            lookups: 0,
+            record: expected.clone(),
+        });
+        let confirmed = client
+            .upload_video_with_record_v2(b"video", Some("p-home"))
+            .unwrap();
+        assert_eq!(confirmed.receipt.id, "media-video-legacy");
+        match expected {
+            Some(record) => assert_eq!(confirmed.record.unwrap(), record),
+            None => assert!(matches!(confirmed.record, Err(ClientError::Http(503, _)))),
+        }
+        let api = client.into_inner();
+        assert_eq!((api.uploads, api.lookups), (1, 1));
+    }
 }
 
 #[test]

@@ -85,7 +85,7 @@ mod views;
 mod webhooks;
 
 pub use comments::{MAX_COMMENT_ATTACHMENT_BYTES, upload_comment_attachment};
-pub use media::{MediaTransport, UploadedVideo};
+pub use media::{ConfirmedVideoUpload, MediaTransport, UploadedVideo};
 pub use retry::{RetryDecision, RetryPolicy};
 
 pub struct Client<A> {

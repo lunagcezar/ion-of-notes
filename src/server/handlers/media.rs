@@ -256,7 +256,7 @@ impl WorkspaceServer {
                 created_by: Some(connection.member_id.clone()),
                 page_id: page_opt.map(str::to_string),
             };
-            self.workspace.file_uploads.push(upload);
+            self.workspace.file_uploads.push(upload.clone());
             if let Err(error) = self.write(ChangeOp::Create, "__media__") {
                 self.workspace.file_uploads.retain(|upload| upload.id != id);
                 let _ = std::fs::remove_file(self.uploads_dir().join(&id));
@@ -280,6 +280,7 @@ impl WorkspaceServer {
                     "extension": validated.extension,
                     "size": size,
                     "stream_url": format!("/api/v2/media/blob/{id}"),
+                    "file_upload": upload,
                 })),
             ));
         }

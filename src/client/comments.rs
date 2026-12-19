@@ -174,7 +174,11 @@ impl<A: RequestTransport> Client<A> {
     }
 
     pub fn get_file_upload_v2(&mut self, id: &str) -> Result<FileUpload, ClientError> {
-        let request = self.v2_request(Method::Get, format!("/api/v2/file_uploads/{id}"), None)?;
+        let request = self.v2_request(
+            Method::Get,
+            format!("/api/v2/file_uploads/{}", url_encode(id)),
+            None,
+        )?;
         self.call_v2(request)
     }
 

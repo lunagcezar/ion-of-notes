@@ -397,6 +397,7 @@ Status vocabulary:
 | [384](spec-384-credential-migration-recovery.md) | Credential migration and recovery | implemented | Read-only resolution, atomic private updates and observable partial failure |
 | [385](spec-385-asynchronous-media-operations.md) | Asynchronous desktop media operations | implemented | Background transfers and page/session ownership |
 | [386](spec-386-typed-binary-media-client.md) | Typed binary media client | implemented | Shared typed read contract for local and HTTP video |
+| [387](spec-387-authoritative-video-upload-metadata.md) | Authoritative video upload metadata | implemented | Reconcile the persisted server record after upload |
 
 ## 3. Work status
 

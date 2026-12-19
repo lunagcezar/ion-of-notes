@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 387: Return the stored video upload record and reconcile the desktop projection using the server's creator, timestamps and status.
+
 - Spec 386: Download desktop video through the typed client and a bounded binary transport shared by the local and HTTP adapters.
 
 - Spec 385: Run desktop video reads, transfers and staging in background workers. Preserve the initiating page and session and coordinate pending video work with window close.

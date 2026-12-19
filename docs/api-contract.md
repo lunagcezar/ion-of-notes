@@ -449,9 +449,12 @@ v1 routes stay stable.
 - `POST /api/v2/media/video` accepts raw MP4 (H.264/AAC) or WebM
   (VP8/VP9/Opus) bytes up to 50 MB, validates the container signature without
   decoding, stores the blob in the workspace upload directory with a canonical
-  name and returns a `FileUpload` metadata reference (no video payload in the
-  workspace snapshot). Unsupported/corrupt/oversized input or quota exhaustion
-  returns `400 validation_error`.
+  name and returns `id`, `name`, `mime`, `extension`, `size`, `stream_url`
+  and the persisted `FileUpload` in `file_upload`. Video bytes live in blob
+  storage. The desktop applies the authoritative record to its projection and
+  uses `GET /api/v2/file_uploads/{id}` when an older server returns only the
+  receipt. A failed metadata read preserves the accepted upload. Invalid
+  input, oversized data or quota exhaustion returns `400 validation_error`.
 - `GET /api/v2/media/{id}` returns the stored workspace image asset (including
   its base64 data) to a signed-in reader.
 - `POST /api/v2/media` accepts raw image

@@ -197,6 +197,17 @@ fn media_upload_requires_auth_validates_and_stores_workspace_assets() {
             .any(|upload| upload.id == video_data["id"].as_str().unwrap())
     );
     let video_id = video_data["id"].as_str().expect("video id");
+    let stored = server
+        .workspace
+        .file_uploads
+        .iter()
+        .find(|upload| upload.id == video_id)
+        .unwrap();
+    assert_eq!(
+        video_data["file_upload"],
+        serde_json::to_value(stored).unwrap()
+    );
+    assert!(stored.created_by.is_some());
     let listed = server.handle(&common::v2_request_as(
         &token,
         Method::Get,

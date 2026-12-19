@@ -110,6 +110,7 @@ en:
   video_empty: "The video file is empty."
   video_not_found: "This video is no longer available."
   video_uploaded: "Video uploaded as %{name}."
+  video_metadata_unavailable: "The upload succeeded. Reload the workspace to refresh the video list. %{detail}"
   video_opened: "Opened %{name} in the system player."
   video_worker_stopped: "The video worker stopped. Try again."
   video_retry_playback: "Could not play the video. Select Play to try again. %{detail}"

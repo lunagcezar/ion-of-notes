@@ -7,10 +7,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use crate::app::DesktopApi;
-use crate::client::{Client, MediaTransport, UploadedVideo};
+use crate::client::{Client, ConfirmedVideoUpload, MediaTransport};
 use crate::i18n;
 use crate::media::MAX_VIDEO_BYTES;
-use crate::model::{FileUpload, UploadStatus};
+use crate::model::FileUpload;
 use crate::server::RequestTransport;
 
 use super::app::IonOfNotesApp;
@@ -30,7 +30,7 @@ enum VideoTask {
 }
 
 pub(super) enum VideoOutcome {
-    Uploaded(UploadedVideo),
+    Uploaded(Box<ConfirmedVideoUpload>),
     Playback(StagedVideo),
 }
 
@@ -59,8 +59,8 @@ impl VideoOperation {
             VideoTask::Upload(path) => {
                 let bytes = read_video(&path)?;
                 client
-                    .upload_video_v2(&bytes, Some(&self.page))
-                    .map(VideoOutcome::Uploaded)
+                    .upload_video_with_record_v2(&bytes, Some(&self.page))
+                    .map(|upload| VideoOutcome::Uploaded(Box::new(upload)))
                     .map_err(|error| error.to_string())
             }
             VideoTask::Play(upload) => {
@@ -180,10 +180,15 @@ impl IonOfNotesApp {
             return;
         }
         let message = match result {
-            Ok(VideoOutcome::Uploaded(video)) => {
-                self.record_video_upload(&operation.page, &video);
-                i18n::t_arg("video_uploaded", "name", &video.name)
-            }
+            Ok(VideoOutcome::Uploaded(video)) => match video.record {
+                Ok(record) => {
+                    self.record_video_upload(record);
+                    i18n::t_arg("video_uploaded", "name", &video.receipt.name)
+                }
+                Err(error) => {
+                    i18n::t_arg("video_metadata_unavailable", "detail", &error.to_string())
+                }
+            },
             Ok(VideoOutcome::Playback(video)) => match video.open() {
                 Ok(name) => i18n::t_arg("video_opened", "name", &name),
                 Err(error) => i18n::t_arg("video_retry_playback", "detail", &error),
@@ -208,29 +213,15 @@ impl IonOfNotesApp {
         }
     }
 
-    fn record_video_upload(&mut self, page: &str, video: &UploadedVideo) {
-        let now = crate::model::now_iso();
-        let record = FileUpload {
-            object: "file_upload".into(),
-            id: video.id.clone(),
-            created_time: now.clone(),
-            last_edited_time: now,
-            expiry_time: None,
-            status: UploadStatus::Uploaded,
-            filename: Some(video.name.clone()),
-            content_type: Some(video.mime.clone()),
-            content_length: Some(video.size as u64),
-            upload_url: None,
-            complete_url: None,
-            created_by: None,
-            page_id: Some(page.to_string()),
-        };
+    fn record_video_upload(&mut self, record: FileUpload) {
         for workspace in [&mut self.workspace, &mut self.last_committed] {
-            if !workspace
+            if let Some(upload) = workspace
                 .file_uploads
-                .iter()
-                .any(|upload| upload.id == video.id)
+                .iter_mut()
+                .find(|upload| upload.id == record.id)
             {
+                upload.clone_from(&record);
+            } else {
                 workspace.file_uploads.push(record.clone());
             }
         }

@@ -110,6 +110,7 @@ eo:
   video_empty: "La filmeto estas malplena."
   video_not_found: "Ĉi tiu filmeto ne plu disponeblas."
   video_uploaded: "Filmeto alŝutita kiel %{name}."
+  video_metadata_unavailable: "La alŝuto sukcesis. Reŝargu la laborspacon por refreŝigi la liston de filmetoj. %{detail}"
   video_opened: "%{name} malfermita en la sistema ludilo."
   video_worker_stopped: "La filmeta operacio ĉesis. Provu denove."
   video_retry_playback: "Ne eblis ludi la filmeton. Elektu Ludi por provi denove. %{detail}"
