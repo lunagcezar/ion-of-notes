@@ -7,7 +7,7 @@
 
 use crate::collab::{Role, general_access};
 use crate::model::{Block, Page};
-use crate::server::realtime::ServerMessage;
+use crate::server::realtime::{Awareness, ServerMessage};
 use crate::shortcuts::Action;
 use crate::templates;
 use crate::ui::commands::{AiCommand, SearchCommand};

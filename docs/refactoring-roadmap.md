@@ -39,7 +39,7 @@ deliberately deferred. It complements `docs/architecture.md` and
 | Item | Why it is deferred | Suggested first slice |
 | ---- | ------------------ | --------------------- |
 | Composable app state | `SearchState`, `SharingState`, `CollaborationState`, `AiState`, `ServerState` and `SettingsState` are grouped; the remaining flat fields are window/navigation state. | — |
-| Narrow view models | The settings pages now receive only `AiView`, `ServerView`, `SettingsView` or `SharingView`; the remaining renderers still receive `ViewState` for shared fields. | Narrow sidebar/content/chrome one renderer at a time. |
+| Narrow view models | **Chrome slice done (spec-377):** `render_title_bar` now receives `ChromeView` (active tab, inbox unread, library flag, hide-tabs flag and tab ids) instead of `ViewState`. Sidebar and content renderers still receive `ViewState` for shared fields. | Narrow sidebar and content one renderer at a time when next touched. |
 | DTO/domain separation | **User family moved (spec-376):** `UserRef`, `UserType`, `Person`, `ProfileAvatar`, `BotOwner`, `WorkspaceLimits`, `Bot` and `UserDto` live in `model/dto/user.rs` and are re-exported through the stable `model` facade. Page/database/view/file DTOs remain in their domain modules. | Move page next when its wire shape changes. |
 
 ## 4. Rules for the next refactor

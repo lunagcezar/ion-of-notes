@@ -22,7 +22,7 @@ use super::super::icons::{
     page_icon_letter,
 };
 use super::super::palette::{Palette, tab_title};
-use super::super::view::ViewState;
+use super::super::view::ChromeView;
 use crate::ui::widgets::{name_navigation_row, navigation_hint, paint_control_state};
 
 pub(crate) use crate::ui::constants::{APP_BAR_COMPACT_WIDTH, SIDEBAR_WIDTH, TITLE_BAR_HEIGHT};
@@ -108,7 +108,7 @@ pub(crate) fn resize_window_from_edges(ctx: &egui::Context) {
 pub(crate) fn render_title_bar(
     ui: &mut egui::Ui,
     ws: &Workspace,
-    view: &ViewState,
+    view: &ChromeView<'_>,
     palette: &Palette,
     commands: &mut Vec<Command>,
     left_width: f32,
@@ -240,7 +240,7 @@ pub(crate) fn render_title_bar(
                 .hover_pos()
                 .is_some_and(|position| position.y <= h)
         });
-        let hide_tabs = view.settings.device.auto_hide_tabs && focus_in_editor && !pointer_on_bar;
+        let hide_tabs = view.auto_hide_tabs && focus_in_editor && !pointer_on_bar;
         let available = (ui.available_width() - TITLE_BUTTON_SIZE - SPACE_2).max(0.0);
         if !hide_tabs && available > 0.0 && !view.tabs.is_empty() {
             let tab_width =

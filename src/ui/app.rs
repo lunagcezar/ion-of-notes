@@ -1450,10 +1450,11 @@ impl eframe::App for IonOfNotesApp {
                 .max_rect(title_bar),
         );
         title_ui.set_clip_rect(title_bar);
+        let chrome_view = crate::ui::view::ChromeView::from(&view);
         render_title_bar(
             &mut title_ui,
             &self.workspace,
-            &view,
+            &chrome_view,
             &palette,
             &mut commands,
             app_bar_left,

@@ -116,6 +116,26 @@ impl SettingsView {
     }
 }
 
+pub(super) struct ChromeView<'a> {
+    pub(super) active_tab: usize,
+    pub(super) inbox_unread: usize,
+    pub(super) library_open: bool,
+    pub(super) auto_hide_tabs: bool,
+    pub(super) tabs: &'a [String],
+}
+
+impl<'a> From<&'a ViewState> for ChromeView<'a> {
+    fn from(view: &'a ViewState) -> Self {
+        Self {
+            active_tab: view.active_tab,
+            inbox_unread: view.inbox_unread,
+            library_open: view.library_open,
+            auto_hide_tabs: view.settings.device.auto_hide_tabs,
+            tabs: &view.tabs,
+        }
+    }
+}
+
 /// A snapshot of non-workspace app state passed to pure render functions.
 #[derive(Clone)]
 pub(super) struct ViewState {
