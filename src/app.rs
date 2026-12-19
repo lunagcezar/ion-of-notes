@@ -13,7 +13,7 @@
 //! egui type appears here.
 
 use crate::auth::{self, Account, AuthStore};
-use crate::client::Client;
+use crate::client::{Client, ClientError, MediaTransport};
 use crate::collab::{CollabState, Role};
 use crate::model::{Workspace, now_iso};
 use crate::remote::RemoteApi;
@@ -33,12 +33,25 @@ pub enum DesktopApi {
     Remote(RemoteApi),
 }
 
-impl DesktopApi {
-    /// Fetch one validated stored video blob for the desktop viewer (spec-352).
-    pub fn media_blob(&mut self, id: &str) -> Result<Vec<u8>, String> {
+impl MediaTransport for DesktopApi {
+    fn download_video_content(
+        &self,
+        id: &str,
+        bearer: Option<&str>,
+    ) -> Result<Vec<u8>, ClientError> {
         match self {
-            DesktopApi::Local(server) => server.read_video_blob(id),
-            DesktopApi::Remote(remote) => remote.download_media_blob(id),
+            DesktopApi::Local(server) => {
+                server
+                    .read_video_for_session(id, bearer)
+                    .map_err(|(status, message)| {
+                        if status == 404 {
+                            ClientError::NotFound(id.to_owned())
+                        } else {
+                            ClientError::Http(status, message.into())
+                        }
+                    })
+            }
+            DesktopApi::Remote(remote) => remote.download_video_content(id, bearer),
         }
     }
 }

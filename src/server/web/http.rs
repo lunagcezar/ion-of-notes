@@ -21,7 +21,7 @@ pub(super) async fn media_blob(
     Query(query): Query<HashMap<String, String>>,
     headers: HttpHeaders,
 ) -> Response {
-    if id.is_empty() || id.contains('/') || id.contains("..") {
+    if !crate::media::valid_video_blob_id(&id) {
         return plain_error(StatusCode::NOT_FOUND, "media not found");
     }
     let auth_request = ApiRequest {
@@ -59,28 +59,16 @@ pub(super) async fn media_blob(
                 }
             }
         };
-        if !connection.has(crate::server::Capability::ReadContent) {
-            return plain_error(StatusCode::FORBIDDEN, "read content capability is required");
-        }
-        let Some(upload) = guard.workspace.file_uploads.iter().find(|upload| {
-            upload.id == id
-                && upload
-                    .content_type
-                    .as_deref()
-                    .is_some_and(|mime| mime.starts_with("video/"))
-        }) else {
-            return plain_error(StatusCode::NOT_FOUND, "media not found");
+        let upload = match guard.authorized_video_upload(&connection, &id) {
+            Ok(upload) => upload,
+            Err((status, message)) => {
+                return plain_error(
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN),
+                    message,
+                );
+            }
         };
-        if let Some(page_id) = upload.page_id.as_deref()
-            && !guard.can_read_page(&connection, page_id)
-        {
-            return plain_error(
-                StatusCode::FORBIDDEN,
-                "read access to this page is not allowed",
-            );
-        }
-        let path = guard.uploads_dir().join(&id);
-        let Ok(bytes) = std::fs::read(path) else {
+        let Ok(bytes) = guard.read_video_file(&id) else {
             return plain_error(StatusCode::NOT_FOUND, "media not found");
         };
         (

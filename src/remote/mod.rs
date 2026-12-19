@@ -5,12 +5,13 @@
 //! `ServerMessage`s to the UI through a Tokio broadcast channel.
 
 use crate::auth::{LoginInput, SessionResponse};
+use crate::client::{Client, ClientError, MediaTransport, v2_response_error};
 use crate::model::Workspace;
 use crate::server::realtime::{Awareness, ClientMessage, ServerMessage};
 use crate::server::{
     API_VERSION, AUTH_HEADER, ApiRequest, ApiResponse, CollabTransport, CrdtSyncInput,
     CrdtSyncOutput, CrdtUpdateInput, CrdtUpdateOutput, Envelope, Method, RequestTransport,
-    VERSION_HEADER,
+    VERSION_HEADER, url_encode,
 };
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -176,26 +177,9 @@ impl RemoteRest {
 
     /// Download one validated video blob with the bearer session (spec-352).
     pub fn download_media_blob(&self, id: &str) -> Result<Vec<u8>, String> {
-        if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
-            return Err("media not found".to_string());
-        }
-        let mut response = self
-            .agent
-            .get(format!("{}/api/v2/media/blob/{}", self.base, id))
-            .header(AUTH_HEADER, format!("Bearer {}", self.token))
-            .call()
-            .map_err(|error| error.to_string())?;
-        let status = response.status().as_u16();
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(64 * 1024 * 1024)
-            .read_to_vec()
-            .map_err(|error| error.to_string())?;
-        if !(200..300).contains(&status) {
-            return Err(String::from_utf8_lossy(&bytes).to_string());
-        }
-        Ok(bytes)
+        Client::new(self.clone())
+            .download_video(id)
+            .map_err(|error| error.to_string())
     }
 
     /// Revoke the current session on the server.
@@ -257,6 +241,65 @@ impl RemoteRest {
                 .error
                 .unwrap_or_else(|| "empty response".to_string())
         })
+    }
+}
+
+impl MediaTransport for RemoteRest {
+    fn download_video_content(
+        &self,
+        id: &str,
+        bearer: Option<&str>,
+    ) -> Result<Vec<u8>, ClientError> {
+        if !crate::media::valid_video_blob_id(id) {
+            return Err(ClientError::NotFound(id.to_owned()));
+        }
+        let bearer = bearer.unwrap_or(&self.token);
+        let mut response = self
+            .agent
+            .get(format!(
+                "{}/api/v2/media/blob/{}",
+                self.base,
+                url_encode(id)
+            ))
+            .header(VERSION_HEADER, API_VERSION)
+            .header(AUTH_HEADER, format!("Bearer {bearer}"))
+            .call()
+            .map_err(|error| ClientError::Http(503, error.to_string()))?;
+        let status = response.status().as_u16();
+        if status == 404 {
+            return Err(ClientError::NotFound(id.to_owned()));
+        }
+        if !(200..300).contains(&status) {
+            let body = response
+                .body_mut()
+                .with_config()
+                .limit(64 * 1024)
+                .read_to_string()
+                .unwrap_or_else(|error| format!("could not read server error: {error}"));
+            return Err(v2_response_error(status, body));
+        }
+        let mime = response
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .map(str::trim);
+        if status != 200
+            || !mime.is_some_and(|mime| {
+                mime.eq_ignore_ascii_case(crate::media::MP4_MIME)
+                    || mime.eq_ignore_ascii_case(crate::media::WEBM_MIME)
+            })
+        {
+            return Err(ClientError::Decode(
+                "server did not return a complete MP4 or WebM response".into(),
+            ));
+        }
+        response
+            .body_mut()
+            .with_config()
+            .limit(crate::media::MAX_VIDEO_BYTES as u64)
+            .read_to_vec()
+            .map_err(|error| ClientError::Decode(error.to_string()))
     }
 }
 
@@ -335,5 +378,15 @@ impl RemoteApi {
 impl RequestTransport for RemoteApi {
     fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
         self.rest.handle(request)
+    }
+}
+
+impl MediaTransport for RemoteApi {
+    fn download_video_content(
+        &self,
+        id: &str,
+        bearer: Option<&str>,
+    ) -> Result<Vec<u8>, ClientError> {
+        self.rest.download_video_content(id, bearer)
     }
 }

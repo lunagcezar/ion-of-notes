@@ -437,6 +437,11 @@ v1 routes stay stable.
   blob-bound ticket from `POST /api/v2/media/blob/{id}/ticket` via `?ticket=`;
   tickets expire after 120 seconds, are bound to the member/page access and
   are invalidated on logout/password change.
+- Desktop workers use `Client::download_video` through `MediaTransport`. The
+  in-process and HTTP adapters both enforce workspace read access and use the
+  upload byte limit. The HTTP client accepts a complete MP4 or WebM response
+  and reports authentication, missing content and invalid responses as client
+  errors. It consumes video bytes directly.
 - `GET /api/v2/media/video?page_id={id}` lists validated videos for a readable
   page (metadata and `stream_url` only). The desktop page actions menu opens
   the video viewer, uploads via the shared endpoint and opens a validated blob

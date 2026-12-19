@@ -635,6 +635,11 @@ workspace operation coordinator. The viewer applies a result only to the
 session and page that initiated it. Window close waits through the existing
 departure handling while a video request is active.
 
+`Client::download_video` uses the optional `MediaTransport` capability. The
+desktop adapter and REST worker implement binary reads separately from JSON
+requests, sharing the client error types. The local and streaming server paths
+share the video upload lookup and its authorization rules.
+
 
 ### Desktop search lifecycle
 

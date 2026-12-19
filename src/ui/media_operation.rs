@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use crate::app::DesktopApi;
-use crate::client::{Client, UploadedVideo};
+use crate::client::{Client, MediaTransport, UploadedVideo};
 use crate::i18n;
 use crate::media::MAX_VIDEO_BYTES;
 use crate::model::{FileUpload, UploadStatus};
@@ -48,13 +48,12 @@ impl VideoOperation {
     }
 
     pub(super) fn run_local(self, client: &mut Client<DesktopApi>) -> Result<VideoOutcome, String> {
-        self.run(client, |client, id| client.api_mut().media_blob(id))
+        self.run(client)
     }
 
-    fn run<A: RequestTransport>(
+    fn run<A: RequestTransport + MediaTransport>(
         self,
         client: &mut Client<A>,
-        download: impl FnOnce(&mut Client<A>, &str) -> Result<Vec<u8>, String>,
     ) -> Result<VideoOutcome, String> {
         match self.task {
             VideoTask::Upload(path) => {
@@ -65,7 +64,9 @@ impl VideoOperation {
                     .map_err(|error| error.to_string())
             }
             VideoTask::Play(upload) => {
-                let bytes = download(client, &upload.id)?;
+                let bytes = client
+                    .download_video(&upload.id)
+                    .map_err(|error| error.to_string())?;
                 StagedVideo::write(&upload, &bytes).map(VideoOutcome::Playback)
             }
         }
@@ -133,9 +134,7 @@ impl IonOfNotesApp {
             .name("desktop-video".into())
             .spawn(move || {
                 let mut client = Client::with_token(rest, token);
-                let result = work.run(&mut client, |client, id| {
-                    client.api().download_media_blob(id)
-                });
+                let result = work.run(&mut client);
                 let _ = complete.send(result);
             });
         match started {

@@ -989,20 +989,78 @@ impl WorkspaceServer {
     /// path is derived from the uploads directory and the id, never from a
     /// caller-supplied path.
     pub fn read_video_blob(&self, id: &str) -> Result<Vec<u8>, String> {
-        if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
-            return Err("media not found".to_string());
+        if self.video_upload(id).is_none() {
+            return Err("media not found".to_owned());
         }
-        let is_video = self.workspace.file_uploads.iter().any(|upload| {
+        self.read_video_file(id).map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn read_video_for_session(
+        &self,
+        id: &str,
+        bearer: Option<&str>,
+    ) -> Result<Vec<u8>, (u16, &'static str)> {
+        let mut request = ApiRequest::new(Method::Get, "/api/v2/media/blob", None);
+        if let Some(bearer) = bearer {
+            request = request.with_header(AUTH_HEADER, format!("Bearer {bearer}"));
+        }
+        let connection = self
+            .authenticate_local_or_session(&request)
+            .map_err(|error| (error.status(), error.message()))?;
+        self.authorized_video_upload(&connection, id)?;
+        self.read_video_file(id)
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => (404, "media not found"),
+                std::io::ErrorKind::InvalidData => (422, "video exceeds its byte limit"),
+                _ => (503, "could not read stored video"),
+            })
+    }
+
+    fn video_upload(&self, id: &str) -> Option<&crate::model::FileUpload> {
+        if !crate::media::valid_video_blob_id(id) {
+            return None;
+        }
+        self.workspace.file_uploads.iter().find(|upload| {
             upload.id == id
                 && upload
                     .content_type
                     .as_deref()
                     .is_some_and(|mime| mime.starts_with("video/"))
-        });
-        if !is_video {
-            return Err("media not found".to_string());
+        })
+    }
+
+    fn authorized_video_upload(
+        &self,
+        connection: &Connection,
+        id: &str,
+    ) -> Result<&crate::model::FileUpload, (u16, &'static str)> {
+        if !connection.has(Capability::ReadContent) {
+            return Err((403, "read content capability is required"));
         }
-        std::fs::read(self.uploads_dir().join(id)).map_err(|_| "media not found".to_string())
+        let upload = self.video_upload(id).ok_or((404, "media not found"))?;
+        if let Some(page_id) = upload.page_id.as_deref()
+            && !self.can_read_page(connection, page_id)
+        {
+            return Err((403, "read access to this page is not allowed"));
+        }
+        Ok(upload)
+    }
+
+    fn read_video_file(&self, id: &str) -> std::io::Result<Vec<u8>> {
+        use std::io::{self, Read as _};
+
+        let budget = crate::media::MAX_VIDEO_BYTES;
+        let mut bytes = Vec::new();
+        std::fs::File::open(self.uploads_dir().join(id))?
+            .take(budget as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > budget {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "video exceeds its byte limit",
+            ));
+        }
+        Ok(bytes)
     }
 
     /// Directory that stores uploaded file content.

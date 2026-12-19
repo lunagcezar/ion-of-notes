@@ -5,7 +5,7 @@ mod common;
 use common::start_loopback as start_router;
 use ion_of_notes::app::DesktopApi;
 use ion_of_notes::auth::{Account, AuthStore, MemoryAuthStore, hash_password};
-use ion_of_notes::client::Client;
+use ion_of_notes::client::{Client, ClientError};
 use ion_of_notes::collab::{Access, ChangeOp, CollabState, MemberDraft, Role, Share};
 use ion_of_notes::model::{PageDraft, Workspace, now_iso};
 use ion_of_notes::remote::{
@@ -30,6 +30,70 @@ async fn start_server(server: WorkspaceServer) -> (String, JoinHandle<()>) {
 fn remote_client(base: &str) -> Client<DesktopApi> {
     let remote = RemoteApi::connect(base, "owner-token").expect("remote connect");
     Client::with_token(DesktopApi::Remote(remote), "owner-token")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn typed_media_client_reads_the_same_binary_data_locally_and_over_http() {
+    const VIDEO: &[u8] = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
+    let directory = common::temp_dir("typed-media-client");
+    let mut server = WorkspaceServer::new(Workspace::seed("typed client media"));
+    server.use_uploads_dir(directory.clone());
+    let mut local = Client::new(DesktopApi::Local(Box::new(server)));
+    let upload = local.upload_video_v2(VIDEO, Some("p-home")).unwrap();
+    assert_eq!(local.download_video(&upload.id).unwrap(), VIDEO);
+    assert!(matches!(
+        local.download_video("missing"),
+        Err(ClientError::NotFound(_))
+    ));
+    assert!(matches!(
+        local.download_video("../video"),
+        Err(ClientError::NotFound(_))
+    ));
+
+    let invalid_local = Client::with_token(local.into_inner(), "invalid-token");
+    assert!(matches!(
+        invalid_local.download_video(&upload.id),
+        Err(ClientError::Http(401, _))
+    ));
+    let DesktopApi::Local(server) = invalid_local.into_inner() else {
+        unreachable!()
+    };
+    let (url, server) = start_server(*server).await;
+    let http = tokio::task::spawn_blocking(move || {
+        let desktop = remote_client(&url);
+        assert_eq!(desktop.download_video(&upload.id).unwrap(), VIDEO);
+        let rest = RemoteRest::connect(&url, "owner-token");
+        let worker = Client::with_token(rest.clone(), "owner-token");
+        assert_eq!(worker.download_video(&upload.id).unwrap(), VIDEO);
+        assert!(matches!(
+            worker.download_video("missing"),
+            Err(ClientError::NotFound(_))
+        ));
+        let invalid = Client::with_token(rest, "invalid-token");
+        assert!(matches!(
+            invalid.download_video(&upload.id),
+            Err(ClientError::Http(401, _))
+        ));
+    })
+    .await;
+    server.abort();
+    http.unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn typed_media_client_rejects_an_unexpected_success_payload() {
+    let app = axum::Router::new().route(
+        "/api/v2/media/blob/{id}",
+        axum::routing::get(|| async { "a non-video response" }),
+    );
+    let (url, server) = start_router(app).await;
+    let download = tokio::task::spawn_blocking(move || {
+        Client::new(RemoteRest::connect(&url, "test-token")).download_video("test-video")
+    })
+    .await;
+    server.abort();
+    assert!(matches!(download.unwrap(), Err(ClientError::Decode(_))));
 }
 
 #[test]

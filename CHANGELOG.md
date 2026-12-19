@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 386: Download desktop video through the typed client and a bounded binary transport shared by the local and HTTP adapters.
+
 - Spec 385: Run desktop video reads, transfers and staging in background workers. Preserve the initiating page and session and coordinate pending video work with window close.
 
 - Spec 384: Keep checked remembered-session reads read-only, report incomplete credential migration, publish private files atomically, and surface partial logout cleanup failures.

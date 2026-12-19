@@ -462,6 +462,10 @@ fn slug_segment(value: &str) -> String {
 }
 
 pub const MAX_VIDEO_BYTES: usize = 50 * 1024 * 1024;
+
+pub(crate) fn valid_video_blob_id(id: &str) -> bool {
+    !id.is_empty() && !id.contains(['/', '\\', '\0']) && !id.contains("..")
+}
 pub const MP4_MIME: &str = "video/mp4";
 pub const WEBM_MIME: &str = "video/webm";
 

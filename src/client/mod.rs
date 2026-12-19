@@ -63,6 +63,13 @@ pub fn encode_body<T: Serialize>(value: &T) -> Result<String, ClientError> {
 
 impl std::error::Error for ClientError {}
 
+pub(crate) fn v2_response_error(status: u16, body: String) -> ClientError {
+    match serde_json::from_str::<ApiError>(&body) {
+        Ok(error) => ClientError::Api(Box::new(error)),
+        Err(_) => ClientError::Http(status, body),
+    }
+}
+
 mod retry;
 
 mod account;
@@ -78,7 +85,7 @@ mod views;
 mod webhooks;
 
 pub use comments::{MAX_COMMENT_ATTACHMENT_BYTES, upload_comment_attachment};
-pub use media::UploadedVideo;
+pub use media::{MediaTransport, UploadedVideo};
 pub use retry::{RetryDecision, RetryPolicy};
 
 pub struct Client<A> {
@@ -153,10 +160,7 @@ impl<A: RequestTransport> Client<A> {
     fn call_v2<T: DeserializeOwned>(&mut self, request: ApiRequest) -> Result<T, ClientError> {
         let response = self.api.handle(&request);
         if !(200..300).contains(&response.status) {
-            if let Ok(error) = serde_json::from_str::<ApiError>(&response.body) {
-                return Err(ClientError::Api(Box::new(error)));
-            }
-            return Err(ClientError::Http(response.status, response.body));
+            return Err(v2_response_error(response.status, response.body));
         }
         let envelope: Envelope<T> =
             serde_json::from_str(&response.body).map_err(|e| ClientError::Decode(e.to_string()))?;
