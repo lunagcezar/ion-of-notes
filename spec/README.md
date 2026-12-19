@@ -399,6 +399,7 @@ Status vocabulary:
 | [386](spec-386-typed-binary-media-client.md) | Typed binary media client | implemented | Shared typed read contract for local and HTTP video |
 | [387](spec-387-authoritative-video-upload-metadata.md) | Authoritative video upload metadata | implemented | Reconcile the persisted server record after upload |
 | [388](spec-388-private-media-staging.md) | Private temporary media lifecycle | implemented | Profile-private staging and bounded startup cleanup |
+| [389](spec-389-shared-localized-video-viewer.md) | Shared and localized video viewer | implemented | Borrowed rows, shared floating components and localized media feedback |
 
 ## 3. Work status
 

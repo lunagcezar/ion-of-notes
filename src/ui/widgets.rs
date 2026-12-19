@@ -31,8 +31,8 @@ pub(super) use navigation::{name_navigation_row, paint_navigation_label, paint_p
 
 mod surfaces;
 pub(super) use surfaces::{
-    SurfaceKind, clicked_outside, form_dialog, menu_popup, popover_frame, popover_frame_compact,
-    surface_frame,
+    SurfaceKind, callout_card, centered_dialog, clicked_outside, form_dialog, menu_popup,
+    popover_frame, popover_frame_compact, surface_frame,
 };
 
 /// One picker grid cell: fixed size, shared radius and hover/selected paint.

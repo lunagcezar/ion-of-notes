@@ -6,6 +6,23 @@ use std::path::Path;
 
 static LOCALE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+#[test]
+fn video_viewer_localizes_file_errors_and_preserves_the_detail() {
+    let _guard = LOCALE.lock().unwrap_or_else(|error| error.into_inner());
+    for (locale, expected) in [
+        ("en", "Could not read the video. denied"),
+        ("pt-BR", "Não foi possível ler o vídeo. denied"),
+        ("eo", "Ne eblis legi la filmeton. denied"),
+    ] {
+        i18n::set_locale(locale);
+        assert_eq!(
+            i18n::t_arg("video_read_failed", "detail", "denied"),
+            expected
+        );
+    }
+    i18n::set_locale("en");
+}
+
 fn keys(path: &str) -> HashSet<String> {
     let text = std::fs::read_to_string(Path::new(path)).unwrap();
     text.lines()

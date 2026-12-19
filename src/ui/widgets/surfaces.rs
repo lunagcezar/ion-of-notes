@@ -1,11 +1,11 @@
 //! Shared semantic frames, modal sizing, and outside dismissal.
 
 use crate::ui::constants::{
-    DIALOG_RADIUS, DIALOG_WIDE_PADDING, FORM_DIALOG_INSET, POPOVER_PADDING, POPOVER_RADIUS,
-    SPACE_14, STROKE_HAIRLINE,
+    DIALOG_PADDING, DIALOG_RADIUS, DIALOG_WIDE_PADDING, FORM_DIALOG_INSET, POPOVER_PADDING,
+    POPOVER_RADIUS, SPACE_14, STROKE_HAIRLINE,
 };
 use crate::ui::palette::Palette;
-use egui::{CornerRadius, Margin, Rect, Stroke};
+use egui::{Align2, CornerRadius, Margin, Rect, Stroke, Vec2};
 
 /// Semantic container surfaces. Components choose the role; the frame owns the
 /// fill, stroke, radius and padding so they cannot drift apart (spec-182).
@@ -45,6 +45,29 @@ pub(in crate::ui) fn popover_frame_compact(palette: &Palette) -> egui::Frame {
         .corner_radius(CornerRadius::same(POPOVER_RADIUS))
         .inner_margin(Margin::same(POPOVER_PADDING as i8))
         .stroke(Stroke::new(STROKE_HAIRLINE, palette.border))
+}
+
+/// A centered floating dialog that leaves the workspace available behind it.
+pub(in crate::ui) fn centered_dialog(
+    id: &'static str,
+    size: Vec2,
+    frame: egui::Frame,
+) -> egui::Window<'static> {
+    egui::Window::new(id)
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .fixed_size(size)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .frame(frame)
+}
+
+/// Shared card frame for rows embedded in a floating dialog.
+pub(in crate::ui) fn callout_card(palette: &Palette) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(palette.callout)
+        .corner_radius(CornerRadius::same(POPOVER_RADIUS))
+        .inner_margin(Margin::same(DIALOG_PADDING as i8))
 }
 
 pub(in crate::ui) fn menu_popup<'a>(button: &egui::Response, palette: &Palette) -> egui::Popup<'a> {

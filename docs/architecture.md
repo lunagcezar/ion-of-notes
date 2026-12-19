@@ -644,6 +644,10 @@ share the video upload lookup and its authorization rules.
 playback file, private permissions and startup sweep. A stage is passed to the
 external player only after the initiating desktop session accepts the result.
 
+The video viewer renders a borrowed page-scoped list from the workspace
+projection. Video and template dialogs share their centered window and card
+components in `ui/widgets/surfaces.rs`.
+
 
 ### Desktop search lifecycle
 

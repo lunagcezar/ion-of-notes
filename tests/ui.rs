@@ -6272,3 +6272,15 @@ fn held_catalog_switch(case: CatalogSwitchCase) {
     common::remove(&observed_catalog);
     let _ = std::fs::remove_dir_all(&folder);
 }
+#[test]
+fn video_viewer_uses_borrowed_rows_and_shared_surfaces() {
+    let viewer = include_str!("../src/ui/video_viewer.rs");
+    let templates = include_str!("../src/ui/dialogs/templates.rs");
+    for source in [viewer, templates] {
+        assert!(source.contains("centered_dialog("));
+        assert!(source.contains("callout_card("));
+    }
+    assert!(!viewer.contains("Vec<FileUpload>"));
+    assert!(!viewer.contains(".cloned()"));
+    assert!(viewer.contains("filename.as_deref()"));
+}

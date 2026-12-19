@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 389: Render borrowed video rows in shared floating-dialog components and localize video operations, file sizes and error feedback.
+
 - Spec 388: Isolate desktop playback files in the local profile, discard failed handoffs and sweep eligible staged media after 24 hours.
 
 - Spec 387: Return the stored video upload record and reconcile the desktop projection using the server's creator, timestamps and status.

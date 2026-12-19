@@ -65,7 +65,9 @@ impl VideoOperation {
                 client
                     .upload_video_with_record_v2(&bytes, Some(&self.page))
                     .map(|upload| VideoOutcome::Uploaded(Box::new(upload)))
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| {
+                        i18n::t_arg("video_upload_failed", "detail", &error.to_string())
+                    })
             }
             VideoTask::Play { upload, staging } => {
                 let bytes = client
@@ -76,9 +78,9 @@ impl VideoOperation {
                     .as_deref()
                     .unwrap_or(crate::media::MP4_MIME);
                 let name = upload.filename.unwrap_or(upload.id);
-                let video = staging
-                    .stage(&name, mime, &bytes)
-                    .map_err(|error| format!("Could not stage the video: {error}"))?;
+                let video = staging.stage(&name, mime, &bytes).map_err(|error| {
+                    i18n::t_arg("video_stage_failed", "detail", &error.to_string())
+                })?;
                 Ok(VideoOutcome::Playback { video, name })
             }
         }
@@ -90,7 +92,7 @@ impl IonOfNotesApp {
         if self.video_busy() || self.shutdown.is_active() {
             return;
         }
-        if let Some(path) = super::platform::pick_file(&[("Video", &["mp4", "webm"])]) {
+        if let Some(path) = super::platform::pick_file(&[(&i18n::t("videos"), &["mp4", "webm"])]) {
             self.upload_video_from_path(path);
         }
     }
@@ -165,7 +167,10 @@ impl IonOfNotesApp {
                 true
             }
             Err(error) => {
-                self.set_video_status(&operation.page, error.to_string());
+                self.set_video_status(
+                    &operation.page,
+                    i18n::t_arg("video_start_failed", "detail", &error.to_string()),
+                );
                 false
             }
         }
@@ -252,7 +257,8 @@ impl IonOfNotesApp {
 }
 
 fn read_video(path: &Path) -> Result<Vec<u8>, String> {
-    let read_error = |error: std::io::Error| format!("Could not read the video: {error}");
+    let read_error =
+        |error: std::io::Error| i18n::t_arg("video_read_failed", "detail", &error.to_string());
     let metadata = path.metadata().map_err(read_error)?;
     if !metadata.is_file() {
         return Err(i18n::t("video_not_found"));

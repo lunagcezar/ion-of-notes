@@ -82,7 +82,7 @@ pub(crate) fn open_video_file(path: &std::path::Path) -> Result<(), String> {
             )
         };
         if (result as isize) <= 32 {
-            return Err("The operating system could not open the video.".to_string());
+            return Err(format!("ShellExecuteW error {}", result as isize));
         }
         Ok(())
     }
@@ -92,7 +92,7 @@ pub(crate) fn open_video_file(path: &std::path::Path) -> Result<(), String> {
             .arg(path)
             .spawn()
             .map(|_| ())
-            .map_err(|error| format!("Could not open the video: {error}"))
+            .map_err(|error| error.to_string())
     }
     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
     {
@@ -100,12 +100,12 @@ pub(crate) fn open_video_file(path: &std::path::Path) -> Result<(), String> {
             .arg(path)
             .spawn()
             .map(|_| ())
-            .map_err(|error| format!("Could not open the video: {error}"))
+            .map_err(|error| error.to_string())
     }
     #[cfg(target_os = "android")]
     {
         let _ = path;
-        Err("Opening videos in an external player is not available on this target yet.".to_string())
+        Err(crate::i18n::t("video_player_unavailable"))
     }
 }
 
