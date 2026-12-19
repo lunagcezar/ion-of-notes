@@ -1,5 +1,6 @@
 //! Render the account switcher and fixed sidebar controls.
 
+use super::SidebarView;
 use crate::i18n;
 use crate::model::Workspace;
 use crate::ui::commands::Command;
@@ -33,7 +34,6 @@ use crate::ui::icons::draw_person;
 use crate::ui::icons::draw_sliders;
 use crate::ui::icons::{draw_grid, draw_page_icon, page_icon_letter};
 use crate::ui::palette::Palette;
-use crate::ui::view::ViewState;
 use egui::Align2;
 use egui::Color32;
 use egui::CornerRadius;
@@ -49,7 +49,7 @@ use egui::Vec2;
 pub(super) fn render_sidebar_bottom(
     ui: &mut egui::Ui,
     ws: &Workspace,
-    view: &ViewState,
+    view: &SidebarView<'_>,
     palette: &Palette,
     commands: &mut Vec<Command>,
     width: f32,

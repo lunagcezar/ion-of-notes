@@ -1,5 +1,6 @@
 //! Render page rows, tree expansion, and page actions.
 
+use super::SidebarView;
 use super::shortcuts::open_shortcut;
 use super::shortcuts::shortcut_title;
 use crate::i18n;
@@ -24,7 +25,6 @@ use crate::ui::icons::draw_ellipsis;
 use crate::ui::icons::draw_plus;
 use crate::ui::palette::Palette;
 use crate::ui::sidebar_rows::TreeRow;
-use crate::ui::view::ViewState;
 use egui::CornerRadius;
 use egui::Pos2;
 use egui::Rect;
@@ -38,7 +38,7 @@ pub(super) fn render_tree(
     ui: &mut egui::Ui,
     ws: &Workspace,
     width: f32,
-    view: &ViewState,
+    view: &SidebarView<'_>,
     palette: &Palette,
     commands: &mut Vec<Command>,
     limit: Option<usize>,
@@ -105,7 +105,7 @@ pub(super) fn render_sidebar_page_row(
     page: &crate::model::Page,
     kind: PageRowKind<'_>,
     width: f32,
-    view: &ViewState,
+    view: &SidebarView<'_>,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {

@@ -31,8 +31,8 @@ use super::super::super::icons::{
     draw_person, icon_button, page_icon_letter, send_button,
 };
 use super::super::super::palette::{Palette, TEXT_COLOR_NAMES, text_color as palette_text_color};
-use super::super::super::view::ViewState;
 use super::super::super::widgets::primary_button_auto;
+use super::ContentView;
 use super::blocks::TextSelection;
 
 /// A page title/icon pair shown as a recent link target.
@@ -108,7 +108,7 @@ pub(super) fn render_block_toolbar(
     blocks: &[Block],
     recent_pages: &[RecentPage],
     text_selection: Option<&TextSelection>,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) -> Option<Rect> {
@@ -710,7 +710,7 @@ fn render_link_panel(
     toolbar: Rect,
     target: &Target<'_>,
     recent_pages: &[RecentPage],
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) -> Option<Rect> {
@@ -773,7 +773,7 @@ fn render_comment_panel(
     ctx: &egui::Context,
     toolbar: Rect,
     target: &Target<'_>,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) -> Option<Rect> {

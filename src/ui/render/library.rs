@@ -12,8 +12,8 @@ use super::super::commands::{Command, NewTabChoice, PeekMode, SidebarCmd};
 use super::super::icons::{draw_arrow_right, draw_close, draw_link, favorite_glyph, icon_button};
 use super::super::library_filter::{library_outline, pages_for_view};
 use super::super::palette::{Palette, strong_font};
-use super::super::view::ViewState;
 use super::super::widgets::primary_button_auto;
+use super::content::ContentView;
 use crate::ui::widgets::{name_navigation_row, paint_navigation_label, paint_page_icon};
 
 fn tab_label(tab: &str) -> String {
@@ -34,7 +34,7 @@ fn tab_label(tab: &str) -> String {
 pub(super) fn render_library(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -53,10 +53,10 @@ pub(super) fn render_library(
 pub(super) fn render_with_peek(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
-    body: impl FnOnce(&mut egui::Ui, &mut Workspace, &ViewState, &Palette, &mut Vec<Command>),
+    body: impl FnOnce(&mut egui::Ui, &mut Workspace, &ContentView, &Palette, &mut Vec<Command>),
 ) {
     let key = ui.scope_id().with("side_peek_slide");
     let page = view.peek_page.as_ref().filter(|id| ws.page(id).is_some());
@@ -146,7 +146,7 @@ pub(super) fn render_with_peek(
     render_rename_window(ui, view, commands);
 }
 
-fn render_rename_window(ui: &mut egui::Ui, view: &ViewState, commands: &mut Vec<Command>) {
+fn render_rename_window(ui: &mut egui::Ui, view: &ContentView, commands: &mut Vec<Command>) {
     let Some((_, title)) = &view.page_rename else {
         return;
     };
@@ -190,7 +190,7 @@ fn render_rename_window(ui: &mut egui::Ui, view: &ViewState, commands: &mut Vec<
 fn render_library_table(
     ui: &mut egui::Ui,
     ws: &Workspace,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -552,7 +552,7 @@ fn paint_library_cell(ui: &egui::Ui, rect: Rect, text: &str, palette: &Palette) 
 fn render_peek_pane(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
     pane_width: f32,
@@ -657,7 +657,7 @@ fn render_peek_pane(
 fn render_center_peek(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {

@@ -293,3 +293,36 @@ fn manual_http_parser_and_legacy_formatter_are_removed() {
         );
     }
 }
+
+#[test]
+fn renderers_accept_narrow_view_models() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for (root_file, view_type) in [
+        ("src/ui/render/sidebar.rs", "SidebarView"),
+        ("src/ui/render/content.rs", "ContentView"),
+    ] {
+        let source = std::fs::read_to_string(root.join(root_file)).unwrap();
+        assert!(source.contains(&format!("struct {view_type}")));
+        assert!(
+            source.contains("ViewState"),
+            "the call-site conversion reads ViewState"
+        );
+    }
+    for dir in ["src/ui/render/sidebar", "src/ui/render/content"] {
+        check_sources(&root.join(dir), &|path, source| {
+            assert!(
+                !source.contains("ViewState"),
+                "{} still depends on ViewState",
+                path.display()
+            );
+        });
+    }
+    for path in ["src/ui/render/library.rs", "src/ui/render/database.rs"] {
+        let source = std::fs::read_to_string(root.join(path)).unwrap();
+        assert!(!source.contains("ViewState"), "{path} still uses ViewState");
+        assert!(
+            source.contains("ContentView"),
+            "{path} uses the content view"
+        );
+    }
+}

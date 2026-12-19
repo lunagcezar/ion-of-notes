@@ -41,10 +41,38 @@ use egui::Sense;
 use egui::Stroke;
 use egui::Vec2;
 
+/// Narrow view consumed by the sidebar renderer (spec-377).
+pub(crate) struct SidebarView<'a> {
+    pub(super) settings: &'a crate::ui::view::SettingsView,
+    pub(super) sidebar_customize: bool,
+    pub(super) sidebar_layout: &'a crate::model::SidebarLayout,
+    pub(super) workspace_menu_open: bool,
+    pub(super) library_open: bool,
+    pub(super) library_shared: &'a std::sync::Arc<std::collections::HashSet<String>>,
+    pub(super) current_page: String,
+    pub(super) tree_rows: &'a std::sync::Arc<Vec<crate::ui::sidebar_rows::TreeRow>>,
+    pub(super) inbox_open: bool,
+}
+
+impl<'a> From<&'a ViewState> for SidebarView<'a> {
+    fn from(view: &'a ViewState) -> Self {
+        Self {
+            settings: &view.settings,
+            sidebar_customize: view.sidebar_customize,
+            sidebar_layout: &view.sidebar_layout,
+            workspace_menu_open: view.workspace_menu_open,
+            library_open: view.library_open,
+            library_shared: &view.library_shared,
+            current_page: view.current_page.clone(),
+            tree_rows: &view.tree_rows,
+            inbox_open: view.inbox_open,
+        }
+    }
+}
 pub(crate) fn render_sidebar(
     ui: &mut egui::Ui,
     ws: &Workspace,
-    view: &ViewState,
+    view: &SidebarView<'_>,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -101,10 +129,10 @@ pub(crate) fn render_sidebar(
         .show(ui, |ui| {
             ui.set_width(width);
             let customize = view.sidebar_customize && !view.settings.open;
-            render_sidebar_tabs(ui, &view.sidebar_layout, customize, palette, commands);
+            render_sidebar_tabs(ui, view.sidebar_layout, customize, palette, commands);
             ui.add_space(SPACE_8);
             if customize {
-                render_sidebar_customize(ui, ws, &view.sidebar_layout, palette, commands, width);
+                render_sidebar_customize(ui, ws, view.sidebar_layout, palette, commands, width);
             } else {
                 render_sidebar_default(ui, ws, view, palette, commands, width);
             }

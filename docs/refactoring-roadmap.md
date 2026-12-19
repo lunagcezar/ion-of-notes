@@ -39,7 +39,7 @@ deliberately deferred. It complements `docs/architecture.md` and
 | Item | Why it is deferred | Suggested first slice |
 | ---- | ------------------ | --------------------- |
 | Composable app state | `SearchState`, `SharingState`, `CollaborationState`, `AiState`, `ServerState` and `SettingsState` are grouped; the remaining flat fields are window/navigation state. | — |
-| Narrow view models | **Chrome slice done (spec-377):** `render_title_bar` now receives `ChromeView` (active tab, inbox unread, library flag, hide-tabs flag and tab ids) instead of `ViewState`. Sidebar and content renderers still receive `ViewState` for shared fields. | Narrow sidebar and content one renderer at a time when next touched. |
+| Narrow view models | **Completed (spec-377):** `ChromeView`, `SidebarView` and `ContentView` are narrow render inputs; sidebar/content submodules (including library/database peek rendering) no longer reference `ViewState`, and `tests/architecture.rs` guards the boundary. | Add fields only when the owning renderer needs them. |
 | DTO/domain separation | **Completed (spec-376):** user plus page (`PageDraft`, `PageSummary`, `SearchResult`), database/data source/table row/input, view/filter/sort/query and file/upload/attachment DTOs live in `model/dto/*.rs`; domain modules re-export them so the `model` facade and JSON/API wire shapes are unchanged. `domain/database.rs` and `domain/file.rs` are now facades; `view.rs` keeps filter/sort evaluation and `page.rs` keeps page behavior. | Add new wire shapes to `model/dto/` from the start. |
 
 ## 4. Rules for the next refactor

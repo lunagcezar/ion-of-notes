@@ -11,9 +11,9 @@ use super::super::super::icons::{
     favorite_glyph, galley_ink_bounds, glyph_button, page_icon_letter,
 };
 use super::super::super::palette::{Palette, strong_font};
-use super::super::super::view::ViewState;
 use super::super::database::render_database;
 use super::super::library::render_library;
+use super::ContentView;
 use super::blocks::{TextSelection, render_block};
 use super::heights::HeightIndex;
 use super::page_comments::{
@@ -35,7 +35,7 @@ use crate::ui::constants::{
 pub(crate) fn render_content(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -51,7 +51,7 @@ pub(crate) fn render_content(
 fn render_document(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -87,7 +87,7 @@ fn render_document(
 fn render_page_bar(
     ui: &mut egui::Ui,
     ws: &Workspace,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -290,7 +290,7 @@ const BREADCRUMB_MENU_ROW: f32 = 28.0;
 fn breadcrumb_menu(
     button: &egui::Response,
     ws: &Workspace,
-    view: &ViewState,
+    view: &ContentView,
     parent: Option<&str>,
     grouped: bool,
     palette: &Palette,
@@ -348,7 +348,7 @@ fn breadcrumb_menu(
 fn breadcrumb_level(
     ui: &mut egui::Ui,
     ws: &Workspace,
-    view: &ViewState,
+    view: &ContentView,
     parent: Option<&str>,
     grouped: bool,
     palette: &Palette,
@@ -481,7 +481,7 @@ fn breadcrumb_menu_row(
 }
 
 /// Body font for a block, honouring the Appearance & layout choices (spec-013).
-pub(super) fn body_font(view: &ViewState, size: f32) -> FontId {
+pub(super) fn body_font(view: &ContentView, size: f32) -> FontId {
     let size = if view.settings.appearance.small_text {
         size * 0.85
     } else {
@@ -653,7 +653,7 @@ fn render_add_subpage_row(
 pub(in crate::ui::render) fn render_page(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
-    view: &ViewState,
+    view: &ContentView,
     width: f32,
     gutter: f32,
     cover: Option<Rect>,

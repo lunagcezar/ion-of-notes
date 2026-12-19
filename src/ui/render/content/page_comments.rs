@@ -16,8 +16,8 @@ use super::super::super::icons::{
     icon_button, send_button,
 };
 use super::super::super::palette::Palette;
-use super::super::super::view::ViewState;
 use super::super::super::widgets::{SurfaceKind, panel_header, reaction_chip, surface_frame};
+use super::ContentView;
 use crate::ui::comments::{InlineCommentView, ordered_comments};
 use crate::ui::constants::{
     COMMENT_COMPOSER_MIN_WIDTH, COMMENT_MENTION_MENU_WIDTH, COMMENT_POPOVER_MAX_HEIGHT,
@@ -66,7 +66,7 @@ impl CommentComposerContext<'_> {
         matches!(self, Self::PageBody { .. })
     }
 
-    fn status<'a>(&self, view: &'a ViewState) -> Option<&'a str> {
+    fn status<'a>(&self, view: &'a ContentView) -> Option<&'a str> {
         match self {
             Self::BlockThread => view.inline_comment_status.as_deref(),
             Self::PageBody { .. } | Self::Discussion { .. } => None,
@@ -76,7 +76,7 @@ impl CommentComposerContext<'_> {
 
 pub(super) fn render_comment_composer(
     ui: &mut egui::Ui,
-    view: &ViewState,
+    view: &ContentView,
     input: String,
     set_input: fn(String) -> Command,
     palette: &Palette,
@@ -227,7 +227,7 @@ pub(super) fn render_comment_composer(
 #[allow(clippy::too_many_arguments)]
 fn render_mention_menu(
     ui: &mut egui::Ui,
-    view: &ViewState,
+    view: &ContentView,
     pages: &[(String, String)],
     input: &str,
     set_input: fn(String) -> Command,
@@ -293,7 +293,7 @@ pub(super) fn render_block_comments_popup(
     block_id: &str,
     anchor: Rect,
     projection: &crate::ui::comments::PageCommentProjection,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
     focus: Option<&str>,
@@ -388,7 +388,7 @@ fn render_thread_quote(ui: &mut egui::Ui, excerpt: &str, palette: &Palette) {
 fn render_comment_row(
     ui: &mut egui::Ui,
     comment: &InlineCommentView,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -655,7 +655,7 @@ fn render_comment_row(
 pub(super) fn render_comment_rows(
     ui: &mut egui::Ui,
     comments: &[InlineCommentView],
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
@@ -676,7 +676,7 @@ pub(crate) fn render_discussion(
     ui: &mut egui::Ui,
     ws: &mut Workspace,
     page_id: &str,
-    view: &ViewState,
+    view: &ContentView,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {

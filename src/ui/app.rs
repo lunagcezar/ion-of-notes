@@ -1440,7 +1440,14 @@ impl eframe::App for IonOfNotesApp {
                     egui::Frame::NONE
                         .inner_margin(egui::Margin::symmetric(10, 6))
                         .show(&mut pane_ui, |ui| {
-                            render_sidebar(ui, &self.workspace, &view, &palette, &mut commands);
+                            let sidebar_view = super::render::SidebarView::from(&view);
+                            render_sidebar(
+                                ui,
+                                &self.workspace,
+                                &sidebar_view,
+                                &palette,
+                                &mut commands,
+                            );
                         });
                 });
         }
@@ -1463,6 +1470,7 @@ impl eframe::App for IonOfNotesApp {
         );
 
         let mut recovery_action = None;
+        let content_view = super::render::ContentView::from(&view);
         let workspace_mut = &mut self.workspace;
         if let Some(page_id) = view.discussion_page.clone() {
             egui::Panel::right("discussion_peek")
@@ -1479,7 +1487,7 @@ impl eframe::App for IonOfNotesApp {
                         ui,
                         workspace_mut,
                         &page_id,
-                        &view,
+                        &content_view,
                         &palette,
                         &mut commands,
                     );
@@ -1494,7 +1502,7 @@ impl eframe::App for IonOfNotesApp {
                     &self.storage_mode,
                     self.recovery_message.as_deref(),
                 );
-                render_content(ui, workspace_mut, &view, &palette, &mut commands);
+                render_content(ui, workspace_mut, &content_view, &palette, &mut commands);
             });
 
         // A block drag ends on pointer release anywhere, not only over the

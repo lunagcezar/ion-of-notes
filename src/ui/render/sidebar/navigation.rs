@@ -1,5 +1,6 @@
 //! Render regular sidebar shortcuts and workspace sections.
 
+use super::SidebarView;
 use super::page_tree::PageRowKind;
 use super::page_tree::render_sidebar_page_row;
 use super::page_tree::render_tree;
@@ -25,7 +26,6 @@ use crate::ui::constants::SPACE_14;
 use crate::ui::icons::draw_library;
 use crate::ui::icons::draw_settings;
 use crate::ui::palette::Palette;
-use crate::ui::view::ViewState;
 use crate::ui::widgets::section_label;
 use egui::Align2;
 use egui::Color32;
@@ -87,7 +87,7 @@ fn nav_row(
 pub(super) fn render_sidebar_default(
     ui: &mut egui::Ui,
     ws: &Workspace,
-    view: &ViewState,
+    view: &SidebarView<'_>,
     palette: &Palette,
     commands: &mut Vec<Command>,
     width: f32,

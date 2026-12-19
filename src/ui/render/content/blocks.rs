@@ -25,7 +25,7 @@ use super::super::super::icons::{
     draw_plus, icon_button,
 };
 use super::super::super::palette::{Palette, strong_font, text_color};
-use super::super::super::view::ViewState;
+use super::ContentView;
 use super::cursors::draw_remote_cursors;
 use super::page::body_font;
 use std::collections::HashMap;
@@ -254,7 +254,7 @@ pub(super) fn render_block(
     numbered: &mut usize,
     width: f32,
     gutter: f32,
-    view: &ViewState,
+    view: &ContentView,
     remote_cursors: &HashMap<&str, Vec<&Awareness>>,
     palette: &Palette,
     commands: &mut Vec<Command>,

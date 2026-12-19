@@ -5,6 +5,7 @@ use egui_material_icons::icons::{
     ICON_CHAT_BUBBLE, ICON_CROP, ICON_MORE_HORIZ, ICON_OPEN_IN_FULL, ICON_SUBTITLES,
 };
 
+use super::ContentView;
 use crate::{
     i18n,
     model::{Block, ImageBlock},
@@ -15,7 +16,6 @@ use crate::{
         image_asset,
         image_viewer::image_uv,
         palette::Palette,
-        view::ViewState,
         widgets::{
             input_field, labeled_icon_button, menu_button, menu_popup, popover_frame_compact,
         },
@@ -25,7 +25,7 @@ use crate::{
 pub(super) fn render(
     ui: &mut egui::Ui,
     block: &mut Block,
-    view: &ViewState,
+    view: &ContentView,
     content_width: f32,
     editable: bool,
     palette: &Palette,
@@ -180,7 +180,7 @@ fn render_actions(
     ui: &mut egui::Ui,
     row: Rect,
     rect: Rect,
-    view: &ViewState,
+    view: &ContentView,
     block: &str,
     editable: bool,
     caption_id: egui::Id,

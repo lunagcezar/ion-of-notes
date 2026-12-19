@@ -7,14 +7,14 @@ use egui::{Align2, Color32, CornerRadius, FontId, Margin, Rect, Sense, Vec2};
 use super::super::commands::{Command, DatabaseDisplay};
 use super::super::format::format_number;
 use super::super::palette::{Palette, status_color};
-use super::super::view::ViewState;
 use super::super::widgets::{ButtonStyle, action_button, tab_button};
+use super::content::ContentView;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_database(
     ui: &mut egui::Ui,
     page: &mut Page,
-    view: &ViewState,
+    view: &ContentView,
     width: f32,
     palette: &Palette,
     commands: &mut Vec<Command>,

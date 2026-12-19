@@ -1,5 +1,6 @@
 //! Interpret shortcut targets and dispatch their navigation actions.
 
+use super::SidebarView;
 use crate::i18n;
 use crate::model::SidebarSectionSource;
 use crate::model::Workspace;
@@ -8,7 +9,6 @@ use crate::ui::icons::draw_inbox;
 use crate::ui::icons::draw_library;
 use crate::ui::icons::draw_page;
 use crate::ui::icons::draw_settings;
-use crate::ui::view::ViewState;
 use egui::Color32;
 use egui::Rect;
 
@@ -100,7 +100,7 @@ impl NavShortcut {
         }
     }
 
-    pub(super) fn selected(self, view: &ViewState) -> bool {
+    pub(super) fn selected(self, view: &SidebarView<'_>) -> bool {
         match self {
             Self::Library => view.library_open,
             Self::Settings => view.settings.open,

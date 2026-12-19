@@ -15,9 +15,9 @@ pub use chrome::app_bar_left_width;
 pub(crate) use chrome::{SIDEBAR_WIDTH, TITLE_BAR_HEIGHT, render_title_bar};
 pub(crate) use chrome::{resize_window_from_edges, window_resize_target};
 pub use chrome::{window_controls_rect, window_resize_direction};
+pub(crate) use content::{ContentView, render_content, render_discussion};
 pub use content::{block_toolbar_position, breadcrumb_chip};
 pub use content::{index_cursors, selection_rects};
-pub(crate) use content::{render_content, render_discussion};
-pub(crate) use sidebar::render_sidebar;
+pub(crate) use sidebar::{SidebarView, render_sidebar};
 
 pub(in crate::ui) use sidebar::{render_sidebar_customize, sidebar_icon_picker, sidebar_tab_icon};
