@@ -949,6 +949,68 @@ fn frame_shows(output: &egui::FullOutput, label: &str) -> bool {
 
 #[cfg(feature = "desktop")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_video_transfer_keeps_frames_available_and_close_waits() {
+    use std::time::Instant;
+
+    let folder = common::temp_dir("remote-video-transfer");
+    let source = folder.join("recording.mp4");
+    std::fs::write(&source, b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2").unwrap();
+    let mut workspace = Workspace::seed("Video operation fixture");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().title = "Video transfer foreground".into();
+    let (store, writing, release) = common::controlled_workspace_store();
+    let mut server = WorkspaceServer::with_store(workspace.clone(), store);
+    server.use_uploads_dir(folder.join("uploads"));
+    let (url, server) = start_server(server).await;
+    let desktop = tokio::task::spawn_blocking(move || {
+        let client = remote_client(&url);
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop =
+            ion_of_notes::ui::IonOfNotesApp::with_client(&creation, None, client, workspace);
+        assert!(desktop.upload_video_from_path(source.clone()));
+        assert!(!desktop.upload_video_from_path(source));
+        let published = writing
+            .recv_timeout(Duration::from_secs(5))
+            .expect("upload reached persistence");
+        assert_eq!(published.file_uploads.len(), 1);
+        assert_eq!(published.file_uploads[0].page_id.as_deref(), Some("p-home"));
+
+        let mut time = 0.0;
+        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+        let active = render(vec![], false);
+        assert!(frame_shows(&active, "Video transfer foreground"));
+        let closing = render(vec![], true);
+        let commands = &closing.viewport_output[&egui::ViewportId::ROOT].commands;
+        assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+        assert!(!commands.contains(&egui::ViewportCommand::Close));
+
+        release.send(Ok(())).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let output = render(vec![], false);
+            if output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close)
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "close did not finish after the upload"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connecting_waits_for_a_queued_local_write() {
     connecting_during_local_write(false).await;
 }

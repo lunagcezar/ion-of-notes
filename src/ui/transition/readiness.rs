@@ -16,6 +16,9 @@ impl IonOfNotesApp {
         if let DepartureReadiness::Failed(error) = deadline_readiness(now, deadline) {
             return DepartureReadiness::Failed(error);
         }
+        if self.shutdown.is_closing() && self.video_job.is_some() {
+            return DepartureReadiness::Pending;
+        }
         if let Some(error) = &self.saves.request_error {
             return DepartureReadiness::Failed(error.clone());
         }

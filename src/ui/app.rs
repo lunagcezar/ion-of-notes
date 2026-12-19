@@ -335,6 +335,7 @@ pub struct IonOfNotesApp {
     pub(super) pending_image_drops: std::collections::VecDeque<super::image_drop::ImageDropJob>,
     pub(super) image_viewer: Option<super::image_viewer::ImageViewer>,
     pub(super) video_viewer: Option<super::video_viewer::VideoViewer>,
+    pub(super) video_job: Option<super::media_operation::VideoJob>,
     // Server login/settings.
     pub(super) server: ServerState,
 }
@@ -877,6 +878,7 @@ impl IonOfNotesApp {
             pending_image_drops: Default::default(),
             image_viewer: None,
             video_viewer: None,
+            video_job: None,
             server: ServerState {
                 url: "http://127.0.0.1:8787".to_string(),
                 email: "owner@workspace.local".to_string(),
@@ -1185,6 +1187,7 @@ impl eframe::App for IonOfNotesApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         super::image_drop::sample_pointer(&ctx, frame);
+        self.poll_video(&ctx);
         if self.screenshot.is_none()
             && !self.shutdown.has_workspace_operation()
             && self.storage_mode == DesktopStorageMode::Persistent
@@ -1648,6 +1651,9 @@ impl eframe::App for IonOfNotesApp {
         let editor_interaction = text_input_active
             || ctx.input(|input| input.pointer.any_down() || input.pointer.any_click());
         self.apply_commands(commands, &ctx, frame_before, editor_interaction);
+        if self.video_busy() {
+            ctx.request_repaint();
+        }
         self.render_save_feedback(&ctx, &palette);
         if let Some(action) = recovery_action {
             self.apply_recovery_action(action);

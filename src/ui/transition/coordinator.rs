@@ -20,6 +20,21 @@ impl Shutdown {
             .is_some_and(|active| matches!(active.intent, Departure::Workspace(_)))
     }
 
+    pub(in crate::ui) fn has_video_operation(&self) -> bool {
+        self.active.as_ref().is_some_and(|active| {
+            matches!(
+                active.intent,
+                Departure::Workspace(WorkspaceOperation::Video(_))
+            )
+        })
+    }
+
+    pub(super) fn is_closing(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|active| matches!(active.intent, Departure::Close))
+    }
+
     pub(in crate::ui) fn owns_workspace_handles(&self) -> bool {
         matches!(
             self.phase(),

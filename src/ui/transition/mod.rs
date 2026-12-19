@@ -186,6 +186,9 @@ impl IonOfNotesApp {
                 let label = match self.shutdown.active.as_ref().map(|active| &active.intent) {
                     Some(Departure::Workspace(operation)) => operation.waiting_label(),
                     Some(Departure::ChangeClient(_)) => "Saving before changing connection…",
+                    Some(Departure::Close) if self.video_job.is_some() => {
+                        "Waiting for the video operation…"
+                    }
                     _ => "Saving before closing…",
                 };
                 presentation::render_waiting(ui, &palette, label);

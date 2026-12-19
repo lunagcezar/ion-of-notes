@@ -13,11 +13,13 @@ use crate::client::Client;
 use crate::model::{Page, Workspace};
 use uuid::Uuid;
 
+use super::media_operation::{VideoOperation, VideoOutcome};
 use super::{app::IonOfNotesApp, imports::write_import};
 
 pub(super) enum WorkspaceOperation {
     Import(Vec<Page>),
     Catalog(CatalogChange),
+    Video(VideoOperation),
 }
 
 #[derive(Clone)]
@@ -40,6 +42,7 @@ pub(super) enum WorkspaceOutcome {
     Imported(Vec<Page>),
     CatalogChanged(Box<Workspace>),
     CatalogRecovery(Box<LocalSession>),
+    Video(VideoOutcome),
 }
 
 impl WorkspaceOperation {
@@ -47,6 +50,7 @@ impl WorkspaceOperation {
         match self {
             Self::Import(_) => "Saving before importing…",
             Self::Catalog(_) => "Saving before changing workspace…",
+            Self::Video(_) => "Saving before preparing video…",
         }
     }
 
@@ -54,6 +58,7 @@ impl WorkspaceOperation {
         match self {
             Self::Import(_) => "Saving imported pages…",
             Self::Catalog(_) => "Changing workspace…",
+            Self::Video(operation) => operation.working_label(),
         }
     }
 
@@ -66,12 +71,19 @@ impl WorkspaceOperation {
         let work = match self {
             Self::Import(pages) => Self::Import(std::mem::take(pages)),
             Self::Catalog(change) => Self::Catalog(change.clone()),
+            Self::Video(operation) => Self::Video(operation.clone()),
         };
         let result =
             start_workspace_operation(&mut app.session, move |client, catalog| match work {
                 Self::Import(pages) => write_import(client, catalog, persistent, candidate, pages)
                     .map(WorkspaceOutcome::Imported),
                 Self::Catalog(change) => change.commit(client, catalog, candidate),
+                Self::Video(operation) => {
+                    catalog
+                        .checkpoint(candidate)
+                        .map_err(|error| error.to_string())?;
+                    operation.run_local(client).map(WorkspaceOutcome::Video)
+                }
             })?;
         app.saves.catalog_candidate = None;
         Ok(result)
@@ -93,6 +105,11 @@ impl WorkspaceOperation {
                 }
             }
             Ok(WorkspaceOutcome::CatalogRecovery(local)) => app.install_local_session(*local),
+            Ok(WorkspaceOutcome::Video(outcome)) => {
+                if let Self::Video(operation) = self {
+                    app.finish_video(operation, Ok(outcome));
+                }
+            }
             Err(error) => match self {
                 Self::Import(_) => app.finish_import(Err(error)),
                 Self::Catalog(_) => {
@@ -103,6 +120,7 @@ impl WorkspaceOperation {
                         app.workspace_menu_open = true;
                     }
                 }
+                Self::Video(operation) => app.finish_video(operation, Err(error)),
             },
         }
     }

@@ -515,6 +515,9 @@ capabilities) is implemented; the rest are planned.
 - FR-151: A focused block text edit records a one-block undo patch and the local
   desktop commit drains through a background store worker with a synchronous
   fallback (implemented in `spec-183`).
+- FR-152: The desktop transfers and stages video in the background, preserves
+  the initiating page and session, and coordinates pending media with window
+  close (spec-385).
 
 ## 2. Non-functional requirements
 

@@ -627,6 +627,14 @@ updates. It also leaves the previous result receivers behind and creates a new
 awareness session. Device preferences stay on the desktop. Commands collected
 in the previous session stop at the transition boundary.
 
+Desktop video work follows the same ownership boundary. The remote transport
+uses a dedicated one-shot worker with a cloned authenticated REST client, so
+page navigation and ordinary remote requests can continue during a media
+transfer. In-process video requests lease the desktop client through the
+workspace operation coordinator. The viewer applies a result only to the
+session and page that initiated it. Window close waits through the existing
+departure handling while a video request is active.
+
 
 ### Desktop search lifecycle
 

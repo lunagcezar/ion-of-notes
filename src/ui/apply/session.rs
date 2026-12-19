@@ -170,6 +170,8 @@ impl IonOfNotesApp {
         self.inline_comment_status = None;
         self.inline_link_input.clear();
         self.pending_crdt.clear();
+        self.video_job = None;
+        self.video_viewer = None;
         self.collaboration.crdt = CrdtSession::new();
         self.collaboration.page.clear();
         self.collaboration.receiver = self.session.client().subscribe_realtime();
