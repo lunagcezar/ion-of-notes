@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 359: Add filtered pagination contract regressions (filtered `has_more`, cursor query binding/mismatch and malformed cursor errors) and document the filtered-result semantics.
+
 - Spec 358: Add workspace-scoped custom templates (snapshot a page, list/search, apply with fresh block ids, delete) with persistent settings storage and v2 API routes.
 
 - Spec 357: Remove dead "soon" compose/shortcut entries and unsupported Library AI/Agents tabs; keep New page and Templates (opening the real starter template library) plus archive/trash views.

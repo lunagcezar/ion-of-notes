@@ -369,7 +369,7 @@ Status vocabulary:
 | [356](spec-356-page-move-to.md) | Real page "Move to" action | implemented | Reparent with destination authorization and cycle checks |
 | [357](spec-357-placeholder-surface-disposition.md) | Placeholder surface disposition | implemented | Wire real actions, remove dead "soon" entries |
 | [358](spec-358-custom-workspace-templates-and-search.md) | Custom workspace templates and template search | implemented | Persisted template entity, CRUD, search |
-| [359](spec-359-filtered-list-pagination-cursors.md) | Filtered list pagination and cursor semantics | plan | Filtered `has_more`, cursor query binding |
+| [359](spec-359-filtered-list-pagination-cursors.md) | Filtered list pagination and cursor semantics | implemented | Filtered `has_more`, cursor query binding |
 | [360](spec-360-local-mode-sharing-flow.md) | Local-mode sharing flow consistency | plan | Route sharing through client/actor boundary or disable clearly |
 | [361](spec-361-android-eframe-build-spike.md) | Android build spike with eframe/egui on the NDK | plan | Verify NDK build, lifecycle/IME, ADR go/no-go |
 | [362](spec-362-os-credential-store-integration.md) | OS credential store integration for remembered sessions | plan | Platform credential stores with hardened file fallback |

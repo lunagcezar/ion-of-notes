@@ -106,6 +106,43 @@ fn paginate_walks_first_next_and_last_page() {
 }
 
 #[test]
+fn filtered_list_has_more_and_cursors_describe_only_the_filtered_result_set() {
+    let mut server = WorkspaceServer::new(Workspace::seed("filtered-pagination"));
+    // Search "Home" matches one page even though the workspace has many.
+    let filtered = server.handle(&v2_request(
+        Method::Get,
+        "/api/v2/search?q=Home&page_size=1",
+        None,
+    ));
+    assert_eq!(filtered.status, 200, "{}", filtered.body);
+    let list: ListResponse<ion_of_notes::model::SearchResult> = list_data(&filtered);
+    assert!(!list.has_more, "workspace total must not drive has_more");
+    assert!(list.next_cursor.is_none());
+
+    let first = server.handle(&v2_request(Method::Get, "/api/v2/pages?page_size=1", None));
+    let first: ListResponse<PageSummary> = list_data(&first);
+    assert!(first.has_more);
+    let cursor = first.next_cursor.expect("cursor");
+    let reused = server.handle(&v2_request(
+        Method::Get,
+        &format!("/api/v2/search?q=Notes&page_size=1&start_cursor={cursor}"),
+        None,
+    ));
+    assert_eq!(reused.status, 400, "{}", reused.body);
+    let error = serde_json::from_str::<ion_of_notes::ApiError>(&reused.body).unwrap();
+    assert_eq!(error.code, "invalid_cursor");
+
+    let malformed = server.handle(&v2_request(
+        Method::Get,
+        "/api/v2/pages?page_size=1&start_cursor=not-a-cursor",
+        None,
+    ));
+    let error = serde_json::from_str::<ion_of_notes::ApiError>(&malformed.body).unwrap();
+    assert_eq!(malformed.status, 400);
+    assert_eq!(error.code, "invalid_cursor");
+}
+
+#[test]
 fn cursors_are_opaque_and_bound_to_the_sort_key() {
     let items: Vec<u32> = (0..5).collect();
     let first = paginate(

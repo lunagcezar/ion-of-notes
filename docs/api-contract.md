@@ -620,6 +620,9 @@ List routes return:
 - `start_cursor`: omit on the first request; pass `next_cursor` back unchanged.
 - Cursors are opaque and bound to the endpoint/query; malformed or mismatched
   cursors return `400 invalid_cursor`.
+- `has_more`/`next_cursor` describe only the filtered, authorized result set
+  for that query/sort, never the total workspace resource count; a page-list
+  cursor cannot continue a different filter/query.
 - `type` values: `page`, `search_result`, `member`, `share`, `change`,
   `page_version`.
 - The client `*_page_v2` methods expose one page; `list_pages_v2` and the other
