@@ -5,7 +5,8 @@ use crate::auth::{AccountProfile, EmailTestStatus};
 use crate::client::{Client, ClientError};
 use crate::model::ProfileAvatar;
 use crate::server::RequestTransport;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
@@ -48,12 +49,12 @@ impl AccountAction {
     }
 }
 
-type ResultSlot = Arc<Mutex<Option<Result<Option<AccountProfile>, ClientError>>>>;
+type AccountResult = Result<Option<AccountProfile>, ClientError>;
 
 #[derive(Default)]
 pub(super) struct AccountController {
     pub view: AccountView,
-    slot: ResultSlot,
+    pending: Option<Receiver<AccountResult>>,
     email_refresh_at: Option<Instant>,
 }
 
@@ -73,22 +74,26 @@ impl AccountController {
             return AccountOutcome::Unchanged;
         }
         self.view.error = None;
-        if let DesktopApi::Remote(remote) = client.api() {
-            let rest = remote.rest();
-            let token = rest.token().to_string();
-            let slot = Arc::clone(&self.slot);
-            self.view.busy = true;
-            std::thread::spawn(move || {
-                let result = action.execute(&mut Client::with_token(rest, token));
-                if let Ok(mut pending) = slot.lock() {
-                    *pending = Some(result);
-                }
-            });
-            AccountOutcome::Unchanged
-        } else {
+        if !client.api().is_remote() {
             let result = action.execute(client);
-            self.finish(result)
+            return self.finish(result);
         }
+        match client
+            .api()
+            .spawn_remote_job(move |worker| action.execute(worker))
+        {
+            Ok(Some(pending)) => {
+                self.view.busy = true;
+                self.pending = Some(pending);
+            }
+            Ok(None) => {
+                self.view.error = Some(crate::i18n::ui_text(
+                    "The remote account operation could not start.",
+                ));
+            }
+            Err(error) => self.view.error = Some(error.to_string()),
+        }
+        AccountOutcome::Unchanged
     }
 
     pub(super) fn poll(
@@ -98,7 +103,20 @@ impl AccountController {
         profile_visible: bool,
         notifications_visible: bool,
     ) -> AccountOutcome {
-        let result = self.slot.lock().ok().and_then(|mut slot| slot.take());
+        let result = match self.pending.as_ref().map(Receiver::try_recv) {
+            Some(Ok(result)) => {
+                self.pending = None;
+                Some(result)
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.pending = None;
+                Some(Err(ClientError::Http(
+                    503,
+                    crate::i18n::ui_text("The account worker stopped."),
+                )))
+            }
+            _ => None,
+        };
         let outcome = if let Some(result) = result {
             self.finish(result)
         } else {

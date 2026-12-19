@@ -403,6 +403,7 @@ Status vocabulary:
 | [390](spec-390-media-interaction-and-session-transition-tests.md) | Media interaction and session-transition tests | implemented | Remote completion isolation, staging cleanup and localized message regressions |
 | [391](spec-391-benchmark-comparison-completeness.md) | Benchmark artifact completeness and compatibility | implemented | Structured coverage, compatibility and latency comparison |
 | [392](spec-392-tail-latency-and-lock-duration-measurements.md) | Tail latency and lock-duration measurements | implemented | Correlated request, wait and hold reports across operation scenarios |
+| [393](spec-393-behavioral-client-ui-boundaries.md) | Behavioral client and UI boundaries | implemented | Detached remote helpers at the composition root and boundary regressions |
 
 ## 3. Work status
 

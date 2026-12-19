@@ -23,6 +23,7 @@ use crate::store::{self, SqliteStore};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 
 pub mod desktop_session;
 pub mod media_staging;
@@ -32,6 +33,103 @@ pub use desktop_session::transition_local_workspace;
 pub enum DesktopApi {
     Local(Box<WorkspaceServer>),
     Remote(RemoteApi),
+}
+
+/// Validate a self-hosted server URL for the desktop login flow.
+pub fn validate_server_url(url: &str) -> Result<(), String> {
+    crate::remote::validate_remote_url(url)
+}
+
+/// Register an invited account without exposing the remote transport to the UI.
+pub fn register_server_account(
+    base_url: &str,
+    email: &str,
+    password: &str,
+    invite_token: &str,
+) -> Result<crate::auth::SessionResponse, String> {
+    crate::remote::register_account(base_url, email, password, invite_token)
+}
+
+impl DesktopApi {
+    /// Whether this desktop client uses the remote transport.
+    pub fn is_remote(&self) -> bool {
+        matches!(self, Self::Remote(_))
+    }
+
+    /// Build a detached remote client when this transport is remote.
+    pub fn with_remote_client<T>(
+        &self,
+        build: impl FnOnce(Client<crate::remote::RemoteRest>) -> T,
+    ) -> Option<T> {
+        let Self::Remote(remote) = self else {
+            return None;
+        };
+        let rest = remote.rest();
+        let token = rest.token().to_owned();
+        Some(build(Client::with_token(rest, token)))
+    }
+
+    /// Run one blocking job on a detached remote client; `Ok(None)` is local.
+    pub fn spawn_remote_job<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&mut Client<crate::remote::RemoteRest>) -> T + Send + 'static,
+    ) -> io::Result<Option<Receiver<T>>> {
+        let Self::Remote(remote) = self else {
+            return Ok(None);
+        };
+        let rest = remote.rest();
+        let token = rest.token().to_owned();
+        let (result, completed) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("desktop-remote-job".into())
+            .spawn(move || {
+                let mut client = Client::with_token(rest, token);
+                let _ = result.send(job(&mut client));
+            })?;
+        Ok(Some(completed))
+    }
+
+    /// Start a remote logout when connected; reports a failed revocation.
+    pub fn spawn_remote_logout(&self, on_error: impl FnOnce(String) + Send + 'static) -> bool {
+        let Self::Remote(remote) = self else {
+            return false;
+        };
+        let rest = remote.rest();
+        std::thread::spawn(move || {
+            if let Err(error) = rest.log_out() {
+                on_error(error);
+            }
+        });
+        true
+    }
+
+    /// Change the remote account password through the typed client.
+    pub fn change_remote_password(
+        &self,
+        current_password: &str,
+        new_password: &str,
+    ) -> Option<Result<crate::auth::SessionResponse, String>> {
+        match self {
+            Self::Remote(remote) => Some(
+                remote
+                    .rest()
+                    .change_password(current_password, new_password),
+            ),
+            Self::Local(_) => None,
+        }
+    }
+
+    /// Reset another member's remote password (owner only).
+    pub fn reset_remote_password(
+        &self,
+        email: &str,
+        new_password: &str,
+    ) -> Option<Result<(), String>> {
+        match self {
+            Self::Remote(remote) => Some(remote.rest().reset_password(email, new_password)),
+            Self::Local(_) => None,
+        }
+    }
 }
 
 impl MediaTransport for DesktopApi {

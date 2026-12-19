@@ -326,3 +326,39 @@ fn renderers_accept_narrow_view_models() {
         );
     }
 }
+
+#[test]
+fn ui_stays_behind_the_typed_client_boundary() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    check_sources(&root.join("src/ui"), &|path, source| {
+        for forbidden in [
+            "RemoteRest",
+            "RemoteApi",
+            ".rest()",
+            ".token()",
+            "download_media_blob",
+            "read_video_blob",
+            "media_blob",
+            "download_video_content",
+            ".api_mut()",
+            "crate::remote",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "{} reaches through the typed client with {forbidden}",
+                path.display()
+            );
+        }
+    });
+    for dir in ["src/ui/render/sidebar", "src/ui/render/content"] {
+        check_sources(&root.join(dir), &|path, source| {
+            for forbidden in ["IonOfNotesApp", "DesktopApi", "WorkspaceServer", "Client<"] {
+                assert!(
+                    !source.contains(forbidden),
+                    "{} couples a renderer to {forbidden}",
+                    path.display()
+                );
+            }
+        });
+    }
+}

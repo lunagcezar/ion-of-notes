@@ -686,6 +686,24 @@ email refresh scheduling. Settings owns the dialog, preferences, and imports.
 The desktop handles account deletion by applying its existing disconnect
 transition.
 
+### Behavioral boundary enforcement
+
+The UI reaches background remote work through detached-client helpers owned by
+the composition root (`DesktopApi::with_remote_client`, `spawn_remote_job`,
+`spawn_remote_logout` and password helpers). `src/ui` does not name remote
+transport types or call binary endpoints directly; local-only server access
+remains explicit for storage readiness and workspace persistence coordination.
+The architecture suite guards that source boundary, while renderer submodules
+stay independent of the application, client and server types.
+
+| Structural rule | Behavioral guarantee | Regression evidence |
+| --- | --- | --- |
+| Renderers receive narrow borrowed views | Rendering cannot reach editor, client or server state | `tests/architecture.rs` renderer guards, `tests/ui.rs` |
+| UI uses the typed client | Local and remote operations share requests, errors and authorization | `tests/client.rs`, `tests/remote.rs`, `tests/architecture.rs` |
+| Operations carry session ownership | A departed session cannot mutate a replacement session | `tests/remote.rs` session-replacement tests, `tests/ui.rs` transitions |
+| Server owns upload metadata | Desktop projections reconcile the persisted record | `tests/client.rs`, `tests/media.rs` |
+| Backup includes all storage components | Restored media bytes remain accessible after restart | `tests/release.rs`, `scripts/smoke_backup_restore.py` |
+
 ### Background result ownership
 
 The desktop replaces the remote command and account result channels when

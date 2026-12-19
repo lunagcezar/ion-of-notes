@@ -347,3 +347,54 @@ fn replace_workspace_roundtrip() {
     assert_eq!(returned.pages.len(), 1);
     assert_eq!(c.workspace().unwrap().pages[0].title, "Only page");
 }
+
+#[test]
+fn typed_video_download_validates_ids_and_forwards_the_bearer_token() {
+    use ion_of_notes::client::MediaTransport;
+    use std::sync::{Arc, Mutex};
+
+    struct RecordingMedia {
+        calls: Arc<Mutex<Vec<(String, Option<String>)>>>,
+    }
+
+    impl RequestTransport for RecordingMedia {
+        fn handle(&mut self, _request: &ApiRequest) -> ApiResponse {
+            panic!("binary media reads must not go through JSON requests")
+        }
+    }
+
+    impl MediaTransport for RecordingMedia {
+        fn download_video_content(
+            &self,
+            id: &str,
+            bearer: Option<&str>,
+        ) -> Result<Vec<u8>, ClientError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push((id.to_owned(), bearer.map(str::to_owned)));
+            Ok(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2".to_vec())
+        }
+    }
+
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let client = Client::with_token(
+        RecordingMedia {
+            calls: Arc::clone(&calls),
+        },
+        "session-secret",
+    );
+    let bytes = client.download_video("media-video-1").unwrap();
+    assert_eq!(&bytes[4..8], b"ftyp");
+    assert!(matches!(
+        client.download_video("../escape"),
+        Err(ClientError::NotFound(_))
+    ));
+    assert_eq!(
+        calls.lock().unwrap().as_slice(),
+        &[(
+            "media-video-1".to_string(),
+            Some("session-secret".to_string())
+        )]
+    );
+}

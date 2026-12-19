@@ -9,16 +9,12 @@ use crate::ui::server_status::ServerStatus;
 use crate::ui::transition::ClientTransition;
 
 impl IonOfNotesApp {
-    fn remote_rest(&self) -> Option<crate::remote::RemoteRest> {
-        match self.session.client().api() {
-            crate::app::DesktopApi::Remote(remote) => Some(remote.rest()),
-            crate::app::DesktopApi::Local(_) => None,
-        }
-    }
-
     fn remote_server_url(&self) -> Option<String> {
-        self.remote_rest()
-            .map(|_| self.server.url.trim_end_matches('/').to_string())
+        self.session
+            .client()
+            .api()
+            .is_remote()
+            .then(|| self.server.url.trim_end_matches('/').to_string())
     }
     /// Start a background login/connect. The UI keeps rendering while the
     /// network call runs; `poll_server` applies the result on a later frame.
@@ -33,7 +29,7 @@ impl IonOfNotesApp {
         if self.server.busy {
             return;
         }
-        if let Err(message) = crate::remote::validate_remote_url(&url) {
+        if let Err(message) = crate::app::validate_server_url(&url) {
             self.server.status = Some(ServerStatus::InvalidEndpoint(message));
             return;
         }
@@ -172,14 +168,18 @@ impl IonOfNotesApp {
                     self.server.status = Some(ServerStatus::PasswordsDiffer);
                     return;
                 }
-                let Some(rest) = self.remote_rest() else {
+                let current = std::mem::take(&mut self.server.credentials.current_password);
+                let new = self.server.credentials.new_password.clone();
+                let Some(result) = self
+                    .session
+                    .client()
+                    .api()
+                    .change_remote_password(&current, &new)
+                else {
                     self.server.status = Some(ServerStatus::Disconnected);
                     return;
                 };
-                match rest.change_password(
-                    &self.server.credentials.current_password,
-                    &self.server.credentials.new_password,
-                ) {
+                match result {
                     Ok(_) => {
                         let password = std::mem::take(&mut self.server.credentials.new_password);
                         self.server.credentials.current_password.clear();
@@ -199,14 +199,18 @@ impl IonOfNotesApp {
                 }
             }
             ServerCommand::ResetServerPassword => {
-                let Some(rest) = self.remote_rest() else {
+                let email = self.server.credentials.reset_email.clone();
+                let password = self.server.credentials.reset_password.clone();
+                let Some(result) = self
+                    .session
+                    .client()
+                    .api()
+                    .reset_remote_password(&email, &password)
+                else {
                     self.server.status = Some(ServerStatus::Disconnected);
                     return;
                 };
-                match rest.reset_password(
-                    &self.server.credentials.reset_email,
-                    &self.server.credentials.reset_password,
-                ) {
+                match result {
                     Ok(()) => {
                         self.server.credentials.reset_password.clear();
                         self.server.status = Some(ServerStatus::PasswordReset);
@@ -224,7 +228,7 @@ impl IonOfNotesApp {
                 if url.is_empty() || email.is_empty() || password.is_empty() {
                     self.server.status = Some(ServerStatus::MissingCredentials);
                 } else if self.server.register {
-                    match crate::remote::register_account(
+                    match crate::app::register_server_account(
                         &url,
                         &email,
                         &password,
@@ -247,7 +251,7 @@ impl IonOfNotesApp {
             ServerCommand::ConfirmServerAddress => {
                 use crate::ui::commands::SignInStep;
                 let url = self.server.url.trim().trim_end_matches('/').to_string();
-                match crate::remote::validate_remote_url(&url) {
+                match crate::app::validate_server_url(&url) {
                     Ok(()) => {
                         self.server.url = url;
                         self.server.status = None;
@@ -308,18 +312,15 @@ impl IonOfNotesApp {
     }
 
     fn return_to_sign_in(&mut self, ctx: &egui::Context) {
-        if let Some(remote) = self.remote_rest() {
-            let ctx = ctx.clone();
-            std::thread::spawn(move || {
-                if remote.log_out().is_err() {
-                    let message = crate::i18n::ui_text("Could not revoke the remote session.");
-                    ctx.data_mut(|data| {
-                        data.insert_temp(egui::Id::unique("logout_notice"), message)
-                    });
-                    ctx.request_repaint();
-                }
+        let ctx = ctx.clone();
+        self.session
+            .client()
+            .api()
+            .spawn_remote_logout(move |_error| {
+                let message = crate::i18n::ui_text("Could not revoke the remote session.");
+                ctx.data_mut(|data| data.insert_temp(egui::Id::unique("logout_notice"), message));
+                ctx.request_repaint();
             });
-        }
         let remembered = self.desktop_session.forget();
         let (client, workspace, _) = crate::app::fallback_desktop();
         self.replace_client(

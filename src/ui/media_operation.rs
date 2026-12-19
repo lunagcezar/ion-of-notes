@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use crate::app::DesktopApi;
@@ -146,26 +146,19 @@ impl IonOfNotesApp {
             page,
             task,
         };
-        let DesktopApi::Remote(remote) = self.session.client().api() else {
-            return self.begin_workspace_operation(WorkspaceOperation::Video(operation));
-        };
-        let rest = remote.rest();
-        let token = rest.token().to_owned();
         let work = operation.clone();
-        let (complete, result) = mpsc::channel();
-        let started = std::thread::Builder::new()
-            .name("desktop-video".into())
-            .spawn(move || {
-                let mut client = Client::with_token(rest, token);
-                let result = work.run(&mut client);
-                let _ = complete.send(result);
-            });
-        match started {
-            Ok(_) => {
+        let spawned = self
+            .session
+            .client()
+            .api()
+            .spawn_remote_job(move |client| work.run(client));
+        match spawned {
+            Ok(Some(result)) => {
                 self.set_video_status(&operation.page, i18n::ui_text(operation.working_label()));
                 self.video_job = Some(VideoJob { operation, result });
                 true
             }
+            Ok(None) => self.begin_workspace_operation(WorkspaceOperation::Video(operation)),
             Err(error) => {
                 self.set_video_status(
                     &operation.page,

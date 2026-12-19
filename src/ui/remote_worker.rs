@@ -11,7 +11,7 @@ use crate::model::{
     CommentDto, CommentInput, CommentStateInput, FileUpload, Page, PageDraft, SearchResult,
     Workspace,
 };
-use crate::remote::RemoteRest;
+use crate::server::{CollabTransport, RequestTransport};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::thread;
@@ -137,11 +137,12 @@ pub(super) struct RemoteWorker {
 
 impl RemoteWorker {
     /// Start one worker for a remote connection.
-    pub(super) fn spawn(rest: RemoteRest) -> Self {
-        let token = rest.token().to_string();
+    pub(super) fn spawn<A: RequestTransport + CollabTransport + Send + 'static>(
+        client: Client<A>,
+    ) -> Self {
         let (commands, command_rx) = mpsc::sync_channel(256);
         let (result_tx, results) = mpsc::channel();
-        thread::spawn(move || run(rest, token, command_rx, result_tx));
+        thread::spawn(move || run(client, command_rx, result_tx));
         Self { commands, results }
     }
 
@@ -160,13 +161,11 @@ impl RemoteWorker {
     }
 }
 
-fn run(
-    rest: RemoteRest,
-    token: String,
+fn run<A: RequestTransport + CollabTransport>(
+    mut client: Client<A>,
     commands: Receiver<RemoteCommand>,
     results: mpsc::Sender<RemoteResult>,
 ) {
-    let mut client = Client::with_token(rest, token);
     while let Ok(command) = commands.recv() {
         let result = match command {
             RemoteCommand::Search { query, version } => RemoteResult::Search {

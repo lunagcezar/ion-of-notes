@@ -164,12 +164,9 @@ pub(super) struct RemoteState {
 impl RemoteState {
     /// Spawn a worker when the transport is remote; local mode stays synchronous.
     pub(super) fn for_client(client: &Client<app::DesktopApi>) -> Self {
-        let worker = match client.api() {
-            app::DesktopApi::Remote(remote) => {
-                Some(super::remote_worker::RemoteWorker::spawn(remote.rest()))
-            }
-            app::DesktopApi::Local(_) => None,
-        };
+        let worker = client
+            .api()
+            .with_remote_client(super::remote_worker::RemoteWorker::spawn);
         Self {
             worker,
             saves_in_flight: 0,

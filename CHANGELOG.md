@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 393: Route detached remote UI work through composition-root helpers and guard the typed client and renderer boundaries with architecture and bearer regressions.
+
 - Spec 392: Record correlated request, lock-wait and lock-hold percentiles per operation family across sustained, persistence, media, authentication and webhook scenarios.
 
 - Spec 391: Separate benchmark coverage, compatibility and latency results, with missing scenarios and incompatible or inconclusive artifacts no longer passing.
