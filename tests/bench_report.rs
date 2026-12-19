@@ -51,7 +51,7 @@ fn benchmark_artifact_roundtrip_and_regression_threshold() {
         }],
         ..baseline.clone()
     };
-    assert!(compare_artifacts(&baseline, &current, 20.0).is_empty());
+    assert!(compare_artifacts(&baseline, &current, 20.0).is_pass());
     let slower = BenchmarkArtifact {
         scenarios: vec![ScenarioMeasurement {
             p95: 40.0,
@@ -59,9 +59,10 @@ fn benchmark_artifact_roundtrip_and_regression_threshold() {
         }],
         ..baseline.clone()
     };
-    let regressions = compare_artifacts(&baseline, &slower, 20.0);
-    assert_eq!(regressions.len(), 1);
-    assert_eq!(regressions[0].scenario, "search");
+    let report = compare_artifacts(&baseline, &slower, 20.0);
+    assert_eq!(report.regressions.len(), 1);
+    assert_eq!(report.regressions[0].scenario, "search");
+    assert!(!report.is_pass());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -148,10 +149,13 @@ fn opt_in_benchmark_writes_artifact_and_checks_optional_baseline() {
             .ok()
             .and_then(|value| value.parse::<f64>().ok())
             .unwrap_or(25.0);
-        let regressions = compare_artifacts(&baseline, &artifact, threshold);
+        let report = compare_artifacts(&baseline, &artifact, threshold);
+        for line in report.summary() {
+            println!("benchmark comparison: {line}");
+        }
         assert!(
-            regressions.is_empty(),
-            "performance regressions: {regressions:?}"
+            report.is_pass(),
+            "benchmark comparison did not pass: {report:?}"
         );
     }
     println!("benchmark artifact written to {}", out.display());

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 391: Separate benchmark coverage, compatibility and latency results, with missing scenarios and incompatible or inconclusive artifacts no longer passing.
+
 - Spec 390: Add media session-replacement, staging cleanup and localized video message regressions.
 
 - Spec 389: Render borrowed video rows in shared floating-dialog components and localize video operations, file sizes and error feedback.

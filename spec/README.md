@@ -401,6 +401,7 @@ Status vocabulary:
 | [388](spec-388-private-media-staging.md) | Private temporary media lifecycle | implemented | Profile-private staging and bounded startup cleanup |
 | [389](spec-389-shared-localized-video-viewer.md) | Shared and localized video viewer | implemented | Borrowed rows, shared floating components and localized media feedback |
 | [390](spec-390-media-interaction-and-session-transition-tests.md) | Media interaction and session-transition tests | implemented | Remote completion isolation, staging cleanup and localized message regressions |
+| [391](spec-391-benchmark-comparison-completeness.md) | Benchmark artifact completeness and compatibility | implemented | Structured coverage, compatibility and latency comparison |
 
 ## 3. Work status
 

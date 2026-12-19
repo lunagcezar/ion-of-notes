@@ -71,6 +71,9 @@ pub fn available_threads() -> usize {
         .unwrap_or(1)
 }
 
+/// Minimum samples for a comparable percentile measurement.
+pub const MIN_SAMPLES: usize = 5;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Regression {
     pub scenario: String,
@@ -78,34 +81,276 @@ pub struct Regression {
     pub current_p95: u64,
 }
 
-/// Compare matching scenarios and return p95 regressions above `max_percent`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComparisonStatus {
+    Pass,
+    NeedsBaseline,
+    Inconclusive,
+    Fail,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompatibilityIssueKind {
+    DuplicateBaseline,
+    DuplicateCurrent,
+    UnitMismatch,
+    FixtureMismatch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompatibilityIssue {
+    pub scenario: Option<String>,
+    pub kind: CompatibilityIssueKind,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InconclusiveIssue {
+    pub scenario: Option<String>,
+    pub reason: String,
+}
+
+/// Coverage, compatibility and latency results are kept separate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ComparisonReport {
+    pub status: ComparisonStatus,
+    pub matched_scenarios: Vec<String>,
+    pub missing_scenarios: Vec<String>,
+    pub new_scenarios: Vec<String>,
+    pub incompatible: Vec<CompatibilityIssue>,
+    pub inconclusive: Vec<InconclusiveIssue>,
+    pub regressions: Vec<Regression>,
+}
+
+impl ComparisonReport {
+    pub fn is_pass(&self) -> bool {
+        self.status == ComparisonStatus::Pass
+    }
+
+    /// Print-ready lines that keep each comparison category visible.
+    pub fn summary(&self) -> Vec<String> {
+        let mut lines = vec![format!("status: {:?}", self.status)];
+        if !self.matched_scenarios.is_empty() {
+            lines.push(format!(
+                "comparable scenarios: {}",
+                self.matched_scenarios.join(", ")
+            ));
+        }
+        for scenario in &self.missing_scenarios {
+            lines.push(format!("{scenario}: missing from the current artifact"));
+        }
+        for scenario in &self.new_scenarios {
+            lines.push(format!(
+                "{scenario}: new scenario (request baseline classification)"
+            ));
+        }
+        for issue in &self.incompatible {
+            let scenario = issue.scenario.as_deref().unwrap_or("artifact");
+            lines.push(format!(
+                "{scenario}: incompatible ({:?}): {}",
+                issue.kind, issue.detail
+            ));
+        }
+        for issue in &self.inconclusive {
+            let scenario = issue.scenario.as_deref().unwrap_or("artifact");
+            lines.push(format!("{scenario}: inconclusive: {}", issue.reason));
+        }
+        for regression in &self.regressions {
+            lines.push(format!(
+                "{}: p95 {} -> {} (above threshold)",
+                regression.scenario, regression.baseline_p95, regression.current_p95
+            ));
+        }
+        lines
+    }
+}
+
+/// Compare matching scenarios with strict fixture compatibility.
 pub fn compare_artifacts(
     baseline: &BenchmarkArtifact,
     current: &BenchmarkArtifact,
     max_percent: f64,
-) -> Vec<Regression> {
-    let mut regressions = Vec::new();
+) -> ComparisonReport {
+    compare_with_compatibility(baseline, current, max_percent, false)
+}
+
+/// Compare artifacts after explicitly approving a fixture change.
+pub fn compare_artifacts_with_fixture_approval(
+    baseline: &BenchmarkArtifact,
+    current: &BenchmarkArtifact,
+    max_percent: f64,
+) -> ComparisonReport {
+    compare_with_compatibility(baseline, current, max_percent, true)
+}
+
+fn compare_with_compatibility(
+    baseline: &BenchmarkArtifact,
+    current: &BenchmarkArtifact,
+    max_percent: f64,
+    allow_fixture_change: bool,
+) -> ComparisonReport {
+    use std::collections::BTreeMap;
+
+    let mut report = ComparisonReport {
+        status: ComparisonStatus::Pass,
+        matched_scenarios: Vec::new(),
+        missing_scenarios: Vec::new(),
+        new_scenarios: Vec::new(),
+        incompatible: Vec::new(),
+        inconclusive: Vec::new(),
+        regressions: Vec::new(),
+    };
+    if !max_percent.is_finite() || max_percent < 0.0 {
+        report.inconclusive.push(InconclusiveIssue {
+            scenario: None,
+            reason: format!("invalid regression budget {max_percent}"),
+        });
+    }
+    if !allow_fixture_change && baseline.fixture != current.fixture {
+        report.incompatible.push(CompatibilityIssue {
+            scenario: None,
+            kind: CompatibilityIssueKind::FixtureMismatch,
+            detail: format!(
+                "baseline fixture {:?} differs from current fixture {:?}",
+                baseline.fixture, current.fixture
+            ),
+        });
+    }
+
+    let mut baseline_by_name: BTreeMap<&str, Vec<&ScenarioMeasurement>> = BTreeMap::new();
+    for scenario in &baseline.scenarios {
+        baseline_by_name
+            .entry(scenario.name.as_str())
+            .or_default()
+            .push(scenario);
+    }
+    let mut current_by_name: BTreeMap<&str, Vec<&ScenarioMeasurement>> = BTreeMap::new();
     for scenario in &current.scenarios {
-        let Some(previous) = baseline
-            .scenarios
-            .iter()
-            .find(|candidate| candidate.name == scenario.name && candidate.unit == scenario.unit)
-        else {
-            continue;
-        };
-        if previous.p95 <= 0.0 {
-            continue;
-        }
-        let limit = previous.p95 * (1.0 + max_percent / 100.0);
-        if scenario.p95 > limit {
-            regressions.push(Regression {
-                scenario: scenario.name.clone(),
-                baseline_p95: previous.p95.round() as u64,
-                current_p95: scenario.p95.round() as u64,
+        current_by_name
+            .entry(scenario.name.as_str())
+            .or_default()
+            .push(scenario);
+    }
+    for (name, scenarios) in &baseline_by_name {
+        if scenarios.len() > 1 {
+            report.incompatible.push(CompatibilityIssue {
+                scenario: Some((*name).to_string()),
+                kind: CompatibilityIssueKind::DuplicateBaseline,
+                detail: format!("{} baseline records share this name", scenarios.len()),
             });
         }
     }
-    regressions
+    for (name, scenarios) in &current_by_name {
+        if scenarios.len() > 1 {
+            report.incompatible.push(CompatibilityIssue {
+                scenario: Some((*name).to_string()),
+                kind: CompatibilityIssueKind::DuplicateCurrent,
+                detail: format!("{} current records share this name", scenarios.len()),
+            });
+        }
+    }
+
+    for (name, previous) in &baseline_by_name {
+        let Some(current_records) = current_by_name.get(name) else {
+            report.missing_scenarios.push((*name).to_string());
+            continue;
+        };
+        if previous.len() != 1 || current_records.len() != 1 {
+            continue;
+        }
+        let previous = previous[0];
+        let current = current_records[0];
+        if previous.unit != current.unit {
+            report.incompatible.push(CompatibilityIssue {
+                scenario: Some((*name).to_string()),
+                kind: CompatibilityIssueKind::UnitMismatch,
+                detail: format!(
+                    "baseline unit {:?} differs from current unit {:?}",
+                    previous.unit, current.unit
+                ),
+            });
+            continue;
+        }
+        let mut valid = true;
+        if previous.samples < MIN_SAMPLES {
+            report.inconclusive.push(InconclusiveIssue {
+                scenario: Some((*name).to_string()),
+                reason: format!(
+                    "baseline has {} samples (minimum {MIN_SAMPLES})",
+                    previous.samples
+                ),
+            });
+            valid = false;
+        }
+        if current.samples < MIN_SAMPLES {
+            report.inconclusive.push(InconclusiveIssue {
+                scenario: Some((*name).to_string()),
+                reason: format!(
+                    "current has {} samples (minimum {MIN_SAMPLES})",
+                    current.samples
+                ),
+            });
+            valid = false;
+        }
+        if !valid_measurement(previous) {
+            report.inconclusive.push(InconclusiveIssue {
+                scenario: Some((*name).to_string()),
+                reason: format!(
+                    "invalid baseline p50/p95 ({}, {})",
+                    previous.p50, previous.p95
+                ),
+            });
+            valid = false;
+        }
+        if !valid_measurement(current) {
+            report.inconclusive.push(InconclusiveIssue {
+                scenario: Some((*name).to_string()),
+                reason: format!("invalid current p50/p95 ({}, {})", current.p50, current.p95),
+            });
+            valid = false;
+        }
+        if !valid {
+            continue;
+        }
+        report.matched_scenarios.push((*name).to_string());
+        let limit = previous.p95 * (1.0 + max_percent / 100.0);
+        if current.p95 > limit {
+            report.regressions.push(Regression {
+                scenario: (*name).to_string(),
+                baseline_p95: previous.p95.round() as u64,
+                current_p95: current.p95.round() as u64,
+            });
+        }
+    }
+    for name in current_by_name.keys() {
+        if !baseline_by_name.contains_key(name) {
+            report.new_scenarios.push((*name).to_string());
+        }
+    }
+
+    report.status = if !report.incompatible.is_empty()
+        || !report.missing_scenarios.is_empty()
+        || !report.regressions.is_empty()
+    {
+        ComparisonStatus::Fail
+    } else if !report.inconclusive.is_empty() {
+        ComparisonStatus::Inconclusive
+    } else if !report.new_scenarios.is_empty() {
+        ComparisonStatus::NeedsBaseline
+    } else {
+        ComparisonStatus::Pass
+    };
+    report
+}
+
+fn valid_measurement(scenario: &ScenarioMeasurement) -> bool {
+    scenario.p50.is_finite()
+        && scenario.p95.is_finite()
+        && scenario.p50 >= 0.0
+        && scenario.p95 > 0.0
+        && scenario.p50 <= scenario.p95
 }
 
 pub fn write_artifact(path: &Path, artifact: &BenchmarkArtifact) -> io::Result<()> {
