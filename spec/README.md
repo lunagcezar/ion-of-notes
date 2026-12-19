@@ -382,7 +382,7 @@ Status vocabulary:
 | [369](spec-369-scheduled-performance-benchmarks.md) | Scheduled performance benchmarks with artifacts and regression tracking | implemented | Periodic job, JSON artifacts, thresholds |
 | [370](spec-370-incremental-json-history.md) | Incremental JSON history persistence | implemented | Per-version incremental JSON layout and migration |
 | [371](spec-371-awareness-deltas-and-coalescing.md) | Awareness deltas and coalesced updates | implemented | Delta protocol and coalesced cursor broadcasts |
-| [372](spec-372-deep-snapshot-publication.md) | Snapshot publication without deep workspace/collaboration clone | plan | Measured publication sharing via CoW |
+| [372](spec-372-deep-snapshot-publication.md) | Snapshot publication without deep workspace/collaboration clone | implemented | Measured publication sharing via CoW |
 | [373](spec-373-per-workspace-write-coordination.md) | Per-workspace write coordination and mutex reduction | plan | Measure first, bounded write coordination decision |
 | [374](spec-374-extract-auth-and-webhook-services.md) | Extract AuthService and WebhookService from WorkspaceServer | plan | Behavior-preserving service extraction |
 | [375](spec-375-domain-events-remaining-families.md) | Route remaining mutation families through DomainEvent | plan | Block/database/share event coverage |

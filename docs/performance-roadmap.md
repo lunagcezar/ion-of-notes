@@ -487,3 +487,8 @@ environment, recorded with commit, configuration and concurrency):
 
 The weekly/manual `.github/workflows/performance.yml` runs the release `tests/bench_report.rs` opt-in benchmark and uploads `target/bench/artifact.json` (schema 1: commit, Rust version, OS/arch, profile and per-scenario p50/p95/samples/bytes). Compare a run against a stored artifact with `benchmark::compare_artifacts` and optional `ION_OF_NOTES_BENCH_BASELINE` / `ION_OF_NOTES_BENCH_MAX_REGRESSION` (default 25%); a missing baseline records a first artifact without failing. The heavy job is not part of per-PR CI.
 
+
+## 10. Snapshot publication (spec-372)
+
+Published `WorkspaceSnapshot` values are immutable `Arc` pairs. Workspace pages are copy-on-write (`Page` wraps an `Arc`), block payloads and history snapshots are shared arcs, so preparing the next version shares unchanged page/block/history data instead of deep-copying them; only metadata handles are collected. `tests/snapshot_publication.rs` verifies a published snapshot remains unchanged after a later page edit and repeated reads share the same `Arc` pointers. Measure write-path p95 with `tests/perf.rs` before changing the publication representation further.
+
