@@ -418,7 +418,10 @@ Current state:
   (specs 044/045); it remembers the private session token, connects and runs
   CRUD/member-directory work in the background and restores the session on
   startup (specs 055, 132, 251-252); local mode remains the default;
-- optional Resend email notifications/digests and browser Web Push run on the
+- The browser UI at `/app` is a same-origin DOM client over the shared
+  `/api/v2` contract and core validation modules (ADR-020); egui is not
+  compiled to WebAssembly and no WebView wrapper is used.
+- email notifications/digests and browser Web Push run on the
   authenticated server behind explicit configuration (specs 186-208);
 - `GET /api/realtime` returns the realtime contract as data; the embedded
   browser UI is served at `/app` with mobile preferences and Web Push

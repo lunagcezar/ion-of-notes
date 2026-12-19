@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 353: Record ADR-020 for the DOM/shared-contract `/app` strategy and add architecture guards against desktop imports, external origins, inline scripts, HTML string injection or WASM in the browser UI.
+
 - Spec 352: Record ADR-021 (native browser video streaming, no server transcoding) and add the authenticated range-capable `GET /api/v2/media/blob/{id}` stream endpoint for validated MP4/WebM blobs.
 
 - Spec 351: Add video media validation/naming (MP4/WebM, 50 MB) with blob-reference storage through the existing upload directory and quota, keeping video bytes out of workspace snapshots.

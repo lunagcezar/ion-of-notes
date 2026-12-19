@@ -132,7 +132,7 @@ flowchart TD
 | `docs/unknowns.md` | everyone | Open reconstruction questions and their status |
 | `docs/security-assurance.md` | maintainers, operators | Security/privacy assurance register and release gate evidence |
 | `docs/research-spellcheck-and-email.md` | contributors | Spellcheck engine and Resend research notes and follow-ups |
-| `docs/adr-001..018` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon and desktop-lifecycle decisions |
+| `docs/adr-001..021` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI and media decisions |
 | `scripts/README.md` | contributors, agents | Reusable link/Mermaid/table/test/quality checks |
 | `spec/README.md` | everyone | Spec index, status, and the SDD lifecycle |
 | `CHANGELOG.md` | everyone | What changed, in what spec, with verification notes |

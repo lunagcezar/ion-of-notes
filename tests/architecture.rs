@@ -120,6 +120,51 @@ fn transition_rules_and_presentation_are_separated() {
 }
 
 #[test]
+fn browser_ui_stays_dom_based_and_server_web_is_desktop_free() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    check_sources(&root.join("src/server/web"), &|path, source| {
+        for line in source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+        {
+            for forbidden in ["egui::", "eframe::", "crate::ui"] {
+                assert!(
+                    !line.contains(forbidden),
+                    "{} refers to {forbidden}",
+                    path.display()
+                );
+            }
+        }
+    });
+    for asset in ["app.html", "app.js", "app.css"] {
+        let source = std::fs::read_to_string(root.join("src/server/web/assets").join(asset))
+            .unwrap()
+            .replace("http://127.0.0.1:8787", "");
+        assert!(
+            !source.contains("https://"),
+            "{asset} has an external origin"
+        );
+        assert!(
+            !source.contains("http://"),
+            "{asset} has an external origin"
+        );
+        assert!(!source.contains(".wasm"), "{asset} loads WASM");
+        assert!(
+            !source.contains("innerHTML"),
+            "{asset} injects HTML strings"
+        );
+    }
+    let html = std::fs::read_to_string(root.join("src/server/web/assets/app.html")).unwrap();
+    for line in html.lines().filter(|line| line.contains("<script")) {
+        assert!(line.contains("src=\"/"), "inline script in /app: {line}");
+    }
+    let adr = std::fs::read_to_string(root.join("docs/adr-020-web-ui-strategy.md")).unwrap();
+    assert!(adr.contains("DOM-based client"));
+    let index = std::fs::read_to_string(root.join("docs/index.md")).unwrap();
+    assert!(index.contains("docs/adr-001..021"));
+}
+
+#[test]
 fn transition_integration_consumes_departure_readiness() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/transition");
     let integration = std::fs::read_to_string(root.join("mod.rs")).unwrap();
