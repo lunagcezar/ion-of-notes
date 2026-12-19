@@ -74,6 +74,51 @@ CREATE TABLE IF NOT EXISTS email_verified (
 );
 ";
 
+/// Ordered PostgreSQL migration runner (spec-365). The schema version is
+/// guarded by an advisory transaction lock so concurrent startups serialize.
+fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
+    let mut transaction = client.transaction().map_err(io::Error::other)?;
+    transaction
+        .batch_execute("SELECT pg_advisory_xact_lock(4242424242);")
+        .map_err(io::Error::other)?;
+    transaction
+        .batch_execute(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                description TEXT NOT NULL,
+                applied_at TEXT NOT NULL
+            );",
+        )
+        .map_err(io::Error::other)?;
+    let current: i32 = transaction
+        .query_one(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            &[],
+        )
+        .map_err(io::Error::other)?
+        .get(0);
+    let latest = 1i32;
+    if current > latest {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("database schema version {current} is newer than supported version {latest}"),
+        ));
+    }
+    if current < 1 {
+        transaction
+            .batch_execute(SCHEMA)
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3)",
+                &[&1i32, &"baseline schema", &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
+    transaction.commit().map_err(io::Error::other)
+}
+
 /// PostgreSQL implementation of the persistence and auth ports.
 #[derive(Clone)]
 pub struct PostgresStore {
@@ -146,7 +191,7 @@ impl PostgresStore {
         });
         {
             let mut client = pool.checkout()?;
-            client.batch_execute(SCHEMA).map_err(io::Error::other)?;
+            apply_postgres_migrations(&mut client)?;
         }
         let _ = url;
         Ok(Self { pool })

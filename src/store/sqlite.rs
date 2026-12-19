@@ -611,12 +611,15 @@ impl std::fmt::Debug for SqliteStore {
     }
 }
 
-/// Apply pragmas and schema, retrying while another instance is switching the
-/// journal mode or creating the initial tables.
-fn configure_connection(connection: &Connection) -> io::Result<()> {
-    const SCHEMA: &str = "PRAGMA journal_mode = WAL;
-         PRAGMA busy_timeout = 5000;
-         PRAGMA foreign_keys = ON;
+/// Apply pragmas and versioned schema migrations, retrying while another
+/// instance is switching the journal mode or creating the initial tables.
+fn configure_connection(connection: &mut Connection) -> io::Result<()> {
+    connection
+        .execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;",
+        )
+        .map_err(io::Error::other)?;
+    const SCHEMA: &str = "
          CREATE TABLE IF NOT EXISTS workspace (
              id INTEGER PRIMARY KEY CHECK (id = 1),
              json TEXT NOT NULL,
@@ -693,17 +696,70 @@ fn configure_connection(connection: &Connection) -> io::Result<()> {
              email TEXT PRIMARY KEY
          );";
     for attempt in 0..50 {
-        match connection.execute_batch(SCHEMA) {
+        match apply_sqlite_migrations(connection, &[(1, "baseline schema", SCHEMA)]) {
             Ok(()) => return Ok(()),
-            Err(rusqlite::Error::SqliteFailure(error, _))
-                if error.code == rusqlite::ErrorCode::DatabaseBusy && attempt < 49 =>
-            {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock && attempt < 49 => {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            Err(error) => return Err(io::Error::other(error)),
+            Err(error) if error.to_string().contains("database is locked") && attempt < 49 => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => return Err(error),
         }
     }
     Err(io::Error::other("SQLite schema setup kept returning busy"))
+}
+
+fn apply_sqlite_migrations(
+    connection: &mut Connection,
+    migrations: &[(u32, &str, &str)],
+) -> io::Result<()> {
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| {
+            if error.to_string().contains("locked") {
+                io::Error::from(io::ErrorKind::WouldBlock)
+            } else {
+                io::Error::other(error)
+            }
+        })?;
+    transaction
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                description TEXT NOT NULL,
+                applied_at TEXT NOT NULL
+            );",
+        )
+        .map_err(io::Error::other)?;
+    let current: u32 = transaction
+        .query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(io::Error::other)?;
+    let latest = migrations.iter().map(|entry| entry.0).max().unwrap_or(0);
+    if current > latest {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("database schema version {current} is newer than supported version {latest}"),
+        ));
+    }
+    let now = now_iso();
+    for (version, description, sql) in migrations {
+        if *version > current {
+            transaction.execute_batch(sql).map_err(io::Error::other)?;
+            transaction
+                .execute(
+                    "INSERT INTO schema_migrations (version, description, applied_at)
+                     VALUES (?1, ?2, ?3)",
+                    params![version, description, now],
+                )
+                .map_err(io::Error::other)?;
+        }
+    }
+    transaction.commit().map_err(io::Error::other)
 }
 
 impl SqliteStore {
@@ -721,7 +777,7 @@ impl SqliteStore {
         connection
             .busy_timeout(Duration::from_secs(5))
             .map_err(io::Error::other)?;
-        configure_connection(&connection)?;
+        configure_connection(&mut connection)?;
         migrate_legacy(&mut connection)?;
         migrate_blocks(&mut connection)?;
         Ok(Self {

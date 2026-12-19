@@ -153,3 +153,8 @@ on a schedule and record the date.
   still a single-node store.
 - A future PostgreSQL adapter should preserve the `SnapshotStore` transaction
   boundary and the `WorkspaceStore`/`CollabStore` ports.
+
+## Versioned schema migrations (spec-365)
+
+SQLite and PostgreSQL open through an ordered migration ledger (schema_migrations). Legacy databases created by the earlier idempotent CREATE TABLE IF NOT EXISTS schema are upgraded in place without data loss and marked version 1; concurrent startup serializes through an immediate SQLite transaction or a PostgreSQL advisory transaction lock. A database reporting a version newer than the binary supports fails closed. The CI adapter job runs the opt-in PostgreSQL and Redis integration tests against disposable service containers.
+
