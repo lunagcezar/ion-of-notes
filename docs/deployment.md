@@ -428,3 +428,10 @@ best effort. [Web Push on iOS and iPadOS](https://webkit.org/blog/13878/web-push
 
 The optional PostgreSQL and Redis adapters use a bounded lazy pool (src/store/pool.rs) instead of a single mutex-wrapped connection. Configure ION_OF_NOTES_POSTGRES_POOL_SIZE or ION_OF_NOTES_REDIS_POOL_SIZE (1-64, default 8); acquisition waits at most 5 seconds and returns a typed timeout error. Docker is available locally for opt-in integration tests (	ests/postgres_store.rs, 	ests/redis_limits.rs).
 
+
+## Release preflight and backup/restore rehearsal (spec-367)
+
+Before a production rollout run the configuration preflight (ops::preflight_config) and require explicit owner credentials, an HTTPS public URL (loopback HTTP only for local development), valid optional email settings and IP-only trusted proxies. The checklist includes secrets files, TLS/reverse proxy, /ready and /metrics, and the adapter integration CI job.
+
+For SQLite, ops::backup_sqlite creates a consistent backup with VACUUM INTO (never overwriting) and ops::restore_sqlite verifies integrity before restoring to a fresh path; rehearse backup and restore as exercised by `tests/release.rs`: workspace pages, accounts, sessions and history must match and edits after restore must persist. See `docs/persistence-integrity.md`.
+

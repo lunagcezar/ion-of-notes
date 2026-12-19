@@ -377,7 +377,7 @@ Status vocabulary:
 | [364](spec-364-postgresql-and-redis-connection-pools.md) | Connection pooling for PostgreSQL and Redis adapters | implemented | Bounded pools, timeouts, concurrency tests |
 | [365](spec-365-versioned-schema-migrations-and-adapter-ci.md) | Versioned schema migrations and adapter CI matrix | implemented | SQLite/PostgreSQL migrations, Docker CI services |
 | [366](spec-366-postgresql-incremental-history.md) | PostgreSQL incremental page history parity | implemented | Normalized version rows, migration, prune |
-| [367](spec-367-release-readiness-and-backup-rehearsal.md) | Release readiness and backup/restore rehearsal automation | plan | Preflight checks and executable restore rehearsal |
+| [367](spec-367-release-readiness-and-backup-rehearsal.md) | Release readiness and backup/restore rehearsal automation | implemented | Preflight checks and executable restore rehearsal |
 | [368](spec-368-multi-process-crash-recovery.md) | Multi-process crash recovery and concurrent writer suite | plan | Child-process crash/kill durability tests |
 | [369](spec-369-scheduled-performance-benchmarks.md) | Scheduled performance benchmarks with artifacts and regression tracking | plan | Periodic job, JSON artifacts, thresholds |
 | [370](spec-370-incremental-json-history.md) | Incremental JSON history persistence | plan | Per-version incremental JSON layout and migration |

@@ -32,6 +32,7 @@ mod lock;
 pub mod media;
 pub mod model;
 pub mod ollama;
+pub mod ops;
 pub mod remote;
 #[cfg(feature = "desktop")]
 pub mod screenshot;
