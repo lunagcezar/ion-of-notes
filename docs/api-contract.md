@@ -859,3 +859,8 @@ Sync after cursor 4:
 }
 ```
 
+
+## Awareness deltas (spec-371)
+
+The first awareness update for a newly joined session sends a full `awareness` snapshot. Later cursor/selection updates send `awareness_delta { updated, removed }`; rapid updates can coalesce per session to the latest cursor and leave emits a delta removal. The server filters updated entries by page access per connection and the desktop client merges deltas into its remote awareness map.
+

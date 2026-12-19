@@ -52,6 +52,11 @@ pub enum ServerMessage {
     Awareness {
         members: Vec<Awareness>,
     },
+    /// Incremental update after the initial snapshot (spec-371).
+    AwarenessDelta {
+        updated: Vec<Awareness>,
+        removed: Vec<String>,
+    },
     Pong,
     Error {
         code: String,
@@ -156,20 +161,81 @@ impl RealtimeHub {
         self.publish_presence();
     }
 
-    /// Remove a participant and broadcast the new presence/awareness lists.
+    /// Remove a participant and broadcast the new presence/awareness state.
     pub fn leave(&self, session_id: &str) {
         self.presence.lock_or_log().remove(session_id);
-        self.awareness.lock_or_log().remove(session_id);
+        let removed = self.awareness.lock_or_log().remove(session_id).is_some();
         self.publish_presence();
-        self.publish_awareness();
+        if removed {
+            let _ = self.sender.send(ServerMessage::AwarenessDelta {
+                updated: Vec::new(),
+                removed: vec![session_id.to_string()],
+            });
+        }
     }
 
-    /// Store one participant's cursor/selection and broadcast the list.
+    /// Store one participant's cursor/selection. New sessions get a full
+    /// snapshot; subsequent cursor moves broadcast only that participant.
     pub fn update_awareness(&self, awareness: Awareness) {
-        self.awareness
-            .lock_or_log()
-            .insert(awareness.session_id.clone(), awareness);
-        self.publish_awareness();
+        let mut map = self.awareness.lock_or_log();
+        let existed = map
+            .insert(awareness.session_id.clone(), awareness.clone())
+            .is_some();
+        let members = if existed {
+            None
+        } else {
+            Some(map.values().cloned().collect::<Vec<_>>())
+        };
+        drop(map);
+        match members {
+            Some(members) => {
+                let _ = self.sender.send(ServerMessage::Awareness { members });
+            }
+            None => {
+                let _ = self.sender.send(ServerMessage::AwarenessDelta {
+                    updated: vec![awareness],
+                    removed: Vec::new(),
+                });
+            }
+        }
+    }
+
+    /// Coalesce rapid awareness updates for a frame/tick: keep only the latest
+    /// update per session and broadcast one delta (or a snapshot on new join).
+    pub fn update_awareness_batch(&self, updates: Vec<Awareness>) {
+        let mut latest: BTreeMap<String, Awareness> = BTreeMap::new();
+        for update in updates {
+            latest.insert(update.session_id.clone(), update);
+        }
+        if latest.is_empty() {
+            return;
+        }
+        let mut map = self.awareness.lock_or_log();
+        let mut new_sessions = Vec::new();
+        let mut changed = Vec::new();
+        for (session_id, awareness) in latest {
+            if map.insert(session_id, awareness.clone()).is_none() {
+                new_sessions.push(awareness.clone());
+            }
+            changed.push(awareness);
+        }
+        let full = if new_sessions.is_empty() {
+            None
+        } else {
+            Some(map.values().cloned().collect::<Vec<_>>())
+        };
+        drop(map);
+        match full {
+            Some(members) => {
+                let _ = self.sender.send(ServerMessage::Awareness { members });
+            }
+            None => {
+                let _ = self.sender.send(ServerMessage::AwarenessDelta {
+                    updated: changed,
+                    removed: Vec::new(),
+                });
+            }
+        }
     }
 
     /// Current cursor/selection awareness, ordered by session id.
@@ -185,10 +251,5 @@ impl RealtimeHub {
     fn publish_presence(&self) {
         let members = self.members();
         let _ = self.sender.send(ServerMessage::Presence { members });
-    }
-
-    fn publish_awareness(&self) {
-        let members = self.awareness();
-        let _ = self.sender.send(ServerMessage::Awareness { members });
     }
 }

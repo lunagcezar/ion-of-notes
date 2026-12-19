@@ -726,6 +726,19 @@ impl IonOfNotesApp {
                             .collect(),
                     );
                 }
+                ServerMessage::AwarenessDelta { updated, removed } => {
+                    let mut members: Vec<Awareness> =
+                        (*self.collaboration.remote_awareness).clone();
+                    members.retain(|member| !removed.contains(&member.session_id));
+                    for awareness in updated {
+                        if awareness.session_id == self.collaboration.session {
+                            continue;
+                        }
+                        members.retain(|member| member.session_id != awareness.session_id);
+                        members.push(awareness);
+                    }
+                    self.collaboration.remote_awareness = Arc::new(members);
+                }
                 ServerMessage::CommentCreated {
                     page_id,
                     actor,

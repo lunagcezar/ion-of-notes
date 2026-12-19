@@ -382,6 +382,18 @@ async fn message_visible(
                 .collect();
             return (!members.is_empty()).then_some(ServerMessage::Awareness { members });
         }
+        ServerMessage::AwarenessDelta { .. } => {
+            let guard = server.lock_or_log();
+            let ServerMessage::AwarenessDelta { updated, removed } = message else {
+                return None;
+            };
+            let updated: Vec<_> = updated
+                .into_iter()
+                .filter(|awareness| guard.can_read_page(connection, &awareness.page_id))
+                .collect();
+            return (!updated.is_empty() || !removed.is_empty())
+                .then_some(ServerMessage::AwarenessDelta { updated, removed });
+        }
         ServerMessage::Ready { .. }
         | ServerMessage::Resync { .. }
         | ServerMessage::Presence { .. }

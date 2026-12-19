@@ -420,3 +420,54 @@ async fn websocket_ticket_is_single_use_and_query_tokens_are_rejected() {
 
     handle.abort();
 }
+
+#[test]
+fn awareness_updates_use_deltas_and_coalesce_rapid_moves() {
+    let hub = RealtimeHub::new(16);
+    let mut receiver = hub.subscribe();
+    let cursor = |index| Awareness {
+        session_id: "s1".to_string(),
+        member_id: "m-owner".to_string(),
+        name: "Workspace Owner".to_string(),
+        color: "#4C8BF5".to_string(),
+        page_id: "p-home".to_string(),
+        block_id: "p-home-b0".to_string(),
+        index,
+        selection_end: None,
+    };
+    hub.update_awareness(cursor(1));
+    match receiver.try_recv().unwrap() {
+        ServerMessage::Awareness { members } => assert_eq!(members.len(), 1),
+        other => panic!("first update is a snapshot: {other:?}"),
+    }
+    hub.update_awareness(cursor(2));
+    match receiver.try_recv().unwrap() {
+        ServerMessage::AwarenessDelta { updated, removed } => {
+            assert_eq!(updated.len(), 1);
+            assert_eq!(updated[0].index, 2);
+            assert!(removed.is_empty());
+        }
+        other => panic!("subsequent update is a delta: {other:?}"),
+    }
+    hub.update_awareness_batch(vec![cursor(3), cursor(4), cursor(5)]);
+    match receiver.try_recv().unwrap() {
+        ServerMessage::AwarenessDelta { updated, removed } => {
+            assert_eq!(updated.len(), 1, "rapid moves coalesce to one entry");
+            assert_eq!(updated[0].index, 5);
+            assert!(removed.is_empty());
+        }
+        other => panic!("coalesced delta expected: {other:?}"),
+    }
+    hub.leave("s1");
+    match receiver.try_recv().unwrap() {
+        ServerMessage::Presence { .. } => {}
+        other => panic!("presence on leave: {other:?}"),
+    }
+    match receiver.try_recv().unwrap() {
+        ServerMessage::AwarenessDelta { updated, removed } => {
+            assert!(updated.is_empty());
+            assert_eq!(removed, vec!["s1".to_string()]);
+        }
+        other => panic!("removal delta expected: {other:?}"),
+    }
+}
