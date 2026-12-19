@@ -679,6 +679,8 @@ eo:
   ui_connection_change_canceled_your_current_workspace_is_still_open: "Ŝanĝo de konekto nuligita. Via nuna laborspaco restas malfermita."
 
   ui_retry_catalog_save: "Reprovi konservi la katalogon"
+  ui_page_moved: "Paĝo movita."
+  ui_a_page_cannot_be_moved_under_itself_or_its_descendants: "Paĝo ne povas esti movita sub sin mem aŭ sub siajn idojn."
   ui_the_server_is_busy_try_again: "La servilo estas okupita. Reprovi."
   ui_rename: "Renomi"
   ui_save_name: "Konservi nomon"
@@ -746,3 +748,4 @@ eo:
 "Saving before changing workspace…": "Konservante antaŭ ŝanĝi laborspacon…"
 
 "Changing workspace…": "Ŝanĝante laborspacon…"
+

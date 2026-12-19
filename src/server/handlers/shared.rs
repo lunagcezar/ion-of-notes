@@ -116,6 +116,42 @@ impl WorkspaceServer {
                     Err(error) => Err(use_case_error(error)),
                 }
             }
+            (Method::Post, _) if path.starts_with("/api/v2/pages/") && path.ends_with("/move") => {
+                let Some(id) = path
+                    .strip_prefix("/api/v2/pages/")
+                    .and_then(|rest| rest.strip_suffix("/move"))
+                else {
+                    return Ok(None);
+                };
+                if id.is_empty() || id.contains('/') {
+                    return Ok(None);
+                }
+                if !self.can_access_resource(connection, Some(id), ResourceAccess::Write) {
+                    return Err(HandlerError::restricted(
+                        "write access to this page is not allowed",
+                        id,
+                        "write",
+                    ));
+                }
+                #[derive(serde::Deserialize)]
+                struct MovePageInput {
+                    parent: Option<String>,
+                }
+                let input: MovePageInput = body(request)?;
+                if let Some(parent) = input.parent.as_deref()
+                    && !self.can_access_resource(connection, Some(parent), ResourceAccess::Write)
+                {
+                    return Err(HandlerError::restricted(
+                        "write access to the destination page is not allowed",
+                        parent,
+                        "write",
+                    ));
+                }
+                match usecases::move_page(self, id, input.parent.as_deref()) {
+                    Ok(page) => ok(json(200, Envelope::ok(page))),
+                    Err(error) => Err(use_case_error(error)),
+                }
+            }
             (Method::Put, "/api/v2/shares") => {
                 let share: crate::collab::Share = body(request)?;
                 match set_share(self, share) {

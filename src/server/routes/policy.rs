@@ -546,6 +546,16 @@ pub const ROUTES: &[RoutePolicy] = &[
         page_scoped: false,
     },
     RoutePolicy {
+        methods: &[Method::Post],
+        path: "/api/v2/pages/",
+        kind: MatchKind::Prefix,
+        suffix: Some("/move"),
+        capability: Capability::UpdateContent,
+        block_limit: BlockLimit::None,
+        owner_only: false,
+        page_scoped: false,
+    },
+    RoutePolicy {
         methods: &[Method::Patch],
         path: "/api/v2/pages/",
         kind: MatchKind::Prefix,

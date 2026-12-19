@@ -679,6 +679,8 @@ en:
   ui_connection_change_canceled_your_current_workspace_is_still_open: "Connection change canceled. Your current workspace is still open."
 
   ui_retry_catalog_save: "Retry catalog save"
+  ui_page_moved: "Page moved."
+  ui_a_page_cannot_be_moved_under_itself_or_its_descendants: "A page cannot be moved under itself or its descendants."
   ui_the_server_is_busy_try_again: "The server is busy. Try again."
   ui_rename: "Rename"
   ui_save_name: "Save name"
@@ -746,3 +748,4 @@ en:
 "Saving before changing workspace…": "Saving before changing workspace…"
 
 "Changing workspace…": "Changing workspace…"
+

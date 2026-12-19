@@ -106,6 +106,52 @@ pub(in crate::server) fn update_page(
     Ok(page)
 }
 
+/// Move a page under a new parent (or root), rejecting cycles and unknown
+/// destinations; records a version and persists the updated tree.
+pub(in crate::server) fn move_page(
+    server: &mut WorkspaceServer,
+    id: &str,
+    parent: Option<&str>,
+) -> Result<Page, UseCaseError> {
+    let Some(existing) = server.workspace.page(id).cloned() else {
+        return Err(UseCaseError::NotFound("page not found".to_string()));
+    };
+    if let Some(parent_id) = parent {
+        if server.workspace.page(parent_id).is_none() {
+            return Err(UseCaseError::Invalid("unknown parent page".to_string()));
+        }
+        if parent_id == id
+            || server
+                .workspace
+                .subtree_ids(id)
+                .iter()
+                .any(|descendant| descendant == parent_id)
+        {
+            return Err(UseCaseError::Invalid(
+                "a page cannot be moved under itself or its descendants".to_string(),
+            ));
+        }
+    }
+    if !server.workspace.move_page(id, parent) {
+        return Err(UseCaseError::Invalid("could not move page".to_string()));
+    }
+    let moved = server
+        .workspace
+        .page(id)
+        .cloned()
+        .ok_or_else(|| UseCaseError::NotFound("page not found".to_string()))?;
+    let actor = server.current_actor();
+    let _ = existing;
+    server.collab.record_version(&moved, &actor);
+    server
+        .write(ChangeOp::Update, id)
+        .map_err(|error| UseCaseError::Storage(error.to_string()))?;
+    server.notify(DomainEvent::PageContentUpdated {
+        page_id: id.to_string(),
+    });
+    Ok(moved)
+}
+
 /// Delete a page, its descendants and emit the event.
 pub(in crate::server) fn delete_page(
     server: &mut WorkspaceServer,

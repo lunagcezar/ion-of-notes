@@ -57,6 +57,57 @@ fn create_database(server: &mut WorkspaceServer, page_id: &str) -> String {
 }
 
 #[test]
+fn page_move_reparents_checks_cycles_and_destination_write_access() {
+    let mut server = WorkspaceServer::new(Workspace::seed("move-tests"));
+    let cycle = server.handle(&v2_request(
+        Method::Post,
+        "/api/v2/pages/p-projects/move",
+        Some(serde_json::json!({ "parent": "p-tasks" }).to_string()),
+    ));
+    assert_eq!(cycle.status, 400, "{}", cycle.body);
+    assert_eq!(server.workspace.page("p-projects").unwrap().parent, None);
+
+    let response = server.handle(&v2_request(
+        Method::Post,
+        "/api/v2/pages/p-tasks/move",
+        Some(serde_json::json!({ "parent": "p-home" }).to_string()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let moved: ion_of_notes::model::Page = data(&response);
+    assert_eq!(moved.parent.as_deref(), Some("p-home"));
+    let page = server.workspace.page("p-tasks").expect("moved page");
+    assert_eq!(page.parent.as_deref(), Some("p-home"));
+    assert!(
+        server
+            .workspace
+            .breadcrumbs("p-tasks")
+            .iter()
+            .any(|title| title == "Home")
+    );
+
+    let missing = server.handle(&v2_request(
+        Method::Post,
+        "/api/v2/pages/p-home/move",
+        Some(serde_json::json!({ "parent": "missing" }).to_string()),
+    ));
+    assert_eq!(missing.status, 400, "{}", missing.body);
+
+    let mut member = member_server();
+    let denied = member.handle(&v2_request_as(
+        "member-token",
+        Method::Post,
+        "/api/v2/pages/p-home/move",
+        Some(serde_json::json!({ "parent": "p-start" }).to_string()),
+    ));
+    assert_eq!(denied.status, 403, "{}", denied.body);
+    assert_eq!(
+        member.workspace.page("p-home").unwrap().parent,
+        None,
+        "denied move leaves the page unchanged"
+    );
+}
+
+#[test]
 fn database_cannot_move_to_a_page_without_write_access() {
     let mut server = member_server();
     let database_id = create_database(&mut server, "p-home");

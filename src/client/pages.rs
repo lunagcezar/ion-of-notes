@@ -122,6 +122,13 @@ impl<A: RequestTransport> Client<A> {
         self.call_v2(request)
     }
 
+    pub fn move_page_v2(&mut self, id: &str, parent: Option<&str>) -> Result<Page, ClientError> {
+        let body = serde_json::json!({ "parent": parent }).to_string();
+        let request =
+            self.v2_request(Method::Post, format!("/api/v2/pages/{id}/move"), Some(body))?;
+        self.call_v2(request)
+    }
+
     pub fn delete_page_v2(&mut self, id: &str) -> Result<Vec<String>, ClientError> {
         let request = self.v2_request(Method::Delete, format!("/api/v2/pages/{id}"), None)?;
         self.call_v2(request)

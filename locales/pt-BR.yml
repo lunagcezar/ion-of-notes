@@ -679,6 +679,8 @@ pt-BR:
   ui_connection_change_canceled_your_current_workspace_is_still_open: "Troca de conexão cancelada. Seu workspace continua aberto."
 
   ui_retry_catalog_save: "Tentar salvar o catálogo novamente"
+  ui_page_moved: "Página movida."
+  ui_a_page_cannot_be_moved_under_itself_or_its_descendants: "Uma página não pode ser movida para dentro dela mesma ou de suas subpáginas."
   ui_the_server_is_busy_try_again: "O servidor está ocupado. Tente novamente."
   ui_rename: "Renomear"
   ui_save_name: "Salvar nome"
@@ -746,3 +748,4 @@ pt-BR:
 "Saving before changing workspace…": "Salvando antes de trocar de workspace…"
 
 "Changing workspace…": "Trocando de workspace…"
+

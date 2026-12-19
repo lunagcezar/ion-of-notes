@@ -164,7 +164,29 @@ impl IonOfNotesApp {
                 self.workspace.restore_page(&id);
             }
             Command::MovePage { id, parent } => {
-                self.workspace.move_page(&id, parent.as_deref());
+                if self.remote.is_remote() {
+                    match self
+                        .session
+                        .client_mut()
+                        .move_page_v2(&id, parent.as_deref())
+                    {
+                        Ok(page) => {
+                            if let Some(slot) = self.workspace.page_mut(&id) {
+                                *slot = page.clone();
+                            }
+                            if let Some(slot) = self.last_committed.page_mut(&id) {
+                                *slot = page;
+                            }
+                            self.pending_reload = true;
+                            self.page_status = Some(crate::i18n::ui_text("Page moved."));
+                        }
+                        Err(error) => self.page_status = Some(error.to_string()),
+                    }
+                } else if !self.workspace.move_page(&id, parent.as_deref()) {
+                    self.page_status = Some(crate::i18n::ui_text(
+                        "A page cannot be moved under itself or its descendants.",
+                    ));
+                }
             }
             Command::Sidebar(SidebarCmd::ToggleExpand(id)) => {
                 let expanded = std::sync::Arc::make_mut(&mut self.expanded);

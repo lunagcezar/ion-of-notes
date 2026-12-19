@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 356: Add the authorized v2 page move endpoint with destination write checks and cycle rejection, and connect remote page-action moves through the client; document the operation in the API contract.
+
 - Spec 355: Complete local workspace deletion confirmation gating (trimmed exact-name match) and document the deliberate last-workspace safeguard and remote refusal.
 
 - Spec 354: Validate and normalize invitation messages in the shared invite flow and verify they are delivered in the invitation email body without control-character injection.

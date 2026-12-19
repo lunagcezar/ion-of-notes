@@ -390,6 +390,11 @@ v1 routes stay stable.
 
 ### 8.1.2 v2 authentication (implemented, spec-039)
 
+- `POST /api/v2/pages/{id}/move` with `{parent: string|null}` moves a page
+  (and its subtree) under the destination or root. Source and destination
+  write access are required; self/descendant cycles and unknown destinations
+  return `400 validation_error`; the move records a version and bumps the
+  workspace version.
 - `POST /api/v2/members/invitations` takes `{email, role, message?}`; the
   optional inviter message is limited to 1000 characters, control characters
   are rejected, line endings are normalized and the message is included in the
