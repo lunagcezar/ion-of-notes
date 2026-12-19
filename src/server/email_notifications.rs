@@ -1,6 +1,10 @@
-//! Optional Resend delivery of account notifications and digests.
+//! Optional email delivery of account notifications and digests (spec-347).
 
 use crate::auth::EmailTestStatus;
+use crate::email::{
+    DeliveryOutcome, EmailEnv, EmailMessage, EmailTransport, parse_email_config,
+    transport_from_config,
+};
 use crate::lock::LockExt;
 use crate::model::{CommentDto, Mention, RichText};
 use std::collections::HashSet;
@@ -225,37 +229,38 @@ impl WorkspaceServer {
     }
 }
 
-/// Enable server delivery when both sender settings are present.
-pub(in crate::server) fn configure_resend(server: &Arc<Mutex<WorkspaceServer>>) {
+fn send_email(
+    transport: &dyn EmailTransport,
+    recipient: &str,
+    idempotency_key: &str,
+    subject: &str,
+    text: &str,
+) -> DeliveryOutcome {
+    transport.send(&EmailMessage {
+        to: recipient.to_string(),
+        subject: subject.to_string(),
+        text: text.to_string(),
+        idempotency_key: idempotency_key.to_string(),
+    })
+}
+
+/// Enable server delivery when an explicit provider configuration is present.
+pub(in crate::server) fn configure_email(server: &Arc<Mutex<WorkspaceServer>>) {
     if !server.lock_or_log().requires_auth() {
         return;
     }
-    let key = std::env::var("RESEND_API_KEY").ok().or_else(|| {
-        let path = std::env::var_os("RESEND_API_KEY_FILE")?;
-        match crate::auth::read_password_file(std::path::Path::new(&path)) {
-            Ok(key) => Some(key),
-            Err(_) => {
-                tracing::warn!("could not read the configured email provider secret");
-                None
-            }
+    let config = match parse_email_config(&EmailEnv::from_process()) {
+        Ok(Some(config)) => config,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!("email delivery configuration is invalid: {error}");
+            return;
         }
-    });
-    let (Some(key), Ok(from)) = (key, std::env::var("ION_OF_NOTES_EMAIL_FROM")) else {
-        return;
     };
-    if key.trim().is_empty() || from.trim().is_empty() {
-        return;
-    }
+    let transport = transport_from_config(&config);
     let (sender, receiver) = mpsc::sync_channel::<NotificationEmail>(64);
     let workspace = Arc::downgrade(server);
     let worker = std::thread::Builder::new().name("ion-email-notifications".into()).spawn(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(8)))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .build()
-            .into();
-        let resend = Resend { agent, from, key };
         let mut check_at = std::time::Instant::now();
         loop {
             let Some(server) = workspace.upgrade() else {
@@ -282,14 +287,17 @@ pub(in crate::server) fn configure_resend(server: &Arc<Mutex<WorkspaceServer>>) 
                         let message = format!(
                             "{count} {pages} updated by others this week{scope}. Open your workspace to see the activity."
                         );
-                        let result = resend.send(
-                            &delivery.recipient, &delivery.idempotency_key,
-                            subject, &message,
+                        let result = send_email(
+                            transport.as_ref(),
+                            &delivery.recipient,
+                            &delivery.idempotency_key,
+                            subject,
+                            &message,
                         );
-                        if result != DeliveryResult::Accepted {
+                        if result != DeliveryOutcome::Accepted {
                             tracing::warn!("weekly digest email could not be sent");
                         }
-                        if result != DeliveryResult::Retry
+                        if result != DeliveryOutcome::Retry
                             && server.lock_or_log().complete_weekly_digest(&delivery).is_err()
                         {
                             tracing::warn!("weekly digest completion could not be saved");
@@ -333,14 +341,17 @@ pub(in crate::server) fn configure_resend(server: &Arc<Mutex<WorkspaceServer>>) 
             }
             match &notice.purpose {
                 EmailPurpose::Test(_) => {
-                    let outcome = resend.send(
-                        &notice.recipient, &notice.idempotency_key, "Your ion-of-notes test email",
+                    let outcome = send_email(
+                        transport.as_ref(),
+                        &notice.recipient,
+                        &notice.idempotency_key,
+                        "Your ion-of-notes test email",
                         "This is the test email you requested from your notification settings.",
                     );
                     notice.finish_test(match outcome {
-                        DeliveryResult::Accepted => EmailTestStatus::Accepted,
-                        DeliveryResult::Retry => EmailTestStatus::Unconfirmed,
-                        DeliveryResult::Rejected => EmailTestStatus::Rejected,
+                        DeliveryOutcome::Accepted => EmailTestStatus::Accepted,
+                        DeliveryOutcome::Retry => EmailTestStatus::Unconfirmed,
+                        DeliveryOutcome::Rejected => EmailTestStatus::Rejected,
                     });
                 }
                 EmailPurpose::Invitation { token, message, workspace } => {
@@ -351,17 +362,26 @@ pub(in crate::server) fn configure_resend(server: &Arc<Mutex<WorkspaceServer>>) 
                         text.push_str("\n\nMessage from the inviter\n");
                         text.push_str(message);
                     }
-                    if resend.send(
-                        &notice.recipient, &notice.idempotency_key, "Your ion-of-notes workspace invitation", &text,
-                    ) != DeliveryResult::Accepted {
+                    if send_email(
+                        transport.as_ref(),
+                        &notice.recipient,
+                        &notice.idempotency_key,
+                        "Your ion-of-notes workspace invitation",
+                        &text,
+                    ) != DeliveryOutcome::Accepted
+                    {
                         tracing::warn!("workspace invitation email could not be sent");
                     }
                 }
                 EmailPurpose::Comment { .. } => {
-                    if resend.send(
-                        &notice.recipient, &notice.idempotency_key, "New activity in ion-of-notes",
+                    if send_email(
+                        transport.as_ref(),
+                        &notice.recipient,
+                        &notice.idempotency_key,
+                        "New activity in ion-of-notes",
                         "You were mentioned or received a reply. Open your workspace to see the discussion.",
-                    ) != DeliveryResult::Accepted {
+                    ) != DeliveryOutcome::Accepted
+                    {
                         tracing::warn!("comment notification email could not be sent");
                     }
                 }
@@ -372,45 +392,5 @@ pub(in crate::server) fn configure_resend(server: &Arc<Mutex<WorkspaceServer>>) 
         server.lock_or_log().set_notification_email_queue(sender);
     } else {
         tracing::warn!("could not start email notification delivery");
-    }
-}
-
-#[derive(PartialEq, Eq)]
-enum DeliveryResult {
-    Accepted,
-    Retry,
-    Rejected,
-}
-
-struct Resend {
-    agent: ureq::Agent,
-    from: String,
-    key: String,
-}
-
-impl Resend {
-    fn send(&self, recipient: &str, key: &str, subject: &str, message: &str) -> DeliveryResult {
-        let body = serde_json::json!({
-            "from": self.from, "to": [recipient], "subject": subject, "text": message,
-        })
-        .to_string();
-        let response = self
-            .agent
-            .post("https://api.resend.com/emails")
-            .header("Authorization", format!("Bearer {}", self.key.trim()))
-            .header("Content-Type", "application/json")
-            .header("Idempotency-Key", key)
-            .send(body.as_str());
-        match response {
-            Ok(response) if response.status().is_success() => DeliveryResult::Accepted,
-            Ok(response)
-                if response.status().is_server_error()
-                    || matches!(response.status().as_u16(), 408 | 409 | 429) =>
-            {
-                DeliveryResult::Retry
-            }
-            Ok(_) => DeliveryResult::Rejected,
-            Err(_) => DeliveryResult::Retry,
-        }
     }
 }

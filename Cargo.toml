@@ -85,6 +85,8 @@ rusqlite = { version = "0.41.1", features = ["bundled"] }
 futures-util = "0.3.34"
 tokio-tungstenite = "0.29.0"
 ureq = { version = "3.5.1", features = ["rustls"] }
+rustls = "0.23"
+webpki-roots = "1"
 webpush = "0.1"
 yrs = "0.28.2"
 base64 = "0.23.1"

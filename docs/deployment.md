@@ -348,13 +348,29 @@ multiple server instances needs a shared change feed or sticky routing.
 
 ## 13. Optional email notifications
 
-Set `RESEND_API_KEY` in the server's secret environment (or use
-`RESEND_API_KEY_FILE` to read a mounted secret) and
-`ION_OF_NOTES_EMAIL_FROM` to a sender on a verified Resend domain. Restart
-the authenticated server. Each user can then opt in under **Settings →
-Notifications → Replies and mentions**. Their account email receives a
-generic alert when another member mentions them or replies to one of
-their discussions. The provider receives the address and generic message.
+Select an explicit provider and sender on the authenticated server:
+`ION_OF_NOTES_EMAIL_PROVIDER=resend` (with `RESEND_API_KEY` or
+`RESEND_API_KEY_FILE`) or `ION_OF_NOTES_EMAIL_PROVIDER=smtp`, plus
+`ION_OF_NOTES_EMAIL_FROM`. Restart the server. Each user can then opt in under
+**Settings → Notifications → Replies and mentions**. Their account email
+receives a generic alert when another member mentions them or replies to one
+of their discussions. The provider receives the address and generic message.
+
+With `ION_OF_NOTES_EMAIL_PROVIDER=resend`, set `RESEND_API_KEY` in the server's
+secret environment (or `RESEND_API_KEY_FILE` to read a mounted secret) and
+`ION_OF_NOTES_EMAIL_FROM` to a sender on a verified Resend domain.
+
+With `ION_OF_NOTES_EMAIL_PROVIDER=smtp`, set the authenticated submission relay:
+
+- `ION_OF_NOTES_SMTP_HOST`, `ION_OF_NOTES_SMTP_PORT`, `ION_OF_NOTES_SMTP_USERNAME`
+  and `ION_OF_NOTES_SMTP_PASSWORD` (or `ION_OF_NOTES_SMTP_PASSWORD_FILE`);
+- `ION_OF_NOTES_SMTP_SECURITY` = `starttls` (default, port 587) or `implicit`
+  (port 465), with certificate validation against the system trust roots;
+- `ION_OF_NOTES_SMTP_EHLO` optional EHLO name (default `localhost`);
+- `ION_OF_NOTES_SMTP_INSECURE=1` with `ION_OF_NOTES_SMTP_SECURITY=plain` is an
+  explicit development-only override for a plaintext local test relay.
+  SMTP sends to the configured relay; direct recipient-MX delivery on port 25 is
+  not performed. Configure SPF/DKIM/DMARC on the relay yourself.
 
 The server sends individual alerts through a bounded in-memory queue.
 Queue overflow, provider errors and process shutdown can drop an alert.
