@@ -367,7 +367,7 @@ Status vocabulary:
 | [354](spec-354-invite-message-delivery.md) | Invite message end-to-end or removal | implemented | Wire `MemberDraft.message` delivery safely or remove field |
 | [355](spec-355-workspace-deletion-danger-zone.md) | Workspace deletion danger-zone flow | implemented | Typed confirmation, local catalog/storage deletion |
 | [356](spec-356-page-move-to.md) | Real page "Move to" action | implemented | Reparent with destination authorization and cycle checks |
-| [357](spec-357-placeholder-surface-disposition.md) | Placeholder surface disposition | plan | Wire real actions, remove dead "soon" entries |
+| [357](spec-357-placeholder-surface-disposition.md) | Placeholder surface disposition | implemented | Wire real actions, remove dead "soon" entries |
 | [358](spec-358-custom-workspace-templates-and-search.md) | Custom workspace templates and template search | plan | Persisted template entity, CRUD, search |
 | [359](spec-359-filtered-list-pagination-cursors.md) | Filtered list pagination and cursor semantics | plan | Filtered `has_more`, cursor query binding |
 | [360](spec-360-local-mode-sharing-flow.md) | Local-mode sharing flow consistency | plan | Route sharing through client/actor boundary or disable clearly |

@@ -95,13 +95,6 @@ fn build_new_tab_rows(
         .enumerate()
         .map(|(index, choice)| {
             let (label, icon, id, special, detail) = match choice {
-                NewTabChoice::NewChat => (
-                    "New chat".to_string(),
-                    String::new(),
-                    "new-chat".to_string(),
-                    true,
-                    String::new(),
-                ),
                 NewTabChoice::NewPage => (
                     "New page".to_string(),
                     String::new(),

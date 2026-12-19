@@ -60,12 +60,6 @@ impl IonOfNotesApp {
                 }
             }
             Command::ActivateNewTab(choice) => match choice {
-                NewTabChoice::NewChat => {
-                    self.close_overlays();
-                    self.search.open = true;
-                    self.ai.answer = None;
-                    self.ai.error = None;
-                }
                 NewTabChoice::NewPage => {
                     let draft = PageDraft {
                         title: "Untitled".to_string(),

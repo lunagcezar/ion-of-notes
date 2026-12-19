@@ -279,10 +279,6 @@ pub(super) fn draw_pen(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_EDIT, color);
 }
 
-pub(super) fn draw_chat(painter: &egui::Painter, rect: Rect, color: Color32) {
-    draw_material_icon(painter, rect, icons::ICON_CHAT_BUBBLE, color);
-}
-
 pub(super) fn draw_check(painter: &egui::Painter, rect: Rect, color: Color32) {
     draw_material_icon(painter, rect, icons::ICON_CHECK, color);
 }

@@ -13,9 +13,7 @@ use egui::{Align2, CornerRadius, FontId, Margin, Pos2, Rect, Sense, Stroke, Vec2
 use crate::ui::constants as metrics;
 
 use super::app::{Command, NewTabChoice};
-use super::icons::{
-    draw_chat, draw_help, draw_page_icon, draw_search, draw_sliders, page_icon_letter,
-};
+use super::icons::{draw_help, draw_page_icon, draw_search, draw_sliders, page_icon_letter};
 use super::palette::{Palette, strong_font};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,9 +98,7 @@ fn switcher_footer(ui: &mut egui::Ui, palette: &Palette) {
 fn activate(row: &SwitcherRow, spec: &SwitcherSpec<'_>, commands: &mut Vec<Command>) {
     match spec.mode {
         SwitcherMode::NewTab => {
-            let choice = if row.special && row.id == "new-chat" {
-                NewTabChoice::NewChat
-            } else if row.special && row.id == "new-page" {
+            let choice = if row.special && row.id == "new-page" {
                 NewTabChoice::NewPage
             } else {
                 NewTabChoice::Page(row.id.clone())
@@ -382,17 +378,13 @@ pub(super) fn render_switcher(
                                         + Vec2::new(metrics::ROW_ICON_INSET, metrics::SPACE_10),
                                     Vec2::splat(metrics::ICON_SIZE),
                                 );
-                                if row.special && row.id == "new-chat" {
-                                    draw_chat(ui.painter(), icon_rect, palette.muted);
-                                } else {
-                                    draw_page_icon(
-                                        ui.painter(),
-                                        icon_rect,
-                                        &page_icon_letter(&row.icon, &row.label),
-                                        palette,
-                                        false,
-                                    );
-                                }
+                                draw_page_icon(
+                                    ui.painter(),
+                                    icon_rect,
+                                    &page_icon_letter(&row.icon, &row.label),
+                                    palette,
+                                    false,
+                                );
                                 ui.painter().text(
                                     rect.min
                                         + Vec2::new(metrics::ROW_LABEL_INSET, metrics::SPACE_18),

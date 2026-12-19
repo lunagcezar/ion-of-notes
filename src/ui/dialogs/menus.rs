@@ -154,12 +154,7 @@ pub(crate) fn render_compose_menu(
     commands: &mut Vec<Command>,
 ) {
     let screen = ctx.viewport_rect();
-    let items: &[(&str, &str, Command)] = &[
-        ("New page", "Ctrl+N", Command::NewPage(None)),
-        ("New chat", "soon", Command::NoOp),
-        ("New meeting note", "soon", Command::NoOp),
-        ("New database", "soon", Command::NoOp),
-    ];
+    let items: &[(&str, &str, Command)] = &[("New page", "Ctrl+N", Command::NewPage(None))];
     let resp = egui::Window::new("compose_menu")
         .title_bar(false)
         .collapsible(false)
@@ -402,14 +397,6 @@ pub(crate) fn render_sidebar_menu(
                             {
                                 commands.push(Command::AddSidebarPageShortcut);
                                 commands.push(Command::CloseSidebarMenu);
-                            }
-                            for label in
-                                ["New chat", "New meeting note", "New database", "New agent"]
-                            {
-                                let display = crate::i18n::ui_text(label);
-                                if matches(label) || matches(&display) {
-                                    menu_button(ui, &display, "soon", palette);
-                                }
                             }
                             ui.separator();
                             for (label, id) in [

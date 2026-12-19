@@ -198,3 +198,15 @@ fn server_does_not_silently_discard_direct_store_errors() {
         }
     });
 }
+
+#[test]
+fn no_placeholder_soon_entries_remain_in_menus_or_new_tab() {
+    for source in [
+        include_str!("../src/ui/dialogs/menus.rs"),
+        include_str!("../src/ui/dialogs/search_window.rs"),
+        include_str!("../src/ui/commands.rs"),
+    ] {
+        assert!(!source.contains("\"soon\""));
+        assert!(!source.contains("New chat"));
+    }
+}

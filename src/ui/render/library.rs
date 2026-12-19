@@ -251,13 +251,7 @@ fn render_library_table(
                 let more =
                     super::super::widgets::tab_button(ui, &i18n::t("more"), false, None, palette);
                 egui::Popup::menu(&more).show(|ui| {
-                    for tab in [
-                        "AI Meeting Notes",
-                        "Agents",
-                        "Templates",
-                        "Archive",
-                        "Trash",
-                    ] {
+                    for tab in ["Templates", "Archive", "Trash"] {
                         if ui.button(tab_label(tab)).clicked() {
                             if tab == "Templates" {
                                 commands.push(Command::OpenTemplates);

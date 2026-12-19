@@ -82,16 +82,15 @@ impl PeekMode {
 /// One entry in the "Open in new tab…" switcher opened by the tab-strip `+`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum NewTabChoice {
-    NewChat,
     NewPage,
     Page(String),
 }
 
 /// Pure builder for the switcher rows (DRY: used by the dialog and by the
-/// keyboard activation path). `New chat` and `New page` always lead the list.
+/// keyboard activation path). `New page` always leads the list.
 pub(super) fn new_tab_choices(ws: &Workspace, query: &str) -> Vec<NewTabChoice> {
     let q = query.trim().to_lowercase();
-    let mut choices = vec![NewTabChoice::NewChat, NewTabChoice::NewPage];
+    let mut choices = vec![NewTabChoice::NewPage];
     for page in &ws.pages {
         if q.is_empty()
             || page.title.to_lowercase().contains(&q)
