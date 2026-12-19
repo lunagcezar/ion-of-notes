@@ -158,3 +158,8 @@ on a schedule and record the date.
 
 SQLite and PostgreSQL open through an ordered migration ledger (schema_migrations). Legacy databases created by the earlier idempotent CREATE TABLE IF NOT EXISTS schema are upgraded in place without data loss and marked version 1; concurrent startup serializes through an immediate SQLite transaction or a PostgreSQL advisory transaction lock. A database reporting a version newer than the binary supports fails closed. The CI adapter job runs the opt-in PostgreSQL and Redis integration tests against disposable service containers.
 
+
+## Incremental JSON history (spec-370)
+
+save_collab writes collaboration metadata with an empty ersions vector in the JSON file and stores each page revision in its own file under the sibling <name>.history directory, ordered by index.json. A save writes only new revision files, deletes files for pruned revisions, never rewrites unchanged files, validates immutable revisions/conflicts and migrates legacy inline versions on the first save. Corrupt or missing revision files are explicit InvalidData errors and are never silently replaced.
+

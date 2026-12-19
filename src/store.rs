@@ -375,25 +375,99 @@ pub fn save_catalog(path: &Path, catalog: &crate::model::WorkspaceCatalog) -> io
     write_json(path, catalog)
 }
 
-/// Write a collaboration snapshot as pretty-printed JSON.
+/// Write a collaboration snapshot: metadata stays in the JSON document while
+/// each page revision is stored in one incremental history file (spec-370).
 pub fn save_collab(path: &Path, state: &CollabState) -> io::Result<()> {
     let _guard = COLLAB_FILE.lock_or_log();
-    let previous = match read_json::<StoredHistory>(path) {
-        Ok(history) => history.versions,
+    let history_dir = history_dir(path);
+    let legacy = match read_json::<CollabState>(path) {
+        Ok(metadata) => metadata.versions,
         Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
         Err(error) => return Err(error),
     };
+    let history_existed = history_dir.exists();
+    let previous = if history_existed {
+        read_history_dir(path)?
+    } else {
+        legacy
+    };
     validate_history(&previous, &state.versions)?;
-    write_json(path, state)
+    let existing: std::collections::HashSet<(String, u64)> = previous
+        .iter()
+        .map(|revision| (revision.page_id.clone(), revision.version))
+        .collect();
+    let incoming: std::collections::HashSet<(String, u64)> = state
+        .versions
+        .iter()
+        .map(|revision| (revision.page_id.clone(), revision.version))
+        .collect();
+    if !state.versions.is_empty() || history_dir.exists() {
+        fs::create_dir_all(&history_dir)?;
+        // Write new revision files first; unchanged files are never rewritten.
+        for revision in &state.versions {
+            if !history_existed || !existing.contains(&(revision.page_id.clone(), revision.version))
+            {
+                write_json(
+                    &history_file(path, &revision.page_id, revision.version),
+                    revision,
+                )?;
+            }
+        }
+        for revision in &previous {
+            if !incoming.contains(&(revision.page_id.clone(), revision.version)) {
+                let _ = fs::remove_file(history_file(path, &revision.page_id, revision.version));
+            }
+        }
+        let keys: Vec<(String, u64)> = state
+            .versions
+            .iter()
+            .map(|revision| (revision.page_id.clone(), revision.version))
+            .collect();
+        write_json(&history_index(path), &keys)?;
+    }
+    let mut metadata = state.clone();
+    metadata.versions.clear();
+    write_json(path, &metadata)
+}
+
+fn history_dir(path: &Path) -> std::path::PathBuf {
+    path.with_extension("history")
+}
+
+fn history_index(path: &Path) -> std::path::PathBuf {
+    history_dir(path).join("index.json")
+}
+
+fn history_file(path: &Path, page_id: &str, version: u64) -> std::path::PathBuf {
+    history_dir(path).join(format!(
+        "{}-{version}.json",
+        crate::auth::hash_token(page_id)
+    ))
+}
+
+fn read_history_dir(path: &Path) -> io::Result<Vec<PageVersion>> {
+    let keys: Vec<(String, u64)> = read_json(&history_index(path))?;
+    let mut versions = Vec::with_capacity(keys.len());
+    for (page_id, version) in keys {
+        versions.push(read_json::<PageVersion>(&history_file(
+            path, &page_id, version,
+        ))?);
+    }
+    Ok(versions)
 }
 
 // Coordinate validation and replacement between handles in the local process.
 static COLLAB_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Read a collaboration snapshot from JSON.
+/// Read a collaboration snapshot from JSON, combining metadata with the
+/// incremental history files (or a legacy inline versions vector).
 pub fn load_collab(path: &Path) -> io::Result<CollabState> {
     let _guard = COLLAB_FILE.lock_or_log();
-    read_json(path)
+    let mut state: CollabState = read_json(path)?;
+    if history_dir(path).exists() {
+        state.versions = read_history_dir(path)?;
+    }
+    Ok(state)
 }
 
 /// Load collaboration state, or create and save the documented seed when the
