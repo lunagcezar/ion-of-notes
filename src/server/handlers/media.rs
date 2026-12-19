@@ -42,6 +42,143 @@ impl WorkspaceServer {
         request_id: &str,
         connection: &Connection,
     ) -> HandlerResult<Option<ApiResponse>> {
+        if request.method == Method::Post && path == "/api/v2/media/video" {
+            let content = request
+                .body_bytes
+                .as_deref()
+                .or_else(|| request.body.as_deref().map(str::as_bytes));
+            let Some(content) = content.filter(|bytes| !bytes.is_empty()) else {
+                return fail(v2_error(
+                    400,
+                    CODE_VALIDATION_ERROR,
+                    "video content is required",
+                    request_id,
+                    None,
+                ));
+            };
+            let page_id = query_value(query, "page_id");
+            let page_opt = (!page_id.is_empty()).then_some(page_id.as_str());
+            if let Some(page_id) = page_opt {
+                if self.workspace.page(page_id).is_none() {
+                    return fail(v2_error(
+                        404,
+                        CODE_NOT_FOUND,
+                        "page not found",
+                        request_id,
+                        None,
+                    ));
+                }
+                if !self.can_write_page(connection, page_id) {
+                    return fail(v2_error(
+                        403,
+                        CODE_RESTRICTED_RESOURCE,
+                        "write access to this page is not allowed",
+                        request_id,
+                        None,
+                    ));
+                }
+            }
+            let validated = match media::validate_video(content) {
+                Ok(video) => video,
+                Err(message) => {
+                    return fail(v2_error(
+                        400,
+                        CODE_VALIDATION_ERROR,
+                        message,
+                        request_id,
+                        None,
+                    ));
+                }
+            };
+            let size = validated.data.len() as u64;
+            let existing_names: Vec<String> = self
+                .workspace
+                .assets
+                .iter()
+                .map(|asset| asset.name.clone())
+                .chain(
+                    self.workspace
+                        .file_uploads
+                        .iter()
+                        .filter_map(|upload| upload.filename.clone()),
+                )
+                .collect();
+            let title = self
+                .workspace
+                .page(page_opt.unwrap_or(""))
+                .map(|page| page.title.clone());
+            let page_titles: Vec<String> = if let Some(page_id) = page_opt {
+                self.workspace.breadcrumbs(page_id)
+            } else {
+                Vec::new()
+            };
+            let date = jiff::Timestamp::now().strftime("%Y%m%d").to_string();
+            let name = media::canonical_media_name(
+                &self.workspace.name,
+                &page_titles,
+                validated.extension,
+                &date,
+                &existing_names,
+            );
+            let _ = title;
+            let id = format!("media-video-{}", uuid::Uuid::new_v4());
+            if let Err(error) = self.store_upload_content(&id, &validated.data) {
+                let status = match error.kind() {
+                    std::io::ErrorKind::InvalidInput | std::io::ErrorKind::StorageFull => 400,
+                    _ => 500,
+                };
+                return fail(v2_error(
+                    status,
+                    if status == 400 {
+                        CODE_VALIDATION_ERROR
+                    } else {
+                        super::super::contract::CODE_INTERNAL
+                    },
+                    error.to_string(),
+                    request_id,
+                    None,
+                ));
+            }
+            let now = crate::model::now_iso();
+            let upload = crate::model::FileUpload {
+                object: "file_upload".to_string(),
+                id: id.clone(),
+                created_time: now.clone(),
+                last_edited_time: now,
+                expiry_time: None,
+                status: crate::model::UploadStatus::Uploaded,
+                filename: Some(name.clone()),
+                content_type: Some(validated.mime.to_string()),
+                content_length: Some(size),
+                upload_url: None,
+                complete_url: None,
+                created_by: Some(connection.member_id.clone()),
+                page_id: page_opt.map(str::to_string),
+            };
+            self.workspace.file_uploads.push(upload);
+            if let Err(error) = self.write(ChangeOp::Create, "__media__") {
+                self.workspace.file_uploads.retain(|upload| upload.id != id);
+                let _ = std::fs::remove_file(self.uploads_dir().join(&id));
+                return fail(v2_error(
+                    500,
+                    super::super::contract::CODE_INTERNAL,
+                    error.to_string(),
+                    request_id,
+                    None,
+                ));
+            }
+            return ok(json(
+                201,
+                Envelope::ok(serde_json::json!({
+                    "id": id,
+                    "name": name,
+                    "mime": validated.mime,
+                    "extension": validated.extension,
+                    "size": size,
+                    "stream_url": format!("/api/v2/media/blob/{id}"),
+                })),
+            ));
+        }
         if request.method == Method::Get
             && let Some(id) = path.strip_prefix("/api/v2/media/")
         {

@@ -79,6 +79,10 @@ SVG is accepted after rasterization or rejected. Recommendation:
   naming for desktop and server builds; `POST /api/v2/media` validates raw
   bytes with the same policy, enforces role/page write access and the workspace
   upload quota, stores the asset in the workspace and returns its descriptor.
+- Video uploads use the same naming/validation seam: MP4 (H.264/AAC) and WebM
+  (VP8/VP9/Opus) up to 50 MB are sniffed by container signature without frame
+  decoding and stored as workspace-scoped blob references, not base64 in the
+  snapshot. Playback/streaming is spec 352.
 - The `/app` browser UI provides a page-image upload control using this
   endpoint, keeps a safe DOM preview/data URL and persists the page icon asset
   reference.

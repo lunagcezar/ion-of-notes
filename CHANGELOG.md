@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 351: Add video media validation/naming (MP4/WebM, 50 MB) with blob-reference storage through the existing upload directory and quota, keeping video bytes out of workspace snapshots.
+
 - Spec 350: Add `/app` page-image upload controls that call the shared media endpoint, persist the page icon asset reference, preview/reload it safely and keep the strict CSP/DOM-only script style.
 
 - Spec 349: Share the media validation/normalization/naming pipeline between desktop and server builds and add the authenticated `POST /api/v2/media` upload endpoint with quota and page-write checks.

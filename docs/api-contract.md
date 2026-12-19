@@ -414,8 +414,15 @@ v1 routes stay stable.
 - `POST /api/v2/auth/verify-email` takes `{token}` and marks the account's
   email verified; verification tokens are issued on invite registration and
   expire after 24 hours. Reset tokens expire after 60 minutes.
-- `GET /api/v2/media/{id}` returns the stored workspace asset (including its
-  base64 data) to a signed-in reader; `POST /api/v2/media` accepts raw image
+- `POST /api/v2/media/video` accepts raw MP4 (H.264/AAC) or WebM
+  (VP8/VP9/Opus) bytes up to 50 MB, validates the container signature without
+  decoding, stores the blob in the workspace upload directory with a canonical
+  name and returns a `FileUpload` metadata reference (no video payload in the
+  workspace snapshot). Unsupported/corrupt/oversized input or quota exhaustion
+  returns `400 validation_error`.
+- `GET /api/v2/media/{id}` returns the stored workspace image asset (including
+  its base64 data) to a signed-in reader.
+- `POST /api/v2/media` accepts raw image
   bytes (up to 5 MB, within the
   dedicated transport body cap), validates/normalizes them through the shared
   media policy and stores a workspace asset. Optional query parameters are

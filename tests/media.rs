@@ -5,7 +5,9 @@ use ion_of_notes::auth::{
     Account, AuthStore, LoginInput, MemoryAuthStore, SessionResponse, hash_password,
 };
 use ion_of_notes::collab::CollabState;
-use ion_of_notes::media::{MAX_BYTES, canonical_media_name, extension_allowed, validate_bytes};
+use ion_of_notes::media::{
+    MAX_BYTES, canonical_media_name, extension_allowed, validate_bytes, validate_video,
+};
 use ion_of_notes::model::{Workspace, now_iso};
 use ion_of_notes::server::{Method, RequestTransport, WorkspaceServer};
 use ion_of_notes::store::{NoCollabStore, NoStore};
@@ -94,6 +96,18 @@ fn shared_media_pipeline_enforces_policy_without_desktop() {
     assert!(validate_bytes(event_svg, 32).is_err());
     assert!(validate_bytes(&vec![0u8; MAX_BYTES + 1], 32).is_err());
 
+    let mp4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
+    assert_eq!(validate_video(mp4).expect("mp4").mime, "video/mp4");
+    let webm = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04\x42\xf3\x81\x08\x42\x82\x84webm";
+    assert_eq!(validate_video(webm).expect("webm").mime, "video/webm");
+    assert!(validate_video(b"not a video").is_err());
+
+    let mp4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
+    assert_eq!(validate_video(mp4).expect("mp4").mime, "video/mp4");
+    let webm = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04\x42\xf3\x81\x08\x42\x82\x84webm";
+    assert_eq!(validate_video(webm).expect("webm").mime, "video/webm");
+    assert!(validate_video(b"not a video").is_err());
+
     let existing = vec!["ion-workspace-getting-started-subpage-20261218.webp".to_string()];
     assert_eq!(
         canonical_media_name(
@@ -154,6 +168,25 @@ fn media_upload_requires_auth_validates_and_stores_workspace_assets() {
     let stored: serde_json::Value = common::data(&fetch);
     assert_eq!(stored["mime"], "image/webp");
     assert!(stored["data"].as_str().is_some_and(|data| !data.is_empty()));
+
+    let video = server.handle(&media_request(
+        &token,
+        "/api/v2/media/video?page_id=p-home",
+        b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2",
+    ));
+    assert_eq!(video.status, 201, "{}", video.body);
+    let video_data: serde_json::Value = common::data(&video);
+    assert_eq!(video_data["mime"], "video/mp4");
+    assert!(video_data["name"].as_str().unwrap().ends_with(".mp4"));
+    assert!(
+        server
+            .workspace
+            .file_uploads
+            .iter()
+            .any(|upload| upload.id == video_data["id"].as_str().unwrap())
+    );
+    let invalid_video = server.handle(&media_request(&token, "/api/v2/media/video", b"not video"));
+    assert_eq!(invalid_video.status, 400, "{}", invalid_video.body);
 
     let unsafe_svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
     let rejected = server.handle(&media_request(&token, "/api/v2/media", unsafe_svg));

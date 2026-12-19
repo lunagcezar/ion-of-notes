@@ -461,6 +461,55 @@ fn slug_segment(value: &str) -> String {
     slug
 }
 
+pub const MAX_VIDEO_BYTES: usize = 50 * 1024 * 1024;
+pub const MP4_MIME: &str = "video/mp4";
+pub const WEBM_MIME: &str = "video/webm";
+
+/// A validated video container ready to store as a blob reference.
+#[derive(Debug, Clone)]
+pub struct ValidatedVideo {
+    pub data: Vec<u8>,
+    pub mime: &'static str,
+    pub extension: &'static str,
+}
+
+/// Validate an MP4 (H.264/AAC) or WebM (VP8/VP9/Opus) submission by container
+/// signature and size without decoding frames.
+pub fn validate_video(bytes: &[u8]) -> Result<ValidatedVideo, String> {
+    if bytes.is_empty() {
+        return Err("The video is empty.".to_string());
+    }
+    if bytes.len() > MAX_VIDEO_BYTES {
+        return Err(format!(
+            "The video is too large (max {} MB).",
+            MAX_VIDEO_BYTES / (1024 * 1024)
+        ));
+    }
+    let is_mp4 = bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && matches!(
+            &bytes[8..12],
+            b"isom" | b"iso2" | b"mp41" | b"mp42" | b"avc1" | b"M4V "
+        );
+    if is_mp4 {
+        return Ok(ValidatedVideo {
+            data: bytes.to_vec(),
+            mime: MP4_MIME,
+            extension: "mp4",
+        });
+    }
+    let is_webm = bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3])
+        && bytes.windows(4).take(64).any(|window| window == b"webm");
+    if is_webm {
+        return Ok(ValidatedVideo {
+            data: bytes.to_vec(),
+            mime: WEBM_MIME,
+            extension: "webm",
+        });
+    }
+    Err("Unsupported video container; use MP4 (H.264/AAC) or WebM.".to_string())
+}
+
 /// Build `<workspace>-<page>-<subpage>-<date>.<ext>` with numeric collisions.
 pub fn canonical_media_name(
     workspace: &str,
