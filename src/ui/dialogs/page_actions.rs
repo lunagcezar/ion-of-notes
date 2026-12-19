@@ -86,6 +86,8 @@ pub(crate) fn render_page_actions(
                         ("copy_link", "Ctrl+L", Command::CopyLink),
                         ("copy_page_contents", "", Command::CopyPageContents),
                         ("duplicate", "Ctrl+D", Command::DuplicatePage),
+                        ("videos", "", Command::OpenVideoViewer),
+                        ("upload_video", "", Command::UploadPageVideo),
                     ] {
                         let label = i18n::t(key);
                         if visible(&label) {

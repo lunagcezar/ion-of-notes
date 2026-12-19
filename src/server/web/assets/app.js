@@ -312,6 +312,7 @@
       }
       renderBlocks(page);
       await loadPageImage(page);
+      await loadPageVideos(page);
       if (narrowViewport.matches && preferences.closePageList) setPageList(false);
     } catch (error) {
       status(error.message);
@@ -372,6 +373,86 @@
       status(`Page image uploaded as ${asset.name}.`, "media-status");
     } catch (error) {
       status(error.message, "media-status");
+    } finally {
+      button.disabled = false;
+      input.value = "";
+    }
+  }
+
+  async function videoTicket(id) {
+    const ticket = await api(`/api/v2/media/blob/${encodeURIComponent(id)}/ticket`, {
+      method: "POST",
+    });
+    return `${baseUrl()}${ticket.stream_url}?ticket=${encodeURIComponent(ticket.ticket)}`;
+  }
+
+  async function loadPageVideos(page) {
+    const host = $("page-videos");
+    host.textContent = "";
+    if (!page) return;
+    try {
+      const videos = await api(`/api/v2/media/video?page_id=${encodeURIComponent(page.id)}`);
+      if (!state.page || state.page.id !== page.id) return;
+      for (const video of videos) {
+        const figure = document.createElement("figure");
+        figure.className = "video-item";
+        const element = document.createElement("video");
+        element.controls = true;
+        element.preload = "none";
+        element.playsInline = true;
+        const player = document.createElement("button");
+        player.type = "button";
+        player.className = "secondary";
+        player.textContent = `Play ${video.name}`;
+        const caption = document.createElement("figcaption");
+        caption.textContent = video.name;
+        const load = async () => {
+          element.src = await videoTicket(video.id);
+          element.load();
+        };
+        player.addEventListener("click", async () => {
+          player.disabled = true;
+          try {
+            await load();
+            await element.play();
+          } catch (error) {
+            status(error.message, "video-status");
+          } finally {
+            player.disabled = false;
+          }
+        });
+        element.addEventListener("error", async () => {
+          if (!element.src) return;
+          try { await load(); } catch (error) { status(error.message, "video-status"); }
+        });
+        figure.append(player, element, caption);
+        host.appendChild(figure);
+      }
+    } catch (error) {
+      status(error.message, "video-status");
+    }
+  }
+
+  async function uploadPageVideo() {
+    const input = $("video-file");
+    const file = input.files && input.files[0];
+    if (!state.page) return status("Select a page first.", "video-status");
+    if (!file) return status("Choose a video to upload.", "video-status");
+    if (file.size > 50 * 1024 * 1024) {
+      return status("The video is too large (max 50 MB).", "video-status");
+    }
+    const button = $("upload-page-video");
+    button.disabled = true;
+    status("Uploading video...", "video-status");
+    try {
+      const video = await api(
+        `/api/v2/media/video?page_id=${encodeURIComponent(state.page.id)}`,
+        { method: "POST", body: file },
+      );
+      status(`Video uploaded as ${video.name}.`, "video-status");
+      await loadPageVideos(state.page);
+    } catch (error) {
+      status(error.message, "video-status");
     } finally {
       button.disabled = false;
       input.value = "";
@@ -527,6 +608,7 @@
   $("change-password").addEventListener("click", changePassword);
   $("reset-member").addEventListener("click", resetMember);
   $("upload-page-image").addEventListener("click", uploadPageImage);
+  $("upload-page-video").addEventListener("click", uploadPageVideo);
 
   if (state.token) {
     showWorkspace();

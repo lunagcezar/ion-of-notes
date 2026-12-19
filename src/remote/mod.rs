@@ -174,6 +174,30 @@ impl RemoteRest {
         &self.token
     }
 
+    /// Download one validated video blob with the bearer session (spec-352).
+    pub fn download_media_blob(&self, id: &str) -> Result<Vec<u8>, String> {
+        if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
+            return Err("media not found".to_string());
+        }
+        let mut response = self
+            .agent
+            .get(format!("{}/api/v2/media/blob/{}", self.base, id))
+            .header(AUTH_HEADER, format!("Bearer {}", self.token))
+            .call()
+            .map_err(|error| error.to_string())?;
+        let status = response.status().as_u16();
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(64 * 1024 * 1024)
+            .read_to_vec()
+            .map_err(|error| error.to_string())?;
+        if !(200..300).contains(&status) {
+            return Err(String::from_utf8_lossy(&bytes).to_string());
+        }
+        Ok(bytes)
+    }
+
     /// Revoke the current session on the server.
     pub fn log_out(&self) -> Result<(), String> {
         let _: String = self.post_json("/api/v2/auth/logout", &())?;
@@ -300,6 +324,11 @@ impl RemoteApi {
     /// A REST-only clone for the background request worker.
     pub fn rest(&self) -> RemoteRest {
         self.rest.clone()
+    }
+
+    /// Download one validated video blob through the authenticated REST client.
+    pub fn download_media_blob(&self, id: &str) -> Result<Vec<u8>, String> {
+        self.rest.download_media_blob(id)
     }
 }
 

@@ -434,7 +434,14 @@ v1 routes stay stable.
 - `GET /api/v2/media/blob/{id}` streams a validated video blob to an
   authenticated reader with `Accept-Ranges` and HTTP `Range` support
   (`200`/`206`/`416`), safe MIME/Disposition headers and no transcoding
-  (ADR-021).
+  (ADR-021). Browser `<video>` playback may use a short-lived reusable
+  blob-bound ticket from `POST /api/v2/media/blob/{id}/ticket` via `?ticket=`;
+  tickets expire after 120 seconds, are bound to the member/page access and
+  are invalidated on logout/password change.
+- `GET /api/v2/media/video?page_id={id}` lists validated videos for a readable
+  page (metadata and `stream_url` only). The desktop page actions menu opens
+  the video viewer, uploads via the shared endpoint and opens a validated blob
+  with the OS media handler (staged temp copy; never a caller path).
 - `POST /api/v2/media/video` accepts raw MP4 (H.264/AAC) or WebM
   (VP8/VP9/Opus) bytes up to 50 MB, validates the container signature without
   decoding, stores the blob in the workspace upload directory with a canonical

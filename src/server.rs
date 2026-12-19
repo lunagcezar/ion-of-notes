@@ -329,6 +329,7 @@ struct Runtime {
     actor: Option<String>,
     session_cache: std::sync::Mutex<SessionCache>,
     realtime_tickets: std::sync::Mutex<TicketStore>,
+    media_tickets: std::sync::Mutex<MediaTicketStore>,
 }
 
 /// Bounded, short-lived cache of resolved bearer sessions (spec-145).
@@ -392,6 +393,91 @@ impl TicketStore {
         let (connection, expires_at) = self.entries.remove(ticket)?;
         self.order.retain(|key| key != ticket);
         (expires_at > now && connection.workspace_id == workspace_id).then_some(connection)
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+    }
+}
+
+/// Short-lived reusable media tickets (spec-352).
+///
+/// A browser `<video>` element cannot attach an `Authorization` header to its
+/// range requests, so the signed-in page exchanges its session for a ticket
+/// bound to one validated video blob. Unlike WebSocket tickets, the ticket is
+/// reusable until it expires because seeking issues multiple range requests.
+struct MediaTicket {
+    connection: Connection,
+    blob_id: String,
+    expires_at: std::time::Instant,
+}
+
+struct MediaTicketStore {
+    entries: std::collections::HashMap<String, MediaTicket>,
+    order: std::collections::VecDeque<String>,
+    cap: usize,
+}
+
+/// Lifetime of a media stream ticket in seconds.
+pub const MEDIA_TICKET_TTL_SECS: u64 = 120;
+const MEDIA_TICKET_TTL: Duration = Duration::from_secs(MEDIA_TICKET_TTL_SECS);
+
+impl MediaTicketStore {
+    fn new() -> Self {
+        Self {
+            entries: std::collections::HashMap::new(),
+            order: std::collections::VecDeque::new(),
+            cap: TICKET_CAP,
+        }
+    }
+
+    fn issue(&mut self, connection: Connection, blob_id: &str, now: std::time::Instant) -> String {
+        self.prune(now);
+        if self.entries.len() >= self.cap
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.entries.remove(&oldest);
+        }
+        let ticket = format!("mt_{}", uuid::Uuid::new_v4());
+        self.order.push_back(ticket.clone());
+        self.entries.insert(
+            ticket.clone(),
+            MediaTicket {
+                connection,
+                blob_id: blob_id.to_string(),
+                expires_at: now + MEDIA_TICKET_TTL,
+            },
+        );
+        ticket
+    }
+
+    fn redeem(
+        &mut self,
+        ticket: &str,
+        blob_id: &str,
+        now: std::time::Instant,
+    ) -> Option<Connection> {
+        let entry = self.entries.get(ticket)?;
+        if entry.expires_at <= now {
+            self.entries.remove(ticket);
+            self.order.retain(|key| key != ticket);
+            return None;
+        }
+        (entry.blob_id == blob_id).then(|| entry.connection.clone())
+    }
+
+    fn prune(&mut self, now: std::time::Instant) {
+        let expired: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.expires_at <= now)
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in expired {
+            self.entries.remove(&key);
+            self.order.retain(|item| item != &key);
+        }
     }
 
     fn clear(&mut self) {
@@ -569,6 +655,7 @@ impl WorkspaceServer {
                 actor: None,
                 session_cache: std::sync::Mutex::new(SessionCache::new()),
                 realtime_tickets: std::sync::Mutex::new(TicketStore::new()),
+                media_tickets: std::sync::Mutex::new(MediaTicketStore::new()),
             },
             webhooks: WebhookRuntime {
                 allow_insecure: false,
@@ -756,6 +843,24 @@ impl WorkspaceServer {
     fn clear_session_caches(&self) {
         self.runtime.session_cache.lock_or_log().clear();
         self.runtime.realtime_tickets.lock_or_log().clear();
+        self.runtime.media_tickets.lock_or_log().clear();
+    }
+
+    /// Issue a reusable short-lived ticket for one validated media blob.
+    pub fn issue_media_ticket(&self, connection: &Connection, blob_id: &str) -> String {
+        self.runtime.media_tickets.lock_or_log().issue(
+            connection.clone(),
+            blob_id,
+            std::time::Instant::now(),
+        )
+    }
+
+    /// Redeem a media ticket for the blob it was issued for.
+    pub fn redeem_media_ticket(&self, ticket: &str, blob_id: &str) -> Option<Connection> {
+        self.runtime
+            .media_tickets
+            .lock_or_log()
+            .redeem(ticket, blob_id, std::time::Instant::now())
     }
 
     /// Issue a single-use WebSocket ticket for this connection.
@@ -894,6 +999,28 @@ impl WorkspaceServer {
     /// Override the directory that stores uploaded file content (spec-138).
     pub fn use_uploads_dir(&mut self, dir: std::path::PathBuf) {
         self.runtime.uploads_dir = dir;
+    }
+
+    /// Read a validated stored video blob for the desktop viewer (spec-352).
+    ///
+    /// Only ids recorded as video uploads in the workspace are readable; the
+    /// path is derived from the uploads directory and the id, never from a
+    /// caller-supplied path.
+    pub fn read_video_blob(&self, id: &str) -> Result<Vec<u8>, String> {
+        if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
+            return Err("media not found".to_string());
+        }
+        let is_video = self.workspace.file_uploads.iter().any(|upload| {
+            upload.id == id
+                && upload
+                    .content_type
+                    .as_deref()
+                    .is_some_and(|mime| mime.starts_with("video/"))
+        });
+        if !is_video {
+            return Err("media not found".to_string());
+        }
+        std::fs::read(self.uploads_dir().join(id)).map_err(|_| "media not found".to_string())
     }
 
     /// Directory that stores uploaded file content.

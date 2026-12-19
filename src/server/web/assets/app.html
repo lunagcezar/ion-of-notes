@@ -56,6 +56,13 @@
           <p id="media-status" class="status" role="status"></p>
         </section>
         <section class="account">
+          <h2>Page video</h2>
+          <label for="video-file" class="muted">Video (max 50 MB; MP4 or WebM)</label>
+          <input id="video-file" type="file" accept="video/mp4,video/webm,.mp4,.webm" />
+          <button id="upload-page-video" type="button" class="secondary">Upload video</button>
+          <p id="video-status" class="status" role="status"></p>
+        </section>
+        <section class="account">
           <h2>Email notifications</h2>
           <label class="row"><input id="email-activity" type="checkbox" disabled /> Replies and mentions</label>
           <label class="row"><input id="weekly-digest" type="checkbox" disabled /> Weekly workspace digest</label>
@@ -85,6 +92,7 @@
           <span id="page-status" class="status" role="status"></span>
         </header>
         <div id="blocks" class="blocks"></div>
+        <div id="page-videos" class="videos"></div>
       </article>
     </main>
     <script src="/app.js"></script>

@@ -277,6 +277,11 @@ pub(super) enum Command {
         crop: bool,
     },
     CloseImageViewer,
+    // Desktop video viewer (spec-352).
+    OpenVideoViewer,
+    CloseVideoViewer,
+    UploadPageVideo,
+    PlayPageVideo(String),
     SetImageCrop {
         page: String,
         block: String,
@@ -769,6 +774,10 @@ impl Command {
             | Command::ResizeImageBlock { .. }
             | Command::OpenImageViewer { .. }
             | Command::CloseImageViewer
+            | Command::OpenVideoViewer
+            | Command::CloseVideoViewer
+            | Command::UploadPageVideo
+            | Command::PlayPageVideo(_)
             | Command::SetImageCrop { .. }
             | Command::DownloadImageBlock { .. }
             | Command::ApplyMarkdown { .. }

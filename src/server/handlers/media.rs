@@ -42,6 +42,107 @@ impl WorkspaceServer {
         request_id: &str,
         connection: &Connection,
     ) -> HandlerResult<Option<ApiResponse>> {
+        if request.method == Method::Post
+            && let Some(rest) = path.strip_prefix("/api/v2/media/blob/")
+            && let Some(id) = rest.strip_suffix("/ticket")
+        {
+            if id.is_empty() || id.contains('/') || id.contains("..") {
+                return fail(v2_error(
+                    404,
+                    CODE_NOT_FOUND,
+                    "media not found",
+                    request_id,
+                    None,
+                ));
+            }
+            let Some(upload) = self.workspace.file_uploads.iter().find(|upload| {
+                upload.id == id
+                    && upload
+                        .content_type
+                        .as_deref()
+                        .is_some_and(|mime| mime.starts_with("video/"))
+            }) else {
+                return fail(v2_error(
+                    404,
+                    CODE_NOT_FOUND,
+                    "media not found",
+                    request_id,
+                    None,
+                ));
+            };
+            if let Some(page_id) = upload.page_id.as_deref()
+                && !self.can_read_page(connection, page_id)
+            {
+                return fail(v2_error(
+                    403,
+                    CODE_RESTRICTED_RESOURCE,
+                    "read access to this page is not allowed",
+                    request_id,
+                    None,
+                ));
+            }
+            let ticket = self.issue_media_ticket(connection, id);
+            return ok(json(
+                200,
+                Envelope::ok(serde_json::json!({
+                    "ticket": ticket,
+                    "expires_in": crate::server::MEDIA_TICKET_TTL_SECS,
+                    "stream_url": format!("/api/v2/media/blob/{id}"),
+                })),
+            ));
+        }
+        if request.method == Method::Get && path == "/api/v2/media/video" {
+            let page_id = query_value(query, "page_id");
+            let page_opt = (!page_id.is_empty()).then_some(page_id.as_str());
+            if let Some(page_id) = page_opt {
+                if self.workspace.page(page_id).is_none() {
+                    return fail(v2_error(
+                        404,
+                        CODE_NOT_FOUND,
+                        "page not found",
+                        request_id,
+                        None,
+                    ));
+                }
+                if !self.can_read_page(connection, page_id) {
+                    return fail(v2_error(
+                        403,
+                        CODE_RESTRICTED_RESOURCE,
+                        "read access to this page is not allowed",
+                        request_id,
+                        None,
+                    ));
+                }
+            }
+            let videos: Vec<serde_json::Value> = self
+                .workspace
+                .file_uploads
+                .iter()
+                .filter(|upload| {
+                    upload
+                        .content_type
+                        .as_deref()
+                        .is_some_and(|mime| mime.starts_with("video/"))
+                })
+                .filter(|upload| match page_opt {
+                    Some(page_id) => upload.page_id.as_deref() == Some(page_id),
+                    None => upload
+                        .page_id
+                        .as_deref()
+                        .is_none_or(|page_id| self.can_read_page(connection, page_id)),
+                })
+                .map(|upload| {
+                    serde_json::json!({
+                        "id": upload.id,
+                        "name": upload.filename.clone().unwrap_or_else(|| upload.id.clone()),
+                        "mime": upload.content_type.clone().unwrap_or_default(),
+                        "size": upload.content_length.or_else(|| self.upload_content_len(&upload.id)),
+                        "stream_url": format!("/api/v2/media/blob/{}", upload.id),
+                    })
+                })
+                .collect();
+            return ok(json(200, Envelope::ok(videos)));
+        }
         if request.method == Method::Post && path == "/api/v2/media/video" {
             let content = request
                 .body_bytes

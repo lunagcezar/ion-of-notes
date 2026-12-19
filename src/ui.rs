@@ -55,6 +55,7 @@ mod switcher;
 mod temporary_workspace;
 mod transition;
 mod undo;
+mod video_viewer;
 mod view;
 mod widgets;
 mod workspace_operation;

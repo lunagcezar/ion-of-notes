@@ -448,10 +448,15 @@ async fn browser_app_is_served_with_a_restrictive_csp() {
     let (_, _, js) = send(&app, request("GET", "/app.js", None)).await;
     assert!(js.contains("/api/v2/media"));
     assert!(js.contains("uploadPageImage"));
+    assert!(js.contains("uploadPageVideo"));
+    assert!(js.contains("stream_url"));
     assert!(
         !js.contains("innerHTML"),
         "browser updates must use DOM APIs"
     );
+    let (_, _, html) = send(&app, request("GET", "/app", None)).await;
+    assert!(html.contains("video-file"));
+    assert!(html.contains("page-videos"));
 }
 
 #[tokio::test]
@@ -505,6 +510,60 @@ async fn media_video_blob_streams_with_range_and_auth() {
         .unwrap();
     let response = app.clone().oneshot(invalid_range).await.unwrap();
     assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+    // Browser playback: exchange the bearer session for a blob-bound ticket
+    // usable by media elements on repeated range requests.
+    let ticket_request = Request::builder()
+        .method("POST")
+        .uri(format!("/api/v2/media/blob/{id}/ticket"))
+        .header("ion-of-notes-version", API_VERSION)
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, body) = send(&app, ticket_request).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ticket_body: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let ticket = ticket_body["data"]["ticket"].as_str().expect("ticket");
+    assert_eq!(
+        ticket_body["data"]["stream_url"],
+        format!("/api/v2/media/blob/{id}")
+    );
+    let by_ticket = Request::builder()
+        .method("GET")
+        .uri(format!("/api/v2/media/blob/{id}?ticket={ticket}"))
+        .header("range", "bytes=0-3")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(by_ticket).await.unwrap();
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    let body = to_bytes(response.into_body(), 1024).await.unwrap();
+    assert_eq!(&body[..], b"\0\0\0\x18");
+    // The same ticket is reusable for another range within its TTL.
+    let again = Request::builder()
+        .method("GET")
+        .uri(format!("/api/v2/media/blob/{id}?ticket={ticket}"))
+        .header("range", "bytes=4-7")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(again).await.unwrap();
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    // A ticket is bound to the blob id it was issued for.
+    let other = Request::builder()
+        .method("GET")
+        .uri(format!("/api/v2/media/blob/other-id?ticket={ticket}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(other).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let unknown = Request::builder()
+        .method("POST")
+        .uri("/api/v2/media/blob/missing/ticket")
+        .header("ion-of-notes-version", API_VERSION)
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(unknown).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let _ = std::fs::remove_dir_all(directory);
 }
 

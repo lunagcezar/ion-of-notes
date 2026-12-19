@@ -9,14 +9,16 @@ use crate::server::response::{
 };
 use crate::server::{Connection, Envelope, V2ReadContext, WorkspaceSnapshot, new_request_id};
 use axum::extract::ConnectInfo;
-use axum::extract::Path;
+use axum::extract::{Path, Query};
 use axum::http::{HeaderMap as HttpHeaders, header as http_header};
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{OnceLock, RwLock};
 
 pub(super) async fn media_blob(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
     headers: HttpHeaders,
 ) -> Response {
     if id.is_empty() || id.contains('/') || id.contains("..") {
@@ -40,13 +42,21 @@ pub(super) async fn media_blob(
     };
     let (meta, bytes) = {
         let guard = state.server.lock_or_log();
-        let connection = match guard.authenticate_local_or_session(&auth_request) {
-            Ok(connection) => connection,
-            Err(error) => {
-                return plain_error(
-                    StatusCode::from_u16(error.status()).unwrap_or(StatusCode::UNAUTHORIZED),
-                    error.message(),
-                );
+        let has_header = auth_request.header(crate::server::AUTH_HEADER).is_some();
+        let connection = if !has_header && let Some(ticket) = query.get("ticket") {
+            match guard.redeem_media_ticket(ticket, &id) {
+                Some(connection) => connection,
+                None => return plain_error(StatusCode::UNAUTHORIZED, "invalid or expired ticket"),
+            }
+        } else {
+            match guard.authenticate_local_or_session(&auth_request) {
+                Ok(connection) => connection,
+                Err(error) => {
+                    return plain_error(
+                        StatusCode::from_u16(error.status()).unwrap_or(StatusCode::UNAUTHORIZED),
+                        error.message(),
+                    );
+                }
             }
         };
         if !connection.has(crate::server::Capability::ReadContent) {
@@ -61,6 +71,14 @@ pub(super) async fn media_blob(
         }) else {
             return plain_error(StatusCode::NOT_FOUND, "media not found");
         };
+        if let Some(page_id) = upload.page_id.as_deref()
+            && !guard.can_read_page(&connection, page_id)
+        {
+            return plain_error(
+                StatusCode::FORBIDDEN,
+                "read access to this page is not allowed",
+            );
+        }
         let path = guard.uploads_dir().join(&id);
         let Ok(bytes) = std::fs::read(path) else {
             return plain_error(StatusCode::NOT_FOUND, "media not found");

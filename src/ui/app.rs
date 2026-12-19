@@ -334,6 +334,7 @@ pub struct IonOfNotesApp {
     pub(super) pending_crdt: Vec<(String, String, String, Vec<u8>)>,
     pub(super) pending_image_drops: std::collections::VecDeque<super::image_drop::ImageDropJob>,
     pub(super) image_viewer: Option<super::image_viewer::ImageViewer>,
+    pub(super) video_viewer: Option<super::video_viewer::VideoViewer>,
     // Server login/settings.
     pub(super) server: ServerState,
 }
@@ -875,6 +876,7 @@ impl IonOfNotesApp {
             pending_crdt: Vec::new(),
             pending_image_drops: Default::default(),
             image_viewer: None,
+            video_viewer: None,
             server: ServerState {
                 url: "http://127.0.0.1:8787".to_string(),
                 email: "owner@workspace.local".to_string(),
@@ -1300,7 +1302,7 @@ impl eframe::App for IonOfNotesApp {
             .iter()
             .filter(|action| !welcome_modal || **action == crate::shortcuts::Action::Exit)
             .filter(|action| {
-                self.image_viewer.is_none()
+                (self.image_viewer.is_none() && self.video_viewer.is_none())
                     || matches!(
                         action,
                         crate::shortcuts::Action::Exit | crate::shortcuts::Action::CloseOverlay
@@ -1608,16 +1610,21 @@ impl eframe::App for IonOfNotesApp {
         );
 
         self.render_image_viewer(&ctx, &palette, &mut commands);
+        self.render_video_viewer(&ctx, &palette, &mut commands);
         super::link_preview::render(
             &ctx,
             &self.workspace,
             &palette,
-            !overlay_open && self.image_viewer.is_none() && !self.first_run_setup,
+            !overlay_open
+                && self.image_viewer.is_none()
+                && self.video_viewer.is_none()
+                && !self.first_run_setup,
         );
         if !overlay_open
             && !self.first_run_setup
             && !self.library_open
             && self.image_viewer.is_none()
+            && self.video_viewer.is_none()
             && self.workspace_dialog.is_none()
             && !super::image_drop::take_dropped_images(&ctx).is_empty()
         {

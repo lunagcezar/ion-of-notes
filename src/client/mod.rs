@@ -70,6 +70,7 @@ mod blocks;
 mod collab;
 mod comments;
 mod databases;
+mod media;
 mod pages;
 mod sharing;
 mod templates;
@@ -77,6 +78,7 @@ mod views;
 mod webhooks;
 
 pub use comments::{MAX_COMMENT_ATTACHMENT_BYTES, upload_comment_attachment};
+pub use media::UploadedVideo;
 pub use retry::{RetryDecision, RetryPolicy};
 
 pub struct Client<A> {

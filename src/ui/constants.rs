@@ -333,6 +333,9 @@ pub(crate) const TEMPLATE_DIALOG_WIDTH: f32 = 720.0;
 pub(crate) const TEMPLATE_DIALOG_HEIGHT: f32 = 600.0;
 pub(crate) const HELP_DIALOG_WIDTH: f32 = 560.0;
 pub(crate) const HELP_DIALOG_HEIGHT: f32 = 620.0;
+pub(crate) const VIDEO_DIALOG_WIDTH: f32 = 520.0;
+pub(crate) const VIDEO_DIALOG_HEIGHT: f32 = 360.0;
+pub(crate) const VIDEO_LIST_HEIGHT: f32 = 240.0;
 /// One row in the shortcut sheet.
 pub(crate) const HELP_ROW_HEIGHT: f32 = 38.0;
 pub(crate) const HELP_ROW_INSET: f32 = SPACE_4;

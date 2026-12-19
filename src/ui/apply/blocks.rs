@@ -115,6 +115,10 @@ impl IonOfNotesApp {
                 self.open_image_viewer(page, block, crop)
             }
             Command::CloseImageViewer => self.image_viewer = None,
+            Command::OpenVideoViewer => self.open_video_viewer(),
+            Command::CloseVideoViewer => self.video_viewer = None,
+            Command::UploadPageVideo => self.upload_page_video(),
+            Command::PlayPageVideo(id) => self.play_page_video(&id),
             Command::DownloadImageBlock { page, block } => self.download_image_block(&page, &block),
             Command::SetImageCrop { page, block, crop } => {
                 if let Some(page) = self.workspace.page_mut(&page).filter(|page| !page.locked)

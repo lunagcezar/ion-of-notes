@@ -33,6 +33,16 @@ pub enum DesktopApi {
     Remote(RemoteApi),
 }
 
+impl DesktopApi {
+    /// Fetch one validated stored video blob for the desktop viewer (spec-352).
+    pub fn media_blob(&mut self, id: &str) -> Result<Vec<u8>, String> {
+        match self {
+            DesktopApi::Local(server) => server.read_video_blob(id),
+            DesktopApi::Remote(remote) => remote.download_media_blob(id),
+        }
+    }
+}
+
 impl RequestTransport for DesktopApi {
     fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
         match self {

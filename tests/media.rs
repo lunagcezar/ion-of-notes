@@ -185,6 +185,35 @@ fn media_upload_requires_auth_validates_and_stores_workspace_assets() {
             .iter()
             .any(|upload| upload.id == video_data["id"].as_str().unwrap())
     );
+    let video_id = video_data["id"].as_str().expect("video id");
+    let listed = server.handle(&common::v2_request_as(
+        &token,
+        Method::Get,
+        "/api/v2/media/video?page_id=p-home",
+        None,
+    ));
+    assert_eq!(listed.status, 200, "{}", listed.body);
+    let listed_data: serde_json::Value = common::data(&listed);
+    assert!(
+        listed_data
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == video_id)
+    );
+    let ticket = server.handle(&common::v2_request_as(
+        &token,
+        Method::Post,
+        &format!("/api/v2/media/blob/{video_id}/ticket"),
+        None,
+    ));
+    assert_eq!(ticket.status, 200, "{}", ticket.body);
+    let ticket_data: serde_json::Value = common::data(&ticket);
+    assert!(
+        ticket_data["ticket"]
+            .as_str()
+            .is_some_and(|value| value.starts_with("mt_"))
+    );
     let invalid_video = server.handle(&media_request(&token, "/api/v2/media/video", b"not video"));
     assert_eq!(invalid_video.status, 400, "{}", invalid_video.body);
 
