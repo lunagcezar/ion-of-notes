@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 392: Record correlated request, lock-wait and lock-hold percentiles per operation family across sustained, persistence, media, authentication and webhook scenarios.
+
 - Spec 391: Separate benchmark coverage, compatibility and latency results, with missing scenarios and incompatible or inconclusive artifacts no longer passing.
 
 - Spec 390: Add media session-replacement, staging cleanup and localized video message regressions.

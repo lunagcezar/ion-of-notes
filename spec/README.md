@@ -402,6 +402,7 @@ Status vocabulary:
 | [389](spec-389-shared-localized-video-viewer.md) | Shared and localized video viewer | implemented | Borrowed rows, shared floating components and localized media feedback |
 | [390](spec-390-media-interaction-and-session-transition-tests.md) | Media interaction and session-transition tests | implemented | Remote completion isolation, staging cleanup and localized message regressions |
 | [391](spec-391-benchmark-comparison-completeness.md) | Benchmark artifact completeness and compatibility | implemented | Structured coverage, compatibility and latency comparison |
+| [392](spec-392-tail-latency-and-lock-duration-measurements.md) | Tail latency and lock-duration measurements | implemented | Correlated request, wait and hold reports across operation scenarios |
 
 ## 3. Work status
 
