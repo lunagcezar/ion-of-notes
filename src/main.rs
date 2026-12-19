@@ -2,6 +2,7 @@
 
 use ion_of_notes::app;
 use ion_of_notes::cli::{Args, Mode};
+use ion_of_notes::ops;
 use ion_of_notes::ui::IonOfNotesApp;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -58,7 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Mode::Preflight => {
             let vars: std::collections::BTreeMap<String, String> = std::env::vars().collect();
-            match crate::ops::preflight_config(&vars) {
+            match ops::preflight_config(&vars) {
                 Ok(()) => println!("preflight ok"),
                 Err(errors) => {
                     for error in errors {
@@ -73,12 +74,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             source,
             destination,
         } => {
-            crate::ops::backup_sqlite(&source, &destination)?;
+            ops::backup_sqlite(&source, &destination)?;
             println!("backup written: {}", destination.display());
             Ok(())
         }
         Mode::Restore { backup, target } => {
-            crate::ops::restore_sqlite(&backup, &target)?;
+            ops::restore_sqlite(&backup, &target)?;
             println!("restore verified: {}", target.display());
             Ok(())
         }

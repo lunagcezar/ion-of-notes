@@ -119,6 +119,12 @@ src/
     dto/
       block.rs       ParentDto, BlockDto, BlockInput and conversions
       comment.rs     CommentDto, CommentInput and attachment inputs
+      user.rs        people, users, bots and partial user refs
+      page.rs        PageSummary, PageDraft, SearchResult and page summary conversion
+      database.rs    databases, data sources, table rows and property inputs
+      view.rs        views, filters, sorts and grouped query results
+      file.rs        file objects, uploads and comment attachments
+      (model/page.rs, database.rs, view.rs, file.rs re-export these facades)
     property.rs      typed properties, values and option/page refs
     database.rs      databases, data sources, table rows
     view.rs          views, filters, sorts and grouped queries

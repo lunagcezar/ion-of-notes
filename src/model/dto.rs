@@ -7,7 +7,11 @@
 
 mod block;
 mod comment;
+pub(super) mod database;
+pub(super) mod file;
+pub(super) mod page;
 pub(super) mod user;
+pub(super) mod view;
 
 pub use block::{BlockChildrenRequest, BlockDto, BlockInput, ParentDto};
 pub use comment::{
