@@ -389,7 +389,7 @@ Status vocabulary:
 | [376](spec-376-dto-domain-separation.md) | DTO/domain separation for page, database, view, file and user | plan | Shared DTO modules and conversions |
 | [377](spec-377-narrow-render-view-models.md) | Narrow renderer view models for sidebar, content and chrome | plan | Replace ViewState parameters renderer by renderer |
 | [378](spec-378-remove-legacy-serve-once-parser.md) | Remove the legacy serve_once HTTP/1.1 parser | plan | Port tests to Axum and delete duplicate parser |
-| [379](spec-379-documentation-status-reconciliation.md) | Documentation status reconciliation | plan | Fix stale ranges, counts, backlog and statuses |
+| [379](spec-379-documentation-status-reconciliation.md) | Documentation status reconciliation | implemented | Fix stale ranges, counts, backlog and statuses |
 
 ## 3. Work status
 

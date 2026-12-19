@@ -5,7 +5,7 @@ numbered spec in `spec/` before implementation; the spec owns the Given/When/The
 criteria and the test list. The order below is the intended sequence unless the
 person changes it.
 
-Status: 2026-11-30.
+Status: historical backlog (2026-11-30). Items implemented by specs 027, 168-169, 346, 349-350, 354-357 are retained as history; remaining pending work is tracked by specs 364-379 and `docs/adr-020`/`adr-021`/`adr-022`.
 
 ## 1. Page subpage lists and Library follow-ups
 
@@ -64,7 +64,7 @@ The menu must use the existing command/client seams and be keyboard reachable.
 
 Status: categories, headings, active tabs, recent, localized descriptions,
 custom emoji and the upload/paste pipeline are implemented in `spec-168` and
-`spec-169`. The browser `/app` upload endpoint remains a future surface.
+`spec-169`; the browser `/app` upload endpoint and UI were implemented in ``spec-349``/``spec-350``.
 
 Source: the person's 2026-11-30 request and the attached picker screenshots.
 This is the next picker feature after spec-164.

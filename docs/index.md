@@ -16,10 +16,15 @@ in what order, and which document is the source of truth for each concern.
 | Reviewing quality | `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
 | Working on visuals | `docs/ui-guidelines.md` → the relevant spec; review the pictures supplied with the task prompt |
 
-## Current status (2026-12-16)
+## Current status (2026-12-19)
 
-- **Specs:** `spec-001` .. `spec-290` are implemented except `spec-007`
-  (retired). `spec-016` remains a tracking plan with B3 blocked and the other
+- **Specs:** `spec-001` .. `spec-346` are implemented except `spec-007`
+  (retired); specs `347-363` are implemented in the current pass and specs
+  `364-379` remain planned (PostgreSQL pooling/migrations/history, backup and
+  crash recovery, scheduled benchmarks, incremental JSON history, awareness
+  deltas, snapshot publication, write coordination, server/UI refactors and
+  documentation reconciliation). `spec-016` remains a tracking plan with B3
+  blocked and the other
   tracks complete; `spec-287` was a suggested roadmap number and is covered by
   the future benchmark matrix in `docs/performance-roadmap.md` rather than a
   separate spec file. The recent passes cover personal/account/workspace/people
@@ -29,9 +34,10 @@ in what order, and which document is the source of truth for each concern.
   discovery/progress, ordered persistence and recovery (specs 222-290),
   lazy history snapshots, incremental SQLite history versions and the
   consolidated review ledger.
-- **Tests:** 405 core tests without the desktop stack, 168 UI tests in the
-  four-crate desktop pass, and 595 tests in the full default-feature suite;
-  both clippy feature passes, `cargo fmt --check` and `tests/docs.rs` are clean.
+- **Tests:** the core suite (`cargo test --no-default-features --all-targets`),
+  targeted desktop checks, clippy and `tests/docs.rs` are the current gates;
+  new specs 347-363 add dedicated email, token, media, template, pagination,
+  local-sharing, Android-spike, credential-store and webhook-allowlist tests.
 - **Runtime:** in-process server plus Axum HTTP/WebSocket adapter; `--database`
   selects SQLite with Argon2id accounts, sessions, normalized pages/blocks and
   incremental `collab_versions` history rows. Optional PostgreSQL and Redis
@@ -167,3 +173,8 @@ flowchart TD
 - UI layout, alignment, spacing or design-token change → update
   `docs/ui-guidelines.md` and the relevant spec.
 - Completed spec → update `CHANGELOG.md`, `spec/README.md`, and commit.
+
+## Recent implemented specs (2026-12-19)
+
+Specs 347-363: provider-neutral email + authenticated SMTP, email verification and self-service password reset, shared server media validation/upload and browser /app upload, video validation/blob streaming (no transcoding), Web UI DOM strategy/ADR-020, invitation message delivery, workspace deletion confirmation, authorized page move, placeholder cleanup, custom templates API/search, filtered pagination contract, local-mode sharing boundary, Android build spike/ADR-022 (NDK prerequisite recorded), credential-store port, and webhook egress allowlist.
+

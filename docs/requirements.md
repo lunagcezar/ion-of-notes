@@ -222,7 +222,7 @@
   supports comma-separated emails with Guest/Member roles, sends invites
   through the client, refreshes the list, shows status/errors, cycles general
   access through Full/Can edit/Can view/No access, and copies the page link
-  (implemented in `spec-023`). The optional invite message is UI-only until
+  (implemented in `spec-023`). The optional invite message is delivered safely (spec-354) and no longer UI-only.
   `MemberDraft` carries a note field.
 
 ### 1.13 Library views (spec-024)
