@@ -456,3 +456,8 @@ public Notion service.
 
 
 
+
+## Multi-process crash recovery (spec-368)
+
+cargo test --no-default-features --test crash_recovery spawns child test processes against one SQLite database, kills a writer after acknowledged snapshots, reopens the database with leftover WAL/SHM state and verifies PRAGMA integrity_check plus committed state. A concurrent two-process writer test verifies snapshot integrity after simultaneous writes.
+
