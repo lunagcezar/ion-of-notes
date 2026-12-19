@@ -5,8 +5,46 @@
 //! Service); otherwise it uses a private file with the same 0600/owner-DACL
 //! protections as the session file.
 
-use std::io;
-use std::path::PathBuf;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+/// Publish a fully written private file without truncating the previous version.
+pub(crate) fn write_private_file(path: &Path, text: &str) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let temporary = parent.join(format!(".ion-credential-{}.tmp", uuid::Uuid::new_v4()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temporary)?;
+    let write = (|| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
+        #[cfg(windows)]
+        crate::remote::windows_acl::restrict_to_current_user(&temporary)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    })();
+    drop(file);
+    let result = write.and_then(|()| fs::rename(&temporary, path));
+    if result.is_err()
+        && let Err(error) = fs::remove_file(&temporary)
+    {
+        tracing::warn!(kind = ?error.kind(), "private credential staging cleanup failed");
+    }
+    result
+}
 
 /// Minimal secret storage port keyed by server + account.
 pub trait CredentialStore: Send + Sync {
@@ -69,36 +107,9 @@ impl FileCredentialStore {
     }
 
     fn write_map(&self, map: &std::collections::BTreeMap<String, String>) -> io::Result<()> {
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         let text = serde_json::to_string(map)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        #[cfg(unix)]
-        {
-            use std::io::Write;
-            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-            let mut file = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&self.path)?;
-            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-            file.write_all(text.as_bytes())?;
-        }
-        #[cfg(not(unix))]
-        {
-            use std::io::Write;
-            let mut file = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(&self.path)?;
-            crate::remote::windows_acl::restrict_to_current_user(&self.path)?;
-            file.write_all(text.as_bytes())?;
-        }
-        Ok(())
+        write_private_file(&self.path, &text)
     }
 }
 
@@ -383,10 +394,7 @@ impl CredentialStore for SystemCredentialStore {
         }
         match native_store::get(key) {
             Ok(Some(secret)) => Ok(Some(secret)),
-            Ok(None) => match self.fallback_file().get(key) {
-                Ok(fallback) => Ok(fallback),
-                Err(_) => Ok(None),
-            },
+            Ok(None) => self.fallback_file().get(key),
             Err(NativeFailure::Unavailable(_)) => self.fallback_file().get(key),
             Err(NativeFailure::Failed(error)) => Err(error),
         }

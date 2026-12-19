@@ -28,6 +28,7 @@ impl IonOfNotesApp {
         email: String,
         password: Option<String>,
         token: Option<String>,
+        remembered_warning: Option<std::io::Error>,
     ) {
         if self.server.busy {
             return;
@@ -40,7 +41,7 @@ impl IonOfNotesApp {
         self.server.status = Some(ServerStatus::Connecting);
         let slot = Arc::clone(&self.server.slot);
         std::thread::spawn(move || {
-            let result = DesktopSession::connect(url, email, password, token);
+            let result = DesktopSession::connect(url, email, password, token, remembered_warning);
             if let Ok(mut guard) = slot.lock() {
                 *guard = Some(result);
             }
@@ -56,7 +57,7 @@ impl IonOfNotesApp {
     pub fn connect_server_with_token(&mut self, server: String, token: String) {
         self.invalidate_connection_request();
         self.server.url = server.clone();
-        self.start_server_connect(server, self.server.email.clone(), None, Some(token));
+        self.start_server_connect(server, self.server.email.clone(), None, Some(token), None);
     }
 
     /// Restore a remembered session for `server`, or open the login page when
@@ -72,6 +73,7 @@ impl IonOfNotesApp {
                     self.server.email.clone(),
                     None,
                     Some(session.token),
+                    None,
                 );
             }
             Ok(None) => self.open_server_login(server),
@@ -84,7 +86,8 @@ impl IonOfNotesApp {
 
     pub fn resume_saved_server(&mut self) {
         match self.desktop_session.startup_session() {
-            Ok(Some(session)) => {
+            Ok(Some(remembered)) => {
+                let session = remembered.session;
                 self.server.url = session.base_url;
                 self.server.email = session.email;
                 self.start_server_connect(
@@ -92,6 +95,7 @@ impl IonOfNotesApp {
                     self.server.email.clone(),
                     None,
                     Some(session.token),
+                    remembered.migration.into_error(),
                 );
                 if !self.server.busy {
                     self.settings.open = true;
@@ -185,6 +189,7 @@ impl IonOfNotesApp {
                             self.server.email.clone(),
                             Some(password),
                             None,
+                            None,
                         );
                         if self.server.busy {
                             self.server.status = Some(ServerStatus::PasswordChanged);
@@ -226,12 +231,12 @@ impl IonOfNotesApp {
                         &std::mem::take(&mut self.server.credentials.invite_token),
                     ) {
                         Ok(_) => {
-                            self.start_server_connect(url, email, Some(password), None);
+                            self.start_server_connect(url, email, Some(password), None, None);
                         }
                         Err(error) => self.server.status = Some(ServerStatus::RequestFailed(error)),
                     }
                 } else {
-                    self.start_server_connect(url, email, Some(password), None);
+                    self.start_server_connect(url, email, Some(password), None, None);
                 }
             }
             ServerCommand::DisconnectServer => self.request_server_disconnect(),
@@ -277,7 +282,11 @@ impl IonOfNotesApp {
     ) {
         match transition {
             ClientTransition::Connect(connection) => {
-                let remembered = self.desktop_session.remember(&connection);
+                let remembered = self
+                    .desktop_session
+                    .remember(&connection)
+                    .err()
+                    .or(connection.remembered_warning);
                 self.replace_client(
                     connection.client,
                     connection.workspace,
@@ -287,8 +296,10 @@ impl IonOfNotesApp {
                 self.first_run_setup = false;
                 self.sign_in_step = crate::ui::commands::SignInStep::Choice;
                 self.server.status = Some(ServerStatus::Connected(connection.url));
-                if let Err(error) = remembered {
+                if let Some(error) = remembered {
                     self.server.status = Some(ServerStatus::SaveRemembered(error.to_string()));
+                    self.settings.open = true;
+                    self.settings.page = "Server".into();
                 }
             }
             ClientTransition::Disconnect => self.install_disconnected_session(),

@@ -490,6 +490,7 @@ pub(crate) struct ServerConnection {
     pub client: Client<DesktopApi>,
     pub workspace: Workspace,
     pub url: String,
+    pub remembered_warning: Option<io::Error>,
     remember: Option<RemoteSession>,
 }
 
@@ -605,6 +606,7 @@ impl DesktopSession {
         email: String,
         password: Option<String>,
         token: Option<String>,
+        remembered_warning: Option<io::Error>,
     ) -> Result<ServerConnection, String> {
         let (token, remember) = match token {
             Some(token) => (token, false),
@@ -623,6 +625,7 @@ impl DesktopSession {
             client,
             workspace,
             url,
+            remembered_warning,
             remember,
         })
     }
@@ -637,9 +640,10 @@ impl DesktopSession {
     }
 
     #[cfg(any(feature = "desktop", feature = "android"))]
-    pub(crate) fn startup_session(&self) -> io::Result<Option<RemoteSession>> {
-        remote::load_any_session_with_store(
+    pub(crate) fn startup_session(&self) -> io::Result<Option<remote::RememberedSession>> {
+        remote::load_remembered_session(
             &self.session_path(),
+            None,
             &crate::credential_store::SystemCredentialStore::new(),
         )
     }
@@ -661,18 +665,9 @@ impl DesktopSession {
         let store = crate::credential_store::SystemCredentialStore::new();
         let path = self.session_path();
         match remote::read_saved_session_at(&path) {
-            Ok(Some(mut metadata)) => {
-                let key = format!(
-                    "{}|{}",
-                    metadata.base_url.trim_end_matches('/'),
-                    metadata.email.to_lowercase()
-                );
-                use crate::credential_store::CredentialStore as _;
-                let _ = store.delete(&key);
-                metadata.token.clear();
-                remote::clear_session_at(&path)
-            }
-            _ => remote::clear_session_at(&path),
+            Ok(Some(metadata)) => remote::clear_session_with_store(&path, &metadata, &store),
+            Ok(None) => Ok(()),
+            Err(error) => remote::clear_session_at(&path).and(Err(error)),
         }
     }
 

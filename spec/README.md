@@ -394,6 +394,7 @@ Status vocabulary:
 | [381](spec-381-complete-workspace-backup.md) | Complete SQLite workspace backup | implemented | Offline database and upload bundle |
 | [382](spec-382-application-aware-restore.md) | Application-aware SQLite restore | implemented | Verify schema and workspace records before publication |
 | [383](spec-383-docker-disaster-recovery.md) | Docker disaster-recovery rehearsal | implemented | Recover independent storage and check authenticated media after restart |
+| [384](spec-384-credential-migration-recovery.md) | Credential migration and recovery | implemented | Read-only resolution, atomic private updates and observable partial failure |
 
 ## 3. Work status
 

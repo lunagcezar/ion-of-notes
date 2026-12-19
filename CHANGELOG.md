@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 384: Keep checked remembered-session reads read-only, report incomplete credential migration, publish private files atomically, and surface partial logout cleanup failures.
+
 - Spec 383: Rehearse complete Docker workspace recovery with independent volumes, uploaded media and post-restore edits. Run the rehearsal in scheduled CI and before releases.
 
 - Spec 382: Verify SQLite application data and hierarchy before recovery, reject database-only restore of external uploads, and publish through an owned staging directory.

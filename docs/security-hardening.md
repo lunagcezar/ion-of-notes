@@ -208,7 +208,25 @@ permissions still apply.
 
 ## Remembered session credential store
 
-The credential-store port (src/credential_store.rs) stores remembered remote session tokens in the OS credential store: Windows Credential Manager, macOS Keychain and Linux/BSD Secret Service (via the `keyring` crate, hashed server+account entry keys). When the platform store is unavailable (headless hosts, locked session, Android until Keystore is wired) or explicitly disabled with `ION_OF_NOTES_DISABLE_CREDENTIAL_STORE=1`, it falls back to a mode-0600/DACL companion file. Session metadata remains in the private session file with an empty token field; legacy full-token files migrate into the store on load. Tests use an injected in-memory store plus a system-store round trip with a temporary fallback path (spec-362).
+The credential-store port (`src/credential_store.rs`) stores remembered remote
+session tokens in Windows Credential Manager, macOS Keychain or Linux/BSD Secret
+Service, with hashed server and account entry keys. On supported fallback paths,
+including `ION_OF_NOTES_DISABLE_CREDENTIAL_STORE=1`, the token is stored in a
+mode-0600 or owner-DACL companion file.
+
+Checked reads resolve the credential without migrating it. Startup migrates a
+legacy full-token file by first storing the token and then atomically replacing
+the private metadata with a token-free record. If either phase fails, startup
+can reconnect with the original token, shows the persistence error in Server
+settings and retries migration on a subsequent launch. A failed replacement can
+leave a second copy in the credential provider while preserving the original
+file. Logout attempts both local removals and reports a partial failure.
+
+The release assurance matrix runs the credential tests on Windows and Linux.
+The integration tests cover an injected provider failure, a system-store round
+trip and the Windows file-sharing failure that can block metadata replacement.
+Set `ION_OF_NOTES_DISABLE_CREDENTIAL_STORE=1` for a run that explicitly
+exercises the companion-file path (specs 362 and 384).
 
 
 ## Webhook egress allowlist

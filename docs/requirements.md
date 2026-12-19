@@ -633,11 +633,11 @@ capabilities) is implemented; the rest are planned.
   and retries them with backoff, exhausted deliveries become dead letters that
   can be listed and requeued, and `/metrics` exposes the pending/dead-letter/
   delivery counts (spec-054).
-- NFR-37: The desktop remembers the remote session token in
-  `remote-session.json` (never the password), restores it on startup, runs
-  login/connect in the background, clears it on disconnect or failed restore,
-  and keeps individual CRUD REST calls synchronous with the existing timeout
-  (spec-055).
+- NFR-37: The desktop remembers remote session tokens through the credential
+  store or a hardened local fallback. Passwords remain in memory only. The
+  desktop reconnects in the background, retries incomplete legacy migration
+  and reports failures to replace remembered metadata or clear locally stored
+  credentials on disconnect (specs 055, 362 and 384).
 - NFR-38: `compose.prod.yml` runs the app behind Caddy with automatic TLS,
   publishes only 80/443, keeps the app on the internal network, and offers an
   opt-in daily SQLite backup profile with retention (spec-056).
