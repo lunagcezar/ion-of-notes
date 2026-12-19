@@ -162,6 +162,7 @@ fn perf_harness_reports_load_search_and_crdt() {
         return;
     }
 
+    measure_snapshot_publication();
     measure(10, 100);
     measure(100, 100);
     measure(500, 100);
@@ -170,6 +171,46 @@ fn perf_harness_reports_load_search_and_crdt() {
     }
     measure_retained_snapshots();
     measure_history_retention();
+}
+
+/// Snapshot publication cost by workspace size and collaboration history
+/// (spec-372). Run with `ION_OF_NOTES_PERF=1`.
+fn measure_snapshot_publication() {
+    const SAMPLES: usize = 25;
+    for (pages, history_versions) in [(100, 0), (1000, 0), (1000, 50)] {
+        let workspace = workspace_with_blocks(pages, 10);
+        let mut server = WorkspaceServer::new(workspace.clone());
+        if history_versions > 0 {
+            for index in 0..history_versions {
+                let mut revision = workspace.pages[0].clone();
+                revision.title = format!("Revision {index}");
+                server.collab.record_version(&revision, "m-owner");
+            }
+        }
+        server.enable_read_snapshots();
+        let mut latency = Vec::with_capacity(SAMPLES);
+        let mut requested = Vec::with_capacity(SAMPLES);
+        for _ in 0..SAMPLES {
+            server.workspace.version = server.workspace.version.wrapping_add(1);
+            if history_versions > 0 {
+                server.collab.version = server.collab.version.wrapping_add(1);
+            }
+            let before = ALLOCATED_BYTES.load(Ordering::Relaxed);
+            let started = Instant::now();
+            server.publish_snapshot();
+            latency.push(started.elapsed());
+            requested.push(ALLOCATED_BYTES.load(Ordering::Relaxed) - before);
+        }
+        latency.sort_unstable();
+        requested.sort_unstable();
+        let micros = |index: usize| latency[index].as_secs_f64() * 1_000_000.0;
+        println!(
+            "snapshot publication pages={pages} history={history_versions}: p50 {:.1} us, p95 {:.1} us, p95 {} allocated bytes",
+            micros(SAMPLES / 2),
+            micros((SAMPLES * 95 / 100).min(SAMPLES - 1)),
+            requested[(SAMPLES * 95 / 100).min(SAMPLES - 1)]
+        );
+    }
 }
 
 /// Count bytes requested from the system allocator in this benchmark binary.

@@ -21,6 +21,7 @@ use super::settings::WorkspaceSettings;
 use super::view::{
     Filter, Sort, View, ViewConfig, ViewGroup, ViewType, compare_pages, matches_filter,
 };
+use std::sync::Arc;
 /// The whole workspace: one JSON document on disk.
 ///
 /// The private index is derived state: it is skipped by serde, rebuilt after
@@ -46,7 +47,7 @@ pub struct Workspace {
     #[serde(default)]
     pub assets: Vec<ImageAsset>,
     #[serde(skip)]
-    index: WorkspaceIndex,
+    index: Arc<WorkspaceIndex>,
     #[serde(skip)]
     pub(crate) search_cache: SearchCacheCell,
 }
@@ -100,7 +101,7 @@ impl<'de> Deserialize<'de> for Workspace {
             page.normalize_blocks();
         }
         Ok(Self {
-            index: WorkspaceIndex::build(&pages),
+            index: Arc::new(WorkspaceIndex::build(&pages)),
             search_cache: SearchCacheCell::default(),
             name: data.name,
             pages,
@@ -129,7 +130,7 @@ impl Workspace {
             comments: Vec::new(),
             file_uploads: Vec::new(),
             assets: Vec::new(),
-            index: WorkspaceIndex::default(),
+            index: Arc::new(WorkspaceIndex::default()),
             search_cache: SearchCacheCell::default(),
         }
     }
@@ -150,7 +151,7 @@ impl Workspace {
     ) -> Self {
         Self {
             name,
-            index: WorkspaceIndex::build(&pages),
+            index: Arc::new(WorkspaceIndex::build(&pages)),
             pages,
             version,
             settings,
@@ -290,7 +291,8 @@ impl Workspace {
     /// Rebuild the derived block→page map after inserting, removing or moving
     /// blocks outside the page/page-tree methods.
     pub fn blocks_changed(&mut self) {
-        self.index.rebuild_blocks(&self.pages);
+        let pages = &self.pages;
+        Arc::make_mut(&mut self.index).rebuild_blocks(pages);
     }
 
     /// Remove a top-level image or append it to another editable page.
@@ -730,7 +732,7 @@ impl Workspace {
         }
         let page_id = page.id.clone();
         self.pages.push(page);
-        self.index = WorkspaceIndex::build(&self.pages);
+        self.index = Arc::new(WorkspaceIndex::build(&self.pages));
         self.search_cache.mark_dirty(&page_id);
         Ok(())
     }
@@ -777,7 +779,7 @@ impl Workspace {
         for page_id in &ids {
             self.search_cache.mark_dirty(page_id);
         }
-        self.index = WorkspaceIndex::build(&self.pages);
+        self.index = Arc::new(WorkspaceIndex::build(&self.pages));
         ids
     }
 
@@ -841,7 +843,7 @@ impl Workspace {
         {
             parent_page.append_subpage(id);
         }
-        self.index = WorkspaceIndex::build(&self.pages);
+        self.index = Arc::new(WorkspaceIndex::build(&self.pages));
         true
     }
 
@@ -881,7 +883,7 @@ impl Workspace {
             .map(|p| p.id.clone())
             .collect();
         self.pages.retain(|p| !doomed.contains(&p.id));
-        self.index = WorkspaceIndex::build(&self.pages);
+        self.index = Arc::new(WorkspaceIndex::build(&self.pages));
         for page_id in &removed {
             self.search_cache.remove(page_id);
         }
@@ -945,7 +947,7 @@ impl Workspace {
     /// cache is reset because it indexed the removed pages.
     pub fn retain_pages(&mut self, keep: impl Fn(&Page) -> bool) {
         self.pages.retain(keep);
-        self.index = WorkspaceIndex::build(&self.pages);
+        self.index = Arc::new(WorkspaceIndex::build(&self.pages));
         self.search_cache = SearchCacheCell::default();
     }
 }

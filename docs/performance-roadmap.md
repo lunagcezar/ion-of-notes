@@ -409,11 +409,13 @@ and 8,390,349 requested allocation bytes p95.
   while the JSON adapter still serializes the full history document.
 - SQLite cold history persist remains the largest write cost in the spec-285
   fixture even after incremental version rows.
-- The single workspace mutex serializes writes; reads project from a versioned
-  snapshot outside the lock.
+- The single workspace mutex serializes writes; p95 mutex wait in the
+  8-thread mixed workload stayed at 100 ns (write-coordination measurement in
+  section 11), while p99 tail reflects the synchronous write itself.
 - Awareness broadcasts build and deliver a full participant list per update.
-- Deep snapshot publication clones the workspace/collaboration before
-  publishing the read snapshot.
+- Snapshot publication shares the derived workspace index (`Arc`) and
+  copy-on-write page/block state; it still clones the metadata vectors and the
+  collaboration document when that version changes.
 - The `bench_report` microbenchmark is scheduled weekly; the broad `tests/perf.rs`/`tests/load.rs` workloads remain opt-in locally.
 - Large server/UI files remain candidates for responsibility-based splits when
   the owning feature next changes.
@@ -437,8 +439,8 @@ remain staged.
 | Webhook I/O under the workspace lock | Fixed in spec-117/spec-155: events queue, the worker sends outside the lock on the blocking pool. | Keep the worker single and add bounded concurrency/idempotency keys for at-least-once delivery. |
 | Blocking CRDT on Tokio workers | Fixed in spec-155: WebSocket sync/update run on `spawn_blocking`. | Add a per-workspace writer actor if write contention grows. |
 | Awareness fan-out | Each cursor update broadcasts the full participant list (O(N) build, O(N) delivery). | Publish `AwarenessUpdated` deltas and coalesce cursor events. |
-| Deep snapshot publication | HTTP writes publish an `Arc` snapshot but still clone the workspace/collaboration first (spec-151). | Move to page/block `Arc` copy-on-write; measure write p95 by workspace size first. |
-| Performance regression gate | `tests/perf.rs` is opt-in and asserts correctness, not latency. | Add a scheduled (not per-PR) benchmark job with recorded artifacts. |
+| Deep snapshot publication | Fixed: workspace index is an `Arc` shared by clones, collaboration `Arc` is reused on workspace-only writes, same-version republish is skipped (section 10). | Remaining metadata-vector/collab clones only if measurements show they matter. |
+| Performance regression gate | Fixed: weekly/manual release benchmark uploads artifacts and compares p95 against `perf/baseline.json` (section 9). | Refresh the baseline deliberately when fixtures change. |
 | Large server/UI files | `server.rs`, `sidebar.rs` and `icon_catalog.rs` still carry several responsibilities. | Split by responsibility only when the next feature touches them; see `docs/refactoring-roadmap.md`. |
 | Comment frame cost | Fixed in spec-182: one cached projection, indexed grouping, interval sweep, cached excerpts and picker filters. | Add the comment benchmark to the opt-in perf harness when a realistic comment corpus exists. |
 | Anchor rebasing / local write | Fixed in spec-183: one `TextEdit` mapping, block undo patches and a bounded background persistence worker. | Profile very large pages before considering an incremental store format. |
@@ -451,7 +453,7 @@ remain staged.
 | Workspace projection clone | Fixed in spec-141: the projection clones only authorized pages/resources. | Move to borrowed DTOs if allocation profiling shows it matters. |
 | Snapshot cache invalidation | Fixed in spec-141: cache keyed by `workspace.version`; writes no longer clear it. | Replace the under-lock clone with an immutable `Arc` snapshot on write. |
 | Request actor identity | Fixed in spec-142: member id from the session reaches writes, versions, comments and blocks. | Add the actor to webhook aggregates where they are not already covered. |
-| Single-writer workspace mutex | v1 and the heavy v2 GETs read an Arc snapshot outside the lock (spec-143, spec-150); HTTP writes publish it (spec-151); writes remain serialized. | Writes still clone the workspace when publishing; measure write p95 before adding Arc-swapped state. |
+| Single-writer workspace mutex | Measured: 8-thread mixed read/block-patch p95 request 84 us (distinct pages) / 173 us (same page), p95 mutex wait 100 ns; keep the single ordered mutex (section 11). | Revisit only for multi-node or measured tail growth. |
 | Block lookup index | Fixed in spec-144: derived map with verified fallback; refreshed on page changes, structural commands, server appends and CRDT projection. | Add an orphan/consistency check to the model test suite. |
 | Session cache | Fixed in spec-145: 30 s TTL, 1024 entries, logout invalidation. | Move to a shared cache when multiple server instances must revoke across processes. |
 | Patch-based undo | Fixed in spec-146: text-only frames record a page patch; structural frames keep a snapshot; undo/redo move the entry. | Move to per-block command patches if page-level patches show up in profiling. |
@@ -489,10 +491,27 @@ The weekly/manual `.github/workflows/performance.yml` runs the release `tests/be
 
 ## 10. Snapshot publication (spec-372)
 
-Published `WorkspaceSnapshot` values are immutable `Arc` pairs. Workspace pages are copy-on-write (`Page` wraps an `Arc`), block payloads and history snapshots are shared arcs, so preparing the next version shares unchanged page/block/history data instead of deep-copying them; only metadata handles are collected. `tests/snapshot_publication.rs` verifies a published snapshot remains unchanged after a later page edit and repeated reads share the same `Arc` pointers. Measure write-path p95 with `tests/perf.rs` before changing the publication representation further.
+Published `WorkspaceSnapshot` values are immutable `Arc` pairs. Workspace pages are copy-on-write (`Page` wraps an `Arc`), block payloads and history snapshots are shared arcs, the derived workspace index is an `Arc` shared by workspace clones until a structural mutation (`Arc::make_mut`), and only metadata handles are collected. `tests/snapshot_publication.rs` verifies a published snapshot remains unchanged after a later page edit, repeated reads share the same `Arc` pointers, workspace-only changes reuse the collaboration `Arc`, and unchanged version pairs are not republished.
+
+Opt-in `ION_OF_NOTES_PERF=1 cargo test --locked --release --no-default-features --test perf perf_harness_reports_load_search_and_crdt -- --nocapture` measures publication over 25 samples (local Windows x86_64 release, Intel 12-thread host, 2026-12-19; shared `Arc` index):
+
+| Fixture | Before p95 (us) | After p95 (us) | Before bytes p95 | After bytes p95 |
+| --- | --- | --- | --- | --- |
+| 100 pages x 10 blocks | 31.1 | 3.3 | 10,000 | 1,860 |
+| 1,000 pages x 10 blocks | 158.8 | 11.2 | 116,560 | 9,060 |
+| 1,000 pages + 50 history revisions | 129.6 | 26.6 | 125,134 | 17,634 |
+
+The remaining published-state cost is the metadata vectors (page handles, comments, settings, uploads) and the collaboration document when its version changes; page/block/history payloads are already shared.
 
 
 ## 11. Write coordination decision (spec-373)
 
-Outcome: keep the single ordered server mutex for single-node operation and reduce write-path allocation instead of introducing a writer actor or per-workspace lock split. Publication now skips re-publishing unchanged version pairs and reuses the previous published collaboration `Arc` when only workspace state changed (workspace-page changes are copy-on-write). The opt-in `ION_OF_NOTES_WRITE_BENCH=1 cargo test --no-default-features --test write_coordination -- --nocapture` harness records mixed 8-thread read/write latency as a reproducible baseline; revisit a writer actor only if that measurement demonstrates contention or when multi-node support is designed.
+Decision: keep the single ordered server mutex for single-node operation and reduce write-path allocation instead of introducing a writer actor or per-workspace lock split. Publication now skips re-publishing unchanged version pairs, reuses the published collaboration `Arc` when only workspace state changed, and shares the derived workspace index `Arc` across clones (section 10). Evidence from the opt-in 8-thread mixed workload (`ION_OF_NOTES_WRITE_BENCH=1 cargo test --locked --release --no-default-features --test write_coordination -- --nocapture --test-threads=1`, 500 pages x 10 blocks, 200 reads + 200 per-block v2 PATCH writes, local Windows x86_64 12-thread release, 2026-12-19):
+
+| Scenario | Request p50 | Request p95 | Request p99 | Mutex wait p95 | Mutex wait p99 |
+| --- | --- | --- | --- | --- | --- |
+| 8 threads on distinct pages | 68.4 us | 84.4 us | 10.41 ms | 100 ns | 10.34 ms |
+| 8 threads on one page | 72.3 us | 172.6 us | 11.22 ms | 100 ns | 11.04 ms |
+
+Median and p95 mutex wait is effectively zero; the p99 tail comes from the synchronous write/handler work itself, not lock convoying. Splitting locks or adding a writer actor would add ordering/persistence complexity without measured p95 benefit, so the decision is to revisit only if measurements show tail contention or multi-node coordination is designed.
 

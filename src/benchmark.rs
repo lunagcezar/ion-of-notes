@@ -41,15 +41,15 @@ pub struct BenchmarkArtifact {
 
 /// Describe the host CPU without requiring a native system-information crate.
 pub fn cpu_model() -> String {
-    if let Ok(value) = std::env::var("PROCESSOR_IDENTIFIER") {
-        if !value.trim().is_empty() {
-            return value;
-        }
+    if let Ok(value) = std::env::var("PROCESSOR_IDENTIFIER")
+        && !value.trim().is_empty()
+    {
+        return value;
     }
-    if let Ok(value) = std::env::var("HOST_CPU") {
-        if !value.trim().is_empty() {
-            return value;
-        }
+    if let Ok(value) = std::env::var("HOST_CPU")
+        && !value.trim().is_empty()
+    {
+        return value;
     }
     #[cfg(target_os = "linux")]
     if let Ok(text) = std::fs::read_to_string("/proc/cpuinfo") {
