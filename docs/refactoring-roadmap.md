@@ -29,7 +29,7 @@ deliberately deferred. It complements `docs/architecture.md` and
 
 | Item | Why it is deferred | Suggested first slice |
 | ---- | ------------------ | --------------------- |
-| Service split | Auth and webhook logic lives in `server/services/` and the methods are inherent on `WorkspaceServer`. | Extract owned `AuthService`/`WebhookService` only if `CollabState`/`AuthStore` ownership moves with them; the current seam already isolates the logic. |
+| Service split | **Partially extracted (spec-374):** `AuthService` owns password validation/hashing/dummy-hash helpers and `WebhookService` owns stats and delivery backoff helpers; remaining use cases still borrow `WorkspaceServer`. | Move full ownership of `CollabState`/`AuthStore` with them only if multi-node/stateless work requires it. |
 | Domain events | Page, comment, view and file-upload webhook events go through `DomainEvent`/`notify`; `write`, persistence and change-feed calls stay explicit, and block/database/share events still call `emit_webhook` directly. | Extend `DomainEvent` to the remaining families, then fold `write` into the event. |
 | Store ports | `WorkspaceStore` and `CollabStore` still have the same shape and separate null adapters. | Do not collapse them until a second backend needs the generic form; an abstraction for its own sake is not worth it. |
 | Second HTTP adapter | `server/http.rs` remains a hand-written HTTP/1.1 parser used by tests and `serve_once`. | Keep it as an explicit compatibility adapter or move it under test support after checking every caller. |

@@ -37,6 +37,28 @@ impl WebhookSendJob {
     }
 }
 
+/// Webhook delivery helpers extracted from `WorkspaceServer` (spec-374).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct WebhookService;
+
+impl WebhookService {
+    pub(crate) fn backoff_time(attempts: u8) -> String {
+        backoff_time(attempts)
+    }
+
+    pub(crate) fn stats(collab: &crate::collab::CollabState) -> WebhookStats {
+        WebhookStats {
+            pending: collab.webhook_queue.len(),
+            dead_letters: collab
+                .webhook_deliveries
+                .iter()
+                .filter(|delivery| delivery.dead_lettered)
+                .count(),
+            deliveries: collab.webhook_deliveries.len(),
+        }
+    }
+}
+
 /// The outcome of one send, applied under the lock in a second step.
 #[derive(Debug)]
 pub(crate) struct WebhookSendResult {
@@ -108,16 +130,7 @@ impl WorkspaceServer {
 
     /// Counts for `/metrics` and the delivery API.
     pub fn webhook_stats(&self) -> WebhookStats {
-        WebhookStats {
-            pending: self.collab.webhook_queue.len(),
-            dead_letters: self
-                .collab
-                .webhook_deliveries
-                .iter()
-                .filter(|delivery| delivery.dead_lettered)
-                .count(),
-            deliveries: self.collab.webhook_deliveries.len(),
-        }
+        WebhookService::stats(&self.collab)
     }
 
     /// Deliveries that exhausted the retry budget.
@@ -314,7 +327,7 @@ impl WorkspaceServer {
                     delivery.next_attempt_at = if delivered || delivery.dead_lettered {
                         None
                     } else {
-                        Some(backoff_time(delivery.attempts))
+                        Some(WebhookService::backoff_time(delivery.attempts))
                     };
                 }
                 Err(error) => {
@@ -324,7 +337,7 @@ impl WorkspaceServer {
                     delivery.next_attempt_at = if delivery.dead_lettered {
                         None
                     } else {
-                        Some(backoff_time(delivery.attempts))
+                        Some(WebhookService::backoff_time(delivery.attempts))
                     };
                 }
             }

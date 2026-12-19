@@ -11,20 +11,29 @@ use crate::collab::Member;
 use crate::model::now_iso;
 use serde::Deserialize;
 
-/// A fixed Argon2id PHC hash used to spend the same time on an unknown email
-/// as on a wrong password. Keeping a constant avoids the old fallback to an
-/// empty string, which verified instantly and leaked the user's existence.
-const DUMMY_PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$eNIxuRokkbdzdfoxHu4L5A$4E/l20JT6e/N/w/QRO3naDcbmqS7GDcU2FvibgIbQOc";
+/// Auth use-case helpers extracted from `WorkspaceServer` (spec-374).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct AuthService;
 
-fn dummy_password_hash() -> &'static str {
-    DUMMY_PASSWORD_HASH
-}
+impl AuthService {
+    /// A fixed Argon2id PHC hash used to spend the same time on an unknown
+    /// email as on a wrong password.
+    const DUMMY_PASSWORD_HASH: &'static str = "$argon2id$v=19$m=19456,t=2,p=1$eNIxuRokkbdzdfoxHu4L5A$4E/l20JT6e/N/w/QRO3naDcbmqS7GDcU2FvibgIbQOc";
 
-fn validate_new_password(password: &str) -> Result<(), &'static str> {
-    if password.chars().count() < 8 {
-        return Err("password must be at least 8 characters");
+    pub(crate) fn dummy_password_hash() -> &'static str {
+        Self::DUMMY_PASSWORD_HASH
     }
-    Ok(())
+
+    pub(crate) fn validate_new_password(password: &str) -> Result<(), &'static str> {
+        if password.chars().count() < 8 {
+            return Err("password must be at least 8 characters");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn hash_password(password: &str) -> Result<String, String> {
+        auth::hash_password(password)
+    }
 }
 
 #[derive(Deserialize)]
@@ -78,7 +87,7 @@ impl WorkspaceServer {
             Ok(None) => {
                 // Verify a dummy hash so an unknown email does not return
                 // noticeably faster than a wrong password (user enumeration).
-                let _ = auth::verify_password(dummy_password_hash(), &input.password);
+                let _ = auth::verify_password(AuthService::dummy_password_hash(), &input.password);
                 return v2_error(
                     401,
                     CODE_UNAUTHORIZED,
@@ -183,7 +192,7 @@ impl WorkspaceServer {
                 None,
             );
         }
-        if let Err(message) = validate_new_password(&input.password) {
+        if let Err(message) = AuthService::validate_new_password(&input.password) {
             return v2_error(400, CODE_VALIDATION_ERROR, message, request_id, None);
         }
         let email = input.email.trim().to_lowercase();
@@ -232,7 +241,7 @@ impl WorkspaceServer {
             id: format!("account-{}", uuid::Uuid::new_v4()),
             member_id: member.id.clone(),
             email: email.clone(),
-            password_hash: match auth::hash_password(&input.password) {
+            password_hash: match AuthService::hash_password(&input.password) {
                 Ok(hash) => hash,
                 Err(error) => {
                     return v2_error(500, CODE_INTERNAL, error, request_id, None);
@@ -268,7 +277,7 @@ impl WorkspaceServer {
                 return v2_error(400, CODE_INVALID_JSON, message, request_id, None);
             }
         };
-        if let Err(message) = validate_new_password(&input.new_password) {
+        if let Err(message) = AuthService::validate_new_password(&input.new_password) {
             return v2_error(400, CODE_VALIDATION_ERROR, message, request_id, None);
         }
         let Some(member) = self
@@ -310,7 +319,7 @@ impl WorkspaceServer {
                 None,
             );
         }
-        account.password_hash = match auth::hash_password(&input.new_password) {
+        account.password_hash = match AuthService::hash_password(&input.new_password) {
             Ok(hash) => hash,
             Err(error) => {
                 return v2_error(500, CODE_INTERNAL, error, request_id, None);
@@ -351,7 +360,7 @@ impl WorkspaceServer {
                 return v2_error(400, CODE_INVALID_JSON, message, request_id, None);
             }
         };
-        if let Err(message) = validate_new_password(&input.new_password) {
+        if let Err(message) = AuthService::validate_new_password(&input.new_password) {
             return v2_error(400, CODE_VALIDATION_ERROR, message, request_id, None);
         }
         let email = input.email.trim().to_lowercase();
@@ -385,7 +394,7 @@ impl WorkspaceServer {
                 return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
             }
         };
-        account.password_hash = match auth::hash_password(&input.new_password) {
+        account.password_hash = match AuthService::hash_password(&input.new_password) {
             Ok(hash) => hash,
             Err(error) => {
                 return v2_error(500, CODE_INTERNAL, error, request_id, None);
