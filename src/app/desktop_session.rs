@@ -629,25 +629,51 @@ impl DesktopSession {
 
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn read_remembered(&self, url: &str) -> io::Result<Option<RemoteSession>> {
-        remote::read_session_at(&self.session_path(), url)
+        remote::load_session_with_store_checked(
+            &self.session_path(),
+            url,
+            &crate::credential_store::SystemCredentialStore::new(),
+        )
     }
 
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn startup_session(&self) -> io::Result<Option<RemoteSession>> {
-        remote::read_saved_session_at(&self.session_path())
+        remote::load_any_session_with_store(
+            &self.session_path(),
+            &crate::credential_store::SystemCredentialStore::new(),
+        )
     }
 
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn remember(&self, connection: &ServerConnection) -> io::Result<()> {
         match &connection.remember {
-            Some(session) => remote::save_session_at(&self.session_path(), session),
+            Some(session) => remote::save_session_with_store(
+                &self.session_path(),
+                session,
+                &crate::credential_store::SystemCredentialStore::new(),
+            ),
             None => Ok(()),
         }
     }
 
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn forget(&self) -> io::Result<()> {
-        remote::clear_session_at(&self.session_path())
+        let store = crate::credential_store::SystemCredentialStore::new();
+        let path = self.session_path();
+        match remote::read_saved_session_at(&path) {
+            Ok(Some(mut metadata)) => {
+                let key = format!(
+                    "{}|{}",
+                    metadata.base_url.trim_end_matches('/'),
+                    metadata.email.to_lowercase()
+                );
+                use crate::credential_store::CredentialStore as _;
+                let _ = store.delete(&key);
+                metadata.token.clear();
+                remote::clear_session_at(&path)
+            }
+            _ => remote::clear_session_at(&path),
+        }
     }
 
     #[cfg(any(feature = "desktop", feature = "android"))]

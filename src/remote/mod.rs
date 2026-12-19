@@ -44,8 +44,9 @@ pub use awareness::PendingAwareness;
 use http::{agent, execute, get_json};
 use realtime::spawn_ws;
 pub use session::{
-    RemoteSession, clear_session, clear_session_at, clear_session_with_store, load_session,
-    load_session_at, load_session_with_store, read_session_at, save_session, save_session_at,
+    RemoteSession, clear_session, clear_session_at, clear_session_with_store,
+    load_any_session_with_store, load_session, load_session_at, load_session_with_store,
+    load_session_with_store_checked, read_session_at, save_session, save_session_at,
     save_session_with_store, session_path,
 };
 

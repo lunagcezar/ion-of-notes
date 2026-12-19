@@ -167,6 +167,70 @@ pub fn load_session_with_store(
     Some(session)
 }
 
+/// Read-only variant that distinguishes corruption from absence.
+pub fn load_session_with_store_checked(
+    path: &Path,
+    base_url: &str,
+    store: &dyn crate::credential_store::CredentialStore,
+) -> io::Result<Option<RemoteSession>> {
+    let expected = base_url.trim_end_matches('/');
+    let Some(mut session) = read_saved_session_at(path)?
+        .filter(|session| session.base_url.trim_end_matches('/') == expected)
+    else {
+        return Ok(None);
+    };
+    let key = format!(
+        "{}|{}",
+        session.base_url.trim_end_matches('/'),
+        session.email.to_lowercase()
+    );
+    if !session.token.is_empty() {
+        if store.set(&key, &session.token).is_ok() {
+            let token = session.token.clone();
+            session.token.clear();
+            let _ = save_session_at(path, &session);
+            session.token = token;
+        }
+        return Ok(Some(session));
+    }
+    session.token = match store.get(&key) {
+        Ok(Some(token)) => token,
+        Ok(None) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    Ok(Some(session))
+}
+
+/// Load the remembered session for startup (any server) from the store.
+pub fn load_any_session_with_store(
+    path: &Path,
+    store: &dyn crate::credential_store::CredentialStore,
+) -> io::Result<Option<RemoteSession>> {
+    let Some(mut session) = read_saved_session_at(path)? else {
+        return Ok(None);
+    };
+    let key = format!(
+        "{}|{}",
+        session.base_url.trim_end_matches('/'),
+        session.email.to_lowercase()
+    );
+    if !session.token.is_empty() {
+        if store.set(&key, &session.token).is_ok() {
+            let token = session.token.clone();
+            session.token.clear();
+            let _ = save_session_at(path, &session);
+            session.token = token;
+        }
+        return Ok(Some(session));
+    }
+    session.token = match store.get(&key) {
+        Ok(Some(token)) => token,
+        Ok(None) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    Ok(Some(session))
+}
+
 /// Delete both the credential-store secret and its metadata file.
 pub fn clear_session_with_store(
     path: &Path,
