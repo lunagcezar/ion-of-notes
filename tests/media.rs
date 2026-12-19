@@ -11,6 +11,7 @@ use ion_of_notes::media::{
 use ion_of_notes::model::{Workspace, now_iso};
 use ion_of_notes::server::{Method, RequestTransport, WorkspaceServer};
 use ion_of_notes::store::{NoCollabStore, NoStore};
+use ion_of_notes::webhooks::{WebhookEventType, WebhookSubscriptionInput};
 
 const PNG: &[u8] = &[
     137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
@@ -169,6 +170,16 @@ fn media_upload_requires_auth_validates_and_stores_workspace_assets() {
     assert_eq!(stored["mime"], "image/webp");
     assert!(stored["data"].as_str().is_some_and(|data| !data.is_empty()));
 
+    server.allow_insecure_webhooks(true);
+    let subscription = server
+        .create_webhook(WebhookSubscriptionInput {
+            url: "http://127.0.0.1:9/hook".into(),
+            events: vec![WebhookEventType::FileUploadCompleted],
+        })
+        .unwrap();
+    server
+        .verify_webhook(&subscription.id, &subscription.verification_token)
+        .unwrap();
     let video = server.handle(&media_request(
         &token,
         "/api/v2/media/video?page_id=p-home",
@@ -200,6 +211,14 @@ fn media_upload_requires_auth_validates_and_stores_workspace_assets() {
             .unwrap()
             .iter()
             .any(|item| item["id"] == video_id)
+    );
+    assert!(
+        server.collab.webhook_queue.iter().any(|event| {
+            event.r#type == WebhookEventType::FileUploadCompleted
+                && event.entity.id == video_id
+                && event.entity.r#type == "file_upload"
+        }),
+        "video upload queues file_upload.completed through DomainEvent"
     );
     let ticket = server.handle(&common::v2_request_as(
         &token,

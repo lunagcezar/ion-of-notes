@@ -224,6 +224,27 @@ fn android_spike_documents_toolchain_and_does_not_touch_default_build() {
 }
 
 #[test]
+fn only_the_domain_event_boundary_calls_emit_webhook() {
+    fn walk(path: &Path, events_file: &Path) {
+        if path.is_dir() {
+            for entry in path.read_dir().unwrap() {
+                walk(&entry.unwrap().path(), events_file);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs") && path != events_file {
+            let source = std::fs::read_to_string(path).unwrap();
+            assert!(
+                !source.contains(".emit_webhook("),
+                "{} bypasses DomainEvent/notify",
+                path.display()
+            );
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let server = root.join("src/server");
+    walk(&server, &server.join("events.rs"));
+}
+
+#[test]
 fn manual_http_parser_and_legacy_formatter_are_removed() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let http = std::fs::read_to_string(root.join("src/server/http.rs")).unwrap();

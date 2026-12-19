@@ -268,6 +268,9 @@ impl WorkspaceServer {
                     None,
                 ));
             }
+            self.notify(super::super::events::DomainEvent::FileUploadCompleted {
+                upload_id: id.clone(),
+            });
             return ok(json(
                 201,
                 Envelope::ok(serde_json::json!({
