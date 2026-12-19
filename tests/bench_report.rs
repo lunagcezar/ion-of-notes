@@ -5,7 +5,7 @@ use ion_of_notes::benchmark::{
     write_artifact,
 };
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
-use ion_of_notes::server::{CollabTransport, WorkspaceServer};
+use ion_of_notes::server::WorkspaceServer;
 use std::time::Instant;
 
 fn sample(mut run: impl FnMut()) -> (f64, f64) {

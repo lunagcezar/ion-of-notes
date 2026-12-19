@@ -388,7 +388,7 @@ Status vocabulary:
 | [375](spec-375-domain-events-remaining-families.md) | Route remaining mutation families through DomainEvent | implemented | Page move/properties and database lifecycle event coverage |
 | [376](spec-376-dto-domain-separation.md) | DTO/domain separation for page, database, view, file and user | implemented | User DTO family moved to model/dto with stable re-exports |
 | [377](spec-377-narrow-render-view-models.md) | Narrow renderer view models for sidebar, content and chrome | implemented | Chrome view model slice (sidebar/content pending) |
-| [378](spec-378-remove-legacy-serve-once-parser.md) | Remove the legacy serve_once HTTP/1.1 parser | plan | Port tests to Axum and delete duplicate parser |
+| [378](spec-378-remove-legacy-serve-once-parser.md) | Remove the legacy serve_once HTTP/1.1 parser | implemented | `serve_once` removed; Axum serves listeners; parser helpers retained as test support |
 | [379](spec-379-documentation-status-reconciliation.md) | Documentation status reconciliation | implemented | Fix stale ranges, counts, backlog and statuses |
 
 ## 3. Work status

@@ -32,7 +32,7 @@ deliberately deferred. It complements `docs/architecture.md` and
 | Service split | **Partially extracted (spec-374):** `AuthService` owns password validation/hashing/dummy-hash helpers and `WebhookService` owns stats and delivery backoff helpers; remaining use cases still borrow `WorkspaceServer`. | Move full ownership of `CollabState`/`AuthStore` with them only if multi-node/stateless work requires it. |
 | Domain events | **Extended (spec-375):** `DomainEvent` now also covers page moved/properties and database created/updated/deleted webhook events; no direct `emit_webhook` calls remain outside the event module. Block/share mutations have no dedicated webhook event type in the contract. | Add block/share event types only if the public webhook contract expands. |
 | Store ports | `WorkspaceStore` and `CollabStore` still have the same shape and separate null adapters. | Do not collapse them until a second backend needs the generic form; an abstraction for its own sake is not worth it. |
-| Second HTTP adapter | `server/http.rs` remains a hand-written HTTP/1.1 parser used by tests and `serve_once`. | Keep it as an explicit compatibility adapter or move it under test support after checking every caller. |
+| Second HTTP adapter | **Cleaned (spec-378):** `serve_once`/connection reader were removed; `serve_on`/`serve_forever` use Axum and the remaining bounded parser/formatter helpers remain only as tested compatibility helpers. | Move parser/formatter under test support if public callers disappear. |
 
 ## 3. Deferred: UI and domain
 

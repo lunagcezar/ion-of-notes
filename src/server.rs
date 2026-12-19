@@ -1,7 +1,7 @@
 //! Server side of the application.
 //!
 //! `WorkspaceServer` owns all state and answers `ApiRequest`s through the
-//! `WorkspaceApi` seam. `serve_once` / `serve_forever` expose the very same
+//! `WorkspaceApi` seam. `serve_forever` exposes the very same
 //! contract over loopback HTTP/1.1 for the optional `--serve` mode.
 //!
 //! This root file is the module facade and the state owner. Route adapters
@@ -87,7 +87,7 @@ pub use contract::{
 };
 pub use crdt::CrdtStore;
 pub use email_notifications::NotificationEmail;
-pub use http::{format_http_response, parse_http_request, serve_forever, serve_on, serve_once};
+pub use http::{format_http_response, parse_http_request, serve_forever, serve_on};
 pub use limits::{
     FREE_MULTI_MEMBER_BLOCK_LIMIT, LimitViolation, MAX_ARRAY_ITEMS, MAX_BLOCK_ELEMENTS,
     MAX_EMAIL_CHARS, MAX_EQUATION_CHARS, MAX_PHONE_CHARS, MAX_REQUEST_BYTES, MAX_RICH_TEXT_CHARS,

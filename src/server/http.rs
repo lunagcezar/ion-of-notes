@@ -1,12 +1,11 @@
 //! Loopback HTTP/1.1 transport adapter.
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::response::bad;
-use super::{ApiRequest, ApiResponse, Method, RequestTransport, WorkspaceServer};
+use super::{ApiRequest, ApiResponse, Method, WorkspaceServer};
 
 /// Bound for the request line and headers of the loopback parser.
 const MAX_HEAD_BYTES: usize = 16 * 1024;
@@ -125,53 +124,6 @@ fn retry_after_header(response: &ApiResponse) -> String {
     retry_after_seconds(response)
         .map(|seconds| format!("Retry-After: {seconds}\r\n"))
         .unwrap_or_default()
-}
-
-fn request_complete(buffer: &[u8]) -> bool {
-    let Some(index) = buffer.windows(4).position(|w| w == b"\r\n\r\n") else {
-        return false;
-    };
-    let head = String::from_utf8_lossy(&buffer[..index]);
-    let mut length = 0usize;
-    for line in head.split("\r\n").skip(1) {
-        if let Some((key, value)) = line.split_once(':')
-            && key.trim().eq_ignore_ascii_case("content-length")
-        {
-            length = value.trim().parse().unwrap_or(0);
-        }
-    }
-    buffer.len() >= index + 4 + length
-}
-
-/// Read one HTTP request from a connection. `None` means the bytes were not a
-/// valid request (malformed head, bad content length, truncated body).
-fn read_request(stream: &mut TcpStream) -> std::io::Result<Option<ApiRequest>> {
-    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-    let mut buffer = Vec::new();
-    let mut chunk = [0u8; 4096];
-    for _ in 0..32 {
-        if request_complete(&buffer) {
-            break;
-        }
-        match stream.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => buffer.extend_from_slice(&chunk[..n]),
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => break,
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(parse_http_request(&buffer))
-}
-
-/// Handle one connection and write one response.
-pub fn serve_once<A: RequestTransport>(api: &mut A, stream: &mut TcpStream) -> std::io::Result<()> {
-    let response = match read_request(stream)? {
-        Some(request) => api.handle(&request),
-        None => bad("malformed HTTP request"),
-    };
-    stream.write_all(&format_http_response(&response))?;
-    stream.flush()
 }
 
 /// Serve connections from an already-bound listener.
