@@ -13,6 +13,7 @@ use crate::model::Workspace;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+pub mod pool;
 pub mod sqlite;
 pub use sqlite::SqliteStore;
 #[cfg(feature = "postgres")]

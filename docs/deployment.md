@@ -423,3 +423,8 @@ installed web app. The service worker can display workspace alerts while the
 page is closed, subject to the browser and operating system's permissions.
 Alerts contain generic text and require a live account session. Delivery is
 best effort. [Web Push on iOS and iPadOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+## PostgreSQL and Redis connection pools
+
+The optional PostgreSQL and Redis adapters use a bounded lazy pool (src/store/pool.rs) instead of a single mutex-wrapped connection. Configure ION_OF_NOTES_POSTGRES_POOL_SIZE or ION_OF_NOTES_REDIS_POOL_SIZE (1-64, default 8); acquisition waits at most 5 seconds and returns a typed timeout error. Docker is available locally for opt-in integration tests (	ests/postgres_store.rs, 	ests/redis_limits.rs).
+

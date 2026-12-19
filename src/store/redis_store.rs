@@ -4,11 +4,11 @@
 //! The limiter uses one Redis counter per key and fixed window; INCR/EXPIRE run
 //! in a small Lua script so the first hit always sets the TTL atomically.
 
-use crate::lock::LockExt;
 use crate::store::{RateLimitHit, RateLimitStore};
 use redis::Client;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::time::Duration;
 
 const WINDOW_SCRIPT: &str = r"
 local count = redis.call('INCR', KEYS[1])
@@ -20,23 +20,32 @@ return count
 
 /// Redis-backed fixed-window rate limiter.
 pub struct RedisRateLimitStore {
-    client: Client,
-    connection: Arc<Mutex<redis::Connection>>,
+    client: Arc<Client>,
+    connection: Arc<crate::store::pool::Pool<redis::Connection>>,
 }
 
 impl RedisRateLimitStore {
-    /// Connect to Redis.
+    /// Connect to Redis. Uses `ION_OF_NOTES_REDIS_POOL_SIZE` (default 8) and a
+    /// 5 s acquire timeout for pooled connections.
     pub fn open(url: &str) -> io::Result<Self> {
-        let client = Client::open(url).map_err(io::Error::other)?;
-        let connection = client.get_connection().map_err(io::Error::other)?;
-        Ok(Self {
-            client,
-            connection: Arc::new(Mutex::new(connection)),
-        })
+        let client = Arc::new(Client::open(url).map_err(io::Error::other)?);
+        let max = std::env::var("ION_OF_NOTES_REDIS_POOL_SIZE")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .filter(|value| (1..=64).contains(value))
+            .unwrap_or(8);
+        let factory_client = Arc::clone(&client);
+        let connection = crate::store::pool::Pool::new(max, Duration::from_secs(5), move || {
+            factory_client.get_connection().map_err(io::Error::other)
+        });
+        {
+            let _connection = connection.checkout()?;
+        }
+        Ok(Self { client, connection })
     }
 
-    fn connection(&self) -> std::sync::MutexGuard<'_, redis::Connection> {
-        self.connection.lock_or_log()
+    fn connection(&self) -> io::Result<crate::store::pool::Pooled<'_, redis::Connection>> {
+        self.connection.checkout()
     }
 }
 
@@ -51,7 +60,7 @@ impl RateLimitStore for RedisRateLimitStore {
         let window_secs = window_secs.max(1);
         let window_start = now - (now % window_secs);
         let redis_key = format!("ion:rate:{key}:{window_start}");
-        let mut connection = self.connection();
+        let mut connection = self.connection().map_err(io::Error::other)?;
         let count: u64 = redis::Script::new(WINDOW_SCRIPT)
             .key(redis_key)
             .arg(window_secs)

@@ -6,7 +6,6 @@
 
 use crate::auth::{Account, AuthStore, EmailToken, EmailTokenPurpose, Session};
 use crate::collab::CollabState;
-use crate::lock::LockExt;
 use crate::model::{
     Block, CommentDto, DataSource, Database, FileUpload, Page, View, Workspace, WorkspaceSettings,
     now_iso,
@@ -15,7 +14,8 @@ use crate::store::{CollabStore, SnapshotStore, StoredHistory, WorkspaceStore, va
 use postgres::{Client, NoTls, Transaction};
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::time::Duration;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS workspace_meta (
@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS email_verified (
 /// PostgreSQL implementation of the persistence and auth ports.
 #[derive(Clone)]
 pub struct PostgresStore {
-    connection: Arc<Mutex<Client>>,
+    pool: Arc<crate::store::pool::Pool<Client>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -131,18 +131,30 @@ impl WorkspaceMeta {
 }
 
 impl PostgresStore {
-    /// Connect and ensure the schema.
+    /// Connect and ensure the schema. Uses `ION_OF_NOTES_POSTGRES_POOL_SIZE`
+    /// (default 8) and a 5 s acquire timeout for pooled connections.
     pub fn open(url: &str) -> io::Result<Self> {
-        let mut client = Client::connect(url, NoTls).map_err(io::Error::other)?;
-        client.batch_execute(SCHEMA).map_err(io::Error::other)?;
-        Ok(Self {
-            connection: Arc::new(Mutex::new(client)),
-        })
+        let max = std::env::var("ION_OF_NOTES_POSTGRES_POOL_SIZE")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .filter(|value| (1..=64).contains(value))
+            .unwrap_or(8);
+        let url = url.to_string();
+        let factory_url = url.clone();
+        let pool = crate::store::pool::Pool::new(max, Duration::from_secs(5), move || {
+            Client::connect(&factory_url, NoTls).map_err(io::Error::other)
+        });
+        {
+            let mut client = pool.checkout()?;
+            client.batch_execute(SCHEMA).map_err(io::Error::other)?;
+        }
+        let _ = url;
+        Ok(Self { pool })
     }
 
     /// Load the workspace snapshot, if present.
     pub fn load_workspace(&self) -> io::Result<Option<Workspace>> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let row = client
             .query_opt("SELECT json FROM workspace_meta WHERE id = 1", &[])
             .map_err(io::Error::other)?;
@@ -162,7 +174,7 @@ impl PostgresStore {
 
     /// Persist one workspace snapshot.
     pub fn persist_workspace(&self, workspace: &Workspace) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         write_meta(&mut transaction, &WorkspaceMeta::from_workspace(workspace))?;
         write_all_pages(&mut transaction, workspace)?;
@@ -171,7 +183,7 @@ impl PostgresStore {
 
     /// Load the collaboration document, if present.
     pub fn load_collab(&self) -> io::Result<Option<CollabState>> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let row = client
             .query_opt("SELECT json FROM collab WHERE id = 1", &[])
             .map_err(io::Error::other)?;
@@ -186,14 +198,10 @@ impl PostgresStore {
 
     /// Persist one collaboration snapshot.
     pub fn persist_collab(&self, state: &CollabState) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         write_collab(&mut transaction, state)?;
         transaction.commit().map_err(io::Error::other)
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Client> {
-        self.connection.lock_or_log()
     }
 }
 
@@ -219,7 +227,7 @@ impl CollabStore for PostgresStore {
 
 impl SnapshotStore for PostgresStore {
     fn persist_snapshots(&self, workspace: &Workspace, collab: &CollabState) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         write_meta(&mut transaction, &WorkspaceMeta::from_workspace(workspace))?;
         write_all_pages(&mut transaction, workspace)?;
@@ -233,7 +241,7 @@ impl SnapshotStore for PostgresStore {
         collab: &CollabState,
         page_id: &str,
     ) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         write_meta(&mut transaction, &WorkspaceMeta::from_workspace(workspace))?;
         match workspace.pages.iter().position(|page| page.id == page_id) {
@@ -276,7 +284,7 @@ impl SnapshotStore for PostgresStore {
         page_id: &str,
         block_id: &str,
     ) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         write_meta(&mut transaction, &WorkspaceMeta::from_workspace(workspace))?;
         let Some(position) = workspace.pages.iter().position(|page| page.id == page_id) else {
@@ -303,8 +311,8 @@ impl SnapshotStore for PostgresStore {
 
 impl AuthStore for PostgresStore {
     fn member_sessions(&self, member_id: &str) -> io::Result<Vec<Session>> {
-        Ok(self
-            .lock()
+        let mut client = self.pool.checkout()?;
+        Ok(client
             .query(
                 "SELECT token_hash, created_at, expires_at FROM sessions WHERE member_id = $1",
                 &[&member_id],
@@ -321,7 +329,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn delete_account(&self, member_id: &str, collab: &CollabState) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         transaction
             .execute("DELETE FROM sessions WHERE member_id = $1", &[&member_id])
@@ -334,7 +342,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn find_account(&self, email: &str) -> io::Result<Option<Account>> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let row = client
             .query_opt(
                 "SELECT id, member_id, email, password_hash, created_at
@@ -352,7 +360,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn upsert_account(&self, account: &Account) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         client
             .execute(
                 "INSERT INTO accounts (id, member_id, email, password_hash, created_at)
@@ -375,7 +383,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn save_session(&self, session: &Session) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         client
             .execute(
                 "INSERT INTO sessions (token_hash, member_id, created_at, expires_at)
@@ -396,7 +404,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn find_session(&self, token_hash: &str) -> io::Result<Option<Session>> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let row = client
             .query_opt(
                 "SELECT token_hash, member_id, created_at, expires_at
@@ -413,7 +421,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn delete_session(&self, token_hash: &str) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         client
             .execute("DELETE FROM sessions WHERE token_hash = $1", &[&token_hash])
             .map_err(io::Error::other)?;
@@ -421,7 +429,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn delete_member_sessions(&self, member_id: &str) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         client
             .execute("DELETE FROM sessions WHERE member_id = $1", &[&member_id])
             .map_err(io::Error::other)?;
@@ -429,7 +437,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn prune_sessions(&self, now: &str) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         client
             .execute("DELETE FROM sessions WHERE expires_at < $1", &[&now])
             .map_err(io::Error::other)?;
@@ -437,7 +445,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn save_email_token(&self, token: &EmailToken) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         client
             .execute(
                 "INSERT INTO email_tokens
@@ -468,7 +476,7 @@ impl AuthStore for PostgresStore {
         purpose: EmailTokenPurpose,
         now: &str,
     ) -> io::Result<Option<EmailToken>> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let changed = client
             .execute(
                 "UPDATE email_tokens SET consumed_at = $1
@@ -502,7 +510,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn prune_email_tokens(&self, now: &str) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         client
             .execute(
                 "DELETE FROM email_tokens WHERE expires_at <= $1 OR consumed_at IS NOT NULL",
@@ -513,7 +521,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn email_verified(&self, email: &str) -> io::Result<bool> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         let row = client
             .query_one(
                 "SELECT EXISTS(SELECT 1 FROM email_verified WHERE lower(email) = lower($1))",
@@ -524,7 +532,7 @@ impl AuthStore for PostgresStore {
     }
 
     fn set_email_verified(&self, email: &str) -> io::Result<()> {
-        let mut client = self.lock();
+        let mut client = self.pool.checkout()?;
         client
             .execute(
                 "INSERT INTO email_verified (email) VALUES (lower($1))
