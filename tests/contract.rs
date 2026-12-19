@@ -6,8 +6,7 @@ use common::page_draft_json;
 use ion_of_notes::model::Workspace;
 use ion_of_notes::server::{
     API_VERSION, ApiError, ApiRequest, ApiResponse, Capability, Connection, Envelope, Method,
-    OWNER_TOKEN, RequestTransport, WorkspaceServer, format_http_response, parse_http_request,
-    route_capability, serve_on,
+    OWNER_TOKEN, RequestTransport, WorkspaceServer, route_capability, serve_on,
 };
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -242,26 +241,49 @@ fn v2_create_and_read_roundtrip() {
     assert_eq!(read_page.title, "V2 page");
 }
 
-#[test]
-fn http_response_echoes_the_request_id() {
-    let response = ApiResponse {
-        status: 200,
-        body: "{}".to_string(),
-        request_id: Some("req_test".to_string()),
-    };
-    let text = String::from_utf8(format_http_response(&response)).unwrap();
-    assert!(text.contains("X-Request-Id: req_test\r\n"));
+#[tokio::test]
+async fn axum_http_response_echoes_the_request_id() {
+    use tower::ServiceExt;
+    let app = ion_of_notes::server::web::router(WorkspaceServer::new(Workspace::seed("x")));
+    let request = axum::http::Request::builder()
+        .method("GET")
+        .uri("/api/v2/workspace")
+        .header("ion-of-notes-version", API_VERSION)
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), 200);
+    let request_id = response
+        .headers()
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    assert!(request_id.starts_with("req_"), "{request_id}");
 }
 
-#[test]
-fn http_parser_collects_version_and_auth_headers() {
-    let raw = format!(
-        "GET /api/v2/workspace HTTP/1.1\r\nHost: localhost\r\nion-of-notes-version: {API_VERSION}\r\nAuthorization: Bearer {OWNER_TOKEN}\r\nConnection: close\r\n\r\n"
-    );
-    let request = parse_http_request(raw.as_bytes()).unwrap();
-    assert_eq!(request.header("ion-of-notes-version"), Some(API_VERSION));
-    let expected = format!("Bearer {OWNER_TOKEN}");
-    assert_eq!(request.header("authorization"), Some(expected.as_str()));
+#[tokio::test]
+async fn axum_http_requests_carry_version_and_auth_headers() {
+    use tower::ServiceExt;
+    let app = ion_of_notes::server::web::router(WorkspaceServer::new(Workspace::seed("x")));
+    let request = axum::http::Request::builder()
+        .method("GET")
+        .uri("/api/v2/workspace")
+        .header("ion-of-notes-version", API_VERSION)
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), 200);
+    // The same route without the version header is rejected by Axum adapter.
+    let missing = axum::http::Request::builder()
+        .method("GET")
+        .uri("/api/v2/workspace")
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = app.oneshot(missing).await.unwrap();
+    assert_eq!(response.status(), 400);
 }
 
 #[test]

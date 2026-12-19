@@ -190,7 +190,8 @@ logs, traces or browser history.
 - No external security audit.
 - Webhook delivery runs outside the workspace mutex; only the synchronous
   `process_webhook_deliveries` test/tooling wrapper sends inline.
-- The loopback HTTP/1.1 parser/formatter remains as a bounded test helper;
+- All HTTP request parsing and response formatting live in the Axum adapter;
+  the legacy parser/formatter and `serve_once` were removed (spec-378).
   `serve_on` and `--serve` use the Axum router.
 
 

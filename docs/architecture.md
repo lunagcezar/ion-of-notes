@@ -175,8 +175,8 @@ src/
     people.rs        workspace invitations, roles and member directory
     email_notifications.rs, weekly_digest.rs, browser_push.rs
                      optional Resend email/digest and Web Push delivery
-    http.rs          legacy HTTP/1.1 parser/formatter and serve_once helper;
-                     serve_on hands the listener to Axum
+    http.rs          loopback listener handoff to the Axum adapter
+                     (serve_on / serve_forever)
     web/             Axum/Tokio HTTP + WebSocket adapter for --serve
       mod.rs         router, state, startup, webhook worker, snapshot cache
       http.rs        HTTP translation, snapshot reads and response helpers
@@ -399,8 +399,8 @@ Current state:
   by default, or in SQLite with `--database` (spec-039; incremental
   `collab_versions` in spec-286); optional PostgreSQL/Redis adapters exist
   behind features (spec-137);
-- `--serve` uses the Axum/Tokio adapter (spec-038); the hand-written loopback
-  listener remains for parser tests and as a fallback;
+- `--serve` and the loopback listener use the Axum/Tokio adapter (spec-038,
+  spec-378); the hand-written HTTP parser was removed;
 - v1 and v2 routes are served through the same `RequestTransport` seam;
   Argon2id accounts, opaque sessions, invite registration, password change and
   owner-driven reset are implemented (specs 039, 152, 155);
@@ -571,9 +571,9 @@ modules, web adapter split, typed handler errors, search state/view,
 per-block SQLite persistence and the read snapshot.
 
 Deferred: extracting `AuthService`/`WebhookService` from inherent
-`WorkspaceServer` methods (the seam already isolates the logic), extending
-`DomainEvent` to the remaining write families, and replacing the test-only
-HTTP/1.1 parser. Full detail: `docs/refactoring-roadmap.md`.
+`WorkspaceServer` methods (the seam already isolates the logic) and extending
+`DomainEvent` to the remaining write families. Full detail:
+`docs/refactoring-roadmap.md`.
 
 ## 12. Further reading
 

@@ -5,8 +5,7 @@ mod common;
 use common::{data, page_draft_json, remove, temp_path};
 use ion_of_notes::model::{Page, SearchResult, Workspace};
 use ion_of_notes::server::{
-    ApiRequest, ApiResponse, Envelope, Method, RequestTransport, WorkspaceServer,
-    format_http_response, parse_http_request, serve_on,
+    ApiRequest, Envelope, Method, RequestTransport, WorkspaceServer, serve_on,
 };
 use ion_of_notes::store;
 use std::io::{Read, Write};
@@ -173,48 +172,6 @@ fn unknown_route_and_bad_json_do_not_panic() {
 }
 
 #[test]
-fn parse_http_request_extracts_method_path_body() {
-    let body = "{\"title\":\"Hi\"}";
-    let raw = format!(
-        "POST /api/pages HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    );
-    let req = parse_http_request(raw.as_bytes()).unwrap();
-    assert_eq!(req.method, Method::Post);
-    assert_eq!(req.path, "/api/pages");
-    assert_eq!(req.body.as_deref(), Some(body));
-    assert!(parse_http_request(b"garbage").is_none());
-}
-
-#[test]
-fn parse_http_request_rejects_ambiguous_framing_and_truncated_bodies() {
-    assert!(
-        parse_http_request(b"POST /api/pages HTTP/1.1\r\nContent-Length: nope\r\n\r\n{}").is_none()
-    );
-    assert!(
-        parse_http_request(
-            b"POST /api/pages HTTP/1.1\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\nabcd"
-        )
-        .is_none()
-    );
-    assert!(
-        parse_http_request(b"POST /api/pages HTTP/1.1\r\nContent-Length: 10\r\n\r\nshort")
-            .is_none()
-    );
-    assert!(parse_http_request(b"GET health HTTP/1.1\r\n\r\n").is_none());
-}
-
-#[test]
-fn parse_http_request_rejects_an_oversized_head() {
-    let mut raw = b"GET /health HTTP/1.1\r\n".to_vec();
-    for index in 0..200 {
-        raw.extend_from_slice(format!("X-Test-{index}: value\r\n").as_bytes());
-    }
-    raw.extend_from_slice(b"\r\n");
-    assert!(parse_http_request(&raw).is_none());
-}
-
-#[test]
 fn serve_on_handles_two_concurrent_connections() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -243,18 +200,4 @@ fn serve_on_handles_two_concurrent_connections() {
 
     assert!(first_response.starts_with("HTTP/1.1 200"));
     assert!(second_response.starts_with("HTTP/1.1 200"));
-}
-
-#[test]
-fn format_http_response_has_valid_headers() {
-    let bytes = format_http_response(&ApiResponse {
-        status: 200,
-        body: "{}".to_string(),
-        request_id: None,
-    });
-    let text = String::from_utf8(bytes).unwrap();
-    assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
-    assert!(text.contains("Content-Length: 2\r\n"));
-    assert!(text.contains("Content-Type: application/json"));
-    assert!(text.ends_with("{}"));
 }

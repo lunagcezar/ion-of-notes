@@ -50,8 +50,9 @@ fn per_connection_limit_returns_429_with_retry_after() {
     assert_eq!(retry_after(&error), "60");
 }
 
-#[test]
-fn http_adapter_emits_the_retry_after_header() {
+#[tokio::test]
+async fn http_adapter_emits_the_retry_after_header() {
+    use tower::ServiceExt;
     let mut server = server();
     server.configure_rate_limits(1, 100, Duration::from_secs(60));
     assert_eq!(
@@ -60,11 +61,23 @@ fn http_adapter_emits_the_retry_after_header() {
             .status,
         200
     );
-    let response = server.handle(&v2_request(Method::Get, "/api/v2/workspace", None));
-    assert_eq!(response.status, 429);
-    let text = String::from_utf8(ion_of_notes::server::format_http_response(&response)).unwrap();
-    assert!(text.starts_with("HTTP/1.1 429 Too Many Requests"));
-    assert!(text.contains("Retry-After: 60"));
+    let app = ion_of_notes::server::web::router(server);
+    let request = axum::http::Request::builder()
+        .method("GET")
+        .uri("/api/v2/workspace")
+        .header("ion-of-notes-version", "2026-11-08")
+        .header("authorization", "Bearer owner-token")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), 429);
+    assert_eq!(
+        response
+            .headers()
+            .get("retry-after")
+            .and_then(|value| value.to_str().ok()),
+        Some("60")
+    );
 }
 
 #[test]

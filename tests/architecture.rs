@@ -222,3 +222,30 @@ fn android_spike_documents_toolchain_and_does_not_touch_default_build() {
     let cargo = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
     assert!(!cargo.contains("android-activity"));
 }
+
+#[test]
+fn manual_http_parser_and_legacy_formatter_are_removed() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let http = std::fs::read_to_string(root.join("src/server/http.rs")).unwrap();
+    for forbidden in [
+        "parse_http_request",
+        "format_http_response",
+        "serve_once",
+        "MAX_HEAD_BYTES",
+    ] {
+        assert!(
+            !http.contains(forbidden),
+            "legacy parser helper {forbidden} remains"
+        );
+    }
+    let server = std::fs::read_to_string(root.join("src/server.rs")).unwrap();
+    assert!(!server.contains("parse_http_request"));
+    assert!(!server.contains("format_http_response"));
+    for path in ["tests/server.rs", "tests/contract.rs", "tests/limits.rs"] {
+        let source = std::fs::read_to_string(root.join(path)).unwrap();
+        assert!(
+            !source.contains("parse_http_request") && !source.contains("format_http_response"),
+            "{path} still uses the removed HTTP parser helpers"
+        );
+    }
+}

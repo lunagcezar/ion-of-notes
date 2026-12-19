@@ -87,7 +87,7 @@ pub use contract::{
 };
 pub use crdt::CrdtStore;
 pub use email_notifications::NotificationEmail;
-pub use http::{format_http_response, parse_http_request, serve_forever, serve_on};
+pub use http::{serve_forever, serve_on};
 pub use limits::{
     FREE_MULTI_MEMBER_BLOCK_LIMIT, LimitViolation, MAX_ARRAY_ITEMS, MAX_BLOCK_ELEMENTS,
     MAX_EMAIL_CHARS, MAX_EQUATION_CHARS, MAX_PHONE_CHARS, MAX_REQUEST_BYTES, MAX_RICH_TEXT_CHARS,

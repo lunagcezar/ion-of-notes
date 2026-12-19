@@ -241,28 +241,27 @@ Comment/user/file methods: `list_comments_v2`/`list_comments_page_v2`,
 `get_file_upload_v2`, `list_file_uploads_v2` and
 `list_file_uploads_page_v2`.
 
-## 6. Loopback HTTP adapter
+## 6. HTTP adapter
 
-- Transport: `std::net::TcpListener`, HTTP/1.1, one request per connection.
-- Parses the request line, headers and `Content-Length` body.
-- Formats a response with `Content-Length` and
-  `Content-Type: application/json`.
-- `serve_on` reads on the connection thread and locks the server only for
-  `handle`, so independent clients do not block each other's I/O.
+- Transport: Axum/Tokio/Tower over `std::net::TcpListener` for the loopback
+  `serve_on` path and `--serve`; one router serves both.
+- Request parsing, header/body limits and response formatting are Axum's
+  (bounded body cap, structured envelopes, `Content-Type: application/json;
+  charset=utf-8`, `X-Request-Id`, `Retry-After`).
+- The server mutex is held only for `handle`/snapshot preparation, not while
+  response bodies are serialized.
 - Binds to the address given to `--serve` (use `127.0.0.1:8787` locally).
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant L as TcpListener
-    participant H as HTTP parser
+    participant A as Axum router
     participant S as WorkspaceServer
-    C->>L: connect
-    L->>H: read request
-    H->>S: ApiRequest
+    C->>A: HTTP request
+    A->>S: ApiRequest
     S->>S: handle + persist
-    S-->>H: ApiResponse
-    H-->>C: HTTP/1.1 status + JSON envelope
+    S-->>A: ApiResponse
+    A-->>C: HTTP/1.1 status + JSON envelope
 ```
 
 ## 7. Decided production API (ADR-003)
@@ -376,9 +375,9 @@ v1 routes stay stable.
 
 ### 8.1.1 HTTP transport (implemented, spec-038)
 
-- `--serve` uses an Axum/Tokio/Tower adapter behind the same `WorkspaceApi`
-  seam; the hand-written loopback listener remains for parser tests and as a
-  fallback.
+- `--serve` and `serve_on` use an Axum/Tokio/Tower adapter behind the same
+  `WorkspaceApi` seam; the legacy hand-written parser/formatter was removed
+  (spec-378).
 - Responses carry `Content-Type: application/json; charset=utf-8`,
   `X-Request-Id` when the core produced one, and `Retry-After` for
   `429`/`503`/`529` from `additional_data.retry_after`.

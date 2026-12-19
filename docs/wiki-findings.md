@@ -78,8 +78,8 @@ the project documentation, what was adopted, and what was stale or wrong.
   registration is invite-first and reset is owner-driven.
 - The browser UI does not wire WebSockets yet; a reload shows the latest state.
 - There is no external security audit.
-- `server/http.rs` remains a bounded parser used by tests and `serve_once`; the
-  serving path is Axum.
+- `server/http.rs` is now only the listener handoff to Axum (spec-378 removed
+  the legacy parser/formatter and `serve_once`); the serving path is Axum.
 
 ## 5. Maintenance
 

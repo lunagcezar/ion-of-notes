@@ -446,7 +446,7 @@ remain staged.
 | Anchor rebasing / local write | Fixed in spec-183: one `TextEdit` mapping, block undo patches and a bounded background persistence worker. | Profile very large pages before considering an incremental store format. |
 | Query-level database pagination | Fixed in spec-118: index selection plus `PageWindow` materializes only the requested slice. | Add keyset cursors on property values if cursor stability becomes a requirement. |
 | Renderer height tree | Fixed in spec-119: a Fenwick tree renders only the visible window. | Add a variable-width cache if resizing becomes a measured bottleneck. |
-| Three HTTP layers | Fixed in spec-120/spec-121: one auth seam, a bounded parser helper, and `serve_on` now uses the Axum router. | Remove `serve_once` if its parser tests move to the Axum contract suite. |
+| Three HTTP layers | Fixed in spec-120/spec-121/spec-378: one auth seam, `serve_on` uses Axum, and the legacy parser/formatter/serve_once were removed. | - |
 | Emoji picker first-open scroll | Fixed in spec-156: font-stack crates are optimized in dev/test and the catalog warms in 48-glyph batches; the background renders normally again. | Measure a release `--screenshot` run after adding new emoji entries. |
 | Typing pipeline | Fixed in spec-141: transaction-only CRDT updates, no per-key server persist, structural sync only on structural commands, grouped undo snapshots. | Measure p50/p95 of `CrdtSession::local_text` and `commit_edits` at 1 KB/20 KB/100 KB texts. |
 | Background render behind overlays | Fixed in spec-141 for the icon picker (backdrop only). | Apply the same overlay rule to large dialogs if profiling shows it. |
