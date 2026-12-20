@@ -72,7 +72,11 @@ Attach a `ClusterWiring` to each `WorkspaceServer` with:
 - `WorkerCoordinator`: expiring generation-fenced job leases (`claim`, `renew`,
   `release`, `owner`). The webhook worker claims `webhooks:<workspace>` before
   flushing/sending and renews before applying results; stale results are
-  discarded.
+  discarded. Weekly digest delivery claims a deterministic per-member/period
+  lease and renews it before completion, and browser-push cleanup claims a
+  per-subscription lease; digest, browser-push and webhook outbox mutations
+  all run under the workspace lease with authoritative reload and event
+  catch-up.
 
 In this repository the contract is implemented and verified with shared
 in-memory adapters in `src/cluster/` and `tests/cluster.rs`. External

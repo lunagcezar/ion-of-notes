@@ -54,6 +54,29 @@ impl WorkspaceServer {
             .map_err(ClusterFailure::LeaseUnavailable)
     }
 
+    /// Run a background mutation under the shared workspace lease after
+    /// synchronizing authoritative state and catching up cluster events.
+    pub(super) fn with_cluster_guard<T>(
+        &mut self,
+        operation: impl FnOnce(&mut Self) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let Some(cluster) = self.cluster.clone() else {
+            return operation(self);
+        };
+        let lease = self
+            .acquire_cluster_lease(&cluster)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        self.prepare_cluster_projection(&cluster, &lease)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        let before = self.workspace.version;
+        let result = operation(self);
+        if result.is_ok() && self.workspace.version > before {
+            self.mirror_cluster_revision(&cluster, &lease);
+        }
+        drop(lease);
+        result
+    }
+
     /// Reload the latest shared durable workspace and collaboration state.
     ///
     /// A clustered request fails closed when the authoritative state cannot be

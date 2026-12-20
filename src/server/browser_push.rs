@@ -132,6 +132,41 @@ impl WorkspaceServer {
         json(200, Envelope::ok("browser_push_saved"))
     }
 
+    fn remove_expired_browser_subscription(
+        &mut self,
+        id: &str,
+        saved: &BrowserSubscription,
+    ) -> std::io::Result<()> {
+        let id = id.to_string();
+        let saved = saved.clone();
+        self.with_cluster_guard(move |server| {
+            if server.collab.browser_subscriptions.get(&id) != Some(&saved) {
+                return Ok(());
+            }
+            let lease = if server.has_cluster() {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_millis() as u64)
+                    .unwrap_or(0);
+                let job = format!("browser-push:{}:{id}", server.workspace.settings.id);
+                match server.claim_worker_job(&job, now_ms, 60_000)? {
+                    Some(lease) => Some(lease),
+                    None => return Ok(()),
+                }
+            } else {
+                None
+            };
+            let mut collab = server.collab.clone();
+            collab.browser_subscriptions.remove(&id);
+            let event = server.access_changed_event("browser push subscription removed");
+            let result = server.commit_collab_candidate(collab, event);
+            if let Some(lease) = lease {
+                let _ = server.release_worker_job(&lease);
+            }
+            result
+        })
+    }
+
     fn push_session_active(&self, saved: &BrowserSubscription) -> bool {
         self.auth
             .find_session(&saved.session)
@@ -242,14 +277,15 @@ pub(super) fn configure(server: &Arc<Mutex<WorkspaceServer>>) {
                     .map(|response| response.status().as_u16());
                 match status {
                     Some(404 | 410) => {
-                        let mut server = server.lock_or_log();
-                        let mut collab = server.collab.clone();
-                        if collab.browser_subscriptions.get(&id) == Some(&saved) {
-                            collab.browser_subscriptions.remove(&id);
-                            let event =
-                                server.access_changed_event("browser push subscription removed");
-                            if server.commit_collab_candidate(collab, event).is_ok() {
+                        let result = server
+                            .lock_or_log()
+                            .remove_expired_browser_subscription(&id, &saved);
+                        match result {
+                            Ok(()) => {
                                 tracing::debug!(subscription = %id, "expired browser push removed");
+                            }
+                            Err(error) => {
+                                tracing::warn!(%error, subscription = %id, "expired browser push cleanup failed");
                             }
                         }
                     }

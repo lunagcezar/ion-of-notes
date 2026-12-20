@@ -191,11 +191,15 @@ impl WorkspaceServer {
             .invites
             .retain(|invite| invite.member_id != member.id);
         collab.version = collab.version.saturating_add(1);
-        if self.requires_auth() {
-            self.auth.delete_account(&member.id)?;
-        }
         let event = self.access_changed_event("workspace membership removed");
         self.commit_collab_candidate(collab, event)?;
+        if self.requires_auth()
+            && let Err(error) = self.auth.delete_account(&member.id)
+        {
+            tracing::warn!(%error, member_id = %member.id, "removed member auth cleanup failed");
+            self.clear_session_caches();
+            return Err(error);
+        }
         self.cluster_publish(self.auth_changed_event(Some(&member.id)));
         self.runtime
             .connections

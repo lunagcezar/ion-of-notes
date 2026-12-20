@@ -336,10 +336,31 @@ pub(in crate::server) fn configure_email(server: &Arc<Mutex<WorkspaceServer>>) {
                         if result != DeliveryOutcome::Accepted {
                             tracing::warn!("weekly digest email could not be sent");
                         }
-                        if result != DeliveryOutcome::Retry
-                            && server.lock_or_log().complete_weekly_digest(&delivery).is_err()
+                        let now_ms = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|duration| duration.as_millis() as u64)
+                            .unwrap_or(0);
+                        let current = match server
+                            .lock_or_log()
+                            .renew_digest_delivery(&delivery, now_ms)
                         {
-                            tracing::warn!("weekly digest completion could not be saved");
+                            Ok(current) => current,
+                            Err(error) => {
+                                tracing::warn!(%error, "weekly digest worker lease renewal failed");
+                                false
+                            }
+                        };
+                        if !current {
+                            tracing::warn!(
+                                "weekly digest worker lost its lease; discarding stale result"
+                            );
+                            let _ = server.lock_or_log().release_digest_delivery(&delivery);
+                        } else if result != DeliveryOutcome::Retry {
+                            if server.lock_or_log().complete_weekly_digest(&delivery).is_err() {
+                                tracing::warn!("weekly digest completion could not be saved");
+                            }
+                        } else {
+                            let _ = server.lock_or_log().release_digest_delivery(&delivery);
                         }
                         // Keep draining due digests while giving immediate mail a turn.
                         check_at = std::time::Instant::now() + Duration::from_secs(1);

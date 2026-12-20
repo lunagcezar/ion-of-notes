@@ -437,6 +437,19 @@ impl WorkspaceServer {
     /// half of the worker cycle and performs no network I/O, so the caller can
     /// release the server lock before sending.
     pub fn flush_webhooks(&mut self) {
+        if self.has_cluster() {
+            if let Err(error) = self.with_cluster_guard(|server| {
+                server.flush_webhooks_local();
+                Ok(())
+            }) {
+                tracing::warn!(%error, "webhook flush coordination failed");
+            }
+        } else {
+            self.flush_webhooks_local();
+        }
+    }
+
+    fn flush_webhooks_local(&mut self) {
         let queued = std::mem::take(&mut self.collab.webhook_queue);
         if queued.is_empty() {
             return;
@@ -467,6 +480,20 @@ impl WorkspaceServer {
     /// Collect due deliveries as send jobs. The caller sends them outside the
     /// server lock and then calls [`Self::apply_webhook_delivery_results`].
     pub(crate) fn prepare_webhook_deliveries(&mut self) -> Vec<WebhookSendJob> {
+        if self.has_cluster() {
+            match self.with_cluster_guard(|server| Ok(server.prepare_webhook_deliveries_local())) {
+                Ok(jobs) => jobs,
+                Err(error) => {
+                    tracing::warn!(%error, "webhook delivery preparation coordination failed");
+                    Vec::new()
+                }
+            }
+        } else {
+            self.prepare_webhook_deliveries_local()
+        }
+    }
+
+    fn prepare_webhook_deliveries_local(&mut self) -> Vec<WebhookSendJob> {
         // Never send a record the durable store does not have yet
         // (spec-139).
         if !self.webhooks.outbox_durable() && !self.persist_outbox() {
@@ -481,6 +508,19 @@ impl WorkspaceServer {
 
     /// Apply the results of jobs sent outside the lock.
     pub(crate) fn apply_webhook_delivery_results(&mut self, results: Vec<WebhookSendResult>) {
+        if self.has_cluster() {
+            if let Err(error) = self.with_cluster_guard(move |server| {
+                server.apply_webhook_delivery_results_local(results);
+                Ok(())
+            }) {
+                tracing::warn!(%error, "webhook delivery result coordination failed");
+            }
+        } else {
+            self.apply_webhook_delivery_results_local(results);
+        }
+    }
+
+    fn apply_webhook_delivery_results_local(&mut self, results: Vec<WebhookSendResult>) {
         if WebhookService::apply_delivery_results(&mut self.collab, results) {
             self.prune_deliveries();
             self.persist_outbox();
@@ -503,6 +543,19 @@ impl WorkspaceServer {
     /// delivery. The worker performs the send on its next tick; the method
     /// itself performs no network I/O under the workspace lock.
     pub fn retry_webhook_deliveries(&mut self) {
+        if self.has_cluster() {
+            if let Err(error) = self.with_cluster_guard(|server| {
+                server.retry_webhook_deliveries_local();
+                Ok(())
+            }) {
+                tracing::warn!(%error, "webhook retry coordination failed");
+            }
+        } else {
+            self.retry_webhook_deliveries_local();
+        }
+    }
+
+    fn retry_webhook_deliveries_local(&mut self) {
         WebhookService::retry_pending(&mut self.collab);
         self.persist_outbox();
     }

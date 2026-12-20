@@ -1044,6 +1044,130 @@ fn cluster_roster_and_account_writes_publish_events_and_revoke_peers() {
 }
 
 #[test]
+fn clustered_digest_worker_claim_preserves_concurrent_roster_and_share_changes() {
+    use jiff::Timestamp;
+    use std::collections::VecDeque;
+
+    let due = "2026-12-14T08:00:00Z".parse::<Timestamp>().unwrap();
+    let mut fixture = ClusterFixture::new();
+    let mut collab = fixture.collab.clone();
+    let mut value = serde_json::to_value(&collab).unwrap();
+    value["weekly_digests"]["m-guest-1"] = serde_json::json!({
+        "start": due.as_second() - 6 * 24 * 60 * 60,
+        "due": due.as_second(),
+    });
+    collab = serde_json::from_value(value).unwrap();
+    collab.changes = VecDeque::from([ion_of_notes::collab::Change {
+        seq: 1,
+        page_id: "p-home".into(),
+        op: ion_of_notes::collab::ChangeOp::Update,
+        actor: "m-owner".into(),
+        occurred_at: Some(due.as_second() - 3600),
+    }]);
+    fixture.collab = collab.clone();
+    *fixture.store.collab.lock().unwrap() = Some(collab);
+
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let owner = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+
+    let share = Share {
+        page_id: "p-home".into(),
+        subject: "m-guest-1".into(),
+        access: Access::View,
+    };
+    let shared = node_a.handle(&v1(
+        &owner,
+        Method::Put,
+        "/api/shares",
+        Some(serde_json::to_string(&share).unwrap()),
+    ));
+    assert_eq!(shared.status, 200, "{}", shared.body);
+    let removed = node_a.handle(&v2(
+        &owner,
+        Method::Delete,
+        "/api/v2/members/m-guest-2",
+        None,
+    ));
+    assert_eq!(removed.status, 200, "{}", removed.body);
+
+    // Node B's in-memory collaboration state is still the stale pre-change
+    // snapshot. A clustered worker operation must reload first, preserve the
+    // newer membership/share state and fence the digest attempt.
+    let delivery = node_b
+        .claim_weekly_digest(due)
+        .expect("clustered digest claim")
+        .expect("guest digest is due");
+    assert_eq!(delivery.recipient, "alex@workspace.local");
+    assert!(
+        node_a.claim_weekly_digest(due).unwrap().is_none(),
+        "only one clustered worker may claim the due digest"
+    );
+    let job = format!(
+        "digest:weekly:{}:m-guest-1:{}:{}",
+        fixture.workspace.settings.id,
+        due.as_second() - 6 * 24 * 60 * 60,
+        due.as_second()
+    );
+    assert_eq!(
+        fixture
+            .workers
+            .owner(&job, due.as_millisecond() as u64)
+            .unwrap()
+            .as_deref(),
+        Some("node-b"),
+        "delivery is fenced to the claiming node"
+    );
+    let stored = fixture.store.collab.lock().unwrap().clone().unwrap();
+    assert!(!stored.members.iter().any(|member| member.id == "m-guest-2"));
+    assert!(stored.shares.iter().any(|stored| {
+        stored.page_id == "p-home" && stored.subject == "m-guest-1" && stored.access == Access::View
+    }));
+
+    node_b.complete_weekly_digest(&delivery).unwrap();
+    assert_eq!(
+        fixture
+            .workers
+            .owner(&job, due.as_millisecond() as u64)
+            .unwrap(),
+        None,
+        "completion releases the digest worker lease"
+    );
+    let stored = fixture.store.collab.lock().unwrap().clone().unwrap();
+    assert!(stored.members.iter().any(|member| member.id == "m-guest-1"));
+    assert!(
+        serde_json::to_value(&stored).unwrap()["weekly_digests"]
+            .get("m-guest-1")
+            .is_some()
+    );
+}
+
+#[test]
+fn failed_membership_removal_keeps_auth_session_usable() {
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let owner = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    let guest = login(&mut node_a, "alex@workspace.local", "guest-secret");
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    let removed = node_a.handle(&v2(
+        &owner,
+        Method::Delete,
+        "/api/v2/members/m-guest-1",
+        None,
+    ));
+    assert_eq!(removed.status, 500, "{}", removed.body);
+    fixture.store.fail_snapshots.store(false, Ordering::SeqCst);
+    assert_eq!(
+        node_b
+            .handle(&v1(&guest, Method::Get, "/api/pages/p-home", None))
+            .status,
+        200,
+        "failed collaboration removal must not delete the auth account first"
+    );
+}
+
+#[test]
 fn worker_leases_prevent_duplicate_work_and_recover_after_expiry() {
     let workers = InMemoryWorkerCoordinator::new();
     let lease_a = workers
