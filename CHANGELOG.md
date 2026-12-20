@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 412: Unify desktop collaboration session UUID format and remove the local video playback panic.
+
 - Spec 411: Route binary media uploads outside JSON body limits with shared route-specific 50 MiB video and 5 MB media/attachment limits.
 
 - Spec 410: Make the production backup profile a complete database+media workspace bundle and validate shipped Compose configuration in the recovery rehearsal.

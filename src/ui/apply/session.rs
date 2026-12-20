@@ -11,7 +11,6 @@ use crate::client::Client;
 use crate::collab::{Access, Role};
 use crate::model::Workspace;
 use std::sync::Arc;
-use uuid::Uuid;
 
 use super::super::app::{IonOfNotesApp, RemoteState, SharingState};
 use super::super::crdt::CrdtSession;
@@ -176,7 +175,7 @@ impl IonOfNotesApp {
         self.collaboration.page.clear();
         self.collaboration.receiver = self.session.client().subscribe_realtime();
         self.collaboration.remote_awareness = Arc::new(Vec::new());
-        self.collaboration.session = Uuid::new_v4().to_string();
+        self.collaboration.session = crate::ui::crdt::new_session_id();
         self.collaboration.last_awareness = None;
     }
 }

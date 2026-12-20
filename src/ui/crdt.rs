@@ -11,6 +11,18 @@ use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 use yrs::{Doc, GetString, ReadTxn, Text, TextRef, Transact, Update};
 
+/// One collaboration/awareness session identifier format for the desktop.
+pub(super) fn new_session_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+pub(super) fn new_session_uuid(session: &str) -> uuid::Uuid {
+    uuid::Uuid::parse_str(session).unwrap_or_else(|_| {
+        tracing::warn!(session, "unexpected desktop collaboration session format");
+        uuid::Uuid::new_v4()
+    })
+}
+
 #[derive(Default)]
 pub struct CrdtSession {
     doc: Doc,

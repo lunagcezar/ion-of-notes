@@ -27,3 +27,10 @@ Centralize `new_session_id()` in the UI collaboration state, remove the UUID par
 - [ ] Unify session ID creation and remove playback expect.
 - [ ] Add fresh-session Play regression test.
 - [ ] Run UI/media/remote suites.
+
+## Verification
+
+- Green, `cargo test --locked --features desktop --test ui fresh_local_video_playback_does_not_panic_on_session_identity`.
+- Session IDs now use one UUID format in initial construction and reset; the
+  playback path has no `expect` and reports the missing media failure through
+  the localized retry status.

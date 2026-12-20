@@ -6273,6 +6273,97 @@ fn held_catalog_switch(case: CatalogSwitchCase) {
     let _ = std::fs::remove_dir_all(&folder);
 }
 #[test]
+fn fresh_local_video_playback_does_not_panic_on_session_identity() {
+    use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+    use ion_of_notes::model::{FileUpload, UploadStatus};
+
+    let mut workspace = Workspace::seed("Fresh playback fixture");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.file_uploads.push(FileUpload {
+        object: "file_upload".into(),
+        id: "media-video-missing-probe".into(),
+        created_time: "2026-12-20T00:00:00Z".into(),
+        last_edited_time: "2026-12-20T00:00:00Z".into(),
+        expiry_time: None,
+        status: UploadStatus::Uploaded,
+        filename: Some("probe.mp4".into()),
+        content_type: Some("video/mp4".into()),
+        content_length: Some(16),
+        upload_url: None,
+        complete_url: None,
+        created_by: Some("m-owner".into()),
+        page_id: Some("p-home".into()),
+    });
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let client = Client::new(ion_of_notes::app::DesktopApi::Local(Box::new(
+        WorkspaceServer::new(workspace.clone()),
+    )));
+    let mut app = ion_of_notes::ui::IonOfNotesApp::with_client(&creation, None, client, workspace);
+    let mut render = |events: Vec<egui::Event>| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1100.0, 780.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(vec![]);
+    let initial = render(vec![]);
+    let more = initial
+        .platform_output
+        .accesskit_update
+        .expect("access tree")
+        .nodes
+        .into_iter()
+        .find(|(_, node)| {
+            node.role() == Role::Button
+                && node.label() == Some(ion_of_notes::i18n::t("more").as_str())
+        })
+        .expect("page actions trigger")
+        .0;
+    render(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node: more,
+        data: None,
+    })]);
+    render(vec![]);
+    let menu = render(vec![]);
+    let videos = preview_text(&menu, &ion_of_notes::i18n::t("videos"));
+    click_preview(&mut render, videos);
+    let viewer = render(vec![]);
+    let play = preview_text(&viewer, &ion_of_notes::i18n::t("play_video"));
+    click_preview(&mut render, play);
+    let expected = ion_of_notes::i18n::t_arg(
+        "video_retry_playback",
+        "detail",
+        "not found: media-video-missing-probe",
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    loop {
+        let output = render(vec![]);
+        if text_shape(output.shapes.iter().map(|shape| &shape.shape), &expected).is_some() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "playback failure status was not shown; session identity/play path did not complete cleanly"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
 fn video_viewer_uses_borrowed_rows_and_shared_surfaces() {
     let viewer = include_str!("../src/ui/video_viewer.rs");
     let templates = include_str!("../src/ui/dialogs/templates.rs");

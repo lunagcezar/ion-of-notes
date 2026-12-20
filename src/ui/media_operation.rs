@@ -122,8 +122,7 @@ impl IonOfNotesApp {
                 .page_id
                 .clone()
                 .unwrap_or_else(|| self.current_page.clone());
-            let session = uuid::Uuid::parse_str(&self.collaboration.session)
-                .expect("the desktop collaboration session is a UUID");
+            let session = super::crdt::new_session_uuid(&self.collaboration.session);
             let staging = MediaStaging::new(self.desktop_session.media_staging_root(), session);
             self.queue_video(
                 page,

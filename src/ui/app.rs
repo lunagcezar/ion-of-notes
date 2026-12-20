@@ -796,7 +796,7 @@ impl IonOfNotesApp {
             crdt.open_page_with_workspace(page, &workspace);
         }
         let crdt_rx = client.subscribe_realtime();
-        let awareness_session = format!("ui-{}", uuid::Uuid::new_v4());
+        let awareness_session = super::crdt::new_session_id();
         let remote = RemoteState::for_client(&client);
         let catalog =
             catalog.unwrap_or_else(|| crate::model::WorkspaceCatalog::new(workspace.clone()));
