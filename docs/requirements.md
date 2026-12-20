@@ -609,6 +609,8 @@ capabilities) is implemented; the rest are planned.
   Clustered v2 document requests with a caller-provided mutation key can
   recover the accepted result after an interrupted response. A duplicate
   WebSocket CRDT update does not advance either document revision (spec-429).
+  A malformed cluster CRDT event requires authoritative recovery through its
+  sequence before later events can apply (spec-431).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server

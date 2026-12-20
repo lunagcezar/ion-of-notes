@@ -709,6 +709,9 @@ and durable publications. `cluster/consumption` tracks the applied sequence
 and calls `cluster/recovery` to retain a pending reset. `server/cluster`
 connects these services to authoritative state, collaboration, CRDT and the
 local realtime hub (spec-430).
+`cluster/failure` gives the consumer and transport adapters a typed failure
+with its cause. An invalid event initiates recovery through its sequence.
+Storage failures preserve the outstanding event or reset for retry (spec-431).
 
 ### Platform capabilities
 

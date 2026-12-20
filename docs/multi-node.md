@@ -117,6 +117,7 @@ verification gate.
 | Node process exits | Other nodes continue; workspace lease released/expired; restarted node reloads shared state |
 | Request arrives at stale node | Lease + shared-store reload prevents stale projection writes; snapshot reads sync clustered state |
 | Event cursor older than retained log | `reset_required` forces shared-state reload/cache clear instead of silently missing events |
+| Malformed cluster event | The node flags the sequence, reloads authoritative state, and sends `Resync` before applying later events |
 | Worker stops mid-cycle | Lease expires; another node claims with higher generation; stale worker cannot renew/apply/release |
 | Session revoked on node A | Auth invalidation event clears node B cache; shared-store lookup rejects token with 401 |
 | Share/role changed on node A | Authorization uses reloaded shared collaboration state on node B |

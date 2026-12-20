@@ -109,17 +109,22 @@ impl CrdtStore {
         update: &[u8],
     ) -> Result<Vec<u8>, String> {
         self.ensure_page(workspace, page_id)?;
+        let decoded = Update::decode_v1(update).map_err(|error| error.to_string())?;
+        self.apply_decoded_update(page_id, decoded)?;
+        Ok(update.to_vec())
+    }
+
+    pub(super) fn apply_decoded_update(&self, page_id: &str, update: Update) -> Result<(), String> {
         let mut docs = self.docs.lock_or_log();
         let doc = docs
             .get_mut(page_id)
             .ok_or_else(|| format!("page not found: {page_id}"))?;
-        let decoded = Update::decode_v1(update).map_err(|error| error.to_string())?;
         {
             let mut txn = doc.transact_mut();
-            txn.apply_update(decoded)
+            txn.apply_update(update)
                 .map_err(|error| error.to_string())?;
         }
-        Ok(update.to_vec())
+        Ok(())
     }
 
     /// Project the merged title, block structure/text, page properties and

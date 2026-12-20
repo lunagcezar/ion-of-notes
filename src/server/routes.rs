@@ -19,7 +19,7 @@ impl RequestTransport for WorkspaceServer {
             Err(error) => return cluster_unavailable(&error.to_string()),
         };
         if let Err(error) = self.prepare_cluster_projection(&cluster, &lease) {
-            return cluster_unavailable(&error);
+            return cluster_unavailable(&error.to_string());
         }
         let before = self.workspace.version;
         let response = self.dispatch_request(request);

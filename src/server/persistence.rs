@@ -10,7 +10,8 @@ use std::{thread, time::Duration};
 
 use super::WorkspaceServer;
 use crate::cluster::{
-    ClusterEvent, ClusterMutationIdentity, ClusterMutationOutcome, ClusterPublication,
+    ClusterEvent, ClusterFailure, ClusterMutationIdentity, ClusterMutationOutcome,
+    ClusterPublication,
 };
 use crate::collab::CollabState;
 use crate::lock::LockExt;
@@ -358,15 +359,19 @@ impl WorkspaceServer {
     pub(super) fn cluster_mutation_outcome(
         &self,
         identity: &ClusterMutationIdentity,
-    ) -> io::Result<Option<ClusterMutationOutcome>> {
-        let store = self.persistence.cluster_documents.as_ref().ok_or_else(|| {
-            io::Error::other("cluster document store with durable publication is unavailable")
-        })?;
-        store.cluster_mutation_outcome(
-            &self.workspace.settings.id,
-            &identity.member_id,
-            &identity.id,
-        )
+    ) -> Result<Option<ClusterMutationOutcome>, ClusterFailure> {
+        let store = self
+            .persistence
+            .cluster_documents
+            .as_ref()
+            .ok_or(ClusterFailure::InvalidDocumentStore)?;
+        store
+            .cluster_mutation_outcome(
+                &self.workspace.settings.id,
+                &identity.member_id,
+                &identity.id,
+            )
+            .map_err(ClusterFailure::MutationOutcomeUnavailable)
     }
 
     pub(super) fn persist_cluster_event(
@@ -391,13 +396,17 @@ impl WorkspaceServer {
                 workspace_revision: self.workspace.version,
                 collaboration_revision: self.collab.version,
             });
-        store.persist_cluster_documents(
-            &self.workspace.settings.id,
-            workspace,
-            &self.collab,
-            &record,
-            outcome.as_ref(),
-        )?;
+        store
+            .persist_cluster_documents(
+                &self.workspace.settings.id,
+                workspace,
+                &self.collab,
+                &record,
+                outcome.as_ref(),
+            )
+            .map_err(|error| {
+                io::Error::new(error.kind(), ClusterFailure::MutationOutcomeUnknown(error))
+            })?;
         if let Err(error) = self.flush_cluster_publications() {
             tracing::warn!(%error, publication = %record.id, "cluster publication remains pending");
         }

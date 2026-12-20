@@ -172,6 +172,7 @@ src/
     content.rs   workspace-scoped ContentStore port and local/in-memory adapters
     deployment.rs   deployment modes, resolver and runtime adapter validation
     events.rs   sequenced ClusterEventBus with bounded resume and subscriptions
+    failure.rs   typed cluster failure phases and underlying causes
     mutations.rs   retry identities and durable cluster mutation outcomes
     publication.rs   ordered transient and durable publication delivery
     recovery.rs   pending history reset and successful completion

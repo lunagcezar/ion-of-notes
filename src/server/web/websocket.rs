@@ -34,7 +34,7 @@ pub(super) async fn ws_handler(
                 .sync_cluster_state()
                 .and_then(|()| server.require_current_cluster_events())
         {
-            return plain_error(StatusCode::SERVICE_UNAVAILABLE, &error);
+            return plain_error(StatusCode::SERVICE_UNAVAILABLE, &error.to_string());
         }
         if server.workspace.settings.id != workspace_id {
             return plain_error(StatusCode::NOT_FOUND, "workspace not found");
@@ -311,7 +311,9 @@ async fn handle_crdt_sync(
             if !guard.can_read_page(&connection, &page_id) {
                 Err("read access to this page is not allowed".to_string())
             } else {
-                guard.cluster_crdt_sync(&page_id, state_vector.as_deref())
+                guard
+                    .cluster_crdt_sync(&page_id, state_vector.as_deref())
+                    .map_err(|error| error.to_string())
             }
         })
         .await
@@ -355,7 +357,9 @@ async fn handle_crdt_update(
             if !guard.can_write_page(&connection, &page_id) {
                 Err("write access to this page is not allowed".to_string())
             } else {
-                guard.cluster_apply_crdt_update(&page_id, &update, &connection.member_id)
+                guard
+                    .cluster_apply_crdt_update(&page_id, &update, &connection.member_id)
+                    .map_err(|error| error.to_string())
             }
         })
         .await

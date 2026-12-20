@@ -7,7 +7,7 @@ use super::{ClusterEventBus, ClusterEventProgress, EventPage};
 
 pub(crate) enum CatchUp {
     Apply(EventPage),
-    Recover,
+    Recover { target: u64 },
 }
 
 #[derive(Default)]
@@ -23,18 +23,22 @@ impl EventConsumer {
         workspace_id: &str,
     ) -> io::Result<CatchUp> {
         const BATCH_SIZE: usize = 256;
-        if self.recovery.target().is_some() {
-            return Ok(CatchUp::Recover);
+        if let Some(target) = self.recovery.target() {
+            return Ok(CatchUp::Recover { target });
         }
         let page = bus.resume(workspace_id, self.applied, BATCH_SIZE)?;
         if page.reset_required {
-            self.recovery = Recovery::ResetPending {
+            self.require_reset(page.latest_seq);
+            Ok(CatchUp::Recover {
                 target: page.latest_seq,
-            };
-            Ok(CatchUp::Recover)
+            })
         } else {
             Ok(CatchUp::Apply(page))
         }
+    }
+
+    pub(crate) fn require_reset(&mut self, target: u64) {
+        self.recovery = Recovery::ResetPending { target };
     }
 
     pub(crate) fn acknowledge(&mut self, sequence: u64) {

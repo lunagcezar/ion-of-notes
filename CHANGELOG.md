@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 431: Preserve typed cluster failures and recover malformed events by reloading authoritative state before consuming later events.
+
 - Spec 430: Extract cluster publication, bounded event consumption and reset recovery from the server facade and consolidate their application integration.
 
 - Spec 429: Reconcile uncertain clustered v2 document writes by idempotency key and deduplicate accepted WebSocket CRDT updates by member, page and update bytes.

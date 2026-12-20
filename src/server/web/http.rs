@@ -269,10 +269,10 @@ fn read_snapshot(
         let mut guard = server.lock_or_log();
         if guard.has_cluster() {
             if let Err(error) = guard.sync_cluster_state() {
-                return Some(service_unavailable(&error));
+                return Some(service_unavailable(&error.to_string()));
             }
             if let Err(error) = guard.require_current_cluster_events() {
-                return Some(service_unavailable(&error));
+                return Some(service_unavailable(&error.to_string()));
             }
         }
         let connection = match authenticate(&guard, request) {

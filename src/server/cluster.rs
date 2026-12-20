@@ -4,11 +4,13 @@ use super::WorkspaceServer;
 use crate::cluster::consumption::{CatchUp, EventConsumer};
 use crate::cluster::publication::{self, PublicationQueue};
 use crate::cluster::{
-    ClusterEvent, ClusterEventProgress, ClusterMutationIdentity, ClusterWiring, WorkspaceLease,
+    ClusterDocument, ClusterEvent, ClusterEventProgress, ClusterFailure, ClusterMutationIdentity,
+    ClusterWiring, WorkspaceLease,
 };
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
+use yrs::{Update, updates::decoder::Decode};
 
 const CLUSTER_LEASE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -41,38 +43,36 @@ impl WorkspaceServer {
     pub(super) fn acquire_cluster_lease(
         &self,
         cluster: &ClusterWiring,
-    ) -> io::Result<WorkspaceLease> {
-        cluster.revision().acquire(
-            &self.workspace.settings.id,
-            cluster.node_id(),
-            CLUSTER_LEASE_TIMEOUT,
-        )
+    ) -> Result<WorkspaceLease, ClusterFailure> {
+        cluster
+            .revision()
+            .acquire(
+                &self.workspace.settings.id,
+                cluster.node_id(),
+                CLUSTER_LEASE_TIMEOUT,
+            )
+            .map_err(ClusterFailure::LeaseUnavailable)
     }
 
     /// Reload the latest shared durable workspace and collaboration state.
     ///
     /// A clustered request fails closed when the authoritative state cannot be
     /// loaded or is missing; it never serves stale authorization or content.
-    pub fn sync_cluster_state(&mut self) -> Result<(), String> {
+    pub fn sync_cluster_state(&mut self) -> Result<(), ClusterFailure> {
         if self.cluster.is_none() {
             return Ok(());
         }
         if self.persistence.cluster_documents.is_none() || self.persistence.async_writer.is_some() {
-            return Err(
-                "clustered documents require a synchronous atomic store with durable publication"
-                    .into(),
-            );
+            return Err(ClusterFailure::InvalidDocumentStore);
         }
-        let workspace = match self.persistence.workspace_store.load() {
-            Ok(Some(workspace)) => workspace,
-            Ok(None) => return Err("shared workspace state is missing".to_string()),
-            Err(error) => return Err(format!("shared workspace load failed: {error}")),
-        };
-        let collab = match self.persistence.collab_store.load() {
-            Ok(Some(collab)) => collab,
-            Ok(None) => return Err("shared collaboration state is missing".to_string()),
-            Err(error) => return Err(format!("shared collaboration load failed: {error}")),
-        };
+        let workspace = require_document(
+            self.persistence.workspace_store.load(),
+            ClusterDocument::Workspace,
+        )?;
+        let collab = require_document(
+            self.persistence.collab_store.load(),
+            ClusterDocument::Collaboration,
+        )?;
         self.workspace = workspace;
         self.collab = collab;
         self.publish_snapshot();
@@ -83,14 +83,12 @@ impl WorkspaceServer {
         &mut self,
         cluster: &ClusterWiring,
         lease: &WorkspaceLease,
-    ) -> Result<(), String> {
+    ) -> Result<(), ClusterFailure> {
         self.sync_cluster_state()?;
         let durable = self.workspace.version;
         let mirrored = lease.revision();
         if durable < mirrored {
-            return Err(format!(
-                "durable workspace revision {durable} is behind the coordinated revision {mirrored}"
-            ));
+            return Err(ClusterFailure::RevisionBehind { durable, mirrored });
         }
         if durable > mirrored {
             self.mirror_cluster_revision(cluster, lease);
@@ -111,33 +109,58 @@ impl WorkspaceServer {
     }
 
     /// Apply one bounded page of cross-node events since the local cursor.
-    pub fn cluster_pull_events(&mut self) -> Result<ClusterEventProgress, String> {
+    pub fn cluster_pull_events(&mut self) -> Result<ClusterEventProgress, ClusterFailure> {
         let Some(cluster) = self.cluster.clone() else {
             return Ok(self.cluster_consumer.progress(0));
         };
         let bus = cluster.events().as_ref();
         self.cluster_pending
             .retry(bus, &self.workspace.settings.id)
-            .map_err(|error| format!("cluster event publication failed: {error}"))?;
+            .map_err(ClusterFailure::PublicationPending)?;
         self.flush_cluster_publications()
-            .map_err(|error| format!("cluster event publication failed: {error}"))?;
+            .map_err(ClusterFailure::PublicationPending)?;
         let batch = self
             .cluster_consumer
             .next(bus, &self.workspace.settings.id)
-            .map_err(|error| format!("cluster event resume failed: {error}"))?;
+            .map_err(ClusterFailure::EventResumeFailed)?;
         match batch {
             CatchUp::Apply(page) => {
                 for envelope in page.events {
-                    self.apply_cluster_event(cluster.node_id(), envelope.event)?;
+                    let applied =
+                        self.apply_cluster_event(cluster.node_id(), envelope.seq, envelope.event);
+                    match applied {
+                        Ok(()) => {}
+                        Err(error @ ClusterFailure::InvalidEvent { .. }) => {
+                            self.cluster_consumer.require_reset(envelope.seq);
+                            return Err(error);
+                        }
+                        Err(source) => {
+                            return Err(ClusterFailure::EventApplicationFailed {
+                                sequence: envelope.seq,
+                                source: Box::new(source),
+                            });
+                        }
+                    }
                     self.cluster_consumer.acknowledge(envelope.seq);
                 }
                 Ok(self.cluster_consumer.progress(page.latest_seq))
             }
-            CatchUp::Recover => self.recover_cluster_reset(),
+            CatchUp::Recover { target } => {
+                self.recover_cluster_reset()
+                    .map_err(|source| ClusterFailure::ResetIncomplete {
+                        target,
+                        source: Box::new(source),
+                    })
+            }
         }
     }
 
-    fn apply_cluster_event(&mut self, local_node: &str, event: ClusterEvent) -> Result<(), String> {
+    fn apply_cluster_event(
+        &mut self,
+        local_node: &str,
+        sequence: u64,
+        event: ClusterEvent,
+    ) -> Result<(), ClusterFailure> {
         match event {
             ClusterEvent::Change { node_id, change } if node_id != local_node => {
                 self.crdt.reset_page(&change.page_id);
@@ -154,8 +177,17 @@ impl WorkspaceServer {
                 use base64::Engine as _;
                 let bytes = base64::engine::general_purpose::STANDARD
                     .decode(update)
-                    .map_err(|error| format!("invalid cluster CRDT update: {error}"))?;
-                self.apply_remote_crdt_update(&page_id, &bytes)?;
+                    .map_err(|error| ClusterFailure::InvalidEvent {
+                        sequence,
+                        source: io::Error::new(io::ErrorKind::InvalidData, error),
+                    })?;
+                let update =
+                    Update::decode_v1(&bytes).map_err(|error| ClusterFailure::InvalidEvent {
+                        sequence,
+                        source: io::Error::new(io::ErrorKind::InvalidData, error),
+                    })?;
+                self.apply_remote_crdt_update(&page_id, update)
+                    .map_err(ClusterFailure::CrdtOperation)?;
                 self.realtime.publish_crdt_update(&page_id, &bytes);
             }
             ClusterEvent::PresenceLeft {
@@ -176,20 +208,20 @@ impl WorkspaceServer {
         Ok(())
     }
 
-    fn recover_cluster_reset(&mut self) -> Result<ClusterEventProgress, String> {
+    fn recover_cluster_reset(&mut self) -> Result<ClusterEventProgress, ClusterFailure> {
         self.sync_cluster_state()?;
         self.crdt.reset_all();
         self.clear_session_caches();
         self.realtime
-            .publish_resync("cluster event history was reset; reload the workspace snapshot");
+            .publish_resync("cluster event stream was reset; reload the workspace snapshot");
         Ok(self.cluster_consumer.complete_reset())
     }
 
-    pub(super) fn require_current_cluster_events(&mut self) -> Result<(), String> {
+    pub(super) fn require_current_cluster_events(&mut self) -> Result<(), ClusterFailure> {
         match self.cluster_pull_events()? {
-            ClusterEventProgress::Behind { applied, target } => Err(format!(
-                "cluster event catch-up pending (applied {applied}, target {target})"
-            )),
+            ClusterEventProgress::Behind { applied, target } => {
+                Err(ClusterFailure::CatchUpPending { applied, target })
+            }
             ClusterEventProgress::Current { .. } | ClusterEventProgress::Resynced { .. } => Ok(()),
         }
     }
@@ -197,11 +229,11 @@ impl WorkspaceServer {
     /// Apply a remote node's CRDT update to an already seeded local document
     /// without re-publishing the cluster event. Pages not yet seeded lazily
     /// seed from the authoritative workspace snapshot instead.
-    fn apply_remote_crdt_update(&mut self, page_id: &str, update: &[u8]) -> Result<(), String> {
+    fn apply_remote_crdt_update(&mut self, page_id: &str, update: Update) -> Result<(), String> {
         if !self.crdt.contains_page(page_id) {
             return Ok(());
         }
-        self.crdt.apply_update(&self.workspace, page_id, update)?;
+        self.crdt.apply_decoded_update(page_id, update)?;
         self.crdt.project(&mut self.workspace, page_id)?;
         self.publish_snapshot_throttled();
         Ok(())
@@ -291,15 +323,16 @@ impl WorkspaceServer {
         &mut self,
         page_id: &str,
         state_vector: Option<&[u8]>,
-    ) -> Result<(Vec<u8>, Vec<u8>), String> {
+    ) -> Result<(Vec<u8>, Vec<u8>), ClusterFailure> {
         let Some(cluster) = self.cluster.clone() else {
-            return self.crdt_sync(page_id, state_vector);
+            return self
+                .crdt_sync(page_id, state_vector)
+                .map_err(ClusterFailure::CrdtOperation);
         };
-        let lease = self
-            .acquire_cluster_lease(&cluster)
-            .map_err(|error| format!("workspace coordination unavailable: {error}"))?;
+        let lease = self.acquire_cluster_lease(&cluster)?;
         self.prepare_cluster_projection(&cluster, &lease)?;
         self.crdt_sync(page_id, state_vector)
+            .map_err(ClusterFailure::CrdtOperation)
     }
 
     /// WebSocket CRDT update under the shared workspace lease, reload and
@@ -309,13 +342,13 @@ impl WorkspaceServer {
         page_id: &str,
         update: &[u8],
         actor: &str,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Vec<u8>, ClusterFailure> {
         let Some(cluster) = self.cluster.clone() else {
-            return self.apply_crdt_update(page_id, update, actor);
+            return self
+                .apply_crdt_update(page_id, update, actor)
+                .map_err(ClusterFailure::CrdtOperation);
         };
-        let lease = self
-            .acquire_cluster_lease(&cluster)
-            .map_err(|error| format!("workspace coordination unavailable: {error}"))?;
+        let lease = self.acquire_cluster_lease(&cluster)?;
         self.prepare_cluster_projection(&cluster, &lease)?;
         let fingerprint = ClusterMutationIdentity::fingerprint("websocket-crdt", page_id, update);
         let identity = ClusterMutationIdentity {
@@ -323,20 +356,35 @@ impl WorkspaceServer {
             member_id: actor.to_string(),
             fingerprint,
         };
-        if self
-            .cluster_mutation_outcome(&identity)
-            .map_err(|error| error.to_string())?
-            .is_some()
-        {
+        if self.cluster_mutation_outcome(&identity)?.is_some() {
             return Ok(update.to_vec());
         }
         let before = self.workspace.version;
-        let merged = self.with_cluster_mutation(Some(identity), |server| {
-            server.apply_crdt_update(page_id, update, actor)
-        })?;
+        let merged = self
+            .with_cluster_mutation(Some(identity), |server| {
+                server.apply_crdt_update(page_id, update, actor)
+            })
+            .map_err(ClusterFailure::CrdtOperation)?;
         if self.workspace.version > before {
             self.mirror_cluster_revision(&cluster, &lease);
         }
         Ok(merged)
+    }
+}
+
+fn require_document<T>(
+    result: io::Result<Option<T>>,
+    document: ClusterDocument,
+) -> Result<T, ClusterFailure> {
+    match result {
+        Ok(Some(value)) => Ok(value),
+        Ok(None) => Err(ClusterFailure::StateUnavailable {
+            document,
+            source: None,
+        }),
+        Err(source) => Err(ClusterFailure::StateUnavailable {
+            document,
+            source: Some(source),
+        }),
     }
 }

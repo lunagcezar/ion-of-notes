@@ -4,6 +4,7 @@ pub(crate) mod consumption;
 pub mod content;
 pub mod deployment;
 pub mod events;
+mod failure;
 mod mutations;
 pub(crate) mod publication;
 mod recovery;
@@ -20,6 +21,7 @@ pub use events::{
     ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterPublication, EventEnvelope,
     EventPage, InMemoryEventBus,
 };
+pub use failure::{ClusterDocument, ClusterFailure};
 pub use mutations::{ClusterMutationIdentity, ClusterMutationOutcome};
 pub use revision::{InMemoryRevisionCoordinator, RevisionCoordinator, WorkspaceLease};
 pub use workers::{InMemoryWorkerCoordinator, JobLease, WorkerCoordinator};

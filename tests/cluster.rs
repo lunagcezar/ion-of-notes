@@ -7,12 +7,12 @@ use ion_of_notes::auth::{
 };
 use ion_of_notes::client::Client;
 use ion_of_notes::cluster::{
-    ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterMutationOutcome,
-    ClusterPublication, ClusterWiring, ContentStore, DatabaseBackend, DeploymentConfig,
-    DeploymentError, DeploymentMode, EventEnvelope, EventPage, InMemoryContentStore,
-    InMemoryEventBus, InMemoryRevisionCoordinator, InMemoryWorkerCoordinator, MediaBackend,
-    RealtimeBackend, RevisionCoordinator, RuntimeDatabase, RuntimeFeatures, WorkerBackend,
-    WorkerCoordinator, WorkspaceLease, deployment_from_env, resolve_runtime_backend,
+    ClusterDocument, ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterFailure,
+    ClusterMutationOutcome, ClusterPublication, ClusterWiring, ContentStore, DatabaseBackend,
+    DeploymentConfig, DeploymentError, DeploymentMode, EventEnvelope, EventPage,
+    InMemoryContentStore, InMemoryEventBus, InMemoryRevisionCoordinator, InMemoryWorkerCoordinator,
+    MediaBackend, RealtimeBackend, RevisionCoordinator, RuntimeDatabase, RuntimeFeatures,
+    WorkerBackend, WorkerCoordinator, WorkspaceLease, deployment_from_env, resolve_runtime_backend,
     validate_deployment,
 };
 use ion_of_notes::collab::{Access, CollabState, Share};
@@ -1360,7 +1360,9 @@ fn repeated_cluster_publish_failure_retains_all_pending_events() {
         publish_test_awareness(&mut node, session_id);
     }
     for _ in 0..2 {
-        assert!(node.cluster_pull_events().is_err());
+        assert!(
+            matches!(node.cluster_pull_events(), Err(ClusterFailure::PublicationPending(source)) if source.to_string().contains("simulated event bus publish outage"))
+        );
         assert_eq!(node.pending_cluster_events(), 3);
     }
     bus.set_fail_publish(false);
@@ -1439,14 +1441,17 @@ fn failed_cluster_event_is_retried_without_replaying_the_applied_prefix() {
     publish_test_awareness(&mut peer, "after-recovery");
     *fixture.store.workspace.lock().unwrap() = None;
 
-    let first = node.cluster_pull_events().unwrap_err();
-    assert!(first.contains("shared workspace state is missing"));
+    let failed_load = |result| {
+        matches!(result, Err(ClusterFailure::EventApplicationFailed { source, .. })
+        if matches!(*source, ClusterFailure::StateUnavailable { document: ClusterDocument::Workspace, source: None }))
+    };
+    assert!(failed_load(node.cluster_pull_events()));
     assert!(matches!(
         receiver.try_recv().unwrap(),
         ServerMessage::Awareness { members }
             if members.len() == 1 && members[0].session_id == "before-failure"
     ));
-    assert_eq!(node.cluster_pull_events().unwrap_err(), first);
+    assert!(failed_load(node.cluster_pull_events()));
     assert!(receiver.try_recv().is_err());
 
     *fixture.store.workspace.lock().unwrap() = Some(fixture.workspace.clone());
@@ -1473,6 +1478,7 @@ fn interrupted_cluster_reset_notifies_once_and_preserves_later_events() {
     assert!(
         node.cluster_pull_events()
             .unwrap_err()
+            .to_string()
             .contains("shared workspace state is missing")
     );
     assert!(receiver.try_recv().is_err());
@@ -1483,6 +1489,7 @@ fn interrupted_cluster_reset_notifies_once_and_preserves_later_events() {
     assert!(
         node.cluster_pull_events()
             .unwrap_err()
+            .to_string()
             .contains("shared collaboration state is missing")
     );
     assert!(receiver.try_recv().is_err());
@@ -1500,6 +1507,51 @@ fn interrupted_cluster_reset_notifies_once_and_preserves_later_events() {
             if members.len() == 1 && members[0].session_id == "during-reset"
     ));
     assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn invalid_cluster_event_schedules_authoritative_reset_before_the_suffix() {
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    let mut peer = fixture.node("node-b");
+    let mut receiver = node.realtime().subscribe();
+    let sequence = fixture
+        .events
+        .publish(
+            &fixture.workspace.settings.id,
+            ClusterEvent::CrdtUpdate {
+                node_id: "node-b".into(),
+                page_id: "p-home".into(),
+                update: "not base64!".into(),
+            },
+        )
+        .unwrap();
+    publish_test_awareness(&mut peer, "after-invalid-update");
+    assert!(
+        matches!(node.cluster_pull_events(), Err(ClusterFailure::InvalidEvent { sequence: failed, source })
+        if failed == sequence && source.kind() == io::ErrorKind::InvalidData)
+    );
+    assert!(receiver.try_recv().is_err());
+
+    *fixture.store.workspace.lock().unwrap() = None;
+    assert!(
+        matches!(node.cluster_pull_events(), Err(ClusterFailure::ResetIncomplete { target, source })
+        if target == sequence && matches!(*source, ClusterFailure::StateUnavailable { document: ClusterDocument::Workspace, source: None }))
+    );
+    *fixture.store.workspace.lock().unwrap() = Some(fixture.workspace.clone());
+    assert_eq!(
+        node.cluster_pull_events().unwrap(),
+        ClusterEventProgress::Resynced { applied: sequence }
+    );
+    assert!(matches!(
+        receiver.try_recv().unwrap(),
+        ServerMessage::Resync { .. }
+    ));
+    node.cluster_pull_events().unwrap();
+    assert!(
+        matches!(receiver.try_recv().unwrap(), ServerMessage::Awareness { members }
+        if members[0].session_id == "after-invalid-update")
+    );
 }
 
 #[test]
