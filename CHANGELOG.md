@@ -18,6 +18,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Spec 445. Carry exact CRDT generation replacements in cluster Change events and separate lazy-seed from generation client ids so catch-up operations replay in order.
 - Spec 446. Require UpdateContent for WebSocket CRDT updates and ReadContent for CRDT sync so Guest Edit shares cannot bypass HTTP capability checks.
 - Spec 447. Run digest, browser-push cleanup and webhook outbox mutations under the cluster workspace guard with worker leases, and commit member removal before auth cleanup.
+- Spec 448. Localize Settings switch accessibility labels and translate Account/Notifications source descriptions only once at setting_row.
 - Spec 435. Keep swipes available for document scrolling without starting mouse-style cross-block selection.
 - Spec 434. Use OpenGL ES for Android rendering and verify that a locally edited page survives an emulator restart.
 - Spec 433. Capture the populated native video dialog in each supported locale.

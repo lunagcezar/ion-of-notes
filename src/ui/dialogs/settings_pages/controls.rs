@@ -51,8 +51,9 @@ pub(super) fn setting_switch(
     palette: &Palette,
 ) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(SPACE_32, SPACE_18), Sense::click());
+    let label = crate::i18n::ui_text(row.title);
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), enabled, row.title)
+        egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), enabled, label.as_str())
     });
     let radius = rect.height() / 2.0;
     ui.painter().rect(

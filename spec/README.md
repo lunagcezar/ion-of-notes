@@ -504,6 +504,7 @@ reports so a build is not mistaken for a verified runtime):
 | [445](spec-445-cluster-change-replay-order.md) | Order cluster Change and CrdtUpdate replay | implemented | Exact generation replacement updates in Change events and separate lazy/generation client ids |
 | [446](spec-446-websocket-crdt-capability.md) | Gate WebSocket CRDT updates by capability | implemented | UpdateContent/ReadContent gates before WebSocket CRDT page access with Guest/Member regressions |
 | [447](spec-447-cluster-background-writers.md) | Coordinate background collaboration writers across nodes | implemented | Workspace-guarded background writes, fenced digest/push workers and auth cleanup ordering |
+| [448](spec-448-settings-switch-accessibility.md) | Localize Settings switch accessibility labels | implemented | Localized switch WidgetInfo labels and single-boundary setting_row copy |
 
 ## 3. Work status
 

@@ -187,6 +187,29 @@ fn account_and_notification_settings_copy_is_localized_and_catalogued() {
     let en = keys("locales/en.yml");
     let pt = keys("locales/pt-BR.yml");
     let eo = keys("locales/eo.yml");
+    // These source keys are passed to `setting_row`, which owns their
+    // single `ui_text` translation boundary (spec-448).
+    let setting_row_copy = [
+        "Local profile",
+        "Sign in to manage a server account.",
+        "This owner account administers the workspace.",
+        "You are using the local workspace.",
+        "This device",
+        "Other session",
+        "Resend is configured on your server. Send a test email to check delivery.",
+        "Configured",
+        "Checking email delivery on your server.",
+        "Checking.",
+        "Sign in to a self-hosted server to receive notification email.",
+        "Sign-in required",
+        "Ask your server administrator to configure RESEND_API_KEY and ION_OF_NOTES_EMAIL_FROM.",
+        "Setup required",
+        "This digest is paused by your workspace policy.",
+        "Waiting for the email provider.",
+        "The provider accepted the message. Check your inbox.",
+        "The provider rejected the message. Check the sender and server credentials.",
+        "The provider did not confirm the request.",
+    ];
     let mut copies = Vec::new();
     for path in [
         "src/ui/dialogs/settings_pages/account.rs",
@@ -216,7 +239,9 @@ fn account_and_notification_settings_copy_is_localized_and_catalogued() {
                     index += 1;
                 }
             }
-            if source[..start].trim_end().ends_with("ui_text(") {
+            if source[..start].trim_end().ends_with("ui_text(")
+                || setting_row_copy.contains(&literal.as_str())
+            {
                 copies.push((path, literal));
             } else {
                 remaining.push(literal);
@@ -245,6 +270,12 @@ fn account_and_notification_settings_copy_is_localized_and_catalogued() {
                 "{path}: raw UI copy literal remains: {technical:?}"
             );
         }
+    }
+    for source in setting_row_copy {
+        assert!(
+            copies.iter().any(|(_, literal)| literal == source),
+            "expected setting_row copy source {source:?}"
+        );
     }
     assert!(copies.len() >= 30, "expected settings copy literals");
     for (path, literal) in &copies {

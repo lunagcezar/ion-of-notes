@@ -144,21 +144,21 @@ pub(in crate::ui::dialogs) fn render_account(
                 }
                 "email" => {
                     let email = if profile.email.is_empty() {
-                        crate::i18n::ui_text("Local profile")
+                        "Local profile"
                     } else {
-                        profile.email.clone()
+                        profile.email.as_str()
                     };
-                    setting_row(ui, row.title, &email, palette, |_| ());
+                    setting_row(ui, row.title, email, palette, |_| ());
                 }
                 "delete_account" => {
                     let description = if profile.can_delete {
-                        crate::i18n::ui_text(row.description)
+                        row.description
                     } else if profile.email.is_empty() {
-                        crate::i18n::ui_text("Sign in to manage a server account.")
+                        "Sign in to manage a server account."
                     } else {
-                        crate::i18n::ui_text("This owner account administers the workspace.")
+                        "This owner account administers the workspace."
                     };
-                    setting_row(ui, row.title, &description, palette, |ui| {
+                    setting_row(ui, row.title, description, palette, |ui| {
                         if ui
                             .add_enabled(
                                 profile.can_delete,
@@ -175,11 +175,11 @@ pub(in crate::ui::dialogs) fn render_account(
                 }
                 "devices" => {
                     let description = if profile.sessions.is_empty() {
-                        crate::i18n::ui_text("You are using the local workspace.")
+                        "You are using the local workspace."
                     } else {
-                        crate::i18n::ui_text(row.description)
+                        row.description
                     };
-                    setting_row(ui, row.title, &description, palette, |ui| {
+                    setting_row(ui, row.title, description, palette, |ui| {
                         if profile.sessions.iter().any(|session| !session.current)
                             && crate::ui::widgets::action_button(
                                 ui,
@@ -195,15 +195,15 @@ pub(in crate::ui::dialogs) fn render_account(
                     });
                     for session in &profile.sessions {
                         let title = if session.current {
-                            crate::i18n::ui_text("This device")
+                            "This device"
                         } else {
-                            crate::i18n::ui_text("Other session")
+                            "Other session"
                         };
                         let signed_in_at = crate::ui::format::format_timestamp(
                             &session.signed_in_at,
                             crate::model::TimeFormat::Hour24,
                         );
-                        setting_row(ui, &title, &signed_in_at, palette, |ui| {
+                        setting_row(ui, title, &signed_in_at, palette, |ui| {
                             if !session.current
                                 && crate::ui::widgets::action_button(
                                     ui,

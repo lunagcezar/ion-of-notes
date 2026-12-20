@@ -29,27 +29,20 @@ pub(in crate::ui::dialogs) fn render_notifications(
     let account = settings.account.profile.as_ref();
     let delivery = if account.is_some_and(|profile| profile.email_delivery_available) {
         (
-            crate::i18n::ui_text(
-                "Resend is configured on your server. Send a test email to check delivery.",
-            ),
-            crate::i18n::ui_text("Configured"),
+            "Resend is configured on your server. Send a test email to check delivery.",
+            "Configured",
         )
     } else if settings.account.busy {
-        (
-            crate::i18n::ui_text("Checking email delivery on your server."),
-            crate::i18n::ui_text("Checking…"),
-        )
+        ("Checking email delivery on your server.", "Checking.")
     } else if account.is_none_or(|profile| profile.email.is_empty()) {
         (
-            crate::i18n::ui_text("Sign in to a self-hosted server to receive notification email."),
-            crate::i18n::ui_text("Sign-in required"),
+            "Sign in to a self-hosted server to receive notification email.",
+            "Sign-in required",
         )
     } else {
         (
-            crate::i18n::ui_text(
-                "Ask your server administrator to configure RESEND_API_KEY and ION_OF_NOTES_EMAIL_FROM.",
-            ),
-            crate::i18n::ui_text("Setup required"),
+            "Ask your server administrator to configure RESEND_API_KEY and ION_OF_NOTES_EMAIL_FROM.",
+            "Setup required",
         )
     };
     for row in rows {
@@ -64,27 +57,23 @@ pub(in crate::ui::dialogs) fn render_notifications(
             _ => true,
         };
         let description = if !allowed {
-            crate::i18n::ui_text("This digest is paused by your workspace policy.")
+            "This digest is paused by your workspace policy."
         } else if row.id == "email_delivery" {
-            delivery.0.clone()
+            delivery.0
         } else if row.id == "email_test" {
             match email_test {
-                Some(EmailTestStatus::Queued) => {
-                    crate::i18n::ui_text("Waiting for the email provider.")
-                }
+                Some(EmailTestStatus::Queued) => "Waiting for the email provider.",
                 Some(EmailTestStatus::Accepted) => {
-                    crate::i18n::ui_text("The provider accepted the message. Check your inbox.")
+                    "The provider accepted the message. Check your inbox."
                 }
-                Some(EmailTestStatus::Rejected) => crate::i18n::ui_text(
-                    "The provider rejected the message. Check the sender and server credentials.",
-                ),
-                Some(EmailTestStatus::Unconfirmed) => {
-                    crate::i18n::ui_text("The provider did not confirm the request.")
+                Some(EmailTestStatus::Rejected) => {
+                    "The provider rejected the message. Check the sender and server credentials."
                 }
-                None => crate::i18n::ui_text(row.description),
+                Some(EmailTestStatus::Unconfirmed) => "The provider did not confirm the request.",
+                None => row.description,
             }
         } else {
-            crate::i18n::ui_text(row.description)
+            row.description
         };
         setting_row(ui, row.title, &description, palette, |ui| match row.id {
             "push_comments" => {
@@ -111,7 +100,7 @@ pub(in crate::ui::dialogs) fn render_notifications(
                 }
             }
             "email_delivery" => {
-                ui.colored_label(palette.muted, &delivery.1);
+                ui.colored_label(palette.muted, crate::i18n::ui_text(delivery.1));
             }
             "email_activity" | "email_digest" | "email_page_updates" => {
                 let enabled = account.is_some_and(|profile| match row.id {

@@ -1347,6 +1347,83 @@ fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales()
 }
 
 #[test]
+fn notification_switches_expose_localized_accessible_labels() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+
+    let desktop_alert = ion_of_notes::ui::rows_for("Notifications")
+        .into_iter()
+        .find(|row| row.id == "push_comments")
+        .expect("desktop alert row")
+        .clone();
+    for locale in ["en", "pt-BR", "eo"] {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut workspace = Workspace::seed("Localized switch fixture");
+        workspace.settings.landing_page = Some("p-home".into());
+        let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+            workspace.clone(),
+        ))));
+        let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
+        ion_of_notes::i18n::set_locale(locale);
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1080.0, 760.0));
+        let mut render = |events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| eframe::App::ui(&mut app, ui, &mut frame),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        render(vec![]);
+        render(shortcut(Key::Comma, false));
+        render(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        let settings = render(vec![]);
+        let notifications_label = ion_of_notes::i18n::ui_text("Notifications");
+        let tab = settings
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .find(|(_, node)| {
+                node.role() == Role::Tab && node.label() == Some(notifications_label.as_str())
+            })
+            .unwrap_or_else(|| panic!("{locale}: missing localized Notifications tab"))
+            .0;
+        render(vec![Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node: tab,
+            data: None,
+        })]);
+        render(vec![]);
+        let page = render(vec![]);
+        let expected = ion_of_notes::i18n::ui_text(desktop_alert.title);
+        let labels: Vec<String> = page
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .filter(|(_, node)| node.role() == Role::Switch)
+            .filter_map(|(_, node)| node.label().map(str::to_owned))
+            .collect();
+        assert!(
+            labels.iter().any(|label| label == &expected),
+            "{locale}: missing localized switch label {expected:?} in {labels:?}"
+        );
+    }
+    ion_of_notes::i18n::set_locale("en");
+}
+
+#[test]
 fn menu_resize_escape_focus_and_dialog_language_changes_stay_usable() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     use egui::accesskit::{Action, ActionRequest, Role, TreeId};
