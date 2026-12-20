@@ -1352,10 +1352,10 @@ fn notification_switches_expose_localized_accessible_labels() {
     use egui::accesskit::{Action, ActionRequest, Role, TreeId};
 
     let desktop_alert = ion_of_notes::ui::rows_for("Notifications")
-        .into_iter()
+        .iter()
+        .copied()
         .find(|row| row.id == "push_comments")
-        .expect("desktop alert row")
-        .clone();
+        .expect("desktop alert row");
     for locale in ["en", "pt-BR", "eo"] {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
