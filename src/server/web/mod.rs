@@ -243,10 +243,32 @@ fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
             .unwrap_or_default();
             let shared = Arc::clone(&server);
             let _ = tokio::task::spawn_blocking(move || {
-                let mut server = shared.lock_or_log();
-                server.apply_webhook_delivery_results(results);
-                if let Some(lease) = lease
-                    && let Err(error) = server.release_worker_job(&lease)
+                let mut guard = shared.lock_or_log();
+                let active = match lease {
+                    Some(lease) => {
+                        let now_ms = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|duration| duration.as_millis() as u64)
+                            .unwrap_or(0);
+                        match guard.renew_worker_job(&lease, now_ms, ttl_ms) {
+                            Ok(Some(renewed)) => Some(renewed),
+                            Ok(None) => {
+                                tracing::warn!(
+                                    "webhook worker lost its lease; discarding stale results"
+                                );
+                                return;
+                            }
+                            Err(error) => {
+                                tracing::warn!(%error, "webhook worker lease renewal failed");
+                                return;
+                            }
+                        }
+                    }
+                    None => None,
+                };
+                guard.apply_webhook_delivery_results(results);
+                if let Some(lease) = active
+                    && let Err(error) = guard.release_worker_job(&lease)
                 {
                     tracing::warn!(%error, "webhook worker lease release failed");
                 }

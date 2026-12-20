@@ -814,6 +814,18 @@ impl WorkspaceServer {
             .claim(job_id, cluster.node_id(), now_ms, ttl_ms)
     }
 
+    pub fn renew_worker_job(
+        &self,
+        lease: &crate::cluster::JobLease,
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> std::io::Result<Option<crate::cluster::JobLease>> {
+        let Some(cluster) = &self.cluster else {
+            return Ok(None);
+        };
+        cluster.workers().renew(lease, now_ms, ttl_ms)
+    }
+
     pub fn release_worker_job(&self, lease: &crate::cluster::JobLease) -> std::io::Result<()> {
         let Some(cluster) = &self.cluster else {
             return Ok(());

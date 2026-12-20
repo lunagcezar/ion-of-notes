@@ -565,6 +565,16 @@ fn worker_leases_prevent_duplicate_work_and_recover_after_expiry() {
             .unwrap()
             .is_some()
     );
+    let lease = node_a
+        .claim_worker_job("webhooks:fenced", 100, 50)
+        .unwrap()
+        .expect("fenced lease");
+    let taken = node_b
+        .claim_worker_job("webhooks:fenced", 200, 50)
+        .unwrap()
+        .expect("takeover lease");
+    assert!(node_a.renew_worker_job(&lease, 210, 50).unwrap().is_none());
+    assert!(node_b.renew_worker_job(&taken, 210, 50).unwrap().is_some());
 }
 
 #[test]

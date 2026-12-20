@@ -461,6 +461,7 @@ reports so a build is not mistaken for a verified runtime):
 | [402](spec-402-authoritative-revision-coordination.md) | Authoritative workspace revision coordination | implemented | Timed workspace leases, monotonic revisions, shared-store reload and concurrent write serialization |
 | [403](spec-403-shared-content-storage.md) | Shared content-storage adapter | implemented | Workspace-scoped content port with local and shared in-memory adapters |
 | [404](spec-404-cross-instance-realtime-distribution.md) | Cross-instance realtime distribution | implemented | Sequenced event bus with bounded resume, presence expiry and local hub bridge |
+| [405](spec-405-persistent-worker-ownership.md) | Persistent worker ownership and recovery | implemented | Expiring generation-fenced worker leases with stale-result fencing |
 
 ## 3. Work status
 

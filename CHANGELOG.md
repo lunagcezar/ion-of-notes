@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 405: Add expiring generation-fenced worker leases and fence stale webhook worker results.
+
 - Spec 404: Distribute ordered change, CRDT, awareness, presence and invalidation events across nodes with bounded resume.
 
 - Spec 403: Add workspace-scoped shared content storage and route uploads, reads, quotas and cleanup through it.
