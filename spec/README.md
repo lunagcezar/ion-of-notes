@@ -486,6 +486,7 @@ reports so a build is not mistaken for a verified runtime):
 | [427](spec-427-authoritative-cluster-revision.md) | Make committed document revision authoritative | implemented | Synchronous atomic document acceptance with recoverable revision mirroring |
 | [428](spec-428-durable-cluster-publication.md) | Persist recoverable cluster publication work | implemented | Store ordered publication records with document changes and drain them after restart |
 | [429](spec-429-cluster-mutation-reconciliation.md) | Reconcile uncertain cluster mutation outcomes | implemented | Recover accepted keyed writes and deduplicate repeated CRDT updates |
+| [430](spec-430-cluster-coordination-services.md) | Separate cluster coordination responsibilities | implemented | Dedicated delivery, consumption and reset modules with a server integration |
 
 ## 3. Work status
 

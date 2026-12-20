@@ -10,7 +10,7 @@
 
 use crate::auth::{self, AuthStore, NoAuthStore};
 use crate::cluster::{
-    ClusterEventProgress, ClusterMutationIdentity, ClusterWiring, WorkspaceLease,
+    ClusterMutationIdentity, consumption::EventConsumer, publication::PublicationQueue,
 };
 use crate::collab::{ChangeOp, CollabState, Role};
 use crate::lock::LockExt;
@@ -19,7 +19,7 @@ use crate::store::{
     CollabStore, JsonCollabStore, JsonStore, NoCollabStore, NoStore, WorkspaceStore,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,6 +28,7 @@ use std::time::Duration;
 mod authentication;
 mod authorization;
 mod browser_push;
+mod cluster;
 pub use authorization::ReadView;
 
 /// Immutable workspace + collaboration pair used by read-only HTTP paths
@@ -309,9 +310,8 @@ pub struct WorkspaceServer {
     public_url: Option<String>,
     email_token_requests: BTreeMap<String, std::time::Instant>,
     cluster: Option<crate::cluster::ClusterWiring>,
-    cluster_cursor: u64,
-    cluster_reset_target: Option<u64>,
-    cluster_pending: std::sync::Mutex<VecDeque<crate::cluster::ClusterEvent>>,
+    cluster_consumer: EventConsumer,
+    cluster_pending: PublicationQueue,
     content_store: Option<Arc<dyn crate::cluster::ContentStore>>,
 }
 
@@ -675,295 +675,10 @@ impl WorkspaceServer {
                 .filter(|url| !url.is_empty()),
             email_token_requests: BTreeMap::new(),
             cluster: None,
-            cluster_cursor: 0,
-            cluster_reset_target: None,
-            cluster_pending: std::sync::Mutex::new(VecDeque::new()),
+            cluster_consumer: EventConsumer::default(),
+            cluster_pending: PublicationQueue::default(),
             content_store: None,
         }
-    }
-
-    /// Attach multi-node coordination adapters (ADR-023, specs 402-406).
-    pub fn attach_cluster(&mut self, cluster: crate::cluster::ClusterWiring) {
-        self.cluster = Some(cluster);
-        self.cluster_cursor = 0;
-        self.cluster_reset_target = None;
-        self.cluster_pending.lock_or_log().clear();
-    }
-
-    /// Number of cluster events queued after a failed publication attempt.
-    pub fn pending_cluster_events(&self) -> usize {
-        self.cluster_pending.lock_or_log().len()
-    }
-
-    pub fn cluster(&self) -> Option<&crate::cluster::ClusterWiring> {
-        self.cluster.as_ref()
-    }
-
-    pub fn has_cluster(&self) -> bool {
-        self.cluster.is_some()
-    }
-
-    /// Replace the upload content backend with a shared content store.
-    pub fn use_content_store(&mut self, store: Arc<dyn crate::cluster::ContentStore>) {
-        self.content_store = Some(store);
-    }
-
-    /// Reload the latest shared durable workspace and collaboration state.
-    ///
-    /// A clustered request fails closed when the authoritative state cannot be
-    /// loaded or is missing; it never serves stale authorization or content.
-    pub fn sync_cluster_state(&mut self) -> Result<(), String> {
-        if self.cluster.is_none() {
-            return Ok(());
-        }
-        if self.persistence.cluster_documents.is_none() || self.persistence.async_writer.is_some() {
-            return Err(
-                "clustered documents require a synchronous atomic store with durable publication"
-                    .into(),
-            );
-        }
-        let workspace = match self.persistence.workspace_store.load() {
-            Ok(Some(workspace)) => workspace,
-            Ok(None) => return Err("shared workspace state is missing".to_string()),
-            Err(error) => return Err(format!("shared workspace load failed: {error}")),
-        };
-        let collab = match self.persistence.collab_store.load() {
-            Ok(Some(collab)) => collab,
-            Ok(None) => return Err("shared collaboration state is missing".to_string()),
-            Err(error) => return Err(format!("shared collaboration load failed: {error}")),
-        };
-        self.workspace = workspace;
-        self.collab = collab;
-        self.publish_snapshot();
-        Ok(())
-    }
-
-    fn prepare_cluster_projection(
-        &mut self,
-        cluster: &ClusterWiring,
-        lease: &WorkspaceLease,
-    ) -> Result<(), String> {
-        self.sync_cluster_state()?;
-        let durable = self.workspace.version;
-        let mirrored = lease.revision();
-        if durable < mirrored {
-            return Err(format!(
-                "durable workspace revision {durable} is behind the coordinated revision {mirrored}"
-            ));
-        }
-        if durable > mirrored {
-            self.mirror_cluster_revision(cluster, lease);
-        }
-        self.require_current_cluster_events()
-    }
-
-    fn mirror_cluster_revision(&self, cluster: &ClusterWiring, lease: &WorkspaceLease) {
-        let revision = self.workspace.version;
-        if let Err(error) =
-            cluster
-                .revision()
-                .commit(lease.workspace_id(), lease.node_id(), revision)
-        {
-            tracing::warn!(%error, workspace = lease.workspace_id(), revision,
-                "durable workspace revision has not reached the cluster mirror");
-        }
-    }
-
-    /// Apply one bounded page of cross-node events since the local cursor.
-    pub fn cluster_pull_events(&mut self) -> Result<ClusterEventProgress, String> {
-        const BATCH_SIZE: usize = 256;
-        let Some(cluster) = self.cluster.clone() else {
-            return Ok(ClusterEventProgress::Current {
-                applied: self.cluster_cursor,
-            });
-        };
-        self.retry_pending_cluster_events()?;
-        self.flush_cluster_publications()
-            .map_err(|error| format!("cluster event publication failed: {error}"))?;
-        if let Some(target) = self.cluster_reset_target {
-            return self.recover_cluster_reset(target);
-        }
-        let workspace_id = self.workspace.settings.id.clone();
-        let page = match cluster
-            .events()
-            .resume(&workspace_id, self.cluster_cursor, BATCH_SIZE)
-        {
-            Ok(page) => page,
-            Err(error) => return Err(format!("cluster event resume failed: {error}")),
-        };
-        if page.reset_required {
-            self.cluster_reset_target = Some(page.latest_seq);
-            return self.recover_cluster_reset(page.latest_seq);
-        }
-        for envelope in page.events {
-            match envelope.event {
-                crate::cluster::ClusterEvent::Change { node_id, change }
-                    if node_id != cluster.node_id() =>
-                {
-                    self.crdt.reset_page(&change.page_id);
-                    self.realtime.publish_change(change);
-                }
-                crate::cluster::ClusterEvent::Awareness { node_id, awareness }
-                    if node_id != cluster.node_id() =>
-                {
-                    self.realtime.update_awareness(awareness);
-                }
-                crate::cluster::ClusterEvent::CrdtUpdate {
-                    node_id,
-                    page_id,
-                    update,
-                } if node_id != cluster.node_id() => {
-                    use base64::Engine as _;
-                    let bytes = base64::engine::general_purpose::STANDARD
-                        .decode(update)
-                        .map_err(|error| format!("invalid cluster CRDT update: {error}"))?;
-                    self.apply_remote_crdt_update(&page_id, &bytes)?;
-                    self.realtime.publish_crdt_update(&page_id, &bytes);
-                }
-                crate::cluster::ClusterEvent::PresenceLeft {
-                    node_id,
-                    session_id,
-                } if node_id != cluster.node_id() => {
-                    self.realtime.leave(&session_id);
-                }
-                crate::cluster::ClusterEvent::AccessChanged { node_id, .. }
-                    if node_id != cluster.node_id() =>
-                {
-                    self.sync_cluster_state()?;
-                    self.clear_session_caches();
-                }
-                crate::cluster::ClusterEvent::AuthChanged { node_id, .. }
-                    if node_id != cluster.node_id() =>
-                {
-                    self.clear_session_caches();
-                }
-                _ => {}
-            }
-            self.cluster_cursor = envelope.seq;
-        }
-        let applied = self.cluster_cursor;
-        let target = page.latest_seq;
-        Ok(if applied < target {
-            ClusterEventProgress::Behind { applied, target }
-        } else {
-            ClusterEventProgress::Current { applied }
-        })
-    }
-
-    fn recover_cluster_reset(&mut self, target: u64) -> Result<ClusterEventProgress, String> {
-        self.sync_cluster_state()?;
-        self.crdt.reset_all();
-        self.clear_session_caches();
-        self.realtime
-            .publish_resync("cluster event history was reset; reload the workspace snapshot");
-        self.cluster_cursor = target;
-        self.cluster_reset_target = None;
-        Ok(ClusterEventProgress::Resynced { applied: target })
-    }
-
-    fn require_current_cluster_events(&mut self) -> Result<(), String> {
-        match self.cluster_pull_events()? {
-            ClusterEventProgress::Behind { applied, target } => Err(format!(
-                "cluster event catch-up pending (applied {applied}, target {target})"
-            )),
-            ClusterEventProgress::Current { .. } | ClusterEventProgress::Resynced { .. } => Ok(()),
-        }
-    }
-
-    /// Apply a remote node's CRDT update to an already seeded local document
-    /// without re-publishing the cluster event. Pages not yet seeded lazily
-    /// seed from the authoritative workspace snapshot instead.
-    fn apply_remote_crdt_update(&mut self, page_id: &str, update: &[u8]) -> Result<(), String> {
-        if !self.crdt.contains_page(page_id) {
-            return Ok(());
-        }
-        self.crdt.apply_update(&self.workspace, page_id, update)?;
-        self.crdt.project(&mut self.workspace, page_id)?;
-        self.publish_snapshot_throttled();
-        Ok(())
-    }
-
-    fn retry_pending_cluster_events(&self) -> Result<(), String> {
-        let Some(cluster) = &self.cluster else {
-            return Ok(());
-        };
-        self.flush_cluster_events(cluster, &mut self.cluster_pending.lock_or_log())
-            .map_err(|error| format!("cluster event publication failed: {error}"))
-    }
-
-    pub(crate) fn cluster_publish(&self, event: crate::cluster::ClusterEvent) {
-        let Some(cluster) = &self.cluster else {
-            return;
-        };
-        let mut pending = self.cluster_pending.lock_or_log();
-        pending.push_back(event);
-        if let Err(error) = self.flush_cluster_events(cluster, &mut pending) {
-            tracing::warn!(%error, "cluster event publication failed; queued for retry");
-        }
-    }
-
-    fn flush_cluster_events(
-        &self,
-        cluster: &crate::cluster::ClusterWiring,
-        pending: &mut VecDeque<crate::cluster::ClusterEvent>,
-    ) -> io::Result<()> {
-        let workspace_id = &self.workspace.settings.id;
-        while let Some(event) = pending.front() {
-            cluster.events().publish(workspace_id, event.clone())?;
-            pending.pop_front();
-        }
-        Ok(())
-    }
-
-    /// Broadcast a departed realtime session so other nodes expire it.
-    pub(crate) fn publish_presence_left(&self, session_id: &str) {
-        let Some(cluster) = &self.cluster else {
-            return;
-        };
-        self.cluster_publish(crate::cluster::ClusterEvent::PresenceLeft {
-            node_id: cluster.node_id().to_string(),
-            session_id: session_id.to_string(),
-        });
-    }
-
-    pub fn cluster_subscribe(
-        &self,
-        workspace_id: &str,
-    ) -> Option<tokio::sync::broadcast::Receiver<crate::cluster::EventEnvelope>> {
-        self.cluster.as_ref()?.events().subscribe(workspace_id).ok()
-    }
-
-    pub fn claim_worker_job(
-        &self,
-        job_id: &str,
-        now_ms: u64,
-        ttl_ms: u64,
-    ) -> std::io::Result<Option<crate::cluster::JobLease>> {
-        let Some(cluster) = &self.cluster else {
-            return Ok(None);
-        };
-        cluster
-            .workers()
-            .claim(job_id, cluster.node_id(), now_ms, ttl_ms)
-    }
-
-    pub fn renew_worker_job(
-        &self,
-        lease: &crate::cluster::JobLease,
-        now_ms: u64,
-        ttl_ms: u64,
-    ) -> std::io::Result<Option<crate::cluster::JobLease>> {
-        let Some(cluster) = &self.cluster else {
-            return Ok(None);
-        };
-        cluster.workers().renew(lease, now_ms, ttl_ms)
-    }
-
-    pub fn release_worker_job(&self, lease: &crate::cluster::JobLease) -> std::io::Result<()> {
-        let Some(cluster) = &self.cluster else {
-            return Ok(());
-        };
-        cluster.workers().release(lease)
     }
 
     /// The shared snapshot cell used by the HTTP read fast path.
@@ -1703,65 +1418,6 @@ impl WorkspaceServer {
     ) -> Result<(Vec<u8>, Vec<u8>), String> {
         self.crdt.ensure_page(&self.workspace, page_id)?;
         self.crdt.sync(&self.workspace, page_id, state_vector)
-    }
-
-    /// WebSocket CRDT sync through the same cluster lease/reload path as an
-    /// HTTP mutation, so a socket never reads stale shared state.
-    pub fn cluster_crdt_sync(
-        &mut self,
-        page_id: &str,
-        state_vector: Option<&[u8]>,
-    ) -> Result<(Vec<u8>, Vec<u8>), String> {
-        let Some(cluster) = self.cluster.clone() else {
-            return self.crdt_sync(page_id, state_vector);
-        };
-        let workspace_id = self.workspace.settings.id.clone();
-        let lease = cluster
-            .revision()
-            .acquire(&workspace_id, cluster.node_id(), Duration::from_secs(5))
-            .map_err(|error| format!("workspace coordination unavailable: {error}"))?;
-        self.prepare_cluster_projection(&cluster, &lease)?;
-        self.crdt_sync(page_id, state_vector)
-    }
-
-    /// WebSocket CRDT update under the shared workspace lease, reload and
-    /// revision commit path used by clustered HTTP writes.
-    pub fn cluster_apply_crdt_update(
-        &mut self,
-        page_id: &str,
-        update: &[u8],
-        actor: &str,
-    ) -> Result<Vec<u8>, String> {
-        let Some(cluster) = self.cluster.clone() else {
-            return self.apply_crdt_update(page_id, update, actor);
-        };
-        let workspace_id = self.workspace.settings.id.clone();
-        let lease = cluster
-            .revision()
-            .acquire(&workspace_id, cluster.node_id(), Duration::from_secs(5))
-            .map_err(|error| format!("workspace coordination unavailable: {error}"))?;
-        self.prepare_cluster_projection(&cluster, &lease)?;
-        let fingerprint = ClusterMutationIdentity::fingerprint("websocket-crdt", page_id, update);
-        let identity = ClusterMutationIdentity {
-            id: format!("crdt-{fingerprint}"),
-            member_id: actor.to_string(),
-            fingerprint,
-        };
-        if self
-            .cluster_mutation_outcome(&identity)
-            .map_err(|error| error.to_string())?
-            .is_some()
-        {
-            return Ok(update.to_vec());
-        }
-        let before = self.workspace.version;
-        let merged = self.with_cluster_mutation(Some(identity), |server| {
-            server.apply_crdt_update(page_id, update, actor)
-        })?;
-        if self.workspace.version > before {
-            self.mirror_cluster_revision(&cluster, &lease);
-        }
-        Ok(merged)
     }
 
     /// Apply a CRDT update, project the merged text and persist the snapshot.

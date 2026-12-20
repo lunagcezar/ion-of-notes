@@ -49,6 +49,35 @@ fn domain_and_store_keep_desktop_dependencies_out() {
 }
 
 #[test]
+fn cluster_event_coordination_has_explicit_owners() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let facade = std::fs::read_to_string(root.join("server.rs")).unwrap();
+    for detail in [
+        "fn cluster_pull_events(",
+        "fn recover_cluster_reset(",
+        "fn retry_pending_cluster_events(",
+    ] {
+        assert!(
+            !facade.contains(detail),
+            "cluster orchestration remains in the server facade: {detail}"
+        );
+    }
+    for (path, responsibility) in [
+        ("cluster/publication.rs", "struct PublicationQueue"),
+        ("cluster/consumption.rs", "struct EventConsumer"),
+        ("cluster/recovery.rs", "enum Recovery"),
+        ("server/cluster.rs", "fn apply_cluster_event("),
+    ] {
+        let source = std::fs::read_to_string(root.join(path))
+            .unwrap_or_else(|error| panic!("{path}: {error}"));
+        assert!(
+            source.contains(responsibility),
+            "{path} must own {responsibility}"
+        );
+    }
+}
+
+#[test]
 fn shared_widgets_use_palette_and_spacing_tokens() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for source in ["src/ui/widgets.rs", "src/ui/widgets"] {

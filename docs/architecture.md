@@ -704,6 +704,12 @@ lagging mirror before applying new changes.
 shared by the request dispatcher and the document store. A retry can resolve
 its transaction without applying the document mutation a second time.
 
+`cluster/publication` owns ordered delivery and acknowledgment of transient
+and durable publications. `cluster/consumption` tracks the applied sequence
+and calls `cluster/recovery` to retain a pending reset. `server/cluster`
+connects these services to authoritative state, collaboration, CRDT and the
+local realtime hub (spec-430).
+
 ### Platform capabilities
 
 `src/app/platform.rs` is the shared capability descriptor for desktop and

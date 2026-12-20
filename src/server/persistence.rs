@@ -404,29 +404,6 @@ impl WorkspaceServer {
         Ok(())
     }
 
-    pub(super) fn flush_cluster_publications(&self) -> io::Result<()> {
-        const BATCH_SIZE: usize = 256;
-        let Some(cluster) = &self.cluster else {
-            return Ok(());
-        };
-        let store = self.persistence.cluster_documents.as_ref().ok_or_else(|| {
-            io::Error::other("cluster document store with durable publication is unavailable")
-        })?;
-        let workspace_id = &self.workspace.settings.id;
-        let records = store.pending_cluster_publications(workspace_id, BATCH_SIZE + 1)?;
-        for record in records.iter().take(BATCH_SIZE) {
-            cluster.events().publish_record(workspace_id, record)?;
-            store.acknowledge_cluster_publication(workspace_id, &record.id)?;
-        }
-        if records.len() > BATCH_SIZE {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "cluster publications remain pending",
-            ));
-        }
-        Ok(())
-    }
-
     /// Reload the durable snapshots after a failed write, when the adapters
     /// can read them back. This keeps the in-memory state from drifting ahead
     /// of the store.

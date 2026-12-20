@@ -1,9 +1,12 @@
 //! Multi-node coordination ports and adapters (ADR-023, specs 401-408).
 
+pub(crate) mod consumption;
 pub mod content;
 pub mod deployment;
 pub mod events;
 mod mutations;
+pub(crate) mod publication;
+mod recovery;
 pub mod revision;
 pub mod workers;
 

@@ -9,32 +9,14 @@ mod policy;
 mod v1;
 mod v2;
 
-/// A shared revision guard waits for another node's in-flight request.
-const CLUSTER_LEASE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-
 impl RequestTransport for WorkspaceServer {
     fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
         let Some(cluster) = self.cluster.clone() else {
             return self.dispatch_request(request);
         };
-        let workspace_id = self.workspace.settings.id.clone();
-        let lease = match cluster.revision().acquire(
-            &workspace_id,
-            cluster.node_id(),
-            CLUSTER_LEASE_TIMEOUT,
-        ) {
+        let lease = match self.acquire_cluster_lease(&cluster) {
             Ok(lease) => lease,
-            Err(error) => {
-                let body = serde_json::to_string(&super::Envelope::<()>::err(format!(
-                    "workspace coordination unavailable: {error}"
-                )))
-                .unwrap_or_default();
-                return ApiResponse {
-                    status: 503,
-                    body,
-                    request_id: None,
-                };
-            }
+            Err(error) => return cluster_unavailable(&error.to_string()),
         };
         if let Err(error) = self.prepare_cluster_projection(&cluster, &lease) {
             return cluster_unavailable(&error);

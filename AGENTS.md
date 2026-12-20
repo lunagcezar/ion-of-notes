@@ -168,10 +168,13 @@ src/
     views.rs   view queries and filters calls
     webhooks.rs   webhook subscription/verification calls
   cluster/
+    consumption.rs   bounded replay pages and applied event sequence
     content.rs   workspace-scoped ContentStore port and local/in-memory adapters
     deployment.rs   deployment modes, resolver and runtime adapter validation
     events.rs   sequenced ClusterEventBus with bounded resume and subscriptions
     mutations.rs   retry identities and durable cluster mutation outcomes
+    publication.rs   ordered transient and durable publication delivery
+    recovery.rs   pending history reset and successful completion
     mod.rs   ClusterWiring: shared coordination adapters attached to the server
     revision.rs   exclusive workspace leases and durable revision mirroring (ADR-024)
     workers.rs   expiring generation-fenced worker ownership leases
@@ -218,6 +221,7 @@ src/
     session.rs   remembered remote session metadata and credential migration
     windows_acl.rs   current-user DACL for the session file (Windows only)
   server/
+    cluster.rs   cluster ports and workspace, collaboration, CRDT and realtime effects
     handlers/
       blocks.rs   v2 blocks handlers
       comments.rs   v2 comments/users/files handlers
