@@ -29,8 +29,8 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Implemented | Complete | `scripts/build-android.ps1`, `android/AndroidManifest.xml`, `src/android.rs` |
 | Build verified | Complete | Signed debug APKs built for `arm64-v8a` and `x86_64`; `apksigner verify` passed |
 | Integration verified | Complete | Reusable desktop/shared suites plus Android smoke prerequisite tests; launch interception fixed in the Android entry point |
-| Runtime verified | Complete for launch/first frame | Samsung Galaxy Tab A11+ AVD (`google_apis_tablet/x86_64`, Android 16): APK installed, NativeActivity launched, process remained alive, logcat clean for the app and 1200x1920 first-frame PNG captured by `scripts/smoke-android.ps1`; wgpu adapter-limited device request and non-debug instance flags were required |
-| Operationally verified | Pending | Requires device lifecycle, storage, touch/IME, orientation behavior and network recovery checks |
+| Runtime verified | Emulator launch and editor smoke | NativeActivity rendered on the Samsung Galaxy Tab A11+ AVD. Touch, keyboard entry, durable reopening, background/foreground and live display changes passed on an API 36 Pixel Tablet AVD. [Spec 434](../spec/spec-434-android-editor-runtime.md) |
+| Operationally verified | Pending | Requires physical tablet and remaining runtime checks from the release matrix |
 
 See [Android release readiness](android-release-readiness.md) for the full
 level-by-level matrix and current release decision.
@@ -55,6 +55,8 @@ with `--no-default-features --features android`, packages
   calls `android_main`; there is no Java UI, no WebView and no Gradle project.
 - eframe uses `android-native-activity` (accesskit is disabled on Android
   because eframe restricts it to game-activity).
+- Android uses wgpu's OpenGL ES backend. The Vulkan backend on the tested
+  emulator could present the first frame and then leave the editor frozen.
 - Data paths use the app's internal data directory via
   `ION_OF_NOTES_DATA_DIR` (set by `android_main` from
   `AndroidApp::internal_data_path()`); session storage remains the existing
@@ -112,8 +114,9 @@ non-directory/symlinked data roots. The shared desktop session flushes its
 ordered persistence worker before replacement or close; reopening recovers
 acknowledged pages and opens a corrupt durable document as a temporary preview
 without overwriting the original bytes. These paths are covered by
-`tests/android.rs`; native pause/resume and process termination on a running
-device remain **Runtime verified** pending an installed emulator image.
+`tests/android.rs`. The editor smoke verified Android pause/resume and durable
+reopen after termination on an emulator. Runtime flushing of pending edits
+still needs evidence.
 
 ## Touch, keyboard, accessibility and density (spec-399)
 
@@ -122,9 +125,9 @@ scales 1.0, 1.5 and 2.0 in `en`, `pt-BR` and `eo`: primary actions remain
 visible and unclipped, accesskit exposes named Share/More actions without
 unnamed buttons, and a keyboard event opens the localized Settings surface.
 `app/platform.rs` exposes the 44-logical-pixel touch-target predicate and the
-Android touch + soft-keyboard input profile. Real touch injection, IME
-composition, screen-reader behavior and live density/orientation changes
-remain runtime-pending until an emulator/device is available.
+Android touch and soft-keyboard input profile. The editor smoke verified real
+touch, virtual keyboard insertion and deletion, and live density and rotation
+changes. IME preedit and device screen-reader behavior remain pending.
 
 ## Emulator smoke test (spec-396)
 
@@ -140,8 +143,6 @@ or startup failures in logcat, captures the first frame with `screencap`, and
 writes `target/android/smoke/summary.json` plus emulator/logcat/screenshot
 evidence. It stops the emulator on every exit path. On the recorded host, the `Samsung_Galaxy_Tab_A11_Plus` AVD ran the smoke
 successfully: the process stayed alive and `target/android/smoke/first-frame.png`
-(1200x1920) plus `summary.json`/`logcat.txt` were captured. The emulator
-Vulkan driver required adapter-supported wgpu limits and disabled wgpu debug
-utils; Android 16 ignores the manifest orientation lock for large screens, so
-orientation/device lifecycle behavior remains an operational verification
-item. Real touch/IME/editing and device lifecycle checks remain pending.
+(1200x1920) plus `summary.json`/`logcat.txt` were captured. The separate
+[editor smoke](../spec/spec-434-android-editor-runtime.md) reproduces persistence
+and lifecycle checks and records the remaining device scenarios.

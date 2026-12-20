@@ -33,12 +33,13 @@ pub extern "C" fn android_main(app: AndroidApp) {
             .with_decorations(false),
         ..Default::default()
     };
+    // OpenGL ES keeps presenting frames on the Android emulator. Its Vulkan
+    // backend can present the first frame and then leave the UI frozen.
     // Emulator/SwiftShader adapters can report limits below wgpu's desktop
     // defaults (for example uniform buffer binding size). Request exactly the
     // adapter-supported limits instead of failing device creation.
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
-        // The emulator Vulkan driver crashes when debug object naming is
-        // active; runtime correctness does not depend on wgpu debug utils.
+        setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
         setup.instance_descriptor.flags = eframe::wgpu::InstanceFlags::empty();
         setup.device_descriptor = std::sync::Arc::new(|adapter| {
             let supported = adapter.limits();

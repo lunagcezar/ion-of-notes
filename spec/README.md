@@ -490,6 +490,7 @@ reports so a build is not mistaken for a verified runtime):
 | [431](spec-431-typed-cluster-recovery-failures.md) | Classify cluster failures by recovery action | implemented | Preserve failure causes and recover an invalid event through an explicit resync |
 | [432](spec-432-incremental-locale-catalogs.md) | Track incremental locale catalogs | implemented | Rebuild embedded translations after a catalog-only edit |
 | [433](spec-433-native-video-viewer-capture.md) | Capture the native video dialog | implemented | Run the localized desktop visual matrix against a seeded video |
+| [434](spec-434-android-editor-runtime.md) | Verify the Android editor on an emulator | implemented | OpenGL ES rendering, touch, keyboard, restart and live display changes |
 
 ## 3. Work status
 

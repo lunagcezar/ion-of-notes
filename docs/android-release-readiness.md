@@ -12,9 +12,9 @@ is not runtime or operational verification.
 | 2 | APK packaging with NativeActivity manifest | **Build verified** | `lib/<abi>/libion_of_notes.so`, `android/app.NativeActivity`, landscape declaration |
 | 3 | Debug signing and manifest verification | **Build verified** | `apksigner verify` on both ABIs |
 | 4 | Emulator launch and first frame | **Runtime verified** | `Samsung_Galaxy_Tab_A11_Plus` AVD launch succeeded with `scripts/smoke-android.ps1`; process alive, 1200x1920 `first-frame.png`, summary and logcat captured |
-| 5 | Editing and persistence after restart | **Integration verified** (headless); **Runtime verified** pending | Shared profile reopen and corrupt-document fallback in `tests/android.rs`; on-device edit/restart not run |
-| 6 | Lifecycle pause/resume and recovery | **Integration verified** (policy); **Runtime verified** pending | `LifecycleEvent` policy and session flush tests; real background/foreground/process-kill not run |
-| 7 | Touch, soft keyboard, accessibility and density on device | Partial (**Integration verified** headless); **Runtime verified** pending | Tablet visual matrix at scales 1.0/1.5/2.0 in `tests/visual_matrix.rs`; real touch/IME/accesskit/density changes not run |
+| 5 | Editing and persistence after restart | **Runtime verified** on the emulator | Edits saved through the NativeActivity editor survived force-stop, a new process and reopening Notes. [Spec 434](../spec/spec-434-android-editor-runtime.md) |
+| 6 | Lifecycle pause/resume and recovery | **Runtime verified** for resume and persisted edits | Home and foreground kept the open page. Committed text survived process replacement. Flush of unacknowledged edits needs runtime evidence. [Spec 434](../spec/spec-434-android-editor-runtime.md) |
+| 7 | Touch, soft keyboard, accessibility and density on device | **Runtime verified** for tablet touch, key insertion and deletion, density and rotation | System keyboard and live display changes on API 36. IME preedit, device screen reader and physical touch target checks remain pending. [Spec 434](../spec/spec-434-android-editor-runtime.md) |
 | 8 | Real-device validation and release approval | **Deferred** | Requires physical tablet smoke with network, storage and lifecycle checks; emulator orientation lock is ignored at targetSdk 36 |
 
 ## Verification commands
@@ -28,11 +28,7 @@ pwsh -File scripts/smoke-android.ps1 -Avd ion-of-notes-smoke
 
 ## Release decision
 
-**Not release ready for full Android runtime/operational claims.** The
-release may ship build artifacts with the honest status *Build verified;
-Runtime verified for launch/first frame; editing, lifecycle and device checks
-pending* until levels 5-8 pass on an emulator and physical tablet. Level 4
-evidence is `scripts/smoke-android.ps1` (`summary.json`, `logcat.txt` and
-1200x1920 `first-frame.png` on the Samsung Galaxy Tab A11+ AVD); the next
-required evidence is on-device editing, restart, background/foreground,
-touch/IME and network recovery checks.
+Android release approval remains pending. Build evidence and the emulator
+editor smoke cover startup, touch, keyboard entry, acknowledged edit recovery
+and display changes. Physical tablet validation, unacknowledged edit recovery,
+IME preedit, network reconnection and device accessibility remain open.
