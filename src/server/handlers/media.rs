@@ -181,7 +181,7 @@ impl WorkspaceServer {
                     ));
                 }
             }
-            let validated = match media::validate_video(content) {
+            let validated = match media::validate_video_info(content) {
                 Ok(video) => video,
                 Err(message) => {
                     return fail(v2_error(
@@ -193,7 +193,7 @@ impl WorkspaceServer {
                     ));
                 }
             };
-            let size = validated.data.len() as u64;
+            let size = content.len() as u64;
             let existing_names: Vec<String> = self
                 .workspace
                 .assets
@@ -225,7 +225,7 @@ impl WorkspaceServer {
             );
             let _ = title;
             let id = format!("media-video-{}", uuid::Uuid::new_v4());
-            if let Err(error) = self.store_video_content(&id, &validated.data) {
+            if let Err(error) = self.store_video_content(&id, content) {
                 let status = match error.kind() {
                     std::io::ErrorKind::InvalidInput | std::io::ErrorKind::StorageFull => 400,
                     _ => 500,

@@ -11,23 +11,7 @@ mod v2;
 
 impl RequestTransport for WorkspaceServer {
     fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
-        let Some(cluster) = self.cluster.clone() else {
-            return self.dispatch_request(request);
-        };
-        let lease = match self.acquire_cluster_lease(&cluster) {
-            Ok(lease) => lease,
-            Err(error) => return cluster_unavailable(&error.to_string()),
-        };
-        if let Err(error) = self.prepare_cluster_projection(&cluster, &lease) {
-            return cluster_unavailable(&error.to_string());
-        }
-        let before = self.workspace.version;
-        let response = self.dispatch_request(request);
-        if (200..300).contains(&response.status) && self.workspace.version > before {
-            self.mirror_cluster_revision(&cluster, &lease);
-        }
-        drop(lease);
-        response
+        self.handle_request(request, false)
     }
 }
 
@@ -44,9 +28,35 @@ fn cluster_unavailable(error: &str) -> ApiResponse {
 }
 
 impl WorkspaceServer {
-    fn dispatch_request(&mut self, request: &ApiRequest) -> ApiResponse {
+    /// Dispatch a request whose v2 rate-limit budget was already consumed by
+    /// the binary-upload preflight, so the body read cannot charge it twice.
+    pub(crate) fn handle_preflighted(&mut self, request: &ApiRequest) -> ApiResponse {
+        self.handle_request(request, true)
+    }
+
+    fn handle_request(&mut self, request: &ApiRequest, rate_charged: bool) -> ApiResponse {
+        let Some(cluster) = self.cluster.clone() else {
+            return self.dispatch_request(request, rate_charged);
+        };
+        let lease = match self.acquire_cluster_lease(&cluster) {
+            Ok(lease) => lease,
+            Err(error) => return cluster_unavailable(&error.to_string()),
+        };
+        if let Err(error) = self.prepare_cluster_projection(&cluster, &lease) {
+            return cluster_unavailable(&error.to_string());
+        }
+        let before = self.workspace.version;
+        let response = self.dispatch_request(request, rate_charged);
+        if (200..300).contains(&response.status) && self.workspace.version > before {
+            self.mirror_cluster_revision(&cluster, &lease);
+        }
+        drop(lease);
+        response
+    }
+
+    fn dispatch_request(&mut self, request: &ApiRequest, rate_charged: bool) -> ApiResponse {
         if request.path.starts_with("/api/v2") {
-            self.handle_v2(request)
+            self.handle_v2_with_rate(request, rate_charged)
         } else {
             self.handle_v1(request)
         }

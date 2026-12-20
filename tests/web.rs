@@ -38,6 +38,25 @@ fn v2_request(method: &str, path: &str, body: Option<String>) -> Request<Body> {
         .unwrap()
 }
 
+const PNG_1X1: &[u8] = &[
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
+    0, 0, 31, 21, 196, 137, 0, 0, 0, 1, 115, 82, 71, 66, 0, 174, 206, 28, 233, 0, 0, 0, 4, 103, 65,
+    77, 65, 0, 0, 177, 143, 11, 252, 97, 5, 0, 0, 0, 9, 112, 72, 89, 115, 0, 0, 14, 195, 0, 0, 14,
+    195, 1, 199, 111, 168, 100, 0, 0, 0, 13, 73, 68, 65, 84, 24, 87, 99, 248, 207, 192, 240, 31, 0,
+    5, 0, 1, 255, 166, 92, 155, 93, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
+fn poll_counting_body(payload: Vec<u8>) -> (Body, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let polled = std::sync::Arc::new(AtomicUsize::new(0));
+    let counter = std::sync::Arc::clone(&polled);
+    let stream = futures_util::stream::once(async move {
+        counter.fetch_add(1, Ordering::SeqCst);
+        Ok::<_, std::io::Error>(axum::body::Bytes::from(payload))
+    });
+    (Body::from_stream(stream), polled)
+}
+
 async fn send(app: &Router, request: Request<Body>) -> (StatusCode, HeaderMap, String) {
     let response = app.clone().oneshot(request).await.expect("router response");
     let status = response.status();
@@ -264,6 +283,105 @@ async fn snapshot_reads_are_projections_for_a_member() {
     let pages = envelope.data.expect("pages");
     assert_eq!(pages.len(), 1);
     assert_eq!(pages[0].id, "p-home");
+}
+
+#[tokio::test]
+async fn unauthenticated_binary_upload_is_rejected_without_polling_the_body() {
+    use std::sync::atomic::Ordering;
+    let server = WorkspaceServer::with_stores_and_auth(
+        Workspace::seed("web-upload-auth"),
+        CollabState::new(),
+        NoStore,
+        NoCollabStore,
+        MemoryAuthStore::default(),
+    );
+    let app = router(server);
+    let (body, polled) = poll_counting_body(vec![0u8; 1024 * 1024]);
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/v2/media/video")
+        .header("ion-of-notes-version", API_VERSION)
+        .body(body)
+        .unwrap();
+    let (status, _, response_body) = send(&app, request).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{response_body}");
+    assert_eq!(error(&response_body).code, "unauthorized");
+    assert_eq!(
+        polled.load(Ordering::SeqCst),
+        0,
+        "authentication must reject before the upload body is polled"
+    );
+}
+
+#[tokio::test]
+async fn rate_limited_binary_upload_is_rejected_without_polling_the_body() {
+    use std::sync::atomic::Ordering;
+    let mut server = server();
+    server.configure_rate_limits(1, 100, Duration::from_secs(60));
+    let app = router(server);
+    let (status, _, _) = send(&app, v2_request("GET", "/api/v2/workspace", None)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (body, polled) = poll_counting_body(vec![0u8; 8 * 1024 * 1024]);
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/v2/media/video")
+        .header("ion-of-notes-version", API_VERSION)
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .body(body)
+        .unwrap();
+    let (status, headers, response_body) = send(&app, request).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{response_body}");
+    assert_eq!(header(&headers, "retry-after"), "60");
+    assert_eq!(error(&response_body).code, "rate_limited");
+    assert_eq!(
+        polled.load(Ordering::SeqCst),
+        0,
+        "rate limiting must reject before the upload body is polled"
+    );
+}
+
+#[tokio::test]
+async fn authenticated_image_and_video_uploads_round_trip_through_axum() {
+    let mut server = server();
+    let directory = std::env::temp_dir().join(format!("ion-web-upload-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&directory).unwrap();
+    server.use_uploads_dir(directory.clone());
+    let app = router(server);
+
+    let (body, polled) = poll_counting_body(PNG_1X1.to_vec());
+    let image = Request::builder()
+        .method("POST")
+        .uri("/api/v2/media?page_id=p-home")
+        .header("ion-of-notes-version", API_VERSION)
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .body(body)
+        .unwrap();
+    let (status, _, response_body) = send(&app, image).await;
+    assert_eq!(status, StatusCode::CREATED, "{response_body}");
+    let image: serde_json::Value = serde_json::from_str(&response_body).unwrap();
+    assert_eq!(image["data"]["mime"], "image/webp");
+    assert!(polled.load(std::sync::atomic::Ordering::SeqCst) > 0);
+
+    let video_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2".to_vec();
+    let (body, _) = poll_counting_body(video_bytes);
+    let video = Request::builder()
+        .method("POST")
+        .uri("/api/v2/media/video?page_id=p-home")
+        .header("ion-of-notes-version", API_VERSION)
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .body(body)
+        .unwrap();
+    let (status, _, response_body) = send(&app, video).await;
+    assert_eq!(status, StatusCode::CREATED, "{response_body}");
+    let video: serde_json::Value = serde_json::from_str(&response_body).unwrap();
+    assert_eq!(video["data"]["mime"], "video/mp4");
+    assert!(
+        video["data"]["name"]
+            .as_str()
+            .is_some_and(|name| name.ends_with(".mp4"))
+    );
+    let _ = std::fs::remove_dir_all(directory);
 }
 
 #[tokio::test]

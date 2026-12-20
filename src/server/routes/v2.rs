@@ -36,7 +36,7 @@ impl WorkspaceServer {
         pipeline::check_version(request, request_id)?;
         let connection = pipeline::authenticate(self, request, request_id)?;
         self.set_actor(&connection.member_id);
-        pipeline::check_runtime(self, &connection, request, path, request_id)?;
+        pipeline::check_runtime(self, &connection, request, path, request_id, false)?;
         pipeline::check_capability(&connection, request, path, request_id)?;
         pipeline::check_authorization(self, &connection, request, path, request_id)?;
         // Mirrors `handle_v2_inner`: generated defaults are part of the
@@ -67,7 +67,41 @@ impl WorkspaceServer {
         })
     }
 
-    pub(super) fn handle_v2(&mut self, request: &ApiRequest) -> ApiResponse {
+    /// Authenticate and charge the rate budget of a binary upload before the
+    /// HTTP adapter reads its body. Returns the rejection response, if any.
+    pub(crate) fn preflight_binary_upload(&mut self, request: &ApiRequest) -> Option<ApiResponse> {
+        let request_id = new_request_id();
+        let (path, _query) = match request.path.split_once('?') {
+            Some((p, q)) => (p, q),
+            None => (request.path.as_str(), ""),
+        };
+        let result = (|| -> Result<(), ApiResponse> {
+            pipeline::check_version(request, &request_id)?;
+            let connection = pipeline::authenticate(self, request, &request_id)?;
+            self.set_actor(&connection.member_id);
+            pipeline::check_runtime(self, &connection, request, path, &request_id, false)?;
+            pipeline::check_capability(&connection, request, path, &request_id)?;
+            pipeline::check_authorization(self, &connection, request, path, &request_id)?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => None,
+            Err(response) => {
+                let status = response.status;
+                self.record_request(request, status, &request_id);
+                Some(ApiResponse {
+                    request_id: Some(request_id),
+                    ..response
+                })
+            }
+        }
+    }
+
+    pub(super) fn handle_v2_with_rate(
+        &mut self,
+        request: &ApiRequest,
+        rate_charged: bool,
+    ) -> ApiResponse {
         let request_id = new_request_id();
         let (path, query) = match request.path.split_once('?') {
             Some((p, q)) => (p, q),
@@ -79,7 +113,7 @@ impl WorkspaceServer {
             self.runtime.simulate_write_timeout = false;
         }
         let response = self
-            .handle_v2_inner(request, path, query, &request_id)
+            .handle_v2_inner(request, path, query, &request_id, rate_charged)
             .unwrap_or_else(|error| error);
         let response = if timed_out && (200..300).contains(&response.status) {
             let key = self
@@ -114,6 +148,7 @@ impl WorkspaceServer {
         path: &str,
         query: &str,
         request_id: &str,
+        rate_charged: bool,
     ) -> Result<ApiResponse, ApiResponse> {
         pipeline::check_version(request, request_id)?;
 
@@ -133,7 +168,7 @@ impl WorkspaceServer {
         // Attribute this request's writes to the authenticated member
         // (spec-142).
         self.set_actor(&connection.member_id);
-        pipeline::check_runtime(self, &connection, request, path, request_id)?;
+        pipeline::check_runtime(self, &connection, request, path, request_id, rate_charged)?;
         pipeline::check_capability(&connection, request, path, request_id)?;
         let identity = self.v2_cluster_mutation_identity(request, path, &connection, request_id)?;
         if let Some(identity) = &identity {

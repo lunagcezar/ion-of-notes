@@ -173,6 +173,49 @@ pub(super) async fn handle(State(state): State<AppState>, request: Request) -> R
         .extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(addr)| *addr);
+    let headers: BTreeMap<String, String> = parts
+        .headers
+        .iter()
+        .filter_map(|(name, value)| {
+            value
+                .to_str()
+                .ok()
+                .map(|value| (name.as_str().to_string(), value.to_string()))
+        })
+        .collect();
+    let client_ip = trusted_client_ip(peer, &headers);
+    // Binary uploads authenticate and charge their rate budget before a single
+    // payload byte is polled, so rejected requests cannot allocate or stream a
+    // 50 MiB body first (spec-440).
+    if binary_upload {
+        let preflight = ApiRequest {
+            method,
+            path: path.clone(),
+            body: None,
+            body_bytes: None,
+            headers: headers.clone(),
+            client_ip: client_ip.clone(),
+        };
+        let server = Arc::clone(&state.server);
+        let rejection = match tokio::task::spawn_blocking(move || {
+            let mut guard = server.lock_or_log();
+            guard.preflight_binary_upload(&preflight)
+        })
+        .await
+        {
+            Ok(rejection) => rejection,
+            Err(error) => {
+                tracing::error!(%error, "binary upload preflight task failed");
+                return plain_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "the request could not be completed",
+                );
+            }
+        };
+        if let Some(response) = rejection {
+            return to_http(response);
+        }
+    }
     let bytes = match axum::body::to_bytes(body, limit).await {
         Ok(bytes) => bytes,
         Err(_) => {
@@ -187,17 +230,6 @@ pub(super) async fn handle(State(state): State<AppState>, request: Request) -> R
             .as_ref()
             .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
     };
-    let headers: BTreeMap<String, String> = parts
-        .headers
-        .iter()
-        .filter_map(|(name, value)| {
-            value
-                .to_str()
-                .ok()
-                .map(|value| (name.as_str().to_string(), value.to_string()))
-        })
-        .collect();
-    let client_ip = trusted_client_ip(peer, &headers);
     let api_request = ApiRequest {
         method,
         path,
@@ -221,7 +253,11 @@ pub(super) async fn handle(State(state): State<AppState>, request: Request) -> R
     let server = Arc::clone(&state.server);
     let response = match tokio::task::spawn_blocking(move || {
         let mut guard = server.lock_or_log();
-        guard.handle(&api_request)
+        if binary_upload {
+            guard.handle_preflighted(&api_request)
+        } else {
+            guard.handle(&api_request)
+        }
     })
     .await
     {

@@ -27,6 +27,11 @@ before receiving 401.
 
 ## Plan
 
-- [ ] Add pre-body authentication/rate-limit preflight for binary uploads.
-- [ ] Remove redundant body/media copies on the upload path.
-- [ ] Add buffering and regression tests.
+- [x] Add pre-body authentication/rate-limit preflight for binary uploads.
+- [x] Remove redundant body/media copies on the upload path.
+- [x] Add buffering and regression tests.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test web --test media --test limits`.
+- Axum binary uploads run version/auth/runtime/rate/capability/authorization preflight before `to_bytes`; preflight charges the rate budget once and the full dispatch reuses that charge. Video validation now returns borrowed metadata and stores the request bytes directly instead of duplicating the buffer; `validate_video` stays as a compatibility wrapper.

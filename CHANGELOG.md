@@ -10,6 +10,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Spec 437. Reseed CRDT documents with a fresh generation client id and replacement operations so REST resets converge clients with older state vectors.
 - Spec 438. Route roster/profile/push/digest collaboration writes through the cluster document transaction and remove collaboration persistence from the auth account-deletion port.
 - Spec 439. Revalidate clustered WebSocket CRDT authorization after shared reload and event catch-up under the workspace lease.
+- Spec 440. Preflight binary uploads before reading the body, reuse the charged rate budget and validate video containers from borrowed bytes.
 - Spec 435. Keep swipes available for document scrolling without starting mouse-style cross-block selection.
 - Spec 434. Use OpenGL ES for Android rendering and verify that a locally edited page survives an emulator restart.
 - Spec 433. Capture the populated native video dialog in each supported locale.

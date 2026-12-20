@@ -8,6 +8,7 @@ use ion_of_notes::auth::{
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::media::{
     MAX_BYTES, canonical_media_name, extension_allowed, validate_bytes, validate_video,
+    validate_video_info,
 };
 use ion_of_notes::model::{Workspace, now_iso};
 use ion_of_notes::server::{Method, RequestTransport, WorkspaceServer};
@@ -201,15 +202,25 @@ fn shared_media_pipeline_enforces_policy_without_desktop() {
 
     let mp4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
     assert_eq!(validate_video(mp4).expect("mp4").mime, "video/mp4");
+    let info = validate_video_info(mp4).expect("borrowed mp4");
+    assert_eq!((info.mime, info.extension), ("video/mp4", "mp4"));
     let webm = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04\x42\xf3\x81\x08\x42\x82\x84webm";
     assert_eq!(validate_video(webm).expect("webm").mime, "video/webm");
+    let info = validate_video_info(webm).expect("borrowed webm");
+    assert_eq!((info.mime, info.extension), ("video/webm", "webm"));
     assert!(validate_video(b"not a video").is_err());
+    assert!(validate_video_info(b"not a video").is_err());
 
     let mp4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
     assert_eq!(validate_video(mp4).expect("mp4").mime, "video/mp4");
+    let info = validate_video_info(mp4).expect("borrowed mp4");
+    assert_eq!((info.mime, info.extension), ("video/mp4", "mp4"));
     let webm = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04\x42\xf3\x81\x08\x42\x82\x84webm";
     assert_eq!(validate_video(webm).expect("webm").mime, "video/webm");
+    let info = validate_video_info(webm).expect("borrowed webm");
+    assert_eq!((info.mime, info.extension), ("video/webm", "webm"));
     assert!(validate_video(b"not a video").is_err());
+    assert!(validate_video_info(b"not a video").is_err());
 
     let existing = vec!["ion-workspace-getting-started-subpage-20261218.webp".to_string()];
     assert_eq!(

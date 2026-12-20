@@ -91,6 +91,7 @@ pub(super) fn check_runtime(
     request: &ApiRequest,
     path: &str,
     request_id: &str,
+    rate_charged: bool,
 ) -> Result<(), ApiResponse> {
     if server.runtime.overloaded {
         return Err(v2_error(
@@ -101,13 +102,15 @@ pub(super) fn check_runtime(
             Some(serde_json::json!({ "retry_after": "5" })),
         ));
     }
-    let decision =
-        server
-            .runtime
-            .rate_limiter
-            .check(&connection.id, &connection.workspace_id, Instant::now());
-    if !decision.allowed {
-        return Err(rate_limit_response(decision, request_id));
+    if !rate_charged {
+        let decision = server.runtime.rate_limiter.check(
+            &connection.id,
+            &connection.workspace_id,
+            Instant::now(),
+        );
+        if !decision.allowed {
+            return Err(rate_limit_response(decision, request_id));
+        }
     }
     if !matches!(request.method, Method::Get)
         && !limits::is_binary_upload(path)

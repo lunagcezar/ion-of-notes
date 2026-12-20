@@ -479,9 +479,16 @@ pub struct ValidatedVideo {
     pub extension: &'static str,
 }
 
+/// Borrowed video validation result: MIME and extension without copying bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ValidatedVideoInfo {
+    pub mime: &'static str,
+    pub extension: &'static str,
+}
+
 /// Validate an MP4 (H.264/AAC) or WebM (VP8/VP9/Opus) submission by container
-/// signature and size without decoding frames.
-pub fn validate_video(bytes: &[u8]) -> Result<ValidatedVideo, String> {
+/// signature and size without decoding frames or copying the buffer.
+pub fn validate_video_info(bytes: &[u8]) -> Result<ValidatedVideoInfo, String> {
     if bytes.is_empty() {
         return Err("The video is empty.".to_string());
     }
@@ -498,8 +505,7 @@ pub fn validate_video(bytes: &[u8]) -> Result<ValidatedVideo, String> {
             b"isom" | b"iso2" | b"mp41" | b"mp42" | b"avc1" | b"M4V "
         );
     if is_mp4 {
-        return Ok(ValidatedVideo {
-            data: bytes.to_vec(),
+        return Ok(ValidatedVideoInfo {
             mime: MP4_MIME,
             extension: "mp4",
         });
@@ -507,13 +513,24 @@ pub fn validate_video(bytes: &[u8]) -> Result<ValidatedVideo, String> {
     let is_webm = bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3])
         && bytes.windows(4).take(64).any(|window| window == b"webm");
     if is_webm {
-        return Ok(ValidatedVideo {
-            data: bytes.to_vec(),
+        return Ok(ValidatedVideoInfo {
             mime: WEBM_MIME,
             extension: "webm",
         });
     }
     Err("Unsupported video container; use MP4 (H.264/AAC) or WebM.".to_string())
+}
+
+/// Validate an MP4 (H.264/AAC) or WebM (VP8/VP9/Opus) submission and return an
+/// owned copy for callers that need one. The server upload path uses
+/// [`validate_video_info`] and stores the borrowed bytes directly.
+pub fn validate_video(bytes: &[u8]) -> Result<ValidatedVideo, String> {
+    let info = validate_video_info(bytes)?;
+    Ok(ValidatedVideo {
+        data: bytes.to_vec(),
+        mime: info.mime,
+        extension: info.extension,
+    })
 }
 
 /// Build `<workspace>-<page>-<subpage>-<date>.<ext>` with numeric collisions.
