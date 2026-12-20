@@ -248,3 +248,7 @@ opened or copied by an external player is under that player's control
 
 Set ION_OF_NOTES_WEBHOOK_ALLOWED_HOSTS to a comma-separated list of hostnames, *.subdomain patterns or * to narrow outbound webhook destinations. The allowlist is enforced at subscription validation and again at delivery; it is an intersection with the existing public-address/SSRF rejection and cannot authorize private or loopback targets (spec-363).
 
+## Multi-node session and authorization consistency (spec-406)
+
+In cluster mode every request reloads authoritative workspace and collaboration state from the shared store while holding the workspace lease. Session resolution reads the shared `AuthStore`; logout, password reset, account deletion and member-session revocation publish an auth invalidation event and clustered nodes clear local 30-second session/ticket caches before resolving again. Share/member changes trigger an access reload. A token revoked on node A is rejected with 401 on node B, and a page share removed on node A yields 403 on node B. WebSocket login pulls pending cluster events and reloads state before accepting connections; browser realtime tickets remain local unless a shared ticket adapter is added, so multi-node browser reconnects should use a sticky node or header-token client until then.
+

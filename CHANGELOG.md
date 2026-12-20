@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 406: Reload shared sessions/access on clustered requests and propagate auth/access invalidation events across nodes.
+
 - Spec 405: Add expiring generation-fenced worker leases and fence stale webhook worker results.
 
 - Spec 404: Distribute ordered change, CRDT, awareness, presence and invalidation events across nodes with bounded resume.
