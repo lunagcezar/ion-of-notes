@@ -23,6 +23,14 @@ Replace wall-clock deadline loop with channel-based writer completion/barrier no
 
 ## Plan
 
-- [ ] Replace timing loop with deterministic acknowledgment.
-- [ ] Run UI suite repeatedly.
-- [ ] Update verification notes/quality gate.
+- [x] Replace timing loop with deterministic acknowledgment.
+- [x] Run UI suite repeatedly.
+- [x] Update verification notes/quality gate.
+
+## Verification
+
+- Green, `cargo test --locked --features desktop --test ui close_flushes_pending_typing_before_the_debounce_elapses` repeated 10 times.
+- The test now injects the controlled workspace store and catalog writer, waits
+  for the queued edited snapshot and explicit acknowledgments via channels, and
+  uses bounded polling without a wall-clock deadline. The earlier intermittent
+  failure is recorded as the R7-07 test defect this spec removes.

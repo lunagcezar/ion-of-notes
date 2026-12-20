@@ -4801,16 +4801,19 @@ fn commit_report_preserves_acknowledged_pages_and_failed_request() {
 #[test]
 fn close_flushes_pending_typing_before_the_debounce_elapses() {
     use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::app::desktop_session::CatalogWriter;
     use ion_of_notes::model::WorkspaceCatalog;
-    use std::time::{Duration, Instant};
+    use std::sync::Arc;
+    use std::sync::mpsc::TryRecvError;
+    use std::time::Duration;
 
     let folder = common::temp_dir("immediate-close");
     let catalog_path = folder.join("workspaces.json");
     let workspace = Workspace::seed("Workspace before immediate close");
     let catalog = WorkspaceCatalog::new(workspace.clone());
-    ion_of_notes::store::save_catalog(&catalog_path, &catalog).unwrap();
-
-    let (store, release) = common::paused_workspace_store();
+    let (writer, catalog_entered, catalog_release) = common::controlled_catalog_writer();
+    let catalog_writer: Arc<dyn CatalogWriter> = writer;
+    let (store, writing, store_release) = common::controlled_workspace_store();
     let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_store(
         workspace.clone(),
         store,
@@ -4818,13 +4821,14 @@ fn close_flushes_pending_typing_before_the_debounce_elapses() {
     let ctx = egui::Context::default();
     let creation = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
-    let mut app = ion_of_notes::ui::IonOfNotesApp::with_client_catalog(
+    let mut app = ion_of_notes::ui::IonOfNotesApp::with_client_catalog_writer(
         &creation,
         None,
         client,
         workspace,
         Some(catalog),
         Some(catalog_path.clone()),
+        catalog_writer,
     );
     app.open_server_login("http://127.0.0.1:1".into());
     ion_of_notes::i18n::set_locale("en");
@@ -4898,29 +4902,52 @@ fn close_flushes_pending_typing_before_the_debounce_elapses() {
             .commands
             .contains(&egui::ViewportCommand::CancelClose)
     );
-    let read_catalog = || -> WorkspaceCatalog {
-        serde_json::from_slice(&std::fs::read(&catalog_path).unwrap()).unwrap()
-    };
+    let written = writing
+        .recv_timeout(Duration::from_secs(5))
+        .expect("closing before the debounce must queue the edited snapshot");
     assert_eq!(
-        read_catalog().active().unwrap().name,
-        "Workspace before immediate close"
+        written.name, "Workspace after immediate close",
+        "close must flush the pending edit"
     );
-    release.send(()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
+    assert!(
+        matches!(catalog_entered.try_recv(), Err(TryRecvError::Empty)),
+        "catalog publication must wait for the durable workspace acknowledgment"
+    );
+    store_release.send(Ok(())).unwrap();
+    let mut proposed = None;
+    for _ in 0..2000 {
+        let _ = render(vec![]);
+        match catalog_entered.try_recv() {
+            Ok(catalog) => {
+                proposed = Some(catalog);
+                break;
+            }
+            Err(TryRecvError::Empty) => std::thread::yield_now(),
+            Err(TryRecvError::Disconnected) => panic!("catalog writer disconnected"),
+        }
+    }
+    let proposed = proposed.expect("catalog publication did not start after acknowledgment");
+    assert_eq!(
+        proposed.active().unwrap().name,
+        "Workspace after immediate close"
+    );
+    catalog_release.send(Ok(())).unwrap();
+    let mut closed = false;
+    for _ in 0..2000 {
         let output = render(vec![]);
-        let closed = output.viewport_output[&egui::ViewportId::ROOT]
+        if output.viewport_output[&egui::ViewportId::ROOT]
             .commands
-            .contains(&egui::ViewportCommand::Close);
-        if closed && read_catalog().active().unwrap().name == "Workspace after immediate close" {
+            .contains(&egui::ViewportCommand::Close)
+        {
+            closed = true;
             break;
         }
-        assert!(
-            Instant::now() < deadline,
-            "closing did not flush and publish the pending edit promptly"
-        );
         std::thread::yield_now();
     }
+    assert!(
+        closed,
+        "close did not complete after catalog acknowledgment"
+    );
     common::remove(&catalog_path);
     let _ = std::fs::remove_dir_all(&folder);
 }
