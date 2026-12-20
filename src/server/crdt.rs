@@ -271,14 +271,16 @@ fn replace_page_snapshot(doc: &Doc, page: &Page, workspace: &Workspace) -> Resul
     };
     let mut txn = doc.transact_mut();
     if !current_title.is_empty() {
-        title.remove_range(&mut txn, 0, current_title.chars().count() as u32);
+        // Yrs documents use OffsetKind::Bytes by default: remove by UTF-8
+        // byte length, not character count (spec-444).
+        title.remove_range(&mut txn, 0, current_title.len() as u32);
     }
     if !page.title.is_empty() {
         title.insert(&mut txn, 0, &page.title);
     }
     for ((_, text, value), (_, current)) in texts.iter().zip(current_texts.iter()) {
         if !current.is_empty() {
-            text.remove_range(&mut txn, 0, current.chars().count() as u32);
+            text.remove_range(&mut txn, 0, current.len() as u32);
         }
         if !value.is_empty() {
             text.insert(&mut txn, 0, value);

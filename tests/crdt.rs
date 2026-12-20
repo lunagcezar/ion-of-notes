@@ -365,6 +365,70 @@ fn two_nodes_seed_different_revisions_without_client_id_collisions() {
     );
 }
 
+#[test]
+fn rest_edit_reseeds_non_ascii_title_and_body_without_corruption() {
+    use ion_of_notes::server::{ApiRequest, OWNER_TOKEN};
+
+    let mut server = WorkspaceServer::new(Workspace::seed("crdt-unicode-reset"));
+    let (page_id, block_id) = page_and_block(&server);
+    let mut page = server.workspace.page(&page_id).unwrap().clone();
+    page.title = "Café 😀 antigo".into();
+    page.blocks[0].text = "Ação inicial com acentos".into();
+    let seed = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            format!("/api/pages/{page_id}"),
+            Some(serde_json::to_string(&page).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(seed.status, 200, "{}", seed.body);
+
+    let (initial, initial_vector) = server.crdt_sync(&page_id, None).expect("initial sync");
+    let client = Doc::new();
+    apply(&client, &initial);
+    assert_eq!(
+        client
+            .get_or_insert_text("title")
+            .get_string(&client.transact()),
+        "Café 😀 antigo"
+    );
+
+    let mut changed = page.clone();
+    changed.title = "Título renovado 😀".into();
+    changed.blocks[0].text = "Texto novo com coração 💙".into();
+    let response = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            format!("/api/pages/{page_id}"),
+            Some(serde_json::to_string(&changed).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+
+    let (update, _) = server
+        .crdt_sync(&page_id, Some(&initial_vector))
+        .expect("sync after unicode REST edit");
+    assert!(!update.is_empty());
+    apply(&client, &update);
+    assert_eq!(
+        client
+            .get_or_insert_text("title")
+            .get_string(&client.transact()),
+        "Título renovado 😀"
+    );
+    assert_eq!(
+        client
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&client.transact()),
+        "Texto novo com coração 💙"
+    );
+    let projected = server.workspace.page(&page_id).unwrap();
+    assert_eq!(projected.title, "Título renovado 😀");
+    assert_eq!(projected.blocks[0].text, "Texto novo com coração 💙");
+}
+
 fn remote_doc(store: &CrdtStore, workspace: &Workspace, page_id: &str) -> Doc {
     let (update, _) = store.sync(workspace, page_id, None).expect("initial sync");
     let doc = Doc::new();

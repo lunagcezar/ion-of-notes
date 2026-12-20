@@ -254,6 +254,34 @@ fn a_block_created_by_split_can_sync_its_text() {
 }
 
 #[test]
+fn desktop_local_edits_use_utf8_byte_offsets_for_unicode_text() {
+    let workspace = Workspace::seed("ui-crdt-unicode");
+    let mut page = workspace.pages[0].clone();
+    let block_id = page.blocks[0].id.clone();
+    page.blocks[0].text = "Café 😀 fim".into();
+    let mut session = CrdtSession::new();
+    session.open_page(&page);
+
+    for next in [
+        "Café 😀 fim!",
+        "Café 😀 novo fim",
+        "Café fim",
+        "Ação 💙",
+        "Acao",
+    ] {
+        let update = session
+            .local_text(&block_id, next)
+            .expect("unicode local edit")
+            .expect("text changed");
+        assert!(!update.is_empty(), "{next}");
+        let mut projected = page.clone();
+        session.project_page(&mut projected).expect("project");
+        assert_eq!(projected.blocks[0].text, next);
+        page = projected;
+    }
+}
+
+#[test]
 fn tracked_edit_reports_the_character_delta_for_anchor_rebasing() {
     let workspace = Workspace::seed("ui-crdt-anchor");
     let page = workspace.pages[0].clone();

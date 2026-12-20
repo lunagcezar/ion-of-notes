@@ -176,14 +176,23 @@ impl CrdtSession {
     }
 
     /// Apply an already computed edit to the Yrs document.
+    ///
+    /// `TextEdit` uses character offsets for comments and the editor, while
+    /// Yrs text operations use UTF-8 byte offsets by default (spec-444).
     pub fn apply_text_edit(&mut self, block_id: &str, edit: &TextEdit) -> Result<Vec<u8>, String> {
         let text = self.doc.get_or_insert_text(format!("block:{block_id}"));
+        let current = {
+            let txn = self.doc.transact();
+            text.get_string(&txn)
+        };
+        let start = byte_index_for_char(&current, edit.at);
+        let end = byte_index_for_char(&current, edit.at.saturating_add(edit.delete));
         let mut txn = self.doc.transact_mut();
-        if edit.delete > 0 {
-            text.remove_range(&mut txn, edit.at as u32, edit.delete as u32);
+        if end > start {
+            text.remove_range(&mut txn, start as u32, (end - start) as u32);
         }
         if !edit.insert.is_empty() {
-            text.insert(&mut txn, edit.at as u32, &edit.insert);
+            text.insert(&mut txn, start as u32, &edit.insert);
         }
         Ok(txn.encode_update_v1())
     }
@@ -238,6 +247,16 @@ impl CrdtSession {
             self.last_text.insert(key, value);
         }
     }
+}
+
+fn byte_index_for_char(text: &str, char_index: usize) -> usize {
+    if char_index == 0 {
+        return 0;
+    }
+    text.char_indices()
+        .nth(char_index)
+        .map(|(byte, _)| byte)
+        .unwrap_or(text.len())
 }
 
 fn collect_block_ids(blocks: &[Block], out: &mut HashSet<String>) {
