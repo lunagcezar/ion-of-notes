@@ -8,12 +8,27 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
+/// One generation replacement update carried with a clustered REST change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrdtReseed {
+    pub page_id: String,
+    /// Base64 Yrs diff from the previous page document to the new generation.
+    pub update: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ClusterEvent {
     Change {
         node_id: String,
         change: Change,
+    },
+    /// A REST mutation with the exact history-preserving CRDT replacement
+    /// updates computed from the originating node's existing documents.
+    ChangeWithReseed {
+        node_id: String,
+        change: Change,
+        reseeds: Vec<CrdtReseed>,
     },
     Awareness {
         node_id: String,

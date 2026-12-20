@@ -18,8 +18,8 @@ pub use deployment::{
     deployment_from_env, resolve_runtime_backend, validate_deployment,
 };
 pub use events::{
-    ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterPublication, EventEnvelope,
-    EventPage, InMemoryEventBus,
+    ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterPublication, CrdtReseed,
+    EventEnvelope, EventPage, InMemoryEventBus,
 };
 pub use failure::{ClusterDocument, ClusterFailure};
 pub use mutations::{ClusterMutationIdentity, ClusterMutationOutcome};

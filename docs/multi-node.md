@@ -49,8 +49,9 @@ Attach a `ClusterWiring` to each `WorkspaceServer` with:
 - `ContentStore`: workspace-scoped upload bodies (`put`, `get`, `len`,
   `delete`, `list`). Local files and the deterministic in-memory shared adapter
   are implemented; ObjectStore needs a production adapter.
-- `ClusterEventBus`: ordered `ClusterEvent`s (`Change`, `CrdtUpdate`,
-  `Awareness`, `PresenceLeft`, `AccessChanged`, `AuthChanged`) with bounded
+- `ClusterEventBus`: ordered `ClusterEvent`s (`Change`, `ChangeWithReseed`,
+  `CrdtUpdate`, `Awareness`, `PresenceLeft`, `AccessChanged`, `AuthChanged`)
+  with bounded
   resume and explicit reset when a cursor is too old. Document publications
   are committed in the shared document store and remain pending through a
   process restart. Cluster nodes drain them in insertion order. The event bus
@@ -64,8 +65,10 @@ Attach a `ClusterWiring` to each `WorkspaceServer` with:
   the target observed in that page. The periodic consumer continues replay on
   its next tick. Requests that require a current projection return temporary
   unavailability when a pull reports outstanding work through that target.
-  The local realtime hub is
-  fed from the bus by the bridge.
+  REST changes carry their exact generation replacement updates so a
+  catching-up node applies CRDT transitions in event order before later
+  `CrdtUpdate` events. The local realtime hub is fed from the bus by the
+  bridge.
 - `WorkerCoordinator`: expiring generation-fenced job leases (`claim`, `renew`,
   `release`, `owner`). The webhook worker claims `webhooks:<workspace>` before
   flushing/sending and renews before applying results; stale results are

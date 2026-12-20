@@ -2189,6 +2189,104 @@ fn two_node_crdt_updates_apply_remotely_and_converge() {
 }
 
 #[test]
+fn paused_node_replays_rest_change_then_crdt_update_without_duplication() {
+    use yrs::updates::decoder::Decode;
+    use yrs::updates::encoder::Encode;
+    use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+
+    fn apply_doc(doc: &Doc, update: &[u8]) {
+        let mut txn = doc.transact_mut();
+        txn.apply_update(Update::decode_v1(update).expect("decodable update"))
+            .expect("apply update");
+    }
+    fn insert(doc: &Doc, block_id: &str, index: usize, text: &str) -> Vec<u8> {
+        let block = doc.get_or_insert_text(format!("block:{block_id}"));
+        let mut txn = doc.transact_mut();
+        block.insert(&mut txn, index as u32, text);
+        txn.encode_diff_v1(&StateVector::default())
+    }
+
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let token = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    let page = node_a.workspace.page("p-home").unwrap().clone();
+    let page_id = page.id.clone();
+    let block_id = page.blocks[0].id.clone();
+
+    // Both nodes have the same baseline CRDT document before node B pauses.
+    let (seed_a, _) = node_a.cluster_crdt_sync(&page_id, None).expect("seed A");
+    let (seed_b, _) = node_b.cluster_crdt_sync(&page_id, None).expect("seed B");
+    assert_eq!(seed_a, seed_b);
+    let baseline = Doc::new();
+    apply_doc(&baseline, &seed_b);
+
+    let mut edited = page.clone();
+    edited.title = "REST changed before CRDT".into();
+    edited.blocks[0].text = "Rest body".into();
+    let response = node_a.handle(&v2(
+        &token,
+        Method::Patch,
+        &format!("/api/v2/pages/{page_id}"),
+        Some(serde_json::to_string(&edited).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+
+    let (after_rest, _) = node_a
+        .cluster_crdt_sync(&page_id, None)
+        .expect("sync after REST");
+    let writer = Doc::new();
+    apply_doc(&writer, &after_rest);
+    let length = writer
+        .get_or_insert_text(format!("block:{block_id}"))
+        .get_string(&writer.transact())
+        .len();
+    let update = insert(&writer, &block_id, length, " plus ws");
+    node_a
+        .cluster_apply_crdt_update(&page_id, &update, "m-owner")
+        .expect("apply CRDT update on A");
+
+    // Node B catches up on both events together: Change then CrdtUpdate.
+    let progress = node_b.cluster_pull_events().expect("pull both events");
+    assert!(matches!(
+        progress,
+        ion_of_notes::cluster::ClusterEventProgress::Current { applied: 2 }
+    ));
+
+    let (_, vector_a) = node_a.cluster_crdt_sync(&page_id, None).expect("sync A");
+    let (_, vector_b) = node_b.cluster_crdt_sync(&page_id, None).expect("sync B");
+    assert_eq!(vector_a, vector_b, "node documents must match exactly");
+
+    let expected = "Rest body plus ws";
+    let page_a = node_a.workspace.page(&page_id).unwrap().clone();
+    let page_b = node_b.workspace.page(&page_id).unwrap().clone();
+    assert_eq!(page_b.title, page_a.title);
+    assert_eq!(page_b.blocks[0].text, expected);
+    assert_eq!(page_a.blocks[0].text, expected);
+
+    let baseline_vector = {
+        let txn = baseline.transact();
+        txn.state_vector().encode_v1()
+    };
+    let (catch_up, _) = node_b
+        .cluster_crdt_sync(&page_id, Some(&baseline_vector))
+        .expect("sync baseline client");
+    apply_doc(&baseline, &catch_up);
+    assert_eq!(
+        baseline
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&baseline.transact()),
+        expected
+    );
+    assert_eq!(
+        baseline
+            .get_or_insert_text("title")
+            .get_string(&baseline.transact()),
+        "REST changed before CRDT"
+    );
+}
+
+#[test]
 fn clustered_crdt_update_waits_for_shared_lease_and_commits_revision() {
     use yrs::updates::decoder::Decode;
     use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};

@@ -162,6 +162,24 @@ impl WorkspaceServer {
         event: ClusterEvent,
     ) -> Result<(), ClusterFailure> {
         match event {
+            ClusterEvent::ChangeWithReseed {
+                node_id,
+                change,
+                reseeds,
+            } if node_id != local_node => {
+                self.apply_remote_reseeds(sequence, &reseeds)?;
+                self.sync_cluster_state()?;
+                let reseeded: std::collections::HashSet<String> = reseeds
+                    .iter()
+                    .map(|reseed| reseed.page_id.clone())
+                    .collect();
+                if matches!(change.op, crate::collab::ChangeOp::Replace) {
+                    self.crdt.retain_reseeded(&self.workspace, &reseeded);
+                } else if !reseeded.contains(&change.page_id) {
+                    self.crdt.reset_page(&change.page_id);
+                }
+                self.realtime.publish_change(change);
+            }
             ClusterEvent::Change { node_id, change } if node_id != local_node => {
                 self.sync_cluster_state()?;
                 if let Err(error) = self.crdt.reseed_page(&self.workspace, &change.page_id) {
@@ -231,6 +249,35 @@ impl WorkspaceServer {
             }
             ClusterEventProgress::Current { .. } | ClusterEventProgress::Resynced { .. } => Ok(()),
         }
+    }
+
+    fn apply_remote_reseeds(
+        &mut self,
+        sequence: u64,
+        reseeds: &[crate::cluster::CrdtReseed],
+    ) -> Result<(), ClusterFailure> {
+        use base64::Engine as _;
+        for reseed in reseeds {
+            if !self.crdt.contains_page(&reseed.page_id) {
+                continue;
+            }
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&reseed.update)
+                .map_err(|error| ClusterFailure::InvalidEvent {
+                    sequence,
+                    source: io::Error::new(io::ErrorKind::InvalidData, error),
+                })?;
+            let update =
+                Update::decode_v1(&bytes).map_err(|error| ClusterFailure::InvalidEvent {
+                    sequence,
+                    source: io::Error::new(io::ErrorKind::InvalidData, error),
+                })?;
+            if let Err(error) = self.crdt.apply_decoded_update(&reseed.page_id, update) {
+                tracing::warn!(%error, page_id = %reseed.page_id, "cluster CRDT reseed update failed; dropping document");
+                self.crdt.reset_page(&reseed.page_id);
+            }
+        }
+        Ok(())
     }
 
     /// Apply a remote node's CRDT update to an already seeded local document

@@ -1386,12 +1386,38 @@ impl WorkspaceServer {
         let actor = self.current_actor();
         let full_snapshot = matches!(op, ChangeOp::Replace);
         let change = self.collab.record(op, page_id, &actor);
+        // Plan the history-preserving CRDT replacement before persistence so
+        // clustered peers can apply the exact same transition in event order
+        // instead of re-seeding from the latest durable snapshot (spec-445).
+        let planned = if full_snapshot {
+            self.crdt.plan_reseed_all(&self.workspace)
+        } else {
+            self.crdt.plan_reseed_page(&self.workspace, page_id)
+        };
+        let mut reseed_error = None;
+        let plan = match planned {
+            Ok(plan) => plan,
+            Err(error) => {
+                reseed_error = Some(error);
+                crdt::CrdtReseedPlan::default()
+            }
+        };
         if let Some(cluster) = &self.cluster {
+            use base64::Engine as _;
+            let reseeds = plan
+                .docs
+                .iter()
+                .map(|prepared| crate::cluster::CrdtReseed {
+                    page_id: prepared.page_id.clone(),
+                    update: base64::engine::general_purpose::STANDARD.encode(&prepared.update),
+                })
+                .collect();
             self.persist_cluster_event(
                 Some(&self.workspace),
-                crate::cluster::ClusterEvent::Change {
+                crate::cluster::ClusterEvent::ChangeWithReseed {
                     node_id: cluster.node_id().to_string(),
                     change: change.clone(),
+                    reseeds,
                 },
             )?;
         } else {
@@ -1400,14 +1426,16 @@ impl WorkspaceServer {
         // A REST write is the structure source of truth; rebuild existing
         // CRDT documents from the new snapshot with a fresh generation client
         // id instead of reusing a prior document's client id and clocks.
-        if full_snapshot {
-            if let Err(error) = self.crdt.reseed_all(&self.workspace) {
+        if let Some(error) = reseed_error {
+            if full_snapshot {
                 tracing::warn!(%error, "full workspace CRDT reseed failed; dropping documents");
                 self.crdt.reset_all();
+            } else {
+                tracing::warn!(%error, page_id, "page CRDT reseed failed; dropping document");
+                self.crdt.reset_page(page_id);
             }
-        } else if let Err(error) = self.crdt.reseed_page(&self.workspace, page_id) {
-            tracing::warn!(%error, page_id, "page CRDT reseed failed; dropping document");
-            self.crdt.reset_page(page_id);
+        } else {
+            self.crdt.apply_reseed_plan(plan);
         }
         self.realtime.publish_change(change);
         // Readers can now take this snapshot without cloning under the lock.

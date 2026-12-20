@@ -501,6 +501,7 @@ reports so a build is not mistaken for a verified runtime):
 | [442](spec-442-settings-localization.md) | Localize Account and Notifications settings | implemented | All settings copy uses ui_text with en/pt-BR/eo keys and literal guard |
 | [443](spec-443-eighth-review-ledger.md) | Record the eighth- and ninth-review ledgers | implemented | R8/R9 ledgers, derived docs checks and latest implemented status through 443 |
 | [444](spec-444-crdt-unicode-offsets.md) | Use UTF-8 byte offsets at Yrs text boundaries | implemented | Reseed and desktop edits convert character offsets to UTF-8 bytes with Unicode convergence tests |
+| [445](spec-445-cluster-change-replay-order.md) | Order cluster Change and CrdtUpdate replay | implemented | Exact generation replacement updates in Change events and separate lazy/generation client ids |
 
 ## 3. Work status
 

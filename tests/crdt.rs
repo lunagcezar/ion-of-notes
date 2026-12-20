@@ -429,6 +429,57 @@ fn rest_edit_reseeds_non_ascii_title_and_body_without_corruption() {
     assert_eq!(projected.blocks[0].text, "Texto novo com coração 💙");
 }
 
+#[test]
+fn lazy_seed_client_id_differs_from_generation_seed_at_same_revision() {
+    use ion_of_notes::server::{ApiRequest, OWNER_TOKEN};
+    use std::collections::BTreeSet;
+    use yrs::StateVector;
+    use yrs::updates::decoder::Decode;
+
+    fn client_ids(vector: &[u8]) -> BTreeSet<u64> {
+        StateVector::decode_v1(vector)
+            .expect("state vector")
+            .iter()
+            .map(|(client, _)| client.get())
+            .collect()
+    }
+
+    let mut server = WorkspaceServer::new(Workspace::seed("crdt-lazy-generation"));
+    let (page_id, _) = page_and_block(&server);
+    let (_, initial_vector) = server.crdt_sync(&page_id, None).expect("initial sync");
+    let initial_clients = client_ids(&initial_vector);
+    assert_eq!(initial_clients.len(), 1);
+
+    let mut page = server.workspace.page(&page_id).unwrap().clone();
+    page.title = "Edited title".into();
+    page.blocks[0].text = "Edited body".into();
+    let response = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            format!("/api/pages/{page_id}"),
+            Some(serde_json::to_string(&page).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+    let (_, generation_vector) = server.crdt_sync(&page_id, None).expect("generation sync");
+    let generation_clients = client_ids(&generation_vector);
+    let new_generation: BTreeSet<u64> = generation_clients
+        .difference(&initial_clients)
+        .copied()
+        .collect();
+    assert_eq!(new_generation.len(), 1, "one fresh generation client id");
+
+    let mut fresh = WorkspaceServer::new(server.workspace.clone());
+    let (_, lazy_vector) = fresh.crdt_sync(&page_id, None).expect("fresh lazy sync");
+    let lazy_clients = client_ids(&lazy_vector);
+    assert_eq!(lazy_clients.len(), 1);
+    assert!(
+        lazy_clients.is_disjoint(&new_generation),
+        "lazy snapshot seed must not reuse the generation client id"
+    );
+}
+
 fn remote_doc(store: &CrdtStore, workspace: &Workspace, page_id: &str) -> Doc {
     let (update, _) = store.sync(workspace, page_id, None).expect("initial sync");
     let doc = Doc::new();

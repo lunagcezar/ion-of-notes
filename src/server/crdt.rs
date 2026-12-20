@@ -42,6 +42,21 @@ pub struct CrdtStore {
     docs: Arc<Mutex<BTreeMap<String, Doc>>>,
 }
 
+/// One prepared history-preserving generation document and the update that
+/// transforms the previous generation into it.
+pub(super) struct PreparedReseed {
+    pub(super) page_id: String,
+    pub(super) doc: Doc,
+    pub(super) update: Vec<u8>,
+}
+
+/// Reseed work computed before persistence and installed only after commit.
+#[derive(Default)]
+pub(super) struct CrdtReseedPlan {
+    pub(super) docs: Vec<PreparedReseed>,
+    pub(super) resets: Vec<String>,
+}
+
 impl CrdtStore {
     pub fn new() -> Self {
         Self::default()
@@ -61,7 +76,7 @@ impl CrdtStore {
         let page = workspace
             .page(page_id)
             .ok_or_else(|| format!("page not found: {page_id}"))?;
-        let doc = Doc::with_client_id(seed_client_id(page_id, workspace.version, page));
+        let doc = Doc::with_client_id(lazy_seed_client_id(page_id, workspace.version, page));
         let title = doc.get_or_insert_text("title");
         let texts = crate::crdt_text::collect_text_snapshots(&doc, &page.blocks);
         {
@@ -156,6 +171,78 @@ impl CrdtStore {
         Ok(())
     }
 
+    /// Plan one page's history-preserving generation document for a new
+    /// authoritative snapshot without mutating the active document.
+    pub(super) fn plan_reseed_page(
+        &self,
+        workspace: &Workspace,
+        page_id: &str,
+    ) -> Result<CrdtReseedPlan, String> {
+        let docs = self.docs.lock_or_log();
+        let Some(old) = docs.get(page_id) else {
+            return Ok(CrdtReseedPlan::default());
+        };
+        let Some(page) = workspace.page(page_id) else {
+            return Ok(CrdtReseedPlan {
+                docs: Vec::new(),
+                resets: vec![page_id.to_string()],
+            });
+        };
+        let new_doc = build_generation_doc(old, workspace, page_id)?
+            .ok_or_else(|| format!("page not found: {page_id}"))?;
+        replace_page_snapshot(&new_doc, page, workspace)?;
+        let update = generation_update(old, &new_doc);
+        Ok(CrdtReseedPlan {
+            docs: vec![PreparedReseed {
+                page_id: page_id.to_string(),
+                doc: new_doc,
+                update,
+            }],
+            resets: Vec::new(),
+        })
+    }
+
+    /// Plan every existing CRDT document after a whole-workspace replace.
+    pub(super) fn plan_reseed_all(&self, workspace: &Workspace) -> Result<CrdtReseedPlan, String> {
+        let docs = self.docs.lock_or_log();
+        let mut plan = CrdtReseedPlan::default();
+        for (page_id, old) in docs.iter() {
+            let Some(page) = workspace.page(page_id) else {
+                plan.resets.push(page_id.clone());
+                continue;
+            };
+            let new_doc = build_generation_doc(old, workspace, page_id)?
+                .ok_or_else(|| format!("page not found: {page_id}"))?;
+            replace_page_snapshot(&new_doc, page, workspace)?;
+            let update = generation_update(old, &new_doc);
+            plan.docs.push(PreparedReseed {
+                page_id: page_id.clone(),
+                doc: new_doc,
+                update,
+            });
+        }
+        Ok(plan)
+    }
+
+    /// Install a prepared reseed plan after its persistence transaction commits.
+    pub(super) fn apply_reseed_plan(&self, plan: CrdtReseedPlan) {
+        let mut docs = self.docs.lock_or_log();
+        for page_id in plan.resets {
+            docs.remove(&page_id);
+        }
+        for prepared in plan.docs {
+            docs.insert(prepared.page_id, prepared.doc);
+        }
+    }
+
+    /// Keep only documents whose pages still exist and whose replacement was
+    /// part of a remote whole-workspace change.
+    pub(super) fn retain_reseeded(&self, workspace: &Workspace, reseeded: &HashSet<String>) {
+        self.docs
+            .lock_or_log()
+            .retain(|page_id, _| workspace.page(page_id).is_some() && reseeded.contains(page_id));
+    }
+
     /// Rebuild one page's CRDT document for a new authoritative snapshot.
     ///
     /// When a document already exists, its history is retained in a fresh
@@ -165,34 +252,15 @@ impl CrdtStore {
     /// instead of merging duplicate baseline operations. Missing documents are
     /// simply dropped so they seed lazily.
     pub fn reseed_page(&self, workspace: &Workspace, page_id: &str) -> Result<(), String> {
-        let old = {
-            let mut docs = self.docs.lock_or_log();
-            docs.remove(page_id)
-        };
-        let Some(old) = old else {
-            return Ok(());
-        };
-        let (Some(page), Some(new_doc)) = (
-            workspace.page(page_id),
-            build_generation_doc(&old, workspace, page_id)?,
-        ) else {
-            return Ok(());
-        };
-        replace_page_snapshot(&new_doc, page, workspace)?;
-        self.docs.lock_or_log().insert(page_id.to_string(), new_doc);
+        let plan = self.plan_reseed_page(workspace, page_id)?;
+        self.apply_reseed_plan(plan);
         Ok(())
     }
 
     /// Rebuild every existing CRDT document after a whole-workspace replace.
     pub fn reseed_all(&self, workspace: &Workspace) -> Result<(), String> {
-        let existing: Vec<String> = self.docs.lock_or_log().keys().cloned().collect();
-        for page_id in existing {
-            if workspace.page(&page_id).is_some() {
-                self.reseed_page(workspace, &page_id)?;
-            } else {
-                self.reset_page(&page_id);
-            }
-        }
+        let plan = self.plan_reseed_all(workspace)?;
+        self.apply_reseed_plan(plan);
         Ok(())
     }
 
@@ -205,6 +273,17 @@ impl CrdtStore {
     pub fn reset_all(&self) {
         self.docs.lock_or_log().clear();
     }
+}
+
+/// Encode the operations that transform `old` into a history-preserving
+/// generation document `new`.
+fn generation_update(old: &Doc, new: &Doc) -> Vec<u8> {
+    let old_state = {
+        let txn = old.transact();
+        txn.state_vector()
+    };
+    let txn = new.transact();
+    txn.encode_diff_v1(&old_state)
 }
 
 /// Build a fresh generation document from an existing document's history.
@@ -308,9 +387,20 @@ fn replace_page_snapshot(doc: &Doc, page: &Page, workspace: &Workspace) -> Resul
 /// snapshot content are part of the identity, so a reset at a changed
 /// revision never reuses the previous document's Yrs client id/clocks.
 fn seed_client_id(page_id: &str, revision: u64, page: &Page) -> u64 {
+    seed_client_id_with_domain(b"ion-of-notes-crdt-seed:", page_id, revision, page)
+}
+
+/// A fresh lazy document has different construction history (only snapshot
+/// inserts, no replacement deletes) from a history-preserving generation, so
+/// it must not share the generation client id (spec-445).
+fn lazy_seed_client_id(page_id: &str, revision: u64, page: &Page) -> u64 {
+    seed_client_id_with_domain(b"ion-of-notes-crdt-lazy-seed:", page_id, revision, page)
+}
+
+fn seed_client_id_with_domain(domain: &[u8], page_id: &str, revision: u64, page: &Page) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let bytes = serde_json::to_vec(page).unwrap_or_default();
-    for byte in b"ion-of-notes-crdt-seed:"
+    for byte in domain
         .iter()
         .chain(page_id.as_bytes())
         .chain(&revision.to_le_bytes())
