@@ -44,7 +44,9 @@ Attach a `ClusterWiring` to each `WorkspaceServer` with:
   `Awareness`, `PresenceLeft`, `AccessChanged`, `AuthChanged`) with bounded
   resume and explicit reset when a cursor is too old. Each node retains the
   unpublished suffix in order during an event-bus outage. The current pending
-  queue lives in process memory. The local realtime hub is
+  queue lives in process memory. A consumer acknowledges an envelope after
+  applying its effects. On failure it retries that envelope before processing
+  later events. The local realtime hub is
   fed from the bus by the bridge.
 - `WorkerCoordinator`: expiring generation-fenced job leases (`claim`, `renew`,
   `release`, `owner`). The webhook worker claims `webhooks:<workspace>` before

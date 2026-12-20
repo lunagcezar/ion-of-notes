@@ -479,6 +479,7 @@ reports so a build is not mistaken for a verified runtime):
 | [420](spec-420-architecture-documentation-inventory.md) | Architecture and documentation inventory consistency | implemented | Full AGENTS module tree, canonical work status, dynamic ADR range and Android capability parity tests |
 | [421](spec-421-bundle-publication-hardening.md) | Hardened workspace bundle publication and authenticity boundary | implemented | Synced COMMITTED marker validation, private Unix/Windows permissions and integrity-only docs |
 | [422](spec-422-ordered-cluster-publication-retry.md) | Ordered cluster publication retry | implemented | Retain the entire unpublished suffix and preserve arrival order |
+| [423](spec-423-cluster-event-acknowledgment.md) | Acknowledge applied cluster events | implemented | Keep failed effects retryable and preserve the applied prefix |
 
 ## 3. Work status
 

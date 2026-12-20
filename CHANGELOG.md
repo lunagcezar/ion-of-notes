@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 423: Advance the cluster consumer cursor after applying each envelope so a failed effect is retried in order.
+
 - Spec 422: Preserve every unpublished cluster event in order across repeated publication failures and acknowledge only successfully published events.
 
 - Spec 421: Write and validate a synced `COMMITTED` completion marker for complete workspace bundles, apply private permissions/Windows owner DACLs, and document the integrity-only authenticity boundary.

@@ -750,7 +750,6 @@ impl WorkspaceServer {
             return Ok(());
         }
         for envelope in page.events {
-            self.cluster_cursor = envelope.seq;
             match envelope.event {
                 crate::cluster::ClusterEvent::Change { node_id, change }
                     if node_id != cluster.node_id() =>
@@ -794,6 +793,7 @@ impl WorkspaceServer {
                 }
                 _ => {}
             }
+            self.cluster_cursor = envelope.seq;
         }
         Ok(())
     }

@@ -1229,6 +1229,48 @@ fn assert_published_awareness(node: &WorkspaceServer, bus: &ToggleEventBus, expe
 }
 
 #[test]
+fn failed_cluster_event_is_retried_without_replaying_the_applied_prefix() {
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    let mut peer = fixture.node("node-b");
+    let mut receiver = node.realtime().subscribe();
+
+    publish_test_awareness(&mut peer, "before-failure");
+    fixture
+        .events
+        .publish(
+            &fixture.workspace.settings.id,
+            ClusterEvent::AccessChanged {
+                node_id: "node-b".into(),
+                reason: "share changed".into(),
+            },
+        )
+        .unwrap();
+    publish_test_awareness(&mut peer, "after-recovery");
+    *fixture.store.workspace.lock().unwrap() = None;
+
+    let first = node.cluster_pull_events().unwrap_err();
+    assert!(first.contains("shared workspace state is missing"));
+    assert!(matches!(
+        receiver.try_recv().unwrap(),
+        ServerMessage::Awareness { members }
+            if members.len() == 1 && members[0].session_id == "before-failure"
+    ));
+    assert_eq!(node.cluster_pull_events().unwrap_err(), first);
+    assert!(receiver.try_recv().is_err());
+
+    *fixture.store.workspace.lock().unwrap() = Some(fixture.workspace.clone());
+    node.cluster_pull_events().unwrap();
+    assert!(matches!(
+        receiver.try_recv().unwrap(),
+        ServerMessage::Awareness { members }
+            if members.iter().any(|awareness| awareness.session_id == "after-recovery")
+    ));
+    node.cluster_pull_events().unwrap();
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
 fn two_node_crdt_updates_apply_remotely_and_converge() {
     use yrs::updates::decoder::Decode;
     use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
