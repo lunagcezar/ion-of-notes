@@ -459,6 +459,7 @@ reports so a build is not mistaken for a verified runtime):
 | [400](spec-400-android-release-readiness.md) | Android release readiness matrix | implemented | Level-by-level matrix with honest pending runtime/device gates |
 | [401](spec-401-supported-deployment-modes.md) | Supported deployment modes and prerequisites | implemented | Local, single-node and multi-node configuration validation and fail-closed startup |
 | [402](spec-402-authoritative-revision-coordination.md) | Authoritative workspace revision coordination | implemented | Timed workspace leases, monotonic revisions, shared-store reload and concurrent write serialization |
+| [403](spec-403-shared-content-storage.md) | Shared content-storage adapter | implemented | Workspace-scoped content port with local and shared in-memory adapters |
 
 ## 3. Work status
 

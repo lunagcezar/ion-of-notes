@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 403: Add workspace-scoped shared content storage and route uploads, reads, quotas and cleanup through it.
+
 - Spec 402: Add authoritative workspace revision leases and serialize shared-state writes across nodes.
 
 - Spec 401: Add explicit deployment modes, prerequisite validation and fail-closed multi-node startup with the cluster wiring foundation.
