@@ -418,6 +418,69 @@ fn two_nodes_share_revisions_uploads_access_and_restart_recovery() {
 }
 
 #[test]
+fn concurrent_writes_on_two_nodes_serialize_under_the_workspace_lease() {
+    let fixture = ClusterFixture::new();
+    let mut setup = fixture.node("node-a");
+    let token = login(&mut setup, "owner@workspace.local", "cluster-secret");
+    let node_a = Arc::new(Mutex::new(fixture.node("node-a")));
+    let node_b = Arc::new(Mutex::new(fixture.node("node-b")));
+    let mut home: Page =
+        response_data(&setup.handle(&v1(&token, Method::Get, "/api/pages/p-home", None)));
+    home.title = "Home edited on A".into();
+    let mut start: Page =
+        response_data(&setup.handle(&v1(&token, Method::Get, "/api/pages/p-start", None)));
+    start.title = "Start edited on B".into();
+    let body_a = serde_json::to_string(&home).unwrap();
+    let body_b = serde_json::to_string(&start).unwrap();
+    let token_a = token.clone();
+    let token_b = token.clone();
+    let writer_a = {
+        let node_a = Arc::clone(&node_a);
+        std::thread::spawn(move || {
+            node_a
+                .lock()
+                .unwrap()
+                .handle(&v1(
+                    &token_a,
+                    Method::Patch,
+                    "/api/pages/p-home",
+                    Some(body_a),
+                ))
+                .status
+        })
+    };
+    let writer_b = {
+        let node_b = Arc::clone(&node_b);
+        std::thread::spawn(move || {
+            node_b
+                .lock()
+                .unwrap()
+                .handle(&v1(
+                    &token_b,
+                    Method::Patch,
+                    "/api/pages/p-start",
+                    Some(body_b),
+                ))
+                .status
+        })
+    };
+    assert_eq!(writer_a.join().unwrap(), 200);
+    assert_eq!(writer_b.join().unwrap(), 200);
+    let workspace = <SharedStore as WorkspaceStore>::load(&fixture.store)
+        .unwrap()
+        .unwrap();
+    assert_eq!(workspace.page("p-home").unwrap().title, "Home edited on A");
+    assert_eq!(
+        workspace.page("p-start").unwrap().title,
+        "Start edited on B"
+    );
+    assert_eq!(
+        fixture.revision.revision(&workspace.settings.id).unwrap(),
+        workspace.version
+    );
+}
+
+#[test]
 fn session_revocation_and_cross_node_cache_invalidation_are_consistent() {
     let fixture = ClusterFixture::new();
     let mut node_a = fixture.node("node-a");
