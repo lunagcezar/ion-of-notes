@@ -492,6 +492,7 @@ reports so a build is not mistaken for a verified runtime):
 | [433](spec-433-native-video-viewer-capture.md) | Capture the native video dialog | implemented | Run the localized desktop visual matrix against a seeded video |
 | [434](spec-434-android-editor-runtime.md) | Verify the Android editor on an emulator | implemented | OpenGL ES rendering, touch, keyboard, restart and live display changes |
 | [435](spec-435-document-touch-scrolling.md) | Preserve document scrolling on touch screens | implemented | Keep finger swipes out of mouse-driven cross-block selection |
+| [436](spec-436-android-network-runtime.md) | Verify Android sign-in and reconnection | implemented | Active bearer for realtime workspace lookup; emulator login and peer edit after server restart |
 
 ## 3. Work status
 
@@ -515,7 +516,7 @@ reports so a build is not mistaken for a verified runtime):
 | Production auth / WebSocket / PostgreSQL / multi-node | ADR-003 / ADR-023 | **Implemented:** sessions/SQLite (039, 152), WebSocket/CRDT (040, 042, 043, 044), shared limits (041), optional PostgreSQL/Redis (137), and the multi-node coordination foundation (401-418) with fail-closed validation, revision leases, shared content, event distribution, worker fencing and cross-node CRDT/auth sync |
 | Specs 347-419 | spec/README.md | **Implemented:** email, media/video, web UI, Android build, credentials, webhooks, storage adapters, benchmarks, services, DTO/view narrowing, media lifecycle, documentation/error reconciliation and the seventh-review fixes through 419 |
 | Web UI strategy | ADR-020 / spec 353 | **Decided:** DOM `/app` over shared contracts; no egui-WASM |
-| Android build evaluation | spec 361 | **Runtime verified** for launch/first frame on the Samsung Galaxy Tab A11+ AVD (1200x1920 screenshot and clean logcat via `scripts/smoke-android.ps1`); device lifecycle, touch/IME editing and operational/device validation remain pending; see `docs/android-build.md` |
+| Specs 420-436 | spec/README.md | **Implemented:** canonical architecture/documentation inventory, hardened bundle markers, eighth-review ordered durable cluster publication/recovery/failure classification and Android locale, video, editor, touch-scroll and network runtime verification |
 
 ## 4. Spec template
 

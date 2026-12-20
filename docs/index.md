@@ -18,10 +18,9 @@ in what order, and which document is the source of truth for each concern.
 
 ## Current status (2026-12-19)
 
-- **Specs:** `spec-001` .. `spec-435` exist; 001-408 are implemented except
-  `spec-007` (retired), and the seventh-review specs 409-421 are implemented.
-  The eighth review starts with ordered cluster publication retry in spec-422.
-  The 347-421 pass covers provider-neutral email, password reset,
+- **Specs:** `spec-001` .. `spec-436` exist; 001-408 are implemented except
+  `spec-007` (retired), and the seventh-review specs 409-421 and eighth-review
+  specs 422-436 are implemented. The 347-421 pass covers provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
   history, crash recovery, scheduled benchmarks, incremental JSON history,
@@ -53,10 +52,12 @@ in what order, and which document is the source of truth for each concern.
   Linux/BSD Secret Service) with a private-file fallback.
 - **Android:** native eframe/egui NativeActivity tablet target (landscape,
   desktop layout; phone adaptation deferred) is **Build verified** and
-  **Runtime verified** for launch/first frame on the `Samsung_Galaxy_Tab_A11_Plus`
-  AVD (1200x1920 screenshot and clean app logcat captured by
-  `scripts/smoke-android.ps1`). Touch/IME editing, lifecycle recovery and real
-  device validation remain pending. See `docs/android-build.md` and the
+  **Runtime verified** on the `Samsung_Galaxy_Tab_A11_Plus` AVD for launch,
+  first frame, touch/keyboard editing, lifecycle/resume, restart persistence,
+  density/rotation changes and sign-in plus peer-edit reconnection after a
+  server restart (evidence in `target/android/review6-evidence/`). Physical
+  device validation, IME preedit and device accessibility remain pending. See
+  `docs/android-build.md` and the
   [Android release readiness matrix](android-release-readiness.md).
 - **Deployment:** `ion-of-notes-server` builds without the desktop stack;
   `Dockerfile`, `compose.yml`, `compose.prod.yml` (Caddy TLS) and the optional

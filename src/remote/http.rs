@@ -9,32 +9,6 @@ pub(super) fn agent() -> ureq::Agent {
         .into()
 }
 
-pub(super) fn get_json<T: DeserializeOwned>(
-    agent: &ureq::Agent,
-    url: &str,
-    token: Option<&str>,
-) -> Result<T, String> {
-    let mut request = agent.get(url);
-    if let Some(token) = token {
-        request = request.header(AUTH_HEADER, format!("Bearer {token}"));
-    }
-    let mut response = request.call().map_err(|error| error.to_string())?;
-    let status = response.status().as_u16();
-    let text = response
-        .body_mut()
-        .read_to_string()
-        .map_err(|error| error.to_string())?;
-    if !(200..300).contains(&status) {
-        return Err(text);
-    }
-    let envelope: Envelope<T> = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    envelope.data.ok_or_else(|| {
-        envelope
-            .error
-            .unwrap_or_else(|| "empty response".to_string())
-    })
-}
-
 pub(super) fn execute(
     agent: &ureq::Agent,
     method: Method,

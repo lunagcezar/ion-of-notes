@@ -6,7 +6,6 @@
 
 use crate::auth::{LoginInput, SessionResponse};
 use crate::client::{Client, ClientError, MediaTransport, v2_response_error};
-use crate::model::Workspace;
 use crate::server::realtime::{Awareness, ClientMessage, ServerMessage};
 use crate::server::{
     API_VERSION, AUTH_HEADER, ApiRequest, ApiResponse, CollabTransport, CrdtSyncInput,
@@ -42,7 +41,7 @@ pub(crate) use session::read_saved_session_at;
 pub(crate) mod windows_acl;
 
 pub use awareness::PendingAwareness;
-use http::{agent, execute, get_json};
+use http::{agent, execute};
 use realtime::spawn_ws;
 pub use session::{
     CredentialMigration, RememberedSession, RemoteSession, clear_session, clear_session_at,
@@ -343,9 +342,11 @@ impl RemoteApi {
     /// Connect the REST client and start the background WebSocket.
     pub fn connect(base: &str, token: &str) -> Result<Self, String> {
         let rest = RemoteRest::connect(base, token);
-        let workspace: Workspace =
-            get_json(&rest.agent, &format!("{}/api/workspace", rest.base), None)?;
-        let workspace_id = workspace.settings.id;
+        let workspace_id = Client::with_token(rest.clone(), token)
+            .workspace()
+            .map_err(|error| error.to_string())?
+            .settings
+            .id;
         let (realtime_tx, realtime_rx) = broadcast::channel(256);
         let (ws_tx, ws_rx) = mpsc::channel(64);
         let pending_awareness = Arc::new(PendingAwareness::new());

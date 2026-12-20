@@ -31,4 +31,6 @@ pwsh -File scripts/smoke-android.ps1 -Avd ion-of-notes-smoke
 Android release approval remains pending. Build evidence and the emulator
 editor smoke cover startup, touch, keyboard entry, acknowledged edit recovery
 and display changes. Physical tablet validation, unacknowledged edit recovery,
-IME preedit, network reconnection and device accessibility remain open.
+IME preedit and device accessibility remain open. The live app reconnected and
+received a peer edit after a loopback server restart in the Android emulator.
+Physical device network checks remain pending. [Spec 436](../spec/spec-436-android-network-runtime.md)

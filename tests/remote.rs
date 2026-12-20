@@ -168,6 +168,9 @@ async fn login_creates_a_session_and_logout_revokes_it() {
     let session = login(&base, "owner@workspace.local", "secret").expect("login");
     assert!(session.token.starts_with("sess_"));
     assert!(login(&base, "owner@workspace.local", "wrong").is_err());
+    let (_, workspace) = ion_of_notes::app::build_remote_desktop(&base, &session.token)
+        .expect("new session can open the remote desktop workspace");
+    assert_eq!(workspace.name, "remote-tests");
     let remote = RemoteRest::connect(&base, &session.token);
     let mut client = Client::with_token(remote.clone(), &session.token);
     client
@@ -175,6 +178,7 @@ async fn login_creates_a_session_and_logout_revokes_it() {
         .expect("active session can read workspace");
 
     remote.log_out().expect("log out");
+    assert!(ion_of_notes::app::build_remote_desktop(&base, &session.token).is_err());
     assert!(
         client.workspace_v2().is_err(),
         "revoked session still has access to the workspace"
