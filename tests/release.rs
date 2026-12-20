@@ -2,7 +2,10 @@ mod common;
 
 use ion_of_notes::auth::{Account, AuthStore, Session, hash_password, hash_token};
 use ion_of_notes::model::{Workspace, now_iso};
-use ion_of_notes::ops::{backup_sqlite, preflight_config, restore_sqlite};
+use ion_of_notes::ops::{
+    OperationKind, OpsErrorKind, OpsPhase, backup_sqlite, preflight_config, restore_sqlite,
+    restore_workspace,
+};
 use ion_of_notes::store::{SqliteStore, WorkspaceStore};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -135,6 +138,85 @@ fn sqlite_restore_requires_a_standalone_snapshot() {
         assert!(error.contains("standalone backup"), "{error}");
         assert!(!target.exists());
     }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn operation_errors_keep_operation_phase_and_classification() {
+    use std::error::Error as _;
+
+    let root = common::temp_dir("contextual-ops-errors");
+    let missing = root.join("missing.db");
+    let target = root.join("target.db");
+    let error = restore_sqlite(&missing, &target).unwrap_err();
+    assert_eq!(error.operation(), OperationKind::Restore);
+    assert_eq!(error.phase(), OpsPhase::SourceCheck);
+    assert_eq!(error.ops_kind(), OpsErrorKind::MissingSource);
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(error.source().is_some());
+
+    let source = root.join("source.db");
+    SqliteStore::open(&source)
+        .unwrap()
+        .persist_workspace(&Workspace::seed("contextual errors"))
+        .unwrap();
+    std::fs::write(&target, b"existing target").unwrap();
+    let error = restore_sqlite(&source, &target).unwrap_err();
+    assert_eq!(error.phase(), OpsPhase::DestinationCheck);
+    assert_eq!(error.ops_kind(), OpsErrorKind::ExistingTarget);
+    assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+
+    let backup = root.join("existing-backup.db");
+    std::fs::write(&backup, b"existing backup").unwrap();
+    let error = backup_sqlite(&source, &backup).unwrap_err();
+    assert_eq!(error.operation(), OperationKind::Backup);
+    assert_eq!(error.phase(), OpsPhase::DestinationCheck);
+    assert_eq!(error.ops_kind(), OpsErrorKind::ExistingTarget);
+
+    let corrupt = root.join("corrupt.db");
+    std::fs::write(&corrupt, b"not a database").unwrap();
+    let corrupt_target = root.join("corrupt-target.db");
+    let error = restore_sqlite(&corrupt, &corrupt_target).unwrap_err();
+    assert_eq!(error.operation(), OperationKind::Restore);
+    assert_eq!(error.phase(), OpsPhase::Verification);
+    assert_eq!(error.ops_kind(), OpsErrorKind::InvalidDatabase);
+    assert!(error.source().is_some());
+    assert!(error.to_string().contains("verify database backup"));
+    assert!(!corrupt_target.exists());
+
+    let newer = root.join("newer.db");
+    SqliteStore::open(&newer)
+        .unwrap()
+        .persist_workspace(&Workspace::seed("newer schema"))
+        .unwrap();
+    rusqlite::Connection::open(&newer)
+        .unwrap()
+        .execute("UPDATE schema_migrations SET version = 1000", [])
+        .unwrap();
+    let error = restore_sqlite(&newer, &root.join("newer-target.db")).unwrap_err();
+    assert_eq!(error.phase(), OpsPhase::Verification);
+    assert_eq!(error.ops_kind(), OpsErrorKind::UnsupportedSchema);
+
+    let missing_bundle = root.join("missing-bundle");
+    let bundle_target = root.join("bundle-target");
+    let error = restore_workspace(&missing_bundle, &bundle_target).unwrap_err();
+    assert_eq!(error.operation(), OperationKind::RestoreWorkspace);
+    assert_eq!(error.phase(), OpsPhase::Manifest);
+    assert_eq!(error.ops_kind(), OpsErrorKind::MissingContent);
+
+    let future_bundle = root.join("future-bundle");
+    std::fs::create_dir_all(&future_bundle).unwrap();
+    std::fs::write(
+        future_bundle.join("manifest.json"),
+        r#"{"format_version":99,"schema_version":1,"workspace_revision":1,"created_at":"x","database":{"bytes":0,"sha256":""},"uploads":{}}"#,
+    )
+    .unwrap();
+    let error = restore_workspace(&future_bundle, &bundle_target).unwrap_err();
+    assert_eq!(error.phase(), OpsPhase::Manifest);
+    assert_eq!(error.ops_kind(), OpsErrorKind::UnsupportedFormat);
+    assert!(!bundle_target.exists());
+    assert!(!missing_bundle.exists());
+    assert!(!std::fs::read(&source).unwrap().is_empty());
     std::fs::remove_dir_all(root).unwrap();
 }
 

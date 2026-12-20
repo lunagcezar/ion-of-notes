@@ -12,6 +12,69 @@ const MARKER: &str = ".lease";
 const RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
 const CLEANUP_LIMIT: usize = 256;
 
+/// The staging phase that failed, retained as a contextual error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StagingPhase {
+    Validate,
+    Root,
+    Session,
+    Stage,
+    Write,
+    Marker,
+    Sweep,
+}
+
+impl std::fmt::Display for StagingPhase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Validate => "validate",
+            Self::Root => "staging root",
+            Self::Session => "session directory",
+            Self::Stage => "stage directory",
+            Self::Write => "media write",
+            Self::Marker => "lease marker",
+            Self::Sweep => "staging sweep",
+        })
+    }
+}
+
+/// One media-staging failure with its phase and underlying I/O error.
+#[derive(Debug)]
+pub struct StagingError {
+    phase: StagingPhase,
+    source: io::Error,
+}
+
+impl StagingError {
+    pub fn phase(&self) -> StagingPhase {
+        self.phase
+    }
+}
+
+impl std::fmt::Display for StagingError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} failed: {}", self.phase, self.source)
+    }
+}
+
+impl std::error::Error for StagingError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+fn contextual(phase: StagingPhase, source: io::Error) -> io::Error {
+    io::Error::new(source.kind(), StagingError { phase, source })
+}
+
+/// Inspect the contextual phase of a failed staging operation.
+pub fn staging_error(error: &io::Error) -> Option<StagingPhase> {
+    error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<StagingError>())
+        .map(StagingError::phase)
+}
+
 /// Staging location for one session within a local profile.
 #[derive(Clone)]
 pub struct MediaStaging {
@@ -27,34 +90,47 @@ impl MediaStaging {
     /// Write one validated video under independently owned private directories.
     pub fn stage(&self, name: &str, mime: &str, bytes: &[u8]) -> io::Result<StagedVideo> {
         if bytes.is_empty() || bytes.len() > crate::media::MAX_VIDEO_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "video has an invalid content length",
+            return Err(contextual(
+                StagingPhase::Validate,
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "video has an invalid content length",
+                ),
             ));
         }
         if let Some(parent) = self.root.parent()
             && !parent.as_os_str().is_empty()
         {
-            fs::create_dir_all(parent)?;
+            fs::create_dir_all(parent).map_err(|error| contextual(StagingPhase::Root, error))?;
         }
-        create_private_directory(&self.root, true)?;
+        create_private_directory(&self.root, true)
+            .map_err(|error| contextual(StagingPhase::Root, error))?;
         let session = self.root.join(format!("{SESSION_PREFIX}{}", self.session));
-        create_private_directory(&session, true)?;
+        create_private_directory(&session, true)
+            .map_err(|error| contextual(StagingPhase::Session, error))?;
         let directory = session.join(format!("{STAGE_PREFIX}{}", Uuid::new_v4()));
-        create_private_directory(&directory, false)?;
+        create_private_directory(&directory, false)
+            .map_err(|error| contextual(StagingPhase::Stage, error))?;
         let staged = StagedVideo {
             path: directory.join(safe_video_filename(name, mime)),
             directory,
             session,
             handed_off: false,
         };
-        create_private_file(&staged.path)?.write_all(bytes)?;
-        create_private_file(&staged.directory.join(MARKER))?;
+        create_private_file(&staged.path)
+            .and_then(|mut file| file.write_all(bytes))
+            .map_err(|error| contextual(StagingPhase::Write, error))?;
+        create_private_file(&staged.directory.join(MARKER))
+            .map_err(|error| contextual(StagingPhase::Marker, error))?;
         Ok(staged)
     }
 
     /// Sweep a bounded number of staging entries. The clock is supplied by the caller.
     pub fn sweep(root: &Path, now: SystemTime) -> io::Result<usize> {
+        Self::sweep_inner(root, now).map_err(|error| contextual(StagingPhase::Sweep, error))
+    }
+
+    fn sweep_inner(root: &Path, now: SystemTime) -> io::Result<usize> {
         let root_metadata = match fs::symlink_metadata(root) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
@@ -100,6 +176,7 @@ impl MediaStaging {
 }
 
 /// Unopened media is removed when this handle is dropped.
+#[derive(Debug)]
 pub struct StagedVideo {
     path: PathBuf,
     directory: PathBuf,

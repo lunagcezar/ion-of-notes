@@ -375,19 +375,30 @@ fn media_upload_requires_auth_validates_and_stores_workspace_assets() {
 fn rejected_or_failed_media_staging_leaves_no_files() {
     use ion_of_notes::media::MAX_VIDEO_BYTES;
 
+    use ion_of_notes::app::media_staging::{StagingPhase, staging_error};
+
     let directory = common::temp_dir("media-staging-cleanup");
     let root = directory.join("media-staging");
     let staging = MediaStaging::new(root.clone(), uuid::Uuid::new_v4());
-    assert!(staging.stage("empty.mp4", "video/mp4", b"").is_err());
-    assert!(
-        staging
-            .stage("large.mp4", "video/mp4", &vec![0u8; MAX_VIDEO_BYTES + 1])
-            .is_err()
-    );
+    let invalid = staging.stage("empty.mp4", "video/mp4", b"").unwrap_err();
+    assert_eq!(staging_error(&invalid), Some(StagingPhase::Validate));
+    let oversized = staging
+        .stage("large.mp4", "video/mp4", &vec![0u8; MAX_VIDEO_BYTES + 1])
+        .unwrap_err();
+    assert_eq!(staging_error(&oversized), Some(StagingPhase::Validate));
     assert!(
         !root.exists(),
         "rejected input must not create staging roots"
     );
+    let blocked_root = directory.join("blocked-root");
+    std::fs::write(&blocked_root, b"not a directory").unwrap();
+    let blocked = MediaStaging::new(blocked_root.clone(), uuid::Uuid::new_v4());
+    let root_failure = blocked
+        .stage("recording.mp4", "video/mp4", b"video bytes")
+        .unwrap_err();
+    assert_eq!(staging_error(&root_failure), Some(StagingPhase::Root));
+    assert_eq!(root_failure.kind(), std::io::ErrorKind::InvalidInput);
+    std::fs::remove_file(blocked_root).unwrap();
 
     let staged = staging
         .stage("recording.mp4", "video/mp4", b"video bytes")
