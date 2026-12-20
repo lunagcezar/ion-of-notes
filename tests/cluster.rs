@@ -1271,6 +1271,48 @@ fn failed_cluster_event_is_retried_without_replaying_the_applied_prefix() {
 }
 
 #[test]
+fn interrupted_cluster_reset_notifies_once_and_preserves_later_events() {
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    let mut peer = fixture.node("node-b");
+    let mut receiver = node.realtime().subscribe();
+    for _ in 0..513 {
+        publish_test_awareness(&mut peer, "retained-history");
+    }
+    *fixture.store.workspace.lock().unwrap() = None;
+    assert!(
+        node.cluster_pull_events()
+            .unwrap_err()
+            .contains("shared workspace state is missing")
+    );
+    assert!(receiver.try_recv().is_err());
+
+    publish_test_awareness(&mut peer, "during-reset");
+    *fixture.store.workspace.lock().unwrap() = Some(fixture.workspace.clone());
+    *fixture.store.collab.lock().unwrap() = None;
+    assert!(
+        node.cluster_pull_events()
+            .unwrap_err()
+            .contains("shared collaboration state is missing")
+    );
+    assert!(receiver.try_recv().is_err());
+
+    *fixture.store.collab.lock().unwrap() = Some(fixture.collab.clone());
+    node.cluster_pull_events().unwrap();
+    assert!(matches!(
+        receiver.try_recv().unwrap(),
+        ServerMessage::Resync { .. }
+    ));
+    node.cluster_pull_events().unwrap();
+    assert!(matches!(
+        receiver.try_recv().unwrap(),
+        ServerMessage::Awareness { members }
+            if members.len() == 1 && members[0].session_id == "during-reset"
+    ));
+    assert!(receiver.try_recv().is_err());
+}
+
+#[test]
 fn two_node_crdt_updates_apply_remotely_and_converge() {
     use yrs::updates::decoder::Decode;
     use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};

@@ -46,7 +46,10 @@ Attach a `ClusterWiring` to each `WorkspaceServer` with:
   unpublished suffix in order during an event-bus outage. The current pending
   queue lives in process memory. A consumer acknowledges an envelope after
   applying its effects. On failure it retries that envelope before processing
-  later events. The local realtime hub is
+  later events. After a history gap, the reset remains pending until shared
+  workspace and collaboration reload succeeds and the node sends `Resync`.
+  Later events replay from the sequence saved when the gap was detected.
+  The local realtime hub is
   fed from the bus by the bridge.
 - `WorkerCoordinator`: expiring generation-fenced job leases (`claim`, `renew`,
   `release`, `owner`). The webhook worker claims `webhooks:<workspace>` before

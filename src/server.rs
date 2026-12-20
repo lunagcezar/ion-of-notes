@@ -307,6 +307,7 @@ pub struct WorkspaceServer {
     email_token_requests: BTreeMap<String, std::time::Instant>,
     cluster: Option<crate::cluster::ClusterWiring>,
     cluster_cursor: u64,
+    cluster_reset_target: Option<u64>,
     cluster_pending: std::sync::Mutex<VecDeque<crate::cluster::ClusterEvent>>,
     content_store: Option<Arc<dyn crate::cluster::ContentStore>>,
 }
@@ -669,6 +670,7 @@ impl WorkspaceServer {
             email_token_requests: BTreeMap::new(),
             cluster: None,
             cluster_cursor: 0,
+            cluster_reset_target: None,
             cluster_pending: std::sync::Mutex::new(VecDeque::new()),
             content_store: None,
         }
@@ -678,6 +680,7 @@ impl WorkspaceServer {
     pub fn attach_cluster(&mut self, cluster: crate::cluster::ClusterWiring) {
         self.cluster = Some(cluster);
         self.cluster_cursor = 0;
+        self.cluster_reset_target = None;
         self.cluster_pending.lock_or_log().clear();
     }
 
@@ -729,6 +732,9 @@ impl WorkspaceServer {
             return Ok(());
         }
         self.retry_pending_cluster_events()?;
+        if let Some(target) = self.cluster_reset_target {
+            return self.recover_cluster_reset(target);
+        }
         let Some(cluster) = self.cluster.clone() else {
             return Ok(());
         };
@@ -741,13 +747,8 @@ impl WorkspaceServer {
             Err(error) => return Err(format!("cluster event resume failed: {error}")),
         };
         if page.reset_required {
-            self.cluster_cursor = page.latest_seq;
-            self.crdt.reset_all();
-            self.sync_cluster_state()?;
-            self.clear_session_caches();
-            self.realtime
-                .publish_resync("cluster event history was reset; reload the workspace snapshot");
-            return Ok(());
+            self.cluster_reset_target = Some(page.latest_seq);
+            return self.recover_cluster_reset(page.latest_seq);
         }
         for envelope in page.events {
             match envelope.event {
@@ -795,6 +796,17 @@ impl WorkspaceServer {
             }
             self.cluster_cursor = envelope.seq;
         }
+        Ok(())
+    }
+
+    fn recover_cluster_reset(&mut self, target: u64) -> Result<(), String> {
+        self.sync_cluster_state()?;
+        self.crdt.reset_all();
+        self.clear_session_caches();
+        self.realtime
+            .publish_resync("cluster event history was reset; reload the workspace snapshot");
+        self.cluster_cursor = target;
+        self.cluster_reset_target = None;
         Ok(())
     }
 

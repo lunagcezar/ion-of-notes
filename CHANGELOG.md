@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 424: Preserve interrupted cluster resets until authoritative reload and realtime resynchronization complete, then resume from the saved sequence.
+
 - Spec 423: Advance the cluster consumer cursor after applying each envelope so a failed effect is retried in order.
 
 - Spec 422: Preserve every unpublished cluster event in order across repeated publication failures and acknowledge only successfully published events.
