@@ -90,13 +90,13 @@ def main():
         image_id = call(base, "/api/v2/media", method="POST", token=token,
                         body=IMAGE, mime="image/svg+xml")["id"]
         assert call(base, f"/api/v2/media/blob/{video_id}", token=token, raw=True) == VIDEO
+        image_before = call(base, f"/api/v2/media/{image_id}", token=token)
         stop()
         base = start()
         token = call(base, "/api/v2/auth/login", method="POST",
                      body={"email": "owner@workspace.local", "password": password})["token"]
         assert call(base, f"/api/v2/media/blob/{video_id}", token=token, raw=True) == VIDEO
-        stored = call(base, f"/api/v2/media/{image_id}", token=token)["data"]
-        assert stored.endswith(">") and "<svg" in stored
+        assert call(base, f"/api/v2/media/{image_id}", token=token) == image_before
         print("upload persistence verified across container recreation")
     finally:
         docker("rm", "-f", container, capture=True, check=False)

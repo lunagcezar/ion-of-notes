@@ -36,3 +36,12 @@ Use the existing complete workspace bundle CLI; run backups against a quiesced s
 - `scripts/smoke_backup_restore.py` renders/validates the shipped Compose
   configuration, starts the image without an `ION_OF_NOTES_DATA_DIR` override,
   restores the complete bundle into fresh storage and verifies media bytes.
+
+## Follow-up verification (2026-12-20)
+
+Rebuilt `ion-of-notes-server:local` from Dockerfile and ran the Docker
+rehearsals successfully: `smoke_upload_persistence.py` verified video and image
+bytes survive container recreation using the image's built-in `/data` root;
+`smoke_backup_restore.py` validated the rendered Compose data-root/backup
+profile, completed a complete bundle restore to a fresh volume and verified
+authenticated media, history, accounts and a second backup.

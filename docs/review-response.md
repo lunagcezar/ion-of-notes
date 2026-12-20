@@ -8,7 +8,7 @@ single place to check whether a finding was fixed, mitigated or planned.
 
 | Finding | Status | Response | Evidence |
 | ------- | ------ | -------- | -------- |
-| R6-01: SQLite backup omits externally stored media | Fixed for offline SQLite | Bundle snapshots the database together with its completed upload bodies and validates both during restore | [Spec 381](../spec/spec-381-complete-workspace-backup.md), `tests/release.rs` |
+| R6-01: SQLite backup omits externally stored media | Fixed | Bundle snapshots the database together with its completed upload bodies and validates both during restore; the production backup profile now emits complete bundles | [Spec 381](../spec/spec-381-complete-workspace-backup.md), [Spec 410](../spec/spec-410-production-backup-and-compose-rehearsal.md), `tests/release.rs`, `scripts/smoke_backup_restore.py` |
 | R6-02: Concurrent SQLite initialization can return `SQLITE_BUSY` | Fixed | Bounded journal setup retry and one SQLite write transaction for schema and legacy migrations | [Spec 380](../spec/spec-380-concurrent-sqlite-initialization.md), `tests/shared_limits.rs` |
 | R6-03: SQLite restore lacks application validation | Fixed | Read-only verification checks compatible schema and application data. Recovery publishes verified content through exclusive staging | [Spec 382](../spec/spec-382-application-aware-restore.md), `tests/release.rs` |
 | R6-04: Desktop video I/O blocks the rendering thread | Fixed | Background video workers preserve page and session ownership, reject duplicate operations and participate in close coordination | [Spec 385](../spec/spec-385-asynchronous-media-operations.md), `tests/remote.rs` |
