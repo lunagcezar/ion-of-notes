@@ -2,7 +2,8 @@ mod common;
 
 use ion_of_notes::benchmark::{
     ARTIFACT_SCHEMA, BenchmarkArtifact, ScenarioMeasurement, available_threads, compare_artifacts,
-    cpu_model, read_artifact, write_artifact,
+    compare_artifacts_with_budgets, compare_artifacts_with_environment_approval, cpu_model,
+    read_artifact, write_artifact,
 };
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
 use ion_of_notes::server::WorkspaceServer;
@@ -149,7 +150,19 @@ fn opt_in_benchmark_writes_artifact_and_checks_optional_baseline() {
             .ok()
             .and_then(|value| value.parse::<f64>().ok())
             .unwrap_or(25.0);
-        let report = compare_artifacts(&baseline, &artifact, threshold);
+        let bytes_threshold = std::env::var("ION_OF_NOTES_BENCH_MAX_BYTES_REGRESSION")
+            .ok()
+            .and_then(|value| value.parse::<f64>().ok())
+            .unwrap_or(threshold);
+        let report = if std::env::var("ION_OF_NOTES_BENCH_APPROVE_ENVIRONMENT")
+            .ok()
+            .as_deref()
+            == Some("1")
+        {
+            compare_artifacts_with_environment_approval(&baseline, &artifact, threshold)
+        } else {
+            compare_artifacts_with_budgets(&baseline, &artifact, threshold, bytes_threshold)
+        };
         for line in report.summary() {
             println!("benchmark comparison: {line}");
         }

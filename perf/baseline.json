@@ -1,34 +1,34 @@
 {
   "schema": 1,
-  "commit": "local",
+  "commit": "287e4f6235b3a63b2ff9849643d3c49a5fdf6e3f",
   "rust_version": "1.100.1",
   "os": "windows-x86_64",
   "profile": "release",
   "cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
   "threads": 12,
   "fixture": "20 pages x 50 blocks (1000 blocks), 25 samples/scenario",
-  "generated_at": "2026-12-19T19:23:35.6793216Z",
+  "generated_at": "2026-12-20T02:42:09.1982417Z",
   "scenarios": [
     {
       "name": "search",
       "unit": "us",
-      "p50": 12.6,
-      "p95": 16.7,
+      "p50": 29.8,
+      "p95": 61.50000000000001,
       "samples": 25
     },
     {
       "name": "serialize",
       "unit": "us",
-      "p50": 970.7,
-      "p95": 2267.0,
+      "p50": 1703.1,
+      "p95": 2657.0,
       "samples": 25,
       "bytes": 671964
     },
     {
       "name": "crdt_sync",
       "unit": "us",
-      "p50": 3.9,
-      "p95": 5.6,
+      "p50": 8.5,
+      "p95": 13.299999999999999,
       "samples": 25
     }
   ]

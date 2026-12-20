@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "0 4 * * 1"
   workflow_dispatch:
+    inputs:
+      refresh_baseline:
+        description: "Record a new baseline on this runner image instead of comparing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,7 +19,7 @@ concurrency:
 
 jobs:
   benchmark:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -27,6 +32,15 @@ jobs:
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+
+      - name: Restore matching runner-image baseline
+        id: baseline
+        uses: actions/cache/restore@v4
+        with:
+          path: target/bench/baseline.json
+          key: benchmark-baseline-ubuntu-24.04-x64-${{ github.run_number }}
+          restore-keys: |
+            benchmark-baseline-ubuntu-24.04-x64-
 
       - name: Run benchmark
         env:
@@ -43,9 +57,26 @@ jobs:
           retention-days: 90
           if-no-files-found: error
 
-      - name: Compare against stored baseline
+      - name: Compare against matching runner-image baseline
+        if: ${{ !inputs.refresh_baseline && steps.baseline.outputs.cache-matched-key != '' }}
         env:
           ION_OF_NOTES_BENCH_CURRENT: target/bench/artifact.json
-          ION_OF_NOTES_BENCH_BASELINE: perf/baseline.json
+          ION_OF_NOTES_BENCH_BASELINE: target/bench/baseline.json
           ION_OF_NOTES_BENCH_MAX_REGRESSION: "50"
+          ION_OF_NOTES_BENCH_MAX_BYTES_REGRESSION: "10"
         run: cargo test --locked --release --no-default-features --test bench_compare -- --nocapture --test-threads=1
+
+      - name: Bootstrap matching runner-image baseline
+        if: ${{ inputs.refresh_baseline || steps.baseline.outputs.cache-matched-key == '' }}
+        env:
+          ION_OF_NOTES_BENCH_CURRENT: target/bench/artifact.json
+          ION_OF_NOTES_BENCH_BASELINE: target/bench/baseline.json
+          ION_OF_NOTES_BENCH_BOOTSTRAP: "1"
+        run: cargo test --locked --release --no-default-features --test bench_compare -- --nocapture --test-threads=1
+
+      - name: Save matching runner-image baseline
+        if: ${{ inputs.refresh_baseline || steps.baseline.outputs.cache-matched-key == '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: target/bench/baseline.json
+          key: benchmark-baseline-ubuntu-24.04-x64-${{ github.run_number }}

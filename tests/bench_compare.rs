@@ -2,7 +2,8 @@ mod common;
 
 use ion_of_notes::benchmark::{
     ARTIFACT_SCHEMA, BenchmarkArtifact, ComparisonStatus, ScenarioMeasurement, compare_artifacts,
-    compare_artifacts_with_fixture_approval, read_artifact,
+    compare_artifacts_with_budgets, compare_artifacts_with_environment_approval,
+    compare_artifacts_with_fixture_approval, read_artifact, write_artifact,
 };
 use std::path::PathBuf;
 
@@ -23,9 +24,42 @@ fn stored_baseline_comparison_classifies_regressions() {
         .ok()
         .and_then(|value| value.parse::<f64>().ok())
         .unwrap_or(50.0);
-    let baseline = read_artifact(&baseline_path).expect("read stored performance baseline");
+    let bytes_threshold = std::env::var("ION_OF_NOTES_BENCH_MAX_BYTES_REGRESSION")
+        .ok()
+        .and_then(|value| value.parse::<f64>().ok())
+        .unwrap_or(threshold);
     let current = read_artifact(&PathBuf::from(&current_path)).expect("read current artifact");
-    let report = compare_artifacts(&baseline, &current, threshold);
+    if !baseline_path.exists() {
+        if std::env::var("ION_OF_NOTES_BENCH_BOOTSTRAP")
+            .ok()
+            .as_deref()
+            == Some("1")
+        {
+            write_artifact(&baseline_path, &current).expect("bootstrap matching baseline");
+            println!(
+                "benchmark baseline bootstrapped for {} at {} (commit {})",
+                current.environment_key(),
+                baseline_path.display(),
+                current.commit
+            );
+            return;
+        }
+        panic!(
+            "no benchmark baseline at {} for environment {}",
+            baseline_path.display(),
+            current.environment_key()
+        );
+    }
+    let baseline = read_artifact(&baseline_path).expect("read stored performance baseline");
+    let approve_environment = std::env::var("ION_OF_NOTES_BENCH_APPROVE_ENVIRONMENT")
+        .ok()
+        .as_deref()
+        == Some("1");
+    let report = if approve_environment {
+        compare_artifacts_with_environment_approval(&baseline, &current, threshold)
+    } else {
+        compare_artifacts_with_budgets(&baseline, &current, threshold, bytes_threshold)
+    };
     for line in report.summary() {
         println!("benchmark comparison: {line}");
     }
@@ -35,6 +69,138 @@ fn stored_baseline_comparison_classifies_regressions() {
         baseline_path.display(),
         report
     );
+}
+
+#[test]
+fn environment_mismatches_are_rejected_or_explicitly_approved() {
+    let scenario = |name: &str, p95: f64| ScenarioMeasurement {
+        name: name.into(),
+        unit: "us".into(),
+        p50: p95 / 2.0,
+        p95,
+        samples: 25,
+        bytes: None,
+    };
+    let artifact = BenchmarkArtifact {
+        schema: ARTIFACT_SCHEMA,
+        commit: "abc".into(),
+        rust_version: "1.100.1".into(),
+        os: "linux-x86_64".into(),
+        profile: "release".into(),
+        cpu: "runner-cpu".into(),
+        threads: 4,
+        fixture: "unit fixture".into(),
+        generated_at: "2026-12-19T00:00:00Z".into(),
+        scenarios: vec![scenario("search", 100.0)],
+    };
+    let matching = compare_artifacts(&artifact, &artifact, 50.0);
+    assert_eq!(matching.status, ComparisonStatus::Pass);
+    assert_eq!(
+        artifact.environment_key(),
+        "s1-linux-x86-64-release-t4-runner-cpu"
+    );
+
+    for (label, current) in [
+        (
+            "schema",
+            BenchmarkArtifact {
+                schema: 2,
+                ..artifact.clone()
+            },
+        ),
+        (
+            "profile",
+            BenchmarkArtifact {
+                profile: "debug".into(),
+                ..artifact.clone()
+            },
+        ),
+        (
+            "os",
+            BenchmarkArtifact {
+                os: "windows-x86_64".into(),
+                ..artifact.clone()
+            },
+        ),
+        (
+            "cpu",
+            BenchmarkArtifact {
+                cpu: "other-cpu".into(),
+                ..artifact.clone()
+            },
+        ),
+        (
+            "threads",
+            BenchmarkArtifact {
+                threads: 12,
+                ..artifact.clone()
+            },
+        ),
+    ] {
+        let rejected = compare_artifacts(&artifact, &current, 50.0);
+        assert_eq!(rejected.status, ComparisonStatus::Fail, "{label} mismatch");
+        assert!(!rejected.incompatible.is_empty(), "{label} incompatibility");
+        assert!(rejected.is_pass() == false);
+        let approved = compare_artifacts_with_environment_approval(&artifact, &current, 50.0);
+        assert_eq!(approved.status, ComparisonStatus::Pass, "approved {label}");
+        assert!(approved.incompatible.is_empty());
+        assert!(!approved.approved.is_empty());
+    }
+}
+
+#[test]
+fn bytes_increases_fail_when_both_artifacts_record_them() {
+    let measurement = |bytes: Option<u64>| ScenarioMeasurement {
+        name: "serialize".into(),
+        unit: "us".into(),
+        p50: 10.0,
+        p95: 20.0,
+        samples: 25,
+        bytes,
+    };
+    let artifact = |bytes: Option<u64>| BenchmarkArtifact {
+        schema: ARTIFACT_SCHEMA,
+        commit: "abc".into(),
+        rust_version: "1.100.1".into(),
+        os: "linux-x86_64".into(),
+        profile: "release".into(),
+        cpu: "runner-cpu".into(),
+        threads: 4,
+        fixture: "unit fixture".into(),
+        generated_at: "2026-12-19T00:00:00Z".into(),
+        scenarios: vec![measurement(bytes)],
+    };
+    let baseline = artifact(Some(1000));
+    let matching = compare_artifacts_with_budgets(&baseline, &artifact(Some(1050)), 50.0, 10.0);
+    assert_eq!(matching.status, ComparisonStatus::Pass);
+    assert_eq!(matching.bytes_budget_percent, 10.0);
+    assert!(matching.byte_regressions.is_empty());
+
+    let larger = compare_artifacts_with_budgets(&baseline, &artifact(Some(1200)), 50.0, 10.0);
+    assert_eq!(larger.status, ComparisonStatus::Fail);
+    assert_eq!(larger.byte_regressions.len(), 1);
+    assert_eq!(larger.byte_regressions[0].baseline_bytes, 1000);
+    assert_eq!(larger.byte_regressions[0].current_bytes, 1200);
+    assert!(
+        larger
+            .summary()
+            .iter()
+            .any(|line| line.contains("bytes 1000 -> 1200"))
+    );
+
+    let unrecorded = compare_artifacts_with_budgets(&baseline, &artifact(None), 50.0, 10.0);
+    assert_eq!(unrecorded.status, ComparisonStatus::Pass);
+}
+
+#[test]
+fn stored_repository_baseline_records_real_environment_and_commit() {
+    let baseline = read_artifact(&PathBuf::from("perf/baseline.json")).expect("stored baseline");
+    assert_ne!(baseline.commit, "local");
+    assert!(!baseline.os.is_empty());
+    assert!(!baseline.cpu.is_empty());
+    assert!(baseline.threads > 0);
+    assert_eq!(baseline.profile, "release");
+    assert!(baseline.environment_key().starts_with("s1-"));
 }
 
 #[test]

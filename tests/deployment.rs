@@ -191,17 +191,32 @@ fn upstream_dependencies_track_their_advisory_exceptions() {
 }
 
 #[test]
-fn performance_workflow_is_scheduled_and_compares_stored_baseline() {
+fn performance_workflow_is_scheduled_and_compares_matching_image_baseline() {
     let workflow = read(".github/workflows/performance.yml");
     assert!(workflow.contains("schedule:"));
     assert!(workflow.contains("workflow_dispatch:"));
+    assert!(workflow.contains("refresh_baseline:"));
     assert!(!workflow.contains("pull_request:"));
+    assert!(workflow.contains("runs-on: ubuntu-24.04"));
     assert!(workflow.contains("ION_OF_NOTES_BENCH: \"1\""));
     assert!(workflow.contains("--release"));
     assert!(workflow.contains("actions/upload-artifact@"));
-    assert!(workflow.contains("perf/baseline.json"));
+    assert!(workflow.contains("actions/cache/restore@"));
+    assert!(workflow.contains("actions/cache/save@"));
+    assert!(workflow.contains("benchmark-baseline-ubuntu-24.04-x64-"));
+    assert!(workflow.contains("ION_OF_NOTES_BENCH_BOOTSTRAP: \"1\""));
+    assert!(workflow.contains("ION_OF_NOTES_BENCH_MAX_BYTES_REGRESSION"));
     assert!(workflow.contains("--test bench_compare"));
-    assert!(read("perf/baseline.json").contains("\"schema\""));
+    assert!(!workflow.contains("perf/baseline.json"));
+    let baseline = read("perf/baseline.json");
+    assert!(baseline.contains("\"schema\""));
+    assert!(baseline.contains("\"commit\""));
+    assert!(!baseline.contains("\"commit\": \"local\""));
+    for field in ["\"os\"", "\"profile\"", "\"cpu\"", "\"threads\""] {
+        assert!(baseline.contains(field), "baseline missing {field}");
+    }
+    let report = read("tests/bench_report.rs");
+    assert!(report.contains("GITHUB_SHA"));
 }
 
 #[test]

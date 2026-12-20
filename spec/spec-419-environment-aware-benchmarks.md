@@ -24,6 +24,15 @@ Extend `ComparisonReport` compatibility validation with artifact environment fie
 
 ## Plan
 
-- [ ] Add environment/bytes comparability logic and report fields.
-- [ ] Create matching environment baseline and update CI workflow.
-- [ ] Add tests and docs.
+- [x] Add environment/bytes comparability logic and report fields.
+- [x] Create matching environment baseline and update CI workflow.
+- [x] Add tests and docs.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test bench_compare --test bench_report --test deployment`.
+- Environment mismatches (schema/OS/profile/CPU/threads) fail unless
+  explicitly approved; byte increases fail under an explicit budget when both
+  artifacts record bytes; `perf/baseline.json` records a real commit and host
+  environment; the performance workflow pins `ubuntu-24.04`, restores/saves a
+  matching runner-image baseline and bootstraps honestly when none exists.
