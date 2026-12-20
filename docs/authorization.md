@@ -66,10 +66,11 @@ After version, token, rate-limit and capability checks:
 
 ### CRDT and WebSocket
 
-`POST /api/v2/crdt/sync` requires read access to the body `page_id` and
-`POST /api/v2/crdt/update` requires write access before the document is read or
-merged. The same checks run for WebSocket `crdt_sync` and `crdt_update`
-messages. The connection backlog and live change/CRDT messages are dropped when
+`POST /api/v2/crdt/sync` requires `ReadContent` and read access to the body
+`page_id`; `POST /api/v2/crdt/update` requires `UpdateContent` and write access
+before the document is read or merged. The same capability and page-access
+checks run for WebSocket `crdt_sync` and `crdt_update` messages, so a Guest with
+an explicit Edit share still cannot write over either transport (spec-446). The connection backlog and live change/CRDT messages are dropped when
 they belong to a page the connection cannot read. Workspace-level change markers
 (`*`, `__workspace__`, resource markers) are owner-only.
 

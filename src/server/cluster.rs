@@ -379,6 +379,11 @@ impl WorkspaceServer {
         page_id: &str,
         state_vector: Option<&[u8]>,
     ) -> Result<(Vec<u8>, Vec<u8>), ClusterFailure> {
+        if !connection.has(crate::server::Capability::ReadContent) {
+            return Err(ClusterFailure::CrdtOperation(
+                "read content capability is required".into(),
+            ));
+        }
         let Some(cluster) = self.cluster.clone() else {
             if !self.can_read_page(connection, page_id) {
                 return Err(ClusterFailure::CrdtOperation(
@@ -427,6 +432,11 @@ impl WorkspaceServer {
         update: &[u8],
         actor: &str,
     ) -> Result<Vec<u8>, ClusterFailure> {
+        if !connection.has(crate::server::Capability::UpdateContent) {
+            return Err(ClusterFailure::CrdtOperation(
+                "update content capability is required".into(),
+            ));
+        }
         let Some(cluster) = self.cluster.clone() else {
             if !self.can_write_page(connection, page_id) {
                 return Err(ClusterFailure::CrdtOperation(

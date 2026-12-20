@@ -2461,7 +2461,7 @@ async fn websocket_crdt_rechecks_revoked_page_shares_after_cluster_reload() {
     };
     assert_eq!(update_rejected.0, "crdt_error");
     assert!(
-        update_rejected.1.contains("not allowed"),
+        update_rejected.1.contains("update content capability"),
         "{}",
         update_rejected.1
     );
