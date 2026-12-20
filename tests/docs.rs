@@ -227,6 +227,130 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
 }
 
 #[test]
+fn agents_module_tree_matches_the_source_filesystem() {
+    let agents = fs::read_to_string(root().join("AGENTS.md")).unwrap();
+    let block = agents
+        .split_once("## Architecture\n\n```\n")
+        .and_then(|(_, rest)| rest.split_once("\n```\n\nDependency direction:"))
+        .map(|(block, _)| block)
+        .expect("AGENTS architecture tree");
+    let mut inside_src = false;
+    let mut stack: Vec<(usize, String)> = Vec::new();
+    let mut listed = std::collections::BTreeSet::new();
+    for line in block.lines() {
+        if !inside_src {
+            if line.trim_end() == "src/" {
+                inside_src = true;
+            }
+            continue;
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        if !line.starts_with(' ') {
+            break;
+        }
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        let token = line.trim().split_whitespace().next().unwrap_or("");
+        while stack.last().is_some_and(|(level, _)| *level >= indent) {
+            stack.pop();
+        }
+        let is_dir = token.ends_with('/');
+        let name = token.trim_end_matches('/');
+        let prefix = stack
+            .iter()
+            .map(|(_, part)| part.as_str())
+            .collect::<Vec<_>>()
+            .join("/");
+        let relative = if prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        if is_dir {
+            stack.push((indent, name.to_string()));
+        } else {
+            assert!(
+                root().join("src").join(&relative).is_file(),
+                "AGENTS.md lists missing module src/{relative}"
+            );
+            listed.insert(relative);
+        }
+    }
+    let mut actual = std::collections::BTreeSet::new();
+    fn walk(dir: &Path, base: &Path, out: &mut std::collections::BTreeSet<String>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, base, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.insert(
+                    path.strip_prefix(base)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+    walk(&root().join("src"), &root().join("src"), &mut actual);
+    let missing: Vec<_> = actual.difference(&listed).cloned().collect();
+    assert!(
+        missing.is_empty(),
+        "AGENTS.md architecture tree omits source modules: {missing:?}"
+    );
+    for required in [
+        "cluster/mod.rs",
+        "ops/workspace_bundle.rs",
+        "credential_store.rs",
+        "media.rs",
+        "app/platform.rs",
+        "app/media_staging.rs",
+        "ui/media_operation.rs",
+        "server/handlers/media.rs",
+    ] {
+        assert!(listed.contains(required), "AGENTS tree missing {required}");
+    }
+}
+
+#[test]
+fn documentation_index_and_work_status_are_consistent_with_files() {
+    let docs_index = fs::read_to_string(root().join("docs/index.md")).unwrap();
+    let max_adr = fs::read_dir(root().join("docs"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().to_string();
+            name.strip_prefix("adr-")
+                .and_then(|rest| rest.split('-').next())
+                .and_then(|number| number.parse::<u32>().ok())
+        })
+        .max()
+        .expect("at least one ADR");
+    assert!(
+        docs_index.contains(&format!("docs/adr-001..{max_adr:03}")),
+        "docs/index.md ADR range is stale (max ADR {max_adr:03})"
+    );
+    assert!(
+        !docs_index.contains("seventh-review plan currently"),
+        "docs/index.md still describes the seventh-review specs as an unimplemented plan"
+    );
+    let spec_index = fs::read_to_string(root().join("spec/README.md")).unwrap();
+    for contradiction in [
+        "multi-node fan-out remains out of scope",
+        "| Multi-node fan-out | roadmap | **Deferred:**",
+        "**Runtime verified** pending emulator/device smoke",
+    ] {
+        assert!(
+            !spec_index.contains(contradiction),
+            "spec/README.md retains contradictory status: {contradiction}"
+        );
+    }
+    assert!(spec_index.contains("Production auth / WebSocket / PostgreSQL / multi-node"));
+    assert!(spec_index.contains("401-418"));
+}
+
+#[test]
 fn specification_status_and_readiness_documents_are_consistent() {
     let spec_dir = root().join("spec");
     let mut specs = Vec::new();

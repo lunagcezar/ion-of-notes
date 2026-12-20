@@ -24,6 +24,15 @@ Regenerate AGENTS/doc module inventories from actual tree, remove legacy status 
 
 ## Plan
 
-- [ ] Reconcile AGENTS tree, work status, ADR range and Android capabilities.
-- [ ] Replace stale literal tests with dynamic checks.
-- [ ] Run docs/architecture/android suites.
+- [x] Reconcile AGENTS tree, work status, ADR range and Android capabilities.
+- [x] Replace stale literal tests with dynamic checks.
+- [x] Run docs/architecture/android suites.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test docs --test architecture` and `cargo test --locked --test android`.
+- AGENTS.md lists every source module and no stale paths; spec/README.md
+  removes the multi-node deferral/out-of-scope contradictions; docs/index.md
+  ADR range is derived from the ADR files (through ADR-023); Android
+  capability table matches `PlatformCapabilities` and `InputProfile` including
+  keyboard shortcuts and physical keyboard.

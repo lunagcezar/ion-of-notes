@@ -147,156 +147,311 @@ still name the image sets they originally observed.
 
 ```
 src/
-  main.rs          CLI wiring only (desktop, --screenshot, --serve)
+  app/
+    desktop_session.rs   desktop profile, remote session and catalog publication
+    media_staging.rs   private temporary video staging and cleanup
+    platform.rs   desktop/Android capability matrix, lifecycle policy and data directory
   bin/
-    ion-of-notes-server.rs  server-only entry point (no desktop feature)
-  app.rs           composition root (bootstrap): wires workspace + collaboration adapters to ports
-  lib.rs           crate root and public re-exports
-  model.rs         facade: module declarations, pub re-exports, time helpers
+    ion-of-notes-server.rs   server-only entry point (no desktop feature)
+  client/
+    account.rs   account profile, sessions and follow settings calls
+    blocks.rs   block CRUD and children calls
+    collab.rs   sharing, members, sync, CRDT and realtime calls
+    comments.rs   comments, users, attachments and uploads calls
+    databases.rs   database, data source and property item calls
+    media.rs   binary video upload/download transport contract
+    mod.rs   Client<A: WorkspaceApi> facade: typed requests, headers and envelopes
+    pages.rs   page CRUD, versions and search calls
+    retry.rs   retry policy and decisions
+    sharing.rs   workspace sharing and invitation calls
+    templates.rs   template CRUD/apply calls
+    views.rs   view queries and filters calls
+    webhooks.rs   webhook subscription/verification calls
+  cluster/
+    content.rs   workspace-scoped ContentStore port and local/in-memory adapters
+    deployment.rs   deployment modes, resolver and runtime adapter validation
+    events.rs   sequenced ClusterEventBus with bounded resume and subscriptions
+    mod.rs   ClusterWiring: shared coordination adapters attached to the server
+    revision.rs   workspace revision leases and stale-commit fencing
+    workers.rs   expiring generation-fenced worker ownership leases
+  collab/
+    export.rs   Notion-style markdown/CSV export tree
+    page_snapshot.rs   page history snapshot encoding/retention
   model/
-    rich_text.rs   annotations, mentions, equations, RichText
-    block.rs       BlockKind, Block and tree helpers
-    dto.rs         v2 DTO facade
     dto/
-      block.rs     ParentDto, BlockDto, BlockInput and conversions
-      comment.rs   CommentDto, CommentInput and attachment inputs
-    property.rs    typed properties, values and option/page refs
-    database.rs    Database, DataSource, TableRow
-    view.rs        views, filters, sorts and grouped queries
-    file.rs        file objects, uploads and attachments
-    comment.rs     page comments and the display-name rule
-    user.rs        people, users, bots and partial user refs
-    page.rs        Page, summaries, drafts and WorkspaceError
-    workspace.rs   Workspace tree behavior and deserialization
-    seed.rs        neutral demo workspace used on first start
-    search.rs      ranked search + excerpt helper
-    diff.rs        changed/added/removed/reordered page diff
-    index.rs       derived page/children lookup index
-    settings.rs    persisted workspace settings
-    text_edit.rs   character edit delta + comment-anchor rebasing
-  auth.rs          accounts, Argon2id passwords, opaque sessions, AuthStore port
-  store.rs         WorkspaceStore + CollabStore + AuthStore ports, JSON/null adapters
-  store/
-    sqlite.rs      SQLite adapter for workspace, collaboration and auth (spec-039)
-    postgres.rs    optional PostgreSQL adapter (feature `postgres`, spec-137)
-    redis_store.rs optional Redis rate-limit store (feature `redis`, spec-137)
-  server.rs        facade: contract DTOs, WorkspaceApi, WorkspaceServer state
-                   (Persistence, Runtime, WebhookRuntime), constructors,
-                   persistence helpers
-  server/
-    routes.rs      WorkspaceApi implementation and route facade
-    routes/        v1 adapter, v2 pipeline, public route_capability table
-    usecases/      pages, workspace and sharing use cases with typed results
-    handlers/      one module per v2 resource family (crdt, comments/users/
-                   files, views, databases, blocks, lists, shared adapter)
-    authorization.rs  owning-page resolution, resource access and projections
-    authentication.rs bearer/local authentication seam shared by HTTP adapters
-    services/      auth and webhook service modules
-    events.rs      DomainEvent + notify for webhook-emitting writes
-    error.rs       HandlerError, HandlerResult and body() for v2 handlers
-    response.rs    Envelope/json/error helpers
-    http.rs        loopback listener handoff to the Axum adapter (serve_on/serve_forever)
-    url.rs         percent-encoding/decoding shared by client and server
-    contract.rs    v2 versioning, ApiError, capabilities, request IDs
-    pagination.rs  v2 list envelope, opaque cursors, page_size validation
-    limits.rs      plan/request budgets, size checks, block-limit policy
-    rate_limit.rs  in-process per-connection and workspace rate limiter
-    realtime.rs    change-feed hub, protocol messages and presence (spec-040)
-    crdt.rs        Yrs per-page text documents and projection (spec-042)
-    web/           Axum/Tokio HTTP + WebSocket adapter for --serve
-      mod.rs       router, AppState, snapshot cache
-      http.rs      request/response adapter and snapshot reads
-      web_app.rs   embedded browser UI and security headers (spec-153)
-      assets/      app.html, app.js, app.css served at /app
-      operations.rs health, ready and metrics
-      websocket.rs WebSocket session and message budget
-    webhook_sender.rs  WebhookSender port and ureq/rustls adapter (spec-041)
-  remote.rs        remote WorkspaceApi: ureq REST + background WebSocket +
-                   remembered session file
+      block.rs   parent/block DTOs
+      comment.rs   comment and attachment DTOs
+      database.rs   database DTOs
+      file.rs   file upload and attachment DTOs
+      page.rs   page DTOs
+      user.rs   user DTOs
+      view.rs   view DTOs
+    block.rs   block kinds, blocks and tree helpers
+    catalog.rs   workspace catalog and summaries
+    comment.rs   comments and display-name rules
+    database.rs   databases, data sources and rows
+    diff.rs   page diff for change planning
+    dto.rs   v2 DTO facade
+    file.rs   file uploads and attachments
+    image_asset.rs   validated image assets and block media
+    index.rs   derived page/block lookup index
+    page.rs   pages, drafts and errors
+    property.rs   typed properties and values
+    rich_text.rs   rich text, mentions and equations
+    search.rs   ranked search and excerpts
+    seed.rs   neutral demo workspace seed
+    settings.rs   workspace settings
+    text_edit.rs   character edit delta and comment-anchor rebasing
+    user.rs   people, users and bots
+    view.rs   views, filters, sorts and grouped queries
+    workspace.rs   workspace tree behavior and serialization
+  ops/
+    error.rs   contextual operation phases, categories and errors
+    workspace_bundle.rs   complete database+uploads backup bundle and restore
   remote/
     awareness.rs   one-entry pending cursor flushed on reconnect
-    realtime.rs    reconnect loop, change/awareness messages
-    windows_acl.rs current-user DACL for the session file (Windows only)
-  client.rs        Client<A: WorkspaceApi> — the only UI-facing data access
-  client/
-    retry.rs       RetryPolicy + RetryDecision
-  collab.rs        accounts/roles, sharing, sync log, realtime DTOs, CollabState
-                   (version history capped at 50 snapshots per page)
-  collab/
-    export.rs      Notion-style markdown/CSV export tree
-  ollama.rs        AI assistant adapter: Ollama CLI in PATH or service at host:port
-  shortcuts.rs     pure keyboard-shortcut table (Combo -> Action) + docs table
-  screenshot.rs    ColorImage -> RGBA -> PNG (desktop feature)
-  cli.rs           argument parsing
-  i18n.rs          locale switching + dynamic key translation helper
-  templates.rs     starter template catalog + page builder
-  webhooks.rs      subscriptions, event types, HMAC-SHA256 signatures,
-                   aggregation and delivery records
-locales/           en.yml, pt-BR.yml, eo.yml key tables
-  ui.rs            module root: declarations + public re-exports (facade,
-                   desktop feature)
+    crdt.rs   remote CRDT transport adapter
+    http.rs   ureq HTTP helpers and validation
+    mod.rs
+    realtime.rs   reconnect loop, change/awareness messages
+    session.rs   remembered remote session metadata and credential migration
+    windows_acl.rs   current-user DACL for the session file (Windows only)
+  server/
+    handlers/
+      blocks.rs   v2 blocks handlers
+      comments.rs   v2 comments/users/files handlers
+      crdt.rs   v2 CRDT sync/update handlers
+      databases.rs   v2 databases/data sources/properties handlers
+      lists.rs   v2 search/list helpers
+      media.rs   shared media upload/video/ticket handlers
+      mod.rs   v2 handler module facade
+      shared.rs   shared v2 handler adapters
+      templates.rs   workspace template handlers
+      user_file.rs   users and file upload handlers
+      views.rs   views query handlers
+    routes/
+      capabilities.rs   v2 capability table
+      pipeline.rs   v2 request validation/rate-limit/conflict pipeline
+      policy.rs   route policy table
+      v1.rs   v1 route adapter
+      v2.rs   v2 route adapter
+    services/
+      account.rs   account profile/session service
+      auth.rs   owned auth/account/session service and auth routes
+      email_tokens.rs   email verification/password reset token service
+      webhooks.rs   webhook subscription/delivery service
+    usecases/
+      comments.rs   comment use cases
+      error.rs   use case error mapping
+      pages.rs   page use cases
+      sharing.rs   sharing use cases
+      workspace.rs   workspace read/replace/import use cases
+    web/
+      http.rs   Axum request/response adapter, snapshot reads and binary upload limits
+      mod.rs   router, AppState, snapshot cache
+      operations.rs   health, ready and metrics
+      web_app.rs   embedded browser UI and security headers (spec-153)
+      websocket.rs   WebSocket session, CRDT lease path and message budget
+    authentication.rs   bearer/local authentication seam shared by HTTP adapters
+    authorization.rs   owning-page resolution, resource access and projections
+    browser_push.rs
+    contract.rs   v2 versioning, ApiError, capabilities, request IDs
+    crdt.rs   Yrs per-page text documents and projection (spec-042)
+    email_notifications.rs   optional email notification delivery
+    error.rs   HandlerError, HandlerResult and body() for v2 handlers
+    events.rs   DomainEvent + notify for webhook-emitting writes
+    http.rs   loopback listener handoff to the Axum adapter (serve_on/serve_forever)
+    limits.rs   plan/request budgets, size checks, block-limit policy
+    pagination.rs   v2 list envelope, opaque cursors, page_size validation
+    people.rs
+    persistence.rs   persistence adapters, durable revisions and background writer
+    rate_limit.rs   in-process per-connection and workspace rate limiter
+    realtime.rs   change-feed hub, protocol messages and presence (spec-040)
+    response.rs   Envelope/json/error helpers
+    routes.rs   WorkspaceApi implementation and route facade
+    services.rs   server service module facade
+    url.rs   percent-encoding/decoding shared by client and server
+    usecases.rs   use case module facade
+    webhook_sender.rs   WebhookSender port and ureq/rustls adapter
+    weekly_digest.rs   weekly digest scheduling and delivery
+  spelling/
+    bundled.rs   bundled dictionary metadata
+    preferences.rs   dictionary preferences persistence
+  store/
+    sqlite/
+      verification.rs   SQLite schema/integrity verification
+    pool.rs   pooled connection helpers
+    postgres.rs   optional PostgreSQL workspace/collab/auth adapter
+    redis_store.rs   optional Redis shared rate-limit store
+    sqlite.rs   SQLite workspace, collaboration and auth adapter
   ui/
-    palette.rs     colors, fonts, tab-title helper, theming (NFR-06)
-    constants.rs   layout metrics only: spacing scale, sizes, padding,
-                   radii, font sizes and strokes
-    icons.rs       Material Symbols chrome icons (one package font, optical
-                   centering, no hand-drawn paths; spec-164)
-    icon_catalog.rs curated Material page-icon catalog + search keywords
-    image_asset.rs generic validated image assets: file/clipboard/https, SVG
-                   rasterization, PNG normalization and texture cache (spec-169)
-    block_selection.rs pure select-all stage, whole/partial format toggles and
-                   the turn-into kind list (spec-157)
-    emoji_picker.rs shared emoji grid used by the page icon and reactions
-                   (spec-158)
-    commands.rs    Command + flush/lock classification, IconTab, FontStyle,
-                   NewTabChoice and pure builders
-    view.rs        ViewState snapshot passed to render functions
-    input.rs       egui key events -> shortcut actions (pure input adapter)
-    app.rs         IonOfNotesApp struct, new(), eframe::App shell, preview hook
-    apply.rs       facade: apply_commands + shared helpers
-    apply/         navigation, library, sharing, blocks, workspace, tabs, ai,
-                   settings, page_actions, comments, crdt, server
-    render.rs      facade for the render submodules
-    render/
-      chrome.rs    tab strip and window controls
-      sidebar.rs   search, Library/Settings, favorites, tree, bottom group
-      content.rs   facade: render_content entry point
-      content/     page, page_comments, blocks, cursors, height index,
-                   selection toolbar
-      library.rs   Library table and tabs
-      database.rs  inline table / board database
-    dialogs.rs     facade for the dialog submodules
+    apply/
+      account.rs   account command handling
+      ai.rs   AI command handling
+      blocks.rs   block command handling
+      comments.rs   comment command handling
+      crdt.rs   CRDT command handling
+      library.rs   library command handling
+      navigation.rs   navigation command handling
+      page_actions.rs   page action commands and images
+      remote.rs   remote worker command dispatch
+      search.rs   search command handling
+      server.rs   server connection/login/account job commands
+      session.rs   session installation and reset
+      settings.rs   settings command handling
+      sharing.rs   sharing command handling
+      tabs.rs   tab command handling
+      workspace.rs   workspace command handling
+    commands/
+      ai.rs   AI commands
+      search.rs   search commands
+      server.rs   server commands
+    cover/
+      actions.rs   cover loading and assignment actions
+      picker.rs   cover picker UI
     dialogs/
-      settings.rs       settings window, rail, search filtering
-      settings_pages.rs  facade
-      settings_pages/    preferences, workspace, offline, people, ai, server
-      sharing.rs        Share popover and Inbox
-      page_actions.rs   page actions and version history
-      menus.rs          app / workspace / grid / slash menus
-      help.rs           keyboard shortcut sheet
-      search_window.rs  shared search / new-tab windows
-      onboarding.rs     “What is this space for?” first-run modal
-      templates.rs      starter template library window
-    widgets.rs     shared surfaces, headers, avatars, picker cells and buttons
-    comments.rs    cached comment projection: threads, counts, marks, page rows
-    edit_queue.rs  pure commit plan + debounce for per-page writes
-    invite.rs      pure invite email parsing/validation/name derivation
-    library_filter.rs pure Library tab filtering
-    switcher.rs    one shared search / new-tab window (DRY)
-    page_icon.rs   page-icon feature: catalog, picker and one renderer
-    crdt.rs        client Yrs session, local diff and projection (spec-043)
-    dialogs/settings.rs  Settings → Server login form (spec-045)
-    search_cache.rs pure query/version cache so redraws do not re-query
-    settings_search.rs pure settings section/row matcher and row table
-    local_save.rs   save feedback and local durability confirmation
-    imports.rs      off-thread document import and acknowledged-result reconciliation
-    workspace_operation.rs  off-thread workspace import/catalog operations
-    temporary_workspace.rs  recovery banner, export and local storage retry
-    transition/    departure and operation coordination (spec-281)
-      state.rs     intents, phases, delay timing and working progress
-      coordinator.rs  ownership and departure state rules (no egui)
-      presentation.rs shared waiting/recovery rendering with explicit choices
-      recovery.rs  applies recovery and departure choices
+      settings_pages/
+        account.rs   account settings page
+        ai.rs   AI settings page
+        controls.rs   shared settings controls
+        dictionaries.rs   dictionary settings page
+        imports.rs   import settings page
+        notifications.rs   notification settings page
+        offline.rs   offline settings page
+        people.rs   people settings page
+        preferences.rs   preferences page
+        server.rs   server login/account connection page
+        workspace.rs   workspace settings page
+      block_actions.rs   block actions dialog
+      component_gallery.rs   component gallery preview
+      help.rs   keyboard shortcut sheet
+      menus.rs   app/workspace/grid/slash menus
+      onboarding.rs   first-run setup modal
+      page_actions.rs   page actions dialog
+      search_window.rs   search/new-tab windows
+      settings.rs   settings window and navigation
+      settings_pages.rs   settings pages facade
+      sharing.rs   share popover and inbox
+      templates.rs   template library window
+      workspace.rs   workspace dialogs
+    render/
+      content/
+        blocks.rs   block rendering
+        cursors.rs   remote cursor rendering
+        heights.rs   block height estimation cache
+        images.rs   image block rendering
+        page.rs   page chrome rendering
+        page_comments.rs   page comment rendering
+        selection.rs   selection overlay rendering
+        toolbar.rs   block selection toolbar
+      sidebar/
+        customize.rs   sidebar customization UI
+        drag_drop.rs   sidebar drag/drop interactions
+        footer.rs   sidebar footer controls
+        navigation.rs   sidebar navigation rendering
+        page_tree.rs   sidebar page tree rendering
+        shortcuts.rs   sidebar shortcuts rendering
+        tabs.rs   sidebar tabs rendering
+      chrome.rs   tab strip and window controls
+      content.rs   content rendering facade
+      database.rs   inline table/board database rendering
+      library.rs   library rendering
+      sidebar.rs   sidebar rendering facade
+    transition/
+      coordinator.rs   departure/operation state rules (no egui)
+      mod.rs   departure/operation coordinator facade and close handling
+      presentation.rs   shared waiting/recovery rendering
+      readiness.rs   saves and storage acknowledgements to departure readiness
+      recovery.rs   recovery/departure choice application
+      state.rs   transition state types
+    widgets/
+      controls.rs   shared controls
+      forms.rs   shared form fields and credential masks
+      navigation.rs   shared navigation widgets
+      surfaces.rs   shared surfaces and headers
+    account.rs   account form controller and actions
+    account_job.rs   background remote account jobs and session ownership
+    app.rs   IonOfNotesApp state and eframe shell
+    apply.rs   command application facade
+    autoscroll.rs
+    block_ops.rs   pure block text/geometry operations
+    block_selection.rs   select-all and formatting toggles
+    calendar.rs   calendar ordering helpers
+    commands.rs   Command enum and pure builders
+    comments.rs   cached comment projection
+    constants.rs   layout metrics and design tokens
+    cover.rs   cover module facade
+    crdt.rs   client Yrs session and projection
+    device_preferences.rs   device preferences load/save
+    dialogs.rs   dialog facade
+    edit_queue.rs   pure commit plan and typing debounce
+    emoji_categories.rs   emoji category tables
+    emoji_picker.rs   shared emoji picker grid
+    format.rs   number/date/time formatting adapters
+    icon_catalog.rs   curated page icon catalog
+    icon_picker.rs   page icon picker UI
+    icons.rs   Material Symbols chrome icons
+    image_asset.rs   validated image assets and textures
+    image_drop.rs   off-thread image drop handling
+    image_viewer.rs   image viewer overlay
+    imports.rs   off-thread document import reconciliation
+    input.rs   keyboard event to shortcut action adapter
+    invite.rs   invite email parsing/validation
+    library_filter.rs   library tab filtering
+    link_preview.rs   link preview requests
+    local_save.rs   local save feedback and durability confirmation
+    media_operation.rs   worker-owned video upload/playback operations
+    notifications.rs   notifications and save feedback rendering
+    page_icon.rs   page icon feature renderer
+    palette.rs   colors, fonts and theming
+    people.rs   people settings state and operations
+    platform.rs   desktop/Android native dialog/clipboard adapter
+    remote_worker.rs   background REST worker for remote desktop transport
+    render.rs   render facade
+    search_cache.rs   query/version search cache
+    server_status.rs   server status labels
+    settings.rs   settings state
+    settings_search.rs   settings search matcher
+    sidebar_rows.rs   flattened sidebar row cache
+    spellcheck.rs   spellcheck underline UI adapter
+    switcher.rs   shared search/new-tab window
+    temporary_workspace.rs   temporary workspace recovery UI
+    undo.rs   undo/redo stack capture
+    video_viewer.rs   video viewer overlay
+    view.rs   render view-model snapshot
+    widgets.rs   shared widget facade
+    workspace_operation.rs   off-thread workspace operations and catalog changes
+  workspace_import/
+    documents.rs   document import format parsing
+    text.rs   text/markdown import parsing
+  ai_provider.rs   AI provider discovery/config for Ollama/OpenAI-compatible API
+  android.rs   Android NativeActivity entry point and wgpu setup
+  app.rs   composition root (bootstrap): wires workspace + collaboration adapters to ports
+  auth.rs   accounts, Argon2id passwords, opaque sessions and AuthStore port
+  benchmark.rs   machine-readable benchmark artifacts, environment classes and comparison
+  cli.rs   argument parsing
+  collab.rs   collaboration state and API DTOs
+  crdt_text.rs   shared Yrs text helpers used by server and desktop CRDT
+  credential_store.rs   native credential store port, private-file fallback and temp sweep
+  email.rs   email delivery and message helpers
+  i18n.rs   locale switching and translation helper
+  lib.rs   crate root and public re-exports
+  lock.rs   poison-tolerant mutex helpers
+  main.rs   CLI wiring only (desktop, --screenshot, --serve)
+  media.rs   shared image/video validation, normalization and naming policy
+  model.rs   domain model facade and time helpers
+  ollama.rs   Ollama CLI/service AI assistant adapter
+  ops.rs   offline SQLite backup/restore and workspace bundle operations facade
+  screenshot.rs   ColorImage -> RGBA -> PNG (desktop feature)
+  server.rs   WorkspaceApi facade, WorkspaceServer state and constructors
+  shortcuts.rs   pure keyboard shortcut table
+  spelling.rs   spellcheck engine facade
+  store.rs   WorkspaceStore/CollabStore/AuthStore ports and JSON adapters
+  templates.rs   starter template catalog and page builder
+  ui.rs   UI module facade and public re-exports
+  webhooks.rs   webhook subscriptions, events, signatures and deliveries
+  workspace_import.rs   document import facade
+locales/           en.yml, pt-BR.yml, eo.yml key tables
 tests/
   common/mod.rs    shared test helpers (DRY; not a test target)
   model.rs         one integration-test crate per module (named after it)

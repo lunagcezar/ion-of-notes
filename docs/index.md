@@ -19,8 +19,8 @@ in what order, and which document is the source of truth for each concern.
 ## Current status (2026-12-19)
 
 - **Specs:** `spec-001` .. `spec-421` exist; 001-408 are implemented except
-  `spec-007` (retired) and specs 409-421 are the seventh-review plan currently
-  in implementation. The 347-421 pass covers provider-neutral email, password reset,
+  `spec-007` (retired), and the seventh-review specs 409-420 are implemented
+  (`spec-421` is in implementation). The 347-421 pass covers provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
   history, crash recovery, scheduled benchmarks, incremental JSON history,
@@ -157,7 +157,7 @@ flowchart TD
 | `docs/unknowns.md` | everyone | Open reconstruction questions and their status |
 | `docs/security-assurance.md` | maintainers, operators | Security/privacy assurance register and release gate evidence |
 | `docs/research-spellcheck-and-email.md` | contributors | Spellcheck engine and Resend research notes and follow-ups |
-| `docs/adr-001..021` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI and media decisions |
+| `docs/adr-001..023` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android and multi-node decisions |
 | `scripts/README.md` | contributors, agents | Reusable link/Mermaid/table/test/quality checks |
 | `spec/README.md` | everyone | Spec index, status, and the SDD lifecycle |
 | `CHANGELOG.md` | everyone | What changed, in what spec, with verification notes |

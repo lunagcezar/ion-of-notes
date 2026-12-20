@@ -83,19 +83,25 @@ before presentation code calls a native API:
 
 | Capability | Desktop | Android |
 | --- | --- | --- |
-| File dialogs | yes | no (SAF integration pending) |
-| Clipboard image/text | yes | no |
+| File dialogs | yes | no |
+| Clipboard images | yes | no |
+| Clipboard text | yes | no |
 | External video player | yes | no |
 | Native credential store | yes | no (private-file fallback) |
 | Custom window chrome | yes | no |
-| Keyboard shortcuts | yes | physical keyboard optional |
-| Touch input / soft keyboard | no | yes |
+| Keyboard shortcuts | yes | no |
+| Physical keyboard | yes | no |
+| Touch input | no | yes |
+| Soft keyboard | no | yes |
 
 Unsupported capabilities return explicit empty/unavailable results. The
 compiled target remains the authority for dependency selection; runtime code
 checks the capability descriptor before entering native APIs. New native
 integrations should add a capability field and test rather than adding an
-ad-hoc `cfg(target_os = "android")` branch in presentation modules.
+ad-hoc `cfg(target_os = "android")` branch in presentation modules. Android
+physical keyboard input is not part of the declared platform profile; a
+keyboard event can still be injected in the shared headless harness to verify
+keyboard-reachable controls.
 
 ## Lifecycle and persistence (spec-397)
 

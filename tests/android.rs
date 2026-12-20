@@ -97,6 +97,98 @@ fn platform_capabilities_separate_desktop_and_android() {
 }
 
 #[test]
+fn android_capability_table_matches_platform_capabilities() {
+    let docs = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/android-build.md"),
+    )
+    .unwrap();
+    let section = docs
+        .split_once("## Platform capabilities")
+        .and_then(|(_, rest)| rest.split_once("\n## "))
+        .map(|(section, _)| section)
+        .expect("capability table section");
+    let mut rows = std::collections::BTreeMap::new();
+    for line in section.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with("| ") {
+            continue;
+        }
+        let cells: Vec<&str> = trimmed.split('|').map(str::trim).collect();
+        if cells.len() < 4 || cells[1] == "Capability" || cells[1].starts_with("---") {
+            continue;
+        }
+        let parse = |value: &str| match value.split_whitespace().next() {
+            Some("yes") => true,
+            Some("no") => false,
+            other => panic!("non-boolean capability value: {other:?} in {line}"),
+        };
+        rows.insert(cells[1].to_string(), (parse(cells[2]), parse(cells[3])));
+    }
+    let desktop = Platform::Desktop.capabilities();
+    let android = Platform::Android.capabilities();
+    let desktop_profile = InputProfile::for_platform(Platform::Desktop);
+    let android_profile = InputProfile::for_platform(Platform::Android);
+    let expected = [
+        ("File dialogs", desktop.file_dialogs, android.file_dialogs),
+        (
+            "Clipboard images",
+            desktop.clipboard_images,
+            android.clipboard_images,
+        ),
+        (
+            "Clipboard text",
+            desktop.clipboard_text,
+            android.clipboard_text,
+        ),
+        (
+            "External video player",
+            desktop.external_video_player,
+            android.external_video_player,
+        ),
+        (
+            "Native credential store",
+            desktop.native_credential_store,
+            android.native_credential_store,
+        ),
+        (
+            "Custom window chrome",
+            desktop.custom_window_chrome,
+            android.custom_window_chrome,
+        ),
+        (
+            "Keyboard shortcuts",
+            desktop.keyboard_shortcuts,
+            android.keyboard_shortcuts,
+        ),
+        (
+            "Physical keyboard",
+            desktop_profile.physical_keyboard,
+            android_profile.physical_keyboard,
+        ),
+        ("Touch input", desktop.touch_input, android.touch_input),
+        (
+            "Soft keyboard",
+            desktop.soft_keyboard,
+            android.soft_keyboard,
+        ),
+    ];
+    assert_eq!(
+        rows.len(),
+        expected.len(),
+        "capability table rows: {rows:?}"
+    );
+    for (label, desktop_value, android_value) in expected {
+        assert_eq!(
+            rows.get(label),
+            Some(&(desktop_value, android_value)),
+            "capability table row {label} disagrees with PlatformCapabilities/InputProfile"
+        );
+    }
+    assert!(!android.keyboard_shortcuts);
+    assert!(!android_profile.physical_keyboard);
+}
+
+#[test]
 fn application_data_directory_is_prepared_and_validated() {
     let root = common::temp_dir("android-data-directory");
     let data = root.join("app-data");

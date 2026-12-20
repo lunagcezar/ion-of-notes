@@ -476,7 +476,7 @@ reports so a build is not mistaken for a verified runtime):
 | [417](spec-417-credential-fallback-honesty.md) | Honest credential fallback and temporary sweep | implemented | Write outcomes distinguish native/fallback/disabled; migration only completes on native write; stale temp files swept |
 | [418](spec-418-async-account-mutations-boundary.md) | Asynchronous remote account mutations and semantic boundary checks | implemented | Background password/reset/registration jobs with session ownership; UI transport generics removed; semantic guard added |
 | [419](spec-419-environment-aware-benchmarks.md) | Environment-aware benchmark comparison and bytes regression | implemented | Environment approvals, bytes budgets, real-commit baseline and matching-ubuntu-24.04 CI baseline |
-| [420](spec-420-architecture-documentation-inventory.md) | Architecture and documentation inventory consistency | plan | Seventh-review R7-12 |
+| [420](spec-420-architecture-documentation-inventory.md) | Architecture and documentation inventory consistency | implemented | Full AGENTS module tree, canonical work status, dynamic ADR range and Android capability parity tests |
 | [421](spec-421-bundle-publication-hardening.md) | Hardened workspace bundle publication and authenticity boundary | plan | Seventh-review R7-13 |
 
 ## 3. Work status
@@ -498,11 +498,10 @@ reports so a build is not mistaken for a verified runtime):
 | Persist the selected language | spec-028 follow-up | **Implemented:** device preferences persist language/locale formats (specs 184-187, 205) |
 | Send or remove the invite message | spec-023 follow-up | Add `message` to `MemberDraft` or drop the UI field |
 | Block-anchored inline comments | spec-026 follow-up | **Implemented:** anchored threads and per-block lists (specs 131, 136, 171-182) |
-| Production auth / WebSocket / PostgreSQL | ADR-003 | **Implemented:** sessions/SQLite (039, 152), WebSocket/CRDT (040, 042, 043, 044), shared limits (041), optional PostgreSQL/Redis (137); multi-node fan-out remains out of scope |
-| Specs 347-394 | spec/README.md | **Implemented:** email, media/video, web UI, Android build, credentials, webhooks, storage adapters, benchmarks, services, DTO/view narrowing, media lifecycle and documentation/error reconciliation |
+| Production auth / WebSocket / PostgreSQL / multi-node | ADR-003 / ADR-023 | **Implemented:** sessions/SQLite (039, 152), WebSocket/CRDT (040, 042, 043, 044), shared limits (041), optional PostgreSQL/Redis (137), and the multi-node coordination foundation (401-418) with fail-closed validation, revision leases, shared content, event distribution, worker fencing and cross-node CRDT/auth sync |
+| Specs 347-419 | spec/README.md | **Implemented:** email, media/video, web UI, Android build, credentials, webhooks, storage adapters, benchmarks, services, DTO/view narrowing, media lifecycle, documentation/error reconciliation and the seventh-review fixes through 419 |
 | Web UI strategy | ADR-020 / spec 353 | **Decided:** DOM `/app` over shared contracts; no egui-WASM |
-| Android build evaluation | spec 361 | **Build verified:** eframe/egui NDK APKs for arm64-v8a and x86_64 build, package and pass signature verification; **Runtime verified** pending emulator/device smoke |
-| Multi-node fan-out | roadmap | **Deferred:** single-process realtime and workspace coordination remain; multi-node consistency is tracked separately from specs 347-394 |
+| Android build evaluation | spec 361 | **Runtime verified** for launch/first frame on the Samsung Galaxy Tab A11+ AVD (1200x1920 screenshot and clean logcat via `scripts/smoke-android.ps1`); device lifecycle, touch/IME editing and operational/device validation remain pending; see `docs/android-build.md` |
 
 ## 4. Spec template
 

@@ -161,7 +161,22 @@ fn browser_ui_stays_dom_based_and_server_web_is_desktop_free() {
     let adr = std::fs::read_to_string(root.join("docs/adr-020-web-ui-strategy.md")).unwrap();
     assert!(adr.contains("DOM-based client"));
     let index = std::fs::read_to_string(root.join("docs/index.md")).unwrap();
-    assert!(index.contains("docs/adr-001..021"));
+    let max_adr = std::fs::read_dir(root.join("docs"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().to_string();
+            name.strip_prefix("adr-")
+                .and_then(|rest| rest.split('-').next())
+                .and_then(|number| number.parse::<u32>().ok())
+        })
+        .max()
+        .expect("at least one ADR");
+    let expected_range = format!("docs/adr-001..{max_adr:03}");
+    assert!(
+        index.contains(&expected_range),
+        "docs/index.md must list all ADR files through {expected_range}"
+    );
 }
 
 #[test]
