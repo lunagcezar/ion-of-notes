@@ -493,6 +493,13 @@ reports so a build is not mistaken for a verified runtime):
 | [434](spec-434-android-editor-runtime.md) | Verify the Android editor on an emulator | implemented | OpenGL ES rendering, touch, keyboard, restart and live display changes |
 | [435](spec-435-document-touch-scrolling.md) | Preserve document scrolling on touch screens | implemented | Keep finger swipes out of mouse-driven cross-block selection |
 | [436](spec-436-android-network-runtime.md) | Verify Android sign-in and reconnection | implemented | Active bearer for realtime workspace lookup; emulator login and peer edit after server restart |
+| [437](spec-437-crdt-seed-generation.md) | Fresh CRDT seed generation after resets | plan | Ninth-review R9-01 |
+| [438](spec-438-cluster-collaboration-writes.md) | Cluster-safe collaboration document writes | plan | Ninth-review R9-02 |
+| [439](spec-439-cluster-websocket-authorization.md) | Authorize WebSocket CRDT operations after shared reload | plan | Ninth-review R9-03 |
+| [440](spec-440-pre-auth-upload-buffering.md) | Bound binary upload buffering before authentication | plan | Ninth-review R9-04 |
+| [441](spec-441-local-desktop-backend-choice.md) | Honest local-desktop database backend resolution | plan | Ninth-review R9-05 |
+| [442](spec-442-settings-localization.md) | Localize Account and Notifications settings | plan | Ninth-review R9-06 |
+| [443](spec-443-eighth-review-ledger.md) | Record the eighth- and ninth-review ledgers | plan | Ninth-review R9-07 |
 
 ## 3. Work status
 
