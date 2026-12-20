@@ -73,6 +73,18 @@ development setup).
 See `docs/adr-022-android-eframe-spike.md` for the original spike and the
 follow-up status.
 
+## Lifecycle and persistence (spec-397)
+
+Android uses the shared local profile under the app's internal data directory.
+`src/app/platform.rs` owns the lifecycle policy (`Background` and `Terminate`
+with pending edits require `FlushPending`, `Foreground` does not) and rejects
+non-directory/symlinked data roots. The shared desktop session flushes its
+ordered persistence worker before replacement or close; reopening recovers
+acknowledged pages and opens a corrupt durable document as a temporary preview
+without overwriting the original bytes. These paths are covered by
+`tests/android.rs`; native pause/resume and process termination on a running
+device remain **Runtime verified** pending an installed emulator image.
+
 ## Emulator smoke test (spec-396)
 
 ```powershell

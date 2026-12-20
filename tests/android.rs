@@ -3,7 +3,8 @@
 mod common;
 
 use ion_of_notes::app::platform::{
-    InputProfile, MIN_TOUCH_TARGET, Platform, prepare_data_directory, profile_paths,
+    InputProfile, LifecycleAction, LifecycleEvent, MIN_TOUCH_TARGET, Platform, lifecycle_action,
+    prepare_data_directory, profile_paths,
 };
 
 #[test]
@@ -104,6 +105,28 @@ fn application_data_directory_is_prepared_and_validated() {
 }
 
 #[test]
+fn android_lifecycle_policy_requires_flush_before_background_or_termination() {
+    for platform in [Platform::Desktop, Platform::Android] {
+        assert_eq!(
+            lifecycle_action(LifecycleEvent::Background, true, platform),
+            LifecycleAction::FlushPending
+        );
+        assert_eq!(
+            lifecycle_action(LifecycleEvent::Terminate, true, platform),
+            LifecycleAction::FlushPending
+        );
+        assert_eq!(
+            lifecycle_action(LifecycleEvent::Foreground, true, platform),
+            LifecycleAction::None
+        );
+        assert_eq!(
+            lifecycle_action(LifecycleEvent::Background, false, platform),
+            LifecycleAction::None
+        );
+    }
+}
+
+#[test]
 fn android_profile_recovers_after_session_reopen() {
     use ion_of_notes::app::DesktopApi;
     use ion_of_notes::app::desktop_session::DesktopSession;
@@ -136,5 +159,35 @@ fn android_profile_recovers_after_session_reopen() {
         .page(&page_id)
         .expect("page persisted across reopen");
     assert_eq!(restored.title, "Tablet recovery note");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn android_profile_preserves_a_corrupt_durable_document_on_reopen() {
+    use ion_of_notes::app::desktop_session::DesktopSession;
+
+    let root = common::temp_dir("android-profile-corrupt");
+    prepare_data_directory(&root).expect("data directory");
+    let (workspace_path, collab_path) = profile_paths(&root);
+    std::fs::create_dir_all(workspace_path.parent().unwrap()).unwrap();
+    std::fs::write(&workspace_path, b"{not valid workspace json").unwrap();
+    let original = std::fs::read(&workspace_path).unwrap();
+    let session = DesktopSession::new(workspace_path.clone(), collab_path);
+    let local = session.open_local();
+    assert!(
+        local.error.is_some(),
+        "a corrupt durable document must open as a read-only fallback"
+    );
+    assert_eq!(
+        local.storage_mode(),
+        ion_of_notes::app::desktop_session::DesktopStorageMode::Temporary {
+            reason: local.error.as_ref().unwrap().to_string(),
+        }
+    );
+    assert_eq!(
+        std::fs::read(&workspace_path).unwrap(),
+        original,
+        "reopening must not overwrite the corrupt document"
+    );
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -84,6 +84,37 @@ impl InputProfile {
 /// Logical minimum touch target used by tablet verification.
 pub const MIN_TOUCH_TARGET: f32 = 44.0;
 
+/// Native lifecycle events that affect persistence ownership.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LifecycleEvent {
+    Foreground,
+    Background,
+    Terminate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LifecycleAction {
+    None,
+    FlushPending,
+}
+
+/// Decide whether pending edits must be acknowledged before leaving the frame.
+pub fn lifecycle_action(
+    event: LifecycleEvent,
+    pending_edits: bool,
+    platform: Platform,
+) -> LifecycleAction {
+    if !pending_edits {
+        return LifecycleAction::None;
+    }
+    match (event, platform) {
+        (LifecycleEvent::Background | LifecycleEvent::Terminate, _) => {
+            LifecycleAction::FlushPending
+        }
+        (LifecycleEvent::Foreground, _) => LifecycleAction::None,
+    }
+}
+
 /// Profile paths under an Android app data directory or any explicit root.
 pub fn profile_paths(data_root: &Path) -> (PathBuf, PathBuf) {
     let profile = data_root.join("ion-of-notes");
