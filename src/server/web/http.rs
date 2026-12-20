@@ -268,8 +268,12 @@ fn read_snapshot(
     let (connection, snapshot) = {
         let mut guard = server.lock_or_log();
         if guard.has_cluster() {
-            guard.cluster_pull_events();
-            guard.sync_cluster_state();
+            if let Err(error) = guard.sync_cluster_state() {
+                return Some(service_unavailable(&error));
+            }
+            if let Err(error) = guard.cluster_pull_events() {
+                return Some(service_unavailable(&error));
+            }
         }
         let connection = match authenticate(&guard, request) {
             Ok(connection) => connection,
@@ -340,8 +344,22 @@ async fn snapshot_v2_read(state: &AppState, request: &ApiRequest) -> Option<ApiR
     let prepared = tokio::task::spawn_blocking(move || {
         let mut guard = server.lock_or_log();
         if guard.has_cluster() {
-            guard.cluster_pull_events();
-            guard.sync_cluster_state();
+            let cluster_error = guard
+                .sync_cluster_state()
+                .and_then(|()| guard.cluster_pull_events())
+                .err();
+            if let Some(error) = cluster_error {
+                let mut response = v2_error(
+                    503,
+                    crate::server::contract::CODE_SERVICE_UNAVAILABLE,
+                    format!("workspace coordination unavailable: {error}"),
+                    &request_id,
+                    None,
+                );
+                response.request_id = Some(request_id.clone());
+                guard.record_request(&prepare_request, 503, &request_id);
+                return Err(response);
+            }
         }
         match guard.prepare_v2_read(&prepare_request, &request_id, &cache) {
             Ok(context) => Ok(context),

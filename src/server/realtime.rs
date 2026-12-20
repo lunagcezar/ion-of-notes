@@ -153,6 +153,14 @@ impl RealtimeHub {
         });
     }
 
+    /// Tell every connected client that its cached state must be reloaded
+    /// after a cluster event-log reset or shared-state reload.
+    pub fn publish_resync(&self, reason: &str) {
+        let _ = self.sender.send(ServerMessage::Resync {
+            reason: reason.to_string(),
+        });
+    }
+
     /// Add a participant and broadcast the new presence list.
     pub fn join(&self, member: PresenceMember) {
         self.presence

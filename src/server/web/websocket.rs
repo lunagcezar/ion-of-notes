@@ -30,8 +30,12 @@ pub(super) async fn ws_handler(
     let (connection, hub, backlog, seq, member_name, reset_required) = {
         let mut server = state.server.lock_or_log();
         if server.has_cluster() {
-            server.cluster_pull_events();
-            server.sync_cluster_state();
+            if let Err(error) = server
+                .sync_cluster_state()
+                .and_then(|()| server.cluster_pull_events())
+            {
+                return plain_error(StatusCode::SERVICE_UNAVAILABLE, &error);
+            }
         }
         if server.workspace.settings.id != workspace_id {
             return plain_error(StatusCode::NOT_FOUND, "workspace not found");
@@ -140,7 +144,7 @@ async fn websocket_session(
         tokio::select! {
             event = receiver.recv() => match event {
                 Ok(message) => {
-                    if server.lock_or_log().connection_for_token(&connection.token).is_none() {
+                    if !session_is_current(&server, &connection.token) {
                         break;
                     }
                     let Some(message) = message_visible(&server, &connection, message).await else {
@@ -166,7 +170,7 @@ async fn websocket_session(
                 Err(_) => break,
                 Ok(incoming) => match incoming {
                 Some(Ok(Message::Text(text))) => {
-                    if server.lock_or_log().connection_for_token(&connection.token).is_none() {
+                    if !session_is_current(&server, &connection.token) {
                         break;
                     }
                     if !budget.allow(std::time::Instant::now()) {
@@ -255,6 +259,17 @@ async fn websocket_session(
     server.lock_or_log().publish_presence_left(&session_id);
 }
 
+/// Pull cross-node auth events before resolving a socket token so a session
+/// revoked on another node closes the connection instead of serving stale
+/// authorization. Event-bus failures fail closed.
+fn session_is_current(server: &Arc<Mutex<WorkspaceServer>>, token: &str) -> bool {
+    let mut guard = server.lock_or_log();
+    if guard.has_cluster() && guard.cluster_pull_events().is_err() {
+        return false;
+    }
+    guard.connection_for_token(token).is_some()
+}
+
 async fn send_json(socket: &mut WebSocket, message: &ServerMessage) -> bool {
     let Ok(text) = serde_json::to_string(message) else {
         return false;
@@ -297,7 +312,7 @@ async fn handle_crdt_sync(
             if !guard.can_read_page(&connection, &page_id) {
                 Err("read access to this page is not allowed".to_string())
             } else {
-                guard.crdt_sync(&page_id, state_vector.as_deref())
+                guard.cluster_crdt_sync(&page_id, state_vector.as_deref())
             }
         })
         .await
@@ -341,7 +356,7 @@ async fn handle_crdt_update(
             if !guard.can_write_page(&connection, &page_id) {
                 Err("write access to this page is not allowed".to_string())
             } else {
-                guard.apply_crdt_update(&page_id, &update, &connection.member_id)
+                guard.cluster_apply_crdt_update(&page_id, &update, &connection.member_id)
             }
         })
         .await

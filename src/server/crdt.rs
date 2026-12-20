@@ -46,6 +46,11 @@ impl CrdtStore {
         Self::default()
     }
 
+    /// Whether a CRDT document is already seeded for this page.
+    pub fn contains_page(&self, page_id: &str) -> bool {
+        self.docs.lock_or_log().contains_key(page_id)
+    }
+
     /// Create the CRDT document from the current page snapshot if needed.
     pub fn ensure_page(&self, workspace: &Workspace, page_id: &str) -> Result<(), String> {
         let mut docs = self.docs.lock_or_log();
@@ -55,7 +60,7 @@ impl CrdtStore {
         let page = workspace
             .page(page_id)
             .ok_or_else(|| format!("page not found: {page_id}"))?;
-        let doc = Doc::new();
+        let doc = Doc::with_client_id(seed_client_id(page_id));
         let title = doc.get_or_insert_text("title");
         let texts = crate::crdt_text::collect_text_snapshots(&doc, &page.blocks);
         {
@@ -154,6 +159,18 @@ impl CrdtStore {
     pub fn reset_all(&self) {
         self.docs.lock_or_log().clear();
     }
+}
+
+/// Stable seed client id for one page so independently seeded nodes produce
+/// identical baseline operations and merge idempotently.
+fn seed_client_id(page_id: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in b"ion-of-notes-crdt-seed:".iter().chain(page_id.as_bytes()) {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    // Yrs client ids are 53-bit values.
+    hash & ((1u64 << 53) - 1)
 }
 
 /// Seed the structure, property and row maps for one page.

@@ -36,21 +36,37 @@ impl RequestTransport for WorkspaceServer {
                 };
             }
         };
-        self.cluster_pull_events();
-        self.sync_cluster_state();
+        if let Err(error) = self.sync_cluster_state() {
+            return cluster_unavailable(&error);
+        }
+        if let Err(error) = self.cluster_pull_events() {
+            return cluster_unavailable(&error);
+        }
         let before = self.workspace.version;
         let response = self.dispatch_request(request);
-        if (200..300).contains(&response.status)
-            && self.workspace.version != before
-            && let Err(error) =
+        if (200..300).contains(&response.status) && self.workspace.version != before {
+            if let Err(error) =
                 cluster
                     .revision()
                     .commit(&workspace_id, cluster.node_id(), self.workspace.version)
-        {
-            tracing::warn!(%error, "workspace revision commit failed");
+            {
+                return cluster_unavailable(&format!("workspace revision commit failed: {error}"));
+            }
         }
         drop(lease);
         response
+    }
+}
+
+fn cluster_unavailable(error: &str) -> ApiResponse {
+    let body = serde_json::to_string(&super::Envelope::<()>::err(format!(
+        "workspace coordination unavailable: {error}"
+    )))
+    .unwrap_or_default();
+    ApiResponse {
+        status: 503,
+        body,
+        request_id: None,
     }
 }
 

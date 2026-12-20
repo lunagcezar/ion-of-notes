@@ -8,9 +8,9 @@ use ion_of_notes::auth::{
 use ion_of_notes::client::Client;
 use ion_of_notes::cluster::{
     ClusterEvent, ClusterEventBus, ClusterWiring, ContentStore, DatabaseBackend, DeploymentConfig,
-    DeploymentError, DeploymentMode, InMemoryContentStore, InMemoryEventBus,
-    InMemoryRevisionCoordinator, InMemoryWorkerCoordinator, MediaBackend, RealtimeBackend,
-    RevisionCoordinator, WorkerBackend, WorkerCoordinator, deployment_from_env,
+    DeploymentError, DeploymentMode, EventEnvelope, EventPage, InMemoryContentStore,
+    InMemoryEventBus, InMemoryRevisionCoordinator, InMemoryWorkerCoordinator, MediaBackend,
+    RealtimeBackend, RevisionCoordinator, WorkerBackend, WorkerCoordinator, deployment_from_env,
     validate_deployment,
 };
 use ion_of_notes::collab::{Access, CollabState, Share};
@@ -167,6 +167,10 @@ impl ClusterFixture {
     }
 
     fn node(&self, node_id: &str) -> WorkspaceServer {
+        self.node_with_events(node_id, self.events.clone())
+    }
+
+    fn node_with_events(&self, node_id: &str, events: Arc<dyn ClusterEventBus>) -> WorkspaceServer {
         let mut server = WorkspaceServer::with_stores_and_auth(
             self.workspace.clone(),
             self.collab.clone(),
@@ -179,10 +183,79 @@ impl ClusterFixture {
             node_id,
             self.revision.clone(),
             self.content.clone(),
-            self.events.clone(),
+            events,
             self.workers.clone(),
         ));
         server
+    }
+}
+
+struct ToggleEventBus {
+    inner: InMemoryEventBus,
+    fail_resume: std::sync::atomic::AtomicBool,
+    fail_publish: std::sync::atomic::AtomicBool,
+    force_reset: std::sync::atomic::AtomicBool,
+}
+
+impl ToggleEventBus {
+    fn new() -> Self {
+        Self {
+            inner: InMemoryEventBus::new(64),
+            fail_resume: std::sync::atomic::AtomicBool::new(false),
+            fail_publish: std::sync::atomic::AtomicBool::new(false),
+            force_reset: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    fn set_fail_resume(&self, value: bool) {
+        self.fail_resume
+            .store(value, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn set_fail_publish(&self, value: bool) {
+        self.fail_publish
+            .store(value, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn set_force_reset(&self, value: bool) {
+        self.force_reset
+            .store(value, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl ClusterEventBus for ToggleEventBus {
+    fn publish(&self, workspace_id: &str, event: ClusterEvent) -> io::Result<u64> {
+        if self.fail_publish.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(io::Error::other("simulated event bus publish outage"));
+        }
+        self.inner.publish(workspace_id, event)
+    }
+
+    fn resume(&self, workspace_id: &str, since: u64, limit: usize) -> io::Result<EventPage> {
+        if self.fail_resume.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(io::Error::other("simulated event bus resume outage"));
+        }
+        if self.force_reset.load(std::sync::atomic::Ordering::SeqCst) {
+            let latest_seq = self.inner.latest_seq(workspace_id)?;
+            return Ok(EventPage {
+                events: Vec::new(),
+                earliest_seq: latest_seq + 1,
+                latest_seq,
+                reset_required: true,
+            });
+        }
+        self.inner.resume(workspace_id, since, limit)
+    }
+
+    fn latest_seq(&self, workspace_id: &str) -> io::Result<u64> {
+        self.inner.latest_seq(workspace_id)
+    }
+
+    fn subscribe(
+        &self,
+        workspace_id: &str,
+    ) -> io::Result<tokio::sync::broadcast::Receiver<EventEnvelope>> {
+        self.inner.subscribe(workspace_id)
     }
 }
 
@@ -872,4 +945,390 @@ fn local_content_store_keeps_uploads_scoped_and_bounded() {
     store.delete("ws-a", "upload-1").unwrap();
     assert!(store.get("ws-a", "upload-1").unwrap().is_none());
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn shared_store_outage_fails_closed_and_recovers() {
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    let token = login(&mut node, "owner@workspace.local", "cluster-secret");
+    assert_eq!(
+        node.handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+
+    *fixture.store.workspace.lock().unwrap() = None;
+    let missing = node.handle(&v1(&token, Method::Get, "/api/pages", None));
+    assert_eq!(missing.status, 503, "{}", missing.body);
+    assert!(missing.body.contains("shared workspace state is missing"));
+    let missing_page = node.handle(&v1(&token, Method::Get, "/api/pages/p-home", None));
+    assert_eq!(missing_page.status, 503, "{}", missing_page.body);
+
+    *fixture.store.workspace.lock().unwrap() = Some(fixture.workspace.clone());
+    *fixture.store.collab.lock().unwrap() = None;
+    let missing_collab = node.handle(&v1(&token, Method::Get, "/api/pages", None));
+    assert_eq!(missing_collab.status, 503, "{}", missing_collab.body);
+
+    *fixture.store.collab.lock().unwrap() = Some(fixture.collab.clone());
+    assert_eq!(
+        node.handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+}
+
+#[test]
+fn event_bus_outage_retries_reset_resyncs_and_fails_closed() {
+    let fixture = ClusterFixture::new();
+    let bus = Arc::new(ToggleEventBus::new());
+    let mut node = fixture.node_with_events("node-a", bus.clone());
+    let token = login(&mut node, "owner@workspace.local", "cluster-secret");
+    let mut receiver = node.realtime().subscribe();
+
+    bus.set_force_reset(true);
+    let reset = node.handle(&v1(&token, Method::Get, "/api/pages", None));
+    assert_eq!(reset.status, 200, "{}", reset.body);
+    let message = receiver.try_recv().expect("reset resync broadcast");
+    assert!(matches!(message, ServerMessage::Resync { .. }));
+    bus.set_force_reset(false);
+
+    bus.set_fail_resume(true);
+    let unavailable = node.handle(&v1(&token, Method::Get, "/api/pages", None));
+    assert_eq!(unavailable.status, 503, "{}", unavailable.body);
+    assert!(unavailable.body.contains("event resume failed"));
+    bus.set_fail_resume(false);
+    assert_eq!(
+        node.handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+
+    bus.set_fail_publish(true);
+    let created = node.handle(&v1(
+        &token,
+        Method::Post,
+        "/api/pages",
+        Some(
+            serde_json::to_string(&PageDraft {
+                title: "Queued event".into(),
+                icon: "Q".into(),
+                parent: None,
+            })
+            .unwrap(),
+        ),
+    ));
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert!(node.pending_cluster_events() >= 1);
+    bus.set_fail_publish(false);
+    assert_eq!(
+        node.handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+    assert_eq!(node.pending_cluster_events(), 0);
+}
+
+#[test]
+fn two_node_crdt_updates_apply_remotely_and_converge() {
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+
+    fn apply_doc(doc: &Doc, update: &[u8]) {
+        let mut txn = doc.transact_mut();
+        txn.apply_update(Update::decode_v1(update).expect("decodable update"))
+            .expect("apply update");
+    }
+    fn insert(doc: &Doc, block_id: &str, index: usize, text: &str) -> Vec<u8> {
+        let block = doc.get_or_insert_text(format!("block:{block_id}"));
+        let mut txn = doc.transact_mut();
+        block.insert(&mut txn, index as u32, text);
+        txn.encode_diff_v1(&StateVector::default())
+    }
+
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let token = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    let page = node_a.workspace.page("p-home").unwrap().clone();
+    let page_id = page.id.clone();
+    let block_id = page.blocks[0].id.clone();
+
+    let (initial_a, _) = node_a
+        .cluster_crdt_sync(&page_id, None)
+        .expect("seed node A");
+    node_b
+        .cluster_crdt_sync(&page_id, None)
+        .expect("seed node B");
+    let client_a = Doc::new();
+    apply_doc(&client_a, &initial_a);
+    let block = client_a.get_or_insert_text(format!("block:{block_id}"));
+    let length = block.get_string(&client_a.transact()).len();
+    let update_a = insert(&client_a, &block_id, length, " from A");
+    node_a
+        .cluster_apply_crdt_update(&page_id, &update_a, "m-owner")
+        .expect("apply on A");
+
+    assert_eq!(
+        node_b
+            .handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+    let (sync_b, _) = node_b
+        .cluster_crdt_sync(&page_id, None)
+        .expect("sync node B");
+    let replica_b = Doc::new();
+    apply_doc(&replica_b, &sync_b);
+    let text_b = replica_b
+        .get_or_insert_text(format!("block:{block_id}"))
+        .get_string(&replica_b.transact());
+    let text_a = client_a
+        .get_or_insert_text(format!("block:{block_id}"))
+        .get_string(&client_a.transact());
+    assert_eq!(text_b, text_a);
+    assert!(text_b.ends_with(" from A"));
+
+    let update_b = insert(&replica_b, &block_id, 0, "B ");
+    node_b
+        .cluster_apply_crdt_update(&page_id, &update_b, "m-owner")
+        .expect("apply on B");
+    apply_doc(&client_a, &update_b);
+    assert_eq!(
+        node_a
+            .handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+    let (sync_a, _) = node_a
+        .cluster_crdt_sync(&page_id, None)
+        .expect("sync node A");
+    let replica_a = Doc::new();
+    apply_doc(&replica_a, &sync_a);
+    let text_a = replica_a
+        .get_or_insert_text(format!("block:{block_id}"))
+        .get_string(&replica_a.transact());
+    let expected = client_a
+        .get_or_insert_text(format!("block:{block_id}"))
+        .get_string(&client_a.transact());
+    assert_eq!(text_a, expected);
+    assert!(text_a.starts_with("B "));
+}
+
+#[test]
+fn clustered_crdt_update_waits_for_shared_lease_and_commits_revision() {
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    login(&mut node, "owner@workspace.local", "cluster-secret");
+    let page = node.workspace.page("p-home").unwrap().clone();
+    let page_id = page.id.clone();
+    let block_id = page.blocks[0].id.clone();
+    let (initial, _) = node.cluster_crdt_sync(&page_id, None).expect("seed crdt");
+    let client = Doc::new();
+    {
+        let mut txn = client.transact_mut();
+        txn.apply_update(Update::decode_v1(&initial).unwrap())
+            .unwrap();
+    }
+    let length = client
+        .get_or_insert_text(format!("block:{block_id}"))
+        .get_string(&client.transact())
+        .len();
+    let update = {
+        let block = client.get_or_insert_text(format!("block:{block_id}"));
+        let mut txn = client.transact_mut();
+        block.insert(&mut txn, length as u32, " leased");
+        txn.encode_diff_v1(&StateVector::default())
+    };
+    let workspace_id = fixture.workspace.settings.id.clone();
+    let lease = fixture
+        .revision
+        .acquire(&workspace_id, "other-node", Duration::from_secs(2))
+        .expect("held lease");
+    let server = Arc::new(Mutex::new(node));
+    let shared = Arc::clone(&server);
+    let worker = std::thread::spawn(move || {
+        shared
+            .lock()
+            .unwrap()
+            .cluster_apply_crdt_update(&page_id, &update, "m-owner")
+    });
+    std::thread::sleep(Duration::from_millis(180));
+    assert!(!worker.is_finished(), "update must wait for the lease");
+    drop(lease);
+    let merged = worker.join().unwrap().expect("update after lease release");
+    assert!(!merged.is_empty());
+    assert_eq!(
+        fixture.revision.revision(&workspace_id).unwrap(),
+        server.lock().unwrap().workspace.version
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_crdt_respects_lease_and_revoked_sessions() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64;
+    use futures_util::{SinkExt, StreamExt};
+    use ion_of_notes::server::realtime::{ClientMessage, ServerMessage};
+    use tokio_tungstenite::connect_async;
+    use tokio_tungstenite::tungstenite::Message as WsMessage;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::http::HeaderValue;
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+
+    let fixture = ClusterFixture::new();
+    let workspace_id = fixture.workspace.settings.id.clone();
+    let server = Arc::new(Mutex::new(fixture.node("node-a")));
+    let (base, handle) = common::start_loopback(router_with_server(Arc::clone(&server))).await;
+    let login_base = base.clone();
+    let token = tokio::task::spawn_blocking(move || {
+        remote_login(&login_base, "owner@workspace.local", "cluster-secret")
+            .expect("login")
+            .token
+    })
+    .await
+    .unwrap();
+    let ws_url = format!(
+        "{}/ws/workspace/{workspace_id}",
+        base.replacen("http://", "ws://", 1)
+    );
+    let mut request = ws_url.into_client_request().unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    let (mut socket, _) = connect_async(request).await.expect("connect ws");
+
+    type Socket = tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >;
+    async fn next_message(socket: &mut Socket) -> ServerMessage {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+        loop {
+            let message = tokio::time::timeout_at(deadline, socket.next())
+                .await
+                .expect("ws message timeout")
+                .expect("socket closed")
+                .expect("socket error");
+            if let WsMessage::Text(text) = message {
+                return serde_json::from_str(text.as_str()).unwrap();
+            }
+        }
+    }
+    loop {
+        if let ServerMessage::Ready { .. } = next_message(&mut socket).await {
+            break;
+        }
+    }
+    socket
+        .send(WsMessage::Text(
+            serde_json::to_string(&ClientMessage::CrdtSync {
+                page_id: "p-home".into(),
+                state_vector: None,
+            })
+            .unwrap()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    let initial = loop {
+        if let ServerMessage::CrdtSync { update, .. } = next_message(&mut socket).await {
+            break BASE64.decode(update).unwrap();
+        }
+    };
+    let block_id = server
+        .lock()
+        .unwrap()
+        .workspace
+        .page("p-home")
+        .unwrap()
+        .blocks[0]
+        .id
+        .clone();
+    let doc = Doc::new();
+    {
+        let mut txn = doc.transact_mut();
+        txn.apply_update(Update::decode_v1(&initial).unwrap())
+            .unwrap();
+    }
+    let length = doc
+        .get_or_insert_text(format!("block:{block_id}"))
+        .get_string(&doc.transact())
+        .len();
+    let update = {
+        let text = doc.get_or_insert_text(format!("block:{block_id}"));
+        let mut txn = doc.transact_mut();
+        text.insert(&mut txn, length as u32, " ws");
+        txn.encode_diff_v1(&StateVector::default())
+    };
+
+    let lease = fixture
+        .revision
+        .acquire(&workspace_id, "other-node", Duration::from_secs(2))
+        .expect("held lease");
+    socket
+        .send(WsMessage::Text(
+            serde_json::to_string(&ClientMessage::CrdtUpdate {
+                page_id: "p-home".into(),
+                update: BASE64.encode(&update),
+            })
+            .unwrap()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(
+        fixture.revision.revision(&workspace_id).unwrap(),
+        0,
+        "ws CRDT update must wait for the shared workspace lease"
+    );
+    drop(lease);
+    let merged = loop {
+        if let ServerMessage::CrdtUpdate { page_id, update } = next_message(&mut socket).await
+            && page_id == "p-home"
+        {
+            break BASE64.decode(update).unwrap();
+        }
+    };
+    assert!(!merged.is_empty());
+    let expected_revision = {
+        let guard = server.lock().unwrap();
+        assert!(
+            guard.workspace.page("p-home").unwrap().blocks[0]
+                .text
+                .ends_with(" ws")
+        );
+        guard.workspace.version
+    };
+    assert_eq!(
+        fixture.revision.revision(&workspace_id).unwrap(),
+        expected_revision
+    );
+
+    let mut node_b = fixture.node("node-b");
+    let logout = node_b.handle(&v2(&token, Method::Post, "/api/v2/auth/logout", None));
+    assert_eq!(logout.status, 200, "{}", logout.body);
+    socket
+        .send(WsMessage::Text(
+            serde_json::to_string(&ClientMessage::Ping).unwrap().into(),
+        ))
+        .await
+        .unwrap();
+    let closed = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            match socket.next().await {
+                None | Some(Ok(WsMessage::Close(_))) | Some(Err(_)) => return true,
+                Some(Ok(_)) => continue,
+            }
+        }
+    })
+    .await
+    .unwrap_or(false);
+    assert!(closed, "revoked session socket must close");
+    handle.abort();
 }

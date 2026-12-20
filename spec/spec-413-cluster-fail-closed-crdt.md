@@ -26,7 +26,16 @@ Add fallible state/event sync helpers, route WS CRDT through a clustered mutatio
 
 ## Plan
 
-- [ ] Make reload/event sync fallible and fail closed.
-- [ ] Apply remote CRDT events and preserve CRDT store identity.
-- [ ] Route WS CRDT through lease/revision path; resync on reset.
-- [ ] Add outage/CRDT/WS regression suite.
+- [x] Make reload/event sync fallible and fail closed.
+- [x] Apply remote CRDT events and preserve CRDT store identity.
+- [x] Route WS CRDT through lease/revision path; resync on reset.
+- [x] Add outage/CRDT/WS regression suite.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test cluster --test crdt --test realtime`.
+- Clustered reload and event resume/publish failures return 503 (or explicit
+  storage failure) and queued events retry; reset emits `Resync`; WS CRDT
+  updates use the shared lease and commit the revision; remote CRDT updates
+  apply to the preserved store and converge across two nodes; revoked sessions
+  close WebSocket connections.

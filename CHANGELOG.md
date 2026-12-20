@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 413: Fail closed clustered state reload and event sync, apply remote CRDT updates, route WebSocket CRDT through the shared lease and resync connected clients on event-log reset.
+
 - Spec 412: Unify desktop collaboration session UUID format and remove the local video playback panic.
 
 - Spec 411: Route binary media uploads outside JSON body limits with shared route-specific 50 MiB video and 5 MB media/attachment limits.
