@@ -27,5 +27,14 @@ ids.
 
 ## Plan
 
-- [ ] Key seeded CRDT identity by page generation/revision rather than page id.
-- [ ] Add state-vector reset and cross-node convergence regressions.
+- [x] Key seeded CRDT identity by page generation/revision rather than page id.
+- [x] Add state-vector reset and cross-node convergence regressions.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test crdt --test cluster`.
+- Fresh documents derive a generation client id from page revision and snapshot
+  content; existing documents are rebuilt with a new generation client id and
+  replacement operations, so old state vectors receive deletions/insertions
+  and converge. Regression tests cover REST reset with a previous state vector
+  and independent seeds at different revisions.

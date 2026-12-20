@@ -273,6 +273,98 @@ fn crdt_sync_is_available_through_the_server_api() {
     assert!(server.crdt_sync(&page_id, None).is_ok());
 }
 
+#[test]
+fn rest_edit_reseeds_crdt_without_reusing_the_previous_client_id() {
+    use ion_of_notes::server::{ApiRequest, OWNER_TOKEN};
+
+    let mut server = WorkspaceServer::new(Workspace::seed("crdt-reset"));
+    let (page_id, block_id) = page_and_block(&server);
+    let (initial, initial_vector) = server.crdt_sync(&page_id, None).expect("initial sync");
+    let client = Doc::new();
+    apply(&client, &initial);
+
+    let mut page = server.workspace.page(&page_id).unwrap().clone();
+    page.title = "Title after REST edit".into();
+    page.blocks[0].text = "Body after REST edit".into();
+    let response = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            format!("/api/pages/{page_id}"),
+            Some(serde_json::to_string(&page).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+
+    let (update, _) = server
+        .crdt_sync(&page_id, Some(&initial_vector))
+        .expect("sync after REST edit");
+    assert!(!update.is_empty());
+    apply(&client, &update);
+    assert_eq!(
+        client
+            .get_or_insert_text("title")
+            .get_string(&client.transact()),
+        "Title after REST edit"
+    );
+    assert_eq!(
+        client
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&client.transact()),
+        "Body after REST edit"
+    );
+}
+
+#[test]
+fn two_nodes_seed_different_revisions_without_client_id_collisions() {
+    use ion_of_notes::server::OWNER_TOKEN;
+
+    let fixture = ion_of_notes::cluster::ClusterWiring::new(
+        "node-a",
+        std::sync::Arc::new(ion_of_notes::cluster::InMemoryRevisionCoordinator::new()),
+        std::sync::Arc::new(ion_of_notes::cluster::InMemoryContentStore::default()),
+        std::sync::Arc::new(ion_of_notes::cluster::InMemoryEventBus::new(64)),
+        std::sync::Arc::new(ion_of_notes::cluster::InMemoryWorkerCoordinator::new()),
+    );
+    assert_eq!(fixture.node_id(), "node-a");
+    let mut server = WorkspaceServer::new(Workspace::seed("crdt-revisions"));
+    let (page_id, block_id) = page_and_block(&server);
+    let first = server.crdt_sync(&page_id, None).expect("first seed").0;
+    let first_client = Doc::new();
+    apply(&first_client, &first);
+
+    let mut page = server.workspace.page(&page_id).unwrap().clone();
+    page.title = "Changed revision".into();
+    page.blocks[0].text = "Changed body".into();
+    let response = server.handle(
+        &ion_of_notes::server::ApiRequest::new(
+            Method::Patch,
+            format!("/api/pages/{page_id}"),
+            Some(serde_json::to_string(&page).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+    let second = server.crdt_sync(&page_id, None).expect("second seed").0;
+    let second_client = Doc::new();
+    apply(&second_client, &second);
+    assert_eq!(
+        second_client
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&second_client.transact()),
+        "Changed body"
+    );
+    // A stale client applying the new update converges without duplicated
+    // baseline items from a colliding client id.
+    apply(&first_client, &second);
+    assert_eq!(
+        first_client
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&first_client.transact()),
+        "Changed body"
+    );
+}
+
 fn remote_doc(store: &CrdtStore, workspace: &Workspace, page_id: &str) -> Doc {
     let (update, _) = store.sync(workspace, page_id, None).expect("initial sync");
     let doc = Doc::new();

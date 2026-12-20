@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex};
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 use yrs::{
-    Doc, GetString, Map, MapRef, ReadTxn, StateVector, Text, Transact, TransactionMut, Update,
+    Doc, GetString, Map, MapRef, ReadTxn, StateVector, Text, TextRef, Transact, TransactionMut,
+    Update,
 };
 
 /// A block's position in the page structure CRDT.
@@ -60,7 +61,7 @@ impl CrdtStore {
         let page = workspace
             .page(page_id)
             .ok_or_else(|| format!("page not found: {page_id}"))?;
-        let doc = Doc::with_client_id(seed_client_id(page_id));
+        let doc = Doc::with_client_id(seed_client_id(page_id, workspace.version, page));
         let title = doc.get_or_insert_text("title");
         let texts = crate::crdt_text::collect_text_snapshots(&doc, &page.blocks);
         {
@@ -155,6 +156,46 @@ impl CrdtStore {
         Ok(())
     }
 
+    /// Rebuild one page's CRDT document for a new authoritative snapshot.
+    ///
+    /// When a document already exists, its history is retained in a fresh
+    /// generation document (with a new client id) and the new snapshot is
+    /// applied as text/map replacements. Clients holding the previous document
+    /// therefore receive deletions and insertions and converge on the new text
+    /// instead of merging duplicate baseline operations. Missing documents are
+    /// simply dropped so they seed lazily.
+    pub fn reseed_page(&self, workspace: &Workspace, page_id: &str) -> Result<(), String> {
+        let old = {
+            let mut docs = self.docs.lock_or_log();
+            docs.remove(page_id)
+        };
+        let Some(old) = old else {
+            return Ok(());
+        };
+        let (Some(page), Some(new_doc)) = (
+            workspace.page(page_id),
+            build_generation_doc(&old, workspace, page_id)?,
+        ) else {
+            return Ok(());
+        };
+        replace_page_snapshot(&new_doc, page, workspace)?;
+        self.docs.lock_or_log().insert(page_id.to_string(), new_doc);
+        Ok(())
+    }
+
+    /// Rebuild every existing CRDT document after a whole-workspace replace.
+    pub fn reseed_all(&self, workspace: &Workspace) -> Result<(), String> {
+        let existing: Vec<String> = self.docs.lock_or_log().keys().cloned().collect();
+        for page_id in existing {
+            if workspace.page(&page_id).is_some() {
+                self.reseed_page(workspace, &page_id)?;
+            } else {
+                self.reset_page(&page_id);
+            }
+        }
+        Ok(())
+    }
+
     /// Drop one document so the next sync re-seeds from the page snapshot.
     pub fn reset_page(&self, page_id: &str) {
         self.docs.lock_or_log().remove(page_id);
@@ -166,16 +207,119 @@ impl CrdtStore {
     }
 }
 
-/// Stable seed client id for one page so independently seeded nodes produce
-/// identical baseline operations and merge idempotently.
-fn seed_client_id(page_id: &str) -> u64 {
+/// Build a fresh generation document from an existing document's history.
+/// Returns `None` when the page no longer exists in the workspace.
+fn build_generation_doc(
+    old: &Doc,
+    workspace: &Workspace,
+    page_id: &str,
+) -> Result<Option<Doc>, String> {
+    let Some(page) = workspace.page(page_id) else {
+        return Ok(None);
+    };
+    let generation = seed_client_id(page_id, workspace.version, page);
+    let doc = Doc::with_client_id(generation);
+    let state = {
+        let txn = old.transact();
+        txn.encode_diff_v1(&StateVector::default())
+    };
+    if !state.is_empty() {
+        let update = Update::decode_v1(&state).map_err(|error| error.to_string())?;
+        doc.transact_mut()
+            .apply_update(update)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(Some(doc))
+}
+
+/// Apply a new page snapshot to a generation document using its own fresh
+/// client id: replace text contents and map entries with insert/delete ops.
+fn replace_page_snapshot(doc: &Doc, page: &Page, workspace: &Workspace) -> Result<(), String> {
+    let title = doc.get_or_insert_text("title");
+    let texts = crate::crdt_text::collect_text_snapshots(doc, &page.blocks);
+    let structure = doc.get_or_insert_map("structure");
+    let properties = doc.get_or_insert_map("properties");
+    let rows = doc.get_or_insert_map("rows");
+    let current_title = {
+        let txn = doc.transact();
+        title.get_string(&txn)
+    };
+    let current_texts: Vec<(TextRef, String)> = {
+        let txn = doc.transact();
+        texts
+            .iter()
+            .map(|(_, text, _)| (text.clone(), text.get_string(&txn)))
+            .collect()
+    };
+    let structure_keys: Vec<String> = {
+        let txn = doc.transact();
+        structure
+            .iter(&txn)
+            .map(|(key, _)| key.to_string())
+            .collect()
+    };
+    let property_keys: Vec<String> = {
+        let txn = doc.transact();
+        properties
+            .iter(&txn)
+            .map(|(key, _)| key.to_string())
+            .collect()
+    };
+    let row_keys: Vec<String> = {
+        let txn = doc.transact();
+        rows.iter(&txn).map(|(key, _)| key.to_string()).collect()
+    };
+    let mut txn = doc.transact_mut();
+    if !current_title.is_empty() {
+        title.remove_range(&mut txn, 0, current_title.chars().count() as u32);
+    }
+    if !page.title.is_empty() {
+        title.insert(&mut txn, 0, &page.title);
+    }
+    for ((_, text, value), (_, current)) in texts.iter().zip(current_texts.iter()) {
+        if !current.is_empty() {
+            text.remove_range(&mut txn, 0, current.chars().count() as u32);
+        }
+        if !value.is_empty() {
+            text.insert(&mut txn, 0, value);
+        }
+    }
+    for key in structure_keys {
+        structure.remove(&mut txn, &key);
+    }
+    for key in property_keys {
+        properties.remove(&mut txn, &key);
+    }
+    for key in row_keys {
+        rows.remove(&mut txn, &key);
+    }
+    seed_structure(&structure, &mut txn, &page.blocks, None)?;
+    for (key, property) in &page.properties {
+        let json = serde_json::to_string(property).map_err(|error| error.to_string())?;
+        properties.insert(&mut txn, key.clone(), json);
+    }
+    seed_rows(workspace, &page.id, &rows, &mut txn)?;
+    Ok(())
+}
+
+/// Seed client id for one page generation. The authoritative revision and
+/// snapshot content are part of the identity, so a reset at a changed
+/// revision never reuses the previous document's Yrs client id/clocks.
+fn seed_client_id(page_id: &str, revision: u64, page: &Page) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in b"ion-of-notes-crdt-seed:".iter().chain(page_id.as_bytes()) {
+    let bytes = serde_json::to_vec(page).unwrap_or_default();
+    for byte in b"ion-of-notes-crdt-seed:"
+        .iter()
+        .chain(page_id.as_bytes())
+        .chain(&revision.to_le_bytes())
+        .chain(&bytes)
+    {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    // Yrs client ids are 53-bit values.
-    hash & ((1u64 << 53) - 1)
+    // Yrs client ids are 53-bit non-zero values.
+    let hash = hash & ((1u64 << 53) - 1);
+    if hash == 0 { 1 } else { hash }
 }
 
 /// Seed the structure, property and row maps for one page.

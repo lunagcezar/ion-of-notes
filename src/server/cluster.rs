@@ -163,7 +163,11 @@ impl WorkspaceServer {
     ) -> Result<(), ClusterFailure> {
         match event {
             ClusterEvent::Change { node_id, change } if node_id != local_node => {
-                self.crdt.reset_page(&change.page_id);
+                self.sync_cluster_state()?;
+                if let Err(error) = self.crdt.reseed_page(&self.workspace, &change.page_id) {
+                    tracing::warn!(%error, page_id = %change.page_id, "cluster CRDT reseed failed; dropping document");
+                    self.crdt.reset_page(&change.page_id);
+                }
                 self.realtime.publish_change(change);
             }
             ClusterEvent::Awareness { node_id, awareness } if node_id != local_node => {
@@ -210,7 +214,10 @@ impl WorkspaceServer {
 
     fn recover_cluster_reset(&mut self) -> Result<ClusterEventProgress, ClusterFailure> {
         self.sync_cluster_state()?;
-        self.crdt.reset_all();
+        if let Err(error) = self.crdt.reseed_all(&self.workspace) {
+            tracing::warn!(%error, "cluster reset CRDT reseed failed; dropping documents");
+            self.crdt.reset_all();
+        }
         self.clear_session_caches();
         self.realtime
             .publish_resync("cluster event stream was reset; reload the workspace snapshot");

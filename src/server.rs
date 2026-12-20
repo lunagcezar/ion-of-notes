@@ -1397,11 +1397,16 @@ impl WorkspaceServer {
         } else {
             persist(self)?;
         }
-        // A REST write is the structure source of truth; re-seed the CRDT text
-        // from the new snapshot instead of keeping a divergent document.
+        // A REST write is the structure source of truth; rebuild existing
+        // CRDT documents from the new snapshot with a fresh generation client
+        // id instead of reusing a prior document's client id and clocks.
         if full_snapshot {
-            self.crdt.reset_all();
-        } else {
+            if let Err(error) = self.crdt.reseed_all(&self.workspace) {
+                tracing::warn!(%error, "full workspace CRDT reseed failed; dropping documents");
+                self.crdt.reset_all();
+            }
+        } else if let Err(error) = self.crdt.reseed_page(&self.workspace, page_id) {
+            tracing::warn!(%error, page_id, "page CRDT reseed failed; dropping document");
             self.crdt.reset_page(page_id);
         }
         self.realtime.publish_change(change);
