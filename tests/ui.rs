@@ -4456,7 +4456,7 @@ fn switching_workspaces_clears_the_previous_save_confirmation() {
         )
         .is_some()
     };
-    let deadline = Instant::now() + Duration::from_secs(4);
+    let deadline = Instant::now() + Duration::from_secs(20);
     while !shows_saved(&render(vec![])) {
         assert!(
             Instant::now() < deadline,

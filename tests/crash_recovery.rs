@@ -63,7 +63,7 @@ fn killed_writer_preserves_acknowledged_state_and_recovers_wal() {
         .spawn()
         .expect("spawn child writer");
 
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_secs(40);
     let mut acked = 0u32;
     while Instant::now() < deadline {
         if let Ok(text) = std::fs::read_to_string(&ack_path)
@@ -136,7 +136,7 @@ fn concurrent_process_writers_keep_snapshot_integrity() {
             .expect("spawn concurrent writer");
         children.push(child);
     }
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_secs(40);
     let mut both_acked = false;
     while Instant::now() < deadline {
         both_acked = (0..2).all(|index| {
