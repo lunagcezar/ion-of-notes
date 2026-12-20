@@ -505,6 +505,7 @@ reports so a build is not mistaken for a verified runtime):
 | [446](spec-446-websocket-crdt-capability.md) | Gate WebSocket CRDT updates by capability | implemented | UpdateContent/ReadContent gates before WebSocket CRDT page access with Guest/Member regressions |
 | [447](spec-447-cluster-background-writers.md) | Coordinate background collaboration writers across nodes | implemented | Workspace-guarded background writes, fenced digest/push workers and auth cleanup ordering |
 | [448](spec-448-settings-switch-accessibility.md) | Localize Settings switch accessibility labels | implemented | Localized switch WidgetInfo labels and single-boundary setting_row copy |
+| [449](spec-449-tenth-review-ledger.md) | Record the tenth-review ledger and current status | implemented | R10 ledger, latest status through 449 and derived docs checks |
 
 ## 3. Work status
 
@@ -528,7 +529,7 @@ reports so a build is not mistaken for a verified runtime):
 | Production auth / WebSocket / PostgreSQL / multi-node | ADR-003 / ADR-023 | **Implemented:** sessions/SQLite (039, 152), WebSocket/CRDT (040, 042, 043, 044), shared limits (041), optional PostgreSQL/Redis (137), and the multi-node coordination foundation (401-418) with fail-closed validation, revision leases, shared content, event distribution, worker fencing and cross-node CRDT/auth sync |
 | Specs 347-419 | spec/README.md | **Implemented:** email, media/video, web UI, Android build, credentials, webhooks, storage adapters, benchmarks, services, DTO/view narrowing, media lifecycle, documentation/error reconciliation and the seventh-review fixes through 419 |
 | Web UI strategy | ADR-020 / spec 353 | **Decided:** DOM `/app` over shared contracts; no egui-WASM |
-| Specs 420-443 | spec/README.md | **Implemented:** canonical architecture/documentation inventory, hardened bundle markers, eighth-review ordered durable cluster publication/recovery/failure classification, Android locale, video, editor, touch-scroll and network runtime verification, and ninth-review CRDT seed generation, cluster-safe collaboration/WebSocket authorization, pre-auth upload buffering, honest local backend resolution, settings localization and review ledgers |
+| Specs 420-449 | spec/README.md | **Implemented:** canonical architecture/documentation inventory, hardened bundle markers, eighth-review ordered durable cluster publication/recovery/failure classification, Android locale, video, editor, touch-scroll and network runtime verification, and ninth-review CRDT seed generation, cluster-safe collaboration/WebSocket authorization, pre-auth upload buffering, honest local backend resolution, settings localization review ledgers and tenth-review CRDT Unicode/catch-up, WS capability, cluster background writer, switch accessibility fixes and R10 ledger |
 
 ## 4. Spec template
 

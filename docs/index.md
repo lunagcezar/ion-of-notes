@@ -18,9 +18,10 @@ in what order, and which document is the source of truth for each concern.
 
 ## Current status (2026-12-20)
 
-- **Specs:** `spec-001` .. `spec-443` exist; 001-408 are implemented except
+- **Specs:** `spec-001` .. `spec-449` exist; 001-408 are implemented except
   `spec-007` (retired), and the seventh-review specs 409-421, eighth-review
-  specs 422-436 and ninth-review specs 437-443 are implemented. The 347-443 pass covers provider-neutral email, password reset,
+  specs 422-436, ninth-review specs 437-443 and tenth-review specs 444-449
+  are implemented. The 347-449 pass covers provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
   history, crash recovery, scheduled benchmarks, incremental JSON history,
@@ -32,8 +33,11 @@ in what order, and which document is the source of truth for each concern.
   operation errors, documentation/readiness consistency, cluster publication
   and recovery hardening, CRDT generation seeding, pre-auth upload buffering,
   honest local backend resolution, settings localization and the eighth/ninth
-  review ledgers. `spec-016` remains a tracking plan with B3 blocked and the
-  other tracks complete. The earlier passes cover
+  review ledgers, Unicode-safe Yrs reseeding/editing, ordered cluster
+  Change/CrdtUpdate replay, WebSocket CRDT capabilities, guarded background
+  writers, localized switch accessibility and the tenth-review ledger.
+  `spec-016` remains a tracking plan with B3 blocked and the other tracks
+  complete. The earlier passes cover
   personal/account/workspace/people settings, spellchecking, localization
   formats, calendar/mobile browser preferences, browser push, Resend digests
   and page updates, workspace import, desktop navigation/covers/controls,

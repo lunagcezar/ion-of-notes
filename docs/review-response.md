@@ -300,6 +300,16 @@ behavior is added to other composite menus.
 | R9-06 | Account and Notifications settings contained hardcoded English copy | Fixed | [Spec 442](../spec/spec-442-settings-localization.md) | `tests/i18n.rs` catalog/literal guard; `tests/ui.rs` layout regression | Other settings pages remain incremental localization candidates. |
 | R9-07 | Review-response ledgers stopped at R7 and status documents drifted | Fixed | [Spec 443](../spec/spec-443-eighth-review-ledger.md) | `tests/docs.rs` R8/R9 ledger, spec-index status and latest-range checks; this document | Historical review sections remain dated records. |
 
+## Tenth comprehensive review (R10-01 through R10-05)
+
+| ID | Finding | Status | Spec | Evidence | Residual risk |
+| --- | --- | --- | --- | --- | --- |
+| R10-01 | Yrs text ranges used character counts as UTF-8 byte offsets for reseeding and desktop edits | Fixed | [Spec 444](../spec/spec-444-crdt-unicode-offsets.md) | `tests/crdt.rs` non-ASCII/emoji REST reseed convergence; `tests/ui_crdt.rs` Unicode insert/replace/delete projection | Very large single-document interactions still follow Yrs's in-memory model. |
+| R10-02 | A paused node replayed a remote REST Change snapshot and later CrdtUpdate out of order; lazy seeds reused generation client ids | Fixed | [Spec 445](../spec/spec-445-cluster-change-replay-order.md) | `tests/cluster.rs` paused catch-up Change+CrdtUpdate state-vector and baseline-client convergence; `tests/crdt.rs` lazy/generation client-id separation | Clients reconnecting with a stale pre-generation CRDT document should reload the page rather than merge indefinitely offline state. |
+| R10-03 | WebSocket CRDT updates skipped the UpdateContent capability required by HTTP | Fixed | [Spec 446](../spec/spec-446-websocket-crdt-capability.md) | `tests/realtime.rs` Guest Edit-share rejection over HTTP/WS and Member success; `tests/cluster.rs` WS lease/revocation regressions | ReadContent/UpdateContent are role-level; per-page grants remain the second gate. |
+| R10-04 | Background digest, browser-push cleanup and webhook writers bypassed workspace leases/reload and digest/push workers lacked fencing | Fixed | [Spec 447](../spec/spec-447-cluster-background-writers.md) | `tests/cluster.rs` stale-node digest claim preserves concurrent removal/share and single delivery; worker lease owner/release assertions; failed removal keeps auth session | External PostgreSQL/Redis cluster deployment remains an opt-in operational gate. |
+| R10-05 | Settings switches exposed raw English accessible names and descriptions were translated twice | Fixed | [Spec 448](../spec/spec-448-settings-switch-accessibility.md) | `tests/visual_matrix.rs` localized switch labels in en/pt-BR/eo; `tests/i18n.rs` single-boundary source-key catalog tests | Other composite controls should keep accessible labels localized as they are added. |
+
 ## Consolidated findings ledger
 
 Historical findings are not silently pending after completion and completed
@@ -316,6 +326,7 @@ items keep their residual limitations visible.
 | 7 | 2026-12-19 | R7-01 through R7-13 | fixed | specs 409-421 | External multi-node runtime gate remains documented in `multi-node.md`. |
 | 8 | 2026-12-19 at `b12b2df` | R8-01 through R8-07 | fixed and verified | specs 422-436 | Production PostgreSQL/Redis cluster rehearsal and Android physical-device checks remain pending. |
 | 9 | 2026-12-20 | R9-01 through R9-07 | fixed | specs 437-443 | Incremental localization and production multi-node operational gates remain tracked. |
+| 10 | 2026-12-20 | R10-01 through R10-05 | fixed | specs 444-449 | Stale client CRDT reload guidance and external multi-node operational rehearsal remain documented limitations. |
 
 ### Fourth review at 808b987 (specs 277-290)
 
