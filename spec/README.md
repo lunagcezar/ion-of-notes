@@ -35,6 +35,19 @@ Status vocabulary:
 | **blocked** | Cannot proceed without a new decision or external input |
 | **backlog** | Recorded in `docs/backlog.md`; no spec number assigned until work starts |
 
+Readiness vocabulary (spec-395; use these words in status documents and
+reports so a build is not mistaken for a verified runtime):
+
+| Readiness | Meaning |
+| --------- | ------- |
+| **Designed** | Accepted plan or ADR; no implementation claim |
+| **Implemented** | Source code and automated integration tests exist and pass |
+| **Build verified** | Compilation, packaging or signing was exercised on a target toolchain |
+| **Integration verified** | Automated tests exercise the feature through its public seams |
+| **Runtime verified** | The real target runtime or emulator was exercised |
+| **Operationally verified** | Deployment, recovery or upgrade was exercised end to end |
+| **Deferred** | Deliberately excluded from the present scope |
+
 ## 2. Index
 
 | Spec | Title | Status | Notes |
@@ -223,7 +236,7 @@ Status vocabulary:
 | [182](spec-182-comment-persistence-and-frame-cost.md) | Comment persistence, frame cost and shared surfaces | implemented | State API, worker writes, cached projection, interval sweep, shared components |
 | [183](spec-183-anchor-rebase-block-undo-and-async-persistence.md) | Anchor rebasing, block undo and background local persistence | implemented | TextEdit mapping, focused-block undo, async store worker |
 
-### Recent specs (184-290; 287 not assigned)
+### Recent specs (184-290)
 
 | Spec | Title | Status | Notes |
 | ---- | ----- | ------ | ----- |
@@ -330,9 +343,42 @@ Status vocabulary:
 | [284](spec-284-recovery-localization-and-shared-controls.md) | Localize recovery operations and share recovery controls | implemented | See `CHANGELOG.md` and the spec |
 | [285](spec-285-history-save-path-benchmark.md) | Measure retained history through real persistence adapters | implemented | See `CHANGELOG.md` and the spec |
 | [286](spec-286-incremental-version-storage.md) | Store SQLite page versions incrementally | implemented | See `CHANGELOG.md` and the spec |
+| [287](spec-287-websocket-collaboration-benchmark.md) | WebSocket collaboration benchmark | implemented | Two editors, up to 25 subscribers, resume and live allocation observation |
 | [288](spec-288-platform-release-privacy-tests.md) | Exercise platform-specific session privacy in the release gate | implemented | See `CHANGELOG.md` and the spec |
 | [289](spec-289-recovery-interaction-visual-matrix.md) | Expand the visual matrix to recovery and interaction flows | implemented | See `CHANGELOG.md` and the spec |
 | [290](spec-290-review-and-performance-docs-consolidation.md) | Consolidate review history and performance results | implemented | See `CHANGELOG.md` and the spec |
+| [291](spec-291-immutable-sqlite-history.md) | Immutable SQLite history revisions | implemented | Reject conflicting/duplicate revisions; preserve identical retries |
+| [292](spec-292-transactional-sqlite-history-reads.md) | Transactional SQLite history reads | implemented | Metadata and history from one read transaction |
+| [293](spec-293-collaboration-storage-contract.md) | Collaboration storage contract | implemented | Shared immutable history contract across JSON, SQLite and PostgreSQL |
+| [294](spec-294-history-migration-and-rollback.md) | History migration and rollback | implemented | Preserve legacy history on conflict; verify rollback and reopen |
+| [295](spec-295-history-save-scaling-benchmark.md) | History save scaling benchmark | implemented | SQLite save latency at four retained history sizes |
+| [296](spec-296-sqlite-history-deltas.md) | SQLite history deltas | implemented | Apply verified deltas after commit; reconcile other connections |
+| [297](spec-297-json-sqlite-save-comparison.md) | JSON/SQLite save comparison | implemented | Compare adapters with same retained-history fixture |
+| [298](spec-298-departure-readiness-contract.md) | Departure readiness contract | implemented | One readiness interface for transitions |
+| [299](spec-299-desktop-component-contracts.md) | Desktop component contracts | implemented | Layout, interaction, accessibility and localization contracts |
+| [300](spec-300-desktop-visual-audit.md) | Desktop visual audit | implemented | Matrix audit and localized People role labels |
+| [301](spec-301-workspace-switcher-identity.md) | Workspace switcher identity | implemented | Displayed workspace name and icon in switcher |
+| [302](spec-302-desktop-keyboard-navigation.md) | Desktop keyboard navigation | implemented | Sidebar controls first in keyboard traversal; focus/tooltips |
+| [303](spec-303-nested-page-actions.md) | Nested page actions | implemented | Parent actions stay open across nested submenus |
+| [304](spec-304-workspace-icon-picker.md) | Workspace icon picker | implemented | Reuse emoji/upload picker for workspace creation/rename |
+| [305](spec-305-project-agpl-license.md) | Project AGPL license | implemented | GNU AGPL v3 license and packaged releases |
+| [306](spec-306-bundled-hunspell-dictionaries.md) | Bundled Hunspell dictionaries | implemented | 54 versioned dictionaries with licenses |
+| [307](spec-307-linux-desktop-build.md) | Linux desktop build | implemented | Native Linux build and dictionary installation documented/verified |
+| [308](spec-308-block-handle-actions.md) | Block handle actions | implemented | Block actions from drag handle or Ctrl+/ |
+| [309](spec-309-external-store-container.md) | External store container | implemented | Optional Compose PostgreSQL/Redis configuration |
+| [310](spec-310-first-run-connection-choice.md) | First-run connection choice | implemented | Local, anonymous or self-hosted first launch |
+| [311](spec-311-image-blocks.md) | Image blocks | implemented | Drop and resize images in document blocks |
+| [312](spec-312-image-actions-and-viewer.md) | Image actions and viewer | implemented | Captions, comments, crop, download, zoom and pan |
+| [313](spec-313-native-image-drop.md) | Native image drop | implemented | Drop without pointer position |
+| [314](spec-314-desktop-notifications.md) | Desktop notifications | implemented | Editor feedback notifications and retry actions |
+| [315](spec-315-block-action-menu.md) | Block action menu | implemented | Searchable block actions, colors and full-row highlight |
+| [316](spec-316-local-link-previews.md) | Local link previews | implemented | Workspace link previews; external addresses only |
+| [317](spec-317-workspace-logout.md) | Workspace logout | implemented | Return to sign-in and revoke remote sessions in background |
+| [318](spec-318-image-drop-placement.md) | Image drop placement | implemented | Preview drop boundaries and insertion slot |
+| [319](spec-319-image-action-menu.md) | Image action menu | implemented | Search actions, discussions, move/delete image blocks |
+| [320](spec-320-empty-block-range-selection.md) | Empty block range selection | implemented | Highlight empty blocks in drag selection and delete with Backspace |
+| [321](spec-321-sign-in-popup-flow.md) | Sign-in popup flow | implemented | Sign-in popup after logout and self-hosted choice |
+| [322](spec-322-deep-review-skill.md) | Deep code review skill | implemented | Standard review report format and skill |
 | [323](spec-323-gitlab-quality-and-security.md) | Restore the GitLab quality and security jobs | implemented | See `CHANGELOG.md` and the spec |
 | [324](spec-324-rustsec-dependency-maintenance.md) | Clear the remaining RustSec dependency warnings | implemented | Strict audit and dependency compatibility checks |
 | [325](spec-325-current-toolchain-app-rename-and-prompt-visual-review.md) | Current Rust toolchain, app rename and prompt visual review | implemented | Rust 1.100.1, `IonOfNotesApp` and documentation cleanup |
@@ -387,7 +433,7 @@ Status vocabulary:
 | [374](spec-374-extract-auth-and-webhook-services.md) | Extract AuthService and WebhookService from WorkspaceServer | implemented | Behavior-preserving service extraction |
 | [375](spec-375-domain-events-remaining-families.md) | Route remaining mutation families through DomainEvent | implemented | Page move/properties and database lifecycle event coverage |
 | [376](spec-376-dto-domain-separation.md) | DTO/domain separation for page, database, view, file and user | implemented | User DTO family moved to model/dto with stable re-exports |
-| [377](spec-377-narrow-render-view-models.md) | Narrow renderer view models for sidebar, content and chrome | implemented | Chrome view model slice (sidebar/content pending) |
+| [377](spec-377-narrow-render-view-models.md) | Narrow renderer view models for sidebar, content and chrome | implemented | Chrome, sidebar and content narrow view structs |
 | [378](spec-378-remove-legacy-serve-once-parser.md) | Remove the legacy serve_once HTTP/1.1 parser | implemented | `serve_once` removed; Axum serves listeners; parser helpers retained as test support |
 | [379](spec-379-documentation-status-reconciliation.md) | Documentation status reconciliation | implemented | Fix stale ranges, counts, backlog and statuses |
 | [380](spec-380-concurrent-sqlite-initialization.md) | Concurrent SQLite initialization | implemented | Bounded WAL setup and cross-process migration coordination |
@@ -405,6 +451,7 @@ Status vocabulary:
 | [392](spec-392-tail-latency-and-lock-duration-measurements.md) | Tail latency and lock-duration measurements | implemented | Correlated request, wait and hold reports across operation scenarios |
 | [393](spec-393-behavioral-client-ui-boundaries.md) | Behavioral client and UI boundaries | implemented | Detached remote helpers at the composition root and boundary regressions |
 | [394](spec-394-contextual-application-errors.md) | Contextual application error reporting | implemented | Backup/restore error phases and categories plus staging phase errors |
+| [395](spec-395-documentation-consistency.md) | Specification and architecture documentation consistency | implemented | Complete spec index, readiness vocabulary and docs drift regression |
 
 ## 3. Work status
 
@@ -426,10 +473,10 @@ Status vocabulary:
 | Send or remove the invite message | spec-023 follow-up | Add `message` to `MemberDraft` or drop the UI field |
 | Block-anchored inline comments | spec-026 follow-up | **Implemented:** anchored threads and per-block lists (specs 131, 136, 171-182) |
 | Production auth / WebSocket / PostgreSQL | ADR-003 | **Implemented:** sessions/SQLite (039, 152), WebSocket/CRDT (040, 042, 043, 044), shared limits (041), optional PostgreSQL/Redis (137); multi-node fan-out remains out of scope |
-| Pending plan specs | specs 347–379 | **Plan:** created 2026-12-19; implementation pending |
+| Specs 347-394 | spec/README.md | **Implemented:** email, media/video, web UI, Android build, credentials, webhooks, storage adapters, benchmarks, services, DTO/view narrowing, media lifecycle and documentation/error reconciliation |
 | Web UI strategy | ADR-020 / spec 353 | **Decided:** DOM `/app` over shared contracts; no egui-WASM |
-| Android build evaluation | spec 361 | **Plan:** eframe/egui NDK spike; Android SDK available locally |
-| Multi-node fan-out | roadmap | **Deferred:** group excluded from specs 347–379 pending detailed specs |
+| Android build evaluation | spec 361 | **Build verified:** eframe/egui NDK APKs for arm64-v8a and x86_64 build, package and pass signature verification; **Runtime verified** pending emulator/device smoke |
+| Multi-node fan-out | roadmap | **Deferred:** single-process realtime and workspace coordination remain; multi-node consistency is tracked separately from specs 347-394 |
 
 ## 4. Spec template
 

@@ -184,3 +184,101 @@ fn documentation_links_tables_and_mermaid_are_consistent() {
         issues.join("\n")
     );
 }
+
+#[test]
+fn specification_status_and_readiness_documents_are_consistent() {
+    let spec_dir = root().join("spec");
+    let mut specs = Vec::new();
+    for entry in fs::read_dir(&spec_dir).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().to_string();
+        if !name.starts_with("spec-") || !name.ends_with(".md") {
+            continue;
+        }
+        let number: u32 = name["spec-".len()..]
+            .split('-')
+            .next()
+            .expect("spec number")
+            .parse()
+            .expect("numeric spec number");
+        specs.push((number, name));
+    }
+    assert!(!specs.is_empty(), "no specification files found");
+    let latest = specs.iter().map(|(number, _)| *number).max().unwrap();
+    let index = fs::read_to_string(spec_dir.join("README.md")).unwrap();
+    for (_, name) in &specs {
+        assert!(
+            index.contains(&format!("]({name})")),
+            "spec/README.md does not index {name}"
+        );
+    }
+    for line in index
+        .lines()
+        .filter(|line| line.trim_start().starts_with("| ["))
+    {
+        let cells: Vec<&str> = line.split('|').collect();
+        if cells.len() < 4 {
+            continue;
+        }
+        let status = cells[3]
+            .trim()
+            .trim_matches('*')
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        assert!(
+            matches!(
+                status.as_str(),
+                "implemented" | "retired" | "plan" | "in" | "blocked" | "backlog"
+            ),
+            "unrecognized spec index status in line: {line}"
+        );
+    }
+    for stale in [
+        "Pending plan specs",
+        "implementation pending",
+        "Chrome view model slice (sidebar/content pending)",
+    ] {
+        assert!(
+            !index.contains(stale),
+            "spec/README.md still contains stale status text: {stale}"
+        );
+    }
+    for readiness in [
+        "Designed",
+        "Implemented",
+        "Build verified",
+        "Integration verified",
+        "Runtime verified",
+        "Operationally verified",
+        "Deferred",
+    ] {
+        assert!(
+            index.contains(readiness),
+            "spec/README.md is missing readiness vocabulary: {readiness}"
+        );
+    }
+    let agents = fs::read_to_string(root().join("AGENTS.md")).unwrap();
+    for removed in ["legacy loopback HTTP/1.1 parser/formatter", "serve_once"] {
+        assert!(
+            !agents.contains(removed),
+            "AGENTS.md still describes a removed component: {removed}"
+        );
+    }
+    let docs_index = fs::read_to_string(root().join("docs/index.md")).unwrap();
+    let marker = "spec-001` .. `spec-";
+    let start = docs_index
+        .find(marker)
+        .expect("docs/index.md current spec range")
+        + marker.len();
+    let claimed: u32 = docs_index[start..]
+        .split('`')
+        .next()
+        .expect("range end")
+        .parse()
+        .expect("numeric range end");
+    assert_eq!(
+        claimed, latest,
+        "docs/index.md current spec range ends at spec-{claimed}, latest file is spec-{latest}"
+    );
+}

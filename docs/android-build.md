@@ -19,6 +19,19 @@ re-organized after a dedicated study.
   landscape support and pass `apksigner verify`. No system image/AVD is
   installed yet, so emulator/device runtime smoke is still pending.
 
+## Readiness status
+
+Using the repository readiness vocabulary (`spec/README.md`):
+
+| Level | Status | Evidence |
+| ----- | ------ | -------- |
+| Designed | Complete | [ADR-022](adr-022-android-eframe-spike.md) |
+| Implemented | Complete | `scripts/build-android.ps1`, `android/AndroidManifest.xml`, `src/android.rs` |
+| Build verified | Complete | Signed debug APKs built for `arm64-v8a` and `x86_64`; `apksigner verify` passed |
+| Integration verified | Partial | Desktop/shared unit and integration suites cover reusable boundaries; Android-specific runtime integration is pending |
+| Runtime verified | Pending | Requires an installed emulator image or device launch, first frame, editing and restart checks |
+| Operationally verified | Pending | Requires device lifecycle, storage and network recovery checks |
+
 ## Build
 
 ```powershell
