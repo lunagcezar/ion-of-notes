@@ -150,6 +150,34 @@ fn android_lifecycle_policy_requires_flush_before_background_or_termination() {
 }
 
 #[test]
+fn android_release_readiness_matrix_keeps_runtime_pending_honest() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let matrix = std::fs::read_to_string(root.join("docs/android-release-readiness.md")).unwrap();
+    for phrase in ["Build verified", "Runtime verified", "Pending"] {
+        assert!(
+            matrix.contains(phrase),
+            "readiness matrix is missing {phrase}"
+        );
+    }
+    for row in [
+        "4 | Emulator launch and first frame",
+        "5 | Editing and persistence after restart",
+        "6 | Lifecycle pause/resume and recovery",
+        "7 | Touch, soft keyboard, accessibility and density on device",
+        "8 | Real-device validation and release approval",
+    ] {
+        assert!(
+            matrix.contains(row),
+            "readiness matrix is missing row: {row}"
+        );
+    }
+    assert!(matrix.contains("Not release ready for Android runtime claims."));
+    assert!(!matrix.contains("Runtime verified** | Complete"));
+    let build = std::fs::read_to_string(root.join("docs/android-build.md")).unwrap();
+    assert!(build.contains("android-release-readiness.md"));
+}
+
+#[test]
 fn android_profile_recovers_after_session_reopen() {
     use ion_of_notes::app::DesktopApi;
     use ion_of_notes::app::desktop_session::DesktopSession;

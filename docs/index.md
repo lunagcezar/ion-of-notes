@@ -18,8 +18,8 @@ in what order, and which document is the source of truth for each concern.
 
 ## Current status (2026-12-19)
 
-- **Specs:** `spec-001` .. `spec-399` are implemented except `spec-007`
-  (retired). The 347-399 pass covers provider-neutral email, password reset,
+- **Specs:** `spec-001` .. `spec-400` are implemented except `spec-007`
+  (retired). The 347-400 pass covers provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
   history, crash recovery, scheduled benchmarks, incremental JSON history,
@@ -53,7 +53,8 @@ in what order, and which document is the source of truth for each concern.
   desktop layout; phone adaptation deferred) is **Build verified**: signed
   debug APKs for `arm64-v8a` and `x86_64` build and pass signature
   verification via `scripts/build-android.ps1`; **Runtime verified** remains
-  pending an installed system image/AVD. See `docs/android-build.md`.
+  pending an installed system image/AVD. See `docs/android-build.md` and the
+  [Android release readiness matrix](android-release-readiness.md).
 - **Deployment:** `ion-of-notes-server` builds without the desktop stack;
   `Dockerfile`, `compose.yml`, `compose.prod.yml` (Caddy TLS) and the optional
   email/browser-push configuration run it with the `ion-data` volume, loopback

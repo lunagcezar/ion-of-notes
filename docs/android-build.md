@@ -32,6 +32,9 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Runtime verified | Pending | Requires an installed emulator image or device launch, first frame, editing and restart checks |
 | Operationally verified | Pending | Requires device lifecycle, storage and network recovery checks |
 
+See [Android release readiness](android-release-readiness.md) for the full
+level-by-level matrix and current release decision.
+
 ## Build
 
 ```powershell

@@ -456,6 +456,7 @@ reports so a build is not mistaken for a verified runtime):
 | [397](spec-397-android-lifecycle-recovery.md) | Android lifecycle and persistence recovery | implemented | Lifecycle flush policy and profile reopen/corruption recovery regressions |
 | [398](spec-398-platform-capabilities.md) | Platform capabilities and native integration | implemented | Shared capability matrix and capability-guarded native adapters |
 | [399](spec-399-android-touch-keyboard-accessibility-density.md) | Android touch, keyboard, accessibility and density verification | implemented | Tablet density visual matrix, named accessibility actions and shortcut check |
+| [400](spec-400-android-release-readiness.md) | Android release readiness matrix | implemented | Level-by-level matrix with honest pending runtime/device gates |
 
 ## 3. Work status
 
