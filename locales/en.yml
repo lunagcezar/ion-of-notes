@@ -732,6 +732,8 @@ en:
   ui_saving_imported_pages: "Saving imported pages…"
   ui_changing_workspace: "Changing workspace…"
   ui_the_import_worker_stopped_unexpectedly: "The import worker stopped unexpectedly."
+  ui_the_account_worker_stopped: "The account worker stopped."
+  ui_the_remote_account_operation_could_not_start: "The remote account operation could not start."
   ui_workspace_catalog_changes_require_a_local_profile: "Workspace catalog changes require a local profile."
   ui_the_selected_workspace_is_no_longer_in_the_catalog: "The selected workspace is no longer in the catalog."
   ui_the_workspace_cannot_be_removed_from_the_catalog: "The workspace cannot be removed from the catalog."

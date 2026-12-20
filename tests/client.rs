@@ -353,8 +353,10 @@ fn typed_video_download_validates_ids_and_forwards_the_bearer_token() {
     use ion_of_notes::client::MediaTransport;
     use std::sync::{Arc, Mutex};
 
+    type CallLog = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
     struct RecordingMedia {
-        calls: Arc<Mutex<Vec<(String, Option<String>)>>>,
+        calls: CallLog,
     }
 
     impl RequestTransport for RecordingMedia {

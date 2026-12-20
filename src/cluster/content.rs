@@ -14,9 +14,11 @@ pub trait ContentStore: Send + Sync {
     fn list(&self, workspace_id: &str) -> io::Result<Vec<String>>;
 }
 
+type ObjectMap = BTreeMap<(String, String), Vec<u8>>;
+
 #[derive(Clone, Default)]
 pub struct InMemoryContentStore {
-    objects: Arc<Mutex<BTreeMap<(String, String), Vec<u8>>>>,
+    objects: Arc<Mutex<ObjectMap>>,
 }
 
 impl ContentStore for InMemoryContentStore {
