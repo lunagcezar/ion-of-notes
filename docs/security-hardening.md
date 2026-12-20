@@ -181,8 +181,9 @@ logs, traces or browser history.
   verification and self-service reset tokens are not implemented.
 - Remote clients require HTTPS/WSS outside loopback; plaintext is accepted only
   for localhost/127.0.0.1/::1.
-- Uploads have a 2 MiB per-file limit, a 1 GiB workspace quota, a 64-pending cap
-  and expired/orphan cleanup; `/metrics` exposes usage.
+- Uploads have a 5 MB per-file limit (video uses the 50 MiB shared media
+  policy), a 1 GiB workspace quota, a 64-pending cap and expired/orphan
+  cleanup; `/metrics` exposes usage.
 - Recovered mutex poisoning is logged and counted in
   `ion_of_notes_poisoned_locks_total`.
 - The browser UI is served from the same origin with a strict CSP; it uses

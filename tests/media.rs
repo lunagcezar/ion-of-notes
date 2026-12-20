@@ -372,6 +372,36 @@ fn media_upload_requires_auth_validates_and_stores_workspace_assets() {
 }
 
 #[test]
+fn local_video_upload_accepts_real_sized_files_above_attachment_limits() {
+    let mut server = server_with_account();
+    server.use_uploads_dir(common::temp_dir("local-sized-video"));
+    let token = login(&mut server);
+    let mut video = vec![0u8; 3 * 1024 * 1024];
+    let header = b"\x00\x00\x00\x18ftypisom\x00\x00";
+    video[..header.len()].copy_from_slice(header);
+    let response = server.handle(&media_request(
+        &token,
+        "/api/v2/media/video?page_id=p-home",
+        &video,
+    ));
+    assert_eq!(response.status, 201, "{}", response.body);
+    let data: serde_json::Value = common::data(&response);
+    let id = data["id"].as_str().unwrap();
+    assert_eq!(server.read_video_blob(id).unwrap(), video);
+    let _ = std::fs::remove_dir_all(server.uploads_dir());
+}
+
+#[test]
+fn video_validation_enforces_the_shared_five_megabyte_image_and_fifty_megabyte_video_limits() {
+    assert_eq!(ion_of_notes::media::MAX_ATTACHMENT_BYTES, 5 * 1024 * 1024);
+    assert_eq!(ion_of_notes::media::MAX_VIDEO_BYTES, 50 * 1024 * 1024);
+    let mut oversized = vec![0u8; ion_of_notes::media::MAX_VIDEO_BYTES + 1];
+    oversized[4..8].copy_from_slice(b"ftyp");
+    oversized[8..12].copy_from_slice(b"isom");
+    assert!(validate_video(&oversized).is_err());
+}
+
+#[test]
 fn rejected_or_failed_media_staging_leaves_no_files() {
     use ion_of_notes::media::MAX_VIDEO_BYTES;
 

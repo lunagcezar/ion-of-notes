@@ -3,7 +3,7 @@ use std::path::Path;
 
 /// Largest comment attachment accepted before reading it into memory. The
 /// workspace bot limit is the same value (spec-182).
-pub const MAX_COMMENT_ATTACHMENT_BYTES: u64 = 5_242_880;
+pub const MAX_COMMENT_ATTACHMENT_BYTES: u64 = crate::media::MAX_ATTACHMENT_BYTES;
 
 /// Upload one local file and return the attachment input for a comment.
 ///

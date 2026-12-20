@@ -223,7 +223,7 @@ impl WorkspaceServer {
             );
             let _ = title;
             let id = format!("media-video-{}", uuid::Uuid::new_v4());
-            if let Err(error) = self.store_upload_content(&id, &validated.data) {
+            if let Err(error) = self.store_video_content(&id, &validated.data) {
                 let status = match error.kind() {
                     std::io::ErrorKind::InvalidInput | std::io::ErrorKind::StorageFull => 400,
                     _ => 500,

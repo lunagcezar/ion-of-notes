@@ -267,6 +267,21 @@ async fn snapshot_reads_are_projections_for_a_member() {
 }
 
 #[tokio::test]
+async fn binary_upload_routes_reject_bodies_above_their_media_limit() {
+    let app = router(server());
+    let oversized_image = vec![0u8; ion_of_notes::media::MAX_BYTES + 1];
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/v2/media?page_id=p-home")
+        .header("ion-of-notes-version", API_VERSION)
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .body(Body::from(oversized_image))
+        .unwrap();
+    let (status, _, _) = send(&app, request).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
 async fn v2_requires_version_then_resolves_the_local_owner() {
     let app = router(server());
 

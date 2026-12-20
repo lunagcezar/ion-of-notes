@@ -82,6 +82,32 @@ async fn typed_media_client_reads_the_same_binary_data_locally_and_over_http() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_multi_megabyte_video_upload_roundtrips_over_http() {
+    const SIZE: usize = 3 * 1024 * 1024;
+    let directory = common::temp_dir("remote-large-video");
+    let mut server = WorkspaceServer::new(Workspace::seed("large video test"));
+    server.use_uploads_dir(directory.clone());
+    let (base, handle) = start_server(server).await;
+    let uploaded = tokio::task::spawn_blocking(move || {
+        let mut client = remote_client(&base);
+        let mut video = vec![0u8; SIZE];
+        let header = b"\x00\x00\x00\x18ftypisom\x00\x00";
+        video[..header.len()].copy_from_slice(header);
+        let upload = client
+            .upload_video_v2(&video, Some("p-home"))
+            .expect("large remote video upload");
+        assert_eq!(upload.size, SIZE);
+        assert_eq!(client.download_video(&upload.id).expect("download"), video);
+        upload.id
+    })
+    .await
+    .unwrap();
+    assert!(uploaded.starts_with("media-video-"));
+    handle.abort();
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn typed_media_client_rejects_an_unexpected_success_payload() {
     let app = axum::Router::new().route(
         "/api/v2/media/blob/{id}",

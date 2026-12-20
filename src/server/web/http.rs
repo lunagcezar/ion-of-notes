@@ -154,20 +154,6 @@ pub(super) async fn media_blob(
 pub(super) async fn handle(State(state): State<AppState>, request: Request) -> Response {
     state.requests.fetch_add(1, Ordering::Relaxed);
     let (parts, body) = request.into_parts();
-    let peer = parts
-        .extensions
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(addr)| *addr);
-    let bytes = match axum::body::to_bytes(body, MAX_BODY_BYTES).await {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            return plain_error(StatusCode::PAYLOAD_TOO_LARGE, "request body is too large");
-        }
-    };
-    let body_bytes = (!bytes.is_empty()).then(|| bytes.to_vec());
-    let body = body_bytes
-        .as_ref()
-        .map(|bytes| String::from_utf8_lossy(bytes).into_owned());
     let Some(method) = api_method(parts.method.as_str()) else {
         return plain_error(StatusCode::METHOD_NOT_ALLOWED, "unsupported method");
     };
@@ -177,6 +163,30 @@ pub(super) async fn handle(State(state): State<AppState>, request: Request) -> R
         .map(|path| path.as_str())
         .unwrap_or("/")
         .to_string();
+    let binary_upload = method == Method::Post && crate::server::limits::is_binary_upload(&path);
+    let limit = if binary_upload {
+        crate::server::limits::binary_body_limit(&path)
+    } else {
+        MAX_BODY_BYTES
+    };
+    let peer = parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(addr)| *addr);
+    let bytes = match axum::body::to_bytes(body, limit).await {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return plain_error(StatusCode::PAYLOAD_TOO_LARGE, "request body is too large");
+        }
+    };
+    let body_bytes = (!bytes.is_empty()).then(|| bytes.to_vec());
+    let body = if binary_upload {
+        None
+    } else {
+        body_bytes
+            .as_ref()
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+    };
     let headers: BTreeMap<String, String> = parts
         .headers
         .iter()

@@ -15,6 +15,8 @@ use zenpixels_convert::PixelConvertExt as _;
 use crate::model::{ImageAsset, ImageAssetKind, Workspace};
 
 pub const MAX_BYTES: usize = 5 * 1024 * 1024;
+/// Largest non-video attachment accepted by file-upload endpoints.
+pub const MAX_ATTACHMENT_BYTES: u64 = 5 * 1024 * 1024;
 pub const MAX_DIMENSION: u32 = 2048;
 pub const EMOJI_DIMENSION: u32 = 256;
 pub const WEBP_QUALITY: u8 = 90;

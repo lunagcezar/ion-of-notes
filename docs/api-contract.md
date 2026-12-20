@@ -381,8 +381,10 @@ v1 routes stay stable.
 - Responses carry `Content-Type: application/json; charset=utf-8`,
   `X-Request-Id` when the core produced one, and `Retry-After` for
   `429`/`503`/`529` from `additional_data.retry_after`.
-- The transport body cap is 2 MB; the v2 500 KB check still returns the
-  documented `400 validation_error`.
+- Transport body caps are route-specific: JSON contract requests use 6 MB at
+  the transport and then the v2 500 KB check (`400 validation_error`); binary
+  media routes use their media policy (video 50 MiB, images 5 MB, attachments
+  5 MB) and bypass JSON validation/lossy string conversion (spec-411).
 - Ctrl+C triggers graceful shutdown.
 - `--database <path>` selects the SQLite adapter; without it the server uses
   the JSON documents. An empty database imports the existing JSON documents.
@@ -608,7 +610,8 @@ Moving a view to a data source or a database to a page requires write access to
 the **destination** page. File uploads carry `created_by` and an optional
 `page_id`: creating one for a page requires write access, and `send`/`complete`
 require the creator (or the owner) plus page write access. `send` validates the
-declared length, the 2 MiB per-file limit and the 1 GiB workspace quota, then
+declared length, the 5 MB per-file attachment limit
+(`media::MAX_ATTACHMENT_BYTES`) and the 1 GiB workspace quota, then
 persists the raw bytes under the server uploads directory; `complete` requires
 that stored body. Expired pending uploads and unreferenced files are pruned. See
 `spec-138` and `spec-155`.

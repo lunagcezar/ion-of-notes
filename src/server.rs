@@ -535,8 +535,8 @@ pub const DEFAULT_REQUEST_LOG_CAP: usize = 1000;
 /// Login attempts allowed per client and per account in one window.
 pub const DEFAULT_LOGIN_PER_CLIENT: u32 = 5;
 pub const DEFAULT_LOGIN_PER_WORKSPACE: u32 = 100;
-/// Default per-file limit; the HTTP body limit is 2 MiB.
-pub const DEFAULT_UPLOAD_MAX_BYTES: u64 = 2 * 1024 * 1024;
+/// Default per-file limit for non-video uploads; video uses its own media cap.
+pub const DEFAULT_UPLOAD_MAX_BYTES: u64 = crate::media::MAX_ATTACHMENT_BYTES;
 /// Default total upload storage per workspace (best effort, see `prune_uploads`).
 pub const DEFAULT_UPLOAD_QUOTA_BYTES: u64 = 1024 * 1024 * 1024;
 /// Maximum simultaneous pending uploads before the server refuses new ones.
@@ -1263,14 +1263,25 @@ impl WorkspaceServer {
 
     /// Persist one upload body atomically and return its size.
     pub fn store_upload_content(&self, upload_id: &str, content: &[u8]) -> std::io::Result<u64> {
+        self.store_upload_content_limit(upload_id, content, self.runtime.upload_max_file_bytes)
+    }
+
+    /// Persist one validated video body using the shared video media limit.
+    pub fn store_video_content(&self, upload_id: &str, content: &[u8]) -> std::io::Result<u64> {
+        self.store_upload_content_limit(upload_id, content, crate::media::MAX_VIDEO_BYTES as u64)
+    }
+
+    fn store_upload_content_limit(
+        &self,
+        upload_id: &str,
+        content: &[u8],
+        max_bytes: u64,
+    ) -> std::io::Result<u64> {
         let size = content.len() as u64;
-        if size > self.runtime.upload_max_file_bytes {
+        if size > max_bytes {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                format!(
-                    "file exceeds the {} byte upload limit",
-                    self.runtime.upload_max_file_bytes
-                ),
+                format!("file exceeds the {max_bytes} byte upload limit"),
             ));
         }
         if self.upload_usage().saturating_add(size) > self.runtime.upload_quota_bytes {

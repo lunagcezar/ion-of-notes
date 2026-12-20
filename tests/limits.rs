@@ -373,6 +373,34 @@ fn stale_if_match_returns_409_conflict() {
 }
 
 #[test]
+fn binary_upload_routes_use_their_media_policy_limits() {
+    assert!(limits::is_binary_upload("/api/v2/media?page_id=p-home"));
+    assert!(limits::is_binary_upload(
+        "/api/v2/media/video?page_id=p-home"
+    ));
+    assert!(limits::is_binary_upload(
+        "/api/v2/file_uploads/upload-1/send"
+    ));
+    assert!(!limits::is_binary_upload("/api/v2/pages"));
+    assert_eq!(
+        limits::binary_body_limit("/api/v2/media/video"),
+        ion_of_notes::media::MAX_VIDEO_BYTES
+    );
+    assert_eq!(
+        limits::binary_body_limit("/api/v2/media"),
+        ion_of_notes::media::MAX_BYTES
+    );
+    assert_eq!(
+        limits::binary_body_limit("/api/v2/file_uploads/x/send"),
+        ion_of_notes::media::MAX_ATTACHMENT_BYTES as usize
+    );
+    assert_eq!(
+        limits::binary_body_limit("/api/v2/pages"),
+        limits::MAX_REQUEST_BYTES
+    );
+}
+
+#[test]
 fn request_budget_derives_from_plan_members_and_blocks() {
     let free = ion_of_notes::server::RequestBudget {
         plan: ion_of_notes::server::Plan::Free,

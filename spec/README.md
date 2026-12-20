@@ -467,7 +467,7 @@ reports so a build is not mistaken for a verified runtime):
 | [408](spec-408-multi-node-operations.md) | Multi-node operational documentation and recovery | implemented | Operations/recovery guide with honest pending external runtime/operational gates |
 | [409](spec-409-container-upload-persistence.md) | Persist uploads under the container data root | implemented | Image/Compose /data root, startup/readiness upload validation and persistence smoke |
 | [410](spec-410-production-backup-and-compose-rehearsal.md) | Complete production backup profile and Compose recovery rehearsal | implemented | Complete media bundle backup profile and Compose-rendered recovery rehearsal |
-| [411](spec-411-real-sized-video-upload-limits.md) | Real-sized media upload limits and binary request pipeline | plan | Seventh-review R7-03 |
+| [411](spec-411-real-sized-video-upload-limits.md) | Real-sized media upload limits and binary request pipeline | implemented | Binary routes bypass JSON limits with shared 50 MiB video / 5 MB media limits |
 | [412](spec-412-local-video-playback-session-identity.md) | Safe local video playback session identity | plan | Seventh-review R7-04 |
 | [413](spec-413-cluster-fail-closed-crdt.md) | Fail-closed cluster state, events and CRDT consistency | plan | Seventh-review R7-05 |
 | [414](spec-414-deployment-adapter-validation.md) | Deployment validation tied to actual adapter selection | plan | Seventh-review R7-06 |

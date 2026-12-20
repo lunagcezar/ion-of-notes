@@ -110,6 +110,7 @@ pub(super) fn check_runtime(
         return Err(rate_limit_response(decision, request_id));
     }
     if !matches!(request.method, Method::Get)
+        && !limits::is_binary_upload(path)
         && let Err(violation) = limits::validate_request(request.body.as_deref())
     {
         return Err(v2_error(

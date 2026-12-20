@@ -43,8 +43,8 @@ use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 use websocket::ws_handler;
 
-/// Transport-level body cap. The v2 contract still enforces its own 500 KB
-/// limit below this, so clients see the documented `validation_error`.
+/// Transport-level cap for JSON contract bodies. Binary upload routes use
+/// their route-specific media policy via `limits::binary_body_limit`.
 const MAX_BODY_BYTES: usize = 6 * 1024 * 1024;
 /// Upper bound for one HTTP request (the synchronous server runs in
 /// `spawn_blocking`, so this protects the proxy from hung requests).
@@ -129,7 +129,9 @@ pub fn router_with_server(server: Arc<Mutex<WorkspaceServer>>) -> Router {
         .route("/api/v2/media/blob/{id}", get(http::media_blob))
         .route("/ws/workspace/{id}", get(ws_handler))
         .fallback(handle)
-        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(DefaultBodyLimit::max(
+            crate::media::MAX_VIDEO_BYTES.max(MAX_BODY_BYTES),
+        ))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             Duration::from_secs(REQUEST_TIMEOUT_SECS),

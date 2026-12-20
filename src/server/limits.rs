@@ -95,6 +95,28 @@ impl LimitViolation {
     }
 }
 
+/// Binary upload routes carry raw bytes instead of JSON contract bodies.
+pub fn is_binary_upload(path: &str) -> bool {
+    let path = path.split('?').next().unwrap_or(path);
+    path == "/api/v2/media"
+        || path == "/api/v2/media/video"
+        || (path.starts_with("/api/v2/file_uploads/") && path.ends_with("/send"))
+}
+
+/// Transport body cap for one route; binary routes use their media policy.
+pub fn binary_body_limit(path: &str) -> usize {
+    let path = path.split('?').next().unwrap_or(path);
+    if path == "/api/v2/media/video" {
+        crate::media::MAX_VIDEO_BYTES
+    } else if path == "/api/v2/media" {
+        crate::media::MAX_BYTES
+    } else if path.starts_with("/api/v2/file_uploads/") && path.ends_with("/send") {
+        crate::media::MAX_ATTACHMENT_BYTES as usize
+    } else {
+        MAX_REQUEST_BYTES
+    }
+}
+
 /// Validate one JSON request body against the documented size limits.
 ///
 /// Invalid JSON is ignored here: `parse_body` owns the `invalid_json` error so

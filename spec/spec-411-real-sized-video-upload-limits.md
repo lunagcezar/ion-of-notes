@@ -28,3 +28,12 @@ Detect binary routes in the v2 pipeline/HTTP adapter, skip JSON limit validation
 - [ ] Separate binary upload pipeline from JSON body limits.
 - [ ] Align limits and route-level Axum body caps.
 - [ ] Add boundary and multi-megabyte local/HTTP tests.
+
+## Verification
+
+- Green, `cargo test --locked --test media --test remote --test web --test limits`.
+- Video uploads up to 50 MiB (shared `media::MAX_VIDEO_BYTES`), images up to
+  5 MB, attachments up to 5 MB; binary routes skip JSON validation and lossy
+  string conversion with route-specific transport limits.
+- Tested boundary rejection above image limit and multi-megabyte local/HTTP
+  video round-trips.
