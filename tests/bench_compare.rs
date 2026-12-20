@@ -140,7 +140,7 @@ fn environment_mismatches_are_rejected_or_explicitly_approved() {
         let rejected = compare_artifacts(&artifact, &current, 50.0);
         assert_eq!(rejected.status, ComparisonStatus::Fail, "{label} mismatch");
         assert!(!rejected.incompatible.is_empty(), "{label} incompatibility");
-        assert!(rejected.is_pass() == false);
+        assert!(!rejected.is_pass());
         let approved = compare_artifacts_with_environment_approval(&artifact, &current, 50.0);
         assert_eq!(approved.status, ComparisonStatus::Pass, "approved {label}");
         assert!(approved.incompatible.is_empty());

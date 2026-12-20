@@ -29,13 +29,12 @@ pub(super) async fn ws_handler(
         .unwrap_or(0);
     let (connection, hub, backlog, seq, member_name, reset_required) = {
         let mut server = state.server.lock_or_log();
-        if server.has_cluster() {
-            if let Err(error) = server
+        if server.has_cluster()
+            && let Err(error) = server
                 .sync_cluster_state()
                 .and_then(|()| server.cluster_pull_events())
-            {
-                return plain_error(StatusCode::SERVICE_UNAVAILABLE, &error);
-            }
+        {
+            return plain_error(StatusCode::SERVICE_UNAVAILABLE, &error);
         }
         if server.workspace.settings.id != workspace_id {
             return plain_error(StatusCode::NOT_FOUND, "workspace not found");

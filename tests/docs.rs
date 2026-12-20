@@ -251,7 +251,7 @@ fn agents_module_tree_matches_the_source_filesystem() {
             break;
         }
         let indent = line.len() - line.trim_start_matches(' ').len();
-        let token = line.trim().split_whitespace().next().unwrap_or("");
+        let token = line.split_whitespace().next().unwrap_or("");
         while stack.last().is_some_and(|(level, _)| *level >= indent) {
             stack.pop();
         }

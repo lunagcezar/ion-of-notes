@@ -44,14 +44,14 @@ impl RequestTransport for WorkspaceServer {
         }
         let before = self.workspace.version;
         let response = self.dispatch_request(request);
-        if (200..300).contains(&response.status) && self.workspace.version != before {
-            if let Err(error) =
+        if (200..300).contains(&response.status)
+            && self.workspace.version != before
+            && let Err(error) =
                 cluster
                     .revision()
                     .commit(&workspace_id, cluster.node_id(), self.workspace.version)
-            {
-                return cluster_unavailable(&format!("workspace revision commit failed: {error}"));
-            }
+        {
+            return cluster_unavailable(&format!("workspace revision commit failed: {error}"));
         }
         drop(lease);
         response

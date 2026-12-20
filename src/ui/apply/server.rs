@@ -166,16 +166,12 @@ impl IonOfNotesApp {
                 let current = std::mem::take(&mut self.server.credentials.current_password);
                 let new = self.server.credentials.new_password.clone();
                 let confirm = self.server.credentials.confirm_password.clone();
-                if !self.request_password_change(&current, &new, &confirm) {
-                    return;
-                }
+                let _ = self.request_password_change(&current, &new, &confirm);
             }
             ServerCommand::ResetServerPassword => {
                 let email = self.server.credentials.reset_email.clone();
                 let password = self.server.credentials.reset_password.clone();
-                if !self.request_password_reset(&email, &password) {
-                    return;
-                }
+                let _ = self.request_password_reset(&email, &password);
             }
             ServerCommand::ConnectServer => {
                 if self.server.busy || self.server.account_job.is_some() {
@@ -188,9 +184,7 @@ impl IonOfNotesApp {
                     self.server.status = Some(ServerStatus::MissingCredentials);
                 } else if self.server.register {
                     let invite = std::mem::take(&mut self.server.credentials.invite_token);
-                    if !self.request_registration(&url, &email, &password, &invite) {
-                        return;
-                    }
+                    let _ = self.request_registration(&url, &email, &password, &invite);
                 } else {
                     self.start_server_connect(url, email, Some(password), None, None);
                 }
@@ -223,6 +217,11 @@ impl IonOfNotesApp {
                 self.sign_in_step = crate::ui::commands::SignInStep::Server;
             }
         }
+    }
+
+    /// True while a server connect/account job or its departure transition is in flight.
+    pub fn has_pending_server_operation(&self) -> bool {
+        self.server.busy || self.server.account_job.is_some() || self.shutdown.is_active()
     }
 
     /// Start a background password change; duplicate jobs are rejected.

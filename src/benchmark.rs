@@ -375,7 +375,7 @@ fn compare_with_compatibility(
             ),
         });
     }
-    if baseline.cpu.trim().to_ascii_lowercase() != current.cpu.trim().to_ascii_lowercase() {
+    if !baseline.cpu.trim().eq_ignore_ascii_case(current.cpu.trim()) {
         environment_issues.push(CompatibilityIssue {
             scenario: None,
             kind: CompatibilityIssueKind::CpuMismatch,

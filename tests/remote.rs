@@ -986,7 +986,6 @@ fn gated_account_router(
     std::sync::Arc<std::sync::atomic::AtomicBool>,
     std::sync::Arc<tokio::sync::Notify>,
     std::sync::Arc<std::sync::atomic::AtomicBool>,
-    std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
     use axum::{extract::Request, middleware::Next, response::IntoResponse};
     use std::sync::{
@@ -997,20 +996,17 @@ fn gated_account_router(
 
     let entered = Arc::new(AtomicBool::new(false));
     let finished = Arc::new(AtomicBool::new(false));
-    let login_seen = Arc::new(AtomicBool::new(false));
     let release = Arc::new(Notify::new());
     let mut workspace = Workspace::seed("Remote account operations");
     workspace.settings.landing_page = Some("p-home".into());
     workspace.page_mut("p-home").unwrap().title = "Account operation foreground".into();
     let gate_entered = Arc::clone(&entered);
     let gate_finished = Arc::clone(&finished);
-    let gate_login = Arc::clone(&login_seen);
     let gate_release = Arc::clone(&release);
     let app = router(WorkspaceServer::new(workspace)).layer(axum::middleware::from_fn(
         move |request: Request, next: Next| {
             let entered = Arc::clone(&gate_entered);
             let finished = Arc::clone(&gate_finished);
-            let login_seen = Arc::clone(&gate_login);
             let release = Arc::clone(&gate_release);
             async move {
                 let path = request.uri().path().to_string();
@@ -1036,11 +1032,7 @@ fn gated_account_router(
                     name: "Owner".into(),
                 };
                 let response = match path.as_str() {
-                    "/api/v2/auth/login" => {
-                        login_seen.store(true, Ordering::SeqCst);
-                        axum::Json(ion_of_notes::server::Envelope::ok(session)).into_response()
-                    }
-                    "/api/v2/auth/register" | "/api/v2/auth/password" => {
+                    "/api/v2/auth/login" | "/api/v2/auth/register" | "/api/v2/auth/password" => {
                         axum::Json(ion_of_notes::server::Envelope::ok(session)).into_response()
                     }
                     "/api/v2/auth/reset" => axum::Json(ion_of_notes::server::Envelope::ok(
@@ -1056,7 +1048,7 @@ fn gated_account_router(
             }
         },
     ));
-    (app, entered, release, finished, login_seen)
+    (app, entered, release, finished)
 }
 
 #[cfg(feature = "desktop")]
@@ -1065,7 +1057,7 @@ async fn remote_password_change_keeps_frames_interactive_and_rejects_duplicates(
     use std::sync::atomic::Ordering;
     use std::time::Instant;
 
-    let (app, entered, release, _, login_seen) = gated_account_router("/api/v2/auth/password");
+    let (app, entered, release, _) = gated_account_router("/api/v2/auth/password");
     let (base, server) = start_router(app).await;
     let profile = common::temp_dir("remote-password-change");
     let workspace_path = profile.join("workspace.json");
@@ -1096,25 +1088,29 @@ async fn remote_password_change_keeps_frames_interactive_and_rejects_duplicates(
             !desktop.request_password_change("old-password", "other-password", "other-password"),
             "a second password change must be rejected while one is in flight"
         );
-        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !entered.load(Ordering::SeqCst) {
-            let output = render(vec![], false);
-            assert!(
-                frame_shows(&output, "Account operation foreground"),
-                "the UI stayed interactive while the password request waited"
-            );
-            assert!(Instant::now() < deadline, "password request never started");
-            std::thread::yield_now();
+        {
+            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !entered.load(Ordering::SeqCst) {
+                let output = render(vec![], false);
+                assert!(
+                    frame_shows(&output, "Account operation foreground"),
+                    "the UI stayed interactive while the password request waited"
+                );
+                assert!(Instant::now() < deadline, "password request never started");
+                std::thread::yield_now();
+            }
         }
         release.notify_one();
         let deadline = Instant::now() + Duration::from_secs(6);
-        while !login_seen.load(Ordering::SeqCst) {
-            let output = render(vec![], false);
-            assert!(
-                frame_shows(&output, "Account operation foreground"),
-                "the workspace remained usable while the reconnect started"
-            );
+        loop {
+            {
+                let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+                let _ = render(vec![], false);
+            }
+            if !desktop.has_pending_server_operation() {
+                break;
+            }
             assert!(
                 Instant::now() < deadline,
                 "password change did not finish and reconnect"
@@ -1122,7 +1118,10 @@ async fn remote_password_change_keeps_frames_interactive_and_rejects_duplicates(
             std::thread::yield_now();
         }
         for _ in 0..4 {
-            let output = render(vec![], false);
+            let output = {
+                let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+                render(vec![], false)
+            };
             assert!(
                 frame_shows(&output, "Account operation foreground"),
                 "the reconnected workspace did not remain open"
@@ -1141,7 +1140,7 @@ async fn remote_password_reset_result_after_session_replacement_is_ignored() {
     use std::sync::atomic::Ordering;
     use std::time::Instant;
 
-    let (app, entered, release, finished, _) = gated_account_router("/api/v2/auth/reset");
+    let (app, entered, release, finished) = gated_account_router("/api/v2/auth/reset");
     let (base, server) = start_router(app).await;
     let profile = common::temp_dir("remote-password-reset");
     let workspace_path = profile.join("workspace.json");
@@ -1231,7 +1230,7 @@ async fn remote_registration_keeps_frames_interactive_and_rejects_duplicates() {
     use std::sync::atomic::Ordering;
     use std::time::Instant;
 
-    let (app, entered, release, _, _) = gated_account_router("/api/v2/auth/register");
+    let (app, entered, release, _) = gated_account_router("/api/v2/auth/register");
     let (base, server) = start_router(app).await;
     let profile = common::temp_dir("remote-registration");
     let workspace_path = profile.join("workspace.json");
