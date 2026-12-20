@@ -23,5 +23,10 @@ explicit `ION_OF_NOTES_DATABASE_BACKEND=sqlite` is also ignored.
 
 ## Plan
 
-- [ ] Make local-desktop declared backend selection explicit and fail closed.
-- [ ] Add resolver regression tests and update docs.
+- [x] Make local-desktop declared backend selection explicit and fail closed.
+- [x] Add resolver regression tests and update docs.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test cluster --test deployment --test cli`.
+- Local-desktop default env mode keeps historical JSON-without-`--database` / SQLite-with-`--database` selection; an explicit SQLite backend without `--database` fails with `LocalSqliteRequiresDatabase`, and an explicit JSON backend with `--database` fails with `ConflictingDatabaseSelection`. `deployment_from_env` now defaults local-desktop to JSON and other modes to SQLite. `docs/multi-node.md` documents the rule.

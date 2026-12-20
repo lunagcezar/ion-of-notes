@@ -82,6 +82,7 @@ pub enum DeploymentError {
     RedisFeatureUnavailable,
     PostgresUrlMissing,
     LocalRejectsExternalOverrides,
+    LocalSqliteRequiresDatabase,
 }
 
 impl fmt::Display for DeploymentError {
@@ -130,6 +131,9 @@ impl fmt::Display for DeploymentError {
             }
             Self::LocalRejectsExternalOverrides => {
                 f.write_str("local desktop mode rejects PostgreSQL/Redis overrides")
+            }
+            Self::LocalSqliteRequiresDatabase => {
+                f.write_str("local desktop SQLite backend requires --database")
             }
         }
     }
@@ -272,16 +276,41 @@ pub fn resolve_runtime_backend(
                 if postgres_url.is_some() || redis_url.is_some() {
                     errors.push(DeploymentError::LocalRejectsExternalOverrides);
                 }
-                if config.database == DatabaseBackend::Postgres
-                    || database_arg.is_some() && config.database == DatabaseBackend::JsonFiles
-                {
+                // When local-desktop mode comes from the environment without an
+                // explicit backend, keep the historical local selection: JSON
+                // by default, SQLite when --database is supplied. An explicit
+                // backend declaration (config or env) must match exactly.
+                let local_default = config.database == DatabaseBackend::JsonFiles
+                    && env_value(vars, "ION_OF_NOTES_DEPLOYMENT_MODE")
+                        .and_then(DeploymentMode::parse)
+                        == Some(DeploymentMode::LocalDesktop)
+                    && env_value(vars, "ION_OF_NOTES_DATABASE_BACKEND").is_none();
+                if config.database == DatabaseBackend::Postgres {
                     errors.push(DeploymentError::ConflictingDatabaseSelection);
+                } else if !local_default {
+                    match config.database {
+                        DatabaseBackend::Sqlite if database_arg.is_none() => {
+                            errors.push(DeploymentError::LocalSqliteRequiresDatabase);
+                        }
+                        DatabaseBackend::JsonFiles if database_arg.is_some() => {
+                            errors.push(DeploymentError::ConflictingDatabaseSelection);
+                        }
+                        _ => {}
+                    }
                 }
                 if errors.is_empty() {
-                    let database = if database_arg.is_some() {
-                        RuntimeDatabase::Sqlite
+                    let database = if local_default {
+                        if database_arg.is_some() {
+                            RuntimeDatabase::Sqlite
+                        } else {
+                            RuntimeDatabase::JsonFiles
+                        }
                     } else {
-                        RuntimeDatabase::JsonFiles
+                        match config.database {
+                            DatabaseBackend::Sqlite => RuntimeDatabase::Sqlite,
+                            DatabaseBackend::JsonFiles => RuntimeDatabase::JsonFiles,
+                            DatabaseBackend::Postgres => unreachable!(),
+                        }
                     };
                     return Ok(RuntimeBackend {
                         database,
@@ -402,7 +431,12 @@ pub fn deployment_from_env(
     let Some(mode) = DeploymentMode::parse(mode_text) else {
         return Err(vec![DeploymentError::UnknownMode(mode_text.to_string())]);
     };
-    let database = match get("ION_OF_NOTES_DATABASE_BACKEND").unwrap_or("sqlite") {
+    let default_database = if mode == DeploymentMode::LocalDesktop {
+        "json"
+    } else {
+        "sqlite"
+    };
+    let database = match get("ION_OF_NOTES_DATABASE_BACKEND").unwrap_or(default_database) {
         "json" | "json-files" => DatabaseBackend::JsonFiles,
         "sqlite" => DatabaseBackend::Sqlite,
         "postgres" | "postgresql" => DatabaseBackend::Postgres,

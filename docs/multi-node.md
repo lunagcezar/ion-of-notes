@@ -15,7 +15,10 @@ with `docs/adr-023-multi-node-consistency.md` and `docs/deployment.md`.
 The API server validates these combinations at startup. Unknown modes/values
 and incomplete multi-node configurations fail with actionable errors; a
 multi-node mode without explicit shared `ClusterWiring` fails closed instead of
-silently using process-local coordination.
+silently using process-local coordination. In `local-desktop` mode, an explicit
+SQLite declaration requires `--database`, an explicit JSON declaration rejects
+`--database`, and the default environment-only local mode keeps the historical
+JSON-without-flag / SQLite-with-`--database` selection.
 
 Relevant environment variables:
 

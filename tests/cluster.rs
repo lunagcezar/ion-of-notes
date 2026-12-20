@@ -599,8 +599,11 @@ fn runtime_backend_resolution_requires_matching_compiled_adapters() {
     let errors = resolve_runtime_backend(Some(&local), compiled, None, &vars).unwrap_err();
     assert!(errors.contains(&DeploymentError::LocalRejectsExternalOverrides));
     vars.remove("ION_OF_NOTES_REDIS_URL");
-    let resolved = resolve_runtime_backend(Some(&local), compiled, None, &vars).unwrap();
-    assert_eq!(resolved.database, RuntimeDatabase::JsonFiles);
+    // A declared SQLite backend in local-desktop mode requires --database.
+    let errors = resolve_runtime_backend(Some(&local), compiled, None, &vars).unwrap_err();
+    assert!(errors.contains(&DeploymentError::LocalSqliteRequiresDatabase));
+    let resolved = resolve_runtime_backend(Some(&local), compiled, Some(path), &vars).unwrap();
+    assert_eq!(resolved.database, RuntimeDatabase::Sqlite);
 
     // Single-node and multi-node require an explicit, compiled adapter choice.
     let errors = resolve_runtime_backend(Some(&single_sqlite), compiled, None, &vars).unwrap_err();
@@ -650,6 +653,85 @@ fn runtime_backend_resolution_requires_matching_compiled_adapters() {
     );
     let resolved = resolve_runtime_backend(Some(&multi), wired, None, &vars).unwrap();
     assert!(matches!(resolved.database, RuntimeDatabase::Postgres(_)));
+}
+
+#[test]
+fn local_desktop_backend_resolution_is_honest_about_explicit_choices() {
+    let compiled = RuntimeFeatures {
+        postgres: false,
+        redis: false,
+        cluster_wired: false,
+    };
+    let local_config = |database: DatabaseBackend| DeploymentConfig {
+        mode: DeploymentMode::LocalDesktop,
+        database,
+        media: MediaBackend::LocalFiles,
+        realtime: RealtimeBackend::InProcess,
+        workers: WorkerBackend::InProcess,
+        node_id: None,
+    };
+    let path = std::path::Path::new("local.db");
+
+    // Default local mode preserves historical selection: JSON without
+    // --database and SQLite with it.
+    let mut vars = BTreeMap::new();
+    vars.insert(
+        "ION_OF_NOTES_DEPLOYMENT_MODE".into(),
+        "local-desktop".into(),
+    );
+    let parsed = deployment_from_env(&vars).unwrap().unwrap();
+    assert_eq!(parsed.database, DatabaseBackend::JsonFiles);
+    let resolved = resolve_runtime_backend(Some(&parsed), compiled, None, &vars).unwrap();
+    assert_eq!(resolved.database, RuntimeDatabase::JsonFiles);
+    let resolved = resolve_runtime_backend(Some(&parsed), compiled, Some(path), &vars).unwrap();
+    assert_eq!(resolved.database, RuntimeDatabase::Sqlite);
+
+    // Explicit SQLite through the environment requires --database.
+    vars.insert("ION_OF_NOTES_DATABASE_BACKEND".into(), "sqlite".into());
+    let parsed = deployment_from_env(&vars).unwrap().unwrap();
+    assert_eq!(parsed.database, DatabaseBackend::Sqlite);
+    let errors = resolve_runtime_backend(Some(&parsed), compiled, None, &vars).unwrap_err();
+    assert!(errors.contains(&DeploymentError::LocalSqliteRequiresDatabase));
+    let resolved = resolve_runtime_backend(Some(&parsed), compiled, Some(path), &vars).unwrap();
+    assert_eq!(resolved.database, RuntimeDatabase::Sqlite);
+
+    // Explicit JSON rejects --database and otherwise selects JSON only.
+    vars.insert("ION_OF_NOTES_DATABASE_BACKEND".into(), "json".into());
+    let parsed = deployment_from_env(&vars).unwrap().unwrap();
+    assert_eq!(parsed.database, DatabaseBackend::JsonFiles);
+    let errors = resolve_runtime_backend(Some(&parsed), compiled, Some(path), &vars).unwrap_err();
+    assert!(errors.contains(&DeploymentError::ConflictingDatabaseSelection));
+    let resolved = resolve_runtime_backend(Some(&parsed), compiled, None, &vars).unwrap();
+    assert_eq!(resolved.database, RuntimeDatabase::JsonFiles);
+
+    // Direct config declarations follow the same explicit rules.
+    let json = local_config(DatabaseBackend::JsonFiles);
+    assert_eq!(
+        resolve_runtime_backend(Some(&json), compiled, None, &BTreeMap::new())
+            .unwrap()
+            .database,
+        RuntimeDatabase::JsonFiles
+    );
+    let errors =
+        resolve_runtime_backend(Some(&json), compiled, Some(path), &BTreeMap::new()).unwrap_err();
+    assert!(errors.contains(&DeploymentError::ConflictingDatabaseSelection));
+    let sqlite = local_config(DatabaseBackend::Sqlite);
+    let errors =
+        resolve_runtime_backend(Some(&sqlite), compiled, None, &BTreeMap::new()).unwrap_err();
+    assert!(errors.contains(&DeploymentError::LocalSqliteRequiresDatabase));
+    assert_eq!(
+        resolve_runtime_backend(Some(&sqlite), compiled, Some(path), &BTreeMap::new())
+            .unwrap()
+            .database,
+        RuntimeDatabase::Sqlite
+    );
+
+    // Legacy no-mode startup keeps its historical JSON/SQLite behavior and
+    // still rejects external database conflicts.
+    let legacy = resolve_runtime_backend(None, compiled, None, &BTreeMap::new()).unwrap();
+    assert_eq!(legacy.database, RuntimeDatabase::JsonFiles);
+    let legacy = resolve_runtime_backend(None, compiled, Some(path), &BTreeMap::new()).unwrap();
+    assert_eq!(legacy.database, RuntimeDatabase::Sqlite);
 }
 
 #[test]
