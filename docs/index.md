@@ -18,8 +18,10 @@ in what order, and which document is the source of truth for each concern.
 
 ## Current status (2026-12-19)
 
-- **Specs:** `spec-001` .. `spec-421` exist; 001-408 are implemented except
-  `spec-007` (retired), and the seventh-review specs 409-421 are implemented. The 347-421 pass covers provider-neutral email, password reset,
+- **Specs:** `spec-001` .. `spec-422` exist; 001-408 are implemented except
+  `spec-007` (retired), and the seventh-review specs 409-421 are implemented.
+  The eighth review starts with ordered cluster publication retry in spec-422.
+  The 347-421 pass covers provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
   history, crash recovery, scheduled benchmarks, incremental JSON history,

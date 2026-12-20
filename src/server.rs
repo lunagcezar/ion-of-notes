@@ -16,7 +16,7 @@ use crate::store::{
     CollabStore, JsonCollabStore, JsonStore, NoCollabStore, NoStore, WorkspaceStore,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -307,7 +307,7 @@ pub struct WorkspaceServer {
     email_token_requests: BTreeMap<String, std::time::Instant>,
     cluster: Option<crate::cluster::ClusterWiring>,
     cluster_cursor: u64,
-    cluster_pending: std::sync::Mutex<Vec<crate::cluster::ClusterEvent>>,
+    cluster_pending: std::sync::Mutex<VecDeque<crate::cluster::ClusterEvent>>,
     content_store: Option<Arc<dyn crate::cluster::ContentStore>>,
 }
 
@@ -669,7 +669,7 @@ impl WorkspaceServer {
             email_token_requests: BTreeMap::new(),
             cluster: None,
             cluster_cursor: 0,
-            cluster_pending: std::sync::Mutex::new(Vec::new()),
+            cluster_pending: std::sync::Mutex::new(VecDeque::new()),
             content_store: None,
         }
     }
@@ -815,32 +815,32 @@ impl WorkspaceServer {
         let Some(cluster) = &self.cluster else {
             return Ok(());
         };
-        let pending = {
-            let mut queue = self.cluster_pending.lock_or_log();
-            std::mem::take(&mut *queue)
-        };
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let workspace_id = self.workspace.settings.id.clone();
-        for event in pending {
-            if let Err(error) = cluster.events().publish(&workspace_id, event.clone()) {
-                self.cluster_pending.lock_or_log().push(event);
-                return Err(format!("cluster event publication failed: {error}"));
-            }
-        }
-        Ok(())
+        self.flush_cluster_events(cluster, &mut self.cluster_pending.lock_or_log())
+            .map_err(|error| format!("cluster event publication failed: {error}"))
     }
 
     pub(crate) fn cluster_publish(&self, event: crate::cluster::ClusterEvent) {
         let Some(cluster) = &self.cluster else {
             return;
         };
-        let workspace_id = &self.workspace.settings.id;
-        if let Err(error) = cluster.events().publish(workspace_id, event.clone()) {
+        let mut pending = self.cluster_pending.lock_or_log();
+        pending.push_back(event);
+        if let Err(error) = self.flush_cluster_events(cluster, &mut pending) {
             tracing::warn!(%error, "cluster event publication failed; queued for retry");
-            self.cluster_pending.lock_or_log().push(event);
         }
+    }
+
+    fn flush_cluster_events(
+        &self,
+        cluster: &crate::cluster::ClusterWiring,
+        pending: &mut VecDeque<crate::cluster::ClusterEvent>,
+    ) -> io::Result<()> {
+        let workspace_id = &self.workspace.settings.id;
+        while let Some(event) = pending.front() {
+            cluster.events().publish(workspace_id, event.clone())?;
+            pending.pop_front();
+        }
+        Ok(())
     }
 
     /// Broadcast a departed realtime session so other nodes expire it.

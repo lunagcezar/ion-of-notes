@@ -589,6 +589,8 @@ capabilities) is implemented; the rest are planned.
   behave identically for the same snapshots (spec-039).
 - NFR-24: Real-time changes are ordered by the sync-log sequence, resume from a
   cursor, and never block the REST path (ADR-009, spec-040).
+  Cluster publication retries preserve each node's event order and all still
+  pending events across publication failures within that process (spec-422).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server

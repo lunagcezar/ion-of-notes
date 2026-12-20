@@ -192,6 +192,7 @@ impl ClusterFixture {
 
 struct ToggleEventBus {
     inner: InMemoryEventBus,
+    publish_budget: Mutex<Option<usize>>,
     fail_resume: std::sync::atomic::AtomicBool,
     fail_publish: std::sync::atomic::AtomicBool,
     force_reset: std::sync::atomic::AtomicBool,
@@ -201,6 +202,7 @@ impl ToggleEventBus {
     fn new() -> Self {
         Self {
             inner: InMemoryEventBus::new(64),
+            publish_budget: Mutex::new(None),
             fail_resume: std::sync::atomic::AtomicBool::new(false),
             fail_publish: std::sync::atomic::AtomicBool::new(false),
             force_reset: std::sync::atomic::AtomicBool::new(false),
@@ -227,6 +229,11 @@ impl ClusterEventBus for ToggleEventBus {
     fn publish(&self, workspace_id: &str, event: ClusterEvent) -> io::Result<u64> {
         if self.fail_publish.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(io::Error::other("simulated event bus publish outage"));
+        }
+        if let Some(remaining) = self.publish_budget.lock().unwrap().as_mut() {
+            *remaining = remaining
+                .checked_sub(1)
+                .ok_or_else(|| io::Error::other("simulated event bus publish outage"))?;
         }
         self.inner.publish(workspace_id, event)
     }
@@ -1151,6 +1158,74 @@ fn event_bus_outage_retries_reset_resyncs_and_fails_closed() {
         200
     );
     assert_eq!(node.pending_cluster_events(), 0);
+}
+
+#[test]
+fn repeated_cluster_publish_failure_retains_all_pending_events() {
+    let fixture = ClusterFixture::new();
+    let bus = Arc::new(ToggleEventBus::new());
+    let mut node = fixture.node_with_events("node-a", bus.clone());
+    bus.set_fail_publish(true);
+    for session_id in ["a", "b", "c"] {
+        publish_test_awareness(&mut node, session_id);
+    }
+    for _ in 0..2 {
+        assert!(node.cluster_pull_events().is_err());
+        assert_eq!(node.pending_cluster_events(), 3);
+    }
+    bus.set_fail_publish(false);
+    node.cluster_pull_events().unwrap();
+    assert_eq!(node.pending_cluster_events(), 0);
+    assert_published_awareness(&node, &bus, &["a", "b", "c"]);
+}
+
+#[test]
+fn cluster_publish_preserves_order_after_partial_retry() {
+    let fixture = ClusterFixture::new();
+    let bus = Arc::new(ToggleEventBus::new());
+    let mut node = fixture.node_with_events("node-a", bus.clone());
+    bus.set_fail_publish(true);
+    for session_id in ["a", "b", "c"] {
+        publish_test_awareness(&mut node, session_id);
+    }
+    *bus.publish_budget.lock().unwrap() = Some(1);
+    bus.set_fail_publish(false);
+    assert!(node.cluster_pull_events().is_err());
+    assert_eq!(node.pending_cluster_events(), 2);
+    assert_published_awareness(&node, &bus, &["a"]);
+
+    *bus.publish_budget.lock().unwrap() = None;
+    publish_test_awareness(&mut node, "d");
+    node.cluster_pull_events().unwrap();
+    assert_eq!(node.pending_cluster_events(), 0);
+    assert_published_awareness(&node, &bus, &["a", "b", "c", "d"]);
+}
+
+fn publish_test_awareness(node: &mut WorkspaceServer, session_id: &str) {
+    node.publish_awareness(Awareness {
+        session_id: session_id.into(),
+        member_id: "m-owner".into(),
+        name: "Owner".into(),
+        color: "#000000".into(),
+        page_id: "p-home".into(),
+        block_id: "p-home-b0".into(),
+        index: 0,
+        selection_end: None,
+    })
+    .unwrap();
+}
+
+fn assert_published_awareness(node: &WorkspaceServer, bus: &ToggleEventBus, expected: &[&str]) {
+    let page = bus.resume(&node.workspace.settings.id, 0, 64).unwrap();
+    let sessions: Vec<_> = page
+        .events
+        .into_iter()
+        .map(|envelope| match envelope.event {
+            ClusterEvent::Awareness { awareness, .. } => awareness.session_id,
+            other => panic!("unexpected event: {other:?}"),
+        })
+        .collect();
+    assert_eq!(sessions, expected);
 }
 
 #[test]
