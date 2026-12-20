@@ -466,7 +466,7 @@ reports so a build is not mistaken for a verified runtime):
 | [407](spec-407-two-node-integration-harness.md) | Two-node integration and interruption harness | implemented | HTTP/WebSocket reconnect, shared media and node interruption regressions |
 | [408](spec-408-multi-node-operations.md) | Multi-node operational documentation and recovery | implemented | Operations/recovery guide with honest pending external runtime/operational gates |
 | [409](spec-409-container-upload-persistence.md) | Persist uploads under the container data root | implemented | Image/Compose /data root, startup/readiness upload validation and persistence smoke |
-| [410](spec-410-production-backup-and-compose-rehearsal.md) | Complete production backup profile and Compose recovery rehearsal | plan | Seventh-review R7-02 |
+| [410](spec-410-production-backup-and-compose-rehearsal.md) | Complete production backup profile and Compose recovery rehearsal | implemented | Complete media bundle backup profile and Compose-rendered recovery rehearsal |
 | [411](spec-411-real-sized-video-upload-limits.md) | Real-sized media upload limits and binary request pipeline | plan | Seventh-review R7-03 |
 | [412](spec-412-local-video-playback-session-identity.md) | Safe local video playback session identity | plan | Seventh-review R7-04 |
 | [413](spec-413-cluster-fail-closed-crdt.md) | Fail-closed cluster state, events and CRDT consistency | plan | Seventh-review R7-05 |

@@ -90,8 +90,11 @@ Compose network. Certificates and Caddy state live in the `caddy-data` and
 - Local HTTPS test: set `ION_OF_NOTES_CADDYFILE=./deploy/Caddyfile.local` and
   `ION_OF_NOTES_DOMAIN=localhost`; Caddy uses its internal CA (`tls internal`).
 - Daily online backup: add `--profile backup` and optionally set
-  `ION_OF_NOTES_BACKUP_RETENTION_DAYS` (default 7). Archives land in
-  `./backups`.
+  `ION_OF_NOTES_BACKUP_RETENTION_DAYS` (default 7). Each archive is a complete
+  workspace bundle (`--backup-workspace`) containing SQLite and uploaded media;
+  it is not a database-only SQLite copy. Archives land in `./backups`.
+  For an exact point-in-time snapshot of both components, quiesce writes before
+  running the backup; the profile is an online best-effort archive.
 
 Caddy is the default because it handles ACME and WebSocket upgrades without
 extra configuration. An nginx deployment can use `ion-of-notes:8787` as the

@@ -29,9 +29,9 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def docker(*args, capture=False, check=True):
+def docker(*args, capture=False, check=True, env=None):
     return subprocess.run(
-        ["docker", *args], cwd=ROOT, check=check,
+        ["docker", *args], cwd=ROOT, check=check, env=env,
         stdout=subprocess.PIPE if capture else None,
         stderr=subprocess.PIPE if capture else None,
     )
@@ -98,9 +98,46 @@ class Rehearsal:
         for volume in (self.source, self.recovered, self.rejected, self.backups):
             docker("volume", "rm", volume, capture=True, check=False)
 
+    def validate_compose_configuration(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            secret = Path(temporary) / "owner_password.txt"
+            secret.write_text(self.owner_password, encoding="utf-8")
+            rendered = docker(
+                "compose", "-f", "compose.yml", "config", "--format", "json",
+                capture=True,
+            ).stdout
+            dev = json.loads(rendered)["services"]["ion-of-notes"]
+            require(dev.get("environment", {}).get("ION_OF_NOTES_DATA_DIR") == "/data",
+                    "compose.yml does not set ION_OF_NOTES_DATA_DIR=/data")
+            require(dev.get("read_only") is True, "compose.yml lost read_only")
+            require(any(str(volume.get("target", "")) == "/data"
+                        for volume in dev.get("volumes", [])),
+                    "compose.yml does not mount /data")
+            rendered = docker(
+                "compose", "-f", "compose.prod.yml", "--profile", "backup",
+                "config", "--format", "json",
+                env={
+                    **os.environ,
+                    "ION_OF_NOTES_DOMAIN": "localhost",
+                    "ION_OF_NOTES_CADDYFILE": "./deploy/Caddyfile.local",
+                },
+                capture=True,
+            ).stdout
+            backup = json.loads(rendered)["services"]["backup"]
+            command = " ".join(backup.get("command", []))
+            require("--backup-workspace" in command,
+                    "production backup profile is not a complete workspace bundle")
+            require("/data/ion-of-notes/uploads" in command,
+                    "production backup profile omits uploaded media")
+            require(".backup '" not in command,
+                    "production backup profile is still database-only")
+
     def start(self, volume, database, *, seed_owner=False):
         port = str(self.options.port) if self.options.port else ""
-        environment = ["-e", "ION_OF_NOTES_DATA_DIR=/data"]
+        # The image itself sets ION_OF_NOTES_DATA_DIR=/data; do not inject an
+        # override that the shipped container configuration does not have.
+        environment = []
         if seed_owner:
             environment += ["-e", f"ION_OF_NOTES_OWNER_PASSWORD={self.owner_password}"]
         docker("run", "-d", "--name", self.server, "-p", f"127.0.0.1:{port}:8787",
@@ -164,6 +201,8 @@ class Rehearsal:
             self.operation([bundle], moved, original, entrypoint="mv")
 
     def run(self):
+        print("Validate shipped Compose data root and complete backup profile", flush=True)
+        self.validate_compose_configuration()
         print("Prepare accounts, shared content and media", flush=True)
         api = self.start(self.source, SOURCE_DATABASE, seed_owner=True)
         owner = api.login(OWNER_EMAIL, self.owner_password)

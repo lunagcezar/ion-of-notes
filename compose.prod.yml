@@ -72,7 +72,10 @@ services:
         max-file: "3"
 
   backup:
-    image: alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+    # Complete bundle backup: SQLite database + uploaded media in the data
+    # volume. Wait for the backup profile after quiescing writes if an exact
+    # point-in-time snapshot of both components is required.
+    image: ${ION_OF_NOTES_IMAGE:-ion-of-notes-server:local}
     profiles: ["backup"]
     restart: unless-stopped
     volumes:
@@ -80,13 +83,15 @@ services:
       - ./backups:/backups
     environment:
       ION_OF_NOTES_BACKUP_RETENTION_DAYS: ${ION_OF_NOTES_BACKUP_RETENTION_DAYS:-7}
-    command: >
-      sh -c 'apk add --no-cache sqlite >/dev/null &&
-      while true; do
-        sqlite3 /data/ion-of-notes.sqlite3 ".backup '/backups/ion-of-notes-$$(date +%Y%m%d-%H%M%S).sqlite3'";
-        find /backups -name "ion-of-notes-*.sqlite3" -mtime +$${ION_OF_NOTES_BACKUP_RETENTION_DAYS} -delete;
-        sleep 86400;
-      done'
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        while true; do
+          stamp=$$(date +%Y%m%d-%H%M%S);
+          ion-of-notes-server --backup-workspace /data/ion-of-notes.sqlite3 /data/ion-of-notes/uploads /backups/ion-of-notes-$$stamp &&
+          find /backups -maxdepth 1 -name 'ion-of-notes-*' -mtime +$${ION_OF_NOTES_BACKUP_RETENTION_DAYS} -exec rm -rf {} +;
+          sleep 86400;
+        done
     cap_drop:
       - ALL
     security_opt:

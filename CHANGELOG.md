@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 410: Make the production backup profile a complete database+media workspace bundle and validate shipped Compose configuration in the recovery rehearsal.
+
 - Spec 409: Keep container uploads under `/data` and fail startup/readiness when upload storage is unavailable.
 
 - Android runtime verification: Fix wgpu adapter-limited device configuration/debug flags, add Android smoke retries, and verify launch plus first-frame capture on the Samsung Galaxy Tab A11+ AVD.

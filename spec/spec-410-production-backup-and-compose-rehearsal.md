@@ -27,3 +27,12 @@ Use the existing complete workspace bundle CLI; run backups against a quiesced s
 - [ ] Replace database-only backup profile with complete bundle backup.
 - [ ] Update Compose recovery rehearsal to use shipped config and verify media.
 - [ ] Add deployment tests and adjust readiness claims.
+
+## Verification
+
+- Green, `cargo test --locked --test deployment`.
+- `compose.prod.yml` backup profile invokes `--backup-workspace` with the
+  SQLite database and `/data/ion-of-notes/uploads`; no sqlite-only command.
+- `scripts/smoke_backup_restore.py` renders/validates the shipped Compose
+  configuration, starts the image without an `ION_OF_NOTES_DATA_DIR` override,
+  restores the complete bundle into fresh storage and verifies media bytes.

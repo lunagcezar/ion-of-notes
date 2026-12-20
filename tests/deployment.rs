@@ -62,6 +62,20 @@ fn docker_recovery_rehearses_complete_bundles_before_release() {
     ] {
         assert!(read(wrapper).contains("smoke_backup_restore.py"));
     }
+    let production = read("compose.prod.yml");
+    let backup = production
+        .split_once("  backup:")
+        .expect("production backup profile")
+        .1;
+    assert!(backup.contains("--backup-workspace"));
+    assert!(backup.contains("/data/ion-of-notes/uploads"));
+    assert!(!backup.contains(".backup '"));
+    assert!(!backup.contains("apk add --no-cache sqlite"));
+    let rehearsal = read("scripts/smoke_backup_restore.py");
+    assert!(rehearsal.contains("compose.yml"));
+    assert!(rehearsal.contains("compose.prod.yml"));
+    assert!(rehearsal.contains("--backup-workspace"));
+    assert!(!rehearsal.contains("ION_OF_NOTES_DATA_DIR=/data]"));
     let ci = read(".github/workflows/ci.yml");
     assert!(ci.contains("schedule:"));
     assert!(ci.contains("bash scripts/smoke-backup-restore.sh"));
