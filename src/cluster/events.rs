@@ -24,6 +24,10 @@ pub enum ClusterEvent {
         page_id: String,
         update: String,
     },
+    PresenceLeft {
+        node_id: String,
+        session_id: String,
+    },
     AccessChanged {
         node_id: String,
         reason: String,

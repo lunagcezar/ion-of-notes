@@ -252,6 +252,7 @@ async fn websocket_session(
         }
     }
     hub.leave(&session_id);
+    server.lock_or_log().publish_presence_left(&session_id);
 }
 
 async fn send_json(socket: &mut WebSocket, message: &ServerMessage) -> bool {

@@ -750,6 +750,12 @@ impl WorkspaceServer {
                         self.realtime.publish_crdt_update(&page_id, &bytes);
                     }
                 }
+                crate::cluster::ClusterEvent::PresenceLeft {
+                    node_id,
+                    session_id,
+                } if node_id != cluster.node_id() => {
+                    self.realtime.leave(&session_id);
+                }
                 crate::cluster::ClusterEvent::AccessChanged { node_id, .. }
                     if node_id != cluster.node_id() =>
                 {
@@ -774,6 +780,17 @@ impl WorkspaceServer {
         if let Err(error) = cluster.events().publish(workspace_id, event) {
             tracing::warn!(%error, "cluster event publication failed");
         }
+    }
+
+    /// Broadcast a departed realtime session so other nodes expire it.
+    pub(crate) fn publish_presence_left(&self, session_id: &str) {
+        let Some(cluster) = &self.cluster else {
+            return;
+        };
+        self.cluster_publish(crate::cluster::ClusterEvent::PresenceLeft {
+            node_id: cluster.node_id().to_string(),
+            session_id: session_id.to_string(),
+        });
     }
 
     pub fn cluster_subscribe(

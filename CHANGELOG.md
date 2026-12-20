@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 404: Distribute ordered change, CRDT, awareness, presence and invalidation events across nodes with bounded resume.
+
 - Spec 403: Add workspace-scoped shared content storage and route uploads, reads, quotas and cleanup through it.
 
 - Spec 402: Add authoritative workspace revision leases and serialize shared-state writes across nodes.
