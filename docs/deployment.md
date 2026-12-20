@@ -56,6 +56,12 @@ The first SQLite run seeds the owner account from the Docker secret at
 account is seeded once; changing the secret later does not change an existing
 password.
 
+The image and Compose services set `ION_OF_NOTES_DATA_DIR=/data`. SQLite,
+uploaded images/videos, media staging and remembered-session metadata therefore
+live under the `ion-data` volume, not the read-only root filesystem. `/ready`
+returns 503 if the upload directory is not writable or escapes the configured
+data root.
+
 To expose the server on a LAN or a reverse-proxy host, set the optional values
 in `.env`:
 

@@ -25,6 +25,21 @@ fn server_image_is_multi_stage_non_root_and_health_checked() {
     assert!(dockerfile.contains("HEALTHCHECK"));
     assert!(dockerfile.contains("/health"));
     assert!(dockerfile.contains("--database"));
+    assert!(
+        dockerfile.contains("ION_OF_NOTES_DATA_DIR=/data"),
+        "server image must keep uploads and session data on /data"
+    );
+    for compose in ["compose.yml", "compose.prod.yml"] {
+        let compose = read(compose);
+        assert!(
+            compose.contains("ION_OF_NOTES_DATA_DIR: /data"),
+            "{compose} must set the application data root to /data"
+        );
+    }
+    let smoke = read("scripts/smoke_upload_persistence.py");
+    assert!(smoke.contains("/api/v2/media/video"));
+    assert!(smoke.contains("docker(\"rm\""));
+    assert!(smoke.contains("/api/v2/media/blob/"));
 }
 
 #[test]

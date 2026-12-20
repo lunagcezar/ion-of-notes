@@ -642,10 +642,7 @@ impl WorkspaceServer {
                     Duration::from_secs(60),
                 ),
                 shared_rate_store: None,
-                uploads_dir: crate::store::data_path()
-                    .parent()
-                    .map(|dir| dir.join("uploads"))
-                    .unwrap_or_else(|| std::env::temp_dir().join("ion-of-notes-uploads")),
+                uploads_dir: crate::store::uploads_dir(),
                 upload_max_file_bytes: DEFAULT_UPLOAD_MAX_BYTES,
                 upload_quota_bytes: DEFAULT_UPLOAD_QUOTA_BYTES,
                 actor: None,
@@ -1156,6 +1153,15 @@ impl WorkspaceServer {
         self.runtime.shared_rate_store = None;
         self.runtime.rate_limiter =
             Box::new(RateLimiter::new(per_connection, per_workspace, window));
+    }
+
+    /// Validate startup/readiness upload storage: writable, regular directory
+    /// and inside an explicitly configured data root.
+    pub fn validate_upload_storage(&self) -> std::io::Result<()> {
+        if self.content_store.is_some() {
+            return Ok(());
+        }
+        crate::store::validate_upload_directory(&self.runtime.uploads_dir)
     }
 
     /// Override the directory that stores uploaded file content (spec-138).

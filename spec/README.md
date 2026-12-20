@@ -465,7 +465,7 @@ reports so a build is not mistaken for a verified runtime):
 | [406](spec-406-cross-instance-auth-consistency.md) | Cross-instance authorization and session consistency | implemented | Shared session/access reload and auth invalidation events across nodes |
 | [407](spec-407-two-node-integration-harness.md) | Two-node integration and interruption harness | implemented | HTTP/WebSocket reconnect, shared media and node interruption regressions |
 | [408](spec-408-multi-node-operations.md) | Multi-node operational documentation and recovery | implemented | Operations/recovery guide with honest pending external runtime/operational gates |
-| [409](spec-409-container-upload-persistence.md) | Persist uploads under the container data root | plan | Seventh-review R7-01 |
+| [409](spec-409-container-upload-persistence.md) | Persist uploads under the container data root | implemented | Image/Compose /data root, startup/readiness upload validation and persistence smoke |
 | [410](spec-410-production-backup-and-compose-rehearsal.md) | Complete production backup profile and Compose recovery rehearsal | plan | Seventh-review R7-02 |
 | [411](spec-411-real-sized-video-upload-limits.md) | Real-sized media upload limits and binary request pipeline | plan | Seventh-review R7-03 |
 | [412](spec-412-local-video-playback-session-identity.md) | Safe local video playback session identity | plan | Seventh-review R7-04 |

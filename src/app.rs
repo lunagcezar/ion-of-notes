@@ -262,6 +262,7 @@ pub fn serve(addr: &str, database: Option<PathBuf>) -> io::Result<()> {
     #[cfg(feature = "postgres")]
     if let Ok(url) = std::env::var("ION_OF_NOTES_POSTGRES_URL") {
         let mut server = build_server_postgres(&url)?;
+        server.validate_upload_storage()?;
         configure_redis(&mut server)?;
         return crate::server::serve_axum(addr, server);
     }
@@ -270,6 +271,7 @@ pub fn serve(addr: &str, database: Option<PathBuf>) -> io::Result<()> {
         Some(database) => build_server_sqlite(database)?,
         None => build_server()?,
     };
+    server.validate_upload_storage()?;
     configure_redis(&mut server)?;
     crate::server::serve_axum(addr, server)
 }

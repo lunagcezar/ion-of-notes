@@ -28,17 +28,69 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+/// Base directory selected for local application data.
+pub fn data_base() -> PathBuf {
+    std::env::var_os("ION_OF_NOTES_DATA_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+/// Directory holding the local profile and upload bodies.
+pub fn data_directory() -> PathBuf {
+    data_base().join("ion-of-notes")
+}
+
 /// The default location of the JSON workspace file.
 ///
 /// This is an infrastructure decision owned by the persistence adapter, not
 /// by the presentation layer; the composition root (`app`) is its only caller.
 pub fn data_path() -> PathBuf {
-    let base = std::env::var_os("ION_OF_NOTES_DATA_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("ion-of-notes").join("workspace.json")
+    data_directory().join("workspace.json")
+}
+
+/// The default upload body directory, derived from the same data root.
+pub fn uploads_dir() -> PathBuf {
+    data_directory().join("uploads")
+}
+
+/// Ensure a writable directory, reject files/symlinks, and verify the upload
+/// root stays inside an explicitly configured application data root.
+pub fn validate_upload_directory(path: &Path) -> io::Result<()> {
+    if let Some(root) = std::env::var_os("ION_OF_NOTES_DATA_DIR") {
+        let root = PathBuf::from(root);
+        if !path.starts_with(&root) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "upload directory {} is outside the configured data root {}",
+                    path.display(),
+                    root.display()
+                ),
+            ));
+        }
+    }
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
+        Ok(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "upload path must be a regular directory",
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => fs::create_dir_all(path)?,
+        Err(error) => return Err(error),
+    }
+    let probe = path.join(format!(".write-probe-{}", uuid::Uuid::new_v4()));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)?;
+    let result = file.write_all(b"ok").and_then(|()| file.sync_all());
+    drop(file);
+    let _ = fs::remove_file(&probe);
+    result
 }
 
 /// The default location of the JSON collaboration document.

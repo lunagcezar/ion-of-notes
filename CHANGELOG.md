@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 409: Keep container uploads under `/data` and fail startup/readiness when upload storage is unavailable.
+
 - Android runtime verification: Fix wgpu adapter-limited device configuration/debug flags, add Android smoke retries, and verify launch plus first-frame capture on the Samsung Galaxy Tab A11+ AVD.
 - Native desktop screenshot verification executed (`cargo run -- --screenshot shots/native-2026-12-20.png`), and the release benchmark artifact was produced (`target/bench/release.json`).
 

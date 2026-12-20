@@ -96,6 +96,24 @@ async fn ready_route_reports_ready() {
 }
 
 #[tokio::test]
+async fn ready_route_rejects_unwritable_upload_storage() {
+    let directory = std::env::temp_dir().join(format!(
+        "ion-of-notes-ready-storage-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let blocked = directory.join("uploads-file");
+    std::fs::write(&blocked, b"not a directory").unwrap();
+    let mut server = server();
+    server.use_uploads_dir(blocked);
+    let app = router(server);
+    let (status, _, body) = send(&app, request("GET", "/ready", None)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(body.contains("upload storage unavailable"), "{body}");
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[tokio::test]
 async fn metrics_route_exposes_prometheus_text() {
     let app = router(server());
     let _ = send(&app, request("GET", "/api/pages", None)).await;

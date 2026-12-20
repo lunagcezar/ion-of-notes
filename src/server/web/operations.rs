@@ -9,9 +9,25 @@ pub(super) async fn health() -> Response {
     response
 }
 
-/// Readiness probe: the process is up and the router is serving.
-pub(super) async fn ready() -> Response {
-    let mut response = r#"{"data":"ready","error":null}"#.into_response();
+/// Readiness probe: the process is up, the router is serving and upload
+/// storage is writable and inside the configured data root.
+pub(super) async fn ready(State(state): State<AppState>) -> Response {
+    let storage = { state.server.lock_or_log().validate_upload_storage() };
+    let (status, body) = match storage {
+        Ok(()) => (
+            StatusCode::OK,
+            r#"{"data":"ready","error":null}"#.to_string(),
+        ),
+        Err(error) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            serde_json::json!({
+                "data": null,
+                "error": format!("upload storage unavailable: {error}"),
+            })
+            .to_string(),
+        ),
+    };
+    let mut response = (status, body).into_response();
     response.headers_mut().insert(
         header::CONTENT_TYPE,
         header::HeaderValue::from_static("application/json; charset=utf-8"),

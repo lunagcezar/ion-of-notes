@@ -27,3 +27,11 @@ Make the upload root derive from `ION_OF_NOTES_DATA_DIR` (`/data/ion-of-notes/up
 - [ ] Set data root in Dockerfile/Compose and derive uploads under it.
 - [ ] Validate writable upload directory at server startup/readiness.
 - [ ] Add deployment and upload persistence tests.
+
+## Verification
+
+- Green, `cargo test --locked --test deployment --test web --test store`.
+- Docker image/compose set `ION_OF_NOTES_DATA_DIR=/data`; startup and `/ready`
+  probe the upload directory and reject non-directories/out-of-root paths.
+- `scripts/smoke_upload_persistence.py` verifies media bytes survive container
+  recreation on the shipped `/data` volume (run after the image is built).

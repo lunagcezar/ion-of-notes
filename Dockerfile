@@ -27,6 +27,8 @@ COPY --from=builder /src/target/release/ion-of-notes-server /usr/local/bin/ion-o
 COPY LICENSE /usr/share/licenses/ion-of-notes/LICENSE
 
 RUN mkdir -p /data && chown ion:ion /data
+# Keep SQLite, uploads, remembered-session metadata and staging on the volume.
+ENV ION_OF_NOTES_DATA_DIR=/data
 USER ion
 
 EXPOSE 8787

@@ -16,6 +16,7 @@ services:
       # access, or set ION_OF_NOTES_BIND=0.0.0.0 deliberately.
       - "${ION_OF_NOTES_BIND:-127.0.0.1}:${ION_OF_NOTES_PORT:-8787}:8787"
     environment:
+      ION_OF_NOTES_DATA_DIR: /data
       ION_OF_NOTES_OWNER_PASSWORD_FILE: /run/secrets/owner_password
       RUST_LOG: ${RUST_LOG:-info,tower_http=info}
     secrets:

@@ -7,6 +7,27 @@ use ion_of_notes::model::{Workspace, WorkspaceCatalog};
 use ion_of_notes::store;
 
 #[test]
+fn upload_directory_validation_creates_and_rejects_non_directories() {
+    let root = common::temp_dir("upload-directory-validation");
+    let uploads = root.join("ion-of-notes").join("uploads");
+    ion_of_notes::store::validate_upload_directory(&uploads).expect("create writable uploads");
+    assert!(uploads.is_dir());
+    assert_eq!(
+        ion_of_notes::store::uploads_dir().file_name().unwrap(),
+        "uploads"
+    );
+    let blocked = root.join("blocked");
+    std::fs::write(&blocked, b"file").unwrap();
+    assert_eq!(
+        ion_of_notes::store::validate_upload_directory(&blocked)
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn workspace_catalog_roundtrip_keeps_the_active_workspace() {
     let workspace_path = temp_path("catalog-workspace", "json");
     let catalog_path = temp_path("catalog", "json");
