@@ -24,6 +24,16 @@ Write `COMMITTED`/completion marker last after fsync files/directories; publish 
 
 ## Plan
 
-- [ ] Add completion marker, fsync and validation.
-- [ ] Apply platform-private permissions to bundle/restore roots.
-- [ ] Add interrupted publication/permission tests and docs.
+- [x] Add completion marker, fsync and validation.
+- [x] Apply platform-private permissions to bundle/restore roots.
+- [x] Add interrupted publication/permission tests and docs.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test release --test docs`.
+- Backup syncs files/upload directory and manifest, writes the private
+  `COMMITTED` completion marker last, and publishes it last; restore rejects a
+  missing or invalid marker clearly and never overwrites an interrupted
+  destination. Bundle/restore roots and files use private Unix modes or
+  owner-only Windows DACLs; docs record the integrity-only authenticity
+  boundary (no signature/MAC).

@@ -7,13 +7,15 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, File};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 const FORMAT_VERSION: u32 = 1;
 const DATABASE: &str = "database.sqlite3";
 const UPLOADS: &str = "uploads";
 const MANIFEST: &str = "manifest.json";
+const COMPLETION_MARKER: &str = "COMMITTED";
+const MARKER_CONTENT: &[u8] = b"COMMITTED\n";
 
 #[derive(Deserialize, Serialize)]
 struct Manifest {
@@ -50,6 +52,15 @@ pub fn backup_workspace(
     })?;
     let staged_database = stage.path.join(DATABASE);
     backup_sqlite(database, &staged_database)?;
+    restrict_private_file(&staged_database).map_err(|error| {
+        error_for(
+            OpsPhase::Staging,
+            OpsErrorKind::StagingFailed,
+            operation,
+            "restrict staged database backup",
+            error,
+        )
+    })?;
     File::options()
         .write(true)
         .open(&staged_database)
@@ -71,6 +82,15 @@ pub fn backup_workspace(
             OpsErrorKind::StagingFailed,
             operation,
             "create staged uploads directory",
+            error,
+        )
+    })?;
+    restrict_private_directory(&staged_uploads).map_err(|error| {
+        error_for(
+            OpsPhase::Staging,
+            OpsErrorKind::StagingFailed,
+            operation,
+            "restrict staged uploads directory",
             error,
         )
     })?;
@@ -111,7 +131,7 @@ pub fn backup_workspace(
         database: integrity(&staged_database, operation, OpsPhase::Manifest)?,
         uploads: upload_integrity,
     };
-    let file = File::create_new(stage.path.join(MANIFEST)).map_err(|error| {
+    let mut file = create_private_file(&stage.path.join(MANIFEST)).map_err(|error| {
         error_for(
             OpsPhase::Manifest,
             OpsErrorKind::StagingFailed,
@@ -120,7 +140,7 @@ pub fn backup_workspace(
             error,
         )
     })?;
-    serde_json::to_writer_pretty(&file, &manifest).map_err(|error| {
+    serde_json::to_writer_pretty(&mut file, &manifest).map_err(|error| {
         OpsError::new(
             operation,
             OpsPhase::Manifest,
@@ -138,8 +158,22 @@ pub fn backup_workspace(
             error,
         )
     })?;
+    drop(file);
+    sync_directory(&staged_uploads).map_err(|error| {
+        error_for(
+            OpsPhase::UploadCopy,
+            OpsErrorKind::PersistenceFailed,
+            operation,
+            "sync staged uploads directory",
+            error,
+        )
+    })?;
+    write_completion_marker(&stage.path, operation)?;
     stage
-        .publish(destination, &[DATABASE, UPLOADS, MANIFEST])
+        .publish(
+            destination,
+            &[DATABASE, UPLOADS, MANIFEST, COMPLETION_MARKER],
+        )
         .map_err(|error| {
             error_for(
                 OpsPhase::Publication,
@@ -154,6 +188,7 @@ pub fn backup_workspace(
 /// Verify a workspace bundle and restore it to a fresh server data directory.
 pub fn restore_workspace(bundle: &Path, destination: &Path) -> Result<(), OpsError> {
     let operation = OperationKind::RestoreWorkspace;
+    validate_completion_marker(bundle, operation)?;
     let manifest_file = open_regular(&bundle.join(MANIFEST), operation, OpsPhase::Manifest)?;
     let manifest: Manifest = serde_json::from_reader(manifest_file).map_err(|error| {
         OpsError::new(
@@ -252,6 +287,15 @@ pub fn restore_workspace(bundle: &Path, destination: &Path) -> Result<(), OpsErr
             error,
         )
     })?;
+    restrict_private_directory(&staged_uploads).map_err(|error| {
+        error_for(
+            OpsPhase::Staging,
+            OpsErrorKind::StagingFailed,
+            operation,
+            "restrict restored uploads directory",
+            error,
+        )
+    })?;
     for (id, declared_size) in expected {
         let entry = manifest.uploads.get(id).ok_or_else(|| {
             OpsError::new(
@@ -299,6 +343,145 @@ pub fn restore_workspace(bundle: &Path, destination: &Path) -> Result<(), OpsErr
                 error,
             )
         })
+}
+
+fn validate_completion_marker(bundle: &Path, operation: OperationKind) -> Result<(), OpsError> {
+    let path = bundle.join(COMPLETION_MARKER);
+    let metadata = fs::symlink_metadata(&path).map_err(|error| {
+        error_for(
+            OpsPhase::Manifest,
+            if error.kind() == io::ErrorKind::NotFound {
+                OpsErrorKind::MissingContent
+            } else {
+                OpsErrorKind::InvalidInput
+            },
+            operation,
+            "validate workspace bundle completion marker",
+            error,
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(OpsError::new(
+            operation,
+            OpsPhase::Manifest,
+            OpsErrorKind::InvalidInput,
+            io::ErrorKind::InvalidData,
+            "workspace bundle is incomplete: COMMITTED completion marker is not a regular file",
+        ));
+    }
+    let content = fs::read(&path).map_err(|error| {
+        error_for(
+            OpsPhase::Manifest,
+            OpsErrorKind::InvalidInput,
+            operation,
+            "read workspace bundle completion marker",
+            error,
+        )
+    })?;
+    if content != MARKER_CONTENT {
+        return Err(OpsError::new(
+            operation,
+            OpsPhase::Manifest,
+            OpsErrorKind::InvalidInput,
+            io::ErrorKind::InvalidData,
+            "workspace bundle is incomplete or has an invalid COMMITTED completion marker",
+        ));
+    }
+    Ok(())
+}
+
+fn write_completion_marker(directory: &Path, operation: OperationKind) -> Result<(), OpsError> {
+    let path = directory.join(COMPLETION_MARKER);
+    let mut file = create_private_file(&path).map_err(|error| {
+        error_for(
+            OpsPhase::Manifest,
+            OpsErrorKind::StagingFailed,
+            operation,
+            "create workspace bundle completion marker",
+            error,
+        )
+    })?;
+    file.write_all(MARKER_CONTENT).map_err(|error| {
+        error_for(
+            OpsPhase::Manifest,
+            OpsErrorKind::StagingFailed,
+            operation,
+            "write workspace bundle completion marker",
+            error,
+        )
+    })?;
+    file.sync_all().map_err(|error| {
+        error_for(
+            OpsPhase::Manifest,
+            OpsErrorKind::PersistenceFailed,
+            operation,
+            "sync workspace bundle completion marker",
+            error,
+        )
+    })?;
+    drop(file);
+    sync_directory(directory).map_err(|error| {
+        error_for(
+            OpsPhase::Manifest,
+            OpsErrorKind::PersistenceFailed,
+            operation,
+            "sync workspace bundle staging directory",
+            error,
+        )
+    })
+}
+
+fn restrict_private_file(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(windows)]
+    crate::remote::windows_acl::restrict_to_current_user(path)?;
+    Ok(())
+}
+
+fn restrict_private_directory(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(windows)]
+    crate::remote::windows_acl::restrict_to_current_user(path)?;
+    Ok(())
+}
+
+fn create_private_file(path: &Path) -> io::Result<File> {
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(windows)]
+    crate::remote::windows_acl::restrict_to_current_user(path)?;
+    Ok(file)
+}
+
+fn sync_directory(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        File::open(path)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
 }
 
 fn required_uploads(
@@ -411,7 +594,7 @@ fn copy_file(
     phase: OpsPhase,
 ) -> Result<FileIntegrity, OpsError> {
     let mut input = open_regular(source, operation, phase)?;
-    let mut output = File::create_new(destination).map_err(|error| {
+    let mut output = create_private_file(destination).map_err(|error| {
         error_for(
             phase,
             OpsErrorKind::StagingFailed,
@@ -457,6 +640,11 @@ impl OwnedDirectory {
             directory
         };
         directory.create(&path)?;
+        #[cfg(windows)]
+        if let Err(error) = crate::remote::windows_acl::restrict_to_current_user(&path) {
+            let _ = fs::remove_dir_all(&path);
+            return Err(error);
+        }
         Ok(Self {
             path,
             published: false,
@@ -478,6 +666,14 @@ impl OwnedDirectory {
         let mut target = Self::create(destination.to_path_buf())?;
         for entry in entries {
             fs::rename(self.path.join(entry), target.path.join(entry))?;
+        }
+        sync_directory(&target.path)?;
+        if let Some(parent) = target
+            .path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
+            sync_directory(parent)?;
         }
         target.published = true;
         Ok(())

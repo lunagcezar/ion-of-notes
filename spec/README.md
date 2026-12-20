@@ -477,7 +477,7 @@ reports so a build is not mistaken for a verified runtime):
 | [418](spec-418-async-account-mutations-boundary.md) | Asynchronous remote account mutations and semantic boundary checks | implemented | Background password/reset/registration jobs with session ownership; UI transport generics removed; semantic guard added |
 | [419](spec-419-environment-aware-benchmarks.md) | Environment-aware benchmark comparison and bytes regression | implemented | Environment approvals, bytes budgets, real-commit baseline and matching-ubuntu-24.04 CI baseline |
 | [420](spec-420-architecture-documentation-inventory.md) | Architecture and documentation inventory consistency | implemented | Full AGENTS module tree, canonical work status, dynamic ADR range and Android capability parity tests |
-| [421](spec-421-bundle-publication-hardening.md) | Hardened workspace bundle publication and authenticity boundary | plan | Seventh-review R7-13 |
+| [421](spec-421-bundle-publication-hardening.md) | Hardened workspace bundle publication and authenticity boundary | implemented | Synced COMMITTED marker validation, private Unix/Windows permissions and integrity-only docs |
 
 ## 3. Work status
 

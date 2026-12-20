@@ -27,6 +27,36 @@ fn require_success(output: Output) {
     );
 }
 
+fn assert_private_bundle(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o700,
+            "{} must be a private directory",
+            path.display()
+        );
+    }
+    #[cfg(windows)]
+    common::assert_owner_private_acl(path);
+}
+
+fn assert_private_file(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600,
+            "{} must be a private file",
+            path.display()
+        );
+    }
+    #[cfg(windows)]
+    common::assert_owner_private_acl(path);
+}
+
 #[test]
 fn sqlite_restore_rejects_invalid_application_databases() {
     let root = common::temp_dir("restore-application-validity");
@@ -206,6 +236,7 @@ fn operation_errors_keep_operation_phase_and_classification() {
 
     let future_bundle = root.join("future-bundle");
     std::fs::create_dir_all(&future_bundle).unwrap();
+    std::fs::write(future_bundle.join("COMMITTED"), b"COMMITTED\n").unwrap();
     std::fs::write(
         future_bundle.join("manifest.json"),
         r#"{"format_version":99,"schema_version":1,"workspace_revision":1,"created_at":"x","database":{"bytes":0,"sha256":""},"uploads":{}}"#,
@@ -304,11 +335,62 @@ fn workspace_bundle_recovers_media_accounts_and_history() {
     );
     assert!(!missing.status.success());
     assert!(!bundle.exists());
+    assert!(
+        std::fs::read_dir(&root).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".ion-workspace-")
+        }),
+        "failed backup leaves no owned staging directory"
+    );
     std::fs::write(&source_blob, video).unwrap();
     require_success(server_command(
         "--backup-workspace",
         &[&source_database, &source_uploads, &bundle],
     ));
+    assert_eq!(
+        std::fs::read(bundle.join("COMMITTED")).unwrap(),
+        b"COMMITTED\n"
+    );
+    assert!(bundle.join("manifest.json").is_file());
+    assert!(bundle.join("database.sqlite3").is_file());
+    assert_private_bundle(&bundle);
+    assert_private_bundle(&bundle.join("uploads"));
+    for file in [
+        bundle.join("database.sqlite3"),
+        bundle.join("manifest.json"),
+        bundle.join("COMMITTED"),
+        bundle.join("uploads").join(&video_id),
+    ] {
+        assert_private_file(&file);
+    }
+
+    // An incomplete publication (missing completion marker) is rejected
+    // clearly and leaves the destination untouched.
+    let marker = bundle.join("COMMITTED");
+    let saved_marker = std::fs::read(&marker).unwrap();
+    std::fs::remove_file(&marker).unwrap();
+    let incomplete_target = root.join("incomplete-restore");
+    let incomplete = restore_workspace(&bundle, &incomplete_target).unwrap_err();
+    assert_eq!(incomplete.phase(), OpsPhase::Manifest);
+    assert_eq!(incomplete.ops_kind(), OpsErrorKind::MissingContent);
+    assert!(
+        incomplete.to_string().contains("COMMITTED")
+            || incomplete.to_string().contains("completion marker"),
+        "{incomplete}"
+    );
+    assert!(!incomplete_target.exists());
+    std::fs::write(&marker, b"PARTIAL\n").unwrap();
+    let invalid = restore_workspace(&bundle, &incomplete_target).unwrap_err();
+    assert!(
+        invalid.to_string().contains("incomplete") || invalid.to_string().contains("COMMITTED"),
+        "{invalid}"
+    );
+    assert!(!incomplete_target.exists());
+    std::fs::write(&marker, saved_marker).unwrap();
+
     let database_only = root.join("database-only.db");
     let rejection = server_command(
         "--restore",
@@ -336,6 +418,27 @@ fn workspace_bundle_recovers_media_accounts_and_history() {
     std::fs::write(&bundle_blob, video).unwrap();
 
     require_success(server_command("--restore-workspace", &[&bundle, &restored]));
+    assert_private_bundle(&restored);
+    assert_private_bundle(&restored.join("uploads"));
+    for file in [
+        restored.join("database.sqlite3"),
+        restored.join("uploads").join(&video_id),
+    ] {
+        assert_private_file(&file);
+    }
+    let interrupted = root.join("interrupted-destination");
+    std::fs::create_dir(&interrupted).unwrap();
+    std::fs::write(interrupted.join("partial.txt"), b"keep").unwrap();
+    assert!(
+        !server_command("--restore-workspace", &[&bundle, &interrupted])
+            .status
+            .success()
+    );
+    assert_eq!(
+        std::fs::read(interrupted.join("partial.txt")).unwrap(),
+        b"keep",
+        "an interrupted destination is never overwritten or silently cleaned"
+    );
     assert!(
         !server_command("--restore-workspace", &[&bundle, &restored])
             .status
@@ -349,6 +452,46 @@ fn workspace_bundle_recovers_media_accounts_and_history() {
         assert_eq!(server.collab.versions, versions);
     }
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn bundle_publication_syncs_files_before_writing_the_completion_marker() {
+    let source = include_str!("../src/ops/workspace_bundle.rs");
+    let marker = source
+        .find("write_completion_marker(&stage.path, operation)?")
+        .expect("backup writes completion marker");
+    let upload_sync = source
+        .find("sync_directory(&staged_uploads)")
+        .expect("staging syncs uploads directory");
+    let manifest_sync = source
+        .find("\"sync workspace bundle manifest\"")
+        .expect("manifest sync");
+    assert!(manifest_sync < marker && upload_sync < marker);
+    assert!(source.contains("[DATABASE, UPLOADS, MANIFEST, COMPLETION_MARKER]"));
+    assert!(source.contains("sync_directory(&target.path)?"));
+    assert!(source.contains("validate_completion_marker(bundle, operation)?"));
+}
+
+#[test]
+fn bundle_authenticity_is_documented_as_integrity_only() {
+    let docs = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/persistence-integrity.md"),
+    )
+    .unwrap();
+    let lower = docs.to_lowercase();
+    for required in [
+        "committed",
+        "completion marker",
+        "integrity-only",
+        "not authent",
+        "signature",
+        "mac",
+    ] {
+        assert!(
+            lower.contains(required),
+            "persistence integrity docs missing authenticity boundary term: {required}"
+        );
+    }
 }
 
 #[test]

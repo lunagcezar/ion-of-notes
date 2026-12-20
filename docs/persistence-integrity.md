@@ -149,6 +149,44 @@ history. The end-to-end Docker rehearsal is
 CI); failures leave the original data directory and volumes untouched.
 on a schedule and record the date.
 
+### Complete workspace bundle and authenticity boundary
+
+`ion-of-notes-server --backup-workspace <database.sqlite3> <uploads-dir> <fresh-bundle-dir>`
+writes the SQLite snapshot, every completed upload body and `manifest.json`
+with SHA-256/size integrity records into a private staging directory. Each
+file is synced before publication, the upload and staging directories are
+synced on Unix, and a real `COMMITTED` completion marker is written last (also
+synced) before the entries are renamed into the fresh destination in order
+`database.sqlite3`, `uploads`, `manifest.json`, `COMMITTED`. Publication then
+syncs the destination and parent directory. Staging and destination directories
+use mode `0700` on Unix and a current-user-only Windows DACL; bundle files use
+`0600` and the same owner-only DACL.
+
+`--restore-workspace <bundle-dir> <fresh-data-dir>` validates the `COMMITTED`
+completion marker before trusting the manifest and aborts clearly when the
+marker is missing or invalid (an interrupted or partial publication). It
+verifies the database integrity, schema/revision, upload inventory and every
+file hash, stages privately and publishes only into a fresh destination.
+
+Recovery after an interrupted publication: the source backup operation left
+either a `.ion-workspace-*` staging directory beside the destination or a
+destination directory without a valid `COMMITTED` marker. Do not serve or
+restore that partial destination; remove the incomplete destination and any
+abandoned `.ion-workspace-*` staging directory only after confirming the
+source database/uploads or a completed bundle are intact, then run the backup
+or restore again into a fresh path. Restore never overwrites or silently
+cleans an existing destination (it reports an existing-target error and leaves
+its files untouched for explicit operator recovery).
+
+**Authenticity boundary:** `manifest.json` hashes and the completion marker
+are integrity-only checks against accidental corruption, truncation or an
+interrupted publication. They are not authenticated: an attacker who can write
+to the bundle can recompute hashes and recreate the marker. Signing or a
+message authentication code (MAC) over the manifest/bundle is explicitly out
+of scope (no key management custody or signature verification is implemented).
+Store bundles on access-controlled media and transfer them over authenticated,
+encrypted channels.
+
 ## 5. Operational notes
 
 - Keep the database on a private volume; the production Compose stack uses the
