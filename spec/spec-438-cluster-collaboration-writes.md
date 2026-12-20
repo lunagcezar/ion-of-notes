@@ -32,6 +32,11 @@ with stale capabilities.
 
 ## Plan
 
-- [ ] Route all collaboration writes through the cluster document transaction.
-- [ ] Publish access/auth invalidation events and coordinate account deletion.
-- [ ] Add two-node roster/auth revocation integration tests.
+- [x] Route all collaboration writes through the cluster document transaction.
+- [x] Publish access/auth invalidation events and coordinate account deletion.
+- [x] Add two-node roster/auth revocation integration tests.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test cluster cluster_roster_and_account_writes_publish_events_and_revoke_peers` plus auth/sqlite/cluster suites.
+- All collaboration-document callers now commit through the candidate cluster transaction path with durable publication; account deletion removes only auth records through the auth port and collaborates through the cluster document transaction; roster/account/session changes publish access/auth events.

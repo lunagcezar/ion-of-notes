@@ -1230,8 +1230,10 @@ impl AuthStore for SqliteStore {
         })
     }
 
-    fn delete_account(&self, member_id: &str, collab: &CollabState) -> io::Result<()> {
-        self.with_collab_write(collab, &now_iso(), |transaction| {
+    fn delete_account(&self, member_id: &str) -> io::Result<()> {
+        self.with_connection_mut(|connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             transaction.execute(
                 "DELETE FROM sessions WHERE member_id = ?1",
                 params![member_id],
@@ -1240,7 +1242,7 @@ impl AuthStore for SqliteStore {
                 "DELETE FROM accounts WHERE member_id = ?1",
                 params![member_id],
             )?;
-            Ok(())
+            transaction.commit()
         })
     }
 

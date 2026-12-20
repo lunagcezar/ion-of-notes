@@ -240,13 +240,10 @@ impl WorkspaceServer {
                 None => {}
             }
             collab.version = collab.version.saturating_add(1);
-            if let Err(error) = self.flush_persistence() {
-                return internal(error);
-            }
-            if let Err(err) = self.persist_collab_state(&collab) {
+            let event = self.access_changed_event("account profile changed");
+            if let Err(err) = self.commit_collab_candidate(collab, event) {
                 return internal(err);
             }
-            self.collab = collab;
             return json(200, Envelope::ok("profile_saved"));
         }
         if !signed_in {
@@ -272,6 +269,7 @@ impl WorkspaceServer {
                     return internal(err);
                 }
             }
+            self.cluster_publish(self.auth_changed_event(Some(&member.id)));
         } else {
             if !input
                 .email

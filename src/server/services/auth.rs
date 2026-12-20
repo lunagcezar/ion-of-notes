@@ -70,12 +70,8 @@ impl AuthService {
         self.store.member_sessions(member_id)
     }
 
-    pub(crate) fn delete_account(
-        &self,
-        member_id: &str,
-        collab: &crate::collab::CollabState,
-    ) -> io::Result<()> {
-        self.store.delete_account(member_id, collab)
+    pub(crate) fn delete_account(&self, member_id: &str) -> io::Result<()> {
+        self.store.delete_account(member_id)
     }
 
     pub(crate) fn save_email_token(&self, token: &EmailToken) -> io::Result<()> {

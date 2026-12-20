@@ -374,9 +374,10 @@ impl WorkspaceServer {
             .map_err(ClusterFailure::MutationOutcomeUnavailable)
     }
 
-    pub(super) fn persist_cluster_event(
+    pub(super) fn persist_cluster_document(
         &self,
         workspace: Option<&Workspace>,
+        collab: &CollabState,
         event: ClusterEvent,
     ) -> io::Result<()> {
         let store = self.persistence.cluster_documents.as_ref().ok_or_else(|| {
@@ -394,13 +395,13 @@ impl WorkspaceServer {
             .map(|identity| ClusterMutationOutcome {
                 identity,
                 workspace_revision: self.workspace.version,
-                collaboration_revision: self.collab.version,
+                collaboration_revision: collab.version,
             });
         store
             .persist_cluster_documents(
                 &self.workspace.settings.id,
                 workspace,
-                &self.collab,
+                collab,
                 &record,
                 outcome.as_ref(),
             )
@@ -410,6 +411,63 @@ impl WorkspaceServer {
         if let Err(error) = self.flush_cluster_publications() {
             tracing::warn!(%error, publication = %record.id, "cluster publication remains pending");
         }
+        Ok(())
+    }
+
+    pub(super) fn persist_cluster_event(
+        &self,
+        workspace: Option<&Workspace>,
+        event: ClusterEvent,
+    ) -> io::Result<()> {
+        self.persist_cluster_document(workspace, &self.collab, event)
+    }
+
+    pub(super) fn cluster_node_id(&self) -> String {
+        self.cluster
+            .as_ref()
+            .map(|cluster| cluster.node_id().to_string())
+            .unwrap_or_else(|| "local".to_string())
+    }
+
+    pub(super) fn access_changed_event(&self, reason: &str) -> ClusterEvent {
+        ClusterEvent::AccessChanged {
+            node_id: self.cluster_node_id(),
+            reason: reason.to_string(),
+        }
+    }
+
+    pub(super) fn auth_changed_event(&self, member_id: Option<&str>) -> ClusterEvent {
+        ClusterEvent::AuthChanged {
+            node_id: self.cluster_node_id(),
+            member_id: member_id.map(str::to_string),
+        }
+    }
+
+    /// Persist a candidate collaboration document through the cluster document
+    /// transaction and durable publication path when clustered; otherwise use
+    /// the ordinary collaboration store.
+    pub(super) fn persist_collab_candidate(
+        &self,
+        collab: &CollabState,
+        event: ClusterEvent,
+    ) -> io::Result<()> {
+        if self.cluster.is_some() {
+            self.persist_cluster_document(None, collab, event)
+        } else {
+            self.persist_collab_state(collab)
+        }
+    }
+
+    /// Flush prior writes, persist a candidate collaboration document with its
+    /// cluster event, and publish it in memory only after success.
+    pub(super) fn commit_collab_candidate(
+        &mut self,
+        collab: CollabState,
+        event: ClusterEvent,
+    ) -> io::Result<()> {
+        self.flush_persistence()?;
+        self.persist_collab_candidate(&collab, event)?;
+        self.collab = collab;
         Ok(())
     }
 

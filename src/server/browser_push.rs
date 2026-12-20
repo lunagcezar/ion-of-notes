@@ -119,7 +119,8 @@ impl WorkspaceServer {
         collab: crate::collab::CollabState,
         request_id: &str,
     ) -> ApiResponse {
-        if self.persist_collab_state(&collab).is_err() {
+        let event = self.access_changed_event("browser push subscriptions changed");
+        if self.commit_collab_candidate(collab, event).is_err() {
             return v2_error(
                 500,
                 CODE_INTERNAL,
@@ -128,7 +129,6 @@ impl WorkspaceServer {
                 None,
             );
         }
-        self.collab = collab;
         json(200, Envelope::ok("browser_push_saved"))
     }
 
@@ -246,8 +246,10 @@ pub(super) fn configure(server: &Arc<Mutex<WorkspaceServer>>) {
                         let mut collab = server.collab.clone();
                         if collab.browser_subscriptions.get(&id) == Some(&saved) {
                             collab.browser_subscriptions.remove(&id);
-                            if server.persist_collab_state(&collab).is_ok() {
-                                server.collab = collab;
+                            let event =
+                                server.access_changed_event("browser push subscription removed");
+                            if server.commit_collab_candidate(collab, event).is_ok() {
+                                tracing::debug!(subscription = %id, "expired browser push removed");
                             }
                         }
                     }

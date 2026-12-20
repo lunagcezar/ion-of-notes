@@ -224,12 +224,10 @@ pub trait AuthStore: Send + Sync {
         Err(io::ErrorKind::Unsupported.into())
     }
 
-    /// Atomically remove the credentials and sessions and commit membership changes.
-    fn delete_account(
-        &self,
-        _member_id: &str,
-        _collab: &crate::collab::CollabState,
-    ) -> io::Result<()> {
+    /// Remove the credentials and sessions for one member. Collaboration
+    /// persistence belongs to the server/cluster transaction, not the auth
+    /// adapter.
+    fn delete_account(&self, _member_id: &str) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
 
@@ -336,11 +334,7 @@ impl AuthStore for MemoryAuthStore {
             .collect())
     }
 
-    fn delete_account(
-        &self,
-        member_id: &str,
-        _collab: &crate::collab::CollabState,
-    ) -> io::Result<()> {
+    fn delete_account(&self, member_id: &str) -> io::Result<()> {
         let mut accounts = self.accounts.lock_or_log();
         let mut sessions = self.sessions.lock_or_log();
         accounts.retain(|account| account.member_id != member_id);

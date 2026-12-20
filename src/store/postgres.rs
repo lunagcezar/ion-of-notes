@@ -563,7 +563,7 @@ impl AuthStore for PostgresStore {
             .collect())
     }
 
-    fn delete_account(&self, member_id: &str, collab: &CollabState) -> io::Result<()> {
+    fn delete_account(&self, member_id: &str) -> io::Result<()> {
         let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         transaction
@@ -572,7 +572,6 @@ impl AuthStore for PostgresStore {
         transaction
             .execute("DELETE FROM accounts WHERE member_id = $1", &[&member_id])
             .map_err(io::Error::other)?;
-        write_collab(&mut transaction, collab)?;
         transaction.commit().map_err(io::Error::other)
     }
 

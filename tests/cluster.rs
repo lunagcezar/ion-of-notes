@@ -895,6 +895,73 @@ fn session_revocation_and_cross_node_cache_invalidation_are_consistent() {
 }
 
 #[test]
+fn cluster_roster_and_account_writes_publish_events_and_revoke_peers() {
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let owner = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    let guest = login(&mut node_a, "alex@workspace.local", "guest-secret");
+    let workspace_id = fixture.workspace.settings.id.clone();
+    assert_eq!(
+        node_b
+            .handle(&v1(&guest, Method::Get, "/api/pages/p-home", None))
+            .status,
+        200
+    );
+    // Profile changes go through the cluster document transaction and publish
+    // an access event even though they do not touch workspace pages.
+    let before_profile = fixture.events.latest_seq(&workspace_id).unwrap();
+    let profile = node_a.handle(&v2(
+        &owner,
+        Method::Patch,
+        "/api/v2/auth/account",
+        Some(serde_json::json!({ "name": "Cluster Owner" }).to_string()),
+    ));
+    assert_eq!(profile.status, 200, "{}", profile.body);
+    assert!(
+        fixture
+            .store
+            .collab
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .members
+            .iter()
+            .any(|member| member.id == "m-owner" && member.name == "Cluster Owner")
+    );
+    assert!(fixture.events.latest_seq(&workspace_id).unwrap() > before_profile);
+
+    // Removing a guest deletes auth records and publishes both document
+    // access and session invalidation; the peer rejects the old token without
+    // needing a warm-up request beyond normal dispatch.
+    let before_remove = fixture.events.latest_seq(&workspace_id).unwrap();
+    let removed = node_a.handle(&v2(
+        &owner,
+        Method::Delete,
+        "/api/v2/members/m-guest-1",
+        None,
+    ));
+    assert_eq!(removed.status, 200, "{}", removed.body);
+    assert!(
+        fixture.events.latest_seq(&workspace_id).unwrap() > before_remove,
+        "member removal must publish cluster invalidation events"
+    );
+    assert_eq!(
+        node_b
+            .handle(&v1(&guest, Method::Get, "/api/pages/p-home", None))
+            .status,
+        401
+    );
+    assert_eq!(
+        node_b
+            .handle(&v2(&guest, Method::Get, "/api/v2/workspace", None))
+            .status,
+        401
+    );
+}
+
+#[test]
 fn worker_leases_prevent_duplicate_work_and_recover_after_expiry() {
     let workers = InMemoryWorkerCoordinator::new();
     let lease_a = workers

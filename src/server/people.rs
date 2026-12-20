@@ -159,10 +159,9 @@ impl WorkspaceServer {
     }
 
     fn commit_roster(&mut self, mut collab: CollabState) -> std::io::Result<()> {
-        self.flush_persistence()?;
         collab.version = collab.version.saturating_add(1);
-        self.persist_collab_state(&collab)?;
-        self.collab = collab;
+        let event = self.access_changed_event("workspace roster changed");
+        self.commit_collab_candidate(collab, event)?;
         self.clear_session_caches();
         Ok(())
     }
@@ -193,11 +192,11 @@ impl WorkspaceServer {
             .retain(|invite| invite.member_id != member.id);
         collab.version = collab.version.saturating_add(1);
         if self.requires_auth() {
-            self.auth.delete_account(&member.id, &collab)?;
-        } else {
-            self.persist_collab_state(&collab)?;
+            self.auth.delete_account(&member.id)?;
         }
-        self.collab = collab;
+        let event = self.access_changed_event("workspace membership removed");
+        self.commit_collab_candidate(collab, event)?;
+        self.cluster_publish(self.auth_changed_event(Some(&member.id)));
         self.runtime
             .connections
             .retain(|connection| connection.member_id != member.id);

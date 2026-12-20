@@ -494,7 +494,7 @@ reports so a build is not mistaken for a verified runtime):
 | [435](spec-435-document-touch-scrolling.md) | Preserve document scrolling on touch screens | implemented | Keep finger swipes out of mouse-driven cross-block selection |
 | [436](spec-436-android-network-runtime.md) | Verify Android sign-in and reconnection | implemented | Active bearer for realtime workspace lookup; emulator login and peer edit after server restart |
 | [437](spec-437-crdt-seed-generation.md) | Fresh CRDT seed generation after resets | implemented | Generation-scoped seed identity and replacement ops converge stale state vectors |
-| [438](spec-438-cluster-collaboration-writes.md) | Cluster-safe collaboration document writes | plan | Ninth-review R9-02 |
+| [438](spec-438-cluster-collaboration-writes.md) | Cluster-safe collaboration document writes | implemented | Unified candidate collab transaction, auth-only account deletion and cross-node revocation events |
 | [439](spec-439-cluster-websocket-authorization.md) | Authorize WebSocket CRDT operations after shared reload | plan | Ninth-review R9-03 |
 | [440](spec-440-pre-auth-upload-buffering.md) | Bound binary upload buffering before authentication | plan | Ninth-review R9-04 |
 | [441](spec-441-local-desktop-backend-choice.md) | Honest local-desktop database backend resolution | plan | Ninth-review R9-05 |

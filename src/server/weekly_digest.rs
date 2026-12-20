@@ -222,9 +222,7 @@ impl WorkspaceServer {
     }
 
     fn persist_digest_schedule(&mut self, collab: CollabState) -> io::Result<()> {
-        self.flush_persistence()?;
-        self.persist_collab_state(&collab)?;
-        self.collab = collab;
-        Ok(())
+        let event = self.access_changed_event("digest schedule changed");
+        self.commit_collab_candidate(collab, event)
     }
 }
