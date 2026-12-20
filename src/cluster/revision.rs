@@ -1,4 +1,4 @@
-//! Authoritative workspace revision coordination across server nodes (spec-402).
+//! Exclusive workspace leases and revision mirroring across server nodes.
 
 use std::collections::HashMap;
 use std::io;
@@ -45,7 +45,7 @@ impl Drop for WorkspaceLease {
     }
 }
 
-/// Serializes workspace writes and owns the monotonic revision record.
+/// Serializes workspace writes and mirrors the durable revision record.
 pub trait RevisionCoordinator: Send + Sync {
     fn acquire(
         &self,

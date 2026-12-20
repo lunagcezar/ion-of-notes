@@ -287,6 +287,10 @@ This is the target shape; it is **not** served by the current build.
 Clustered requests that require a current projection can return `503` while
 the node catches up to the shared event log. The affected operation may be
 retried after the node applies the remaining events (spec-426).
+
+Clustered `PUT /api/workspace` preserves the active workspace ID and advances
+its server revision when replacing the content. The revision supplied in the
+body describes the imported snapshot (spec-427).
 | `WS` | `/ws/workspace/{id}?ticket=` | Real-time co-editing frames |
 
 ### 7.1 Auth and permissions (decided)

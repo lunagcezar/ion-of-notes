@@ -11,7 +11,7 @@ use ion_of_notes::cluster::{
     DatabaseBackend, DeploymentConfig, DeploymentError, DeploymentMode, EventEnvelope, EventPage,
     InMemoryContentStore, InMemoryEventBus, InMemoryRevisionCoordinator, InMemoryWorkerCoordinator,
     MediaBackend, RealtimeBackend, RevisionCoordinator, RuntimeDatabase, RuntimeFeatures,
-    WorkerBackend, WorkerCoordinator, deployment_from_env, resolve_runtime_backend,
+    WorkerBackend, WorkerCoordinator, WorkspaceLease, deployment_from_env, resolve_runtime_backend,
     validate_deployment,
 };
 use ion_of_notes::collab::{Access, CollabState, Share};
@@ -25,6 +25,7 @@ use ion_of_notes::server::{
 use ion_of_notes::store::{CollabStore, SnapshotStore, WorkspaceStore};
 use std::collections::BTreeMap;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_tungstenite::connect_async;
@@ -34,6 +35,7 @@ use tokio_tungstenite::tungstenite::Message;
 struct SharedStore {
     workspace: Arc<Mutex<Option<Workspace>>>,
     collab: Arc<Mutex<Option<CollabState>>>,
+    fail_snapshots: Arc<AtomicBool>,
 }
 
 impl SharedStore {
@@ -41,6 +43,7 @@ impl SharedStore {
         Self {
             workspace: Arc::new(Mutex::new(Some(workspace))),
             collab: Arc::new(Mutex::new(Some(collab))),
+            fail_snapshots: Arc::default(),
         }
     }
 }
@@ -83,8 +86,14 @@ impl CollabStore for SharedStore {
 
 impl SnapshotStore for SharedStore {
     fn persist_snapshots(&self, workspace: &Workspace, collab: &CollabState) -> io::Result<()> {
-        <Self as WorkspaceStore>::persist(self, workspace)?;
-        <Self as CollabStore>::persist(self, collab)
+        if self.fail_snapshots.load(Ordering::SeqCst) {
+            return Err(io::Error::other("simulated atomic snapshot failure"));
+        }
+        let mut stored_workspace = self.workspace.lock().unwrap();
+        let mut stored_collab = self.collab.lock().unwrap();
+        *stored_workspace = Some(workspace.clone());
+        *stored_collab = Some(collab.clone());
+        Ok(())
     }
 }
 
@@ -172,6 +181,15 @@ impl ClusterFixture {
     }
 
     fn node_with_events(&self, node_id: &str, events: Arc<dyn ClusterEventBus>) -> WorkspaceServer {
+        self.node_with_adapters(node_id, events, self.revision.clone())
+    }
+
+    fn node_with_adapters(
+        &self,
+        node_id: &str,
+        events: Arc<dyn ClusterEventBus>,
+        revision: Arc<dyn RevisionCoordinator>,
+    ) -> WorkspaceServer {
         let mut server = WorkspaceServer::with_stores_and_auth(
             self.workspace.clone(),
             self.collab.clone(),
@@ -179,15 +197,48 @@ impl ClusterFixture {
             self.store.clone(),
             self.auth.clone(),
         );
+        server.use_snapshot_store(self.store.clone());
         server.configure_rate_limits(1_000_000, 1_000_000, Duration::from_secs(60));
         server.attach_cluster(ClusterWiring::new(
             node_id,
-            self.revision.clone(),
+            revision,
             self.content.clone(),
             events,
             self.workers.clone(),
         ));
         server
+    }
+}
+
+#[derive(Default)]
+struct ToggleRevisionCoordinator {
+    inner: InMemoryRevisionCoordinator,
+    fail_acquire: AtomicBool,
+    fail_commit: AtomicBool,
+}
+
+impl RevisionCoordinator for ToggleRevisionCoordinator {
+    fn acquire(
+        &self,
+        workspace: &str,
+        node: &str,
+        timeout: Duration,
+    ) -> io::Result<WorkspaceLease> {
+        if self.fail_acquire.load(Ordering::SeqCst) {
+            return Err(io::Error::other("simulated lease outage"));
+        }
+        self.inner.acquire(workspace, node, timeout)
+    }
+
+    fn revision(&self, workspace: &str) -> io::Result<u64> {
+        self.inner.revision(workspace)
+    }
+
+    fn commit(&self, workspace: &str, node: &str, revision: u64) -> io::Result<u64> {
+        if self.fail_commit.load(Ordering::SeqCst) {
+            return Err(io::Error::other("simulated revision mirror outage"));
+        }
+        self.inner.commit(workspace, node, revision)
     }
 }
 
@@ -1362,6 +1413,121 @@ fn clustered_request_requires_the_projection_to_catch_up() {
     assert_eq!(caught_up.status, 200, "{}", caught_up.body);
     assert_eq!(server.lock().unwrap().realtime().awareness().len(), 2);
     handle.abort();
+}
+
+#[test]
+fn committed_cluster_mutation_survives_revision_mirror_failure_and_restart() {
+    let fixture = ClusterFixture::new();
+    let coordinator = Arc::new(ToggleRevisionCoordinator::default());
+    let workspace_id = &fixture.workspace.settings.id;
+    let mut node =
+        fixture.node_with_adapters("node-a", fixture.events.clone(), coordinator.clone());
+    let token = login(&mut node, "owner@workspace.local", "cluster-secret");
+    coordinator.fail_commit.store(true, Ordering::SeqCst);
+    let response = node.handle(&create_cluster_page(&token));
+    assert_eq!(response.status, 201, "{}", response.body);
+    let page: Page = response_data(&response);
+    let accepted = WorkspaceStore::load(&fixture.store).unwrap().unwrap();
+    assert_eq!(accepted.page(&page.id).unwrap().title, page.title);
+    assert!(coordinator.revision(workspace_id).unwrap() < accepted.version);
+    drop(node);
+
+    coordinator.fail_commit.store(false, Ordering::SeqCst);
+    let mut restarted =
+        fixture.node_with_adapters("node-b", fixture.events.clone(), coordinator.clone());
+    let response = restarted.handle(&v1(
+        &token,
+        Method::Get,
+        &format!("/api/pages/{}", page.id),
+        None,
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    assert_eq!(
+        coordinator.revision(workspace_id).unwrap(),
+        accepted.version
+    );
+}
+
+#[test]
+fn clustered_workspace_replacement_keeps_scope_and_revisions() {
+    let fixture = ClusterFixture::new();
+    let workspace_id = &fixture.workspace.settings.id;
+    let mut node = fixture.node("node-a");
+    let token = login(&mut node, "owner@workspace.local", "cluster-secret");
+    assert_eq!(node.handle(&create_cluster_page(&token)).status, 201);
+    let before = node.workspace.version;
+    let mut imported = Workspace::seed("imported");
+    imported.settings.id = "different-workspace".into();
+    imported.version = 0;
+    let response = node.handle(&v1(
+        &token,
+        Method::Put,
+        "/api/workspace",
+        Some(serde_json::to_string(&imported).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let accepted = WorkspaceStore::load(&fixture.store).unwrap().unwrap();
+    assert_eq!(&accepted.settings.id, workspace_id);
+    assert_eq!(accepted.version, before + 1);
+    assert_eq!(
+        fixture.revision.revision(workspace_id).unwrap(),
+        accepted.version
+    );
+}
+
+#[test]
+fn cluster_mutation_requires_lease_and_successful_atomic_snapshot() {
+    let fixture = ClusterFixture::new();
+    let coordinator = Arc::new(ToggleRevisionCoordinator::default());
+    let workspace_id = &fixture.workspace.settings.id;
+    let mut node =
+        fixture.node_with_adapters("node-a", fixture.events.clone(), coordinator.clone());
+    let token = login(&mut node, "owner@workspace.local", "cluster-secret");
+    let request = create_cluster_page(&token);
+    let event_seq = fixture.events.latest_seq(workspace_id).unwrap();
+    let before = WorkspaceStore::load(&fixture.store).unwrap().unwrap();
+    let before_collab = CollabStore::load(&fixture.store).unwrap().unwrap();
+    coordinator.fail_acquire.store(true, Ordering::SeqCst);
+    let denied = node.handle(&request);
+    assert_eq!(denied.status, 503);
+    coordinator.fail_acquire.store(false, Ordering::SeqCst);
+
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    let failed = node.handle(&request);
+    assert_eq!(failed.status, 500, "{}", failed.body);
+    let persisted = WorkspaceStore::load(&fixture.store).unwrap().unwrap();
+    let persisted_collab = CollabStore::load(&fixture.store).unwrap().unwrap();
+    assert_eq!(persisted.pages.len(), before.pages.len());
+    assert_eq!(persisted.version, before.version);
+    assert_eq!(persisted_collab.version, before_collab.version);
+    assert_eq!(fixture.events.latest_seq(workspace_id).unwrap(), event_seq);
+
+    fixture.store.fail_snapshots.store(false, Ordering::SeqCst);
+    let lease = coordinator
+        .acquire(workspace_id, "ahead", Duration::ZERO)
+        .unwrap();
+    coordinator
+        .commit(workspace_id, "ahead", before.version + 1)
+        .unwrap();
+    drop(lease);
+    let stale = node.handle(&request);
+    assert_eq!(stale.status, 503, "{}", stale.body);
+    assert!(stale.body.contains("is behind the coordinated revision"));
+    assert_eq!(fixture.events.latest_seq(workspace_id).unwrap(), event_seq);
+}
+
+fn create_cluster_page(token: &str) -> ApiRequest {
+    let draft = PageDraft {
+        title: "Authoritative cluster write".into(),
+        icon: String::new(),
+        parent: None,
+    };
+    v1(
+        token,
+        Method::Post,
+        "/api/pages",
+        Some(serde_json::to_string(&draft).unwrap()),
+    )
 }
 
 #[test]

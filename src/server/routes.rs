@@ -36,22 +36,13 @@ impl RequestTransport for WorkspaceServer {
                 };
             }
         };
-        if let Err(error) = self.sync_cluster_state() {
-            return cluster_unavailable(&error);
-        }
-        if let Err(error) = self.require_current_cluster_events() {
+        if let Err(error) = self.prepare_cluster_projection(&cluster, &lease) {
             return cluster_unavailable(&error);
         }
         let before = self.workspace.version;
         let response = self.dispatch_request(request);
-        if (200..300).contains(&response.status)
-            && self.workspace.version != before
-            && let Err(error) =
-                cluster
-                    .revision()
-                    .commit(&workspace_id, cluster.node_id(), self.workspace.version)
-        {
-            return cluster_unavailable(&format!("workspace revision commit failed: {error}"));
+        if (200..300).contains(&response.status) && self.workspace.version > before {
+            self.mirror_cluster_revision(&cluster, &lease);
         }
         drop(lease);
         response

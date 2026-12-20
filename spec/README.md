@@ -483,6 +483,7 @@ reports so a build is not mistaken for a verified runtime):
 | [424](spec-424-cluster-reset-recovery.md) | Resume interrupted cluster reset recovery | implemented | Retain pending resets until authoritative reload and realtime resync |
 | [425](spec-425-concurrent-writer-coordination.md) | Coordinate concurrent SQLite writer smoke tests | implemented | Deterministic writer rounds, child diagnostics and crash recovery assertions |
 | [426](spec-426-bounded-cluster-event-catch-up.md) | Report bounded cluster catch-up progress | implemented | Report applied and observed sequences and require current projections |
+| [427](spec-427-authoritative-cluster-revision.md) | Make committed document revision authoritative | implemented | Synchronous atomic document acceptance with recoverable revision mirroring |
 
 ## 3. Work status
 

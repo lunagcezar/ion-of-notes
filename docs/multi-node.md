@@ -33,10 +33,12 @@ ION_OF_NOTES_POSTGRES_URL=postgres://user:pass@host/db
 
 Attach a `ClusterWiring` to each `WorkspaceServer` with:
 
-- `RevisionCoordinator`: a timed exclusive lease per workspace plus monotonic
-  revision commit (`acquire`, `revision`, `commit`). Clustered requests reload
-  authoritative workspace/collaboration state from the shared store under the
-  lease before dispatch and commit only successful mutation revisions.
+- `RevisionCoordinator`: a timed exclusive lease per workspace and a mirror
+  of the durable workspace revision (`acquire`, `revision`, `commit`). REST
+  and CRDT mutations reload shared state under the lease before dispatch.
+  An atomic snapshot store accepts workspace and collaboration changes before
+  the node advances the mirror. The next lease holder repairs a lagging mirror
+  from durable state (ADR-024).
 - `ContentStore`: workspace-scoped upload bodies (`put`, `get`, `len`,
   `delete`, `list`). Local files and the deterministic in-memory shared adapter
   are implemented; ObjectStore needs a production adapter.

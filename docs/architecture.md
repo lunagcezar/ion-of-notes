@@ -695,6 +695,12 @@ invalidation. The in-process two-node harness verifies these contracts; see
 with shared media, failure handling and the honest pending runtime/operational
 gates.
 
+[ADR-024](adr-024-authoritative-mutation-and-delivery.md) defines the database
+transaction as the cluster document mutation acceptance point. REST and CRDT
+operations take an exclusive lease, use synchronous atomic document persistence,
+and mirror the resulting durable revision. A later lease holder repairs a
+lagging mirror before applying new changes.
+
 ### Platform capabilities
 
 `src/app/platform.rs` is the shared capability descriptor for desktop and

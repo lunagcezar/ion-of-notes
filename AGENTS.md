@@ -172,7 +172,7 @@ src/
     deployment.rs   deployment modes, resolver and runtime adapter validation
     events.rs   sequenced ClusterEventBus with bounded resume and subscriptions
     mod.rs   ClusterWiring: shared coordination adapters attached to the server
-    revision.rs   workspace revision leases and stale-commit fencing
+    revision.rs   exclusive workspace leases and durable revision mirroring (ADR-024)
     workers.rs   expiring generation-fenced worker ownership leases
   collab/
     export.rs   Notion-style markdown/CSV export tree

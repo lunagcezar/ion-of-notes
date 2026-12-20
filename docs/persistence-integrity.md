@@ -20,6 +20,11 @@ The SQLite server builder installs the same `SqliteStore` as the workspace
 store, collaboration store, auth store, shared rate-limit store and atomic
 snapshot store.
 
+Clustered REST and CRDT document operations require synchronous persistence
+with an atomic snapshot adapter. A successful document commit establishes the
+accepted revision, and the revision coordinator mirrors it separately. See
+[ADR-024](adr-024-authoritative-mutation-and-delivery.md).
+
 ## 2. Failure behavior
 
 - Synchronous writes return storage errors directly. A background page or block

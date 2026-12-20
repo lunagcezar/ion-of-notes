@@ -9,8 +9,15 @@ use super::UseCaseError;
 /// Replace the workspace, record changed pages, persist and return the result.
 pub(in crate::server) fn replace_workspace(
     server: &mut WorkspaceServer,
-    workspace: Workspace,
+    mut workspace: Workspace,
 ) -> Result<Workspace, UseCaseError> {
+    if server.has_cluster() {
+        workspace
+            .settings
+            .id
+            .clone_from(&server.workspace.settings.id);
+        workspace.version = server.workspace.version;
+    }
     let collab_before = server.collab.clone();
     let before = install_workspace(server, workspace);
     if let Err(error) = server.write(ChangeOp::Replace, "__workspace__") {

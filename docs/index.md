@@ -18,7 +18,7 @@ in what order, and which document is the source of truth for each concern.
 
 ## Current status (2026-12-19)
 
-- **Specs:** `spec-001` .. `spec-426` exist; 001-408 are implemented except
+- **Specs:** `spec-001` .. `spec-427` exist; 001-408 are implemented except
   `spec-007` (retired), and the seventh-review specs 409-421 are implemented.
   The eighth review starts with ordered cluster publication retry in spec-422.
   The 347-421 pass covers provider-neutral email, password reset,
@@ -73,6 +73,8 @@ in what order, and which document is the source of truth for each concern.
   deployment-mode validation, workspace revision leases, shared content storage,
   clustered event distribution, fenced worker ownership and cross-node
   session/access invalidation, verified by a two-node HTTP/WebSocket harness.
+  [ADR-024](adr-024-authoritative-mutation-and-delivery.md) defines durable
+  document mutation acceptance and the distributed delivery contract.
   Production PostgreSQL/Redis cluster adapters and container rehearsal remain
   pending; see [multi-node operations](multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
@@ -158,7 +160,7 @@ flowchart TD
 | `docs/unknowns.md` | everyone | Open reconstruction questions and their status |
 | `docs/security-assurance.md` | maintainers, operators | Security/privacy assurance register and release gate evidence |
 | `docs/research-spellcheck-and-email.md` | contributors | Spellcheck engine and Resend research notes and follow-ups |
-| `docs/adr-001..023` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android and multi-node decisions |
+| `docs/adr-001..024` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android and multi-node decisions |
 | `scripts/README.md` | contributors, agents | Reusable link/Mermaid/table/test/quality checks |
 | `spec/README.md` | everyone | Spec index, status, and the SDD lifecycle |
 | `CHANGELOG.md` | everyone | What changed, in what spec, with verification notes |

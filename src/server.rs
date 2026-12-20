@@ -9,7 +9,7 @@
 //! `server::handlers`; shared response shaping lives in `server::response`.
 
 use crate::auth::{self, AuthStore, NoAuthStore};
-use crate::cluster::ClusterEventProgress;
+use crate::cluster::{ClusterEventProgress, ClusterWiring, WorkspaceLease};
 use crate::collab::{ChangeOp, CollabState, Role};
 use crate::lock::LockExt;
 use crate::model::Workspace;
@@ -711,6 +711,9 @@ impl WorkspaceServer {
         if self.cluster.is_none() {
             return Ok(());
         }
+        if self.persistence.snapshot_store.is_none() || self.persistence.async_writer.is_some() {
+            return Err("clustered documents require a synchronous atomic snapshot store".into());
+        }
         let workspace = match self.persistence.workspace_store.load() {
             Ok(Some(workspace)) => workspace,
             Ok(None) => return Err("shared workspace state is missing".to_string()),
@@ -725,6 +728,37 @@ impl WorkspaceServer {
         self.collab = collab;
         self.publish_snapshot();
         Ok(())
+    }
+
+    fn prepare_cluster_projection(
+        &mut self,
+        cluster: &ClusterWiring,
+        lease: &WorkspaceLease,
+    ) -> Result<(), String> {
+        self.sync_cluster_state()?;
+        let durable = self.workspace.version;
+        let mirrored = lease.revision();
+        if durable < mirrored {
+            return Err(format!(
+                "durable workspace revision {durable} is behind the coordinated revision {mirrored}"
+            ));
+        }
+        if durable > mirrored {
+            self.mirror_cluster_revision(cluster, lease);
+        }
+        self.require_current_cluster_events()
+    }
+
+    fn mirror_cluster_revision(&self, cluster: &ClusterWiring, lease: &WorkspaceLease) {
+        let revision = self.workspace.version;
+        if let Err(error) =
+            cluster
+                .revision()
+                .commit(lease.workspace_id(), lease.node_id(), revision)
+        {
+            tracing::warn!(%error, workspace = lease.workspace_id(), revision,
+                "durable workspace revision has not reached the cluster mirror");
+        }
     }
 
     /// Apply one bounded page of cross-node events since the local cursor.
@@ -1668,12 +1702,11 @@ impl WorkspaceServer {
             return self.crdt_sync(page_id, state_vector);
         };
         let workspace_id = self.workspace.settings.id.clone();
-        let _lease = cluster
+        let lease = cluster
             .revision()
             .acquire(&workspace_id, cluster.node_id(), Duration::from_secs(5))
             .map_err(|error| format!("workspace coordination unavailable: {error}"))?;
-        self.sync_cluster_state()?;
-        self.require_current_cluster_events()?;
+        self.prepare_cluster_projection(&cluster, &lease)?;
         self.crdt_sync(page_id, state_vector)
     }
 
@@ -1689,19 +1722,15 @@ impl WorkspaceServer {
             return self.apply_crdt_update(page_id, update, actor);
         };
         let workspace_id = self.workspace.settings.id.clone();
-        let _lease = cluster
+        let lease = cluster
             .revision()
             .acquire(&workspace_id, cluster.node_id(), Duration::from_secs(5))
             .map_err(|error| format!("workspace coordination unavailable: {error}"))?;
-        self.sync_cluster_state()?;
-        self.require_current_cluster_events()?;
+        self.prepare_cluster_projection(&cluster, &lease)?;
         let before = self.workspace.version;
         let merged = self.apply_crdt_update(page_id, update, actor)?;
-        if self.workspace.version != before {
-            cluster
-                .revision()
-                .commit(&workspace_id, cluster.node_id(), self.workspace.version)
-                .map_err(|error| format!("workspace revision commit failed: {error}"))?;
+        if self.workspace.version > before {
+            self.mirror_cluster_revision(&cluster, &lease);
         }
         Ok(merged)
     }

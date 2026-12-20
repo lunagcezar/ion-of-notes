@@ -600,6 +600,9 @@ capabilities) is implemented; the rest are planned.
   Event pulls are bounded and report remaining work through the observed log
   sequence. Requests that require a current cluster projection return
   temporary unavailability while that work remains (spec-426).
+  Cluster document changes require a synchronous atomic snapshot adapter. A
+  successful durable write establishes acceptance, and later lease holders
+  repair an outdated coordinator revision from that store (spec-427).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server
