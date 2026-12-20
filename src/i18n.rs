@@ -1,6 +1,6 @@
 //! Internationalization helpers (English, Portuguese (Brazil), Esperanto).
 //!
-//! Uses `rust-i18n` locale files under `app/locales/`. The active locale is
+//! Uses `rust-i18n` locale files under `locales/`. The active locale is
 //! set globally for the UI; persistence of the preference is handled by the
 //! settings layer.
 

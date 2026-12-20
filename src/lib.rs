@@ -18,6 +18,12 @@
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+// The macro reads these files directly. Include them so rustc records each
+// supported catalog as an input even when no Rust source has changed.
+const _: &str = include_str!("../locales/en.yml");
+const _: &str = include_str!("../locales/pt-BR.yml");
+const _: &str = include_str!("../locales/eo.yml");
+
 pub mod ai_provider;
 #[cfg(target_os = "android")]
 mod android;

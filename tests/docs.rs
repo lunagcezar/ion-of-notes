@@ -229,6 +229,7 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
 #[test]
 fn agents_module_tree_matches_the_source_filesystem() {
     let agents = fs::read_to_string(root().join("AGENTS.md")).unwrap();
+    let agents = agents.replace("\r\n", "\n");
     let block = agents
         .split_once("## Architecture\n\n```\n")
         .and_then(|(_, rest)| rest.split_once("\n```\n\nDependency direction:"))
