@@ -13,7 +13,7 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Implemented | Complete | Compose, Dockerfile, Caddy, `/health`, `/ready`, `/metrics`, SQLite backup/restore |
 | Integration verified | Complete | `tests/deployment.rs`, `tests/web.rs`, `tests/smoke.rs`, `scripts/smoke-server.ps1` |
 | Operationally verified | Backup/restore rehearsal complete | `scripts/smoke_backup_restore.py`, spec-383: fresh-volume restore recovered accounts and media after source removal |
-| Multi-node operation | Deferred | Single process owns workspace coordination and realtime hub; shared PostgreSQL/Redis adapters do not provide cross-node fan-out yet |
+| Multi-node operation | Foundations implemented; **Runtime verified / Operationally verified pending** | Coordination ports and two-node integration harness cover revision leases, shared content, event distribution, worker fencing and session/access consistency; production PostgreSQL/Redis adapters and container rehearsal remain open. See [multi-node operations](multi-node.md) |
 
 ## 1. Security posture
 

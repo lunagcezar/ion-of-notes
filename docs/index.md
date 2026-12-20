@@ -18,8 +18,8 @@ in what order, and which document is the source of truth for each concern.
 
 ## Current status (2026-12-19)
 
-- **Specs:** `spec-001` .. `spec-406` are implemented except `spec-007`
-  (retired). The 347-406 pass covers provider-neutral email, password reset,
+- **Specs:** `spec-001` .. `spec-408` are implemented except `spec-007`
+  (retired). The 347-408 pass covers provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
   history, crash recovery, scheduled benchmarks, incremental JSON history,
@@ -66,6 +66,12 @@ in what order, and which document is the source of truth for each concern.
   title, block text, block structure, page properties and database row
   registers, with desktop awareness cursors. Email notifications and browser
   push are optional and access-checked.
+- **Multi-node:** the ADR-023 coordination foundation (specs 401-408) provides
+  deployment-mode validation, workspace revision leases, shared content storage,
+  clustered event distribution, fenced worker ownership and cross-node
+  session/access invalidation, verified by a two-node HTTP/WebSocket harness.
+  Production PostgreSQL/Redis cluster adapters and container rehearsal remain
+  pending; see [multi-node operations](multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
   ordered background catalog and workspace operations, delayed/stopped-worker
   recovery views, explicit session ownership and the separated `ui/transition`

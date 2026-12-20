@@ -256,7 +256,11 @@ fn read_snapshot(
     // Hold the lock only long enough to authenticate and take the snapshot;
     // projection and JSON serialization run after it is released (spec-143).
     let (connection, snapshot) = {
-        let guard = server.lock_or_log();
+        let mut guard = server.lock_or_log();
+        if guard.has_cluster() {
+            guard.cluster_pull_events();
+            guard.sync_cluster_state();
+        }
         let connection = match authenticate(&guard, request) {
             Ok(connection) => connection,
             Err(response) => return Some(response),
@@ -325,6 +329,10 @@ async fn snapshot_v2_read(state: &AppState, request: &ApiRequest) -> Option<ApiR
     let request_id = new_request_id();
     let prepared = tokio::task::spawn_blocking(move || {
         let mut guard = server.lock_or_log();
+        if guard.has_cluster() {
+            guard.cluster_pull_events();
+            guard.sync_cluster_state();
+        }
         match guard.prepare_v2_read(&prepare_request, &request_id, &cache) {
             Ok(context) => Ok(context),
             Err(mut response) => {

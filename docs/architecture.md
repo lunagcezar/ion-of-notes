@@ -686,6 +686,15 @@ email refresh scheduling. Settings owns the dialog, preferences, and imports.
 The desktop handles account deletion by applying its existing disconnect
 transition.
 
+The multi-node coordination foundation (ADR-023, specs 401-408) adds explicit
+deployment modes, timed workspace revision leases with shared-store reload,
+workspace-scoped content storage, a sequenced cluster event bus with resume and
+presence expiry, generation-fenced worker leases and cross-node session/access
+invalidation. The in-process two-node harness verifies these contracts; see
+[multi-node operations](../docs/multi-node.md) for configuration, backup/restore
+with shared media, failure handling and the honest pending runtime/operational
+gates.
+
 ### Platform capabilities
 
 `src/app/platform.rs` is the shared capability descriptor for desktop and

@@ -186,6 +186,47 @@ fn documentation_links_tables_and_mermaid_are_consistent() {
 }
 
 #[test]
+fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
+    let guide = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
+    let guide_lower = guide.to_lowercase();
+    for required in [
+        "local-desktop",
+        "single-node-self-hosted",
+        "multi-node-self-hosted",
+        "ION_OF_NOTES_NODE_ID",
+        "PostgreSQL",
+        "shared content",
+        "RevisionCoordinator",
+        "ContentStore",
+        "ClusterEventBus",
+        "WorkerCoordinator",
+        "stale node",
+        "reset_required",
+        "quiesce",
+        "second backup",
+        "Runtime verified",
+        "Operationally verified",
+    ] {
+        assert!(
+            guide_lower.contains(&required.to_lowercase()),
+            "multi-node operations guide is missing {required}"
+        );
+    }
+    assert!(guide.contains("| Runtime verified | Pending |"));
+    assert!(guide.contains("| Operationally verified | Pending |"));
+    assert!(
+        !guide.contains("| Operationally verified | Complete |"),
+        "multi-node operational verification must remain pending until the external rehearsal exists"
+    );
+    let deployment = fs::read_to_string(root().join("docs/deployment.md")).unwrap();
+    assert!(deployment.contains("multi-node.md"));
+    let index = fs::read_to_string(root().join("docs/index.md")).unwrap();
+    assert!(index.contains("multi-node.md"));
+    let review = fs::read_to_string(root().join("docs/review-response.md")).unwrap();
+    assert!(review.contains("adr-023-multi-node-consistency.md"));
+}
+
+#[test]
 fn specification_status_and_readiness_documents_are_consistent() {
     let spec_dir = root().join("spec");
     let mut specs = Vec::new();

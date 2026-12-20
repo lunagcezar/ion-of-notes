@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 408: Document multi-node operations, shared-media recovery and honest runtime/operational readiness gates.
+
+- Spec 407: Add a two-node HTTP/WebSocket reconnect and interruption harness and sync clustered state on snapshot read paths.
+
 - Spec 406: Reload shared sessions/access on clustered requests and propagate auth/access invalidation events across nodes.
 
 - Spec 405: Add expiring generation-fenced worker leases and fence stale webhook worker results.

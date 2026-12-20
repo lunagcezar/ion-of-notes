@@ -5,6 +5,7 @@ mod common;
 use ion_of_notes::auth::{
     Account, AuthStore, LoginInput, MemoryAuthStore, SessionResponse, hash_password,
 };
+use ion_of_notes::client::Client;
 use ion_of_notes::cluster::{
     ClusterEvent, ClusterEventBus, ClusterWiring, ContentStore, DatabaseBackend, DeploymentConfig,
     DeploymentError, DeploymentMode, InMemoryContentStore, InMemoryEventBus,
@@ -14,7 +15,9 @@ use ion_of_notes::cluster::{
 };
 use ion_of_notes::collab::{Access, CollabState, Share};
 use ion_of_notes::model::{Page, PageDraft, Workspace, now_iso};
+use ion_of_notes::remote::{RemoteRest, login as remote_login};
 use ion_of_notes::server::realtime::{Awareness, ServerMessage};
+use ion_of_notes::server::web::router_with_server;
 use ion_of_notes::server::{
     ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport, WorkspaceServer,
 };
@@ -23,6 +26,8 @@ use std::collections::BTreeMap;
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::Message;
 
 #[derive(Clone, Default)]
 struct SharedStore {
@@ -705,6 +710,151 @@ fn cross_instance_events_preserve_order_resume_and_fail_over() {
         }
     }
     assert!(saw_awareness, "cross-node awareness was not distributed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_node_http_and_websocket_reconnect_survive_an_interruption() {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::http::HeaderValue;
+
+    let fixture = ClusterFixture::new();
+    let workspace_id = fixture.workspace.settings.id.clone();
+    let server_a = Arc::new(Mutex::new(fixture.node("node-a")));
+    let server_b = Arc::new(Mutex::new(fixture.node("node-b")));
+    let (base_a, handle_a) =
+        common::start_loopback(router_with_server(Arc::clone(&server_a))).await;
+    let (base_b, handle_b) =
+        common::start_loopback(router_with_server(Arc::clone(&server_b))).await;
+    let login_base = base_a.clone();
+    let token = tokio::task::spawn_blocking(move || {
+        remote_login(&login_base, "owner@workspace.local", "cluster-secret")
+            .expect("login")
+            .token
+    })
+    .await
+    .unwrap();
+    let mut client_a = Client::with_token(RemoteRest::connect(&base_a, &token), &token);
+    let mut client_b = Client::with_token(RemoteRest::connect(&base_b, &token), &token);
+    let first = client_a
+        .create_page_v2(&PageDraft {
+            title: "Created on A".into(),
+            icon: "A".into(),
+            parent: None,
+        })
+        .expect("create on A");
+    assert_eq!(
+        client_b.get_page_v2(&first.id).unwrap().title,
+        "Created on A"
+    );
+    let second = client_b
+        .create_page_v2(&PageDraft {
+            title: "Created on B".into(),
+            icon: "B".into(),
+            parent: None,
+        })
+        .expect("create on B");
+    assert_eq!(
+        client_a.get_page_v2(&second.id).unwrap().title,
+        "Created on B"
+    );
+
+    let ws_a = format!(
+        "{}/ws/workspace/{workspace_id}",
+        base_a.replacen("http://", "ws://", 1)
+    );
+    let mut request = ws_a.into_client_request().unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    let (mut socket_a, _) = connect_async(request).await.expect("connect A");
+    let mut seq = 0;
+    let mut ready = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    while !ready {
+        let message = tokio::time::timeout_at(deadline, socket_a.next())
+            .await
+            .expect("ready timeout")
+            .expect("socket closed")
+            .expect("socket error");
+        if let Message::Text(text) = message {
+            let parsed: ServerMessage = serde_json::from_str(text.as_str()).unwrap();
+            if let ServerMessage::Ready { seq: latest, .. } = parsed {
+                seq = latest;
+                ready = true;
+            }
+        }
+    }
+    let live = client_b
+        .create_page_v2(&PageDraft {
+            title: "Live from B".into(),
+            icon: "L".into(),
+            parent: None,
+        })
+        .expect("live create on B");
+    let mut saw_live = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    while !saw_live {
+        let message = tokio::time::timeout_at(deadline, socket_a.next())
+            .await
+            .expect("live cross-node timeout")
+            .expect("socket closed")
+            .expect("socket error");
+        if let Message::Text(text) = message {
+            let parsed: ServerMessage = serde_json::from_str(text.as_str()).unwrap();
+            if let ServerMessage::Change { change } = parsed
+                && change.page_id == live.id
+            {
+                saw_live = true;
+            }
+        }
+    }
+    let _ = socket_a.close(None).await;
+    drop(socket_a);
+
+    // Reconnect through the other node with a prior cursor and replay backlog.
+    let ws_b = format!(
+        "{}/ws/workspace/{workspace_id}?since={seq}",
+        base_b.replacen("http://", "ws://", 1)
+    );
+    let mut request = ws_b.into_client_request().unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    let (mut socket_b, _) = connect_async(request).await.expect("connect B");
+    let mut replayed = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    while !replayed {
+        let message = tokio::time::timeout_at(deadline, socket_b.next())
+            .await
+            .expect("reconnect timeout")
+            .expect("socket closed")
+            .expect("socket error");
+        if let Message::Text(text) = message {
+            let parsed: ServerMessage = serde_json::from_str(text.as_str()).unwrap();
+            if let ServerMessage::Change { change } = parsed
+                && change.page_id == live.id
+            {
+                replayed = true;
+            }
+        }
+    }
+    let _ = socket_b.close(None).await;
+    drop(socket_b);
+
+    // Interrupt node A; node B remains usable and a restarted node recovers.
+    handle_a.abort();
+    drop(server_a);
+    assert_eq!(client_b.get_page_v2(&live.id).unwrap().title, "Live from B");
+    let restarted = fixture.node("node-a-restarted");
+    let (base_c, handle_c) =
+        common::start_loopback(router_with_server(Arc::new(Mutex::new(restarted)))).await;
+    let mut client_c = Client::with_token(RemoteRest::connect(&base_c, &token), &token);
+    assert_eq!(client_c.get_page_v2(&live.id).unwrap().title, "Live from B");
+    handle_b.abort();
+    handle_c.abort();
 }
 
 #[test]
