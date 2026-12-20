@@ -1,5 +1,7 @@
 use super::*;
-use crate::credential_store::{CredentialStore, write_private_file};
+use crate::credential_store::{
+    CredentialFallback, CredentialStore, CredentialWriteOutcome, write_private_file,
+};
 
 /// A persisted remote login. Only the session token is stored; the password is
 /// never written to disk.
@@ -98,11 +100,23 @@ pub fn save_session_with_store(
     session: &RemoteSession,
     store: &dyn CredentialStore,
 ) -> io::Result<()> {
-    if store.set(&credential_key(session), &session.token).is_ok() {
-        save_metadata(path, session)
-    } else {
-        save_session_at(path, session)
+    match store.set_with_outcome(&credential_key(session), &session.token) {
+        Ok(outcome) => {
+            if let CredentialWriteOutcome::Fallback(fallback) = &outcome {
+                report_fallback(fallback);
+            }
+            save_metadata(path, session)
+        }
+        Err(_) => save_session_at(path, session),
     }
+}
+
+fn report_fallback(fallback: &CredentialFallback) {
+    tracing::warn!(
+        path = %fallback.path().display(),
+        disabled = fallback.is_disabled(),
+        "credential store used the private fallback file"
+    );
 }
 
 fn credential_key(session: &RemoteSession) -> String {
@@ -124,6 +138,9 @@ fn save_metadata(path: &Path, session: &RemoteSession) -> io::Result<()> {
 pub enum CredentialMigration {
     Unnecessary,
     Completed,
+    /// The native backend was not used; the full-token metadata file was left
+    /// unchanged so a later native migration can still run.
+    Fallback(CredentialFallback),
     ProviderUnavailable(io::Error),
     MetadataReplacementFailed(io::Error),
 }
@@ -132,6 +149,13 @@ impl CredentialMigration {
     pub(crate) fn into_error(self) -> Option<io::Error> {
         let (phase, error) = match self {
             Self::Unnecessary | Self::Completed => return None,
+            Self::Fallback(fallback) => {
+                report_fallback(&fallback);
+                return Some(io::Error::other(format!(
+                    "credential migration kept the legacy metadata because the backend used {}",
+                    fallback.path().display()
+                )));
+            }
             Self::ProviderUnavailable(error) => ("credential store migration", error),
             Self::MetadataReplacementFailed(error) => ("credential metadata replacement", error),
         };
@@ -179,20 +203,26 @@ pub fn load_remembered_session(
     };
     let migration = if !legacy {
         CredentialMigration::Unnecessary
-    } else if let Err(error) = store.set(&credential_key(&session), &session.token) {
-        CredentialMigration::ProviderUnavailable(error)
     } else {
-        let publish = read_saved_session_at(path).and_then(|current| {
-            if current.as_ref() != Some(&session) {
-                return Err(io::Error::other(
-                    "remembered session changed during migration",
-                ));
+        match store.set_with_outcome(&credential_key(&session), &session.token) {
+            Ok(CredentialWriteOutcome::Native) => {
+                let publish = read_saved_session_at(path).and_then(|current| {
+                    if current.as_ref() != Some(&session) {
+                        return Err(io::Error::other(
+                            "remembered session changed during migration",
+                        ));
+                    }
+                    save_metadata(path, &session)
+                });
+                match publish {
+                    Ok(()) => CredentialMigration::Completed,
+                    Err(error) => CredentialMigration::MetadataReplacementFailed(error),
+                }
             }
-            save_metadata(path, &session)
-        });
-        match publish {
-            Ok(()) => CredentialMigration::Completed,
-            Err(error) => CredentialMigration::MetadataReplacementFailed(error),
+            Ok(CredentialWriteOutcome::Fallback(fallback)) => {
+                CredentialMigration::Fallback(fallback)
+            }
+            Err(error) => CredentialMigration::ProviderUnavailable(error),
         }
     };
     Ok(Some(RememberedSession { session, migration }))

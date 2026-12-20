@@ -1,7 +1,8 @@
 mod common;
 
 use ion_of_notes::credential_store::{
-    CredentialStore, FileCredentialStore, MemoryCredentialStore, SystemCredentialStore,
+    CredentialFallback, CredentialStore, CredentialWriteOutcome, FileCredentialStore,
+    MemoryCredentialStore, SystemCredentialStore, sweep_credential_temps,
 };
 use ion_of_notes::remote::{
     CredentialMigration, RemoteSession, clear_session_with_store, load_remembered_session,
@@ -114,6 +115,127 @@ fn migration_reports_provider_unavailability_and_can_retry() {
         CredentialMigration::Unnecessary
     ));
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+struct ReportingFallbackStore {
+    inner: MemoryCredentialStore,
+    fallback: std::path::PathBuf,
+}
+
+impl CredentialStore for ReportingFallbackStore {
+    fn set(&self, key: &str, secret: &str) -> io::Result<()> {
+        self.inner.set(key, secret)
+    }
+
+    fn get(&self, key: &str) -> io::Result<Option<String>> {
+        self.inner.get(key)
+    }
+
+    fn delete(&self, key: &str) -> io::Result<()> {
+        self.inner.delete(key)
+    }
+
+    fn set_with_outcome(&self, key: &str, secret: &str) -> io::Result<CredentialWriteOutcome> {
+        self.inner.set(key, secret)?;
+        Ok(CredentialWriteOutcome::Fallback(
+            CredentialFallback::Unavailable {
+                path: self.fallback.clone(),
+            },
+        ))
+    }
+}
+
+#[test]
+fn migration_distinguishes_unavailable_and_disabled_fallbacks_without_rewriting_metadata() {
+    let directory = common::temp_dir("credential-migration-fallback");
+    let path = directory.join("remote-session.json");
+    let session = legacy_session();
+    save_session_at(&path, &session).unwrap();
+    let original = std::fs::read(&path).unwrap();
+
+    let unavailable = ReportingFallbackStore {
+        inner: MemoryCredentialStore::default(),
+        fallback: directory.join("credentials.json"),
+    };
+    let pending = load_remembered_session(&path, None, &unavailable)
+        .unwrap()
+        .unwrap();
+    match pending.migration {
+        CredentialMigration::Fallback(CredentialFallback::Unavailable { path: reported }) => {
+            assert_eq!(reported, directory.join("credentials.json"));
+        }
+        other => panic!("unexpected migration outcome: {other:?}"),
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    assert_eq!(
+        unavailable.inner.get(MIGRATION_KEY).unwrap().as_deref(),
+        Some(session.token.as_str())
+    );
+
+    let fallback_path = directory.join("disabled-credentials.json");
+    let disabled = SystemCredentialStore::with_fallback_disabled(fallback_path.clone());
+    let pending = load_remembered_session(&path, None, &disabled)
+        .unwrap()
+        .unwrap();
+    match pending.migration {
+        CredentialMigration::Fallback(CredentialFallback::Disabled { path: reported }) => {
+            assert!(reported.ends_with("disabled-credentials.json"));
+        }
+        other => panic!("unexpected migration outcome: {other:?}"),
+    }
+    assert!(fallback_path.is_file(), "explicit fallback path is used");
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        original,
+        "fallback must not claim metadata migration completed"
+    );
+    let outcome = disabled.set_with_outcome("server|user", "secret").unwrap();
+    assert!(matches!(
+        outcome,
+        CredentialWriteOutcome::Fallback(CredentialFallback::Disabled { .. })
+    ));
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn crash_left_credential_temps_are_swept_without_touching_unrelated_entries() {
+    let dir = common::temp_dir("credential-temp-sweep");
+    std::fs::create_dir_all(&dir).unwrap();
+    let stale_a = dir.join(".ion-credential-crash.tmp");
+    let stale_b = dir.join(".ion-credential-second.tmp");
+    let keep = dir.join("keep.txt");
+    let nested = dir.join(".ion-credential-dir.tmp");
+    std::fs::write(&stale_a, b"secret token bytes").unwrap();
+    std::fs::write(&stale_b, b"another secret").unwrap();
+    std::fs::write(&keep, b"unrelated").unwrap();
+    std::fs::create_dir_all(&nested).unwrap();
+    assert_eq!(sweep_credential_temps(&dir).unwrap(), 2);
+    assert!(!stale_a.exists());
+    assert!(!stale_b.exists());
+    assert_eq!(std::fs::read(&keep).unwrap(), b"unrelated");
+    assert!(nested.is_dir());
+
+    let crash = dir.join(".ion-credential-startup.tmp");
+    std::fs::write(&crash, b"leftover").unwrap();
+    let store = SystemCredentialStore::with_fallback(dir.join("credentials.json"));
+    assert!(!crash.exists(), "store startup sweeps stale temp files");
+    let key = "server|user";
+    store.set(key, "secret").unwrap();
+    assert!(
+        !std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                entry.file_type().is_ok_and(|kind| kind.is_file())
+                    && name.starts_with(".ion-credential-")
+                    && name.ends_with(".tmp")
+            }),
+        "successful private writes leave no staging file"
+    );
+    store.delete(key).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[cfg(windows)]

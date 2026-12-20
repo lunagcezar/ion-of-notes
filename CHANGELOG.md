@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 417: Distinguish native credential writes from availability-driven or explicitly disabled fallback, report fallback paths honestly during migration, and sweep crash-left credential temporary files.
+
 - Spec 416: Scope image assets to their owning page in projections and media reads, with owner-only fallback for legacy unowned assets.
 
 - Spec 415: Replace the timing-sensitive close-flush UI regression with deterministic injected store and catalog acknowledgments.

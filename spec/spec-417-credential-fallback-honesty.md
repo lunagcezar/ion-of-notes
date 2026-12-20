@@ -23,6 +23,14 @@ Extend `CredentialMigration`/store result with backend/fallback status, distingu
 
 ## Plan
 
-- [ ] Report credential backend/fallback explicitly.
-- [ ] Sweep/avoid crash-left credential temp files.
-- [ ] Add migration diagnostics tests and docs.
+- [x] Report credential backend/fallback explicitly.
+- [x] Sweep/avoid crash-left credential temp files.
+- [x] Add migration diagnostics tests and docs.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test credentials`.
+- Writes report `Native` vs `Fallback(Unavailable|Disabled)` with the fallback
+  path; only native migration clears metadata and reports `Completed`; stale
+  `.ion-credential-*.tmp` regular files are swept at store startup while
+  unrelated files/directories remain untouched.

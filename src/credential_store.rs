@@ -10,6 +10,10 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 /// Publish a fully written private file without truncating the previous version.
+///
+/// The staging file uses `create_new` with private permissions, is synced
+/// before the rename and is removed on failure. Crash-left staging files are
+/// swept by [`sweep_credential_temps`].
 pub(crate) fn write_private_file(path: &Path, text: &str) -> io::Result<()> {
     let parent = path
         .parent()
@@ -46,11 +50,95 @@ pub(crate) fn write_private_file(path: &Path, text: &str) -> io::Result<()> {
     result
 }
 
+/// Remove crash-left private staging files (`.ion-credential-*.tmp`) in one
+/// directory without following symlinks or touching unrelated entries.
+pub fn sweep_credential_temps(directory: &Path) -> io::Result<usize> {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    let mut removed = 0;
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                tracing::warn!(kind = ?error.kind(), "credential temporary sweep read failed");
+                continue;
+            }
+        };
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !name.starts_with(".ion-credential-") || !name.ends_with(".tmp") {
+            continue;
+        }
+        let metadata = match fs::symlink_metadata(entry.path()) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                tracing::warn!(kind = ?error.kind(), "credential temporary sweep metadata failed");
+                continue;
+            }
+        };
+        if !metadata.file_type().is_file() {
+            continue;
+        }
+        match fs::remove_file(entry.path()) {
+            Ok(()) => removed += 1,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::warn!(kind = ?error.kind(), "credential temporary sweep removal failed");
+            }
+        }
+    }
+    Ok(removed)
+}
+
+/// Where a credential write actually stored its secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CredentialFallback {
+    /// The native platform store was not reachable; the hardened private file
+    /// was used instead.
+    Unavailable { path: PathBuf },
+    /// The native platform store was explicitly disabled by the user.
+    Disabled { path: PathBuf },
+}
+
+impl CredentialFallback {
+    /// Location of the private fallback file (never the secret itself).
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Unavailable { path } | Self::Disabled { path } => path,
+        }
+    }
+
+    pub fn is_disabled(&self) -> bool {
+        matches!(self, Self::Disabled { .. })
+    }
+}
+
+/// Result of one credential write, distinguishing the native backend from an
+/// explicit or availability-driven fallback.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CredentialWriteOutcome {
+    Native,
+    Fallback(CredentialFallback),
+}
+
 /// Minimal secret storage port keyed by server + account.
 pub trait CredentialStore: Send + Sync {
     fn set(&self, key: &str, secret: &str) -> io::Result<()>;
     fn get(&self, key: &str) -> io::Result<Option<String>>;
     fn delete(&self, key: &str) -> io::Result<()>;
+
+    /// Report which backend accepted the secret. Custom stores are native by
+    /// default; `SystemCredentialStore` reports its private-file fallback.
+    fn set_with_outcome(&self, key: &str, secret: &str) -> io::Result<CredentialWriteOutcome> {
+        self.set(key, secret)?;
+        Ok(CredentialWriteOutcome::Native)
+    }
 }
 
 /// A deterministic in-memory store for tests and injected desktop flows.
@@ -148,18 +236,54 @@ impl CredentialStore for FileCredentialStore {
 #[derive(Debug, Clone)]
 pub struct SystemCredentialStore {
     fallback: PathBuf,
+    native_disabled: bool,
 }
 
 impl SystemCredentialStore {
     pub fn new() -> Self {
-        Self {
+        let store = Self {
             fallback: Self::fallback_path(),
-        }
+            native_disabled: false,
+        };
+        store.sweep_stale_temps();
+        store
     }
 
     /// Use a specific fallback path (tests and injected desktop flows).
     pub fn with_fallback(fallback: PathBuf) -> Self {
-        Self { fallback }
+        let store = Self {
+            fallback,
+            native_disabled: false,
+        };
+        store.sweep_stale_temps();
+        store
+    }
+
+    /// Use a specific fallback path and force the explicit-disable path
+    /// without mutating process environment variables (tests).
+    pub fn with_fallback_disabled(fallback: PathBuf) -> Self {
+        let store = Self {
+            fallback,
+            native_disabled: true,
+        };
+        store.sweep_stale_temps();
+        store
+    }
+
+    /// Remove crash-left temporary credential files beside the fallback path.
+    pub fn sweep_stale_temps(&self) -> usize {
+        let parent = self
+            .fallback
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        match sweep_credential_temps(parent) {
+            Ok(count) => count,
+            Err(error) => {
+                tracing::warn!(kind = ?error.kind(), "credential temporary sweep failed");
+                0
+            }
+        }
     }
 
     fn fallback_path() -> PathBuf {
@@ -170,11 +294,12 @@ impl SystemCredentialStore {
         FileCredentialStore::new(self.fallback.clone())
     }
 
-    fn native_disabled() -> bool {
-        std::env::var_os("ION_OF_NOTES_DISABLE_CREDENTIAL_STORE").is_some_and(|value| {
-            let value = value.to_string_lossy();
-            value == "1" || value.eq_ignore_ascii_case("true")
-        })
+    fn native_disabled(&self) -> bool {
+        self.native_disabled
+            || std::env::var_os("ION_OF_NOTES_DISABLE_CREDENTIAL_STORE").is_some_and(|value| {
+                let value = value.to_string_lossy();
+                value == "1" || value.eq_ignore_ascii_case("true")
+            })
     }
 }
 
@@ -375,21 +500,38 @@ mod windows_store {
 
 impl CredentialStore for SystemCredentialStore {
     fn set(&self, key: &str, secret: &str) -> io::Result<()> {
-        if Self::native_disabled() {
-            return self.fallback_file().set(key, secret);
+        self.set_with_outcome(key, secret).map(|_| ())
+    }
+
+    fn set_with_outcome(&self, key: &str, secret: &str) -> io::Result<CredentialWriteOutcome> {
+        if self.native_disabled() {
+            self.fallback_file().set(key, secret)?;
+            return Ok(CredentialWriteOutcome::Fallback(
+                CredentialFallback::Disabled {
+                    path: self.fallback.clone(),
+                },
+            ));
         }
         match native_store::set(key, secret) {
-            Ok(()) => Ok(()),
+            Ok(()) => Ok(CredentialWriteOutcome::Native),
             Err(NativeFailure::Unavailable(error)) => {
-                let _ = error;
-                self.fallback_file().set(key, secret)
+                tracing::debug!(
+                    kind = ?error.kind(),
+                    "native credential store unavailable; using private fallback"
+                );
+                self.fallback_file().set(key, secret)?;
+                Ok(CredentialWriteOutcome::Fallback(
+                    CredentialFallback::Unavailable {
+                        path: self.fallback.clone(),
+                    },
+                ))
             }
             Err(NativeFailure::Failed(error)) => Err(error),
         }
     }
 
     fn get(&self, key: &str) -> io::Result<Option<String>> {
-        if Self::native_disabled() {
+        if self.native_disabled() {
             return self.fallback_file().get(key);
         }
         match native_store::get(key) {
@@ -401,7 +543,7 @@ impl CredentialStore for SystemCredentialStore {
     }
 
     fn delete(&self, key: &str) -> io::Result<()> {
-        let native = if Self::native_disabled() {
+        let native = if self.native_disabled() {
             Ok(())
         } else {
             match native_store::delete(key) {

@@ -216,12 +216,23 @@ including `ION_OF_NOTES_DISABLE_CREDENTIAL_STORE=1`, the token is stored in a
 mode-0600 or owner-DACL companion file.
 
 Checked reads resolve the credential without migrating it. Startup migrates a
-legacy full-token file by first storing the token and then atomically replacing
-the private metadata with a token-free record. If either phase fails, startup
-can reconnect with the original token, shows the persistence error in Server
-settings and retries migration on a subsequent launch. A failed replacement can
-leave a second copy in the credential provider while preserving the original
-file. Logout attempts both local removals and reports a partial failure.
+legacy full-token file by first asking the credential store for the backend
+outcome: only a native write (`CredentialWriteOutcome::Native`) is followed by
+atomically replacing the private metadata with a token-free record and
+reporting `Completed`. A private-file fallback is reported honestly as
+`Fallback` with the fallback path (distinguishing provider unavailability from
+explicit `ION_OF_NOTES_DISABLE_CREDENTIAL_STORE` disablement) and leaves the
+legacy metadata unchanged so a later launch can retry native migration. If the
+write fails, startup can reconnect with the original token, shows the
+persistence error in Server settings and retries migration on a subsequent
+launch. A failed replacement can leave a second copy in the credential provider
+while preserving the original file. Logout attempts both local removals and
+reports a partial failure. Fallback paths are logged without token contents.
+
+Private files are staged with `create_new` at mode `0600` / owner DACL, synced
+and renamed atomically. Store startup sweeps crash-left `.ion-credential-*.tmp`
+regular files in the credential directory without following links or touching
+unrelated entries (spec-417).
 
 The release assurance matrix runs the credential tests on Windows and Linux.
 The integration tests cover an injected provider failure, a system-store round
