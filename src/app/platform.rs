@@ -81,6 +81,11 @@ impl InputProfile {
     }
 }
 
+/// Whether a logical control size meets the tablet touch-target minimum.
+pub fn touch_target_satisfied(size: f32) -> bool {
+    size >= MIN_TOUCH_TARGET
+}
+
 /// Logical minimum touch target used by tablet verification.
 pub const MIN_TOUCH_TARGET: f32 = 44.0;
 

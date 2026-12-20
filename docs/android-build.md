@@ -106,6 +106,17 @@ without overwriting the original bytes. These paths are covered by
 `tests/android.rs`; native pause/resume and process termination on a running
 device remain **Runtime verified** pending an installed emulator image.
 
+## Touch, keyboard, accessibility and density (spec-399)
+
+The shared production-frame harness verifies Android tablet landscape sizes at
+scales 1.0, 1.5 and 2.0 in `en`, `pt-BR` and `eo`: primary actions remain
+visible and unclipped, accesskit exposes named Share/More actions without
+unnamed buttons, and a keyboard event opens the localized Settings surface.
+`app/platform.rs` exposes the 44-logical-pixel touch-target predicate and the
+Android touch + soft-keyboard input profile. Real touch injection, IME
+composition, screen-reader behavior and live density/orientation changes
+remain runtime-pending until an emulator/device is available.
+
 ## Emulator smoke test (spec-396)
 
 ```powershell

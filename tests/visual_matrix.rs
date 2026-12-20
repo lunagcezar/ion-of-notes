@@ -2,6 +2,7 @@
 
 use egui::{Event, Key, Modifiers, Rect, Shape, Vec2};
 use ion_of_notes::app::DesktopApi;
+use ion_of_notes::app::platform::{MIN_TOUCH_TARGET, Platform, touch_target_satisfied};
 use ion_of_notes::client::Client;
 use ion_of_notes::model::Workspace;
 use ion_of_notes::server::WorkspaceServer;
@@ -40,6 +41,103 @@ fn shortcut(key: Key, shift: bool) -> Vec<Event> {
             modifiers,
         },
     ]
+}
+
+#[test]
+fn android_tablet_densities_keep_controls_visible_accessible_and_keyboard_ready() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    use egui::accesskit::Role;
+    assert_eq!(MIN_TOUCH_TARGET, 44.0);
+    assert!(touch_target_satisfied(MIN_TOUCH_TARGET));
+    assert!(!touch_target_satisfied(MIN_TOUCH_TARGET - 0.1));
+    assert!(Platform::Android.capabilities().touch_input);
+    for (locale, width, height, scale) in [
+        ("en", 1280.0, 800.0, 1.0),
+        ("pt-BR", 1600.0, 1000.0, 1.5),
+        ("eo", 960.0, 600.0, 2.0),
+    ] {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut workspace = Workspace::seed("Android tablet fixture");
+        workspace.settings.landing_page = Some("p-home".into());
+        let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+            workspace.clone(),
+        ))));
+        let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
+        ion_of_notes::i18n::set_locale(locale);
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, height));
+        let mut render = |events| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(scale);
+            let mut output = ctx.run_ui(input, |ui| eframe::App::ui(&mut app, ui, &mut frame));
+            output.textures_delta.clear();
+            output
+        };
+        render(vec![]);
+        let frame_output = render(vec![]);
+        visible_text(&frame_output, screen, &ion_of_notes::i18n::t("share"));
+        visible_text(&frame_output, screen, "Getting Started");
+        let update = frame_output
+            .platform_output
+            .accesskit_update
+            .expect("accessibility tree");
+        let labels: Vec<String> = update
+            .nodes
+            .iter()
+            .filter_map(|(_, node)| node.label().map(str::to_owned))
+            .collect();
+        for expected in [
+            ion_of_notes::i18n::t("share"),
+            ion_of_notes::i18n::t("more"),
+        ] {
+            assert!(
+                labels.iter().any(|label| label == &expected),
+                "{locale} at {width}x{height}@{scale}: missing accessible action {expected:?}"
+            );
+        }
+        assert!(
+            update
+                .nodes
+                .iter()
+                .all(|(_, node)| node.role() != Role::Button || node.label().is_some()),
+            "{locale}: unnamed accessibility button"
+        );
+        render(shortcut(Key::Comma, false));
+        render(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        let settings = render(vec![]);
+        let preferences_label = ion_of_notes::i18n::t("preferences");
+        let settings_labels: Vec<String> = settings
+            .platform_output
+            .accesskit_update
+            .expect("settings accessibility tree")
+            .nodes
+            .into_iter()
+            .filter_map(|(_, node)| node.label().map(str::to_owned))
+            .collect();
+        assert!(
+            settings_labels
+                .iter()
+                .any(|label| label == &preferences_label),
+            "{locale} at {width}x{height}@{scale}: keyboard shortcut did not open the shared settings surface"
+        );
+        render(vec![Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
 }
 
 #[test]

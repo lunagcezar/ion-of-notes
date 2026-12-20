@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 399: Verify Android tablet densities, visibility, named accessibility actions and keyboard input through the shared frame harness.
+
 - Spec 398: Add the shared Desktop/Android platform capability matrix and capability-guarded native adapters.
 
 - Spec 397: Add Android lifecycle flush policy and profile reopen/corruption recovery regressions.
