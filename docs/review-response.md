@@ -276,6 +276,30 @@ history serialization as remaining performance costs. The interaction
 matrix covers the reviewed control paths and can be expanded as keyboard
 behavior is added to other composite menus.
 
+## Eighth comprehensive review (R8-01 through R8-07)
+
+| ID | Finding | Status | Specs and evidence | Residual risk |
+| --- | --- | --- | --- | --- |
+| R8-01 | Publication retry lost the unpublished suffix, and pending events were not durable across restart | Fixed | [Spec 422](../spec/spec-422-ordered-cluster-publication-retry.md), [Spec 428](../spec/spec-428-durable-cluster-publication.md); `tests/cluster.rs` ordered retry, restart delivery and acknowledgment tests | External PostgreSQL/Redis multi-node runtime rehearsal remains separate from the in-memory/durable contract tests. |
+| R8-02 | Cluster consumer advanced its cursor before required event effects succeeded | Fixed | [Spec 423](../spec/spec-423-cluster-event-acknowledgment.md); `tests/cluster.rs` failed-effect retry and applied-prefix replay regressions | None beyond the external cluster runtime gate. |
+| R8-03 | Interrupted authoritative reset recovery could acknowledge a reset before reload/resync completed | Fixed | [Spec 424](../spec/spec-424-cluster-reset-recovery.md); `tests/cluster.rs` interrupted reset and later-event replay tests | None beyond the external cluster runtime gate. |
+| R8-04 | Concurrent SQLite writer crash test could time out without identifying the failed child phase | Fixed | [Spec 425](../spec/spec-425-concurrent-writer-coordination.md); `tests/crash_recovery.rs` shared write rounds, child diagnostics and integrity checks | Process crash tests remain opt-in on constrained runners. |
+| R8-05 | Split revision/publication acceptance and uncertain mutation outcomes could duplicate writes | Fixed | [Spec 427](../spec/spec-427-authoritative-cluster-revision.md), [Spec 428](../spec/spec-428-durable-cluster-publication.md), [Spec 429](../spec/spec-429-cluster-mutation-reconciliation.md); `tests/cluster.rs` revision mirror repair, durable publication and idempotency reconciliation tests; optional PostgreSQL outcome tests | Live PostgreSQL reconciliation is opt-in and requires a disposable database. |
+| R8-06 | Bounded cluster catch-up did not report applied versus observed progress | Fixed | [Spec 426](../spec/spec-426-bounded-cluster-event-catch-up.md); `tests/cluster.rs` bounded pull and projection catch-up request tests | Multi-page replay still advances one bounded pull at a time. |
+| R8-07 | Cluster coordination ownership, typed recovery failures, incremental locale catalogs and runtime evidence gaps | Fixed | [Spec 430](../spec/spec-430-cluster-coordination-services.md), [Spec 431](../spec/spec-431-typed-cluster-recovery-failures.md), [Spec 432](../spec/spec-432-incremental-locale-catalogs.md), [Spec 433](../spec/spec-433-native-video-viewer-capture.md), [Spec 434](../spec/spec-434-android-editor-runtime.md), [Spec 435](../spec/spec-435-document-touch-scrolling.md), [Spec 436](../spec/spec-436-android-network-runtime.md); `tests/architecture.rs`, `tests/cluster.rs`, `tests/i18n.rs`, `tests/crdt.rs`, `tests/screenshot.rs`, `tests/visual_matrix.rs` and Android emulator evidence | Android physical-device, IME and accessibility checks remain pending; multi-node production adapters and container rehearsal remain pending. |
+
+## Ninth comprehensive review (R9-01 through R9-07)
+
+| ID | Finding | Status | Spec | Evidence | Residual risk |
+| --- | --- | --- | --- | --- | --- |
+| R9-01 | CRDT reseeding reused client ids and dropped history after REST resets | Fixed | [Spec 437](../spec/spec-437-crdt-seed-generation.md) | `tests/crdt.rs` reseed convergence and two-node seed collision regressions; `tests/cluster.rs` | Existing JSON/SQLite CRDT documents still seed lazily per page. |
+| R9-02 | Collaboration document writes bypassed cluster transactions and cross-node invalidation | Fixed | [Spec 438](../spec/spec-438-cluster-collaboration-writes.md) | `tests/cluster.rs` cross-node roster/profile/removal revocation; `tests/auth.rs`, `tests/sqlite_store.rs` | Production external cluster adapters remain an operational gate. |
+| R9-03 | WebSocket CRDT authorization checked stale local state before cluster reload | Fixed | [Spec 439](../spec/spec-439-cluster-websocket-authorization.md) | `tests/cluster.rs` revoked-share WebSocket sync/update regression; `tests/crdt.rs`, `tests/realtime.rs` | Awareness broadcast visibility still follows the single-node hub contract inside a cluster. |
+| R9-04 | Binary uploads buffered up to 50 MiB before authentication/rate limits and copied payloads | Fixed | [Spec 440](../spec/spec-440-pre-auth-upload-buffering.md) | `tests/web.rs` pre-body rejection and authenticated round trips; `tests/media.rs`, `tests/limits.rs` | Multipart uploads are not part of the current binary transport contract. |
+| R9-05 | Local-desktop backend resolution silently ignored the declared SQLite backend | Fixed | [Spec 441](../spec/spec-441-local-desktop-backend-choice.md) | `tests/cluster.rs` resolver matrix; `tests/deployment.rs`, `tests/cli.rs` | Legacy no-mode startup intentionally preserves historical JSON/SQLite selection. |
+| R9-06 | Account and Notifications settings contained hardcoded English copy | Fixed | [Spec 442](../spec/spec-442-settings-localization.md) | `tests/i18n.rs` catalog/literal guard; `tests/ui.rs` layout regression | Other settings pages remain incremental localization candidates. |
+| R9-07 | Review-response ledgers stopped at R7 and status documents drifted | Fixed | [Spec 443](../spec/spec-443-eighth-review-ledger.md) | `tests/docs.rs` R8/R9 ledger, spec-index status and latest-range checks; this document | Historical review sections remain dated records. |
+
 ## Consolidated findings ledger
 
 Historical findings are not silently pending after completion and completed
@@ -287,6 +311,11 @@ items keep their residual limitations visible.
 | 2 | 2026-11-24 convergence | Authorization, CRDT, import, deployment and cleanup findings | fixed or explicitly accepted | specs 115-149 | Accepted long-term items stay linked to the performance roadmap. |
 | 3 | 2026-11-25 third review and desktop lifecycle R3 | Invite/proxy/upload hardening and desktop save/transition findings | fixed; benchmark/gate follow-ups tracked | specs 155-156, 247-259 | Native captures and scheduled benchmark jobs remain operational follow-ups. |
 | 4 | 2026-12-16 at `808b987` | R4-01 through R4-12 | fixed or mitigated; see detail below | specs 277-286, 288-290 | JSON history remains whole-document; transition durability knowledge still spans persistence, catalog and save status. |
+| 5 | 2026-12-17 at `eca37fc` | R5-01 through R5-11 | fixed, measured or accepted with a plan | specs 291-300 | Histories remain materialized; live PostgreSQL validation is opt-in. |
+| 6 | 2026-12-18 at `78005ad` | R6-01 through R6-12 and review 8/9 items | fixed or runtime verified | specs 381-395, 409-410, 432-436 | Physical Android device checks and unfinished multi-node operational rehearsal remain pending. |
+| 7 | 2026-12-19 | R7-01 through R7-13 | fixed | specs 409-421 | External multi-node runtime gate remains documented in `multi-node.md`. |
+| 8 | 2026-12-19 at `b12b2df` | R8-01 through R8-07 | fixed and verified | specs 422-436 | Production PostgreSQL/Redis cluster rehearsal and Android physical-device checks remain pending. |
+| 9 | 2026-12-20 | R9-01 through R9-07 | fixed | specs 437-443 | Incremental localization and production multi-node operational gates remain tracked. |
 
 ### Fourth review at 808b987 (specs 277-290)
 

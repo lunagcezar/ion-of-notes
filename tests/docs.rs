@@ -352,6 +352,111 @@ fn documentation_index_and_work_status_are_consistent_with_files() {
 }
 
 #[test]
+fn eighth_and_ninth_review_ledgers_match_implemented_specs() {
+    let review = fs::read_to_string(root().join("docs/review-response.md")).unwrap();
+    let spec_index = fs::read_to_string(root().join("spec/README.md")).unwrap();
+    let docs_index = fs::read_to_string(root().join("docs/index.md")).unwrap();
+    let mut statuses = std::collections::BTreeMap::<u32, String>::new();
+    for line in spec_index
+        .lines()
+        .filter(|line| line.trim_start().starts_with("| ["))
+    {
+        let cells: Vec<&str> = line.split('|').collect();
+        if cells.len() < 5 {
+            continue;
+        }
+        let Some((_, after)) = cells[1].split_once('[') else {
+            continue;
+        };
+        let Some((number, _)) = after.split_once(']') else {
+            continue;
+        };
+        let Ok(number) = number.parse::<u32>() else {
+            continue;
+        };
+        let status = cells[3]
+            .trim()
+            .trim_matches('*')
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        statuses.insert(number, status);
+    }
+    let latest = *statuses.keys().max().expect("indexed specs");
+    assert!(
+        latest >= 443,
+        "latest indexed spec should cover the ninth review, got {latest}"
+    );
+    for number in 437..=latest {
+        assert_eq!(
+            statuses.get(&number).map(String::as_str),
+            Some("implemented"),
+            "spec {number} must be implemented through the current latest spec"
+        );
+    }
+    assert!(
+        docs_index.contains(&format!("`spec-001` .. `spec-{latest:03}`")),
+        "docs/index.md latest spec range is stale"
+    );
+    assert!(
+        spec_index.contains(&format!("Specs 420-{latest:03}")),
+        "spec/README.md work status range is stale"
+    );
+
+    for number in 1..=7 {
+        assert!(
+            review.contains(&format!("| R8-{number:02} |")),
+            "review-response.md is missing R8-{number:02}"
+        );
+        assert!(
+            review.contains(&format!("| R9-{number:02} |")),
+            "review-response.md is missing R9-{number:02}"
+        );
+    }
+    let mut ledger_specs = std::collections::BTreeMap::<String, Vec<u32>>::new();
+    for line in review.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with("| R8-") && !trimmed.starts_with("| R9-") {
+            continue;
+        }
+        let cells: Vec<&str> = trimmed.split('|').collect();
+        let id = cells
+            .get(1)
+            .map(|cell| cell.trim().to_string())
+            .unwrap_or_default();
+        let mut numbers = Vec::new();
+        let mut rest = trimmed;
+        while let Some((_, after)) = rest.split_once("../spec/spec-") {
+            let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+            if let Ok(number) = digits.parse::<u32>() {
+                numbers.push(number);
+            }
+            rest = after;
+        }
+        assert!(
+            !numbers.is_empty(),
+            "{id} must link at least one specification"
+        );
+        for number in &numbers {
+            assert_eq!(
+                statuses.get(number).map(String::as_str),
+                Some("implemented"),
+                "{id} references spec {number}, which is not indexed as implemented"
+            );
+        }
+        ledger_specs.insert(id, numbers);
+    }
+    assert_eq!(ledger_specs.len(), 14, "expected 7 R8 and 7 R9 ledger rows");
+    assert!(
+        ledger_specs
+            .get("R9-07")
+            .is_some_and(|numbers| numbers.contains(&443)),
+        "R9-07 must reference spec 443"
+    );
+}
+
+#[test]
 fn specification_status_and_readiness_documents_are_consistent() {
     let spec_dir = root().join("spec");
     let mut specs = Vec::new();

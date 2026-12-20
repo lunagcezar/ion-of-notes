@@ -16,11 +16,11 @@ in what order, and which document is the source of truth for each concern.
 | Reviewing quality | `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
 | Working on visuals | `docs/ui-guidelines.md` → the relevant spec; review the pictures supplied with the task prompt |
 
-## Current status (2026-12-19)
+## Current status (2026-12-20)
 
-- **Specs:** `spec-001` .. `spec-436` exist; 001-408 are implemented except
-  `spec-007` (retired), and the seventh-review specs 409-421 and eighth-review
-  specs 422-436 are implemented. The 347-421 pass covers provider-neutral email, password reset,
+- **Specs:** `spec-001` .. `spec-443` exist; 001-408 are implemented except
+  `spec-007` (retired), and the seventh-review specs 409-421, eighth-review
+  specs 422-436 and ninth-review specs 437-443 are implemented. The 347-443 pass covers provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
   history, crash recovery, scheduled benchmarks, incremental JSON history,
@@ -29,7 +29,10 @@ in what order, and which document is the source of truth for each concern.
   documentation reconciliation, complete backup/restore, asynchronous and
   private media staging, typed binary media, benchmark comparison, correlated
   tail-latency measurements, behavioral client/UI boundaries, contextual
-  operation errors and documentation/readiness consistency. `spec-016` remains a tracking plan with B3 blocked and the
+  operation errors, documentation/readiness consistency, cluster publication
+  and recovery hardening, CRDT generation seeding, pre-auth upload buffering,
+  honest local backend resolution, settings localization and the eighth/ninth
+  review ledgers. `spec-016` remains a tracking plan with B3 blocked and the
   other tracks complete. The earlier passes cover
   personal/account/workspace/people settings, spellchecking, localization
   formats, calendar/mobile browser preferences, browser push, Resend digests

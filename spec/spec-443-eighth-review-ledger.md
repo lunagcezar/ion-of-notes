@@ -21,5 +21,10 @@ canonical status mapping.
 
 ## Plan
 
-- [ ] Add R8/R9 ledgers and reconcile status documents.
-- [ ] Add derived documentation consistency checks.
+- [x] Add R8/R9 ledgers and reconcile status documents.
+- [x] Add derived documentation consistency checks.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test docs`.
+- `docs/review-response.md` now has R8-01..R8-07 and R9-01..R9-07 ledgers with spec links/evidence, the consolidated ledger includes rounds 5-9, and `spec/README.md`/`docs/index.md` report implemented specs through 443. The docs suite derives ledger links and verifies every referenced spec is indexed as implemented.

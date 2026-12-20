@@ -499,7 +499,7 @@ reports so a build is not mistaken for a verified runtime):
 | [440](spec-440-pre-auth-upload-buffering.md) | Bound binary upload buffering before authentication | implemented | Pre-body binary upload preflight, single-charge budget reuse and borrowed video validation |
 | [441](spec-441-local-desktop-backend-choice.md) | Honest local-desktop database backend resolution | implemented | Explicit local backend paths enforced; legacy/default selection preserved |
 | [442](spec-442-settings-localization.md) | Localize Account and Notifications settings | implemented | All settings copy uses ui_text with en/pt-BR/eo keys and literal guard |
-| [443](spec-443-eighth-review-ledger.md) | Record the eighth- and ninth-review ledgers | plan | Ninth-review R9-07 |
+| [443](spec-443-eighth-review-ledger.md) | Record the eighth- and ninth-review ledgers | implemented | R8/R9 ledgers, derived docs checks and latest implemented status through 443 |
 
 ## 3. Work status
 
@@ -523,7 +523,7 @@ reports so a build is not mistaken for a verified runtime):
 | Production auth / WebSocket / PostgreSQL / multi-node | ADR-003 / ADR-023 | **Implemented:** sessions/SQLite (039, 152), WebSocket/CRDT (040, 042, 043, 044), shared limits (041), optional PostgreSQL/Redis (137), and the multi-node coordination foundation (401-418) with fail-closed validation, revision leases, shared content, event distribution, worker fencing and cross-node CRDT/auth sync |
 | Specs 347-419 | spec/README.md | **Implemented:** email, media/video, web UI, Android build, credentials, webhooks, storage adapters, benchmarks, services, DTO/view narrowing, media lifecycle, documentation/error reconciliation and the seventh-review fixes through 419 |
 | Web UI strategy | ADR-020 / spec 353 | **Decided:** DOM `/app` over shared contracts; no egui-WASM |
-| Specs 420-436 | spec/README.md | **Implemented:** canonical architecture/documentation inventory, hardened bundle markers, eighth-review ordered durable cluster publication/recovery/failure classification and Android locale, video, editor, touch-scroll and network runtime verification |
+| Specs 420-443 | spec/README.md | **Implemented:** canonical architecture/documentation inventory, hardened bundle markers, eighth-review ordered durable cluster publication/recovery/failure classification, Android locale, video, editor, touch-scroll and network runtime verification, and ninth-review CRDT seed generation, cluster-safe collaboration/WebSocket authorization, pre-auth upload buffering, honest local backend resolution, settings localization and review ledgers |
 
 ## 4. Spec template
 
