@@ -6,6 +6,7 @@
 //! same.
 
 use crate::auth::{Account, AuthStore, EmailToken, EmailTokenPurpose, Session};
+use crate::cluster::ClusterPublication;
 use crate::collab::{CollabState, PageSnapshot, PageVersion};
 use crate::lock::LockExt;
 use crate::model::{
@@ -13,8 +14,8 @@ use crate::model::{
     now_iso,
 };
 use crate::store::{
-    CollabStore, HistoryDelta, RateLimitHit, RateLimitStore, SnapshotStore, StoredHistory,
-    WorkspaceStore, history_conflict, validate_history,
+    ClusterDocumentStore, CollabStore, HistoryDelta, RateLimitHit, RateLimitStore, SnapshotStore,
+    StoredHistory, WorkspaceStore, history_conflict, validate_history,
 };
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Statement, TransactionBehavior, params};
 use std::collections::{HashMap, HashSet};
@@ -27,6 +28,7 @@ mod verification;
 pub(crate) use verification::{BackupSnapshot, verify_backup};
 
 const BASELINE_SCHEMA_VERSION: u32 = 1;
+const LATEST_SCHEMA_VERSION: u32 = 2;
 
 /// SQLite adapter implementing all three persistence ports.
 #[derive(Clone)]
@@ -717,7 +719,22 @@ fn initialize_schema(connection: &Connection) -> io::Result<()> {
          );";
     apply_sqlite_migrations(
         connection,
-        &[(BASELINE_SCHEMA_VERSION, "baseline schema", SCHEMA)],
+        &[
+            (BASELINE_SCHEMA_VERSION, "baseline schema", SCHEMA),
+            (
+                LATEST_SCHEMA_VERSION,
+                "cluster publication records",
+                "CREATE TABLE IF NOT EXISTS cluster_publications (
+                 sequence INTEGER PRIMARY KEY,
+                 workspace_id TEXT NOT NULL,
+                 publication_id TEXT NOT NULL,
+                 event_json TEXT NOT NULL,
+                 UNIQUE (workspace_id, publication_id)
+             );
+             CREATE INDEX IF NOT EXISTS cluster_publications_workspace
+                 ON cluster_publications(workspace_id, sequence);",
+            ),
+        ],
     )
 }
 
@@ -1087,6 +1104,64 @@ impl SnapshotStore for SqliteStore {
                 }
                 None => delete_block_subtree(transaction, page_id, block_id)?,
             }
+            Ok(())
+        })
+    }
+}
+
+impl ClusterDocumentStore for SqliteStore {
+    fn persist_cluster_documents(
+        &self,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &ClusterPublication,
+    ) -> io::Result<()> {
+        let now = now_iso();
+        let event = serde_json::to_string(&publication.event).map_err(io::Error::other)?;
+        self.with_collab_write(collab, &now, |transaction| {
+            if let Some(workspace) = workspace {
+                write_meta(transaction, &WorkspaceMeta::from_workspace(workspace), &now)?;
+                write_all_pages(transaction, workspace, &now)?;
+            }
+            transaction.execute(
+                "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+                 VALUES (?1, ?2, ?3)",
+                params![workspace_id, publication.id, event],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn pending_cluster_publications(
+        &self,
+        workspace_id: &str,
+        limit: usize,
+    ) -> io::Result<Vec<ClusterPublication>> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let records = self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT publication_id, event_json FROM cluster_publications
+                 WHERE workspace_id = ?1 ORDER BY sequence LIMIT ?2",
+            )?;
+            statement
+                .query_map(params![workspace_id, limit], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })?;
+        records
+            .into_iter()
+            .map(|(id, json)| ClusterPublication::from_storage(id, &json))
+            .collect()
+    }
+
+    fn acknowledge_cluster_publication(&self, workspace_id: &str, id: &str) -> io::Result<()> {
+        self.with_connection(|connection| {
+            connection.execute(
+                "DELETE FROM cluster_publications WHERE workspace_id = ?1 AND publication_id = ?2",
+                params![workspace_id, id],
+            )?;
             Ok(())
         })
     }

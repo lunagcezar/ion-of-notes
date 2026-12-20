@@ -405,6 +405,14 @@ erDiagram
   `rate_limits`. An empty database imports the JSON documents once (spec-039,
   spec-133, spec-286).
 
+## Cluster publication records
+
+SQLite and PostgreSQL store pending cluster document events in
+`cluster_publications`. Each row has a storage sequence, a workspace ID, a
+stable publication ID and an event payload. The transaction that changes the
+document inserts the row. The event consumer removes it after the shared bus
+accepts it (spec-428).
+
 ## Templates and onboarding
 
 The starter template catalog (`src/templates.rs`) is pure data: each

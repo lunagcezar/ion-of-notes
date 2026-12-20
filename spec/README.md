@@ -484,6 +484,7 @@ reports so a build is not mistaken for a verified runtime):
 | [425](spec-425-concurrent-writer-coordination.md) | Coordinate concurrent SQLite writer smoke tests | implemented | Deterministic writer rounds, child diagnostics and crash recovery assertions |
 | [426](spec-426-bounded-cluster-event-catch-up.md) | Report bounded cluster catch-up progress | implemented | Report applied and observed sequences and require current projections |
 | [427](spec-427-authoritative-cluster-revision.md) | Make committed document revision authoritative | implemented | Synchronous atomic document acceptance with recoverable revision mirroring |
+| [428](spec-428-durable-cluster-publication.md) | Persist recoverable cluster publication work | implemented | Store ordered publication records with document changes and drain them after restart |
 
 ## 3. Work status
 

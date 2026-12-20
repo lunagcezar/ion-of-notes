@@ -42,7 +42,24 @@ pub enum ClusterEvent {
 pub struct EventEnvelope {
     pub seq: u64,
     pub workspace_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publication_id: Option<String>,
     pub event: ClusterEvent,
+}
+
+/// An event committed with its originating document mutation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterPublication {
+    pub id: String,
+    pub event: ClusterEvent,
+}
+
+impl ClusterPublication {
+    pub(crate) fn from_storage(id: String, json: &str) -> io::Result<Self> {
+        let event = serde_json::from_str(json)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        Ok(Self { id, event })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +84,8 @@ pub enum ClusterEventProgress {
 /// Shared event log for change/awareness/auth notifications across nodes.
 pub trait ClusterEventBus: Send + Sync {
     fn publish(&self, workspace_id: &str, event: ClusterEvent) -> io::Result<u64>;
+    /// Repeated publication of a retained identity returns its original sequence.
+    fn publish_record(&self, workspace_id: &str, record: &ClusterPublication) -> io::Result<u64>;
     fn resume(&self, workspace_id: &str, since: u64, limit: usize) -> io::Result<EventPage>;
     fn latest_seq(&self, workspace_id: &str) -> io::Result<u64>;
     fn subscribe(&self, workspace_id: &str) -> io::Result<broadcast::Receiver<EventEnvelope>>;
@@ -103,16 +122,13 @@ impl InMemoryEventBus {
             logs: Arc::new(Mutex::new(BTreeMap::new())),
         }
     }
-}
 
-impl Default for InMemoryEventBus {
-    fn default() -> Self {
-        Self::new(512)
-    }
-}
-
-impl ClusterEventBus for InMemoryEventBus {
-    fn publish(&self, workspace_id: &str, event: ClusterEvent) -> io::Result<u64> {
+    fn publish_envelope(
+        &self,
+        workspace_id: &str,
+        event: ClusterEvent,
+        publication_id: Option<String>,
+    ) -> io::Result<u64> {
         let mut logs = self
             .logs
             .lock()
@@ -120,11 +136,20 @@ impl ClusterEventBus for InMemoryEventBus {
         let log = logs
             .entry(workspace_id.to_string())
             .or_insert_with(WorkspaceLog::new);
+        if let Some(id) = &publication_id
+            && let Some(previous) = log
+                .log
+                .iter()
+                .find(|envelope| envelope.publication_id.as_ref() == Some(id))
+        {
+            return Ok(previous.seq);
+        }
         let seq = log.next_seq;
         log.next_seq = log.next_seq.saturating_add(1);
         let envelope = EventEnvelope {
             seq,
             workspace_id: workspace_id.to_string(),
+            publication_id,
             event,
         };
         log.log.push_back(envelope.clone());
@@ -137,6 +162,22 @@ impl ClusterEventBus for InMemoryEventBus {
             log.earliest_seq = log.earliest_seq.saturating_add(1);
         }
         Ok(seq)
+    }
+}
+
+impl Default for InMemoryEventBus {
+    fn default() -> Self {
+        Self::new(512)
+    }
+}
+
+impl ClusterEventBus for InMemoryEventBus {
+    fn publish(&self, workspace_id: &str, event: ClusterEvent) -> io::Result<u64> {
+        self.publish_envelope(workspace_id, event, None)
+    }
+
+    fn publish_record(&self, workspace_id: &str, record: &ClusterPublication) -> io::Result<u64> {
+        self.publish_envelope(workspace_id, record.event.clone(), Some(record.id.clone()))
     }
 
     fn resume(&self, workspace_id: &str, since: u64, limit: usize) -> io::Result<EventPage> {

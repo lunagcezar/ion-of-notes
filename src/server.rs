@@ -626,6 +626,7 @@ impl WorkspaceServer {
                 workspace_store: Arc::new(store),
                 collab_store: Arc::new(collab_store),
                 snapshot_store: None,
+                cluster_documents: None,
                 async_writer: None,
             },
             auth: services::AuthService::new(Box::new(auth_store)),
@@ -711,8 +712,11 @@ impl WorkspaceServer {
         if self.cluster.is_none() {
             return Ok(());
         }
-        if self.persistence.snapshot_store.is_none() || self.persistence.async_writer.is_some() {
-            return Err("clustered documents require a synchronous atomic snapshot store".into());
+        if self.persistence.cluster_documents.is_none() || self.persistence.async_writer.is_some() {
+            return Err(
+                "clustered documents require a synchronous atomic store with durable publication"
+                    .into(),
+            );
         }
         let workspace = match self.persistence.workspace_store.load() {
             Ok(Some(workspace)) => workspace,
@@ -770,6 +774,8 @@ impl WorkspaceServer {
             });
         };
         self.retry_pending_cluster_events()?;
+        self.flush_cluster_publications()
+            .map_err(|error| format!("cluster event publication failed: {error}"))?;
         if let Some(target) = self.cluster_reset_target {
             return self.recover_cluster_reset(target);
         }
@@ -1661,19 +1667,23 @@ impl WorkspaceServer {
         let actor = self.current_actor();
         let full_snapshot = matches!(op, ChangeOp::Replace);
         let change = self.collab.record(op, page_id, &actor);
-        persist(self)?;
+        if let Some(cluster) = &self.cluster {
+            self.persist_cluster_event(
+                Some(&self.workspace),
+                crate::cluster::ClusterEvent::Change {
+                    node_id: cluster.node_id().to_string(),
+                    change: change.clone(),
+                },
+            )?;
+        } else {
+            persist(self)?;
+        }
         // A REST write is the structure source of truth; re-seed the CRDT text
         // from the new snapshot instead of keeping a divergent document.
         if full_snapshot {
             self.crdt.reset_all();
         } else {
             self.crdt.reset_page(page_id);
-        }
-        if let Some(cluster) = self.cluster.clone() {
-            self.cluster_publish(crate::cluster::ClusterEvent::Change {
-                node_id: cluster.node_id().to_string(),
-                change: change.clone(),
-            });
         }
         self.realtime.publish_change(change);
         // Readers can now take this snapshot without cloning under the lock.
@@ -1757,18 +1767,23 @@ impl WorkspaceServer {
         }
         self.workspace.bump_version();
         self.collab.record(ChangeOp::Update, page_id, actor);
-        if let Err(error) = self.schedule_persist(page_id, None) {
+        let persisted = if let Some(cluster) = &self.cluster {
+            use base64::Engine as _;
+            self.persist_cluster_event(
+                Some(&self.workspace),
+                crate::cluster::ClusterEvent::CrdtUpdate {
+                    node_id: cluster.node_id().to_string(),
+                    page_id: page_id.to_string(),
+                    update: base64::engine::general_purpose::STANDARD.encode(&merged),
+                },
+            )
+        } else {
+            self.schedule_persist(page_id, None)
+        };
+        if let Err(error) = persisted {
             self.reload_after_failure();
             self.crdt.reset_page(page_id);
             return Err(error.to_string());
-        }
-        if let Some(cluster) = self.cluster.clone() {
-            use base64::Engine as _;
-            self.cluster_publish(crate::cluster::ClusterEvent::CrdtUpdate {
-                node_id: cluster.node_id().to_string(),
-                page_id: page_id.to_string(),
-                update: base64::engine::general_purpose::STANDARD.encode(&merged),
-            });
         }
         self.publish_snapshot_throttled();
         Ok(merged)

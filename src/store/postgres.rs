@@ -5,12 +5,15 @@
 //! page rows without blocks and one `workspace_blocks` row per block.
 
 use crate::auth::{Account, AuthStore, EmailToken, EmailTokenPurpose, Session};
+use crate::cluster::ClusterPublication;
 use crate::collab::CollabState;
 use crate::model::{
     Block, CommentDto, DataSource, Database, FileUpload, Page, View, Workspace, WorkspaceSettings,
     now_iso,
 };
-use crate::store::{CollabStore, SnapshotStore, StoredHistory, WorkspaceStore};
+use crate::store::{
+    ClusterDocumentStore, CollabStore, SnapshotStore, StoredHistory, WorkspaceStore,
+};
 use postgres::{Client, NoTls, Transaction};
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -107,7 +110,7 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 2i32;
+    let latest = 3i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -146,6 +149,28 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
                 "INSERT INTO schema_migrations (version, description, applied_at)
                  VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
                 &[&2i32, &"incremental collab versions", &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 3 {
+        transaction
+            .batch_execute(
+                "CREATE TABLE IF NOT EXISTS cluster_publications (
+                    sequence BIGSERIAL PRIMARY KEY,
+                    workspace_id TEXT NOT NULL,
+                    publication_id TEXT NOT NULL,
+                    event_json TEXT NOT NULL,
+                    UNIQUE (workspace_id, publication_id)
+                );
+                CREATE INDEX IF NOT EXISTS cluster_publications_workspace
+                    ON cluster_publications(workspace_id, sequence)",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[&3i32, &"cluster publication records", &now_iso()],
             )
             .map_err(io::Error::other)?;
     }
@@ -326,6 +351,63 @@ impl CollabStore for PostgresStore {
 
     fn load(&self) -> io::Result<Option<CollabState>> {
         self.load_collab()
+    }
+}
+
+impl ClusterDocumentStore for PostgresStore {
+    fn persist_cluster_documents(
+        &self,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &ClusterPublication,
+    ) -> io::Result<()> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        if let Some(workspace) = workspace {
+            write_meta(&mut transaction, &WorkspaceMeta::from_workspace(workspace))?;
+            write_all_pages(&mut transaction, workspace)?;
+        }
+        write_collab(&mut transaction, collab)?;
+        let event = serde_json::to_string(&publication.event).map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+                 VALUES ($1, $2, $3)",
+                &[&workspace_id, &publication.id, &event],
+            )
+            .map_err(io::Error::other)?;
+        transaction.commit().map_err(io::Error::other)
+    }
+
+    fn pending_cluster_publications(
+        &self,
+        workspace_id: &str,
+        limit: usize,
+    ) -> io::Result<Vec<ClusterPublication>> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let mut client = self.pool.checkout()?;
+        client
+            .query(
+                "SELECT publication_id, event_json FROM cluster_publications
+                 WHERE workspace_id = $1 ORDER BY sequence LIMIT $2",
+                &[&workspace_id, &limit],
+            )
+            .map_err(io::Error::other)?
+            .into_iter()
+            .map(|row| ClusterPublication::from_storage(row.get(0), row.get(1)))
+            .collect()
+    }
+
+    fn acknowledge_cluster_publication(&self, workspace_id: &str, id: &str) -> io::Result<()> {
+        let mut client = self.pool.checkout()?;
+        client
+            .execute(
+                "DELETE FROM cluster_publications WHERE workspace_id = $1 AND publication_id = $2",
+                &[&workspace_id, &id],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
     }
 }
 

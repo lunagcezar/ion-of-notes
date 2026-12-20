@@ -44,9 +44,11 @@ Attach a `ClusterWiring` to each `WorkspaceServer` with:
   are implemented; ObjectStore needs a production adapter.
 - `ClusterEventBus`: ordered `ClusterEvent`s (`Change`, `CrdtUpdate`,
   `Awareness`, `PresenceLeft`, `AccessChanged`, `AuthChanged`) with bounded
-  resume and explicit reset when a cursor is too old. Each node retains the
-  unpublished suffix in order during an event-bus outage. The current pending
-  queue lives in process memory. A consumer acknowledges an envelope after
+  resume and explicit reset when a cursor is too old. Document publications
+  are committed in the shared document store and remain pending through a
+  process restart. Cluster nodes drain them in insertion order. The event bus
+  reuses the sequence for a publication ID it still retains. Ephemeral retry
+  work remains in process memory. A consumer acknowledges an envelope after
   applying its effects. On failure it retries that envelope before processing
   later events. After a history gap, the reset remains pending until shared
   workspace and collaboration reload succeeds and the node sends `Resync`.

@@ -74,7 +74,7 @@ fn sqlite_restore_rejects_invalid_application_databases() {
         ("other", "CREATE TABLE unrelated (id INTEGER)", "schema"),
         (
             "newer",
-            "UPDATE schema_migrations SET version = 1000",
+            "UPDATE schema_migrations SET version = 1000 WHERE version = (SELECT MAX(version) FROM schema_migrations)",
             "unsupported",
         ),
         (
@@ -98,6 +98,11 @@ fn sqlite_restore_rejects_invalid_application_databases() {
             "block hierarchy",
         ),
         ("missing-auth", "DROP TABLE accounts", "accounts"),
+        (
+            "missing-cluster-outbox",
+            "DROP TABLE cluster_publications",
+            "cluster_publications",
+        ),
     ] {
         let source = root.join(format!("{name}.db"));
         if !matches!(name, "empty" | "other") {
@@ -221,7 +226,7 @@ fn operation_errors_keep_operation_phase_and_classification() {
         .unwrap();
     rusqlite::Connection::open(&newer)
         .unwrap()
-        .execute("UPDATE schema_migrations SET version = 1000", [])
+        .execute("UPDATE schema_migrations SET version = 1000 WHERE version = (SELECT MAX(version) FROM schema_migrations)", [])
         .unwrap();
     let error = restore_sqlite(&newer, &root.join("newer-target.db")).unwrap_err();
     assert_eq!(error.phase(), OpsPhase::Verification);

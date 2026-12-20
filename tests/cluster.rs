@@ -7,12 +7,12 @@ use ion_of_notes::auth::{
 };
 use ion_of_notes::client::Client;
 use ion_of_notes::cluster::{
-    ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterWiring, ContentStore,
-    DatabaseBackend, DeploymentConfig, DeploymentError, DeploymentMode, EventEnvelope, EventPage,
-    InMemoryContentStore, InMemoryEventBus, InMemoryRevisionCoordinator, InMemoryWorkerCoordinator,
-    MediaBackend, RealtimeBackend, RevisionCoordinator, RuntimeDatabase, RuntimeFeatures,
-    WorkerBackend, WorkerCoordinator, WorkspaceLease, deployment_from_env, resolve_runtime_backend,
-    validate_deployment,
+    ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterPublication, ClusterWiring,
+    ContentStore, DatabaseBackend, DeploymentConfig, DeploymentError, DeploymentMode,
+    EventEnvelope, EventPage, InMemoryContentStore, InMemoryEventBus, InMemoryRevisionCoordinator,
+    InMemoryWorkerCoordinator, MediaBackend, RealtimeBackend, RevisionCoordinator, RuntimeDatabase,
+    RuntimeFeatures, WorkerBackend, WorkerCoordinator, WorkspaceLease, deployment_from_env,
+    resolve_runtime_backend, validate_deployment,
 };
 use ion_of_notes::collab::{Access, CollabState, Share};
 use ion_of_notes::model::{Page, PageDraft, Workspace, now_iso};
@@ -22,7 +22,9 @@ use ion_of_notes::server::web::router_with_server;
 use ion_of_notes::server::{
     ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport, WorkspaceServer,
 };
-use ion_of_notes::store::{CollabStore, SnapshotStore, WorkspaceStore};
+use ion_of_notes::store::{
+    ClusterDocumentStore, CollabStore, SnapshotStore, SqliteStore, WorkspaceStore,
+};
 use std::collections::BTreeMap;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,6 +38,8 @@ struct SharedStore {
     workspace: Arc<Mutex<Option<Workspace>>>,
     collab: Arc<Mutex<Option<CollabState>>>,
     fail_snapshots: Arc<AtomicBool>,
+    publications: Arc<Mutex<BTreeMap<String, Vec<ClusterPublication>>>>,
+    fail_acknowledgment: Arc<AtomicBool>,
 }
 
 impl SharedStore {
@@ -43,7 +47,7 @@ impl SharedStore {
         Self {
             workspace: Arc::new(Mutex::new(Some(workspace))),
             collab: Arc::new(Mutex::new(Some(collab))),
-            fail_snapshots: Arc::default(),
+            ..Self::default()
         }
     }
 }
@@ -93,6 +97,61 @@ impl SnapshotStore for SharedStore {
         let mut stored_collab = self.collab.lock().unwrap();
         *stored_workspace = Some(workspace.clone());
         *stored_collab = Some(collab.clone());
+        Ok(())
+    }
+}
+
+impl ClusterDocumentStore for SharedStore {
+    fn persist_cluster_documents(
+        &self,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        record: &ClusterPublication,
+    ) -> io::Result<()> {
+        if self.fail_snapshots.load(Ordering::SeqCst) {
+            return Err(io::Error::other("simulated atomic snapshot failure"));
+        }
+        let mut stored_workspace = self.workspace.lock().unwrap();
+        let mut stored_collab = self.collab.lock().unwrap();
+        let mut publications = self.publications.lock().unwrap();
+        if let Some(workspace) = workspace {
+            *stored_workspace = Some(workspace.clone());
+        }
+        *stored_collab = Some(collab.clone());
+        publications
+            .entry(workspace_id.into())
+            .or_default()
+            .push(record.clone());
+        Ok(())
+    }
+
+    fn pending_cluster_publications(
+        &self,
+        workspace_id: &str,
+        limit: usize,
+    ) -> io::Result<Vec<ClusterPublication>> {
+        Ok(self
+            .publications
+            .lock()
+            .unwrap()
+            .get(workspace_id)
+            .into_iter()
+            .flatten()
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+
+    fn acknowledge_cluster_publication(&self, workspace_id: &str, id: &str) -> io::Result<()> {
+        if self.fail_acknowledgment.load(Ordering::SeqCst) {
+            return Err(io::Error::other(
+                "simulated publication acknowledgment failure",
+            ));
+        }
+        if let Some(records) = self.publications.lock().unwrap().get_mut(workspace_id) {
+            records.retain(|record| record.id != id);
+        }
         Ok(())
     }
 }
@@ -190,14 +249,27 @@ impl ClusterFixture {
         events: Arc<dyn ClusterEventBus>,
         revision: Arc<dyn RevisionCoordinator>,
     ) -> WorkspaceServer {
+        self.node_with_store(node_id, events, revision, self.store.clone())
+    }
+
+    fn node_with_store<S>(
+        &self,
+        node_id: &str,
+        events: Arc<dyn ClusterEventBus>,
+        revision: Arc<dyn RevisionCoordinator>,
+        store: S,
+    ) -> WorkspaceServer
+    where
+        S: ClusterDocumentStore + WorkspaceStore + CollabStore + Clone + 'static,
+    {
         let mut server = WorkspaceServer::with_stores_and_auth(
             self.workspace.clone(),
             self.collab.clone(),
-            self.store.clone(),
-            self.store.clone(),
+            store.clone(),
+            store.clone(),
             self.auth.clone(),
         );
-        server.use_snapshot_store(self.store.clone());
+        server.use_cluster_document_store(store);
         server.configure_rate_limits(1_000_000, 1_000_000, Duration::from_secs(60));
         server.attach_cluster(ClusterWiring::new(
             node_id,
@@ -275,10 +347,8 @@ impl ToggleEventBus {
         self.force_reset
             .store(value, std::sync::atomic::Ordering::SeqCst);
     }
-}
 
-impl ClusterEventBus for ToggleEventBus {
-    fn publish(&self, workspace_id: &str, event: ClusterEvent) -> io::Result<u64> {
+    fn allow_publish(&self) -> io::Result<()> {
         if self.fail_publish.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(io::Error::other("simulated event bus publish outage"));
         }
@@ -287,7 +357,19 @@ impl ClusterEventBus for ToggleEventBus {
                 .checked_sub(1)
                 .ok_or_else(|| io::Error::other("simulated event bus publish outage"))?;
         }
+        Ok(())
+    }
+}
+
+impl ClusterEventBus for ToggleEventBus {
+    fn publish(&self, workspace_id: &str, event: ClusterEvent) -> io::Result<u64> {
+        self.allow_publish()?;
         self.inner.publish(workspace_id, event)
+    }
+
+    fn publish_record(&self, workspace_id: &str, record: &ClusterPublication) -> io::Result<u64> {
+        self.allow_publish()?;
+        self.inner.publish_record(workspace_id, record)
     }
 
     fn resume(&self, workspace_id: &str, since: u64, limit: usize) -> io::Result<EventPage> {
@@ -1202,14 +1284,28 @@ fn event_bus_outage_retries_reset_resyncs_and_fails_closed() {
         ),
     ));
     assert_eq!(created.status, 201, "{}", created.body);
-    assert!(node.pending_cluster_events() >= 1);
+    let workspace_id = &fixture.workspace.settings.id;
+    assert_eq!(
+        fixture
+            .store
+            .pending_cluster_publications(workspace_id, 10)
+            .unwrap()
+            .len(),
+        1
+    );
     bus.set_fail_publish(false);
     assert_eq!(
         node.handle(&v1(&token, Method::Get, "/api/pages", None))
             .status,
         200
     );
-    assert_eq!(node.pending_cluster_events(), 0);
+    assert!(
+        fixture
+            .store
+            .pending_cluster_publications(workspace_id, 10)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -1528,6 +1624,116 @@ fn create_cluster_page(token: &str) -> ApiRequest {
         "/api/pages",
         Some(serde_json::to_string(&draft).unwrap()),
     )
+}
+
+#[test]
+fn committed_cluster_event_is_delivered_after_publisher_restart() {
+    let fixture = ClusterFixture::new();
+    let bus = Arc::new(ToggleEventBus::new());
+    let dir = common::temp_dir("cluster-publications");
+    let path = dir.join("shared.sqlite");
+    let store = SqliteStore::open(&path).unwrap();
+    store
+        .persist_snapshots(&fixture.workspace, &fixture.collab)
+        .unwrap();
+    let mut publisher =
+        fixture.node_with_store("node-a", bus.clone(), fixture.revision.clone(), store);
+    let token = login(&mut publisher, "owner@workspace.local", "cluster-secret");
+    bus.set_fail_publish(true);
+    let response = publisher.handle(&create_cluster_page(&token));
+    assert_eq!(response.status, 201, "{}", response.body);
+    let page: Page = response_data(&response);
+    drop(publisher);
+
+    bus.set_fail_publish(false);
+    let workspace_id = &fixture.workspace.settings.id;
+    let reopened = SqliteStore::open(&path).unwrap();
+    let pending = reopened
+        .pending_cluster_publications(workspace_id, 2)
+        .unwrap();
+    assert_eq!(pending.len(), 1);
+    let accepted = reopened.load_workspace().unwrap().unwrap();
+    let mut rejected = accepted.clone();
+    rejected.bump_version();
+    let mut rejected_collab = reopened.load_collab().unwrap().unwrap();
+    rejected_collab.version += 1;
+    assert!(
+        reopened
+            .persist_cluster_documents(workspace_id, Some(&rejected), &rejected_collab, &pending[0])
+            .is_err()
+    );
+    assert_eq!(reopened.load_workspace().unwrap().unwrap(), accepted);
+    assert_eq!(
+        reopened.load_collab().unwrap().unwrap().version + 1,
+        rejected_collab.version
+    );
+    let mut peer = fixture.node_with_store(
+        "node-b",
+        bus.clone(),
+        fixture.revision.clone(),
+        reopened.clone(),
+    );
+    let mut receiver = peer.realtime().subscribe();
+    peer.cluster_pull_events().unwrap();
+    assert!(matches!(
+        receiver.try_recv().expect("deliver the committed event after restart"),
+        ServerMessage::Change { change } if change.page_id == page.id
+    ));
+    let delivered = bus.resume(workspace_id, 0, 2).unwrap();
+    assert_eq!(
+        delivered.events[0].publication_id.as_ref(),
+        Some(&pending[0].id)
+    );
+    assert!(
+        reopened
+            .pending_cluster_publications(workspace_id, 2)
+            .unwrap()
+            .is_empty()
+    );
+    drop(peer);
+    drop(reopened);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cluster_publication_retry_reuses_sequence_after_acknowledgment_failure() {
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    let token = login(&mut node, "owner@workspace.local", "cluster-secret");
+    let workspace_id = &fixture.workspace.settings.id;
+    fixture
+        .store
+        .fail_acknowledgment
+        .store(true, Ordering::SeqCst);
+    assert_eq!(node.handle(&create_cluster_page(&token)).status, 201);
+    let published = fixture.events.resume(workspace_id, 0, 10).unwrap();
+    assert_eq!(published.events.len(), 1);
+    assert!(node.cluster_pull_events().is_err());
+    assert_eq!(
+        fixture.events.latest_seq(workspace_id).unwrap(),
+        published.latest_seq
+    );
+
+    fixture
+        .store
+        .fail_acknowledgment
+        .store(false, Ordering::SeqCst);
+    node.cluster_pull_events().unwrap();
+    assert_eq!(node.handle(&create_cluster_page(&token)).status, 201);
+    let later = fixture.events.resume(workspace_id, 0, 10).unwrap();
+    assert_eq!(later.events.len(), 2);
+    assert_eq!(later.events[0], published.events[0]);
+    assert_ne!(
+        later.events[0].publication_id,
+        later.events[1].publication_id
+    );
+    assert!(
+        fixture
+            .store
+            .pending_cluster_publications(workspace_id, 10)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]

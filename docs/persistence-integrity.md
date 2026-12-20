@@ -25,6 +25,12 @@ with an atomic snapshot adapter. A successful document commit establishes the
 accepted revision, and the revision coordinator mirrors it separately. See
 [ADR-024](adr-024-authoritative-mutation-and-delivery.md).
 
+Document changes and collaboration invalidations enqueue a publication in the
+same SQLite or PostgreSQL transaction. An acknowledged publication may be
+retried if removing the record fails. While the bus retains the publication
+identity, retry returns its existing sequence. SQLite restores support schema
+versions 1 and 2, and opening a version 1 database adds the publication table.
+
 ## 2. Failure behavior
 
 - Synchronous writes return storage errors directly. A background page or block

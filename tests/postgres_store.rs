@@ -8,9 +8,10 @@
 mod common;
 
 use ion_of_notes::auth::{Account, AuthStore, Session};
+use ion_of_notes::cluster::{ClusterEvent, ClusterPublication};
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Workspace, now_iso};
-use ion_of_notes::store::{PostgresStore, SnapshotStore};
+use ion_of_notes::store::{ClusterDocumentStore, PostgresStore, SnapshotStore};
 
 #[test]
 fn postgres_roundtrip_when_configured() {
@@ -21,7 +22,7 @@ fn postgres_roundtrip_when_configured() {
     let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
     client
         .batch_execute(
-            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions",
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications",
         )
         .expect("truncate");
     drop(client);
@@ -36,6 +37,39 @@ fn postgres_roundtrip_when_configured() {
         workspace
     );
     assert_eq!(store.load_collab().expect("load").expect("collab"), collab);
+    let workspace_id = &workspace.settings.id;
+    let record = ClusterPublication {
+        id: "postgres-publication".into(),
+        event: ClusterEvent::AccessChanged {
+            node_id: "postgres-node".into(),
+            reason: "test publication".into(),
+        },
+    };
+    store
+        .persist_cluster_documents(workspace_id, Some(&workspace), &collab, &record)
+        .unwrap();
+    let reopened = PostgresStore::open(&url).unwrap();
+    let pending = reopened
+        .pending_cluster_publications(workspace_id, 2)
+        .unwrap();
+    assert_eq!(pending.as_slice(), std::slice::from_ref(&record));
+    let mut rejected = workspace.clone();
+    rejected.bump_version();
+    assert!(
+        reopened
+            .persist_cluster_documents(workspace_id, Some(&rejected), &collab, &record)
+            .is_err()
+    );
+    assert_eq!(reopened.load_workspace().unwrap().unwrap(), workspace);
+    reopened
+        .acknowledge_cluster_publication(workspace_id, &record.id)
+        .unwrap();
+    assert!(
+        reopened
+            .pending_cluster_publications(workspace_id, 2)
+            .unwrap()
+            .is_empty()
+    );
     common::history_contract::assert_history_contract(|| PostgresStore::open(&url).unwrap());
 
     let account = Account {
@@ -71,7 +105,7 @@ fn postgres_roundtrip_when_configured() {
     let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
     client
         .batch_execute(
-            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions",
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications",
         )
         .expect("truncate");
 }

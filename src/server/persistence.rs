@@ -9,15 +9,17 @@ use std::sync::{
 use std::{thread, time::Duration};
 
 use super::WorkspaceServer;
+use crate::cluster::{ClusterEvent, ClusterPublication};
 use crate::collab::CollabState;
 use crate::model::Workspace;
-use crate::store::{CollabStore, SnapshotStore, WorkspaceStore};
+use crate::store::{ClusterDocumentStore, CollabStore, SnapshotStore, WorkspaceStore};
 
 /// The injected workspace and collaboration persistence ports.
 pub(super) struct Persistence {
     pub(super) workspace_store: Arc<dyn WorkspaceStore>,
     pub(super) collab_store: Arc<dyn CollabStore>,
     pub(super) snapshot_store: Option<Arc<dyn crate::store::SnapshotStore>>,
+    pub(super) cluster_documents: Option<Arc<dyn ClusterDocumentStore>>,
     pub(super) async_writer: Option<AsyncPersist>,
 }
 
@@ -331,6 +333,60 @@ impl WorkspaceServer {
         self.persistence.snapshot_store = Some(Arc::new(store));
     }
 
+    /// Use the atomic document store and its durable cluster publication queue.
+    pub fn use_cluster_document_store<S: ClusterDocumentStore + 'static>(&mut self, store: S) {
+        let store = Arc::new(store);
+        self.persistence.snapshot_store = Some(store.clone());
+        self.persistence.cluster_documents = Some(store);
+    }
+
+    pub(super) fn persist_cluster_event(
+        &self,
+        workspace: Option<&Workspace>,
+        event: ClusterEvent,
+    ) -> io::Result<()> {
+        let store = self.persistence.cluster_documents.as_ref().ok_or_else(|| {
+            io::Error::other("cluster document store with durable publication is unavailable")
+        })?;
+        let record = ClusterPublication {
+            id: uuid::Uuid::new_v4().to_string(),
+            event,
+        };
+        store.persist_cluster_documents(
+            &self.workspace.settings.id,
+            workspace,
+            &self.collab,
+            &record,
+        )?;
+        if let Err(error) = self.flush_cluster_publications() {
+            tracing::warn!(%error, publication = %record.id, "cluster publication remains pending");
+        }
+        Ok(())
+    }
+
+    pub(super) fn flush_cluster_publications(&self) -> io::Result<()> {
+        const BATCH_SIZE: usize = 256;
+        let Some(cluster) = &self.cluster else {
+            return Ok(());
+        };
+        let store = self.persistence.cluster_documents.as_ref().ok_or_else(|| {
+            io::Error::other("cluster document store with durable publication is unavailable")
+        })?;
+        let workspace_id = &self.workspace.settings.id;
+        let records = store.pending_cluster_publications(workspace_id, BATCH_SIZE + 1)?;
+        for record in records.iter().take(BATCH_SIZE) {
+            cluster.events().publish_record(workspace_id, record)?;
+            store.acknowledge_cluster_publication(workspace_id, &record.id)?;
+        }
+        if records.len() > BATCH_SIZE {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "cluster publications remain pending",
+            ));
+        }
+        Ok(())
+    }
+
     /// Reload the durable snapshots after a failed write, when the adapters
     /// can read them back. This keeps the in-memory state from drifting ahead
     /// of the store.
@@ -346,18 +402,16 @@ impl WorkspaceServer {
 
     /// Persist only the collaboration document.
     pub fn persist_collab(&self) -> std::io::Result<()> {
-        self.persist_collab_state(&self.collab)?;
-        if self.cluster.is_some() {
-            self.cluster_publish(crate::cluster::ClusterEvent::AccessChanged {
-                node_id: self
-                    .cluster
-                    .as_ref()
-                    .map(|cluster| cluster.node_id().to_string())
-                    .unwrap_or_else(|| "local".to_string()),
-                reason: "collaboration state changed".to_string(),
-            });
+        if let Some(cluster) = &self.cluster {
+            return self.persist_cluster_event(
+                None,
+                ClusterEvent::AccessChanged {
+                    node_id: cluster.node_id().to_string(),
+                    reason: "collaboration state changed".into(),
+                },
+            );
         }
-        Ok(())
+        self.persist_collab_state(&self.collab)
     }
 
     pub(super) fn persist_collab_state(&self, collab: &CollabState) -> io::Result<()> {

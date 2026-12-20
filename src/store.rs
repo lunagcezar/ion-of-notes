@@ -218,6 +218,25 @@ pub trait SnapshotStore: Send + Sync {
     }
 }
 
+/// Atomic document persistence and ordered publication for a shared workspace.
+pub trait ClusterDocumentStore: SnapshotStore {
+    fn persist_cluster_documents(
+        &self,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &crate::cluster::ClusterPublication,
+    ) -> io::Result<()>;
+
+    fn pending_cluster_publications(
+        &self,
+        workspace_id: &str,
+        limit: usize,
+    ) -> io::Result<Vec<crate::cluster::ClusterPublication>>;
+
+    fn acknowledge_cluster_publication(&self, workspace_id: &str, id: &str) -> io::Result<()>;
+}
+
 /// One shared rate-limit decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RateLimitHit {

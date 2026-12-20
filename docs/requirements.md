@@ -603,6 +603,9 @@ capabilities) is implemented; the rest are planned.
   Cluster document changes require a synchronous atomic snapshot adapter. A
   successful durable write establishes acceptance, and later lease holders
   repair an outdated coordinator revision from that store (spec-427).
+  Cluster document and access-change publications are recorded in the same
+  transaction as their originating write so a later node can deliver them
+  after an outage or restart (spec-428).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server

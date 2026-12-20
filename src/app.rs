@@ -345,7 +345,7 @@ pub fn build_server_postgres(url: &str) -> io::Result<WorkspaceServer> {
         postgres.clone(),
         postgres.clone(),
     );
-    server.use_snapshot_store(postgres);
+    server.use_cluster_document_store(postgres);
     Ok(server)
 }
 
