@@ -474,7 +474,7 @@ reports so a build is not mistaken for a verified runtime):
 | [415](spec-415-deterministic-close-flush-test.md) | Deterministic close-flush regression | implemented | Injected store/catalog channels replace wall-clock deadline in the close-flush test |
 | [416](spec-416-page-scoped-image-assets.md) | Page-scoped image asset authorization | implemented | Assets carry owning page; projections and media GET enforce page read access; legacy assets owner-only |
 | [417](spec-417-credential-fallback-honesty.md) | Honest credential fallback and temporary sweep | implemented | Write outcomes distinguish native/fallback/disabled; migration only completes on native write; stale temp files swept |
-| [418](spec-418-async-account-mutations-boundary.md) | Asynchronous remote account mutations and semantic boundary checks | plan | Seventh-review R7-10 |
+| [418](spec-418-async-account-mutations-boundary.md) | Asynchronous remote account mutations and semantic boundary checks | implemented | Background password/reset/registration jobs with session ownership; UI transport generics removed; semantic guard added |
 | [419](spec-419-environment-aware-benchmarks.md) | Environment-aware benchmark comparison and bytes regression | plan | Seventh-review R7-11 |
 | [420](spec-420-architecture-documentation-inventory.md) | Architecture and documentation inventory consistency | plan | Seventh-review R7-12 |
 | [421](spec-421-bundle-publication-hardening.md) | Hardened workspace bundle publication and authenticity boundary | plan | Seventh-review R7-13 |

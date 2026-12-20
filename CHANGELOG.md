@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 418: Run remote password change/reset and invited registration on background jobs with typed results and session ownership, remove generic transport leaks from UI workers, and add semantic boundary guards.
+
 - Spec 417: Distinguish native credential writes from availability-driven or explicitly disabled fallback, report fallback paths honestly during migration, and sweep crash-left credential temporary files.
 
 - Spec 416: Scope image assets to their owning page in projections and media reads, with owner-only fallback for legacy unowned assets.

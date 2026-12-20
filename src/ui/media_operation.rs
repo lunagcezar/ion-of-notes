@@ -8,11 +8,10 @@ use std::time::Duration;
 
 use crate::app::DesktopApi;
 use crate::app::media_staging::{MediaStaging, StagedVideo};
-use crate::client::{Client, ConfirmedVideoUpload, MediaTransport};
+use crate::client::{Client, ConfirmedVideoUpload};
 use crate::i18n;
 use crate::media::MAX_VIDEO_BYTES;
 use crate::model::FileUpload;
-use crate::server::RequestTransport;
 
 use super::app::IonOfNotesApp;
 use super::workspace_operation::WorkspaceOperation;
@@ -55,10 +54,7 @@ impl VideoOperation {
         self.run(client)
     }
 
-    fn run<A: RequestTransport + MediaTransport>(
-        self,
-        client: &mut Client<A>,
-    ) -> Result<VideoOutcome, String> {
+    fn run(self, client: &mut Client<DesktopApi>) -> Result<VideoOutcome, String> {
         match self.task {
             VideoTask::Upload(path) => {
                 let bytes = read_video(&path)?;

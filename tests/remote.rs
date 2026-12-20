@@ -979,6 +979,325 @@ fn frame_shows(output: &egui::FullOutput, label: &str) -> bool {
 }
 
 #[cfg(feature = "desktop")]
+fn gated_account_router(
+    gated_path: &'static str,
+) -> (
+    axum::Router,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+    std::sync::Arc<tokio::sync::Notify>,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+    use axum::{extract::Request, middleware::Next, response::IntoResponse};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    use tokio::sync::Notify;
+
+    let entered = Arc::new(AtomicBool::new(false));
+    let finished = Arc::new(AtomicBool::new(false));
+    let login_seen = Arc::new(AtomicBool::new(false));
+    let release = Arc::new(Notify::new());
+    let mut workspace = Workspace::seed("Remote account operations");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().title = "Account operation foreground".into();
+    let gate_entered = Arc::clone(&entered);
+    let gate_finished = Arc::clone(&finished);
+    let gate_login = Arc::clone(&login_seen);
+    let gate_release = Arc::clone(&release);
+    let app = router(WorkspaceServer::new(workspace)).layer(axum::middleware::from_fn(
+        move |request: Request, next: Next| {
+            let entered = Arc::clone(&gate_entered);
+            let finished = Arc::clone(&gate_finished);
+            let login_seen = Arc::clone(&gate_login);
+            let release = Arc::clone(&gate_release);
+            async move {
+                let path = request.uri().path().to_string();
+                let auth_path = matches!(
+                    path.as_str(),
+                    "/api/v2/auth/login"
+                        | "/api/v2/auth/register"
+                        | "/api/v2/auth/password"
+                        | "/api/v2/auth/reset"
+                );
+                if !auth_path {
+                    return next.run(request).await.into_response();
+                }
+                let gated = path == gated_path;
+                if gated && !entered.swap(true, Ordering::SeqCst) {
+                    release.notified().await;
+                }
+                let session = ion_of_notes::auth::SessionResponse {
+                    token: "owner-token".into(),
+                    expires_at: "2099-01-01T00:00:00Z".into(),
+                    member_id: "m-owner".into(),
+                    email: "owner@workspace.local".into(),
+                    name: "Owner".into(),
+                };
+                let response = match path.as_str() {
+                    "/api/v2/auth/login" => {
+                        login_seen.store(true, Ordering::SeqCst);
+                        axum::Json(ion_of_notes::server::Envelope::ok(session)).into_response()
+                    }
+                    "/api/v2/auth/register" | "/api/v2/auth/password" => {
+                        axum::Json(ion_of_notes::server::Envelope::ok(session)).into_response()
+                    }
+                    "/api/v2/auth/reset" => axum::Json(ion_of_notes::server::Envelope::ok(
+                        serde_json::json!({ "status": "password_reset" }),
+                    ))
+                    .into_response(),
+                    _ => unreachable!(),
+                };
+                if gated {
+                    finished.store(true, Ordering::SeqCst);
+                }
+                response
+            }
+        },
+    ));
+    (app, entered, release, finished, login_seen)
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_password_change_keeps_frames_interactive_and_rejects_duplicates() {
+    use std::sync::atomic::Ordering;
+    use std::time::Instant;
+
+    let (app, entered, release, _, login_seen) = gated_account_router("/api/v2/auth/password");
+    let (base, server) = start_router(app).await;
+    let profile = common::temp_dir("remote-password-change");
+    let workspace_path = profile.join("workspace.json");
+    let collab_path = profile.join("collab.json");
+    let test_base = base.clone();
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_desktop_session(
+            &creation,
+            None,
+            ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
+        );
+        desktop.connect_server_with_token(test_base.clone(), "owner-token".into());
+        let mut time = 0.0;
+        {
+            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !frame_shows(&render(vec![], false), "Account operation foreground") {
+                assert!(Instant::now() < deadline, "remote workspace did not open");
+                std::thread::yield_now();
+            }
+        }
+        desktop.open_server_login(test_base.clone());
+        assert!(desktop.request_password_change("old-password", "new-password", "new-password"));
+        assert!(
+            !desktop.request_password_change("old-password", "other-password", "other-password"),
+            "a second password change must be rejected while one is in flight"
+        );
+        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !entered.load(Ordering::SeqCst) {
+            let output = render(vec![], false);
+            assert!(
+                frame_shows(&output, "Account operation foreground"),
+                "the UI stayed interactive while the password request waited"
+            );
+            assert!(Instant::now() < deadline, "password request never started");
+            std::thread::yield_now();
+        }
+        release.notify_one();
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while !login_seen.load(Ordering::SeqCst) {
+            let output = render(vec![], false);
+            assert!(
+                frame_shows(&output, "Account operation foreground"),
+                "the workspace remained usable while the reconnect started"
+            );
+            assert!(
+                Instant::now() < deadline,
+                "password change did not finish and reconnect"
+            );
+            std::thread::yield_now();
+        }
+        for _ in 0..4 {
+            let output = render(vec![], false);
+            assert!(
+                frame_shows(&output, "Account operation foreground"),
+                "the reconnected workspace did not remain open"
+            );
+        }
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+    let _ = std::fs::remove_dir_all(profile);
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_password_reset_result_after_session_replacement_is_ignored() {
+    use std::sync::atomic::Ordering;
+    use std::time::Instant;
+
+    let (app, entered, release, finished, _) = gated_account_router("/api/v2/auth/reset");
+    let (base, server) = start_router(app).await;
+    let profile = common::temp_dir("remote-password-reset");
+    let workspace_path = profile.join("workspace.json");
+    let collab_path = profile.join("collab.json");
+    let test_base = base.clone();
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_desktop_session(
+            &creation,
+            None,
+            ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
+        );
+        desktop.connect_server_with_token(test_base.clone(), "owner-token".into());
+        let mut time = 0.0;
+        {
+            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !frame_shows(&render(vec![], false), "Account operation foreground") {
+                assert!(Instant::now() < deadline, "remote workspace did not open");
+                std::thread::yield_now();
+            }
+        }
+        desktop.open_server_login(test_base.clone());
+        assert!(desktop.request_password_reset("member@workspace.local", "new-password"));
+        assert!(
+            !desktop.request_password_reset("member@workspace.local", "other-password"),
+            "duplicate password reset must be rejected"
+        );
+        {
+            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !entered.load(Ordering::SeqCst) {
+                let output = render(vec![], false);
+                assert!(
+                    frame_shows(&output, "Account operation foreground"),
+                    "the UI stayed interactive while the reset waited"
+                );
+                assert!(Instant::now() < deadline, "reset request never started");
+                std::thread::yield_now();
+            }
+        }
+        desktop.request_server_disconnect();
+        {
+            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let output = render(vec![], false);
+                if frame_shows(&output, "Home") {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "disconnect did not install the local workspace"
+                );
+                std::thread::yield_now();
+            }
+        }
+        release.notify_one();
+        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !finished.load(Ordering::SeqCst) {
+            let output = render(vec![], false);
+            assert!(frame_shows(&output, "Home"));
+            assert!(Instant::now() < deadline, "reset request never completed");
+            std::thread::yield_now();
+        }
+        for _ in 0..8 {
+            let output = render(vec![], false);
+            assert!(frame_shows(&output, "Home"));
+            assert!(
+                !frame_shows(&output, "Member password reset."),
+                "a departed reset result reached the replacement session"
+            );
+        }
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+    let _ = std::fs::remove_dir_all(profile);
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_registration_keeps_frames_interactive_and_rejects_duplicates() {
+    use std::sync::atomic::Ordering;
+    use std::time::Instant;
+
+    let (app, entered, release, _, _) = gated_account_router("/api/v2/auth/register");
+    let (base, server) = start_router(app).await;
+    let profile = common::temp_dir("remote-registration");
+    let workspace_path = profile.join("workspace.json");
+    let collab_path = profile.join("collab.json");
+    let test_base = base.clone();
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_desktop_session(
+            &creation,
+            None,
+            ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
+        );
+        let mut time = 0.0;
+        {
+            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let _ = render(vec![], false);
+        }
+        assert!(desktop.request_registration(
+            &test_base,
+            "invitee@workspace.local",
+            "secret-password",
+            "invite-token"
+        ));
+        assert!(
+            !desktop.request_registration(
+                &test_base,
+                "invitee@workspace.local",
+                "secret-password",
+                "invite-token"
+            ),
+            "a second registration must be rejected while one is in flight"
+        );
+        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !entered.load(Ordering::SeqCst) {
+            let output = render(vec![], false);
+            assert!(
+                frame_shows(&output, "Home"),
+                "the UI stayed interactive while registration waited"
+            );
+            assert!(Instant::now() < deadline, "registration never started");
+            std::thread::yield_now();
+        }
+        release.notify_one();
+        let deadline = Instant::now() + Duration::from_secs(6);
+        loop {
+            let output = render(vec![], false);
+            if frame_shows(&output, "Account operation foreground") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "registration did not sign in to the remote workspace"
+            );
+            std::thread::yield_now();
+        }
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+    let _ = std::fs::remove_dir_all(profile);
+}
+
+#[cfg(feature = "desktop")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn remote_video_transfer_keeps_frames_available_and_close_waits() {
     use std::time::Instant;

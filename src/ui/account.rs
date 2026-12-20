@@ -4,7 +4,6 @@ use crate::app::DesktopApi;
 use crate::auth::{AccountProfile, EmailTestStatus};
 use crate::client::{Client, ClientError};
 use crate::model::ProfileAvatar;
-use crate::server::RequestTransport;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -26,7 +25,7 @@ pub(super) enum AccountAction {
 impl AccountAction {
     pub(super) fn execute(
         self,
-        client: &mut Client<impl RequestTransport>,
+        client: &mut Client<DesktopApi>,
     ) -> Result<Option<AccountProfile>, ClientError> {
         match self {
             Self::Load => {}

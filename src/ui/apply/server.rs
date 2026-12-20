@@ -2,9 +2,11 @@
 
 use std::sync::Arc;
 
+use super::super::account_job::{AccountJob, AccountJobPurpose};
 use super::super::app::IonOfNotesApp;
 use super::super::commands::ServerCommand;
 use crate::app::desktop_session::{DesktopSession, DesktopStorageMode};
+use crate::app::{RemoteAccountOperation, RemoteAccountOutcome, spawn_remote_registration};
 use crate::ui::server_status::ServerStatus;
 use crate::ui::transition::ClientTransition;
 
@@ -46,6 +48,7 @@ impl IonOfNotesApp {
 
     pub(in crate::ui) fn invalidate_connection_request(&mut self) {
         self.server.slot = Default::default();
+        self.server.account_job = None;
         self.server.busy = false;
     }
 
@@ -108,6 +111,7 @@ impl IonOfNotesApp {
 
     /// Apply a finished background connection.
     pub(crate) fn poll_server(&mut self) {
+        self.poll_account_job();
         if !self.server.busy {
             return;
         }
@@ -159,67 +163,22 @@ impl IonOfNotesApp {
                 self.server.status = None;
             }
             ServerCommand::ChangeServerPassword => {
-                let Some(url) = self.remote_server_url() else {
-                    self.server.status = Some(ServerStatus::LoginFirst);
-                    return;
-                };
-                if self.server.credentials.new_password != self.server.credentials.confirm_password
-                {
-                    self.server.status = Some(ServerStatus::PasswordsDiffer);
-                    return;
-                }
                 let current = std::mem::take(&mut self.server.credentials.current_password);
                 let new = self.server.credentials.new_password.clone();
-                let Some(result) = self
-                    .session
-                    .client()
-                    .api()
-                    .change_remote_password(&current, &new)
-                else {
-                    self.server.status = Some(ServerStatus::Disconnected);
+                let confirm = self.server.credentials.confirm_password.clone();
+                if !self.request_password_change(&current, &new, &confirm) {
                     return;
-                };
-                match result {
-                    Ok(_) => {
-                        let password = std::mem::take(&mut self.server.credentials.new_password);
-                        self.server.credentials.current_password.clear();
-                        self.server.credentials.confirm_password.clear();
-                        self.start_server_connect(
-                            url,
-                            self.server.email.clone(),
-                            Some(password),
-                            None,
-                            None,
-                        );
-                        if self.server.busy {
-                            self.server.status = Some(ServerStatus::PasswordChanged);
-                        }
-                    }
-                    Err(error) => self.server.status = Some(ServerStatus::RequestFailed(error)),
                 }
             }
             ServerCommand::ResetServerPassword => {
                 let email = self.server.credentials.reset_email.clone();
                 let password = self.server.credentials.reset_password.clone();
-                let Some(result) = self
-                    .session
-                    .client()
-                    .api()
-                    .reset_remote_password(&email, &password)
-                else {
-                    self.server.status = Some(ServerStatus::Disconnected);
+                if !self.request_password_reset(&email, &password) {
                     return;
-                };
-                match result {
-                    Ok(()) => {
-                        self.server.credentials.reset_password.clear();
-                        self.server.status = Some(ServerStatus::PasswordReset);
-                    }
-                    Err(error) => self.server.status = Some(ServerStatus::RequestFailed(error)),
                 }
             }
             ServerCommand::ConnectServer => {
-                if self.server.busy {
+                if self.server.busy || self.server.account_job.is_some() {
                     return;
                 }
                 let url = self.server.url.trim().trim_end_matches('/').to_string();
@@ -228,16 +187,9 @@ impl IonOfNotesApp {
                 if url.is_empty() || email.is_empty() || password.is_empty() {
                     self.server.status = Some(ServerStatus::MissingCredentials);
                 } else if self.server.register {
-                    match crate::app::register_server_account(
-                        &url,
-                        &email,
-                        &password,
-                        &std::mem::take(&mut self.server.credentials.invite_token),
-                    ) {
-                        Ok(_) => {
-                            self.start_server_connect(url, email, Some(password), None, None);
-                        }
-                        Err(error) => self.server.status = Some(ServerStatus::RequestFailed(error)),
+                    let invite = std::mem::take(&mut self.server.credentials.invite_token);
+                    if !self.request_registration(&url, &email, &password, &invite) {
+                        return;
                     }
                 } else {
                     self.start_server_connect(url, email, Some(password), None, None);
@@ -270,6 +222,210 @@ impl IonOfNotesApp {
                 self.server.status = None;
                 self.sign_in_step = crate::ui::commands::SignInStep::Server;
             }
+        }
+    }
+
+    /// Start a background password change; duplicate jobs are rejected.
+    pub fn request_password_change(
+        &mut self,
+        current_password: &str,
+        new_password: &str,
+        confirm_password: &str,
+    ) -> bool {
+        if self.account_job_blocked() {
+            return false;
+        }
+        let Some(url) = self.remote_server_url() else {
+            self.server.status = Some(ServerStatus::LoginFirst);
+            return false;
+        };
+        if new_password != confirm_password {
+            self.server.status = Some(ServerStatus::PasswordsDiffer);
+            return false;
+        }
+        let operation = RemoteAccountOperation::ChangePassword {
+            current_password: current_password.to_string(),
+            new_password: new_password.to_string(),
+        };
+        match self
+            .session
+            .client()
+            .api()
+            .spawn_remote_account_job(operation)
+        {
+            Ok(Some(receiver)) => {
+                self.server.account_job = Some(AccountJob {
+                    session: self.collaboration.session.clone(),
+                    purpose: AccountJobPurpose::ChangePassword {
+                        url,
+                        email: self.server.email.clone(),
+                        new_password: new_password.to_string(),
+                    },
+                    receiver,
+                });
+                self.server.status = None;
+                true
+            }
+            Ok(None) => {
+                self.server.status = Some(ServerStatus::Disconnected);
+                false
+            }
+            Err(error) => {
+                self.server.status = Some(ServerStatus::RequestFailed(error.to_string()));
+                false
+            }
+        }
+    }
+
+    /// Start a background member password reset; duplicate jobs are rejected.
+    pub fn request_password_reset(&mut self, email: &str, new_password: &str) -> bool {
+        if self.account_job_blocked() {
+            return false;
+        }
+        let operation = RemoteAccountOperation::ResetPassword {
+            email: email.to_string(),
+            new_password: new_password.to_string(),
+        };
+        match self
+            .session
+            .client()
+            .api()
+            .spawn_remote_account_job(operation)
+        {
+            Ok(Some(receiver)) => {
+                self.server.account_job = Some(AccountJob {
+                    session: self.collaboration.session.clone(),
+                    purpose: AccountJobPurpose::ResetPassword,
+                    receiver,
+                });
+                self.server.status = None;
+                true
+            }
+            Ok(None) => {
+                self.server.status = Some(ServerStatus::Disconnected);
+                false
+            }
+            Err(error) => {
+                self.server.status = Some(ServerStatus::RequestFailed(error.to_string()));
+                false
+            }
+        }
+    }
+
+    /// Start invited registration on a background job; duplicate jobs are
+    /// rejected and the result is applied only to the originating session.
+    pub fn request_registration(
+        &mut self,
+        url: &str,
+        email: &str,
+        password: &str,
+        invite_token: &str,
+    ) -> bool {
+        if self.account_job_blocked() {
+            return false;
+        }
+        match spawn_remote_registration(
+            url.to_string(),
+            email.to_string(),
+            password.to_string(),
+            invite_token.to_string(),
+        ) {
+            Ok(receiver) => {
+                self.server.account_job = Some(AccountJob {
+                    session: self.collaboration.session.clone(),
+                    purpose: AccountJobPurpose::Register {
+                        url: url.to_string(),
+                        email: email.to_string(),
+                        password: password.to_string(),
+                    },
+                    receiver,
+                });
+                self.server.status = Some(ServerStatus::Connecting);
+                true
+            }
+            Err(error) => {
+                self.server.status = Some(ServerStatus::RequestFailed(error.to_string()));
+                false
+            }
+        }
+    }
+
+    fn account_job_blocked(&self) -> bool {
+        self.server.busy || self.server.account_job.is_some()
+    }
+
+    fn poll_account_job(&mut self) {
+        let Some(job) = &self.server.account_job else {
+            return;
+        };
+        let outcome = match job.receiver.try_recv() {
+            Ok(outcome) => Some(outcome),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        };
+        let job = self.server.account_job.take().expect("checked account job");
+        if job.session != self.collaboration.session {
+            return;
+        }
+        let Some(outcome) = outcome else {
+            self.server.status = Some(ServerStatus::RequestFailed(crate::i18n::ui_text(
+                "The account operation worker stopped.",
+            )));
+            return;
+        };
+        self.finish_account_job(job.purpose, outcome);
+    }
+
+    fn finish_account_job(&mut self, purpose: AccountJobPurpose, outcome: RemoteAccountOutcome) {
+        match (purpose, outcome) {
+            (
+                AccountJobPurpose::ChangePassword {
+                    url,
+                    email,
+                    new_password,
+                },
+                RemoteAccountOutcome::PasswordChanged(Ok(_)),
+            ) => {
+                let password = std::mem::take(&mut self.server.credentials.new_password);
+                let password = if password.is_empty() {
+                    new_password
+                } else {
+                    password
+                };
+                self.server.credentials.current_password.clear();
+                self.server.credentials.confirm_password.clear();
+                self.start_server_connect(url, email, Some(password), None, None);
+                if self.server.busy {
+                    self.server.status = Some(ServerStatus::PasswordChanged);
+                }
+            }
+            (
+                AccountJobPurpose::ChangePassword { .. },
+                RemoteAccountOutcome::PasswordChanged(Err(error)),
+            ) => {
+                self.server.status = Some(ServerStatus::RequestFailed(error));
+            }
+            (AccountJobPurpose::ResetPassword, RemoteAccountOutcome::PasswordReset(Ok(()))) => {
+                self.server.credentials.reset_password.clear();
+                self.server.status = Some(ServerStatus::PasswordReset);
+            }
+            (AccountJobPurpose::ResetPassword, RemoteAccountOutcome::PasswordReset(Err(error))) => {
+                self.server.status = Some(ServerStatus::RequestFailed(error));
+            }
+            (
+                AccountJobPurpose::Register {
+                    url,
+                    email,
+                    password,
+                },
+                RemoteAccountOutcome::Registered(Ok(_)),
+            ) => {
+                self.start_server_connect(url, email, Some(password), None, None);
+            }
+            (AccountJobPurpose::Register { .. }, RemoteAccountOutcome::Registered(Err(error))) => {
+                self.server.status = Some(ServerStatus::RequestFailed(error));
+            }
+            _ => {}
         }
     }
 

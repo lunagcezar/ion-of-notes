@@ -24,6 +24,17 @@ Add detached remote job descriptors/results for account operations in compositio
 
 ## Plan
 
-- [ ] Add async account operation workers and session checks.
-- [ ] Remove UI generic transport leak.
-- [ ] Add responsiveness/architecture tests.
+- [x] Add async account operation workers and session checks.
+- [x] Remove UI generic transport leak.
+- [x] Add responsiveness/architecture tests.
+
+## Verification
+
+- Green, `cargo test --locked --features desktop --test remote remote_password`,
+  `remote_registration`, and `cargo test --locked --no-default-features --test architecture`.
+- Password change/reset and invited registration run on named background jobs
+  returning typed outcomes. UI handlers only queue/poll jobs, reject duplicate
+  requests, cancel on disconnect/logout/close and ignore results after the
+  originating session changes. UI code no longer names transport traits; the
+  media worker uses the concrete `Client<DesktopApi>` boundary, and the
+  architecture guard rejects blocking I/O or account passthroughs in handlers.

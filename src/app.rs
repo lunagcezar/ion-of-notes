@@ -36,19 +36,45 @@ pub enum DesktopApi {
     Remote(RemoteApi),
 }
 
-/// Validate a self-hosted server URL for the desktop login flow.
+/// Validation and adapter rules for the server login flow.
 pub fn validate_server_url(url: &str) -> Result<(), String> {
     crate::remote::validate_remote_url(url)
 }
 
-/// Register an invited account without exposing the remote transport to the UI.
-pub fn register_server_account(
-    base_url: &str,
-    email: &str,
-    password: &str,
-    invite_token: &str,
-) -> Result<crate::auth::SessionResponse, String> {
-    crate::remote::register_account(base_url, email, password, invite_token)
+/// One typed remote account mutation executed off the UI thread.
+pub enum RemoteAccountOperation {
+    ChangePassword {
+        current_password: String,
+        new_password: String,
+    },
+    ResetPassword {
+        email: String,
+        new_password: String,
+    },
+}
+
+/// Typed result of a background account mutation.
+pub enum RemoteAccountOutcome {
+    PasswordChanged(Result<crate::auth::SessionResponse, String>),
+    PasswordReset(Result<(), String>),
+    Registered(Result<crate::auth::SessionResponse, String>),
+}
+
+/// Register an invited account on a background job (spec-418).
+pub fn spawn_remote_registration(
+    url: String,
+    email: String,
+    password: String,
+    invite_token: String,
+) -> io::Result<Receiver<RemoteAccountOutcome>> {
+    let (result, completed) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("desktop-registration".into())
+        .spawn(move || {
+            let outcome = crate::remote::register_account(&url, &email, &password, &invite_token);
+            let _ = result.send(RemoteAccountOutcome::Registered(outcome));
+        })?;
+    Ok(completed)
 }
 
 impl DesktopApi {
@@ -57,35 +83,62 @@ impl DesktopApi {
         matches!(self, Self::Remote(_))
     }
 
-    /// Build a detached remote client when this transport is remote.
-    pub fn with_remote_client<T>(
-        &self,
-        build: impl FnOnce(Client<crate::remote::RemoteRest>) -> T,
-    ) -> Option<T> {
+    /// Build a detached remote client for a background worker. The returned
+    /// client owns the same endpoint/session without exposing transport types.
+    pub fn detached_remote_client(&self) -> Option<Client<DesktopApi>> {
         let Self::Remote(remote) = self else {
             return None;
         };
-        let rest = remote.rest();
-        let token = rest.token().to_owned();
-        Some(build(Client::with_token(rest, token)))
+        let token = remote.rest().token().to_owned();
+        Some(Client::with_token(Self::Remote(remote.clone()), token))
     }
 
     /// Run one blocking job on a detached remote client; `Ok(None)` is local.
     pub fn spawn_remote_job<T: Send + 'static>(
         &self,
-        job: impl FnOnce(&mut Client<crate::remote::RemoteRest>) -> T + Send + 'static,
+        job: impl FnOnce(&mut Client<DesktopApi>) -> T + Send + 'static,
     ) -> io::Result<Option<Receiver<T>>> {
-        let Self::Remote(remote) = self else {
+        let Some(mut client) = self.detached_remote_client() else {
             return Ok(None);
         };
-        let rest = remote.rest();
-        let token = rest.token().to_owned();
         let (result, completed) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("desktop-remote-job".into())
             .spawn(move || {
-                let mut client = Client::with_token(rest, token);
                 let _ = result.send(job(&mut client));
+            })?;
+        Ok(Some(completed))
+    }
+
+    /// Run one password change/reset on a detached remote client. `Ok(None)`
+    /// means the current connection is local.
+    pub fn spawn_remote_account_job(
+        &self,
+        operation: RemoteAccountOperation,
+    ) -> io::Result<Option<Receiver<RemoteAccountOutcome>>> {
+        let Self::Remote(remote) = self else {
+            return Ok(None);
+        };
+        let rest = remote.rest();
+        let (result, completed) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("desktop-account-job".into())
+            .spawn(move || {
+                let outcome = match operation {
+                    RemoteAccountOperation::ChangePassword {
+                        current_password,
+                        new_password,
+                    } => RemoteAccountOutcome::PasswordChanged(
+                        rest.change_password(&current_password, &new_password),
+                    ),
+                    RemoteAccountOperation::ResetPassword {
+                        email,
+                        new_password,
+                    } => RemoteAccountOutcome::PasswordReset(
+                        rest.reset_password(&email, &new_password),
+                    ),
+                };
+                let _ = result.send(outcome);
             })?;
         Ok(Some(completed))
     }
@@ -102,34 +155,6 @@ impl DesktopApi {
             }
         });
         true
-    }
-
-    /// Change the remote account password through the typed client.
-    pub fn change_remote_password(
-        &self,
-        current_password: &str,
-        new_password: &str,
-    ) -> Option<Result<crate::auth::SessionResponse, String>> {
-        match self {
-            Self::Remote(remote) => Some(
-                remote
-                    .rest()
-                    .change_password(current_password, new_password),
-            ),
-            Self::Local(_) => None,
-        }
-    }
-
-    /// Reset another member's remote password (owner only).
-    pub fn reset_remote_password(
-        &self,
-        email: &str,
-        new_password: &str,
-    ) -> Option<Result<(), String>> {
-        match self {
-            Self::Remote(remote) => Some(remote.rest().reset_password(email, new_password)),
-            Self::Local(_) => None,
-        }
     }
 }
 

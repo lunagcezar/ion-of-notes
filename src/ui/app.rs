@@ -139,6 +139,7 @@ pub(super) struct ServerState {
     pub connected: bool,
     pub busy: bool,
     pub slot: ServerSlot,
+    pub account_job: Option<super::account_job::AccountJob>,
 }
 
 #[derive(Default)]
@@ -166,7 +167,8 @@ impl RemoteState {
     pub(super) fn for_client(client: &Client<app::DesktopApi>) -> Self {
         let worker = client
             .api()
-            .with_remote_client(super::remote_worker::RemoteWorker::spawn);
+            .detached_remote_client()
+            .map(super::remote_worker::RemoteWorker::spawn);
         Self {
             worker,
             saves_in_flight: 0,
@@ -889,6 +891,7 @@ impl IonOfNotesApp {
                 connected: false,
                 busy: false,
                 slot: Arc::new(Mutex::new(None)),
+                account_job: None,
             },
             tabs: vec![demo_current_page],
             active_tab: 0,
@@ -1252,7 +1255,7 @@ impl eframe::App for IonOfNotesApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         self.poll_server();
-        if self.server.busy {
+        if self.server.busy || self.server.account_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         self.poll_account(&ctx);

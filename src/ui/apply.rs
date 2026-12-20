@@ -131,7 +131,7 @@ impl IonOfNotesApp {
                     .as_ref()
                     .map(super::server_status::ServerStatus::label),
                 connected: self.server.connected,
-                busy: self.server.busy,
+                busy: self.server.busy || self.server.account_job.is_some(),
             },
             tabs: self.tabs.clone(),
             active_tab: self.active_tab,

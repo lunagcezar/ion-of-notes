@@ -5,9 +5,9 @@ use super::commands::Command;
 use super::invite::{is_valid_email, parse_invite_emails};
 use super::palette::Palette;
 use super::remote_worker::RemoteCommand;
+use crate::app::DesktopApi;
 use crate::client::Client;
 use crate::collab::{Member, Role, WorkspaceInvitation, WorkspaceInvitationInput};
-use crate::server::RequestTransport;
 use std::sync::Arc;
 
 #[derive(Clone, Default)]
@@ -126,7 +126,7 @@ pub(super) enum PeopleOutcome {
 }
 
 impl PeopleOperation {
-    pub fn execute(self, client: &mut Client<impl RequestTransport>) -> PeopleOutcome {
+    pub fn execute(self, client: &mut Client<DesktopApi>) -> PeopleOutcome {
         match self {
             Self::Invite(inputs) => PeopleOutcome::Invitations(
                 inputs

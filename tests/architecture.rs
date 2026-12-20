@@ -334,6 +334,9 @@ fn ui_stays_behind_the_typed_client_boundary() {
         for forbidden in [
             "RemoteRest",
             "RemoteApi",
+            "RequestTransport",
+            "CollabTransport",
+            "MediaTransport",
             ".rest()",
             ".token()",
             "download_media_blob",
@@ -342,6 +345,7 @@ fn ui_stays_behind_the_typed_client_boundary() {
             "download_video_content",
             ".api_mut()",
             "crate::remote",
+            "remote::",
         ] {
             assert!(
                 !source.contains(forbidden),
@@ -361,4 +365,56 @@ fn ui_stays_behind_the_typed_client_boundary() {
             }
         });
     }
+}
+
+#[test]
+fn account_mutations_run_on_background_jobs_without_blocking_passthroughs() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let app = std::fs::read_to_string(root.join("src/app.rs")).unwrap();
+    for passthrough in [
+        "pub fn change_remote_password",
+        "pub fn reset_remote_password",
+        "pub fn register_server_account",
+    ] {
+        assert!(
+            !app.contains(passthrough),
+            "composition root exposes blocking account passthrough {passthrough}"
+        );
+    }
+    for background in [
+        "spawn_remote_account_job",
+        "spawn_remote_registration",
+        "desktop-account-job",
+        "desktop-registration",
+    ] {
+        assert!(
+            app.contains(background),
+            "composition root lost background account job {background}"
+        );
+    }
+    check_sources(&root.join("src/ui/apply"), &|path, source| {
+        for blocking in [
+            "ureq",
+            "std::net",
+            ".handle(&",
+            "crate::remote",
+            "remote::",
+            "change_remote_password",
+            "reset_remote_password",
+            "register_server_account",
+        ] {
+            assert!(
+                !source.contains(blocking),
+                "{} performs or calls blocking I/O ({blocking}) in a UI handler",
+                path.display()
+            );
+        }
+    });
+    let server_handlers = std::fs::read_to_string(root.join("src/ui/apply/server.rs")).unwrap();
+    assert!(server_handlers.contains("spawn_remote_account_job"));
+    assert!(server_handlers.contains("spawn_remote_registration"));
+    let media = std::fs::read_to_string(root.join("src/ui/media_operation.rs")).unwrap();
+    assert!(!media.contains("RequestTransport"));
+    assert!(!media.contains("MediaTransport"));
+    assert!(media.contains("Client<DesktopApi>"));
 }

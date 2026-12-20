@@ -329,6 +329,7 @@ impl RequestTransport for RemoteRest {
 }
 
 /// Remote transport used by the desktop when `--server` is set.
+#[derive(Clone)]
 pub struct RemoteApi {
     rest: RemoteRest,
     realtime_rx: Arc<Mutex<Option<broadcast::Receiver<ServerMessage>>>>,

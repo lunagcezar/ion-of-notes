@@ -22,6 +22,7 @@ use state::{Departure, OperationProgress, POLL_INTERVAL, Phase, SAVE_DEADLINE, W
 
 impl IonOfNotesApp {
     pub(in crate::ui) fn request_close(&mut self, ctx: &egui::Context) {
+        self.server.account_job = None;
         if self.screenshot.is_some() && !self.shutdown.has_workspace_operation() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if let Some(active) = &mut self.shutdown.active {

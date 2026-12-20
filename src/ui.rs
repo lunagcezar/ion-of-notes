@@ -9,6 +9,7 @@
 //! through the `Client`, so the UI never mutates server state directly.
 
 mod account;
+mod account_job;
 mod app;
 mod apply;
 mod autoscroll;
