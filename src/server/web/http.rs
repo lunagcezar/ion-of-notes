@@ -271,7 +271,7 @@ fn read_snapshot(
             if let Err(error) = guard.sync_cluster_state() {
                 return Some(service_unavailable(&error));
             }
-            if let Err(error) = guard.cluster_pull_events() {
+            if let Err(error) = guard.require_current_cluster_events() {
                 return Some(service_unavailable(&error));
             }
         }
@@ -346,7 +346,7 @@ async fn snapshot_v2_read(state: &AppState, request: &ApiRequest) -> Option<ApiR
         if guard.has_cluster() {
             let cluster_error = guard
                 .sync_cluster_state()
-                .and_then(|()| guard.cluster_pull_events())
+                .and_then(|()| guard.require_current_cluster_events())
                 .err();
             if let Some(error) = cluster_error {
                 let mut response = v2_error(

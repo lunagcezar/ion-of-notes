@@ -53,6 +53,17 @@ pub struct EventPage {
     pub reset_required: bool,
 }
 
+/// Result of applying one bounded page of the shared event log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClusterEventProgress {
+    /// Applied through the sequence observed when reading the page.
+    Current { applied: u64 },
+    /// More events remain through the observed sequence.
+    Behind { applied: u64, target: u64 },
+    /// Rebuilt the projection after a gap in retained events.
+    Resynced { applied: u64 },
+}
+
 /// Shared event log for change/awareness/auth notifications across nodes.
 pub trait ClusterEventBus: Send + Sync {
     fn publish(&self, workspace_id: &str, event: ClusterEvent) -> io::Result<u64>;

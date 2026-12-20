@@ -49,6 +49,10 @@ Attach a `ClusterWiring` to each `WorkspaceServer` with:
   later events. After a history gap, the reset remains pending until shared
   workspace and collaboration reload succeeds and the node sends `Resync`.
   Later events replay from the sequence saved when the gap was detected.
+  Each pull applies up to 256 events and compares the applied sequence with
+  the target observed in that page. The periodic consumer continues replay on
+  its next tick. Requests that require a current projection return temporary
+  unavailability when a pull reports outstanding work through that target.
   The local realtime hub is
   fed from the bus by the bridge.
 - `WorkerCoordinator`: expiring generation-fenced job leases (`claim`, `renew`,

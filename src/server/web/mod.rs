@@ -211,7 +211,7 @@ fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
                     .map(|duration| duration.as_millis() as u64)
                     .unwrap_or(0);
                 let mut server = shared.lock_or_log();
-                if let Err(error) = server.cluster_pull_events() {
+                if let Err(error) = server.require_current_cluster_events() {
                     tracing::warn!(%error, "webhook worker cluster event pull failed");
                     return None;
                 }

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 426: Report bounded cluster event catch-up progress and defer projection-dependent requests while events remain outstanding.
+
 - Spec 425: Coordinate concurrent SQLite writer crash tests in shared write rounds, capture child process failures and verify database integrity after interruption.
 
 - Spec 424: Preserve interrupted cluster resets until authoritative reload and realtime resynchronization complete, then resume from the saved sequence.

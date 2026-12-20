@@ -32,7 +32,7 @@ pub(super) async fn ws_handler(
         if server.has_cluster()
             && let Err(error) = server
                 .sync_cluster_state()
-                .and_then(|()| server.cluster_pull_events())
+                .and_then(|()| server.require_current_cluster_events())
         {
             return plain_error(StatusCode::SERVICE_UNAVAILABLE, &error);
         }
@@ -263,7 +263,7 @@ async fn websocket_session(
 /// authorization. Event-bus failures fail closed.
 fn session_is_current(server: &Arc<Mutex<WorkspaceServer>>, token: &str) -> bool {
     let mut guard = server.lock_or_log();
-    if guard.has_cluster() && guard.cluster_pull_events().is_err() {
+    if guard.has_cluster() && guard.require_current_cluster_events().is_err() {
         return false;
     }
     guard.connection_for_token(token).is_some()

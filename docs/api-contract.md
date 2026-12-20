@@ -283,6 +283,10 @@ This is the target shape; it is **not** served by the current build.
 | `GET` | `/api/v1/sync?since=` | Versioned changes after a cursor |
 | `GET` | `/api/v1/export` | Workspace export tree |
 | `GET` | `/api/v1/realtime` | Discover the real-time contract |
+
+Clustered requests that require a current projection can return `503` while
+the node catches up to the shared event log. The affected operation may be
+retried after the node applies the remaining events (spec-426).
 | `WS` | `/ws/workspace/{id}?ticket=` | Real-time co-editing frames |
 
 ### 7.1 Auth and permissions (decided)

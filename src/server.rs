@@ -9,6 +9,7 @@
 //! `server::handlers`; shared response shaping lives in `server::response`.
 
 use crate::auth::{self, AuthStore, NoAuthStore};
+use crate::cluster::ClusterEventProgress;
 use crate::collab::{ChangeOp, CollabState, Role};
 use crate::lock::LockExt;
 use crate::model::Workspace;
@@ -726,22 +727,22 @@ impl WorkspaceServer {
         Ok(())
     }
 
-    /// Pull cross-node events since the local cursor and apply them locally.
-    pub fn cluster_pull_events(&mut self) -> Result<(), String> {
-        if self.cluster.is_none() {
-            return Ok(());
-        }
+    /// Apply one bounded page of cross-node events since the local cursor.
+    pub fn cluster_pull_events(&mut self) -> Result<ClusterEventProgress, String> {
+        const BATCH_SIZE: usize = 256;
+        let Some(cluster) = self.cluster.clone() else {
+            return Ok(ClusterEventProgress::Current {
+                applied: self.cluster_cursor,
+            });
+        };
         self.retry_pending_cluster_events()?;
         if let Some(target) = self.cluster_reset_target {
             return self.recover_cluster_reset(target);
         }
-        let Some(cluster) = self.cluster.clone() else {
-            return Ok(());
-        };
         let workspace_id = self.workspace.settings.id.clone();
         let page = match cluster
             .events()
-            .resume(&workspace_id, self.cluster_cursor, 256)
+            .resume(&workspace_id, self.cluster_cursor, BATCH_SIZE)
         {
             Ok(page) => page,
             Err(error) => return Err(format!("cluster event resume failed: {error}")),
@@ -796,10 +797,16 @@ impl WorkspaceServer {
             }
             self.cluster_cursor = envelope.seq;
         }
-        Ok(())
+        let applied = self.cluster_cursor;
+        let target = page.latest_seq;
+        Ok(if applied < target {
+            ClusterEventProgress::Behind { applied, target }
+        } else {
+            ClusterEventProgress::Current { applied }
+        })
     }
 
-    fn recover_cluster_reset(&mut self, target: u64) -> Result<(), String> {
+    fn recover_cluster_reset(&mut self, target: u64) -> Result<ClusterEventProgress, String> {
         self.sync_cluster_state()?;
         self.crdt.reset_all();
         self.clear_session_caches();
@@ -807,7 +814,16 @@ impl WorkspaceServer {
             .publish_resync("cluster event history was reset; reload the workspace snapshot");
         self.cluster_cursor = target;
         self.cluster_reset_target = None;
-        Ok(())
+        Ok(ClusterEventProgress::Resynced { applied: target })
+    }
+
+    fn require_current_cluster_events(&mut self) -> Result<(), String> {
+        match self.cluster_pull_events()? {
+            ClusterEventProgress::Behind { applied, target } => Err(format!(
+                "cluster event catch-up pending (applied {applied}, target {target})"
+            )),
+            ClusterEventProgress::Current { .. } | ClusterEventProgress::Resynced { .. } => Ok(()),
+        }
     }
 
     /// Apply a remote node's CRDT update to an already seeded local document
@@ -1657,7 +1673,7 @@ impl WorkspaceServer {
             .acquire(&workspace_id, cluster.node_id(), Duration::from_secs(5))
             .map_err(|error| format!("workspace coordination unavailable: {error}"))?;
         self.sync_cluster_state()?;
-        self.cluster_pull_events()?;
+        self.require_current_cluster_events()?;
         self.crdt_sync(page_id, state_vector)
     }
 
@@ -1678,7 +1694,7 @@ impl WorkspaceServer {
             .acquire(&workspace_id, cluster.node_id(), Duration::from_secs(5))
             .map_err(|error| format!("workspace coordination unavailable: {error}"))?;
         self.sync_cluster_state()?;
-        self.cluster_pull_events()?;
+        self.require_current_cluster_events()?;
         let before = self.workspace.version;
         let merged = self.apply_crdt_update(page_id, update, actor)?;
         if self.workspace.version != before {

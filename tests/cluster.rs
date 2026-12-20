@@ -7,11 +7,12 @@ use ion_of_notes::auth::{
 };
 use ion_of_notes::client::Client;
 use ion_of_notes::cluster::{
-    ClusterEvent, ClusterEventBus, ClusterWiring, ContentStore, DatabaseBackend, DeploymentConfig,
-    DeploymentError, DeploymentMode, EventEnvelope, EventPage, InMemoryContentStore,
-    InMemoryEventBus, InMemoryRevisionCoordinator, InMemoryWorkerCoordinator, MediaBackend,
-    RealtimeBackend, RevisionCoordinator, RuntimeDatabase, RuntimeFeatures, WorkerBackend,
-    WorkerCoordinator, deployment_from_env, resolve_runtime_backend, validate_deployment,
+    ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterWiring, ContentStore,
+    DatabaseBackend, DeploymentConfig, DeploymentError, DeploymentMode, EventEnvelope, EventPage,
+    InMemoryContentStore, InMemoryEventBus, InMemoryRevisionCoordinator, InMemoryWorkerCoordinator,
+    MediaBackend, RealtimeBackend, RevisionCoordinator, RuntimeDatabase, RuntimeFeatures,
+    WorkerBackend, WorkerCoordinator, deployment_from_env, resolve_runtime_backend,
+    validate_deployment,
 };
 use ion_of_notes::collab::{Access, CollabState, Share};
 use ion_of_notes::model::{Page, PageDraft, Workspace, now_iso};
@@ -1310,6 +1311,57 @@ fn interrupted_cluster_reset_notifies_once_and_preserves_later_events() {
             if members.len() == 1 && members[0].session_id == "during-reset"
     ));
     assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn bounded_cluster_pull_reports_applied_and_observed_sequences() {
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    let mut peer = fixture.node("node-b");
+    for _ in 0..500 {
+        publish_test_awareness(&mut peer, "backlog");
+    }
+    assert_eq!(
+        node.cluster_pull_events().unwrap(),
+        ClusterEventProgress::Behind {
+            applied: 256,
+            target: 500
+        }
+    );
+    publish_test_awareness(&mut peer, "newly-published");
+    assert_eq!(
+        node.cluster_pull_events().unwrap(),
+        ClusterEventProgress::Current { applied: 501 }
+    );
+}
+
+#[test]
+fn clustered_request_requires_the_projection_to_catch_up() {
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    let mut peer = fixture.node("node-b");
+    let token = login(&mut node, "owner@workspace.local", "cluster-secret");
+    let server = Arc::new(Mutex::new(node));
+    // Build outside Tokio so background polling cannot consume the test backlog.
+    let router = router_with_server(Arc::clone(&server));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (base, handle) = runtime.block_on(common::start_loopback(router));
+    let mut transport = RemoteRest::connect(&base, &token);
+    for _ in 0..256 {
+        publish_test_awareness(&mut peer, "first-page");
+    }
+    publish_test_awareness(&mut peer, "second-page");
+
+    let request = v1(&token, Method::Get, "/api/pages", None);
+    let behind = transport.handle(&request);
+    assert_eq!(behind.status, 503, "{}", behind.body);
+    assert!(behind.body.contains("cluster event catch-up pending"));
+    assert_eq!(server.lock().unwrap().realtime().awareness().len(), 1);
+
+    let caught_up = transport.handle(&request);
+    assert_eq!(caught_up.status, 200, "{}", caught_up.body);
+    assert_eq!(server.lock().unwrap().realtime().awareness().len(), 2);
+    handle.abort();
 }
 
 #[test]

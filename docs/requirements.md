@@ -597,6 +597,9 @@ capabilities) is implemented; the rest are planned.
   When retained cluster history has a gap, reset recovery preserves the saved
   resume sequence until authoritative state is reloaded and a resync is sent
   to local realtime subscribers (spec-424).
+  Event pulls are bounded and report remaining work through the observed log
+  sequence. Requests that require a current cluster projection return
+  temporary unavailability while that work remains (spec-426).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server

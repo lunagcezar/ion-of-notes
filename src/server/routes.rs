@@ -39,7 +39,7 @@ impl RequestTransport for WorkspaceServer {
         if let Err(error) = self.sync_cluster_state() {
             return cluster_unavailable(&error);
         }
-        if let Err(error) = self.cluster_pull_events() {
+        if let Err(error) = self.require_current_cluster_events() {
             return cluster_unavailable(&error);
         }
         let before = self.workspace.version;

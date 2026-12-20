@@ -12,7 +12,9 @@ pub use deployment::{
     RealtimeBackend, RuntimeBackend, RuntimeDatabase, RuntimeFeatures, WorkerBackend,
     deployment_from_env, resolve_runtime_backend, validate_deployment,
 };
-pub use events::{ClusterEvent, ClusterEventBus, EventEnvelope, EventPage, InMemoryEventBus};
+pub use events::{
+    ClusterEvent, ClusterEventBus, ClusterEventProgress, EventEnvelope, EventPage, InMemoryEventBus,
+};
 pub use revision::{InMemoryRevisionCoordinator, RevisionCoordinator, WorkspaceLease};
 pub use workers::{InMemoryWorkerCoordinator, JobLease, WorkerCoordinator};
 
