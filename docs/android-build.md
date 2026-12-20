@@ -28,9 +28,9 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Designed | Complete | [ADR-022](adr-022-android-eframe-spike.md) |
 | Implemented | Complete | `scripts/build-android.ps1`, `android/AndroidManifest.xml`, `src/android.rs` |
 | Build verified | Complete | Signed debug APKs built for `arm64-v8a` and `x86_64`; `apksigner verify` passed |
-| Integration verified | Partial | Desktop/shared unit and integration suites cover reusable boundaries; Android-specific runtime integration is pending |
-| Runtime verified | Pending | Requires an installed emulator image or device launch, first frame, editing and restart checks |
-| Operationally verified | Pending | Requires device lifecycle, storage and network recovery checks |
+| Integration verified | Complete | Reusable desktop/shared suites plus Android smoke prerequisite tests; launch interception fixed in the Android entry point |
+| Runtime verified | Complete for launch/first frame | Samsung Galaxy Tab A11+ AVD (`google_apis_tablet/x86_64`, Android 16): APK installed, NativeActivity launched, process remained alive, logcat clean for the app and 1200x1920 first-frame PNG captured by `scripts/smoke-android.ps1`; wgpu adapter-limited device request and non-debug instance flags were required |
+| Operationally verified | Pending | Requires device lifecycle, storage, touch/IME, orientation behavior and network recovery checks |
 
 See [Android release readiness](android-release-readiness.md) for the full
 level-by-level matrix and current release decision.
@@ -132,6 +132,10 @@ boots a headless emulator on a dedicated port, installs and launches the
 NativeActivity, waits for the process to stay alive, rejects `AndroidRuntime`
 or startup failures in logcat, captures the first frame with `screencap`, and
 writes `target/android/smoke/summary.json` plus emulator/logcat/screenshot
-evidence. It stops the emulator on every exit path. On the recorded host no
-system image is installed, so the script's prerequisite failure is the current
-evidence until an image is added; runtime verification remains pending.
+evidence. It stops the emulator on every exit path. On the recorded host, the `Samsung_Galaxy_Tab_A11_Plus` AVD ran the smoke
+successfully: the process stayed alive and `target/android/smoke/first-frame.png`
+(1200x1920) plus `summary.json`/`logcat.txt` were captured. The emulator
+Vulkan driver required adapter-supported wgpu limits and disabled wgpu debug
+utils; Android 16 ignores the manifest orientation lock for large screens, so
+orientation/device lifecycle behavior remains an operational verification
+item. Real touch/IME/editing and device lifecycle checks remain pending.

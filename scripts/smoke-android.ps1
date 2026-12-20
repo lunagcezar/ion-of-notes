@@ -5,7 +5,7 @@ param(
     [string]$Avd = 'ion-of-notes-smoke',
     [string]$Apk = 'target/android/ion-of-notes.apk',
     [int]$TimeoutSeconds = 120,
-    [int]$SettleSeconds = 8,
+    [int]$SettleSeconds = 12,
     [int]$Port = 5556,
     [switch]$SkipBuild
 )
@@ -101,7 +101,8 @@ try {
     & $adb -s $serial wait-for-device
     while ($true) {
         $boot = (& $adb -s $serial shell getprop sys.boot_completed 2>$null | Out-String).Trim()
-        if ($boot -eq '1') { break }
+        $pmReady = (& $adb -s $serial shell pm path android 2>$null | Out-String).Trim()
+        if ($boot -eq '1' -and $pmReady -match 'package:') { break }
         if ($emulatorProcess.HasExited) { throw 'emulator exited during boot' }
         if ((Get-Date) -gt $deadline) { throw "emulator $serial did not finish booting within $TimeoutSeconds seconds" }
         Start-Sleep -Seconds 1
@@ -112,30 +113,55 @@ try {
     Set-Content -Path $launchPath -Value $launch -Encoding utf8
     if ($LASTEXITCODE -ne 0 -or $launch -notmatch 'Status: ok') { throw "Activity launch failed: $launch" }
     Start-Sleep -Seconds $SettleSeconds
-    $pidText = (& $adb -s $serial shell pidof com.ionofnotes.app 2>$null | Out-String).Trim()
+    $pidText = ''
+    for ($attempt = 0; $attempt -lt 5 -and -not $pidText; $attempt++) {
+        $pidText = (& $adb -s $serial shell pidof com.ionofnotes.app 2>$null | Out-String).Trim()
+        if (-not $pidText) { Start-Sleep -Seconds 2 }
+    }
     if (-not $pidText) {
         $logs = (& $adb -s $serial logcat -d -v threadtime 2>&1 | Out-String)
         Set-Content -Path $logcat -Value $logs -Encoding utf8
         throw 'The Android process was not alive after launch; inspect logcat.txt'
     }
-    $logText = (& $adb -s $serial logcat -d -v threadtime 2>&1 | Out-String)
+    $logText = $null
+    for ($attempt = 0; $attempt -lt 5 -and $null -eq $logText; $attempt++) {
+        $candidate = (& $adb -s $serial logcat -d -v threadtime 2>&1 | Out-String)
+        if ($candidate -match 'ionofnotes\.app|ion-of-notes Android|Displayed com\.ionofnotes') {
+            $logText = $candidate
+        } else {
+            & $adb -s $serial wait-for-device | Out-Null
+            Start-Sleep -Seconds 2
+        }
+    }
+    if ($null -eq $logText) {
+        throw 'Could not collect Android logcat evidence for ion-of-notes'
+    }
     Set-Content -Path $logcat -Value $logText -Encoding utf8
-    if ($logText -match 'FATAL EXCEPTION|E AndroidRuntime|ion-of-notes Android startup failed') {
-        throw 'Android runtime errors were found in logcat; inspect logcat.txt'
+    if ($logText -match 'ion-of-notes Android startup failed|Process: com\.ionofnotes\.app|panicked at') {
+        throw 'Android runtime errors were found for ion-of-notes; inspect logcat.txt'
     }
-    $capture = [System.Diagnostics.ProcessStartInfo]::new()
-    $capture.FileName = $adb
-    foreach ($arg in @('-s', $serial, 'exec-out', 'screencap', '-p')) {
-        [void]$capture.ArgumentList.Add($arg)
+    $captured = $false
+    for ($attempt = 0; $attempt -lt 5 -and -not $captured; $attempt++) {
+        & $adb -s $serial wait-for-device | Out-Null
+        $capture = [System.Diagnostics.ProcessStartInfo]::new()
+        $capture.FileName = $adb
+        foreach ($arg in @('-s', $serial, 'exec-out', 'screencap', '-p')) {
+            [void]$capture.ArgumentList.Add($arg)
+        }
+        $capture.RedirectStandardOutput = $true
+        $capture.UseShellExecute = $false
+        $captureProcess = [System.Diagnostics.Process]::Start($capture)
+        $stream = [System.IO.File]::Create($screenshot)
+        try { $captureProcess.StandardOutput.BaseStream.CopyTo($stream) }
+        finally { $stream.Dispose() }
+        $captureProcess.WaitForExit()
+        if ($captureProcess.ExitCode -eq 0 -and (Test-Path $screenshot) -and (Get-Item $screenshot).Length -ge 1024) {
+            $captured = $true
+        } else {
+            Start-Sleep -Seconds 2
+        }
     }
-    $capture.RedirectStandardOutput = $true
-    $capture.UseShellExecute = $false
-    $captureProcess = [System.Diagnostics.Process]::Start($capture)
-    $stream = [System.IO.File]::Create($screenshot)
-    try { $captureProcess.StandardOutput.BaseStream.CopyTo($stream) }
-    finally { $stream.Dispose() }
-    $captureProcess.WaitForExit()
-    if ($captureProcess.ExitCode -ne 0 -or -not (Test-Path $screenshot) -or (Get-Item $screenshot).Length -lt 1024) {
+    if (-not $captured) {
         throw 'Emulator screenshot capture failed or produced an empty image'
     }
     $smoke.status = 'runtime-smoke-captured'

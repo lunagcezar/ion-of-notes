@@ -51,3 +51,12 @@ testable without an emulator.
 - Limitation: no Android system image/AVD is installed on the recorded host, so
   the script's emulator launch and screenshot capture were not executed here;
   runtime verification remains pending.
+
+## Follow-up verification (2026-12-20)
+
+With the `Samsung_Galaxy_Tab_A11_Plus` AVD installed, the script completed
+successfully after fixing Android wgpu device limits/debug flags and adding
+transient adb retries: `summary.json` has status `runtime-smoke-captured`, the
+process remained alive, logcat was clean for the app and a 1200x1920
+`first-frame.png` was captured. Device touch/IME/lifecycle checks remain
+pending operational verification.

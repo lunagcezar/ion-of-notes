@@ -41,3 +41,10 @@ verification while no emulator/device evidence exists.
 - Limitation: the matrix is documentation plus automated honesty checks; no
   emulator or physical-device evidence exists yet, so levels 4-8 remain
   pending exactly as recorded.
+
+## Follow-up verification (2026-12-20)
+
+The Samsung Galaxy Tab A11+ AVD produced launch/first-frame evidence through
+`scripts/smoke-android.ps1`; level 4 moved to Runtime verified. Levels 5-8
+remain pending on-device operational verification; see
+`docs/android-release-readiness.md`.

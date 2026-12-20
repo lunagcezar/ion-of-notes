@@ -26,13 +26,32 @@ pub extern "C" fn android_main(app: AndroidApp) {
             }
         }
     }
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         android_app: Some(app),
         viewport: egui::ViewportBuilder::default()
             .with_title("ion-of-notes")
             .with_decorations(false),
         ..Default::default()
     };
+    // Emulator/SwiftShader adapters can report limits below wgpu's desktop
+    // defaults (for example uniform buffer binding size). Request exactly the
+    // adapter-supported limits instead of failing device creation.
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        // The emulator Vulkan driver crashes when debug object naming is
+        // active; runtime correctness does not depend on wgpu debug utils.
+        setup.instance_descriptor.flags = eframe::wgpu::InstanceFlags::empty();
+        setup.device_descriptor = std::sync::Arc::new(|adapter| {
+            let supported = adapter.limits();
+            eframe::wgpu::DeviceDescriptor {
+                label: Some("egui wgpu device (android)"),
+                required_limits: eframe::wgpu::Limits {
+                    max_texture_dimension_2d: supported.max_texture_dimension_2d.min(8192),
+                    ..supported
+                },
+                ..Default::default()
+            }
+        });
+    }
     let creator: eframe::AppCreator<'_> = Box::new(|cc| {
         let app = crate::ui::IonOfNotesApp::new(cc, None);
         Ok(Box::new(app) as Box<dyn eframe::App>)

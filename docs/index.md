@@ -50,10 +50,11 @@ in what order, and which document is the source of truth for each concern.
   through the OS credential store (Windows Credential Manager, macOS Keychain,
   Linux/BSD Secret Service) with a private-file fallback.
 - **Android:** native eframe/egui NativeActivity tablet target (landscape,
-  desktop layout; phone adaptation deferred) is **Build verified**: signed
-  debug APKs for `arm64-v8a` and `x86_64` build and pass signature
-  verification via `scripts/build-android.ps1`; **Runtime verified** remains
-  pending an installed system image/AVD. See `docs/android-build.md` and the
+  desktop layout; phone adaptation deferred) is **Build verified** and
+  **Runtime verified** for launch/first frame on the `Samsung_Galaxy_Tab_A11_Plus`
+  AVD (1200x1920 screenshot and clean app logcat captured by
+  `scripts/smoke-android.ps1`). Touch/IME editing, lifecycle recovery and real
+  device validation remain pending. See `docs/android-build.md` and the
   [Android release readiness matrix](android-release-readiness.md).
 - **Deployment:** `ion-of-notes-server` builds without the desktop stack;
   `Dockerfile`, `compose.yml`, `compose.prod.yml` (Caddy TLS) and the optional

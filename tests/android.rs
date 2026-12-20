@@ -153,12 +153,16 @@ fn android_lifecycle_policy_requires_flush_before_background_or_termination() {
 fn android_release_readiness_matrix_keeps_runtime_pending_honest() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let matrix = std::fs::read_to_string(root.join("docs/android-release-readiness.md")).unwrap();
-    for phrase in ["Build verified", "Runtime verified", "Pending"] {
+    let matrix_lower = matrix.to_lowercase();
+    for phrase in ["build verified", "runtime verified", "pending"] {
         assert!(
-            matrix.contains(phrase),
+            matrix_lower.contains(phrase),
             "readiness matrix is missing {phrase}"
         );
     }
+    assert!(matrix.contains("Not release ready for full Android runtime/operational claims."));
+    assert!(!matrix.contains("| Operationally verified | Complete |"));
+    assert!(!matrix.contains("| Runtime verified | Complete |"));
     for row in [
         "4 | Emulator launch and first frame",
         "5 | Editing and persistence after restart",
@@ -171,8 +175,10 @@ fn android_release_readiness_matrix_keeps_runtime_pending_honest() {
             "readiness matrix is missing row: {row}"
         );
     }
-    assert!(matrix.contains("Not release ready for Android runtime claims."));
-    assert!(!matrix.contains("Runtime verified** | Complete"));
+    assert!(
+        matrix.contains("| 4 | Emulator launch and first frame | **Runtime verified** |"),
+        "emulator launch/first-frame runtime evidence must be recorded"
+    );
     let build = std::fs::read_to_string(root.join("docs/android-build.md")).unwrap();
     assert!(build.contains("android-release-readiness.md"));
 }

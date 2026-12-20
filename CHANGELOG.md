@@ -6,6 +6,9 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Android runtime verification: Fix wgpu adapter-limited device configuration/debug flags, add Android smoke retries, and verify launch plus first-frame capture on the Samsung Galaxy Tab A11+ AVD.
+- Native desktop screenshot verification executed (`cargo run -- --screenshot shots/native-2026-12-20.png`), and the release benchmark artifact was produced (`target/bench/release.json`).
+
 - Spec 408: Document multi-node operations, shared-media recovery and honest runtime/operational readiness gates.
 
 - Spec 407: Add a two-node HTTP/WebSocket reconnect and interruption harness and sync clustered state on snapshot read paths.
