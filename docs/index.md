@@ -18,8 +18,8 @@ in what order, and which document is the source of truth for each concern.
 
 ## Current status (2026-12-19)
 
-- **Specs:** `spec-001` .. `spec-397` are implemented except `spec-007`
-  (retired). The 347-397 pass covers provider-neutral email, password reset,
+- **Specs:** `spec-001` .. `spec-398` are implemented except `spec-007`
+  (retired). The 347-398 pass covers provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
   history, crash recovery, scheduled benchmarks, incremental JSON history,

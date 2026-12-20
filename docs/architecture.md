@@ -686,6 +686,18 @@ email refresh scheduling. Settings owns the dialog, preferences, and imports.
 The desktop handles account deletion by applying its existing disconnect
 transition.
 
+### Platform capabilities
+
+`src/app/platform.rs` is the shared capability descriptor for desktop and
+Android: file dialogs, clipboard image/text, external video player, native
+credential store, custom window chrome, keyboard shortcuts, touch input and
+soft keyboard. Presentation adapters (`src/ui/platform.rs`) consult the
+descriptor before invoking native APIs, so an unsupported target returns an
+explicit empty/unavailable result instead of attempting a desktop-only
+integration. Compile-time target cfg still selects dependency availability.
+`tests/android.rs` locks the Desktop/Android capability matrix and
+`tests/architecture.rs` guards renderer independence.
+
 ### Behavioral boundary enforcement
 
 The UI reaches background remote work through detached-client helpers owned by

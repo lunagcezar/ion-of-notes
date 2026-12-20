@@ -71,6 +71,29 @@ fn platform_capabilities_separate_desktop_and_android() {
     assert!(!input.physical_keyboard);
     assert!(!input.screen_reader);
     assert_eq!(MIN_TOUCH_TARGET, 44.0);
+    let expected = if cfg!(target_os = "android") {
+        Platform::Android
+    } else {
+        Platform::Desktop
+    };
+    assert_eq!(Platform::current(), expected);
+    let platform = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/platform.rs"),
+    )
+    .unwrap();
+    assert!(platform.contains("Platform::current().capabilities()"));
+    for capability in [
+        "file_dialogs",
+        "clipboard_images",
+        "clipboard_text",
+        "external_video_player",
+    ] {
+        assert!(
+            platform.contains(&format!("capabilities().{capability}"))
+                || platform.contains(&format!(".{capability}")),
+            "ui/platform.rs does not guard {capability}"
+        );
+    }
 }
 
 #[test]

@@ -73,6 +73,27 @@ development setup).
 See `docs/adr-022-android-eframe-spike.md` for the original spike and the
 follow-up status.
 
+## Platform capabilities (spec-398)
+
+The shared boundary in `src/app/platform.rs` declares what each target supports
+before presentation code calls a native API:
+
+| Capability | Desktop | Android |
+| --- | --- | --- |
+| File dialogs | yes | no (SAF integration pending) |
+| Clipboard image/text | yes | no |
+| External video player | yes | no |
+| Native credential store | yes | no (private-file fallback) |
+| Custom window chrome | yes | no |
+| Keyboard shortcuts | yes | physical keyboard optional |
+| Touch input / soft keyboard | no | yes |
+
+Unsupported capabilities return explicit empty/unavailable results. The
+compiled target remains the authority for dependency selection; runtime code
+checks the capability descriptor before entering native APIs. New native
+integrations should add a capability field and test rather than adding an
+ad-hoc `cfg(target_os = "android")` branch in presentation modules.
+
 ## Lifecycle and persistence (spec-397)
 
 Android uses the shared local profile under the app's internal data directory.

@@ -454,6 +454,7 @@ reports so a build is not mistaken for a verified runtime):
 | [395](spec-395-documentation-consistency.md) | Specification and architecture documentation consistency | implemented | Complete spec index, readiness vocabulary and docs drift regression |
 | [396](spec-396-android-emulator-smoke.md) | Automated Android emulator launch and smoke test | implemented | Headless emulator smoke script with logcat, screenshot and JSON evidence; runtime pending system image |
 | [397](spec-397-android-lifecycle-recovery.md) | Android lifecycle and persistence recovery | implemented | Lifecycle flush policy and profile reopen/corruption recovery regressions |
+| [398](spec-398-platform-capabilities.md) | Platform capabilities and native integration | implemented | Shared capability matrix and capability-guarded native adapters |
 
 ## 3. Work status
 

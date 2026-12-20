@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 398: Add the shared Desktop/Android platform capability matrix and capability-guarded native adapters.
+
 - Spec 397: Add Android lifecycle flush policy and profile reopen/corruption recovery regressions.
 
 - Spec 396: Add the automated Android emulator smoke script with logcat, first-frame screenshot and JSON evidence capture, plus shared platform data-directory boundaries.
