@@ -305,6 +305,9 @@ pub struct WorkspaceServer {
     publish_reads: std::sync::atomic::AtomicBool,
     public_url: Option<String>,
     email_token_requests: BTreeMap<String, std::time::Instant>,
+    cluster: Option<crate::cluster::ClusterWiring>,
+    cluster_cursor: u64,
+    content_store: Option<Arc<dyn crate::cluster::ContentStore>>,
 }
 
 mod persistence;
@@ -666,7 +669,139 @@ impl WorkspaceServer {
                 .map(|url| url.trim().trim_end_matches('/').to_string())
                 .filter(|url| !url.is_empty()),
             email_token_requests: BTreeMap::new(),
+            cluster: None,
+            cluster_cursor: 0,
+            content_store: None,
         }
+    }
+
+    /// Attach multi-node coordination adapters (ADR-023, specs 402-406).
+    pub fn attach_cluster(&mut self, cluster: crate::cluster::ClusterWiring) {
+        self.cluster = Some(cluster);
+        self.cluster_cursor = 0;
+    }
+
+    pub fn cluster(&self) -> Option<&crate::cluster::ClusterWiring> {
+        self.cluster.as_ref()
+    }
+
+    pub fn has_cluster(&self) -> bool {
+        self.cluster.is_some()
+    }
+
+    /// Replace the upload content backend with a shared content store.
+    pub fn use_content_store(&mut self, store: Arc<dyn crate::cluster::ContentStore>) {
+        self.content_store = Some(store);
+    }
+
+    /// Reload the latest shared durable workspace and collaboration state.
+    pub fn sync_cluster_state(&mut self) {
+        if self.cluster.is_none() {
+            return;
+        }
+        if let Ok(Some(workspace)) = self.persistence.workspace_store.load() {
+            self.workspace = workspace;
+        }
+        if let Ok(Some(collab)) = self.persistence.collab_store.load() {
+            self.collab = collab;
+        }
+        self.crdt = crdt::CrdtStore::new();
+        self.publish_snapshot();
+    }
+
+    /// Pull cross-node events since the local cursor and apply them locally.
+    pub fn cluster_pull_events(&mut self) {
+        let Some(cluster) = self.cluster.clone() else {
+            return;
+        };
+        let workspace_id = self.workspace.settings.id.clone();
+        let Ok(page) = cluster
+            .events()
+            .resume(&workspace_id, self.cluster_cursor, 256)
+        else {
+            return;
+        };
+        if page.reset_required {
+            self.cluster_cursor = page.latest_seq;
+            self.sync_cluster_state();
+            self.clear_session_caches();
+            return;
+        }
+        for envelope in page.events {
+            self.cluster_cursor = envelope.seq;
+            match envelope.event {
+                crate::cluster::ClusterEvent::Change { node_id, change }
+                    if node_id != cluster.node_id() =>
+                {
+                    self.realtime.publish_change(change);
+                }
+                crate::cluster::ClusterEvent::Awareness { node_id, awareness }
+                    if node_id != cluster.node_id() =>
+                {
+                    self.realtime.update_awareness(awareness);
+                }
+                crate::cluster::ClusterEvent::CrdtUpdate {
+                    node_id,
+                    page_id,
+                    update,
+                } if node_id != cluster.node_id() => {
+                    use base64::Engine as _;
+                    if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(update) {
+                        self.realtime.publish_crdt_update(&page_id, &bytes);
+                    }
+                }
+                crate::cluster::ClusterEvent::AccessChanged { node_id, .. }
+                    if node_id != cluster.node_id() =>
+                {
+                    self.sync_cluster_state();
+                    self.clear_session_caches();
+                }
+                crate::cluster::ClusterEvent::AuthChanged { node_id, .. }
+                    if node_id != cluster.node_id() =>
+                {
+                    self.clear_session_caches();
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub(crate) fn cluster_publish(&self, event: crate::cluster::ClusterEvent) {
+        let Some(cluster) = &self.cluster else {
+            return;
+        };
+        let workspace_id = &self.workspace.settings.id;
+        if let Err(error) = cluster.events().publish(workspace_id, event) {
+            tracing::warn!(%error, "cluster event publication failed");
+        }
+    }
+
+    pub fn cluster_subscribe(
+        &self,
+        workspace_id: &str,
+    ) -> Option<tokio::sync::broadcast::Receiver<crate::cluster::EventEnvelope>> {
+        self.cluster.as_ref()?.events().subscribe(workspace_id).ok()
+    }
+
+    pub fn claim_worker_job(
+        &self,
+        job_id: &str,
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> std::io::Result<Option<crate::cluster::JobLease>> {
+        let Some(cluster) = &self.cluster else {
+            return Ok(None);
+        };
+        cluster
+            .workers()
+            .claim(job_id, cluster.node_id(), now_ms, ttl_ms)
+    }
+
+    pub fn release_worker_job(&self, lease: &crate::cluster::JobLease) -> std::io::Result<()> {
+        let Some(cluster) = &self.cluster else {
+            return Ok(());
+        };
+        cluster.workers().release(lease)
     }
 
     /// The shared snapshot cell used by the HTTP read fast path.
@@ -813,6 +948,14 @@ impl WorkspaceServer {
     pub fn invalidate_session(&self, token: &str) {
         let token_hash = auth::hash_token(token);
         self.runtime.session_cache.lock_or_log().remove(&token_hash);
+        self.cluster_publish(crate::cluster::ClusterEvent::AuthChanged {
+            node_id: self
+                .cluster
+                .as_ref()
+                .map(|cluster| cluster.node_id().to_string())
+                .unwrap_or_else(|| "local".to_string()),
+            member_id: None,
+        });
     }
 
     /// Remove every session for one member and clear the in-memory auth caches
@@ -820,6 +963,14 @@ impl WorkspaceServer {
     pub fn revoke_member_sessions(&mut self, member_id: &str) -> std::io::Result<()> {
         self.auth.delete_member_sessions(member_id)?;
         self.clear_session_caches();
+        self.cluster_publish(crate::cluster::ClusterEvent::AuthChanged {
+            node_id: self
+                .cluster
+                .as_ref()
+                .map(|cluster| cluster.node_id().to_string())
+                .unwrap_or_else(|| "local".to_string()),
+            member_id: Some(member_id.to_string()),
+        });
         Ok(())
     }
 
@@ -1050,10 +1201,17 @@ impl WorkspaceServer {
         use std::io::{self, Read as _};
 
         let budget = crate::media::MAX_VIDEO_BYTES;
-        let mut bytes = Vec::new();
-        std::fs::File::open(self.uploads_dir().join(id))?
-            .take(budget as u64 + 1)
-            .read_to_end(&mut bytes)?;
+        let bytes = if let Some(store) = &self.content_store {
+            store
+                .get(&self.workspace.settings.id, id)?
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "media not found"))?
+        } else {
+            let mut bytes = Vec::new();
+            std::fs::File::open(self.uploads_dir().join(id))?
+                .take(budget as u64 + 1)
+                .read_to_end(&mut bytes)?;
+            bytes
+        };
         if bytes.len() > budget {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -1086,6 +1244,10 @@ impl WorkspaceServer {
                 "workspace upload quota exhausted",
             ));
         }
+        if let Some(store) = &self.content_store {
+            store.put(&self.workspace.settings.id, upload_id, content)?;
+            return Ok(size);
+        }
         let dir = &self.runtime.uploads_dir;
         std::fs::create_dir_all(dir)?;
         let target = dir.join(upload_id);
@@ -1100,10 +1262,28 @@ impl WorkspaceServer {
 
     /// Size of the stored body for one upload, if it was written.
     pub fn upload_content_len(&self, upload_id: &str) -> Option<u64> {
+        if let Some(store) = &self.content_store {
+            return store
+                .len(&self.workspace.settings.id, upload_id)
+                .ok()
+                .flatten();
+        }
         std::fs::metadata(self.runtime.uploads_dir.join(upload_id))
             .ok()
             .filter(|metadata| metadata.is_file())
             .map(|metadata| metadata.len())
+    }
+
+    /// Remove one stored upload body from the active content backend.
+    pub fn remove_upload_content(&self, upload_id: &str) -> std::io::Result<()> {
+        if let Some(store) = &self.content_store {
+            return store.delete(&self.workspace.settings.id, upload_id);
+        }
+        match std::fs::remove_file(self.runtime.uploads_dir.join(upload_id)) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     /// Override the per-file and total upload limits (tests and operators).
@@ -1147,6 +1327,8 @@ impl WorkspaceServer {
     pub fn prune_uploads(&mut self) -> bool {
         let now = jiff::Timestamp::now();
         let directory = self.runtime.uploads_dir.clone();
+        let content_store = self.content_store.clone();
+        let workspace_id = self.workspace.settings.id.clone();
         let before = self.workspace.file_uploads.len();
         self.workspace.file_uploads.retain(|upload| {
             let expired = upload.status == crate::model::UploadStatus::Pending
@@ -1156,7 +1338,11 @@ impl WorkspaceServer {
                     .and_then(|value| value.parse::<jiff::Timestamp>().ok())
                     .is_some_and(|expiry| expiry < now);
             if expired {
-                let _ = std::fs::remove_file(directory.join(&upload.id));
+                if let Some(store) = &content_store {
+                    let _ = store.delete(&workspace_id, &upload.id);
+                } else {
+                    let _ = std::fs::remove_file(directory.join(&upload.id));
+                }
             }
             !expired
         });
@@ -1166,7 +1352,15 @@ impl WorkspaceServer {
             .iter()
             .map(|upload| upload.id.as_str())
             .collect();
-        if let Ok(entries) = std::fs::read_dir(&directory) {
+        if let Some(store) = &content_store {
+            if let Ok(names) = store.list(&workspace_id) {
+                for name in names {
+                    if name.ends_with(".tmp") || !ids.contains(name.as_str()) {
+                        let _ = store.delete(&workspace_id, &name);
+                    }
+                }
+            }
+        } else if let Ok(entries) = std::fs::read_dir(&directory) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if name.ends_with(".tmp") || !ids.contains(name.as_str()) {
@@ -1303,6 +1497,12 @@ impl WorkspaceServer {
         } else {
             self.crdt.reset_page(page_id);
         }
+        if let Some(cluster) = self.cluster.clone() {
+            self.cluster_publish(crate::cluster::ClusterEvent::Change {
+                node_id: cluster.node_id().to_string(),
+                change: change.clone(),
+            });
+        }
         self.realtime.publish_change(change);
         // Readers can now take this snapshot without cloning under the lock.
         self.publish_snapshot();
@@ -1345,6 +1545,14 @@ impl WorkspaceServer {
             self.reload_after_failure();
             self.crdt.reset_page(page_id);
             return Err(error.to_string());
+        }
+        if let Some(cluster) = self.cluster.clone() {
+            use base64::Engine as _;
+            self.cluster_publish(crate::cluster::ClusterEvent::CrdtUpdate {
+                node_id: cluster.node_id().to_string(),
+                page_id: page_id.to_string(),
+                update: base64::engine::general_purpose::STANDARD.encode(&merged),
+            });
         }
         self.publish_snapshot_throttled();
         Ok(merged)

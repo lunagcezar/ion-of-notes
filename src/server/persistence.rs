@@ -346,7 +346,18 @@ impl WorkspaceServer {
 
     /// Persist only the collaboration document.
     pub fn persist_collab(&self) -> std::io::Result<()> {
-        self.persist_collab_state(&self.collab)
+        self.persist_collab_state(&self.collab)?;
+        if self.cluster.is_some() {
+            self.cluster_publish(crate::cluster::ClusterEvent::AccessChanged {
+                node_id: self
+                    .cluster
+                    .as_ref()
+                    .map(|cluster| cluster.node_id().to_string())
+                    .unwrap_or_else(|| "local".to_string()),
+                reason: "collaboration state changed".to_string(),
+            });
+        }
+        Ok(())
     }
 
     pub(super) fn persist_collab_state(&self, collab: &CollabState) -> io::Result<()> {

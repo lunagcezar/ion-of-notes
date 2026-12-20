@@ -1,0 +1,652 @@
+//! Multi-node coordination and two-node integration harness (specs 401-407).
+
+mod common;
+
+use ion_of_notes::auth::{
+    Account, AuthStore, LoginInput, MemoryAuthStore, SessionResponse, hash_password,
+};
+use ion_of_notes::cluster::{
+    ClusterEvent, ClusterEventBus, ClusterWiring, ContentStore, DatabaseBackend, DeploymentConfig,
+    DeploymentError, DeploymentMode, InMemoryContentStore, InMemoryEventBus,
+    InMemoryRevisionCoordinator, InMemoryWorkerCoordinator, MediaBackend, RealtimeBackend,
+    RevisionCoordinator, WorkerBackend, WorkerCoordinator, deployment_from_env,
+    validate_deployment,
+};
+use ion_of_notes::collab::{Access, CollabState, Share};
+use ion_of_notes::model::{Page, PageDraft, Workspace, now_iso};
+use ion_of_notes::server::realtime::{Awareness, ServerMessage};
+use ion_of_notes::server::{
+    ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport, WorkspaceServer,
+};
+use ion_of_notes::store::{CollabStore, SnapshotStore, WorkspaceStore};
+use std::collections::BTreeMap;
+use std::io;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Clone, Default)]
+struct SharedStore {
+    workspace: Arc<Mutex<Option<Workspace>>>,
+    collab: Arc<Mutex<Option<CollabState>>>,
+}
+
+impl SharedStore {
+    fn new(workspace: Workspace, collab: CollabState) -> Self {
+        Self {
+            workspace: Arc::new(Mutex::new(Some(workspace))),
+            collab: Arc::new(Mutex::new(Some(collab))),
+        }
+    }
+}
+
+impl WorkspaceStore for SharedStore {
+    fn persist(&self, workspace: &Workspace) -> io::Result<()> {
+        *self
+            .workspace
+            .lock()
+            .map_err(|_| io::Error::other("shared workspace poisoned"))? = Some(workspace.clone());
+        Ok(())
+    }
+
+    fn load(&self) -> io::Result<Option<Workspace>> {
+        Ok(self
+            .workspace
+            .lock()
+            .map_err(|_| io::Error::other("shared workspace poisoned"))?
+            .clone())
+    }
+}
+
+impl CollabStore for SharedStore {
+    fn persist(&self, state: &CollabState) -> io::Result<()> {
+        *self
+            .collab
+            .lock()
+            .map_err(|_| io::Error::other("shared collab poisoned"))? = Some(state.clone());
+        Ok(())
+    }
+
+    fn load(&self) -> io::Result<Option<CollabState>> {
+        Ok(self
+            .collab
+            .lock()
+            .map_err(|_| io::Error::other("shared collab poisoned"))?
+            .clone())
+    }
+}
+
+impl SnapshotStore for SharedStore {
+    fn persist_snapshots(&self, workspace: &Workspace, collab: &CollabState) -> io::Result<()> {
+        <Self as WorkspaceStore>::persist(self, workspace)?;
+        <Self as CollabStore>::persist(self, collab)
+    }
+}
+
+fn seeded_auth(collab: &CollabState) -> MemoryAuthStore {
+    let store = MemoryAuthStore::default();
+    for (id, email, password) in [
+        ("m-owner", "owner@workspace.local", "cluster-secret"),
+        ("m-guest-1", "alex@workspace.local", "guest-secret"),
+    ] {
+        store
+            .upsert_account(&Account {
+                id: format!("account-{id}"),
+                member_id: id.to_string(),
+                email: email.to_string(),
+                password_hash: hash_password(password).unwrap(),
+                created_at: now_iso(),
+            })
+            .unwrap();
+    }
+    let _ = collab;
+    store
+}
+
+fn login(server: &mut WorkspaceServer, email: &str, password: &str) -> String {
+    let body = serde_json::to_string(&LoginInput {
+        email: email.to_string(),
+        password: password.to_string(),
+    })
+    .unwrap();
+    let response = server.handle(
+        &ApiRequest::new(Method::Post, "/api/v2/auth/login", Some(body))
+            .with_header("ion-of-notes-version", "2026-11-08"),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+    let envelope: Envelope<SessionResponse> = serde_json::from_str(&response.body).unwrap();
+    envelope.data.expect("session").token
+}
+
+fn v1(token: &str, method: Method, path: &str, body: Option<String>) -> ApiRequest {
+    ApiRequest::new(method, path, body).with_header("authorization", format!("Bearer {token}"))
+}
+
+fn v2(token: &str, method: Method, path: &str, body: Option<String>) -> ApiRequest {
+    ApiRequest::new(method, path, body)
+        .with_header("authorization", format!("Bearer {token}"))
+        .with_header("ion-of-notes-version", "2026-11-08")
+}
+
+fn response_data<T: serde::de::DeserializeOwned>(response: &ApiResponse) -> T {
+    let envelope: Envelope<T> = serde_json::from_str(&response.body).unwrap();
+    envelope.data.expect("data")
+}
+
+struct ClusterFixture {
+    store: SharedStore,
+    auth: MemoryAuthStore,
+    revision: Arc<InMemoryRevisionCoordinator>,
+    content: Arc<InMemoryContentStore>,
+    events: Arc<InMemoryEventBus>,
+    workers: Arc<InMemoryWorkerCoordinator>,
+    workspace: Workspace,
+    collab: CollabState,
+}
+
+impl ClusterFixture {
+    fn new() -> Self {
+        let workspace = Workspace::seed("cluster workspace");
+        let collab = CollabState::new();
+        let store = SharedStore::new(workspace.clone(), collab.clone());
+        let auth = seeded_auth(&collab);
+        Self {
+            store,
+            auth,
+            revision: Arc::new(InMemoryRevisionCoordinator::new()),
+            content: Arc::new(InMemoryContentStore::default()),
+            events: Arc::new(InMemoryEventBus::new(512)),
+            workers: Arc::new(InMemoryWorkerCoordinator::new()),
+            workspace,
+            collab,
+        }
+    }
+
+    fn node(&self, node_id: &str) -> WorkspaceServer {
+        let mut server = WorkspaceServer::with_stores_and_auth(
+            self.workspace.clone(),
+            self.collab.clone(),
+            self.store.clone(),
+            self.store.clone(),
+            self.auth.clone(),
+        );
+        server.configure_rate_limits(1_000_000, 1_000_000, Duration::from_secs(60));
+        server.attach_cluster(ClusterWiring::new(
+            node_id,
+            self.revision.clone(),
+            self.content.clone(),
+            self.events.clone(),
+            self.workers.clone(),
+        ));
+        server
+    }
+}
+
+#[test]
+fn deployment_modes_and_prerequisites_are_validated() {
+    let multi = DeploymentConfig {
+        mode: DeploymentMode::MultiNodeSelfHosted,
+        database: DatabaseBackend::Postgres,
+        media: MediaBackend::SharedObjectStore,
+        realtime: RealtimeBackend::Shared,
+        workers: WorkerBackend::Shared,
+        node_id: Some("node-a".into()),
+    };
+    assert_eq!(validate_deployment(&multi), Ok(()));
+
+    let incomplete = DeploymentConfig {
+        database: DatabaseBackend::Sqlite,
+        media: MediaBackend::LocalFiles,
+        realtime: RealtimeBackend::InProcess,
+        workers: WorkerBackend::InProcess,
+        node_id: None,
+        ..multi.clone()
+    };
+    let errors = validate_deployment(&incomplete).unwrap_err();
+    for expected in [
+        DeploymentError::MissingNodeId,
+        DeploymentError::MultiNodeRequiresPostgres,
+        DeploymentError::MultiNodeRequiresSharedMedia,
+        DeploymentError::MultiNodeRequiresSharedRealtime,
+        DeploymentError::MultiNodeRequiresSharedWorkers,
+    ] {
+        assert!(errors.contains(&expected), "missing {expected:?}");
+    }
+
+    let local = DeploymentConfig {
+        mode: DeploymentMode::LocalDesktop,
+        database: DatabaseBackend::JsonFiles,
+        media: MediaBackend::LocalFiles,
+        realtime: RealtimeBackend::InProcess,
+        workers: WorkerBackend::InProcess,
+        node_id: None,
+    };
+    assert_eq!(validate_deployment(&local), Ok(()));
+    let single = DeploymentConfig {
+        mode: DeploymentMode::SingleNodeSelfHosted,
+        database: DatabaseBackend::Sqlite,
+        ..multi.clone()
+    };
+    assert_eq!(validate_deployment(&single), Ok(()));
+    let json_single = DeploymentConfig {
+        database: DatabaseBackend::JsonFiles,
+        ..single.clone()
+    };
+    assert!(
+        validate_deployment(&json_single)
+            .unwrap_err()
+            .contains(&DeploymentError::SingleNodeRequiresSqliteOrPostgres)
+    );
+
+    let mut vars = BTreeMap::new();
+    assert_eq!(deployment_from_env(&vars).unwrap(), None);
+    vars.insert(
+        "ION_OF_NOTES_DEPLOYMENT_MODE".into(),
+        "multi-node-self-hosted".into(),
+    );
+    vars.insert("ION_OF_NOTES_DATABASE_BACKEND".into(), "postgres".into());
+    vars.insert("ION_OF_NOTES_NODE_ID".into(), "node-a".into());
+    let parsed = deployment_from_env(&vars).unwrap().unwrap();
+    assert_eq!(parsed, multi);
+    assert_eq!(
+        ion_of_notes::cluster::deployment::validate_runtime_prerequisites(&parsed, true, false)
+            .unwrap_err(),
+        DeploymentError::MultiNodeWiringUnavailable
+    );
+    assert_eq!(
+        ion_of_notes::cluster::deployment::validate_runtime_prerequisites(&single, false, false)
+            .unwrap_err(),
+        DeploymentError::SingleNodeRequiresDatabaseChoice
+    );
+    assert!(
+        ion_of_notes::cluster::deployment::validate_runtime_prerequisites(&single, true, false)
+            .is_ok()
+    );
+    assert_eq!(
+        ion_of_notes::cluster::deployment::validate_runtime_prerequisites(&multi, true, true),
+        Ok(())
+    );
+}
+
+#[test]
+fn revision_coordinator_serializes_write_leases_and_rejects_stale_commits() {
+    let coordinator = Arc::new(InMemoryRevisionCoordinator::new());
+    let first = coordinator
+        .acquire("ws", "node-a", Duration::from_millis(100))
+        .unwrap();
+    assert_eq!(
+        coordinator
+            .acquire("ws", "node-b", Duration::from_millis(50))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::TimedOut
+    );
+    assert_eq!(coordinator.commit("ws", "node-a", 2).unwrap(), 2);
+    assert_eq!(
+        coordinator.commit("ws", "node-a", 1).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    drop(first);
+    let second = coordinator
+        .acquire("ws", "node-b", Duration::from_millis(200))
+        .unwrap();
+    assert_eq!(second.revision(), 2);
+    assert_eq!(coordinator.commit("ws", "node-b", 3).unwrap(), 3);
+    assert_eq!(
+        coordinator.commit("ws", "node-a", 4).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    drop(second);
+    assert_eq!(coordinator.revision("ws").unwrap(), 3);
+}
+
+#[test]
+fn two_nodes_share_revisions_uploads_access_and_restart_recovery() {
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let owner = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+
+    let created = node_a.handle(&v1(
+        &owner,
+        Method::Post,
+        "/api/pages",
+        Some(
+            serde_json::to_string(&PageDraft {
+                title: "From node A".into(),
+                icon: "A".into(),
+                parent: None,
+            })
+            .unwrap(),
+        ),
+    ));
+    assert_eq!(created.status, 201, "{}", created.body);
+    let page: Page = response_data(&created);
+    let read_b = node_b.handle(&v1(
+        &owner,
+        Method::Get,
+        &format!("/api/pages/{}", page.id),
+        None,
+    ));
+    assert_eq!(read_b.status, 200, "{}", read_b.body);
+    let page_b: Page = response_data(&read_b);
+    assert_eq!(page_b.title, "From node A");
+
+    let mut edited = page_b;
+    edited.title = "Edited on node B".into();
+    let update_b = node_b.handle(&v1(
+        &owner,
+        Method::Patch,
+        &format!("/api/pages/{}", edited.id),
+        Some(serde_json::to_string(&edited).unwrap()),
+    ));
+    assert_eq!(update_b.status, 200, "{}", update_b.body);
+    let read_a = node_a.handle(&v1(
+        &owner,
+        Method::Get,
+        &format!("/api/pages/{}", edited.id),
+        None,
+    ));
+    let page_a: Page = response_data(&read_a);
+    assert_eq!(page_a.title, "Edited on node B");
+    assert!(node_a.workspace.version > 1);
+    assert_eq!(fixture.revision.revision("cluster workspace").unwrap(), 0);
+    assert_eq!(
+        fixture
+            .revision
+            .revision(&node_a.workspace.settings.id)
+            .unwrap(),
+        node_a.workspace.version
+    );
+
+    let video = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
+    let mut upload = v2(
+        &owner,
+        Method::Post,
+        "/api/v2/media/video?page_id=p-home",
+        None,
+    );
+    upload.body_bytes = Some(video.to_vec());
+    let uploaded = node_a.handle(&upload);
+    assert_eq!(uploaded.status, 201, "{}", uploaded.body);
+    let descriptor: serde_json::Value = response_data(&uploaded);
+    let upload_id = descriptor["id"].as_str().unwrap().to_string();
+    let synced = node_b.handle(&v2(&owner, Method::Get, "/api/pages/p-home", None));
+    assert!(synced.status == 404 || synced.status == 200);
+    assert_eq!(node_b.read_video_blob(&upload_id).unwrap(), video);
+
+    let guest = login(&mut node_a, "alex@workspace.local", "guest-secret");
+    assert_eq!(
+        node_b
+            .handle(&v1(&guest, Method::Get, "/api/pages/p-home", None))
+            .status,
+        200
+    );
+    let denied = Share {
+        page_id: "p-home".into(),
+        subject: "alex@workspace.local".into(),
+        access: Access::None,
+    };
+    let share = node_a.handle(&v1(
+        &owner,
+        Method::Put,
+        "/api/shares",
+        Some(serde_json::to_string(&denied).unwrap()),
+    ));
+    assert_eq!(share.status, 200, "{}", share.body);
+    assert_eq!(
+        node_b
+            .handle(&v1(&guest, Method::Get, "/api/pages/p-home", None))
+            .status,
+        403
+    );
+
+    let mut restarted = fixture.node("node-c");
+    let recovered = restarted.handle(&v1(
+        &owner,
+        Method::Get,
+        &format!("/api/pages/{}", page.id),
+        None,
+    ));
+    assert_eq!(recovered.status, 200, "{}", recovered.body);
+    let recovered_page: Page = response_data(&recovered);
+    assert_eq!(recovered_page.title, "Edited on node B");
+    assert_eq!(restarted.read_video_blob(&upload_id).unwrap(), video);
+    let _ = fixture
+        .content
+        .list(&fixture.workspace.settings.id)
+        .unwrap();
+}
+
+#[test]
+fn session_revocation_and_cross_node_cache_invalidation_are_consistent() {
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let token = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    assert_eq!(
+        node_b
+            .handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+    // Node B now caches the resolved session.
+    assert_eq!(
+        node_b
+            .handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+    let logout = node_a.handle(&v2(&token, Method::Post, "/api/v2/auth/logout", None));
+    assert_eq!(logout.status, 200, "{}", logout.body);
+    assert_eq!(
+        node_b
+            .handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        401
+    );
+}
+
+#[test]
+fn worker_leases_prevent_duplicate_work_and_recover_after_expiry() {
+    let workers = InMemoryWorkerCoordinator::new();
+    let lease_a = workers
+        .claim("webhooks:ws", "node-a", 1_000, 500)
+        .unwrap()
+        .expect("lease a");
+    assert!(
+        workers
+            .claim("webhooks:ws", "node-b", 1_200, 500)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        workers.owner("webhooks:ws", 1_200).unwrap().as_deref(),
+        Some("node-a")
+    );
+    let renewed = workers
+        .renew(&lease_a, 1_300, 500)
+        .unwrap()
+        .expect("renewed");
+    assert_eq!(renewed.expires_at_ms, 1_800);
+    let lease_b = workers
+        .claim("webhooks:ws", "node-b", 1_900, 500)
+        .unwrap()
+        .expect("takeover after expiry");
+    assert!(lease_b.generation > lease_a.generation);
+    assert!(workers.renew(&lease_a, 1_950, 500).unwrap().is_none());
+    workers.release(&lease_a).unwrap();
+    assert_eq!(
+        workers.owner("webhooks:ws", 1_950).unwrap().as_deref(),
+        Some("node-b")
+    );
+    workers.release(&lease_b).unwrap();
+    assert!(workers.owner("webhooks:ws", 1_950).unwrap().is_none());
+
+    let fixture = ClusterFixture::new();
+    let node_a = fixture.node("node-a");
+    let node_b = fixture.node("node-b");
+    let lease = node_a
+        .claim_worker_job("webhooks:ws", 10, 500)
+        .unwrap()
+        .expect("node a lease");
+    assert!(
+        node_b
+            .claim_worker_job("webhooks:ws", 20, 500)
+            .unwrap()
+            .is_none()
+    );
+    node_a.release_worker_job(&lease).unwrap();
+    assert!(
+        node_b
+            .claim_worker_job("webhooks:ws", 30, 500)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn cross_instance_events_preserve_order_resume_and_fail_over() {
+    let bus = InMemoryEventBus::new(2);
+    let mut receiver = bus.subscribe("ws").unwrap();
+    let change = |seq: u64| ion_of_notes::collab::Change {
+        seq,
+        page_id: "p-home".into(),
+        op: ion_of_notes::collab::ChangeOp::Update,
+        actor: "m-owner".into(),
+        occurred_at: Some(1),
+    };
+    assert_eq!(
+        bus.publish(
+            "ws",
+            ClusterEvent::Change {
+                node_id: "node-a".into(),
+                change: change(1)
+            }
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(
+        bus.publish(
+            "ws",
+            ClusterEvent::Awareness {
+                node_id: "node-a".into(),
+                awareness: Awareness {
+                    session_id: "s-1".into(),
+                    member_id: "m-owner".into(),
+                    name: "Owner".into(),
+                    color: "#000000".into(),
+                    page_id: "p-home".into(),
+                    block_id: "b-1".into(),
+                    index: 0,
+                    selection_end: None,
+                },
+            }
+        )
+        .unwrap(),
+        2
+    );
+    let first = receiver.try_recv().unwrap();
+    let second = receiver.try_recv().unwrap();
+    assert!(first.seq < second.seq);
+    let page = bus.resume("ws", 1, 10).unwrap();
+    assert_eq!(page.events.len(), 1);
+    assert_eq!(page.events[0].seq, 2);
+    assert!(!page.reset_required);
+    bus.publish(
+        "ws",
+        ClusterEvent::AuthChanged {
+            node_id: "node-a".into(),
+            member_id: Some("m-owner".into()),
+        },
+    )
+    .unwrap();
+    bus.publish(
+        "ws",
+        ClusterEvent::AccessChanged {
+            node_id: "node-b".into(),
+            reason: "share changed".into(),
+        },
+    )
+    .unwrap();
+    let overflowed = bus.resume("ws", 0, 10).unwrap();
+    assert!(overflowed.reset_required);
+    assert_eq!(overflowed.latest_seq, 4);
+    assert!(overflowed.earliest_seq > 1);
+    assert!(overflowed.events.is_empty());
+
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let token = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    let mut receiver = node_b.realtime().subscribe();
+    let created = node_a.handle(&v1(
+        &token,
+        Method::Post,
+        "/api/pages",
+        Some(
+            serde_json::to_string(&PageDraft {
+                title: "Broadcast from A".into(),
+                icon: "B".into(),
+                parent: None,
+            })
+            .unwrap(),
+        ),
+    ));
+    assert_eq!(created.status, 201, "{}", created.body);
+    // Node B pulls the shared event even before a local write.
+    assert_eq!(
+        node_b
+            .handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+    let message = receiver.try_recv().expect("cross-node change event");
+    assert!(matches!(message, ServerMessage::Change { .. }));
+    let awareness = |session: &str| Awareness {
+        session_id: session.into(),
+        member_id: "m-owner".into(),
+        name: "Owner".into(),
+        color: "#000000".into(),
+        page_id: "p-home".into(),
+        block_id: "p-home-b0".into(),
+        index: 0,
+        selection_end: None,
+    };
+    node_a
+        .publish_awareness(awareness("session-a"))
+        .expect("awareness publish");
+    assert_eq!(
+        node_b
+            .handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+    let mut saw_awareness = false;
+    while let Ok(message) = receiver.try_recv() {
+        if matches!(
+            message,
+            ServerMessage::Awareness { .. } | ServerMessage::AwarenessDelta { .. }
+        ) {
+            saw_awareness = true;
+        }
+    }
+    assert!(saw_awareness, "cross-node awareness was not distributed");
+}
+
+#[test]
+fn local_content_store_keeps_uploads_scoped_and_bounded() {
+    let root = common::temp_dir("cluster-content");
+    let store = ion_of_notes::cluster::LocalContentStore::new(root.clone());
+    store.put("ws-a", "upload-1", b"alpha").unwrap();
+    store.put("ws-b", "upload-1", b"beta").unwrap();
+    assert_eq!(store.get("ws-a", "upload-1").unwrap().unwrap(), b"alpha");
+    assert_eq!(store.get("ws-b", "upload-1").unwrap().unwrap(), b"beta");
+    assert_eq!(store.len("ws-a", "upload-1").unwrap(), Some(5));
+    assert_eq!(store.list("ws-a").unwrap(), vec!["upload-1".to_string()]);
+    assert!(store.put("ws-a", "../escape", b"bad").is_err());
+    assert!(store.get("ws-b", "missing").unwrap().is_none());
+    store.delete("ws-a", "upload-1").unwrap();
+    assert!(store.get("ws-a", "upload-1").unwrap().is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}

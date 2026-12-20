@@ -1,0 +1,66 @@
+//! Multi-node coordination ports and adapters (ADR-023, specs 401-408).
+
+pub mod content;
+pub mod deployment;
+pub mod events;
+pub mod revision;
+pub mod workers;
+
+pub use content::{ContentStore, InMemoryContentStore, LocalContentStore};
+pub use deployment::{
+    DatabaseBackend, DeploymentConfig, DeploymentError, DeploymentMode, MediaBackend,
+    RealtimeBackend, WorkerBackend, deployment_from_env, validate_deployment,
+};
+pub use events::{ClusterEvent, ClusterEventBus, EventEnvelope, EventPage, InMemoryEventBus};
+pub use revision::{InMemoryRevisionCoordinator, RevisionCoordinator, WorkspaceLease};
+pub use workers::{InMemoryWorkerCoordinator, JobLease, WorkerCoordinator};
+
+use std::sync::Arc;
+
+/// Optional multi-node adapters attached to a [`crate::server::WorkspaceServer`].
+#[derive(Clone)]
+pub struct ClusterWiring {
+    node_id: String,
+    revision: Arc<dyn RevisionCoordinator>,
+    content: Arc<dyn ContentStore>,
+    events: Arc<dyn ClusterEventBus>,
+    workers: Arc<dyn WorkerCoordinator>,
+}
+
+impl ClusterWiring {
+    pub fn new(
+        node_id: impl Into<String>,
+        revision: Arc<dyn RevisionCoordinator>,
+        content: Arc<dyn ContentStore>,
+        events: Arc<dyn ClusterEventBus>,
+        workers: Arc<dyn WorkerCoordinator>,
+    ) -> Self {
+        Self {
+            node_id: node_id.into(),
+            revision,
+            content,
+            events,
+            workers,
+        }
+    }
+
+    pub fn node_id(&self) -> &str {
+        &self.node_id
+    }
+
+    pub fn revision(&self) -> &Arc<dyn RevisionCoordinator> {
+        &self.revision
+    }
+
+    pub fn content(&self) -> &Arc<dyn ContentStore> {
+        &self.content
+    }
+
+    pub fn events(&self) -> &Arc<dyn ClusterEventBus> {
+        &self.events
+    }
+
+    pub fn workers(&self) -> &Arc<dyn WorkerCoordinator> {
+        &self.workers
+    }
+}

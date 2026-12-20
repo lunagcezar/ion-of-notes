@@ -240,6 +240,25 @@ pub fn build_server_at_paths(
 /// The desktop binary and the server-only binary share this wiring, so the
 /// JSON/SQLite choice and the listener startup exist once.
 pub fn serve(addr: &str, database: Option<PathBuf>) -> io::Result<()> {
+    let vars: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    let config = crate::cluster::deployment_from_env(&vars).map_err(|errors| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            errors
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+    })?;
+    if let Some(config) = config {
+        let has_database = database.is_some()
+            || vars
+                .get("ION_OF_NOTES_POSTGRES_URL")
+                .is_some_and(|value| !value.trim().is_empty());
+        crate::cluster::deployment::validate_runtime_prerequisites(&config, has_database, false)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
+    }
     #[cfg(feature = "postgres")]
     if let Ok(url) = std::env::var("ION_OF_NOTES_POSTGRES_URL") {
         let mut server = build_server_postgres(&url)?;

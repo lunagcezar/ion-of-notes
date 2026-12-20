@@ -26,6 +26,7 @@ pub mod auth;
 pub mod benchmark;
 pub mod cli;
 pub mod client;
+pub mod cluster;
 pub mod collab;
 mod crdt_text;
 pub mod credential_store;

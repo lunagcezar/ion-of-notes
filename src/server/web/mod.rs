@@ -98,8 +98,19 @@ pub fn router(server: WorkspaceServer) -> Router {
 
 /// Build the router around an already shared server (tests, embedding).
 pub fn router_with_server(server: Arc<Mutex<WorkspaceServer>>) -> Router {
-    let snapshot = server.lock_or_log().snapshot_cell();
-    server.lock_or_log().enable_read_snapshots();
+    let (snapshot, clustered) = {
+        let mut guard = server.lock_or_log();
+        let snapshot = guard.snapshot_cell();
+        guard.enable_read_snapshots();
+        let clustered = guard.has_cluster();
+        if clustered {
+            guard.cluster_pull_events();
+        }
+        (snapshot, clustered)
+    };
+    if clustered {
+        spawn_cluster_bridge(Arc::clone(&server));
+    }
     let state = AppState {
         server,
         snapshot,
@@ -154,6 +165,28 @@ pub fn serve_axum(addr: &str, server: WorkspaceServer) -> std::io::Result<()> {
     })
 }
 
+/// Poll shared cluster events and publish them to local realtime subscribers.
+fn spawn_cluster_bridge(server: Arc<Mutex<WorkspaceServer>>) {
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let weak = Arc::downgrade(&server);
+    handle.spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_millis(50));
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            let Some(server) = weak.upgrade() else {
+                break;
+            };
+            let _ = tokio::task::spawn_blocking(move || {
+                server.lock_or_log().cluster_pull_events();
+            })
+            .await;
+        }
+    });
+}
+
 /// Periodically flush aggregated webhooks and retry failed deliveries.
 fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
     let interval = std::env::var("ION_OF_NOTES_WEBHOOK_INTERVAL_SECS")
@@ -161,6 +194,7 @@ fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(30)
         .max(1);
+    let ttl_ms = interval.saturating_mul(3_000).max(60_000);
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(interval));
         ticker.tick().await;
@@ -168,14 +202,32 @@ fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
             ticker.tick().await;
             let shared = Arc::clone(&server);
             let prepared = tokio::task::spawn_blocking(move || {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_millis() as u64)
+                    .unwrap_or(0);
                 let mut server = shared.lock_or_log();
+                server.cluster_pull_events();
+                let lease = if server.has_cluster() {
+                    let job = format!("webhooks:{}", server.workspace.settings.id);
+                    match server.claim_worker_job(&job, now_ms, ttl_ms) {
+                        Ok(Some(lease)) => Some(lease),
+                        Ok(None) => return None,
+                        Err(error) => {
+                            tracing::warn!(%error, "webhook worker lease claim failed");
+                            return None;
+                        }
+                    }
+                } else {
+                    None
+                };
                 server.flush_webhooks();
                 let sender = server.webhook_sender();
                 let jobs = server.prepare_webhook_deliveries();
-                (sender, jobs)
+                Some((sender, jobs, lease))
             })
             .await;
-            let Ok((sender, jobs)) = prepared else {
+            let Ok(Some((sender, jobs, lease))) = prepared else {
                 continue;
             };
             // Sending happens outside the workspace lock and on the blocking
@@ -193,6 +245,11 @@ fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
             let _ = tokio::task::spawn_blocking(move || {
                 let mut server = shared.lock_or_log();
                 server.apply_webhook_delivery_results(results);
+                if let Some(lease) = lease
+                    && let Err(error) = server.release_worker_job(&lease)
+                {
+                    tracing::warn!(%error, "webhook worker lease release failed");
+                }
             })
             .await;
         }

@@ -259,7 +259,7 @@ impl WorkspaceServer {
             self.workspace.file_uploads.push(upload.clone());
             if let Err(error) = self.write(ChangeOp::Create, "__media__") {
                 self.workspace.file_uploads.retain(|upload| upload.id != id);
-                let _ = std::fs::remove_file(self.uploads_dir().join(&id));
+                let _ = self.remove_upload_content(&id);
                 return fail(v2_error(
                     500,
                     super::super::contract::CODE_INTERNAL,

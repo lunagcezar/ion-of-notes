@@ -1,0 +1,181 @@
+//! Cross-instance realtime event distribution with bounded resume (spec-404).
+
+use crate::collab::Change;
+use crate::server::realtime::Awareness;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+use std::io;
+use std::sync::{Arc, Mutex};
+use tokio::sync::broadcast;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ClusterEvent {
+    Change {
+        node_id: String,
+        change: Change,
+    },
+    Awareness {
+        node_id: String,
+        awareness: Awareness,
+    },
+    CrdtUpdate {
+        node_id: String,
+        page_id: String,
+        update: String,
+    },
+    AccessChanged {
+        node_id: String,
+        reason: String,
+    },
+    AuthChanged {
+        node_id: String,
+        member_id: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventEnvelope {
+    pub seq: u64,
+    pub workspace_id: String,
+    pub event: ClusterEvent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventPage {
+    pub events: Vec<EventEnvelope>,
+    pub earliest_seq: u64,
+    pub latest_seq: u64,
+    pub reset_required: bool,
+}
+
+/// Shared event log for change/awareness/auth notifications across nodes.
+pub trait ClusterEventBus: Send + Sync {
+    fn publish(&self, workspace_id: &str, event: ClusterEvent) -> io::Result<u64>;
+    fn resume(&self, workspace_id: &str, since: u64, limit: usize) -> io::Result<EventPage>;
+    fn latest_seq(&self, workspace_id: &str) -> io::Result<u64>;
+    fn subscribe(&self, workspace_id: &str) -> io::Result<broadcast::Receiver<EventEnvelope>>;
+}
+
+struct WorkspaceLog {
+    next_seq: u64,
+    earliest_seq: u64,
+    log: VecDeque<EventEnvelope>,
+    senders: Vec<broadcast::Sender<EventEnvelope>>,
+}
+
+impl WorkspaceLog {
+    fn new() -> Self {
+        Self {
+            next_seq: 1,
+            earliest_seq: 1,
+            log: VecDeque::new(),
+            senders: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct InMemoryEventBus {
+    capacity: usize,
+    logs: Arc<Mutex<BTreeMap<String, WorkspaceLog>>>,
+}
+
+impl InMemoryEventBus {
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            capacity: capacity.max(1),
+            logs: Arc::new(Mutex::new(BTreeMap::new())),
+        }
+    }
+}
+
+impl Default for InMemoryEventBus {
+    fn default() -> Self {
+        Self::new(512)
+    }
+}
+
+impl ClusterEventBus for InMemoryEventBus {
+    fn publish(&self, workspace_id: &str, event: ClusterEvent) -> io::Result<u64> {
+        let mut logs = self
+            .logs
+            .lock()
+            .map_err(|_| io::Error::other("event bus poisoned"))?;
+        let log = logs
+            .entry(workspace_id.to_string())
+            .or_insert_with(WorkspaceLog::new);
+        let seq = log.next_seq;
+        log.next_seq = log.next_seq.saturating_add(1);
+        let envelope = EventEnvelope {
+            seq,
+            workspace_id: workspace_id.to_string(),
+            event,
+        };
+        log.log.push_back(envelope.clone());
+        log.senders.retain(|sender| sender.receiver_count() > 0);
+        for sender in &log.senders {
+            let _ = sender.send(envelope.clone());
+        }
+        while log.log.len() > self.capacity {
+            log.log.pop_front();
+            log.earliest_seq = log.earliest_seq.saturating_add(1);
+        }
+        Ok(seq)
+    }
+
+    fn resume(&self, workspace_id: &str, since: u64, limit: usize) -> io::Result<EventPage> {
+        let logs = self
+            .logs
+            .lock()
+            .map_err(|_| io::Error::other("event bus poisoned"))?;
+        let Some(log) = logs.get(workspace_id) else {
+            return Ok(EventPage {
+                events: Vec::new(),
+                earliest_seq: 1,
+                latest_seq: 0,
+                reset_required: false,
+            });
+        };
+        let latest_seq = log.next_seq.saturating_sub(1);
+        let reset_required = !log.log.is_empty() && since.saturating_add(1) < log.earliest_seq;
+        let events: Vec<EventEnvelope> = if reset_required {
+            Vec::new()
+        } else {
+            log.log
+                .iter()
+                .filter(|event| event.seq > since)
+                .take(limit.max(1))
+                .cloned()
+                .collect()
+        };
+        Ok(EventPage {
+            events,
+            earliest_seq: log.earliest_seq,
+            latest_seq,
+            reset_required,
+        })
+    }
+
+    fn latest_seq(&self, workspace_id: &str) -> io::Result<u64> {
+        Ok(self
+            .logs
+            .lock()
+            .map_err(|_| io::Error::other("event bus poisoned"))?
+            .get(workspace_id)
+            .map_or(0, |log| log.next_seq.saturating_sub(1)))
+    }
+
+    fn subscribe(&self, workspace_id: &str) -> io::Result<broadcast::Receiver<EventEnvelope>> {
+        let mut logs = self
+            .logs
+            .lock()
+            .map_err(|_| io::Error::other("event bus poisoned"))?;
+        let log = logs
+            .entry(workspace_id.to_string())
+            .or_insert_with(WorkspaceLog::new);
+        let (sender, receiver) = broadcast::channel(256);
+        log.senders.push(sender);
+        Ok(receiver)
+    }
+}
