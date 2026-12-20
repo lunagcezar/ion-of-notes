@@ -485,11 +485,16 @@ pub(super) fn render_block(
             let press_id = super::selection::text_press_id(&page_id_for_edit);
             if (output.response.is_pointer_button_down_on() || output.response.hovered())
                 && let Some(press) = ui.input(|input| {
-                    input
-                        .pointer
-                        .primary_pressed()
-                        .then(|| input.pointer.press_origin())
-                        .flatten()
+                    // Touch generates a primary pointer press too. Leave finger
+                    // gestures with the enclosing egui scroll area and text editor.
+                    (input.pointer.primary_pressed()
+                        && !input.any_touches()
+                        && !input
+                            .events
+                            .iter()
+                            .any(|event| matches!(event, egui::Event::Touch { .. })))
+                    .then(|| input.pointer.press_origin())
+                    .flatten()
                 })
                 && output.response.rect.contains(press)
             {

@@ -126,8 +126,10 @@ visible and unclipped, accesskit exposes named Share/More actions without
 unnamed buttons, and a keyboard event opens the localized Settings surface.
 `app/platform.rs` exposes the 44-logical-pixel touch-target predicate and the
 Android touch and soft-keyboard input profile. The editor smoke verified real
-touch, virtual keyboard insertion and deletion, and live density and rotation
-changes. IME preedit and device screen-reader behavior remain pending.
+touch navigation, virtual keyboard insertion and deletion, and live density
+and rotation changes. The [document scrolling smoke](../spec/spec-435-document-touch-scrolling.md)
+verified swipes across block text in an overflowing document. IME preedit and
+device screen-reader behavior remain pending.
 
 ## Emulator smoke test (spec-396)
 

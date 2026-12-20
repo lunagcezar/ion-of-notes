@@ -491,6 +491,7 @@ reports so a build is not mistaken for a verified runtime):
 | [432](spec-432-incremental-locale-catalogs.md) | Track incremental locale catalogs | implemented | Rebuild embedded translations after a catalog-only edit |
 | [433](spec-433-native-video-viewer-capture.md) | Capture the native video dialog | implemented | Run the localized desktop visual matrix against a seeded video |
 | [434](spec-434-android-editor-runtime.md) | Verify the Android editor on an emulator | implemented | OpenGL ES rendering, touch, keyboard, restart and live display changes |
+| [435](spec-435-document-touch-scrolling.md) | Preserve document scrolling on touch screens | implemented | Keep finger swipes out of mouse-driven cross-block selection |
 
 ## 3. Work status
 

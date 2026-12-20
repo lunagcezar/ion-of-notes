@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 435. Keep swipes available for document scrolling without starting mouse-style cross-block selection.
 - Spec 434. Use OpenGL ES for Android rendering and verify that a locally edited page survives an emulator restart.
 - Spec 433. Capture the populated native video dialog in each supported locale.
 - Spec 432: Rebuild embedded translations when a supported catalog changes without a Rust source edit.

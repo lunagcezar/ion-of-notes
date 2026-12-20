@@ -141,6 +141,114 @@ fn android_tablet_densities_keep_controls_visible_accessible_and_keyboard_ready(
 }
 
 #[test]
+fn finger_swipe_scrolls_document_without_selecting_blocks() {
+    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    for block_count in [8, 60] {
+        exercise_document_touch_swipe(block_count);
+    }
+}
+
+fn exercise_document_touch_swipe(block_count: usize) {
+    use ion_of_notes::model::{Block, BlockKind};
+
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut workspace = Workspace::seed("Touch scrolling fixture");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().blocks = (1..=block_count)
+        .map(|index| {
+            let kind = if index % 3 == 0 {
+                BlockKind::Heading3
+            } else {
+                BlockKind::Paragraph
+            };
+            Block::new(format!("swipe-{index}"), kind, format!("Touch row {index}"))
+        })
+        .collect();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let mut app = IonOfNotesApp::with_client(&cc, Some(Default::default()), client, workspace);
+    ion_of_notes::i18n::set_locale("en");
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1280.0, 800.0));
+    let mut render = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let touch = |phase, pos| Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(0),
+        phase,
+        pos,
+        force: None,
+    };
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: Modifiers::NONE,
+    };
+
+    render(vec![]);
+    let idle = egui::pos2(1.0, 400.0);
+    render(vec![
+        touch(egui::TouchPhase::Start, idle),
+        Event::PointerMoved(idle),
+        button(idle, true),
+    ]);
+    render(vec![
+        touch(egui::TouchPhase::End, idle),
+        button(idle, false),
+        Event::PointerGone,
+    ]);
+    let label = "Touch row 8";
+    let start = visible_text(&render(vec![]), screen, label).center();
+    let end = start - egui::vec2(0.0, 140.0);
+    render(vec![
+        touch(egui::TouchPhase::Start, start),
+        Event::PointerMoved(start),
+        button(start, true),
+    ]);
+    let middle = start.lerp(end, 0.5);
+    render(vec![
+        touch(egui::TouchPhase::Move, middle),
+        Event::PointerMoved(middle),
+    ]);
+    let moving = render(vec![
+        touch(egui::TouchPhase::Move, end),
+        Event::PointerMoved(end),
+    ]);
+    render(vec![
+        touch(egui::TouchPhase::End, end),
+        button(end, false),
+        Event::PointerGone,
+    ]);
+    let after = render(vec![]);
+    assert!(
+        !after
+            .shapes
+            .iter()
+            .any(|shape| text_rect(&shape.shape, "Mixed").is_some()),
+        "a finger swipe opened the cross-block selection toolbar"
+    );
+    if block_count > 8 {
+        assert!(
+            visible_text(&moving, screen, label).center().y < start.y - 40.0,
+            "the document did not scroll with the finger"
+        );
+    }
+}
+
+#[test]
 fn desktop_header_layout_survives_theme_locale_and_scale_changes() {
     let _locale_guard = VISUAL_LOCALE.lock().unwrap();
     for (locale, width, scale, dark, collapsed, locked) in [
