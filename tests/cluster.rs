@@ -2159,6 +2159,136 @@ fn clustered_crdt_update_waits_for_shared_lease_and_commits_revision() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_crdt_rechecks_revoked_page_shares_after_cluster_reload() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64;
+    use futures_util::{SinkExt, StreamExt};
+    use ion_of_notes::server::realtime::{ClientMessage, ServerMessage};
+    use tokio_tungstenite::connect_async;
+    use tokio_tungstenite::tungstenite::Message as WsMessage;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::http::HeaderValue;
+
+    let fixture = ClusterFixture::new();
+    let workspace_id = fixture.workspace.settings.id.clone();
+    let mut node_a = fixture.node("node-a");
+    let owner = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    let guest = login(&mut node_a, "alex@workspace.local", "guest-secret");
+    let server_b = Arc::new(Mutex::new(fixture.node("node-b")));
+    let (base, handle) = common::start_loopback(router_with_server(Arc::clone(&server_b))).await;
+    let ws_url = format!(
+        "{}/ws/workspace/{workspace_id}",
+        base.replacen("http://", "ws://", 1)
+    );
+    let mut request = ws_url.into_client_request().unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {guest}")).unwrap(),
+    );
+    let (mut socket, _) = connect_async(request).await.expect("connect ws");
+    type Socket = tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >;
+    async fn next_message(socket: &mut Socket) -> ServerMessage {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+        loop {
+            let message = tokio::time::timeout_at(deadline, socket.next())
+                .await
+                .expect("ws message timeout")
+                .expect("socket closed")
+                .expect("socket error");
+            if let WsMessage::Text(text) = message {
+                return serde_json::from_str(text.as_str()).unwrap();
+            }
+        }
+    }
+    loop {
+        if let ServerMessage::Ready { .. } = next_message(&mut socket).await {
+            break;
+        }
+    }
+    socket
+        .send(WsMessage::Text(
+            serde_json::to_string(&ClientMessage::CrdtSync {
+                page_id: "p-home".into(),
+                state_vector: None,
+            })
+            .unwrap()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    let first_update = loop {
+        match next_message(&mut socket).await {
+            ServerMessage::CrdtSync { update, .. } => break update,
+            ServerMessage::Error { .. } => panic!("initial crdt sync must be authorized"),
+            _ => {}
+        }
+    };
+    assert!(!first_update.is_empty());
+
+    let denied = Share {
+        page_id: "p-home".into(),
+        subject: "m-guest-1".into(),
+        access: Access::None,
+    };
+    let revoked = node_a.handle(&v1(
+        &owner,
+        Method::Put,
+        "/api/shares",
+        Some(serde_json::to_string(&denied).unwrap()),
+    ));
+    assert_eq!(revoked.status, 200, "{}", revoked.body);
+
+    socket
+        .send(WsMessage::Text(
+            serde_json::to_string(&ClientMessage::CrdtSync {
+                page_id: "p-home".into(),
+                state_vector: None,
+            })
+            .unwrap()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    let rejected = loop {
+        match next_message(&mut socket).await {
+            ServerMessage::Error { code, message } => break (code, message),
+            ServerMessage::CrdtSync { .. } => panic!("revoked page text leaked over websocket"),
+            _ => {}
+        }
+    };
+    assert_eq!(rejected.0, "crdt_error");
+    assert!(rejected.1.contains("not allowed"), "{}", rejected.1);
+
+    socket
+        .send(WsMessage::Text(
+            serde_json::to_string(&ClientMessage::CrdtUpdate {
+                page_id: "p-home".into(),
+                update: BASE64.encode(b"not-a-valid-update"),
+            })
+            .unwrap()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    let update_rejected = loop {
+        match next_message(&mut socket).await {
+            ServerMessage::Error { code, message } => break (code, message),
+            ServerMessage::CrdtUpdate { .. } => panic!("revoked update applied over websocket"),
+            _ => {}
+        }
+    };
+    assert_eq!(update_rejected.0, "crdt_error");
+    assert!(
+        update_rejected.1.contains("not allowed"),
+        "{}",
+        update_rejected.1
+    );
+    handle.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn websocket_crdt_respects_lease_and_revoked_sessions() {
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD as BASE64;

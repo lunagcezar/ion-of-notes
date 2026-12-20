@@ -263,7 +263,12 @@ async fn websocket_session(
 /// authorization. Event-bus failures fail closed.
 fn session_is_current(server: &Arc<Mutex<WorkspaceServer>>, token: &str) -> bool {
     let mut guard = server.lock_or_log();
-    if guard.has_cluster() && guard.require_current_cluster_events().is_err() {
+    if guard.has_cluster()
+        && guard
+            .require_current_cluster_events()
+            .and_then(|()| guard.sync_cluster_state())
+            .is_err()
+    {
         return false;
     }
     guard.connection_for_token(token).is_some()
@@ -308,13 +313,9 @@ async fn handle_crdt_sync(
         let state_vector = state_vector.clone();
         tokio::task::spawn_blocking(move || {
             let mut guard = server.lock_or_log();
-            if !guard.can_read_page(&connection, &page_id) {
-                Err("read access to this page is not allowed".to_string())
-            } else {
-                guard
-                    .cluster_crdt_sync(&page_id, state_vector.as_deref())
-                    .map_err(|error| error.to_string())
-            }
+            guard
+                .cluster_crdt_sync_authorized(&connection, &page_id, state_vector.as_deref())
+                .map_err(|error| error.to_string())
         })
         .await
         .unwrap_or_else(|_| Err("crdt sync task failed".to_string()))
@@ -354,13 +355,14 @@ async fn handle_crdt_update(
         let update = update.clone();
         tokio::task::spawn_blocking(move || {
             let mut guard = server.lock_or_log();
-            if !guard.can_write_page(&connection, &page_id) {
-                Err("write access to this page is not allowed".to_string())
-            } else {
-                guard
-                    .cluster_apply_crdt_update(&page_id, &update, &connection.member_id)
-                    .map_err(|error| error.to_string())
-            }
+            guard
+                .cluster_apply_crdt_update_authorized(
+                    &connection,
+                    &page_id,
+                    &update,
+                    &connection.member_id,
+                )
+                .map_err(|error| error.to_string())
         })
         .await
         .unwrap_or_else(|_| Err("crdt update task failed".to_string()))

@@ -324,6 +324,35 @@ impl WorkspaceServer {
         cluster.workers().release(lease)
     }
 
+    /// Websocket CRDT sync authorized after the shared-state reload under the
+    /// cluster lease, avoiding a stale authorization check before reload.
+    pub fn cluster_crdt_sync_authorized(
+        &mut self,
+        connection: &super::Connection,
+        page_id: &str,
+        state_vector: Option<&[u8]>,
+    ) -> Result<(Vec<u8>, Vec<u8>), ClusterFailure> {
+        let Some(cluster) = self.cluster.clone() else {
+            if !self.can_read_page(connection, page_id) {
+                return Err(ClusterFailure::CrdtOperation(
+                    "read access to this page is not allowed".into(),
+                ));
+            }
+            return self
+                .crdt_sync(page_id, state_vector)
+                .map_err(ClusterFailure::CrdtOperation);
+        };
+        let lease = self.acquire_cluster_lease(&cluster)?;
+        self.prepare_cluster_projection(&cluster, &lease)?;
+        if !self.can_read_page(connection, page_id) {
+            return Err(ClusterFailure::CrdtOperation(
+                "read access to this page is not allowed".into(),
+            ));
+        }
+        self.crdt_sync(page_id, state_vector)
+            .map_err(ClusterFailure::CrdtOperation)
+    }
+
     /// WebSocket CRDT sync through the same cluster lease/reload path as an
     /// HTTP mutation, so a socket never reads stale shared state.
     pub fn cluster_crdt_sync(
@@ -342,6 +371,35 @@ impl WorkspaceServer {
             .map_err(ClusterFailure::CrdtOperation)
     }
 
+    /// Authorized WebSocket CRDT update under the shared workspace lease,
+    /// reload and revision commit path used by clustered HTTP writes.
+    pub fn cluster_apply_crdt_update_authorized(
+        &mut self,
+        connection: &super::Connection,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+    ) -> Result<Vec<u8>, ClusterFailure> {
+        let Some(cluster) = self.cluster.clone() else {
+            if !self.can_write_page(connection, page_id) {
+                return Err(ClusterFailure::CrdtOperation(
+                    "write access to this page is not allowed".into(),
+                ));
+            }
+            return self
+                .apply_crdt_update(page_id, update, actor)
+                .map_err(ClusterFailure::CrdtOperation);
+        };
+        let lease = self.acquire_cluster_lease(&cluster)?;
+        self.prepare_cluster_projection(&cluster, &lease)?;
+        if !self.can_write_page(connection, page_id) {
+            return Err(ClusterFailure::CrdtOperation(
+                "write access to this page is not allowed".into(),
+            ));
+        }
+        self.cluster_apply_crdt_update_with_lease(&cluster, &lease, page_id, update, actor)
+    }
+
     /// WebSocket CRDT update under the shared workspace lease, reload and
     /// revision commit path used by clustered HTTP writes.
     pub fn cluster_apply_crdt_update(
@@ -357,6 +415,17 @@ impl WorkspaceServer {
         };
         let lease = self.acquire_cluster_lease(&cluster)?;
         self.prepare_cluster_projection(&cluster, &lease)?;
+        self.cluster_apply_crdt_update_with_lease(&cluster, &lease, page_id, update, actor)
+    }
+
+    fn cluster_apply_crdt_update_with_lease(
+        &mut self,
+        cluster: &ClusterWiring,
+        lease: &WorkspaceLease,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+    ) -> Result<Vec<u8>, ClusterFailure> {
         let fingerprint = ClusterMutationIdentity::fingerprint("websocket-crdt", page_id, update);
         let identity = ClusterMutationIdentity {
             id: format!("crdt-{fingerprint}"),
@@ -373,7 +442,7 @@ impl WorkspaceServer {
             })
             .map_err(ClusterFailure::CrdtOperation)?;
         if self.workspace.version > before {
-            self.mirror_cluster_revision(&cluster, &lease);
+            self.mirror_cluster_revision(cluster, lease);
         }
         Ok(merged)
     }

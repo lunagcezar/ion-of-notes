@@ -27,6 +27,11 @@ can therefore be bypassed for one request.
 
 ## Plan
 
-- [ ] Move WS CRDT authorization after cluster reload under the lease.
-- [ ] Revalidate event broadcast/awareness visibility after state sync.
-- [ ] Add cross-node revocation regressions.
+- [x] Move WS CRDT authorization after cluster reload under the lease.
+- [x] Revalidate event broadcast/awareness visibility after state sync.
+- [x] Add cross-node revocation regressions.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test cluster --test crdt --test realtime`.
+- Authorized WebSocket CRDT methods now reload shared state/events under the shared lease before checking page read/write access; socket token revalidation syncs shared state as well. Cross-node share revocation regression rejects both CRDT sync and update without leaking page text.
