@@ -226,7 +226,15 @@ pub trait ClusterDocumentStore: SnapshotStore {
         workspace: Option<&Workspace>,
         collab: &CollabState,
         publication: &crate::cluster::ClusterPublication,
+        outcome: Option<&crate::cluster::ClusterMutationOutcome>,
     ) -> io::Result<()>;
+
+    fn cluster_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        id: &str,
+    ) -> io::Result<Option<crate::cluster::ClusterMutationOutcome>>;
 
     fn pending_cluster_publications(
         &self,

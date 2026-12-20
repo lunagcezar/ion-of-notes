@@ -413,6 +413,11 @@ stable publication ID and an event payload. The transaction that changes the
 document inserts the row. The event consumer removes it after the shared bus
 accepts it (spec-428).
 
+`cluster_mutations` stores accepted outcomes by workspace, member and mutation
+ID. The outcome records the request fingerprint and both durable revisions.
+The document write, publication record and optional outcome share a commit
+(spec-429).
+
 ## Templates and onboarding
 
 The starter template catalog (`src/templates.rs`) is pure data: each

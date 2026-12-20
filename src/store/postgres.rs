@@ -5,7 +5,7 @@
 //! page rows without blocks and one `workspace_blocks` row per block.
 
 use crate::auth::{Account, AuthStore, EmailToken, EmailTokenPurpose, Session};
-use crate::cluster::ClusterPublication;
+use crate::cluster::{ClusterMutationOutcome, ClusterPublication};
 use crate::collab::CollabState;
 use crate::model::{
     Block, CommentDto, DataSource, Database, FileUpload, Page, View, Workspace, WorkspaceSettings,
@@ -110,7 +110,7 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 3i32;
+    let latest = 4i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -171,6 +171,26 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
                 "INSERT INTO schema_migrations (version, description, applied_at)
                  VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
                 &[&3i32, &"cluster publication records", &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 4 {
+        transaction
+            .batch_execute(
+                "CREATE TABLE IF NOT EXISTS cluster_mutations (
+                    workspace_id TEXT NOT NULL,
+                    member_id TEXT NOT NULL,
+                    mutation_id TEXT NOT NULL,
+                    outcome_json TEXT NOT NULL,
+                    PRIMARY KEY (workspace_id, member_id, mutation_id)
+                )",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[&4i32, &"cluster mutation outcomes", &now_iso()],
             )
             .map_err(io::Error::other)?;
     }
@@ -361,6 +381,7 @@ impl ClusterDocumentStore for PostgresStore {
         workspace: Option<&Workspace>,
         collab: &CollabState,
         publication: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
     ) -> io::Result<()> {
         let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
@@ -377,7 +398,35 @@ impl ClusterDocumentStore for PostgresStore {
                 &[&workspace_id, &publication.id, &event],
             )
             .map_err(io::Error::other)?;
+        if let Some(outcome) = outcome {
+            let json = serde_json::to_string(outcome).map_err(io::Error::other)?;
+            transaction
+                .execute(
+                    "INSERT INTO cluster_mutations (workspace_id, member_id, mutation_id, outcome_json)
+                     VALUES ($1, $2, $3, $4)",
+                    &[&workspace_id, &outcome.identity.member_id, &outcome.identity.id, &json],
+                )
+                .map_err(io::Error::other)?;
+        }
         transaction.commit().map_err(io::Error::other)
+    }
+
+    fn cluster_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        id: &str,
+    ) -> io::Result<Option<ClusterMutationOutcome>> {
+        let mut client = self.pool.checkout()?;
+        client
+            .query_opt(
+                "SELECT outcome_json FROM cluster_mutations
+             WHERE workspace_id = $1 AND member_id = $2 AND mutation_id = $3",
+                &[&workspace_id, &member_id, &id],
+            )
+            .map_err(io::Error::other)?
+            .map(|row| serde_json::from_str(row.get(0)).map_err(io::Error::other))
+            .transpose()
     }
 
     fn pending_cluster_publications(

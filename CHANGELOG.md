@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 429: Reconcile uncertain clustered v2 document writes by idempotency key and deduplicate accepted WebSocket CRDT updates by member, page and update bytes.
+
 - Spec 428: Store cluster document publications in the originating SQLite or PostgreSQL transaction so another node can deliver them after interruption.
 
 - Spec 427: Accept clustered document changes at the atomic snapshot commit and repair a lagging coordination revision from the durable workspace.

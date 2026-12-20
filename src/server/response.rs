@@ -81,7 +81,11 @@ pub(super) fn v2_error(
 
 /// A saved write whose response could not be built: tell the client to read
 /// the object instead of repeating the write (spec-037).
-pub(super) fn write_timeout_response(response: &ApiResponse, request_id: &str) -> ApiResponse {
+pub(super) fn write_timeout_response(
+    response: &ApiResponse,
+    request_id: &str,
+    mutation_key: Option<&str>,
+) -> ApiResponse {
     let committed = serde_json::from_str::<serde_json::Value>(&response.body)
         .ok()
         .and_then(|body| body.get("data")?.get("id")?.as_str().map(str::to_string));
@@ -95,10 +99,18 @@ pub(super) fn write_timeout_response(response: &ApiResponse, request_id: &str) -
     if let Some(id) = committed {
         data["committed_resource_id"] = serde_json::json!(id);
     }
+    let message = if let Some(key) = mutation_key {
+        data["mutation_id"] = serde_json::json!(key);
+        data["retry_guidance"] =
+            serde_json::json!(["Retry the same request with the same Idempotency-Key."]);
+        "The change was saved. Retry the same request with the same key to retrieve its outcome."
+    } else {
+        "The change was saved, but the response could not be built in time. Read the object again instead of repeating the write."
+    };
     v2_error(
         503,
         CODE_SERVICE_UNAVAILABLE,
-        "The change was saved, but the response could not be built in time. Read the object again instead of repeating the write.",
+        message,
         request_id,
         Some(data),
     )

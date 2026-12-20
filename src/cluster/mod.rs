@@ -3,6 +3,7 @@
 pub mod content;
 pub mod deployment;
 pub mod events;
+mod mutations;
 pub mod revision;
 pub mod workers;
 
@@ -16,6 +17,7 @@ pub use events::{
     ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterPublication, EventEnvelope,
     EventPage, InMemoryEventBus,
 };
+pub use mutations::{ClusterMutationIdentity, ClusterMutationOutcome};
 pub use revision::{InMemoryRevisionCoordinator, RevisionCoordinator, WorkspaceLease};
 pub use workers::{InMemoryWorkerCoordinator, JobLease, WorkerCoordinator};
 

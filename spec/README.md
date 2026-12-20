@@ -485,6 +485,7 @@ reports so a build is not mistaken for a verified runtime):
 | [426](spec-426-bounded-cluster-event-catch-up.md) | Report bounded cluster catch-up progress | implemented | Report applied and observed sequences and require current projections |
 | [427](spec-427-authoritative-cluster-revision.md) | Make committed document revision authoritative | implemented | Synchronous atomic document acceptance with recoverable revision mirroring |
 | [428](spec-428-durable-cluster-publication.md) | Persist recoverable cluster publication work | implemented | Store ordered publication records with document changes and drain them after restart |
+| [429](spec-429-cluster-mutation-reconciliation.md) | Reconcile uncertain cluster mutation outcomes | implemented | Recover accepted keyed writes and deduplicate repeated CRDT updates |
 
 ## 3. Work status
 

@@ -8,7 +8,9 @@
 mod common;
 
 use ion_of_notes::auth::{Account, AuthStore, Session};
-use ion_of_notes::cluster::{ClusterEvent, ClusterPublication};
+use ion_of_notes::cluster::{
+    ClusterEvent, ClusterMutationIdentity, ClusterMutationOutcome, ClusterPublication,
+};
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Workspace, now_iso};
 use ion_of_notes::store::{ClusterDocumentStore, PostgresStore, SnapshotStore};
@@ -22,7 +24,7 @@ fn postgres_roundtrip_when_configured() {
     let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
     client
         .batch_execute(
-            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications",
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations",
         )
         .expect("truncate");
     drop(client);
@@ -45,19 +47,55 @@ fn postgres_roundtrip_when_configured() {
             reason: "test publication".into(),
         },
     };
+    let outcome = ClusterMutationOutcome {
+        identity: ClusterMutationIdentity {
+            id: "postgres-mutation".into(),
+            member_id: "m-owner".into(),
+            fingerprint: "write one".into(),
+        },
+        workspace_revision: workspace.version,
+        collaboration_revision: collab.version,
+    };
     store
-        .persist_cluster_documents(workspace_id, Some(&workspace), &collab, &record)
+        .persist_cluster_documents(
+            workspace_id,
+            Some(&workspace),
+            &collab,
+            &record,
+            Some(&outcome),
+        )
         .unwrap();
     let reopened = PostgresStore::open(&url).unwrap();
     let pending = reopened
         .pending_cluster_publications(workspace_id, 2)
         .unwrap();
     assert_eq!(pending.as_slice(), std::slice::from_ref(&record));
-    let mut rejected = workspace.clone();
-    rejected.bump_version();
+    assert_eq!(
+        reopened
+            .cluster_mutation_outcome(workspace_id, "m-owner", "postgres-mutation")
+            .unwrap()
+            .as_ref(),
+        Some(&outcome)
+    );
     assert!(
         reopened
-            .persist_cluster_documents(workspace_id, Some(&rejected), &collab, &record)
+            .cluster_mutation_outcome(workspace_id, "m-guest", "postgres-mutation")
+            .unwrap()
+            .is_none()
+    );
+    let mut rejected = workspace.clone();
+    rejected.bump_version();
+    let mut new_publication = record.clone();
+    new_publication.id = "postgres-uncommitted-publication".into();
+    assert!(
+        reopened
+            .persist_cluster_documents(
+                workspace_id,
+                Some(&rejected),
+                &collab,
+                &new_publication,
+                Some(&outcome)
+            )
             .is_err()
     );
     assert_eq!(reopened.load_workspace().unwrap().unwrap(), workspace);
@@ -105,7 +143,7 @@ fn postgres_roundtrip_when_configured() {
     let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
     client
         .batch_execute(
-            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications",
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations",
         )
         .expect("truncate");
 }

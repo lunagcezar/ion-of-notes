@@ -39,6 +39,10 @@ Attach a `ClusterWiring` to each `WorkspaceServer` with:
   An atomic snapshot store accepts workspace and collaboration changes before
   the node advances the mirror. The next lease holder repairs a lagging mirror
   from durable state (ADR-024).
+- Cluster mutation outcomes survive a node restart. Clustered v2 writers may
+  supply a UUID key and retry the same request after an uncertain response.
+  WebSocket CRDT retries use the same member, page and update bytes to find
+  the previous outcome (spec-429).
 - `ContentStore`: workspace-scoped upload bodies (`put`, `get`, `len`,
   `delete`, `list`). Local files and the deterministic in-memory shared adapter
   are implemented; ObjectStore needs a production adapter.

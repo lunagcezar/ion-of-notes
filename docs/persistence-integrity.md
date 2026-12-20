@@ -28,8 +28,10 @@ accepted revision, and the revision coordinator mirrors it separately. See
 Document changes and collaboration invalidations enqueue a publication in the
 same SQLite or PostgreSQL transaction. An acknowledged publication may be
 retried if removing the record fails. While the bus retains the publication
-identity, retry returns its existing sequence. SQLite restores support schema
-versions 1 and 2, and opening a version 1 database adds the publication table.
+identity, retry returns its existing sequence. Accepted mutation outcomes join
+the same transaction when the operation has an identity. SQLite restores
+support schema versions 1 through 3. Opening an earlier database adds missing
+cluster tables through the normal migrations.
 
 ## 2. Failure behavior
 

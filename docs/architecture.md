@@ -700,6 +700,9 @@ transaction as the cluster document mutation acceptance point. REST and CRDT
 operations take an exclusive lease, use synchronous atomic document persistence,
 and mirror the resulting durable revision. A later lease holder repairs a
 lagging mirror before applying new changes.
+`src/cluster/mutations.rs` defines the operation identity and durable outcome
+shared by the request dispatcher and the document store. A retry can resolve
+its transaction without applying the document mutation a second time.
 
 ### Platform capabilities
 

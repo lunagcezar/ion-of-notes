@@ -1,8 +1,8 @@
 //! Read-only SQLite backup verification against the persisted application model.
 
 use super::{
-    BASELINE_SCHEMA_VERSION, LATEST_SCHEMA_VERSION, WorkspaceMeta, read_blocks,
-    read_collab_versions, read_pages,
+    BASELINE_SCHEMA_VERSION, CLUSTER_PUBLICATION_SCHEMA_VERSION, LATEST_SCHEMA_VERSION,
+    WorkspaceMeta, read_blocks, read_collab_versions, read_pages,
 };
 use crate::collab::CollabState;
 use crate::model::FileUpload;
@@ -45,7 +45,7 @@ pub(crate) fn verify_backup(path: &Path) -> io::Result<BackupSnapshot> {
             "unsupported application schema version {schema_version}. Use a server compatible with this backup (supported schemas: {BASELINE_SCHEMA_VERSION}..={LATEST_SCHEMA_VERSION})"
         )));
     }
-    if schema_version >= 2 {
+    if schema_version >= CLUSTER_PUBLICATION_SCHEMA_VERSION {
         read.prepare(
             "SELECT workspace_id, publication_id, event_json FROM cluster_publications LIMIT 0",
         )
@@ -54,6 +54,10 @@ pub(crate) fn verify_backup(path: &Path) -> io::Result<BackupSnapshot> {
                 "required application table cluster_publications: {error}"
             ))
         })?;
+    }
+    if schema_version >= 3 {
+        read.prepare("SELECT workspace_id, member_id, mutation_id, outcome_json FROM cluster_mutations LIMIT 0")
+            .map_err(|error| invalid_data(format!("required application table cluster_mutations: {error}")))?;
     }
     let json: String = read
         .query_row("SELECT json FROM workspace_meta WHERE id = 1", [], |row| {

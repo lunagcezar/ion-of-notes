@@ -606,6 +606,9 @@ capabilities) is implemented; the rest are planned.
   Cluster document and access-change publications are recorded in the same
   transaction as their originating write so a later node can deliver them
   after an outage or restart (spec-428).
+  Clustered v2 document requests with a caller-provided mutation key can
+  recover the accepted result after an interrupted response. A duplicate
+  WebSocket CRDT update does not advance either document revision (spec-429).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server

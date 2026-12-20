@@ -1,11 +1,17 @@
 //! v2 request pipeline: version, auth, limits, capability, then the shared
 //! resource handlers.
 
-use super::super::contract::{CODE_NOT_FOUND, RequestLogEntry, new_request_id};
+use super::super::contract::{
+    CODE_CONFLICT, CODE_NOT_FOUND, CODE_SERVICE_UNAVAILABLE, CODE_VALIDATION_ERROR,
+    RequestLogEntry, new_request_id,
+};
 use super::super::error::handler_error;
-use super::super::response::{v2_error, write_timeout_response};
-use super::super::{ApiRequest, ApiResponse, Method, WorkspaceServer};
+use super::super::response::{json, v2_error, write_timeout_response};
+use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use super::pipeline;
+use crate::cluster::ClusterMutationIdentity;
+
+const IDEMPOTENCY_HEADER: &str = "idempotency-key";
 
 impl WorkspaceServer {
     /// Dispatch a v2 request: version, auth, capability, then the shared v1
@@ -76,7 +82,11 @@ impl WorkspaceServer {
             .handle_v2_inner(request, path, query, &request_id)
             .unwrap_or_else(|error| error);
         let response = if timed_out && (200..300).contains(&response.status) {
-            write_timeout_response(&response, &request_id)
+            let key = self
+                .has_cluster()
+                .then(|| request.header(IDEMPOTENCY_HEADER))
+                .flatten();
+            write_timeout_response(&response, &request_id, key)
         } else {
             response
         };
@@ -125,8 +135,52 @@ impl WorkspaceServer {
         self.set_actor(&connection.member_id);
         pipeline::check_runtime(self, &connection, request, path, request_id)?;
         pipeline::check_capability(&connection, request, path, request_id)?;
+        let identity = self.v2_cluster_mutation_identity(request, path, &connection, request_id)?;
+        if let Some(identity) = &identity {
+            let outcome = self.cluster_mutation_outcome(identity).map_err(|error| {
+                tracing::warn!(%error, "cannot read cluster mutation outcome");
+                v2_error(
+                    503,
+                    CODE_SERVICE_UNAVAILABLE,
+                    "The mutation outcome is unavailable.",
+                    request_id,
+                    None,
+                )
+            })?;
+            if let Some(outcome) = outcome {
+                if outcome.identity.fingerprint != identity.fingerprint {
+                    return Err(v2_error(
+                        409,
+                        CODE_CONFLICT,
+                        "This idempotency key belongs to a different request.",
+                        request_id,
+                        None,
+                    ));
+                }
+                return Ok(json(
+                    200,
+                    Envelope::ok(serde_json::json!({
+                        "mutation_id": identity.id,
+                        "workspace_revision": outcome.workspace_revision,
+                        "collaboration_revision": outcome.collaboration_revision,
+                    })),
+                ));
+            }
+        }
         pipeline::check_authorization(self, &connection, request, path, request_id)?;
+        self.with_cluster_mutation(identity, |server| {
+            server.dispatch_v2_resource(request, path, query, request_id, connection)
+        })
+    }
 
+    fn dispatch_v2_resource(
+        &mut self,
+        request: &ApiRequest,
+        path: &str,
+        query: &str,
+        request_id: &str,
+        connection: Connection,
+    ) -> Result<ApiResponse, ApiResponse> {
         if let Some(response) = self
             .handle_v2_crdt(request, path, request_id, &connection)
             .map_err(|error| handler_error(error, request_id))?
@@ -210,5 +264,69 @@ impl WorkspaceServer {
             request_id,
             None,
         ))
+    }
+
+    fn v2_cluster_mutation_identity(
+        &self,
+        request: &ApiRequest,
+        path: &str,
+        connection: &Connection,
+        request_id: &str,
+    ) -> Result<Option<ClusterMutationIdentity>, ApiResponse> {
+        let Some(key) = request.header(IDEMPOTENCY_HEADER) else {
+            return Ok(None);
+        };
+        if !self.has_cluster() || request.method == Method::Get {
+            return Ok(None);
+        }
+        let resource = path
+            .strip_prefix("/api/v2/")
+            .and_then(|path| path.split('/').next());
+        if !matches!(
+            resource,
+            Some(
+                "workspace"
+                    | "pages"
+                    | "blocks"
+                    | "databases"
+                    | "data_sources"
+                    | "views"
+                    | "comments"
+                    | "shares"
+                    | "templates"
+            )
+        ) && path != "/api/v2/crdt/update"
+        {
+            return Err(v2_error(
+                400,
+                CODE_VALIDATION_ERROR,
+                "Idempotency keys are supported on clustered document writes.",
+                request_id,
+                None,
+            ));
+        }
+        let id = uuid::Uuid::parse_str(key).map_err(|_| {
+            v2_error(
+                400,
+                CODE_VALIDATION_ERROR,
+                "Idempotency-Key must be a UUID.",
+                request_id,
+                None,
+            )
+        })?;
+        let payload = request
+            .body_bytes
+            .as_deref()
+            .or_else(|| request.body.as_deref().map(str::as_bytes))
+            .unwrap_or_default();
+        Ok(Some(ClusterMutationIdentity {
+            id: id.to_string(),
+            member_id: connection.member_id.clone(),
+            fingerprint: ClusterMutationIdentity::fingerprint(
+                request.method.as_str(),
+                &request.path,
+                payload,
+            ),
+        }))
     }
 }

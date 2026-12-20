@@ -171,6 +171,7 @@ src/
     content.rs   workspace-scoped ContentStore port and local/in-memory adapters
     deployment.rs   deployment modes, resolver and runtime adapter validation
     events.rs   sequenced ClusterEventBus with bounded resume and subscriptions
+    mutations.rs   retry identities and durable cluster mutation outcomes
     mod.rs   ClusterWiring: shared coordination adapters attached to the server
     revision.rs   exclusive workspace leases and durable revision mirroring (ADR-024)
     workers.rs   expiring generation-fenced worker ownership leases

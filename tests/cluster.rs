@@ -7,12 +7,13 @@ use ion_of_notes::auth::{
 };
 use ion_of_notes::client::Client;
 use ion_of_notes::cluster::{
-    ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterPublication, ClusterWiring,
-    ContentStore, DatabaseBackend, DeploymentConfig, DeploymentError, DeploymentMode,
-    EventEnvelope, EventPage, InMemoryContentStore, InMemoryEventBus, InMemoryRevisionCoordinator,
-    InMemoryWorkerCoordinator, MediaBackend, RealtimeBackend, RevisionCoordinator, RuntimeDatabase,
-    RuntimeFeatures, WorkerBackend, WorkerCoordinator, WorkspaceLease, deployment_from_env,
-    resolve_runtime_backend, validate_deployment,
+    ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterMutationOutcome,
+    ClusterPublication, ClusterWiring, ContentStore, DatabaseBackend, DeploymentConfig,
+    DeploymentError, DeploymentMode, EventEnvelope, EventPage, InMemoryContentStore,
+    InMemoryEventBus, InMemoryRevisionCoordinator, InMemoryWorkerCoordinator, MediaBackend,
+    RealtimeBackend, RevisionCoordinator, RuntimeDatabase, RuntimeFeatures, WorkerBackend,
+    WorkerCoordinator, WorkspaceLease, deployment_from_env, resolve_runtime_backend,
+    validate_deployment,
 };
 use ion_of_notes::collab::{Access, CollabState, Share};
 use ion_of_notes::model::{Page, PageDraft, Workspace, now_iso};
@@ -40,6 +41,8 @@ struct SharedStore {
     fail_snapshots: Arc<AtomicBool>,
     publications: Arc<Mutex<BTreeMap<String, Vec<ClusterPublication>>>>,
     fail_acknowledgment: Arc<AtomicBool>,
+    fail_after_commit: Arc<AtomicBool>,
+    outcomes: Arc<Mutex<Vec<(String, ClusterMutationOutcome)>>>,
 }
 
 impl SharedStore {
@@ -108,6 +111,7 @@ impl ClusterDocumentStore for SharedStore {
         workspace: Option<&Workspace>,
         collab: &CollabState,
         record: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
     ) -> io::Result<()> {
         if self.fail_snapshots.load(Ordering::SeqCst) {
             return Err(io::Error::other("simulated atomic snapshot failure"));
@@ -115,6 +119,20 @@ impl ClusterDocumentStore for SharedStore {
         let mut stored_workspace = self.workspace.lock().unwrap();
         let mut stored_collab = self.collab.lock().unwrap();
         let mut publications = self.publications.lock().unwrap();
+        let mut outcomes = self.outcomes.lock().unwrap();
+        if let Some(outcome) = outcome {
+            if outcomes.iter().any(|(workspace, previous)| {
+                workspace == workspace_id
+                    && previous.identity.member_id == outcome.identity.member_id
+                    && previous.identity.id == outcome.identity.id
+            }) {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "duplicate mutation identity",
+                ));
+            }
+            outcomes.push((workspace_id.to_string(), outcome.clone()));
+        }
         if let Some(workspace) = workspace {
             *stored_workspace = Some(workspace.clone());
         }
@@ -123,7 +141,31 @@ impl ClusterDocumentStore for SharedStore {
             .entry(workspace_id.into())
             .or_default()
             .push(record.clone());
+        if self.fail_after_commit.swap(false, Ordering::SeqCst) {
+            return Err(io::Error::other(
+                "simulated lost transaction acknowledgment",
+            ));
+        }
         Ok(())
+    }
+
+    fn cluster_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        id: &str,
+    ) -> io::Result<Option<ClusterMutationOutcome>> {
+        Ok(self
+            .outcomes
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|(workspace, outcome)| {
+                (workspace == workspace_id
+                    && outcome.identity.member_id == member_id
+                    && outcome.identity.id == id)
+                    .then(|| outcome.clone())
+            }))
     }
 
     fn pending_cluster_publications(
@@ -1659,7 +1701,13 @@ fn committed_cluster_event_is_delivered_after_publisher_restart() {
     rejected_collab.version += 1;
     assert!(
         reopened
-            .persist_cluster_documents(workspace_id, Some(&rejected), &rejected_collab, &pending[0])
+            .persist_cluster_documents(
+                workspace_id,
+                Some(&rejected),
+                &rejected_collab,
+                &pending[0],
+                None
+            )
             .is_err()
     );
     assert_eq!(reopened.load_workspace().unwrap().unwrap(), accepted);
@@ -1737,6 +1785,115 @@ fn cluster_publication_retry_reuses_sequence_after_acknowledgment_failure() {
 }
 
 #[test]
+fn keyed_cluster_write_reconciles_after_response_loss_and_restart() {
+    let fixture = ClusterFixture::new();
+    let dir = common::temp_dir("cluster-mutation-receipt");
+    let path = dir.join("shared.sqlite");
+    let store = SqliteStore::open(&path).unwrap();
+    store
+        .persist_snapshots(&fixture.workspace, &fixture.collab)
+        .unwrap();
+    let mut node = fixture.node_with_store(
+        "node-a",
+        fixture.events.clone(),
+        fixture.revision.clone(),
+        store,
+    );
+    let token = login(&mut node, "owner@workspace.local", "cluster-secret");
+    let key = "41a7bc41-a30c-4970-91b4-fb423b36b055";
+    let body = serde_json::json!({"title": "Keyed workspace write", "icon": ""}).to_string();
+    let request =
+        v2(&token, Method::Post, "/api/v2/pages", Some(body)).with_header("Idempotency-Key", key);
+    node.simulate_write_timeout(true);
+    let timeout = node.handle(&request);
+    assert_eq!(timeout.status, 503, "{}", timeout.body);
+    let published = fixture
+        .events
+        .latest_seq(&fixture.workspace.settings.id)
+        .unwrap();
+    drop(node);
+
+    let store = SqliteStore::open(&path).unwrap();
+    let persisted = store.load_workspace().unwrap().unwrap();
+    let mut restarted = fixture.node_with_store(
+        "node-b",
+        fixture.events.clone(),
+        fixture.revision.clone(),
+        store.clone(),
+    );
+    let replay = restarted.handle(&request);
+    assert_eq!(replay.status, 200, "{}", replay.body);
+    let receipt: serde_json::Value = response_data(&replay);
+    assert_eq!(receipt["mutation_id"], key);
+    assert_eq!(receipt["workspace_revision"], persisted.version);
+    assert_eq!(store.load_workspace().unwrap().unwrap(), persisted);
+    assert!(
+        store
+            .cluster_mutation_outcome(&fixture.workspace.settings.id, "m-guest-1", key)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        fixture
+            .events
+            .latest_seq(&fixture.workspace.settings.id)
+            .unwrap(),
+        published
+    );
+
+    let different = v2(
+        &token,
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Different write", "icon": ""}).to_string()),
+    )
+    .with_header("Idempotency-Key", key);
+    assert_eq!(restarted.handle(&different).status, 409);
+    drop(restarted);
+    drop(store);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn keyed_cluster_write_distinguishes_rollback_from_lost_commit_acknowledgment() {
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    let token = login(&mut node, "owner@workspace.local", "cluster-secret");
+    let id = "caae94bc-b7bb-4b01-a27c-eeebbd035066";
+    let body = serde_json::json!({"title": "Uncertain commit", "icon": ""}).to_string();
+    let request =
+        v2(&token, Method::Post, "/api/v2/pages", Some(body)).with_header("Idempotency-Key", id);
+    let workspace_id = &fixture.workspace.settings.id;
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    assert_eq!(node.handle(&request).status, 500);
+    assert!(
+        fixture
+            .store
+            .cluster_mutation_outcome(workspace_id, "m-owner", id)
+            .unwrap()
+            .is_none()
+    );
+
+    fixture.store.fail_snapshots.store(false, Ordering::SeqCst);
+    fixture
+        .store
+        .fail_after_commit
+        .store(true, Ordering::SeqCst);
+    assert_eq!(node.handle(&request).status, 500);
+    let outcome = fixture
+        .store
+        .cluster_mutation_outcome(workspace_id, "m-owner", id)
+        .unwrap()
+        .unwrap();
+    let replayed = node.handle(&request);
+    assert_eq!(replayed.status, 200, "{}", replayed.body);
+    let workspace = WorkspaceStore::load(&fixture.store).unwrap().unwrap();
+    assert_eq!(workspace.version, outcome.workspace_revision);
+    assert_eq!(workspace.pages.len(), fixture.workspace.pages.len() + 1);
+    assert_eq!(fixture.events.latest_seq(workspace_id).unwrap(), 1);
+}
+
+#[test]
 fn two_node_crdt_updates_apply_remotely_and_converge() {
     use yrs::updates::decoder::Decode;
     use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
@@ -1775,6 +1932,14 @@ fn two_node_crdt_updates_apply_remotely_and_converge() {
     node_a
         .cluster_apply_crdt_update(&page_id, &update_a, "m-owner")
         .expect("apply on A");
+    let accepted = node_a.workspace.version;
+    assert_eq!(
+        node_a
+            .cluster_apply_crdt_update(&page_id, &update_a, "m-owner")
+            .unwrap(),
+        update_a
+    );
+    assert_eq!(node_a.workspace.version, accepted);
 
     assert_eq!(
         node_b

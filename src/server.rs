@@ -9,7 +9,9 @@
 //! `server::handlers`; shared response shaping lives in `server::response`.
 
 use crate::auth::{self, AuthStore, NoAuthStore};
-use crate::cluster::{ClusterEventProgress, ClusterWiring, WorkspaceLease};
+use crate::cluster::{
+    ClusterEventProgress, ClusterMutationIdentity, ClusterWiring, WorkspaceLease,
+};
 use crate::collab::{ChangeOp, CollabState, Role};
 use crate::lock::LockExt;
 use crate::model::Workspace;
@@ -327,6 +329,7 @@ struct Runtime {
     block_count_baseline: u64,
     overloaded: bool,
     simulate_write_timeout: bool,
+    cluster_mutation: std::sync::Mutex<Option<ClusterMutationIdentity>>,
     rate_limiter: Box<dyn RateLimitPolicy>,
     login_limiter: RateLimiter,
     shared_rate_store: Option<Arc<dyn crate::store::RateLimitStore>>,
@@ -639,6 +642,7 @@ impl WorkspaceServer {
                 block_count_baseline: 0,
                 overloaded: false,
                 simulate_write_timeout: false,
+                cluster_mutation: std::sync::Mutex::new(None),
                 rate_limiter: Box::new(RateLimiter::for_plan(Plan::Free, Duration::from_secs(60))),
                 login_limiter: RateLimiter::new(
                     DEFAULT_LOGIN_PER_CLIENT,
@@ -1737,8 +1741,23 @@ impl WorkspaceServer {
             .acquire(&workspace_id, cluster.node_id(), Duration::from_secs(5))
             .map_err(|error| format!("workspace coordination unavailable: {error}"))?;
         self.prepare_cluster_projection(&cluster, &lease)?;
+        let fingerprint = ClusterMutationIdentity::fingerprint("websocket-crdt", page_id, update);
+        let identity = ClusterMutationIdentity {
+            id: format!("crdt-{fingerprint}"),
+            member_id: actor.to_string(),
+            fingerprint,
+        };
+        if self
+            .cluster_mutation_outcome(&identity)
+            .map_err(|error| error.to_string())?
+            .is_some()
+        {
+            return Ok(update.to_vec());
+        }
         let before = self.workspace.version;
-        let merged = self.apply_crdt_update(page_id, update, actor)?;
+        let merged = self.with_cluster_mutation(Some(identity), |server| {
+            server.apply_crdt_update(page_id, update, actor)
+        })?;
         if self.workspace.version > before {
             self.mirror_cluster_revision(&cluster, &lease);
         }

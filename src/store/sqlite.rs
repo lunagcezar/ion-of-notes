@@ -6,7 +6,7 @@
 //! same.
 
 use crate::auth::{Account, AuthStore, EmailToken, EmailTokenPurpose, Session};
-use crate::cluster::ClusterPublication;
+use crate::cluster::{ClusterMutationOutcome, ClusterPublication};
 use crate::collab::{CollabState, PageSnapshot, PageVersion};
 use crate::lock::LockExt;
 use crate::model::{
@@ -28,7 +28,8 @@ mod verification;
 pub(crate) use verification::{BackupSnapshot, verify_backup};
 
 const BASELINE_SCHEMA_VERSION: u32 = 1;
-const LATEST_SCHEMA_VERSION: u32 = 2;
+const CLUSTER_PUBLICATION_SCHEMA_VERSION: u32 = 2;
+const LATEST_SCHEMA_VERSION: u32 = 3;
 
 /// SQLite adapter implementing all three persistence ports.
 #[derive(Clone)]
@@ -722,7 +723,7 @@ fn initialize_schema(connection: &Connection) -> io::Result<()> {
         &[
             (BASELINE_SCHEMA_VERSION, "baseline schema", SCHEMA),
             (
-                LATEST_SCHEMA_VERSION,
+                CLUSTER_PUBLICATION_SCHEMA_VERSION,
                 "cluster publication records",
                 "CREATE TABLE IF NOT EXISTS cluster_publications (
                  sequence INTEGER PRIMARY KEY,
@@ -733,6 +734,17 @@ fn initialize_schema(connection: &Connection) -> io::Result<()> {
              );
              CREATE INDEX IF NOT EXISTS cluster_publications_workspace
                  ON cluster_publications(workspace_id, sequence);",
+            ),
+            (
+                LATEST_SCHEMA_VERSION,
+                "cluster mutation outcomes",
+                "CREATE TABLE IF NOT EXISTS cluster_mutations (
+                    workspace_id TEXT NOT NULL,
+                    member_id TEXT NOT NULL,
+                    mutation_id TEXT NOT NULL,
+                    outcome_json TEXT NOT NULL,
+                    PRIMARY KEY (workspace_id, member_id, mutation_id)
+                );",
             ),
         ],
     )
@@ -1116,9 +1128,14 @@ impl ClusterDocumentStore for SqliteStore {
         workspace: Option<&Workspace>,
         collab: &CollabState,
         publication: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
     ) -> io::Result<()> {
         let now = now_iso();
         let event = serde_json::to_string(&publication.event).map_err(io::Error::other)?;
+        let encoded_outcome = outcome
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(io::Error::other)?;
         self.with_collab_write(collab, &now, |transaction| {
             if let Some(workspace) = workspace {
                 write_meta(transaction, &WorkspaceMeta::from_workspace(workspace), &now)?;
@@ -1129,8 +1146,35 @@ impl ClusterDocumentStore for SqliteStore {
                  VALUES (?1, ?2, ?3)",
                 params![workspace_id, publication.id, event],
             )?;
+            if let Some((outcome, json)) = outcome.zip(encoded_outcome) {
+                transaction.execute(
+                    "INSERT INTO cluster_mutations (workspace_id, member_id, mutation_id, outcome_json)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![workspace_id, outcome.identity.member_id, outcome.identity.id, json],
+                )?;
+            }
             Ok(())
         })
+    }
+
+    fn cluster_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        id: &str,
+    ) -> io::Result<Option<ClusterMutationOutcome>> {
+        let json: Option<String> = self.with_connection(|connection| {
+            connection
+                .query_row(
+                    "SELECT outcome_json FROM cluster_mutations
+                 WHERE workspace_id = ?1 AND member_id = ?2 AND mutation_id = ?3",
+                    params![workspace_id, member_id, id],
+                    |row| row.get(0),
+                )
+                .optional()
+        })?;
+        json.map(|json| serde_json::from_str(&json).map_err(io::Error::other))
+            .transpose()
     }
 
     fn pending_cluster_publications(

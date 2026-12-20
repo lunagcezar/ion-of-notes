@@ -9,8 +9,11 @@ use std::sync::{
 use std::{thread, time::Duration};
 
 use super::WorkspaceServer;
-use crate::cluster::{ClusterEvent, ClusterPublication};
+use crate::cluster::{
+    ClusterEvent, ClusterMutationIdentity, ClusterMutationOutcome, ClusterPublication,
+};
 use crate::collab::CollabState;
+use crate::lock::LockExt;
 use crate::model::Workspace;
 use crate::store::{ClusterDocumentStore, CollabStore, SnapshotStore, WorkspaceStore};
 
@@ -340,6 +343,32 @@ impl WorkspaceServer {
         self.persistence.cluster_documents = Some(store);
     }
 
+    pub(super) fn with_cluster_mutation<T>(
+        &mut self,
+        identity: Option<ClusterMutationIdentity>,
+        operation: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous =
+            std::mem::replace(&mut *self.runtime.cluster_mutation.lock_or_log(), identity);
+        let result = operation(self);
+        *self.runtime.cluster_mutation.lock_or_log() = previous;
+        result
+    }
+
+    pub(super) fn cluster_mutation_outcome(
+        &self,
+        identity: &ClusterMutationIdentity,
+    ) -> io::Result<Option<ClusterMutationOutcome>> {
+        let store = self.persistence.cluster_documents.as_ref().ok_or_else(|| {
+            io::Error::other("cluster document store with durable publication is unavailable")
+        })?;
+        store.cluster_mutation_outcome(
+            &self.workspace.settings.id,
+            &identity.member_id,
+            &identity.id,
+        )
+    }
+
     pub(super) fn persist_cluster_event(
         &self,
         workspace: Option<&Workspace>,
@@ -352,11 +381,22 @@ impl WorkspaceServer {
             id: uuid::Uuid::new_v4().to_string(),
             event,
         };
+        let outcome = self
+            .runtime
+            .cluster_mutation
+            .lock_or_log()
+            .take()
+            .map(|identity| ClusterMutationOutcome {
+                identity,
+                workspace_revision: self.workspace.version,
+                collaboration_revision: self.collab.version,
+            });
         store.persist_cluster_documents(
             &self.workspace.settings.id,
             workspace,
             &self.collab,
             &record,
+            outcome.as_ref(),
         )?;
         if let Err(error) = self.flush_cluster_publications() {
             tracing::warn!(%error, publication = %record.id, "cluster publication remains pending");

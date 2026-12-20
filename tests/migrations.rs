@@ -22,7 +22,7 @@ fn sqlite_legacy_schema_upgrades_to_versioned_migrations_without_data_loss() {
     {
         let store = SqliteStore::open(&path).expect("open");
         store.persist(&workspace).expect("persist");
-        assert_eq!(schema_version(&path), 2);
+        assert_eq!(schema_version(&path), 3);
     }
     // Simulate a legacy pre-migration database: tables exist, ledger absent.
     {
@@ -34,14 +34,14 @@ fn sqlite_legacy_schema_upgrades_to_versioned_migrations_without_data_loss() {
     {
         let store = SqliteStore::open(&path).expect("reopen legacy db");
         assert_eq!(store.load().expect("load").expect("workspace"), workspace);
-        assert_eq!(schema_version(&path), 2);
+        assert_eq!(schema_version(&path), 3);
     }
     // A baseline database gains the outbox without changing its workspace.
     {
         let connection = rusqlite::Connection::open(&path).unwrap();
         connection
             .execute_batch(
-                "DROP TABLE cluster_publications; DELETE FROM schema_migrations WHERE version = 2;",
+                "DROP TABLE cluster_mutations; DROP TABLE cluster_publications; DELETE FROM schema_migrations WHERE version >= 2;",
             )
             .unwrap();
         assert_eq!(schema_version(&path), 1);
@@ -49,13 +49,13 @@ fn sqlite_legacy_schema_upgrades_to_versioned_migrations_without_data_loss() {
     {
         let store = SqliteStore::open(&path).expect("migrate baseline database");
         assert_eq!(store.load().expect("load").expect("workspace"), workspace);
-        assert_eq!(schema_version(&path), 2);
+        assert_eq!(schema_version(&path), 3);
     }
     // Reopening an already migrated database is a no-op.
     {
         let store = SqliteStore::open(&path).expect("reopen migrated");
         assert_eq!(store.load().expect("load").expect("workspace"), workspace);
-        assert_eq!(schema_version(&path), 2);
+        assert_eq!(schema_version(&path), 3);
     }
     // A database from a newer binary fails closed and remains unchanged.
     {
