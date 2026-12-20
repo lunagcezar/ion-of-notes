@@ -470,7 +470,7 @@ reports so a build is not mistaken for a verified runtime):
 | [411](spec-411-real-sized-video-upload-limits.md) | Real-sized media upload limits and binary request pipeline | implemented | Binary routes bypass JSON limits with shared 50 MiB video / 5 MB media limits |
 | [412](spec-412-local-video-playback-session-identity.md) | Safe local video playback session identity | implemented | Unified UUID session IDs, removed playback expect and added fresh local Play regression |
 | [413](spec-413-cluster-fail-closed-crdt.md) | Fail-closed cluster state, events and CRDT consistency | implemented | Fail-closed shared reload/events, WS CRDT lease, remote CRDT apply and reset Resync |
-| [414](spec-414-deployment-adapter-validation.md) | Deployment validation tied to actual adapter selection | plan | Seventh-review R7-06 |
+| [414](spec-414-deployment-adapter-validation.md) | Deployment validation tied to actual adapter selection | implemented | Pure backend resolver validates mode, compiled features and conflicting arguments; serve uses only resolved adapters |
 | [415](spec-415-deterministic-close-flush-test.md) | Deterministic close-flush regression | plan | Seventh-review R7-07 |
 | [416](spec-416-page-scoped-image-assets.md) | Page-scoped image asset authorization | plan | Seventh-review R7-08 |
 | [417](spec-417-credential-fallback-honesty.md) | Honest credential fallback and temporary sweep | plan | Seventh-review R7-09 |

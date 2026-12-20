@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 414: Resolve the startup database/Redis adapters from validated deployment configuration and compiled features, rejecting conflicting or unavailable selections before serving.
+
 - Spec 413: Fail closed clustered state reload and event sync, apply remote CRDT updates, route WebSocket CRDT through the shared lease and resync connected clients on event-log reset.
 
 - Spec 412: Unify desktop collaboration session UUID format and remove the local video playback panic.

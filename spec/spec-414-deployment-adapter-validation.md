@@ -23,6 +23,15 @@ Introduce a pure `resolve_runtime_backend(config, features, args, env)` decision
 
 ## Plan
 
-- [ ] Add resolved runtime backend decision and errors.
-- [ ] Wire serve to resolved adapter only.
-- [ ] Add mismatch/feature tests.
+- [x] Add resolved runtime backend decision and errors.
+- [x] Wire serve to resolved adapter only.
+- [x] Add mismatch/feature tests.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test cluster runtime_backend_resolution_requires_matching_compiled_adapters`.
+- `resolve_runtime_backend` derives the adapter from the mode, compiled feature
+  flags, `--database` and URLs; `app::serve` uses only the resolved backend.
+  Compiled-out PostgreSQL/Redis, conflicting arguments and local external
+  overrides fail closed with actionable messages while legacy no-mode startup
+  remains compatible.

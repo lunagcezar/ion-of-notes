@@ -241,39 +241,54 @@ pub fn build_server_at_paths(
 /// JSON/SQLite choice and the listener startup exist once.
 pub fn serve(addr: &str, database: Option<PathBuf>) -> io::Result<()> {
     let vars: std::collections::BTreeMap<String, String> = std::env::vars().collect();
-    let config = crate::cluster::deployment_from_env(&vars).map_err(|errors| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            errors
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("; "),
-        )
-    })?;
-    if let Some(config) = config {
-        let has_database = database.is_some()
-            || vars
-                .get("ION_OF_NOTES_POSTGRES_URL")
-                .is_some_and(|value| !value.trim().is_empty());
-        crate::cluster::deployment::validate_runtime_prerequisites(&config, has_database, false)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
-    }
-    #[cfg(feature = "postgres")]
-    if let Ok(url) = std::env::var("ION_OF_NOTES_POSTGRES_URL") {
-        let mut server = build_server_postgres(&url)?;
-        server.validate_upload_storage()?;
-        configure_redis(&mut server)?;
-        return crate::server::serve_axum(addr, server);
-    }
-
-    let mut server = match database {
-        Some(database) => build_server_sqlite(database)?,
-        None => build_server()?,
+    let config = crate::cluster::deployment_from_env(&vars).map_err(invalid_configuration)?;
+    let resolved = crate::cluster::resolve_runtime_backend(
+        config.as_ref(),
+        crate::cluster::RuntimeFeatures::compiled(false),
+        database.as_deref(),
+        &vars,
+    )
+    .map_err(invalid_configuration)?;
+    let mut server = match resolved.database {
+        crate::cluster::RuntimeDatabase::Postgres(url) => {
+            #[cfg(feature = "postgres")]
+            {
+                build_server_postgres(&url)?
+            }
+            #[cfg(not(feature = "postgres"))]
+            {
+                let _ = url;
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "PostgreSQL adapter is not compiled into this binary",
+                ));
+            }
+        }
+        crate::cluster::RuntimeDatabase::Sqlite => {
+            let path = database.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "SQLite backend requires --database",
+                )
+            })?;
+            build_server_sqlite(path)?
+        }
+        crate::cluster::RuntimeDatabase::JsonFiles => build_server()?,
     };
     server.validate_upload_storage()?;
-    configure_redis(&mut server)?;
+    configure_redis(&mut server, resolved.redis_url.as_deref())?;
     crate::server::serve_axum(addr, server)
+}
+
+fn invalid_configuration(errors: Vec<crate::cluster::DeploymentError>) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        errors
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; "),
+    )
 }
 
 /// Compose a server backed by PostgreSQL, migrating the JSON documents when the
@@ -309,14 +324,14 @@ pub fn build_server_postgres(url: &str) -> io::Result<WorkspaceServer> {
     Ok(server)
 }
 
-/// Replace the shared rate limiter with Redis when configured.
-fn configure_redis(server: &mut WorkspaceServer) -> io::Result<()> {
+/// Replace the shared rate limiter with Redis when the resolver selected it.
+fn configure_redis(server: &mut WorkspaceServer, redis_url: Option<&str>) -> io::Result<()> {
     #[cfg(feature = "redis")]
-    if let Ok(url) = std::env::var("ION_OF_NOTES_REDIS_URL") {
-        let store = store::RedisRateLimitStore::open(&url)?;
+    if let Some(url) = redis_url {
+        let store = store::RedisRateLimitStore::open(url)?;
         server.use_shared_rate_limits(Arc::new(store));
     }
-    let _ = server;
+    let _ = (server, redis_url);
     Ok(())
 }
 

@@ -9,7 +9,8 @@ pub mod workers;
 pub use content::{ContentStore, InMemoryContentStore, LocalContentStore};
 pub use deployment::{
     DatabaseBackend, DeploymentConfig, DeploymentError, DeploymentMode, MediaBackend,
-    RealtimeBackend, WorkerBackend, deployment_from_env, validate_deployment,
+    RealtimeBackend, RuntimeBackend, RuntimeDatabase, RuntimeFeatures, WorkerBackend,
+    deployment_from_env, resolve_runtime_backend, validate_deployment,
 };
 pub use events::{ClusterEvent, ClusterEventBus, EventEnvelope, EventPage, InMemoryEventBus};
 pub use revision::{InMemoryRevisionCoordinator, RevisionCoordinator, WorkspaceLease};

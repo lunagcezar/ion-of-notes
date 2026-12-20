@@ -10,8 +10,8 @@ use ion_of_notes::cluster::{
     ClusterEvent, ClusterEventBus, ClusterWiring, ContentStore, DatabaseBackend, DeploymentConfig,
     DeploymentError, DeploymentMode, EventEnvelope, EventPage, InMemoryContentStore,
     InMemoryEventBus, InMemoryRevisionCoordinator, InMemoryWorkerCoordinator, MediaBackend,
-    RealtimeBackend, RevisionCoordinator, WorkerBackend, WorkerCoordinator, deployment_from_env,
-    validate_deployment,
+    RealtimeBackend, RevisionCoordinator, RuntimeDatabase, RuntimeFeatures, WorkerBackend,
+    WorkerCoordinator, deployment_from_env, resolve_runtime_backend, validate_deployment,
 };
 use ion_of_notes::collab::{Access, CollabState, Share};
 use ion_of_notes::model::{Page, PageDraft, Workspace, now_iso};
@@ -343,6 +343,130 @@ fn deployment_modes_and_prerequisites_are_validated() {
         ion_of_notes::cluster::deployment::validate_runtime_prerequisites(&multi, true, true),
         Ok(())
     );
+}
+
+#[test]
+fn runtime_backend_resolution_requires_matching_compiled_adapters() {
+    let local = DeploymentConfig {
+        mode: DeploymentMode::LocalDesktop,
+        database: DatabaseBackend::Sqlite,
+        media: MediaBackend::LocalFiles,
+        realtime: RealtimeBackend::InProcess,
+        workers: WorkerBackend::InProcess,
+        node_id: None,
+    };
+    let single_sqlite = DeploymentConfig {
+        mode: DeploymentMode::SingleNodeSelfHosted,
+        database: DatabaseBackend::Sqlite,
+        ..local.clone()
+    };
+    let single_postgres = DeploymentConfig {
+        mode: DeploymentMode::SingleNodeSelfHosted,
+        database: DatabaseBackend::Postgres,
+        ..single_sqlite.clone()
+    };
+    let multi = DeploymentConfig {
+        mode: DeploymentMode::MultiNodeSelfHosted,
+        database: DatabaseBackend::Postgres,
+        media: MediaBackend::SharedObjectStore,
+        realtime: RealtimeBackend::Shared,
+        workers: WorkerBackend::Shared,
+        node_id: Some("node-a".into()),
+    };
+    let compiled = RuntimeFeatures {
+        postgres: true,
+        redis: true,
+        cluster_wired: false,
+    };
+    let without_postgres = RuntimeFeatures {
+        postgres: false,
+        ..compiled
+    };
+    let mut vars = BTreeMap::new();
+    let path = std::path::Path::new("data.db");
+
+    // Legacy startup without a mode stays backward compatible.
+    let resolved = resolve_runtime_backend(None, compiled, None, &vars).unwrap();
+    assert_eq!(resolved.database, RuntimeDatabase::JsonFiles);
+    let resolved = resolve_runtime_backend(None, compiled, Some(path), &vars).unwrap();
+    assert_eq!(resolved.database, RuntimeDatabase::Sqlite);
+    vars.insert(
+        "ION_OF_NOTES_POSTGRES_URL".into(),
+        "postgres://user:pass@db/app".into(),
+    );
+    let errors = resolve_runtime_backend(None, without_postgres, None, &vars).unwrap_err();
+    assert!(
+        errors.contains(&DeploymentError::DatabaseFeatureUnavailable(
+            DatabaseBackend::Postgres
+        ))
+    );
+    let errors = resolve_runtime_backend(None, compiled, Some(path), &vars).unwrap_err();
+    assert!(errors.contains(&DeploymentError::ConflictingDatabaseSelection));
+    let resolved = resolve_runtime_backend(None, compiled, None, &vars).unwrap();
+    assert_eq!(
+        resolved.database,
+        RuntimeDatabase::Postgres("postgres://user:pass@db/app".into())
+    );
+
+    // Local desktop rejects PostgreSQL and Redis overrides.
+    let errors = resolve_runtime_backend(Some(&local), compiled, None, &vars).unwrap_err();
+    assert!(errors.contains(&DeploymentError::LocalRejectsExternalOverrides));
+    vars.remove("ION_OF_NOTES_POSTGRES_URL");
+    vars.insert("ION_OF_NOTES_REDIS_URL".into(), "redis://127.0.0.1".into());
+    let errors = resolve_runtime_backend(Some(&local), compiled, None, &vars).unwrap_err();
+    assert!(errors.contains(&DeploymentError::LocalRejectsExternalOverrides));
+    vars.remove("ION_OF_NOTES_REDIS_URL");
+    let resolved = resolve_runtime_backend(Some(&local), compiled, None, &vars).unwrap();
+    assert_eq!(resolved.database, RuntimeDatabase::JsonFiles);
+
+    // Single-node and multi-node require an explicit, compiled adapter choice.
+    let errors = resolve_runtime_backend(Some(&single_sqlite), compiled, None, &vars).unwrap_err();
+    assert!(errors.contains(&DeploymentError::SingleNodeRequiresDatabaseChoice));
+    let resolved =
+        resolve_runtime_backend(Some(&single_sqlite), compiled, Some(path), &vars).unwrap();
+    assert_eq!(resolved.database, RuntimeDatabase::Sqlite);
+    let errors =
+        resolve_runtime_backend(Some(&single_postgres), compiled, Some(path), &vars).unwrap_err();
+    assert!(errors.contains(&DeploymentError::ConflictingDatabaseSelection));
+    assert!(errors.contains(&DeploymentError::PostgresUrlMissing));
+    vars.insert(
+        "ION_OF_NOTES_POSTGRES_URL".into(),
+        "postgres://user:pass@db/app".into(),
+    );
+    let errors =
+        resolve_runtime_backend(Some(&single_postgres), without_postgres, None, &vars).unwrap_err();
+    assert!(
+        errors.contains(&DeploymentError::DatabaseFeatureUnavailable(
+            DatabaseBackend::Postgres
+        ))
+    );
+    let resolved = resolve_runtime_backend(Some(&single_postgres), compiled, None, &vars).unwrap();
+    assert!(matches!(resolved.database, RuntimeDatabase::Postgres(_)));
+
+    // Multi-node needs explicit shared wiring plus compiled shared adapters.
+    let errors = resolve_runtime_backend(Some(&multi), compiled, None, &vars).unwrap_err();
+    assert!(errors.contains(&DeploymentError::MultiNodeWiringUnavailable));
+    let wired = RuntimeFeatures {
+        cluster_wired: true,
+        ..compiled
+    };
+    let errors = resolve_runtime_backend(
+        Some(&multi),
+        RuntimeFeatures {
+            postgres: false,
+            ..wired
+        },
+        None,
+        &vars,
+    )
+    .unwrap_err();
+    assert!(
+        errors.contains(&DeploymentError::DatabaseFeatureUnavailable(
+            DatabaseBackend::Postgres
+        ))
+    );
+    let resolved = resolve_runtime_backend(Some(&multi), wired, None, &vars).unwrap();
+    assert!(matches!(resolved.database, RuntimeDatabase::Postgres(_)));
 }
 
 #[test]

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -76,6 +77,11 @@ pub enum DeploymentError {
     SingleNodeRequiresDatabaseChoice,
     LocalRequiresLocalBackends,
     MultiNodeWiringUnavailable,
+    ConflictingDatabaseSelection,
+    DatabaseFeatureUnavailable(DatabaseBackend),
+    RedisFeatureUnavailable,
+    PostgresUrlMissing,
+    LocalRejectsExternalOverrides,
 }
 
 impl fmt::Display for DeploymentError {
@@ -109,6 +115,22 @@ impl fmt::Display for DeploymentError {
             Self::MultiNodeWiringUnavailable => f.write_str(
                 "multi-node mode requires explicit shared cluster wiring (WorkspaceServer::attach_cluster)",
             ),
+            Self::ConflictingDatabaseSelection => f.write_str(
+                "conflicting database selection: --database and the configured backend disagree",
+            ),
+            Self::DatabaseFeatureUnavailable(backend) => write!(
+                f,
+                "the selected database adapter ({backend:?}) is not compiled into this binary; rebuild with the matching feature"
+            ),
+            Self::RedisFeatureUnavailable => {
+                f.write_str("ION_OF_NOTES_REDIS_URL requires a binary built with the redis feature")
+            }
+            Self::PostgresUrlMissing => {
+                f.write_str("PostgreSQL backend requires ION_OF_NOTES_POSTGRES_URL")
+            }
+            Self::LocalRejectsExternalOverrides => {
+                f.write_str("local desktop mode rejects PostgreSQL/Redis overrides")
+            }
         }
     }
 }
@@ -182,6 +204,185 @@ pub fn validate_runtime_prerequisites(
         }
         _ => Ok(()),
     }
+}
+
+/// Compiled adapter support and runtime coordination availability used by the
+/// pure backend resolver. Tests construct this directly to simulate builds
+/// with optional features disabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuntimeFeatures {
+    pub postgres: bool,
+    pub redis: bool,
+    pub cluster_wired: bool,
+}
+
+impl RuntimeFeatures {
+    /// Feature support compiled into this binary.
+    pub fn compiled(cluster_wired: bool) -> Self {
+        Self {
+            postgres: cfg!(feature = "postgres"),
+            redis: cfg!(feature = "redis"),
+            cluster_wired,
+        }
+    }
+}
+
+/// Concrete database adapter selected at startup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuntimeDatabase {
+    JsonFiles,
+    Sqlite,
+    Postgres(String),
+}
+
+/// Validated adapter selection consumed by `app::serve`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeBackend {
+    pub database: RuntimeDatabase,
+    pub redis_url: Option<String>,
+}
+
+fn env_value<'a>(vars: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    vars.get(key)
+        .map(|value| value.trim())
+        .filter(|v| !v.is_empty())
+}
+
+/// Resolve the startup adapters from the optional deployment configuration,
+/// compiled feature support, the `--database` argument and environment URLs.
+///
+/// Ambient URLs never silently override the declared backend, and a backend
+/// whose feature was not compiled fails closed before any listener starts.
+pub fn resolve_runtime_backend(
+    config: Option<&DeploymentConfig>,
+    features: RuntimeFeatures,
+    database_arg: Option<&Path>,
+    vars: &BTreeMap<String, String>,
+) -> Result<RuntimeBackend, Vec<DeploymentError>> {
+    let postgres_url = env_value(vars, "ION_OF_NOTES_POSTGRES_URL").map(str::to_string);
+    let redis_url = env_value(vars, "ION_OF_NOTES_REDIS_URL").map(str::to_string);
+    let mut errors = Vec::new();
+
+    if let Some(config) = config {
+        if let Err(mut static_errors) = validate_deployment(config) {
+            errors.append(&mut static_errors);
+        }
+        match config.mode {
+            DeploymentMode::LocalDesktop => {
+                if postgres_url.is_some() || redis_url.is_some() {
+                    errors.push(DeploymentError::LocalRejectsExternalOverrides);
+                }
+                if config.database == DatabaseBackend::Postgres
+                    || database_arg.is_some() && config.database == DatabaseBackend::JsonFiles
+                {
+                    errors.push(DeploymentError::ConflictingDatabaseSelection);
+                }
+                if errors.is_empty() {
+                    let database = if database_arg.is_some() {
+                        RuntimeDatabase::Sqlite
+                    } else {
+                        RuntimeDatabase::JsonFiles
+                    };
+                    return Ok(RuntimeBackend {
+                        database,
+                        redis_url: None,
+                    });
+                }
+                return Err(errors);
+            }
+            DeploymentMode::SingleNodeSelfHosted => {
+                match config.database {
+                    DatabaseBackend::Postgres => {
+                        if database_arg.is_some() {
+                            errors.push(DeploymentError::ConflictingDatabaseSelection);
+                        }
+                        if !features.postgres {
+                            errors.push(DeploymentError::DatabaseFeatureUnavailable(
+                                DatabaseBackend::Postgres,
+                            ));
+                        }
+                        if postgres_url.is_none() {
+                            errors.push(DeploymentError::PostgresUrlMissing);
+                        }
+                    }
+                    DatabaseBackend::Sqlite => {
+                        if postgres_url.is_some() {
+                            errors.push(DeploymentError::ConflictingDatabaseSelection);
+                        }
+                        if database_arg.is_none() {
+                            errors.push(DeploymentError::SingleNodeRequiresDatabaseChoice);
+                        }
+                    }
+                    DatabaseBackend::JsonFiles => {
+                        errors.push(DeploymentError::SingleNodeRequiresSqliteOrPostgres);
+                    }
+                }
+                if redis_url.is_some() && !features.redis {
+                    errors.push(DeploymentError::RedisFeatureUnavailable);
+                }
+            }
+            DeploymentMode::MultiNodeSelfHosted => {
+                if !features.cluster_wired {
+                    errors.push(DeploymentError::MultiNodeWiringUnavailable);
+                }
+                if database_arg.is_some() {
+                    errors.push(DeploymentError::ConflictingDatabaseSelection);
+                }
+                if !features.postgres {
+                    errors.push(DeploymentError::DatabaseFeatureUnavailable(
+                        DatabaseBackend::Postgres,
+                    ));
+                }
+                if postgres_url.is_none() {
+                    errors.push(DeploymentError::PostgresUrlMissing);
+                }
+                if redis_url.is_some() && !features.redis {
+                    errors.push(DeploymentError::RedisFeatureUnavailable);
+                }
+            }
+        }
+        if errors.is_empty() {
+            let database = match config.database {
+                DatabaseBackend::Sqlite => RuntimeDatabase::Sqlite,
+                DatabaseBackend::Postgres => {
+                    RuntimeDatabase::Postgres(postgres_url.unwrap_or_default())
+                }
+                DatabaseBackend::JsonFiles => RuntimeDatabase::JsonFiles,
+            };
+            return Ok(RuntimeBackend {
+                database,
+                redis_url,
+            });
+        }
+        return Err(errors);
+    }
+
+    // Legacy startup without ION_OF_NOTES_DEPLOYMENT_MODE: no override keeps
+    // the historical JSON/SQLite selection; explicit URLs still require the
+    // matching compiled adapter and cannot conflict with --database.
+    if database_arg.is_some() && postgres_url.is_some() {
+        errors.push(DeploymentError::ConflictingDatabaseSelection);
+    }
+    if postgres_url.is_some() && !features.postgres {
+        errors.push(DeploymentError::DatabaseFeatureUnavailable(
+            DatabaseBackend::Postgres,
+        ));
+    }
+    if redis_url.is_some() && !features.redis {
+        errors.push(DeploymentError::RedisFeatureUnavailable);
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let database = match (database_arg, postgres_url) {
+        (_, Some(url)) => RuntimeDatabase::Postgres(url),
+        (Some(_), None) => RuntimeDatabase::Sqlite,
+        (None, None) => RuntimeDatabase::JsonFiles,
+    };
+    Ok(RuntimeBackend {
+        database,
+        redis_url,
+    })
 }
 
 /// Read an optional deployment configuration from environment-style variables.
