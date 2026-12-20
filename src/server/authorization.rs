@@ -11,7 +11,8 @@
 use super::{Connection, WorkspaceServer};
 use crate::collab::{CollabState, Role, general_access};
 use crate::model::{
-    CommentDto, DataSource, Database, FileUpload, Page, PageSummary, ParentDto, View, Workspace,
+    CommentDto, DataSource, Database, FileUpload, ImageAsset, Page, PageSummary, ParentDto, View,
+    Workspace,
 };
 use std::collections::HashSet;
 
@@ -86,6 +87,21 @@ macro_rules! authorization_methods {
                 .max_by_key(|share| access_rank(share.access))
                 .map(|share| share.access);
             direct.unwrap_or_else(|| general_access(&self.collab.shares, page_id))
+        }
+
+        /// Whether the connection may read one image asset.
+        ///
+        /// Page-owned assets follow the owning page's read rule. Legacy assets
+        /// without an owning page (workspace icons and pre-ownership uploads)
+        /// are owner-only.
+        pub fn can_read_asset(&self, connection: &Connection, asset: &ImageAsset) -> bool {
+            if self.is_owner(connection) {
+                return true;
+            }
+            asset
+                .page_id
+                .as_deref()
+                .is_some_and(|page_id| self.can_read_page(connection, page_id))
         }
 
         /// Whether the connection may read a page.
@@ -244,6 +260,14 @@ macro_rules! authorization_methods {
                 .cloned()
                 .collect();
 
+            let assets: Vec<ImageAsset> = self
+                .workspace
+                .assets
+                .iter()
+                .filter(|asset| self.can_read_asset(connection, asset))
+                .cloned()
+                .collect();
+
             Workspace::from_stored_parts(
                 self.workspace.name.clone(),
                 pages,
@@ -254,7 +278,7 @@ macro_rules! authorization_methods {
                 views,
                 comments,
                 file_uploads,
-                self.workspace.assets.clone(),
+                assets,
             )
         }
 

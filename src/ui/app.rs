@@ -829,7 +829,8 @@ impl IonOfNotesApp {
                     name,
                     crate::model::ImageAssetKind::PageIcon,
                     image,
-                );
+                )
+                .with_page_id(Some("p-home"));
                 let id = asset.id.clone();
                 workspace.upsert_asset(asset);
                 if let Some(page) = workspace.page_mut("p-home") {

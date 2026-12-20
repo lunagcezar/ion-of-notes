@@ -13,7 +13,7 @@ pages (spec-019). No egui types appear here.
 | `pages`    | `Vec<Page>`         | All pages, order is the sidebar order        |
 | `version`  | `u64`               | Increments on every successful write         |
 | `settings` | `WorkspaceSettings` | Persisted workspace preferences (spec-025)   |
-| `assets` | `Vec<ImageAsset>` | Validated media assets: custom emoji, page icons, covers, block images and avatars (spec-169, spec-346) |
+| `assets` | `Vec<ImageAsset>` | Validated media assets: custom emoji, page icons, covers, block images and avatars (spec-169, spec-346); each carries an optional owning `page_id` for page-scoped authorization (spec-416) |
 
 ## Entity: ImageAsset
 

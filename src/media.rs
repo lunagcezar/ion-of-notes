@@ -602,5 +602,6 @@ pub fn asset_from_image(
         width: image.width,
         height: image.height,
         kind,
+        page_id: None,
     }
 }

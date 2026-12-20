@@ -23,6 +23,13 @@ Extend `ImageAsset` with optional `page_id` (serde default for legacy) or derive
 
 ## Plan
 
-- [ ] Add asset ownership metadata and upload binding.
-- [ ] Filter projections and media reads by page access.
-- [ ] Add authorization regressions.
+- [x] Add asset ownership metadata and upload binding.
+- [x] Filter projections and media reads by page access.
+- [x] Add authorization regressions.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test authorization --test media`.
+- Page uploads record `page_id`; UI page icon/cover/block-image creation binds
+  ownership. Guest projection includes only readable-page assets, direct asset
+  GET returns 403 for unshared/legacy assets, and owner reads remain complete.

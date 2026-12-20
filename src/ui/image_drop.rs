@@ -77,11 +77,10 @@ impl IonOfNotesApp {
                             &names,
                         );
                         names.push(name.clone());
-                        images.push(ImageBlock::new(image_asset::asset_from_image(
-                            name,
-                            ImageAssetKind::BlockImage,
-                            image,
-                        )));
+                        images.push(ImageBlock::new(
+                            image_asset::asset_from_image(name, ImageAssetKind::BlockImage, image)
+                                .with_page_id(Some(&target.page)),
+                        ));
                     }
                     Err(error) => self.page_status = Some(error),
                 }

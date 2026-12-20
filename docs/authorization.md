@@ -103,6 +103,16 @@ invitation → account → first-login lifecycle needs a product decision about
 temporary passwords, email delivery and account recovery. It is tracked in the
 roadmap; do not treat a collaboration invite as a working login.
 
+## Page-scoped image assets (spec-416)
+
+`ImageAsset.page_id` records the owning page for page icons, covers, custom
+emoji and block images. Non-owner workspace projections omit assets whose
+owning page the connection cannot read, and `GET /api/v2/media/{id}` returns
+`403 restricted_resource` for them. Assets without an owning page (workspace
+icons and legacy pre-ownership uploads) are owner-only; the workspace owner
+always sees every asset. Uploading with `page_id` requires write access to that
+page and records the ownership on the stored asset.
+
 ## 5. Known gaps
 
 - **Client-side hiding**: the server filters every read, but the desktop UI

@@ -78,9 +78,18 @@ pub struct ImageAsset {
     pub height: u32,
     #[serde(default)]
     pub kind: ImageAssetKind,
+    /// Page that owns this asset. Legacy/unowned assets are owner-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_id: Option<String>,
 }
 
 impl ImageAsset {
+    /// Bind this asset to its owning page.
+    pub fn with_page_id(mut self, page_id: Option<&str>) -> Self {
+        self.page_id = page_id.map(str::to_string);
+        self
+    }
+
     /// A custom emoji asset with a workspace-unique id.
     pub fn custom_emoji(
         id: impl Into<String>,
@@ -99,6 +108,7 @@ impl ImageAsset {
             width,
             height,
             kind: ImageAssetKind::CustomEmoji,
+            page_id: None,
         }
     }
 }

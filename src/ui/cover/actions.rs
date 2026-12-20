@@ -178,7 +178,8 @@ impl IonOfNotesApp {
                         &[],
                     );
                     let asset =
-                        image_asset::asset_from_image(name, ImageAssetKind::PageCover, image);
+                        image_asset::asset_from_image(name, ImageAssetKind::PageCover, image)
+                            .with_page_id(Some(&job.page_id));
                     if let Some(page) = self.workspace.page_mut(&job.page_id) {
                         assign_cover(page, Some(CoverDesign::Image(Box::new(asset))));
                     }

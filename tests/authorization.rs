@@ -4,7 +4,7 @@ mod common;
 
 use ion_of_notes::auth::{Account, AuthStore, MemoryAuthStore, SessionResponse, hash_password};
 use ion_of_notes::collab::{Access, CollabState, Member, Role, Share};
-use ion_of_notes::model::{Workspace, now_iso};
+use ion_of_notes::model::{ImageAsset, ImageAssetKind, Workspace, now_iso};
 use ion_of_notes::server::{
     API_VERSION, ApiRequest, Envelope, Method, RequestTransport, WorkspaceServer,
 };
@@ -95,6 +95,100 @@ fn members_and_guests_are_limited_by_page_shares() {
     assert_eq!(guest_write.status, 403);
     let guest_unshared = server.handle(&v2(&guest, Method::Get, "/api/v2/pages/p-start", None));
     assert_eq!(guest_unshared.status, 403);
+}
+
+#[test]
+fn page_assets_follow_owning_page_access_in_projections_and_media_reads() {
+    let mut server = server();
+    let owner = login(&mut server, "owner@workspace.local");
+    let guest = login(&mut server, "alex@workspace.local");
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="blue"/></svg>"#;
+    let mut upload = |token: &str, page_id: &str| {
+        let mut request = v2(
+            token,
+            Method::Post,
+            &format!("/api/v2/media?page_id={page_id}&kind=page_icon"),
+            None,
+        );
+        request.body_bytes = Some(svg.to_vec());
+        let response = server.handle(&request);
+        assert_eq!(response.status, 201, "{}", response.body);
+        let data: serde_json::Value = common::data(&response);
+        data["id"].as_str().unwrap().to_string()
+    };
+    let home_asset = upload(&owner, "p-home");
+    let start_asset = upload(&owner, "p-start");
+    let legacy = ImageAsset {
+        id: "legacy-icon".into(),
+        name: "Legacy icon".into(),
+        mime: "image/svg+xml".into(),
+        data: "PHN2Zz48L3N2Zz4=".into(),
+        width: 16,
+        height: 16,
+        kind: ImageAssetKind::WorkspaceIcon,
+        page_id: None,
+        ..ImageAsset::default()
+    };
+    server.workspace.assets.push(legacy);
+    assert_eq!(
+        server
+            .workspace
+            .asset(&home_asset)
+            .and_then(|asset| asset.page_id.as_deref()),
+        Some("p-home")
+    );
+    assert_eq!(
+        server
+            .workspace
+            .asset(&start_asset)
+            .and_then(|asset| asset.page_id.as_deref()),
+        Some("p-start")
+    );
+
+    let mut read = |token: &str, path: &str| server.handle(&v2(token, Method::Get, path, None));
+    assert_eq!(
+        read(&guest, &format!("/api/v2/media/{home_asset}")).status,
+        200
+    );
+    assert_eq!(
+        read(&guest, &format!("/api/v2/media/{start_asset}")).status,
+        403
+    );
+    assert_eq!(read(&guest, "/api/v2/media/legacy-icon").status, 403);
+    assert_eq!(
+        read(&owner, &format!("/api/v2/media/{start_asset}")).status,
+        200
+    );
+    assert_eq!(read(&owner, "/api/v2/media/legacy-icon").status, 200);
+
+    let guest_workspace = read(&guest, "/api/v2/workspace");
+    assert_eq!(guest_workspace.status, 200);
+    let guest_workspace: Workspace = common::data(&guest_workspace);
+    let guest_assets: Vec<&str> = guest_workspace
+        .assets
+        .iter()
+        .map(|asset| asset.id.as_str())
+        .collect();
+    assert!(guest_assets.contains(&home_asset.as_str()));
+    assert!(!guest_assets.contains(&start_asset.as_str()));
+    assert!(!guest_assets.contains(&"legacy-icon"));
+
+    let owner_workspace = read(&owner, "/api/v2/workspace");
+    let owner_workspace: Workspace = common::data(&owner_workspace);
+    assert_eq!(owner_workspace.assets.len(), 3);
+    assert!(
+        owner_workspace
+            .assets
+            .iter()
+            .any(|asset| asset.id == "legacy-icon")
+    );
+
+    let mut guest_upload = v2(&guest, Method::Post, "/api/v2/media?page_id=p-home", None);
+    guest_upload.body_bytes = Some(svg.to_vec());
+    assert_eq!(server.handle(&guest_upload).status, 403);
+    let mut guest_unshared = v2(&guest, Method::Post, "/api/v2/media?page_id=p-start", None);
+    guest_unshared.body_bytes = Some(svg.to_vec());
+    assert_eq!(server.handle(&guest_unshared).status, 403);
 }
 
 #[test]

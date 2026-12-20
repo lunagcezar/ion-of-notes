@@ -19,6 +19,8 @@ struct MediaDescriptor {
     height: u32,
     size: usize,
     kind: ImageAssetKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page_id: Option<String>,
 }
 
 fn media_kind(value: &str) -> ImageAssetKind {
@@ -291,6 +293,13 @@ impl WorkspaceServer {
                 return Ok(None);
             }
             return match self.workspace.assets.iter().find(|asset| asset.id == id) {
+                Some(asset) if !self.can_read_asset(connection, asset) => fail(v2_error(
+                    403,
+                    CODE_RESTRICTED_RESOURCE,
+                    "read access to this asset's page is not allowed",
+                    request_id,
+                    None,
+                )),
                 Some(asset) => ok(json(200, Envelope::ok(asset.clone()))),
                 None => fail(v2_error(
                     404,
@@ -394,7 +403,7 @@ impl WorkspaceServer {
         let extension = media::extension_for_mime(mime);
         let kind = media_kind(&query_value(query, "kind"));
         let name = media::next_media_name(&self.workspace, page_opt, mime, &[]);
-        let asset = media::asset_from_image(name, kind, validated);
+        let asset = media::asset_from_image(name, kind, validated).with_page_id(page_opt);
         let descriptor = MediaDescriptor {
             id: asset.id.clone(),
             name: asset.name.clone(),
@@ -404,6 +413,7 @@ impl WorkspaceServer {
             height: asset.height,
             size,
             kind,
+            page_id: asset.page_id.clone(),
         };
         self.workspace.assets.push(asset);
         if let Err(error) = self.write(ChangeOp::Create, "__media__") {

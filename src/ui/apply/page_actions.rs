@@ -95,7 +95,8 @@ impl IonOfNotesApp {
                             &[],
                         );
                         let asset =
-                            image_asset::asset_from_image(name, ImageAssetKind::CustomEmoji, image);
+                            image_asset::asset_from_image(name, ImageAssetKind::CustomEmoji, image)
+                                .with_page_id(Some(&self.current_page));
                         let id = asset.id.clone();
                         self.workspace.upsert_asset(asset);
                         if let Some(page) = self.current_page_mut() {
@@ -507,7 +508,8 @@ impl IonOfNotesApp {
             image.mime,
             &[],
         );
-        let asset = image_asset::asset_from_image(name, ImageAssetKind::PageIcon, image);
+        let asset = image_asset::asset_from_image(name, ImageAssetKind::PageIcon, image)
+            .with_page_id(Some(&self.current_page));
         let id = asset.id.clone();
         self.workspace.upsert_asset(asset);
         if let Some(page) = self.current_page_mut() {
