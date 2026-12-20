@@ -4,10 +4,18 @@
 //! clipboard APIs are desktop-only for now; Android returns explicit empty/
 //! unavailable results instead of linking desktop-only crates.
 
+use crate::app::platform::Platform;
 use std::path::PathBuf;
+
+fn capabilities() -> crate::app::platform::PlatformCapabilities {
+    Platform::current().capabilities()
+}
 
 #[cfg(feature = "desktop")]
 pub(crate) fn pick_file(filters: &[(&str, &[&str])]) -> Option<PathBuf> {
+    if !capabilities().file_dialogs {
+        return None;
+    }
     let mut dialog = rfd::FileDialog::new();
     for (name, extensions) in filters {
         dialog = dialog.add_filter(*name, extensions);
@@ -22,6 +30,9 @@ pub(crate) fn pick_file(_filters: &[(&str, &[&str])]) -> Option<PathBuf> {
 
 #[cfg(feature = "desktop")]
 pub(crate) fn pick_files(filters: &[(&str, &[&str])]) -> Vec<PathBuf> {
+    if !capabilities().file_dialogs {
+        return Vec::new();
+    }
     let mut dialog = rfd::FileDialog::new();
     for (name, extensions) in filters {
         dialog = dialog.add_filter(*name, extensions);
@@ -36,6 +47,9 @@ pub(crate) fn pick_files(_filters: &[(&str, &[&str])]) -> Vec<PathBuf> {
 
 #[cfg(feature = "desktop")]
 pub(crate) fn pick_folder(title: &str) -> Option<PathBuf> {
+    if !capabilities().file_dialogs {
+        return None;
+    }
     rfd::FileDialog::new().set_title(title).pick_folder()
 }
 
@@ -46,6 +60,9 @@ pub(crate) fn pick_folder(_title: &str) -> Option<PathBuf> {
 
 #[cfg(feature = "desktop")]
 pub(crate) fn save_file(filters: &[(&str, &[&str])], default_name: &str) -> Option<PathBuf> {
+    if !capabilities().file_dialogs {
+        return None;
+    }
     let mut dialog = rfd::FileDialog::new();
     for (name, extensions) in filters {
         dialog = dialog.add_filter(*name, extensions);
@@ -60,6 +77,9 @@ pub(crate) fn save_file(_filters: &[(&str, &[&str])], _default_name: &str) -> Op
 
 /// Open a validated, locally staged video file with the OS media handler.
 pub(crate) fn open_video_file(path: &std::path::Path) -> Result<(), String> {
+    if !capabilities().external_video_player {
+        return Err(crate::i18n::t("video_player_unavailable"));
+    }
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -111,6 +131,9 @@ pub(crate) fn open_video_file(path: &std::path::Path) -> Result<(), String> {
 
 #[cfg(feature = "desktop")]
 pub(crate) fn clipboard_rgba() -> Result<Option<(usize, usize, Vec<u8>)>, String> {
+    if !capabilities().clipboard_images {
+        return Err("Clipboard image paste is not available on this target.".to_string());
+    }
     let mut clipboard =
         arboard::Clipboard::new().map_err(|error| format!("Clipboard unavailable: {error}"))?;
     match clipboard.get_image() {
@@ -127,6 +150,9 @@ pub(crate) fn clipboard_rgba() -> Result<Option<(usize, usize, Vec<u8>)>, String
 
 #[cfg(feature = "desktop")]
 pub(crate) fn clipboard_text() -> Option<String> {
+    if !capabilities().clipboard_text {
+        return None;
+    }
     let mut clipboard = arboard::Clipboard::new().ok()?;
     clipboard.get_text().ok()
 }

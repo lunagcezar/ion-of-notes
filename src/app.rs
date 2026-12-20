@@ -27,6 +27,7 @@ use std::sync::mpsc::Receiver;
 
 pub mod desktop_session;
 pub mod media_staging;
+pub mod platform;
 pub use desktop_session::transition_local_workspace;
 
 /// The desktop transport: local in-process server or remote HTTP/WebSocket.

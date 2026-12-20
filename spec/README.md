@@ -452,6 +452,7 @@ reports so a build is not mistaken for a verified runtime):
 | [393](spec-393-behavioral-client-ui-boundaries.md) | Behavioral client and UI boundaries | implemented | Detached remote helpers at the composition root and boundary regressions |
 | [394](spec-394-contextual-application-errors.md) | Contextual application error reporting | implemented | Backup/restore error phases and categories plus staging phase errors |
 | [395](spec-395-documentation-consistency.md) | Specification and architecture documentation consistency | implemented | Complete spec index, readiness vocabulary and docs drift regression |
+| [396](spec-396-android-emulator-smoke.md) | Automated Android emulator launch and smoke test | implemented | Headless emulator smoke script with logcat, screenshot and JSON evidence; runtime pending system image |
 
 ## 3. Work status
 

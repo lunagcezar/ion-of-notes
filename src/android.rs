@@ -11,9 +11,19 @@ use winit::platform::android::activity::AndroidApp;
 #[unsafe(no_mangle)]
 pub extern "C" fn android_main(app: AndroidApp) {
     if let Some(path) = app.internal_data_path() {
-        // SAFETY: called once at process start before worker threads are spawned.
-        unsafe {
-            std::env::set_var("ION_OF_NOTES_DATA_DIR", path);
+        match crate::app::platform::prepare_data_directory(&path) {
+            Ok(()) => {
+                // SAFETY: called once at process start before worker threads are spawned.
+                unsafe {
+                    std::env::set_var("ION_OF_NOTES_DATA_DIR", &path);
+                }
+            }
+            Err(error) => {
+                eprintln!(
+                    "ion-of-notes Android data directory {} is unavailable: {error}",
+                    path.display()
+                );
+            }
         }
     }
     let options = eframe::NativeOptions {

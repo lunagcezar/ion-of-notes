@@ -72,3 +72,19 @@ development setup).
 
 See `docs/adr-022-android-eframe-spike.md` for the original spike and the
 follow-up status.
+
+## Emulator smoke test (spec-396)
+
+```powershell
+pwsh -File scripts/smoke-android.ps1 -Avd ion-of-notes-smoke -TimeoutSeconds 180
+```
+
+The script builds the `x86_64` APK when missing, requires an installed SDK
+system image (it fails with the `sdkmanager` command when none is present),
+boots a headless emulator on a dedicated port, installs and launches the
+NativeActivity, waits for the process to stay alive, rejects `AndroidRuntime`
+or startup failures in logcat, captures the first frame with `screencap`, and
+writes `target/android/smoke/summary.json` plus emulator/logcat/screenshot
+evidence. It stops the emulator on every exit path. On the recorded host no
+system image is installed, so the script's prerequisite failure is the current
+evidence until an image is added; runtime verification remains pending.

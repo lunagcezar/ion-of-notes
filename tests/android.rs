@@ -1,0 +1,140 @@
+//! Android target, platform boundary and tablet verification tests.
+
+mod common;
+
+use ion_of_notes::app::platform::{
+    InputProfile, MIN_TOUCH_TARGET, Platform, prepare_data_directory, profile_paths,
+};
+
+#[test]
+fn android_smoke_script_requires_emulator_and_captures_evidence() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let script = std::fs::read_to_string(root.join("scripts/smoke-android.ps1")).unwrap();
+    for required in [
+        "Android SDK not found",
+        "No Android system image is installed",
+        "emulator.exe",
+        "wait-for-device",
+        "sys.boot_completed",
+        "adb",
+        "am start -W -n com.ionofnotes.app/android.app.NativeActivity",
+        "pidof com.ionofnotes.app",
+        "screencap",
+        "logcat",
+        "summary.json",
+        "emu kill",
+    ] {
+        assert!(
+            script.contains(required),
+            "smoke-android.ps1 is missing {required}"
+        );
+    }
+    let manifest = std::fs::read_to_string(root.join("android/AndroidManifest.xml")).unwrap();
+    assert!(manifest.contains("package=\"com.ionofnotes.app\""));
+    assert!(manifest.contains("android.app.NativeActivity"));
+    assert!(manifest.contains("sensorLandscape"));
+    let docs = std::fs::read_to_string(root.join("docs/android-build.md")).unwrap();
+    assert!(docs.contains("scripts/smoke-android.ps1"));
+    assert!(
+        docs.contains("Runtime verified") || docs.contains("runtime verification remains pending")
+    );
+}
+
+#[test]
+fn platform_capabilities_separate_desktop_and_android() {
+    let desktop = Platform::Desktop.capabilities();
+    assert!(desktop.file_dialogs);
+    assert!(desktop.clipboard_images);
+    assert!(desktop.clipboard_text);
+    assert!(desktop.external_video_player);
+    assert!(desktop.native_credential_store);
+    assert!(desktop.custom_window_chrome);
+    assert!(desktop.keyboard_shortcuts);
+    assert!(!desktop.touch_input);
+    assert!(!desktop.soft_keyboard);
+
+    let android = Platform::Android.capabilities();
+    assert!(!android.file_dialogs);
+    assert!(!android.clipboard_images);
+    assert!(!android.clipboard_text);
+    assert!(!android.external_video_player);
+    assert!(!android.native_credential_store);
+    assert!(!android.custom_window_chrome);
+    assert!(!android.keyboard_shortcuts);
+    assert!(android.touch_input);
+    assert!(android.soft_keyboard);
+
+    let input = InputProfile::for_platform(Platform::Android);
+    assert!(input.touch);
+    assert!(input.soft_keyboard);
+    assert!(!input.physical_keyboard);
+    assert!(!input.screen_reader);
+    assert_eq!(MIN_TOUCH_TARGET, 44.0);
+}
+
+#[test]
+fn application_data_directory_is_prepared_and_validated() {
+    let root = common::temp_dir("android-data-directory");
+    let data = root.join("app-data");
+    prepare_data_directory(&data).expect("create data directory");
+    assert!(data.is_dir());
+    prepare_data_directory(&data).expect("existing data directory is reusable");
+    let (workspace, collab) = profile_paths(&data);
+    assert!(workspace.ends_with("ion-of-notes/workspace.json"));
+    assert!(collab.ends_with("ion-of-notes/collab.json"));
+
+    let blocked = root.join("blocked-data");
+    std::fs::write(&blocked, b"not a directory").unwrap();
+    assert_eq!(
+        prepare_data_directory(&blocked).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+    #[cfg(unix)]
+    {
+        let target = root.join("real-data");
+        std::fs::create_dir_all(&target).unwrap();
+        let link = root.join("linked-data");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert_eq!(
+            prepare_data_directory(&link).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn android_profile_recovers_after_session_reopen() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::app::desktop_session::DesktopSession;
+    use ion_of_notes::model::PageDraft;
+
+    let root = common::temp_dir("android-profile-reopen");
+    prepare_data_directory(&root).expect("data directory");
+    let (workspace_path, collab_path) = profile_paths(&root);
+    let session = DesktopSession::new(workspace_path.clone(), collab_path.clone());
+    let mut local = session.open_local();
+    assert!(local.error.is_none());
+    let page = local
+        .client
+        .create_page_v2(&PageDraft {
+            title: "Tablet recovery note".into(),
+            icon: "T".into(),
+            parent: None,
+        })
+        .expect("create page");
+    if let DesktopApi::Local(server) = local.client.api_mut() {
+        server.flush_persistence().expect("flush local profile");
+    }
+    let page_id = page.id.clone();
+    drop(local);
+
+    let reopened = DesktopSession::new(workspace_path, collab_path).open_local();
+    assert!(reopened.error.is_none());
+    let restored = reopened
+        .workspace
+        .page(&page_id)
+        .expect("page persisted across reopen");
+    assert_eq!(restored.title, "Tablet recovery note");
+    std::fs::remove_dir_all(root).unwrap();
+}

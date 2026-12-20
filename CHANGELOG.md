@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 396: Add the automated Android emulator smoke script with logcat, first-frame screenshot and JSON evidence capture, plus shared platform data-directory boundaries.
+
 - Spec 395: Reconcile the specification index and architecture tree, define the shared readiness vocabulary and enforce documentation consistency in the docs suite.
 
 - Spec 394: Retain operation, phase, category and source in backup/restore and media staging errors while preserving I/O error kinds.
