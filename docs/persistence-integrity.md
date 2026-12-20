@@ -38,6 +38,12 @@ the load returns an error instead of seeding a new workspace over it. JSON
 files cannot commit two documents atomically; JSON mode is a local
 single-process mode. Use SQLite for multi-user or remote deployments.
 
+The multi-process crash test releases independently started SQLite writers in
+shared rounds after both have loaded the workspace. It captures child exits,
+last completed phases and persistence errors. After interruption it reopens
+SQLite, checks database integrity and verifies that the saved revision and
+page title belong to one acknowledged writer (spec-425).
+
 ### 2.1 Local background writes (spec-183)
 
 The desktop app enables one bounded background persistence worker for its

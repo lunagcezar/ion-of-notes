@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 425: Coordinate concurrent SQLite writer crash tests in shared write rounds, capture child process failures and verify database integrity after interruption.
+
 - Spec 424: Preserve interrupted cluster resets until authoritative reload and realtime resynchronization complete, then resume from the saved sequence.
 
 - Spec 423: Advance the cluster consumer cursor after applying each envelope so a failed effect is retried in order.

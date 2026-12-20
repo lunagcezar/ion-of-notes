@@ -481,6 +481,7 @@ reports so a build is not mistaken for a verified runtime):
 | [422](spec-422-ordered-cluster-publication-retry.md) | Ordered cluster publication retry | implemented | Retain the entire unpublished suffix and preserve arrival order |
 | [423](spec-423-cluster-event-acknowledgment.md) | Acknowledge applied cluster events | implemented | Keep failed effects retryable and preserve the applied prefix |
 | [424](spec-424-cluster-reset-recovery.md) | Resume interrupted cluster reset recovery | implemented | Retain pending resets until authoritative reload and realtime resync |
+| [425](spec-425-concurrent-writer-coordination.md) | Coordinate concurrent SQLite writer smoke tests | implemented | Deterministic writer rounds, child diagnostics and crash recovery assertions |
 
 ## 3. Work status
 
