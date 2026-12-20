@@ -182,6 +182,98 @@ fn desktop_ui_literals_have_explicit_keys_in_all_locales() {
 }
 
 #[test]
+fn account_and_notification_settings_copy_is_localized_and_catalogued() {
+    let _guard = LOCALE.lock().unwrap_or_else(|error| error.into_inner());
+    let en = keys("locales/en.yml");
+    let pt = keys("locales/pt-BR.yml");
+    let eo = keys("locales/eo.yml");
+    let mut copies = Vec::new();
+    for path in [
+        "src/ui/dialogs/settings_pages/account.rs",
+        "src/ui/dialogs/settings_pages/notifications.rs",
+    ] {
+        let source = std::fs::read_to_string(path).unwrap();
+        let mut remaining = Vec::new();
+        let bytes = source.as_bytes();
+        let mut index = 0usize;
+        while index < bytes.len() {
+            if bytes[index] != b'"' {
+                index += 1;
+                continue;
+            }
+            let start = index;
+            index += 1;
+            let mut literal = String::new();
+            while index < bytes.len() {
+                if bytes[index] == b'\\' && index + 1 < bytes.len() {
+                    literal.push(bytes[index + 1] as char);
+                    index += 2;
+                } else if bytes[index] == b'"' {
+                    index += 1;
+                    break;
+                } else {
+                    literal.push(bytes[index] as char);
+                    index += 1;
+                }
+            }
+            if source[..start].trim_end().ends_with("ui_text(") {
+                copies.push((path, literal));
+            } else {
+                remaining.push(literal);
+            }
+        }
+        for technical in remaining {
+            assert!(
+                matches!(
+                    technical.as_str(),
+                    "" | "profile"
+                        | "change_profile_photo"
+                        | "email"
+                        | "delete_account"
+                        | "devices"
+                        | "user_id"
+                        | "confirm_account_deletion"
+                        | "email_digest"
+                        | "email_page_updates"
+                        | "email_delivery"
+                        | "email_test"
+                        | "push_comments"
+                        | "in_app"
+                        | "test_notification"
+                        | "email_activity"
+                ),
+                "{path}: raw UI copy literal remains: {technical:?}"
+            );
+        }
+    }
+    assert!(copies.len() >= 30, "expected settings copy literals");
+    for (path, literal) in &copies {
+        let normalized = literal
+            .split(|ch: char| !ch.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join("_")
+            .to_ascii_lowercase();
+        let key = format!("ui_{normalized}");
+        for (locale, catalog) in [("en", &en), ("pt-BR", &pt), ("eo", &eo)] {
+            assert!(
+                catalog.contains(&key),
+                "{path}: missing {locale} key {key} for {literal:?}"
+            );
+        }
+        for locale in ["pt-BR", "eo"] {
+            i18n::set_locale(locale);
+            assert_ne!(
+                i18n::ui_text(literal),
+                *literal,
+                "{locale}: {literal:?} stayed English"
+            );
+        }
+    }
+    i18n::set_locale("en");
+}
+
+#[test]
 fn sidebar_menu_terms_exist_and_translate_in_all_locales() {
     let _guard = LOCALE.lock().unwrap();
     let en = keys("locales/en.yml");

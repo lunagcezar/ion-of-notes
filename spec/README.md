@@ -498,7 +498,7 @@ reports so a build is not mistaken for a verified runtime):
 | [439](spec-439-cluster-websocket-authorization.md) | Authorize WebSocket CRDT operations after shared reload | implemented | Lease-protected reload precedes WS CRDT authorization and token sync |
 | [440](spec-440-pre-auth-upload-buffering.md) | Bound binary upload buffering before authentication | implemented | Pre-body binary upload preflight, single-charge budget reuse and borrowed video validation |
 | [441](spec-441-local-desktop-backend-choice.md) | Honest local-desktop database backend resolution | implemented | Explicit local backend paths enforced; legacy/default selection preserved |
-| [442](spec-442-settings-localization.md) | Localize Account and Notifications settings | plan | Ninth-review R9-06 |
+| [442](spec-442-settings-localization.md) | Localize Account and Notifications settings | implemented | All settings copy uses ui_text with en/pt-BR/eo keys and literal guard |
 | [443](spec-443-eighth-review-ledger.md) | Record the eighth- and ninth-review ledgers | plan | Ninth-review R9-07 |
 
 ## 3. Work status

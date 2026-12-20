@@ -22,5 +22,10 @@ using `ui_text`, producing mixed-language UI.
 
 ## Plan
 
-- [ ] Route all Account/Notifications strings through `ui_text`.
-- [ ] Add translations and regression coverage.
+- [x] Route all Account/Notifications strings through `ui_text`.
+- [x] Add translations and regression coverage.
+
+## Verification
+
+- Green, `cargo test --locked --no-default-features --test i18n` and `cargo test --locked --features desktop --test ui personal_settings_center_actions_and_space_the_profile_form`.
+- Account and Notifications settings copy, status messages, modal text and button labels now pass through `crate::i18n::ui_text`; English, pt-BR and eo catalogs contain all new keys. Tests verify every literal in the two modules is localized or a technical row/control id and that all translations differ from English.

@@ -12,6 +12,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Spec 439. Revalidate clustered WebSocket CRDT authorization after shared reload and event catch-up under the workspace lease.
 - Spec 440. Preflight binary uploads before reading the body, reuse the charged rate budget and validate video containers from borrowed bytes.
 - Spec 441. Make local-desktop SQLite/JSON backend selection explicit and fail closed on missing `--database` or conflicting declarations.
+- Spec 442. Localize Account and Notifications settings copy, status messages and confirmation modal across English, pt-BR and Esperanto.
 - Spec 435. Keep swipes available for document scrolling without starting mouse-style cross-block selection.
 - Spec 434. Use OpenGL ES for Android rendering and verify that a locally edited page survives an emulator restart.
 - Spec 433. Capture the populated native video dialog in each supported locale.

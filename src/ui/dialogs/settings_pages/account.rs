@@ -95,19 +95,20 @@ pub(in crate::ui::dialogs) fn render_account(
                         let avatar =
                             egui::Rect::from_center_size(center, egui::Vec2::splat(SPACE_46));
                         paint_avatar(account, ui.painter(), avatar, &profile.name, palette);
+                        let change_photo = crate::i18n::ui_text("Change profile photo");
                         let action = ui
                             .interact(
                                 avatar,
                                 ui.scope_id().with("change_profile_photo"),
                                 egui::Sense::click(),
                             )
-                            .on_hover_text("Change profile photo")
+                            .on_hover_text(&change_photo)
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         action.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::Role::Button,
                                 ui.is_enabled(),
-                                "Change profile photo",
+                                change_photo.clone(),
                             )
                         });
                         if action.hovered() || action.has_focus() {
@@ -143,25 +144,28 @@ pub(in crate::ui::dialogs) fn render_account(
                 }
                 "email" => {
                     let email = if profile.email.is_empty() {
-                        "Local profile"
+                        crate::i18n::ui_text("Local profile")
                     } else {
-                        &profile.email
+                        profile.email.clone()
                     };
-                    setting_row(ui, row.title, email, palette, |_| ());
+                    setting_row(ui, row.title, &email, palette, |_| ());
                 }
                 "delete_account" => {
                     let description = if profile.can_delete {
-                        row.description
+                        crate::i18n::ui_text(row.description)
                     } else if profile.email.is_empty() {
-                        "Sign in to manage a server account."
+                        crate::i18n::ui_text("Sign in to manage a server account.")
                     } else {
-                        "This owner account administers the workspace."
+                        crate::i18n::ui_text("This owner account administers the workspace.")
                     };
-                    setting_row(ui, row.title, description, palette, |ui| {
+                    setting_row(ui, row.title, &description, palette, |ui| {
                         if ui
                             .add_enabled(
                                 profile.can_delete,
-                                Button::new(RichText::new("Delete account…").color(palette.danger)),
+                                Button::new(
+                                    RichText::new(crate::i18n::ui_text("Delete account…"))
+                                        .color(palette.danger),
+                                ),
                             )
                             .clicked()
                         {
@@ -171,11 +175,11 @@ pub(in crate::ui::dialogs) fn render_account(
                 }
                 "devices" => {
                     let description = if profile.sessions.is_empty() {
-                        "You are using the local workspace."
+                        crate::i18n::ui_text("You are using the local workspace.")
                     } else {
-                        row.description
+                        crate::i18n::ui_text(row.description)
                     };
-                    setting_row(ui, row.title, description, palette, |ui| {
+                    setting_row(ui, row.title, &description, palette, |ui| {
                         if profile.sessions.iter().any(|session| !session.current)
                             && crate::ui::widgets::action_button(
                                 ui,
@@ -191,15 +195,15 @@ pub(in crate::ui::dialogs) fn render_account(
                     });
                     for session in &profile.sessions {
                         let title = if session.current {
-                            "This device"
+                            crate::i18n::ui_text("This device")
                         } else {
-                            "Other session"
+                            crate::i18n::ui_text("Other session")
                         };
                         let signed_in_at = crate::ui::format::format_timestamp(
                             &session.signed_in_at,
                             crate::model::TimeFormat::Hour24,
                         );
-                        setting_row(ui, title, &signed_in_at, palette, |ui| {
+                        setting_row(ui, &title, &signed_in_at, palette, |ui| {
                             if !session.current
                                 && crate::ui::widgets::action_button(
                                     ui,
@@ -262,9 +266,9 @@ pub(in crate::ui::dialogs) fn render_account_confirmation(
             ui.vertical_centered(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(SPACE_24), egui::Sense::hover());
             draw_error(ui.painter(), rect, palette.danger);
-            ui.heading("Permanently delete your account?");
+            ui.heading(crate::i18n::ui_text("Permanently delete your account?"));
             ui.add_space(SPACE_8);
-            ui.label("You will lose access to your workspace and be signed out on every device. This action is permanent.");
+            ui.label(crate::i18n::ui_text("You will lose access to your workspace and be signed out on every device. This action is permanent."));
         });
             ui.add_space(SPACE_12);
             egui::Frame::NONE
@@ -275,12 +279,12 @@ pub(in crate::ui::dialogs) fn render_account_confirmation(
                     ui.label(RichText::new(workspace).strong());
                     ui.colored_label(
                         palette.muted,
-                        "Workspace access ends when your account is deleted",
+                        crate::i18n::ui_text("Workspace access ends when your account is deleted"),
                     );
                 });
             ui.add_space(SPACE_16);
             ui.add_enabled_ui(!account.busy, |ui| {
-                ui.label("Enter your email address to confirm");
+                ui.label(crate::i18n::ui_text("Enter your email address to confirm"));
                 let mut email = account.confirmation.clone();
                 if ui
                     .add(
@@ -297,9 +301,11 @@ pub(in crate::ui::dialogs) fn render_account_confirmation(
                 }
                 ui.add_space(SPACE_16);
                 let confirmed = email.trim().eq_ignore_ascii_case(&profile.email);
-                let delete = Button::new(RichText::new("Delete my account").color(Color32::WHITE))
-                    .fill(palette.danger)
-                    .min_size(egui::vec2(ui.available_width(), SPACE_32));
+                let delete = Button::new(
+                    RichText::new(crate::i18n::ui_text("Delete my account")).color(Color32::WHITE),
+                )
+                .fill(palette.danger)
+                .min_size(egui::vec2(ui.available_width(), SPACE_32));
                 if ui.add_enabled(confirmed, delete).clicked() {
                     commands.push(Command::Account(AccountAction::Delete(email)));
                 }
