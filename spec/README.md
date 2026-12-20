@@ -465,6 +465,19 @@ reports so a build is not mistaken for a verified runtime):
 | [406](spec-406-cross-instance-auth-consistency.md) | Cross-instance authorization and session consistency | implemented | Shared session/access reload and auth invalidation events across nodes |
 | [407](spec-407-two-node-integration-harness.md) | Two-node integration and interruption harness | implemented | HTTP/WebSocket reconnect, shared media and node interruption regressions |
 | [408](spec-408-multi-node-operations.md) | Multi-node operational documentation and recovery | implemented | Operations/recovery guide with honest pending external runtime/operational gates |
+| [409](spec-409-container-upload-persistence.md) | Persist uploads under the container data root | plan | Seventh-review R7-01 |
+| [410](spec-410-production-backup-and-compose-rehearsal.md) | Complete production backup profile and Compose recovery rehearsal | plan | Seventh-review R7-02 |
+| [411](spec-411-real-sized-video-upload-limits.md) | Real-sized media upload limits and binary request pipeline | plan | Seventh-review R7-03 |
+| [412](spec-412-local-video-playback-session-identity.md) | Safe local video playback session identity | plan | Seventh-review R7-04 |
+| [413](spec-413-cluster-fail-closed-crdt.md) | Fail-closed cluster state, events and CRDT consistency | plan | Seventh-review R7-05 |
+| [414](spec-414-deployment-adapter-validation.md) | Deployment validation tied to actual adapter selection | plan | Seventh-review R7-06 |
+| [415](spec-415-deterministic-close-flush-test.md) | Deterministic close-flush regression | plan | Seventh-review R7-07 |
+| [416](spec-416-page-scoped-image-assets.md) | Page-scoped image asset authorization | plan | Seventh-review R7-08 |
+| [417](spec-417-credential-fallback-honesty.md) | Honest credential fallback and temporary sweep | plan | Seventh-review R7-09 |
+| [418](spec-418-async-account-mutations-boundary.md) | Asynchronous remote account mutations and semantic boundary checks | plan | Seventh-review R7-10 |
+| [419](spec-419-environment-aware-benchmarks.md) | Environment-aware benchmark comparison and bytes regression | plan | Seventh-review R7-11 |
+| [420](spec-420-architecture-documentation-inventory.md) | Architecture and documentation inventory consistency | plan | Seventh-review R7-12 |
+| [421](spec-421-bundle-publication-hardening.md) | Hardened workspace bundle publication and authenticity boundary | plan | Seventh-review R7-13 |
 
 ## 3. Work status
 
