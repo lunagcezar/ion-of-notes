@@ -55,16 +55,47 @@ fn capture_native_desktop_visual_matrix() {
         ("en", "customize-sidebar"),
         ("pt-BR", "settings-people"),
         ("en", "settings-server"),
+        ("en", "workspace"),
+        ("en", "video-viewer"),
+        ("pt-BR", "video-viewer"),
+        ("eo", "video-viewer"),
         #[cfg(debug_assertions)]
         ("eo", "component-gallery"),
     ] {
         let name = format!("{locale}-{surface}");
         let profile = common::temp_dir(&name);
         let png = output.join(format!("{name}.png"));
+        let data = profile.join("ion-of-notes");
+        if matches!(surface, "workspace" | "video-viewer") {
+            let mut workspace = ion_of_notes::model::Workspace::seed("Visual matrix");
+            workspace
+                .file_uploads
+                .push(ion_of_notes::model::FileUpload {
+                    object: "file_upload".into(),
+                    id: "visual-matrix-video".into(),
+                    created_time: "2026-12-19T00:00:00Z".into(),
+                    last_edited_time: "2026-12-19T00:00:00Z".into(),
+                    expiry_time: None,
+                    status: ion_of_notes::model::UploadStatus::Uploaded,
+                    filename: Some("Workspace tour.mp4".into()),
+                    content_type: Some("video/mp4".into()),
+                    content_length: Some(1_200_000),
+                    upload_url: None,
+                    complete_url: None,
+                    created_by: None,
+                    page_id: Some("p-home".into()),
+                });
+            std::fs::create_dir_all(&data).unwrap();
+            std::fs::write(
+                data.join("workspace.json"),
+                serde_json::to_vec(&workspace).unwrap(),
+            )
+            .unwrap();
+        }
         let mut child = Command::new(env!("CARGO_BIN_EXE_ion-of-notes"))
             .args(["--screenshot"])
             .arg(&png)
-            .env("LOCALAPPDATA", &profile)
+            .env("ION_OF_NOTES_DATA_DIR", &profile)
             .env("ION_OF_NOTES_SHOW", surface)
             .env("ION_OF_NOTES_LOCALE", locale)
             .spawn()
@@ -95,11 +126,28 @@ fn capture_native_desktop_visual_matrix() {
                 >= 100,
             "{name} is blank"
         );
-        let data = profile.join("ion-of-notes");
         for name in ["workspace.json", "workspaces.json", "collab.json"] {
             common::remove(&data.join(name));
         }
         let _ = std::fs::remove_dir_all(data);
         let _ = std::fs::remove_dir_all(profile);
     }
+
+    let workspace = image::open(output.join("en-workspace.png"))
+        .unwrap()
+        .to_rgb8();
+    let viewer = image::open(output.join("en-video-viewer.png"))
+        .unwrap()
+        .to_rgb8();
+    assert_eq!(workspace.dimensions(), viewer.dimensions());
+    assert!(
+        workspace
+            .pixels()
+            .zip(viewer.pixels())
+            .filter(|(before, after)| before != after)
+            .take(1_000)
+            .count()
+            >= 1_000,
+        "opening the native video viewer did not change the capture"
+    );
 }

@@ -38,6 +38,5 @@ list card styling, and formats several media failures directly in English.
 - Green, `cargo test --locked --test ui --test i18n video_viewer_` — both passed.
 - Green, `cargo fmt --check` and
   `cargo test --locked --test ui --test fidelity --test screenshot video_viewer_`.
-- Runtime checks still pending: the native desktop dialog was not exercised
-  through a real native screenshot capture in this session; the interaction
-  coverage relies on the UI regression suite and shared metrics.
+- The follow-up [spec 433](spec-433-native-video-viewer-capture.md) captured
+  the populated dialog in all three supported locales on the native desktop.

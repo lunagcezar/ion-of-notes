@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 433. Capture the populated native video dialog in each supported locale.
 - Spec 432: Rebuild embedded translations when a supported catalog changes without a Rust source edit.
 
 - Spec 431: Preserve typed cluster failures and recover malformed events by reloading authoritative state before consuming later events.

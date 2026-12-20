@@ -407,6 +407,11 @@ impl IonOfNotesApp {
         );
         app.desktop_session = desktop_session;
         app.first_run_setup = first_run_setup;
+        if app.screenshot.is_some()
+            && std::env::var("ION_OF_NOTES_SHOW").as_deref() == Ok("video-viewer")
+        {
+            app.open_video_viewer();
+        }
         app
     }
 

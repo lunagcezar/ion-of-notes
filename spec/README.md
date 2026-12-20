@@ -489,6 +489,7 @@ reports so a build is not mistaken for a verified runtime):
 | [430](spec-430-cluster-coordination-services.md) | Separate cluster coordination responsibilities | implemented | Dedicated delivery, consumption and reset modules with a server integration |
 | [431](spec-431-typed-cluster-recovery-failures.md) | Classify cluster failures by recovery action | implemented | Preserve failure causes and recover an invalid event through an explicit resync |
 | [432](spec-432-incremental-locale-catalogs.md) | Track incremental locale catalogs | implemented | Rebuild embedded translations after a catalog-only edit |
+| [433](spec-433-native-video-viewer-capture.md) | Capture the native video dialog | implemented | Run the localized desktop visual matrix against a seeded video |
 
 ## 3. Work status
 
