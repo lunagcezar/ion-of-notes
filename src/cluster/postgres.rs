@@ -40,6 +40,65 @@ pub(crate) fn db_now_ms<C: postgres::GenericClient>(client: &mut C) -> io::Resul
     Ok(from_i64(row.get(0)))
 }
 
+fn is_postgres_deadline_error(error: &postgres::Error) -> bool {
+    matches!(error.code().map(|code| code.code()), Some("55P03" | "57014"))
+}
+
+fn map_acquire_db_error(error: postgres::Error) -> io::Error {
+    if is_postgres_deadline_error(&error) {
+        io::Error::new(
+            io::ErrorKind::TimedOut,
+            "workspace revision lease timed out",
+        )
+    } else {
+        io::Error::other(error)
+    }
+}
+
+/// Apply the caller's remaining monotonic acquisition budget to every lock
+/// wait and statement inside this transaction. PostgreSQL interprets bare
+/// integer `SET` values as milliseconds.
+fn apply_acquire_deadline(
+    transaction: &mut postgres::Transaction<'_>,
+    deadline: Instant,
+) -> io::Result<()> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "workspace revision lease timed out",
+        ));
+    }
+    let millis = remaining
+        .as_millis()
+        .max(1)
+        .min(i64::MAX as u128) as i64;
+    transaction
+        .batch_execute(&format!(
+            "SET LOCAL lock_timeout = {millis}; SET LOCAL statement_timeout = {millis};"
+        ))
+        .map_err(map_acquire_db_error)
+}
+
+/// Best-effort bounded cleanup of an ownership row after a timed-out acquire.
+/// It never waits for pool capacity and caps its own database waits so a
+/// failed acquisition still respects its caller-facing deadline.
+fn cleanup_acquired_lease(client: &mut Client, workspace_id: &str, node_id: &str, token: &str) {
+    let Ok(mut transaction) = client.transaction() else {
+        return;
+    };
+    let _ = transaction.batch_execute(
+        "SET LOCAL lock_timeout = 10; SET LOCAL statement_timeout = 25;",
+    );
+    let _ = transaction.execute(
+        "UPDATE cluster_workspace_leases
+         SET owner = '', token = '', expires_at_ms = 0
+         WHERE workspace_id = $1 AND owner = $2 AND token = $3",
+        &[&workspace_id, &node_id, &token],
+    );
+    let _ = transaction.commit();
+}
+
 fn configured_lease_ttl_ms() -> u64 {
     std::env::var("ION_OF_NOTES_CLUSTER_LEASE_TTL_MS")
         .ok()
@@ -276,7 +335,10 @@ impl RevisionCoordinator for PostgresSharedAdapters {
             }
             let token = uuid::Uuid::new_v4().to_string();
             let mut client = self.pool.checkout_before(deadline)?;
-            let mut transaction = client.transaction().map_err(io::Error::other)?;
+            let mut transaction = client
+                .transaction()
+                .map_err(map_acquire_db_error)?;
+            apply_acquire_deadline(&mut transaction, deadline)?;
             if !Self::try_advisory_lock(&mut transaction, workspace_id)? {
                 drop(transaction);
                 drop(client);
@@ -290,6 +352,10 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                 std::thread::sleep(remaining.min(Duration::from_millis(10)));
                 continue;
             }
+            // Reset the statement/lock timeout immediately before the blocking
+            // row lock so the full row wait cannot exceed the caller budget
+            // (spec 490).
+            apply_acquire_deadline(&mut transaction, deadline)?;
             let ttl = self.lease_ttl_ms;
             let existing = transaction
                 .query_opt(
@@ -297,7 +363,7 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                      FROM cluster_workspace_leases WHERE workspace_id = $1 FOR UPDATE",
                     &[&workspace_id],
                 )
-                .map_err(io::Error::other)?;
+                .map_err(map_acquire_db_error)?;
             // Evaluate the authoritative time after acquiring the lease-row
             // lock: a row-lock wait may outlive a previously read timestamp
             // and must not return an already-expired lease (spec 488).
@@ -311,7 +377,7 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                              VALUES ($1, $2, $3, $4, 0)",
                             &[&workspace_id, &node_id, &token, &to_i64(now + ttl)],
                         )
-                        .map_err(io::Error::other)?;
+                        .map_err(map_acquire_db_error)?;
                     0
                 }
                 Some(row) => {
@@ -337,10 +403,10 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                                     &to_i64(now.saturating_add(ttl)),
                                 ],
                             )
-                            .map_err(io::Error::other)?;
+                            .map_err(map_acquire_db_error)?;
                         revision
                     } else {
-                        transaction.rollback().map_err(io::Error::other)?;
+                        drop(transaction);
                         drop(client);
                         let remaining = deadline.saturating_duration_since(Instant::now());
                         if remaining.is_zero() {
@@ -355,22 +421,26 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                 }
             };
             if Instant::now() >= deadline {
-                transaction.rollback().map_err(io::Error::other)?;
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "workspace revision lease timed out",
                 ));
             }
-            transaction.commit().map_err(io::Error::other)?;
-            if Instant::now() >= deadline {
-                if let Ok(mut cleanup) = self.pool.checkout() {
-                    let _ = cleanup.execute(
-                        "UPDATE cluster_workspace_leases
-                         SET owner = '', token = '', expires_at_ms = 0
-                         WHERE workspace_id = $1 AND owner = $2 AND token = $3",
-                        &[&workspace_id, &node_id, &token],
+            apply_acquire_deadline(&mut transaction, deadline)?;
+            if let Err(error) = transaction.commit() {
+                let error = map_acquire_db_error(error);
+                if error.kind() == io::ErrorKind::TimedOut {
+                    cleanup_acquired_lease(
+                        &mut client,
+                        workspace_id,
+                        node_id,
+                        &token,
                     );
                 }
+                return Err(error);
+            }
+            if Instant::now() >= deadline {
+                cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "workspace revision lease timed out",

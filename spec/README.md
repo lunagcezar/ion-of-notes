@@ -548,6 +548,7 @@ reports so a build is not mistaken for a verified runtime):
 | [487](spec-487-atomic-same-lease-revisions.md) | Serialize expected-revision checks within one PostgreSQL lease | implemented | Workspace/collab revision rows locked in order; conflicting workspace and collaboration-only writes reject the loser |
 | [488](spec-488-lease-expiry-after-lock.md) | Evaluate workspace lease expiry after row-lock waits | implemented | Post-lock database time used for expiry; held-row contention returns a usable lease |
 | [489](spec-489-worker-expiry-after-lock.md) | Evaluate PostgreSQL worker ownership times after row-lock waits | implemented | Claim/renew lock row then read DB clock; blocked renewal returns None and claim returns valid fresh lease |
+| [490](spec-490-acquisition-deadline-bounds.md) | Bound all PostgreSQL lease acquisition stages by caller deadline | implemented | Deadline-aware pool factory, transaction lock/statement timeouts mapped to TimedOut, bounded cleanup; row-lock timeout test |
 
 ## 3. Work status
 

@@ -1789,6 +1789,64 @@ fn postgres_lease_expiry_is_evaluated_after_row_lock_wait() {
 }
 
 #[test]
+fn postgres_lease_acquisition_bounds_row_lock_waits_to_deadline() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_lease_ttl(Duration::from_secs(30));
+    let seed = adapters
+        .acquire("ws-deadline-row", "node-seed", Duration::from_millis(100))
+        .unwrap();
+    drop(seed);
+
+    let mut blocker = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut lock = blocker.transaction().unwrap();
+    lock.query_one(
+        "SELECT 1 FROM cluster_workspace_leases
+         WHERE workspace_id = $1 FOR UPDATE",
+        &[&"ws-deadline-row"],
+    )
+    .unwrap();
+    let started = Instant::now();
+    let error = adapters
+        .acquire("ws-deadline-row", "node-a", Duration::from_millis(100))
+        .unwrap_err();
+    let elapsed = started.elapsed();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(
+        elapsed >= Duration::from_millis(70),
+        "acquisition returned before its timeout budget: {elapsed:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(300),
+        "row-lock contention exceeded the acquisition deadline: {elapsed:?}"
+    );
+    lock.rollback().unwrap();
+
+    let owner: String = blocker
+        .query_one(
+            "SELECT owner FROM cluster_workspace_leases WHERE workspace_id = $1",
+            &[&"ws-deadline-row"],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        owner.is_empty(),
+        "timed-out acquisition must not leave ownership behind: {owner:?}"
+    );
+    let lease = adapters
+        .acquire("ws-deadline-row", "node-a", Duration::from_millis(500))
+        .unwrap();
+    adapters
+        .commit_lease(&lease, 0)
+        .expect("acquisition after contention must return a usable lease");
+    drop(lease);
+}
+
+#[test]
 fn postgres_worker_ownership_times_are_evaluated_after_row_lock_waits() {
     let Some(url) = common::postgres_test_url() else {
         return;

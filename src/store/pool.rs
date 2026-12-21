@@ -10,7 +10,7 @@ use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-type Factory<T> = Box<dyn Fn() -> io::Result<T> + Send + Sync>;
+type Factory<T> = Box<dyn Fn(Duration) -> io::Result<T> + Send + Sync>;
 type Validator<T> = Box<dyn Fn(&T) -> bool + Send + Sync>;
 
 struct State<T> {
@@ -55,6 +55,27 @@ impl<T> Pool<T> {
         F: Fn() -> io::Result<T> + Send + Sync + 'static,
         V: Fn(&T) -> bool + Send + Sync + 'static,
     {
+        Self::with_deadline_factory(
+            max,
+            timeout,
+            move |_| factory(),
+            validator,
+        )
+    }
+
+    /// Build a pool whose factory receives the remaining caller budget for
+    /// connection creation. Factories such as network clients can apply this
+    /// budget to connect/read/write timeouts instead of using a fixed timeout.
+    pub fn with_deadline_factory<F, V>(
+        max: usize,
+        timeout: Duration,
+        factory: F,
+        validator: V,
+    ) -> Arc<Self>
+    where
+        F: Fn(Duration) -> io::Result<T> + Send + Sync + 'static,
+        V: Fn(&T) -> bool + Send + Sync + 'static,
+    {
         Arc::new(Self {
             state: Mutex::new(State {
                 idle: Vec::new(),
@@ -66,6 +87,31 @@ impl<T> Pool<T> {
             max: max.max(1),
             timeout,
         })
+    }
+
+    /// Check out an idle value without waiting or creating a new value.
+    pub fn try_checkout(&self) -> io::Result<Pooled<'_, T>> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("connection pool poisoned"))?;
+        while let Some(value) = state.idle.pop() {
+            let valid = self
+                .validator
+                .as_ref()
+                .is_none_or(|validate| validate(&value));
+            if valid {
+                return Ok(Pooled {
+                    pool: self,
+                    value: Some(value),
+                });
+            }
+            state.created = state.created.saturating_sub(1);
+        }
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "connection pool acquire timed out",
+        ))
     }
 
     /// Check out a value, creating one if below the cap or waiting for a
@@ -109,7 +155,18 @@ impl<T> Pool<T> {
             if state.created < self.max {
                 state.created += 1;
                 drop(state);
-                return match (self.factory)() {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    if let Ok(mut state) = self.state.lock() {
+                        state.created = state.created.saturating_sub(1);
+                        self.ready.notify_one();
+                    }
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "connection pool acquire timed out",
+                    ));
+                }
+                return match (self.factory)(remaining) {
                     Ok(value) => {
                         if Instant::now() >= deadline {
                             drop(value);
