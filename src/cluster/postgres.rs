@@ -290,7 +290,6 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                 std::thread::sleep(remaining.min(Duration::from_millis(10)));
                 continue;
             }
-            let now = db_now_ms(&mut transaction)?;
             let ttl = self.lease_ttl_ms;
             let existing = transaction
                 .query_opt(
@@ -299,6 +298,10 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                     &[&workspace_id],
                 )
                 .map_err(io::Error::other)?;
+            // Evaluate the authoritative time after acquiring the lease-row
+            // lock: a row-lock wait may outlive a previously read timestamp
+            // and must not return an already-expired lease (spec 488).
+            let now = db_now_ms(&mut transaction)?;
             let revision = match existing {
                 None => {
                     transaction

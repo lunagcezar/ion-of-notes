@@ -1728,6 +1728,67 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
 }
 
 #[test]
+fn postgres_lease_expiry_is_evaluated_after_row_lock_wait() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_lease_ttl(Duration::from_millis(300));
+    // Create the lease row that will be held by an external transaction.
+    let initial = adapters
+        .acquire("ws-row-wait", "node-a", Duration::from_millis(100))
+        .unwrap();
+    drop(initial);
+
+    let mut blocker = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut lock = blocker.transaction().unwrap();
+    lock.query_one(
+        "SELECT 1 FROM cluster_workspace_leases
+         WHERE workspace_id = $1 FOR UPDATE",
+        &[&"ws-row-wait"],
+    )
+    .unwrap();
+    let acquire_adapters = adapters.clone();
+    let thread = std::thread::spawn(move || {
+        acquire_adapters.acquire("ws-row-wait", "node-a", Duration::from_secs(2))
+    });
+    // Hold the row longer than the lease TTL.
+    std::thread::sleep(Duration::from_millis(550));
+    lock.commit().unwrap();
+    let lease = thread.join().unwrap().expect("acquire succeeds within caller timeout");
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let db_now: i64 = monitor
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    let expires: i64 = monitor
+        .query_one(
+            "SELECT expires_at_ms FROM cluster_workspace_leases
+             WHERE workspace_id = $1",
+            &[&"ws-row-wait"],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        expires > db_now,
+        "acquire returned an already-expired lease: expires {expires}, db now {db_now}"
+    );
+    assert!(
+        expires <= db_now + 400,
+        "lease expiry must be based on fresh post-lock database time: expires {expires}, db now {db_now}"
+    );
+    adapters
+        .commit_lease(&lease, 0)
+        .expect("returned lease must be usable for commit");
+    drop(lease);
+}
+
+#[test]
 fn postgres_same_lease_conflicting_writes_are_serialized() {
     let Some(url) = common::postgres_test_url() else {
         return;

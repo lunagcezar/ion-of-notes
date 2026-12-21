@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 488. Evaluate PostgreSQL workspace lease expiry with database time read after acquiring the lease-row lock; add row-lock contention regression.
+
 - Spec 487. Lock authoritative PostgreSQL revision rows before validating expected revisions so concurrent writes sharing one lease token cannot both commit; add workspace and collaboration-only serialization regressions.
 
 - Spec 486. Separate PostgreSQL initialization locking from a fresh repeatable-read startup snapshot so concurrent startup against active mutations returns one committed workspace/collaboration pair.

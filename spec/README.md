@@ -546,6 +546,7 @@ reports so a build is not mistaken for a verified runtime):
 | [485](spec-485-legacy-publication-identity-recovery.md) | Recover legacy and mixed-version PostgreSQL publication identities | implemented | Schema v9 backfill + runtime discovery; server request recovery and evicted-event policy tests |
 | [486](spec-486-coherent-startup-snapshots.md) | Coherent startup snapshots during active PostgreSQL mutations | implemented | Two-phase seed lock + fresh repeatable-read startup read; blocked-writer active-mutation test |
 | [487](spec-487-atomic-same-lease-revisions.md) | Serialize expected-revision checks within one PostgreSQL lease | implemented | Workspace/collab revision rows locked in order; conflicting workspace and collaboration-only writes reject the loser |
+| [488](spec-488-lease-expiry-after-lock.md) | Evaluate workspace lease expiry after row-lock waits | implemented | Post-lock database time used for expiry; held-row contention returns a usable lease |
 
 ## 3. Work status
 
