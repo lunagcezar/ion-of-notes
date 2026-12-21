@@ -1726,3 +1726,300 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
 
     client.batch_execute(TRUNCATE).unwrap();
 }
+
+#[test]
+fn postgres_same_lease_conflicting_writes_are_serialized() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::seed("same lease");
+    workspace.version = 10;
+    workspace.page_mut("p-home").unwrap().title = "Base".into();
+    let mut collab = CollabState::new();
+    collab.version = 4;
+    let owner = collab.members[0].clone();
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let store_a = PostgresStore::open(&url).unwrap();
+    let store_b = PostgresStore::open(&url).unwrap();
+    let adapters =
+        PostgresSharedAdapters::from_store(&store_a).with_lease_ttl(Duration::from_secs(5));
+    let workspace_id = workspace.settings.id.clone();
+    let lease = adapters
+        .acquire(&workspace_id, "node-a", Duration::from_millis(500))
+        .unwrap();
+    let context = ClusterWriteContext {
+        workspace_id: workspace_id.clone(),
+        node_id: "node-a".into(),
+        lease_token: lease.token().to_string(),
+        expected_workspace_revision: 10,
+        expected_collaboration_revision: 4,
+    };
+
+    let mut blocker = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut lock = blocker.transaction().unwrap();
+    lock.query_one(
+        "SELECT 1 FROM workspace_meta WHERE id = 1 FOR UPDATE",
+        &[],
+    )
+    .unwrap();
+    let mut threads = Vec::new();
+    for (label, title, publication, mutation) in [
+        ("A", "Title A", "pub-a", "mut-a"),
+        ("B", "Title B", "pub-b", "mut-b"),
+    ] {
+        let store = if label == "A" {
+            store_a.clone()
+        } else {
+            store_b.clone()
+        };
+        let context = context.clone();
+        let workspace_id = workspace_id.clone();
+        let mut candidate = workspace.clone();
+        candidate.version = 11;
+        candidate.page_mut("p-home").unwrap().title = title.into();
+        let collab = collab.clone();
+        let outcome = ClusterMutationOutcome {
+            identity: ClusterMutationIdentity {
+                id: mutation.into(),
+                member_id: owner.id.clone(),
+                fingerprint: label.into(),
+            },
+            workspace_revision: 11,
+            collaboration_revision: 4,
+        };
+        threads.push(std::thread::spawn(move || {
+            let record = ClusterPublication {
+                id: publication.into(),
+                event: access_event("node-a", &format!("publication {label}")),
+            };
+            let result = store.persist_cluster_documents_fenced(
+                &context,
+                &workspace_id,
+                Some(&candidate),
+                &collab,
+                &record,
+                Some(&outcome),
+                &ClusterCrdtChanges::default(),
+            );
+            (label, result)
+        }));
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let waiting: i64 = monitor
+            .query_one(
+                "SELECT COUNT(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'
+                   AND query LIKE '%workspace_meta%'",
+                &[],
+            )
+            .unwrap()
+            .get(0);
+        if waiting >= 2 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "conflicting writers did not serialize on the authoritative row"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    lock.commit().unwrap();
+    let results: Vec<_> = threads.into_iter().map(|thread| thread.join().unwrap()).collect();
+    let accepted: Vec<_> = results.iter().filter(|(_, result)| result.is_ok()).collect();
+    let rejected: Vec<_> = results
+        .iter()
+        .filter(|(_, result)| result.is_err())
+        .collect();
+    assert_eq!(accepted.len(), 1, "results: {results:?}");
+    assert_eq!(rejected.len(), 1, "results: {results:?}");
+    assert_eq!(
+        rejected[0].1.as_ref().unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    let winner = accepted[0].0;
+    let loser = rejected[0].0;
+    let accepted_title = format!("Title {winner}");
+    let final_workspace = store_b.load_workspace().unwrap().unwrap();
+    assert_eq!(final_workspace.version, 11);
+    assert_eq!(
+        final_workspace.page("p-home").unwrap().title,
+        accepted_title
+    );
+    let pending = store_b
+        .pending_cluster_publications(&workspace_id, 10)
+        .unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].id, format!("pub-{}", winner.to_lowercase()));
+    assert!(
+        store_b
+            .cluster_mutation_outcome(
+                &workspace_id,
+                &owner.id,
+                &format!("mut-{}", winner.to_lowercase())
+            )
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        store_b
+            .cluster_mutation_outcome(
+                &workspace_id,
+                &owner.id,
+                &format!("mut-{}", loser.to_lowercase())
+            )
+            .unwrap()
+            .is_none(),
+        "rejected write must not leave a mutation outcome"
+    );
+
+    // Sequential operations under the same lease continue to succeed with
+    // their updated expected revisions.
+    let context = ClusterWriteContext {
+        expected_workspace_revision: 11,
+        expected_collaboration_revision: 4,
+        ..context.clone()
+    };
+    let mut sequential = final_workspace.clone();
+    sequential.version = 12;
+    sequential.page_mut("p-home").unwrap().title = "Sequential".into();
+    store_a
+        .persist_cluster_documents_fenced(
+            &context,
+            &workspace_id,
+            Some(&sequential),
+            &collab,
+            &ClusterPublication {
+                id: "pub-sequential".into(),
+                event: access_event("node-a", "sequential"),
+            },
+            None,
+            &ClusterCrdtChanges::default(),
+        )
+        .unwrap();
+
+    // Collaboration-only writes sharing the expected revisions also serialize;
+    // the rejected write leaves neither its publication nor mutation outcome.
+    let context = ClusterWriteContext {
+        expected_workspace_revision: 12,
+        expected_collaboration_revision: 4,
+        ..context.clone()
+    };
+    let mut lock = blocker.transaction().unwrap();
+    lock.query_one(
+        "SELECT 1 FROM workspace_meta WHERE id = 1 FOR UPDATE",
+        &[],
+    )
+    .unwrap();
+    let mut threads = Vec::new();
+    for (label, publication, mutation) in [
+        ("A", "collab-pub-a", "collab-mut-a"),
+        ("B", "collab-pub-b", "collab-mut-b"),
+    ] {
+        let store = if label == "A" {
+            store_a.clone()
+        } else {
+            store_b.clone()
+        };
+        let context = context.clone();
+        let workspace_id = workspace_id.clone();
+        let mut candidate = collab.clone();
+        candidate.version = 5;
+        candidate.members[0].name = format!("Collaborator {label}");
+        let outcome = ClusterMutationOutcome {
+            identity: ClusterMutationIdentity {
+                id: mutation.into(),
+                member_id: owner.id.clone(),
+                fingerprint: label.into(),
+            },
+            workspace_revision: 12,
+            collaboration_revision: 5,
+        };
+        threads.push(std::thread::spawn(move || {
+            let record = ClusterPublication {
+                id: publication.into(),
+                event: access_event("node-a", &format!("collab {label}")),
+            };
+            let result = store.persist_cluster_documents_fenced(
+                &context,
+                &workspace_id,
+                None,
+                &candidate,
+                &record,
+                Some(&outcome),
+                &ClusterCrdtChanges::default(),
+            );
+            (label, result)
+        }));
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let waiting: i64 = monitor
+            .query_one(
+                "SELECT COUNT(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'
+                   AND query LIKE '%workspace_meta%'",
+                &[],
+            )
+            .unwrap()
+            .get(0);
+        if waiting >= 2 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "collab-only writers did not serialize on the authoritative row"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    lock.commit().unwrap();
+    let results: Vec<_> = threads.into_iter().map(|thread| thread.join().unwrap()).collect();
+    let accepted: Vec<_> = results.iter().filter(|(_, result)| result.is_ok()).collect();
+    let rejected: Vec<_> = results
+        .iter()
+        .filter(|(_, result)| result.is_err())
+        .collect();
+    assert_eq!(accepted.len(), 1, "results: {results:?}");
+    assert_eq!(rejected.len(), 1, "results: {results:?}");
+    let winner = accepted[0].0;
+    let loser = rejected[0].0;
+    let final_collab = store_b.load_collab().unwrap().unwrap();
+    assert_eq!(final_collab.version, 5);
+    assert_eq!(
+        final_collab.members[0].name,
+        format!("Collaborator {winner}")
+    );
+    let pending: Vec<String> = store_b
+        .pending_cluster_publications(&workspace_id, 20)
+        .unwrap()
+        .into_iter()
+        .map(|record| record.id)
+        .collect();
+    assert!(pending.contains(&"pub-sequential".to_string()));
+    assert!(pending.contains(&format!("collab-pub-{}", winner.to_lowercase())));
+    assert!(!pending.contains(&format!("collab-pub-{}", loser.to_lowercase())));
+    assert!(
+        store_b
+            .cluster_mutation_outcome(
+                &workspace_id,
+                &owner.id,
+                &format!("collab-mut-{}", winner.to_lowercase())
+            )
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        store_b
+            .cluster_mutation_outcome(
+                &workspace_id,
+                &owner.id,
+                &format!("collab-mut-{}", loser.to_lowercase())
+            )
+            .unwrap()
+            .is_none()
+    );
+    drop(lease);
+}

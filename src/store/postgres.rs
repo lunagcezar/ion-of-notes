@@ -799,23 +799,27 @@ fn validate_cluster_write_start(
             "cluster write lease is expired or owned by another fencing token",
         ));
     }
+    // Lock both authoritative revision rows in a fixed order before checking
+    // expected revisions. Concurrent writers sharing one lease then serialize
+    // here, and the second observes the first commit and is rejected instead
+    // of both accepting conflicting documents (spec 487 / R14-03).
     let workspace_revision: u64 = transaction
         .query_opt(
-            "SELECT COALESCE((json::jsonb->>'version')::bigint, 0)
-             FROM workspace_meta WHERE id = 1",
+            "SELECT (json::jsonb->>'version')::bigint
+             FROM workspace_meta WHERE id = 1 FOR UPDATE",
             &[],
         )
         .map_err(io::Error::other)?
-        .map(|row| u64::try_from(row.get::<_, i64>(0)).unwrap_or(0))
+        .map(|row| u64::try_from(row.get::<_, Option<i64>>(0).unwrap_or(0)).unwrap_or(0))
         .unwrap_or(0);
     let collaboration_revision: u64 = transaction
         .query_opt(
-            "SELECT COALESCE((json::jsonb->>'version')::bigint, 0)
-             FROM collab WHERE id = 1",
+            "SELECT (json::jsonb->>'version')::bigint
+             FROM collab WHERE id = 1 FOR UPDATE",
             &[],
         )
         .map_err(io::Error::other)?
-        .map(|row| u64::try_from(row.get::<_, i64>(0)).unwrap_or(0))
+        .map(|row| u64::try_from(row.get::<_, Option<i64>>(0).unwrap_or(0)).unwrap_or(0))
         .unwrap_or(0);
     if workspace_revision != context.expected_workspace_revision
         || collaboration_revision != context.expected_collaboration_revision
