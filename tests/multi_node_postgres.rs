@@ -658,7 +658,7 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
              DROP FUNCTION IF EXISTS cluster_content_size_bytes();
              ALTER TABLE cluster_content_objects DROP COLUMN IF EXISTS size_bytes;
              DROP TABLE IF EXISTS cluster_event_publications;
-             DELETE FROM schema_migrations WHERE version IN (7, 8)",
+             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10)",
         )
         .unwrap();
     client
@@ -675,7 +675,7 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 9);
+    assert_eq!(version, 10);
     let identities: i64 = client
         .query_one(
             "SELECT COUNT(*) FROM information_schema.tables
@@ -1751,7 +1751,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .batch_execute("DROP TABLE cluster_event_publications")
         .unwrap();
     client
-        .execute("DELETE FROM schema_migrations WHERE version IN (8, 9)", &[])
+        .execute("DELETE FROM schema_migrations WHERE version IN (8, 9, 10)", &[])
         .unwrap();
     client
         .execute(
@@ -1783,7 +1783,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 9);
+    assert_eq!(version, 10);
     let mapped: i64 = client
         .query_one(
             "SELECT seq FROM cluster_event_publications
@@ -2057,6 +2057,89 @@ fn postgres_subscription_reset_requires_gap_and_delivers_current_cursor_events()
         vec![7]
     );
     let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
+fn postgres_publication_identity_retention_is_bounded_and_protects_pending() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_event_capacity(1)
+        .with_publication_retention(Duration::from_millis(30));
+    let record = |id: &str| ClusterPublication {
+        id: id.into(),
+        event: access_event("node-a", id),
+    };
+    assert_eq!(
+        adapters.publish_record("ws-retain", &record("pending")).unwrap(),
+        1
+    );
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[
+                &"ws-retain",
+                &"pending",
+                &serde_json::to_string(&record("pending").event).unwrap(),
+            ],
+        )
+        .unwrap();
+    assert_eq!(
+        adapters.publish_record("ws-retain", &record("expired")).unwrap(),
+        2
+    );
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(
+        adapters.publish_record("ws-retain", &record("fresh")).unwrap(),
+        3
+    );
+    let identities: Vec<String> = client
+        .query(
+            "SELECT publication_id FROM cluster_event_publications
+             WHERE workspace_id = $1 ORDER BY seq",
+            &[&"ws-retain"],
+        )
+        .unwrap()
+        .into_iter()
+        .map(|row| row.get(0))
+        .collect();
+    assert_eq!(
+        identities,
+        vec!["pending".to_string(), "fresh".to_string()],
+        "expired identity pruned; pending publication identity retained"
+    );
+    client
+        .execute(
+            "DELETE FROM cluster_publications WHERE workspace_id = $1 AND publication_id = $2",
+            &[&"ws-retain", &"pending"],
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(
+        adapters.publish_record("ws-retain", &record("fresh2")).unwrap(),
+        4
+    );
+    let identities: Vec<String> = client
+        .query(
+            "SELECT publication_id FROM cluster_event_publications
+             WHERE workspace_id = $1 ORDER BY seq",
+            &[&"ws-retain"],
+        )
+        .unwrap()
+        .into_iter()
+        .map(|row| row.get(0))
+        .collect();
+    assert_eq!(
+        identities,
+        vec!["fresh2".to_string()],
+        "acknowledged identities expire after the retention horizon"
+    );
     client.batch_execute(TRUNCATE).unwrap();
 }
 

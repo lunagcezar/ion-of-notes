@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 494. Bound publication identity retention with schema v10 timestamps, a 7-day configurable horizon, pending-publication protection in PostgreSQL, in-memory time/count bounds, ADR-026, and retention tests.
+
 - Spec 493. Carry explicit page/block write scopes into PostgreSQL cluster persistence so ordinary page and block edits update only affected rows instead of scanning and serializing the complete workspace; add scope timestamp-preservation regression.
 
 - Spec 492. Make PostgreSQL subscription reset tests deterministic via explicit known cursors, covering gapped reset/resume and current-cursor deliveries without timing assumptions.

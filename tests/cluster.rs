@@ -3656,3 +3656,50 @@ async fn websocket_crdt_respects_lease_and_revoked_sessions() {
     assert!(closed, "revoked session socket must close");
     handle.abort();
 }
+
+#[test]
+fn in_memory_publication_identities_are_bounded_by_time_and_count() {
+    let event = |reason: &str| ClusterEvent::AccessChanged {
+        node_id: "node-a".into(),
+        reason: reason.into(),
+    };
+    let record = |id: &str| ClusterPublication {
+        id: id.into(),
+        event: event(id),
+    };
+
+    let bus = InMemoryEventBus::new(4)
+        .with_publication_retention(Duration::from_millis(1))
+        .with_publication_identity_limit(16);
+    assert_eq!(bus.publish_record("ws-retain", &record("old")).unwrap(), 1);
+    std::thread::sleep(Duration::from_millis(5));
+    assert_eq!(bus.publish_record("ws-retain", &record("trigger")).unwrap(), 2);
+    assert_eq!(
+        bus.publish_record("ws-retain", &record("old")).unwrap(),
+        3,
+        "expired identity must be treated as a new publication"
+    );
+
+    let limited = InMemoryEventBus::new(4)
+        .with_publication_retention(Duration::from_secs(3600))
+        .with_publication_identity_limit(2);
+    assert_eq!(limited.publish_record("ws-limit", &record("a")).unwrap(), 1);
+    assert_eq!(limited.publish_record("ws-limit", &record("b")).unwrap(), 2);
+    assert_eq!(limited.publish_record("ws-limit", &record("c")).unwrap(), 3);
+    assert_eq!(limited.publish_record("ws-limit", &record("d")).unwrap(), 4);
+    assert_eq!(
+        limited.publish_record("ws-limit", &record("a")).unwrap(),
+        5,
+        "identity limit must evict the oldest mapping"
+    );
+    assert_eq!(
+        limited.publish_record("ws-limit", &record("d")).unwrap(),
+        4,
+        "newest identity remains deduplicated"
+    );
+    assert_eq!(
+        limited.publish_record("ws-limit", &record("c")).unwrap(),
+        6,
+        "identity evicted by the bounded map is treated as a new publication"
+    );
+}

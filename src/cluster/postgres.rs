@@ -20,6 +20,7 @@ use tokio::sync::broadcast;
 
 const DEFAULT_EVENT_CAPACITY: usize = 512;
 const DEFAULT_LEASE_TTL_MS: u64 = 60_000;
+const DEFAULT_PUBLICATION_RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 const SUBSCRIBE_POLL: Duration = Duration::from_millis(50);
 
 fn to_i64(value: u64) -> i64 {
@@ -106,6 +107,13 @@ fn configured_lease_ttl_ms() -> u64 {
         .unwrap_or(DEFAULT_LEASE_TTL_MS)
 }
 
+fn configured_publication_retention_ms() -> u64 {
+    std::env::var("ION_OF_NOTES_CLUSTER_PUBLICATION_RETENTION_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(DEFAULT_PUBLICATION_RETENTION_MS)
+}
+
 /// Shared PostgreSQL adapter implementing every multi-node coordination port.
 #[derive(Clone)]
 pub struct PostgresSharedAdapters {
@@ -113,6 +121,7 @@ pub struct PostgresSharedAdapters {
     lease_ttl_ms: u64,
     event_capacity: usize,
     subscribe_poll: Duration,
+    publication_retention_ms: u64,
 }
 
 impl PostgresSharedAdapters {
@@ -123,6 +132,7 @@ impl PostgresSharedAdapters {
             lease_ttl_ms: configured_lease_ttl_ms(),
             event_capacity: DEFAULT_EVENT_CAPACITY,
             subscribe_poll: SUBSCRIBE_POLL,
+            publication_retention_ms: configured_publication_retention_ms(),
         }
     }
 
@@ -135,6 +145,14 @@ impl PostgresSharedAdapters {
     /// Override the retained event log length (tests and tuning).
     pub fn with_event_capacity(mut self, capacity: usize) -> Self {
         self.event_capacity = capacity.max(1);
+        self
+    }
+
+    /// Override how long durable publication identities remain retryable after
+    /// acknowledgement (unless a matching pending publication still exists).
+    pub fn with_publication_retention(mut self, retention: Duration) -> Self {
+        self.publication_retention_ms =
+            retention.as_millis().min(u64::MAX as u128) as u64;
         self
     }
 
@@ -274,8 +292,9 @@ impl PostgresSharedAdapters {
                 transaction
                     .execute(
                         "INSERT INTO cluster_event_publications
-                            (workspace_id, publication_id, seq)
-                         VALUES ($1, $2, $3)
+                            (workspace_id, publication_id, seq, recorded_at_ms)
+                         VALUES ($1, $2, $3,
+                            (extract(epoch FROM clock_timestamp()) * 1000)::bigint)
                          ON CONFLICT (workspace_id, publication_id) DO NOTHING",
                         &[&workspace_id, &id, &to_i64(seq)],
                     )
@@ -301,8 +320,10 @@ impl PostgresSharedAdapters {
         if let Some(id) = publication_id {
             transaction
                 .execute(
-                    "INSERT INTO cluster_event_publications (workspace_id, publication_id, seq)
-                     VALUES ($1, $2, $3)",
+                    "INSERT INTO cluster_event_publications
+                        (workspace_id, publication_id, seq, recorded_at_ms)
+                     VALUES ($1, $2, $3,
+                        (extract(epoch FROM clock_timestamp()) * 1000)::bigint)",
                     &[&workspace_id, &id, &to_i64(seq)],
                 )
                 .map_err(io::Error::other)?;
@@ -319,6 +340,21 @@ impl PostgresSharedAdapters {
             .execute(
                 "DELETE FROM cluster_events WHERE workspace_id = $1 AND seq <= $2",
                 &[&workspace_id, &cutoff],
+            )
+            .map_err(io::Error::other)?;
+        let now_ms = db_now_ms(&mut transaction)?;
+        let retention_cutoff = now_ms.saturating_sub(self.publication_retention_ms);
+        transaction
+            .execute(
+                "DELETE FROM cluster_event_publications p
+                 WHERE p.workspace_id = $1
+                   AND p.recorded_at_ms < $2
+                   AND NOT EXISTS (
+                       SELECT 1 FROM cluster_publications c
+                       WHERE c.workspace_id = p.workspace_id
+                         AND c.publication_id = p.publication_id
+                   )",
+                &[&workspace_id, &to_i64(retention_cutoff)],
             )
             .map_err(io::Error::other)?;
         transaction.commit().map_err(io::Error::other)?;

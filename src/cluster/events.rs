@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
+
+const DEFAULT_PUBLICATION_RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// One generation replacement update carried with a clustered REST change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,7 +125,7 @@ struct WorkspaceLog {
     next_seq: u64,
     earliest_seq: u64,
     log: VecDeque<EventEnvelope>,
-    publications: BTreeMap<String, u64>,
+    publications: BTreeMap<String, (u64, Instant)>,
     senders: Vec<broadcast::Sender<ClusterSubscriptionEvent>>,
 }
 
@@ -141,14 +144,49 @@ impl WorkspaceLog {
 #[derive(Clone)]
 pub struct InMemoryEventBus {
     capacity: usize,
+    publication_retention: Duration,
+    publication_identity_limit: usize,
     logs: Arc<Mutex<BTreeMap<String, WorkspaceLog>>>,
 }
 
 impl InMemoryEventBus {
     pub fn new(capacity: usize) -> Self {
+        let capacity = capacity.max(1);
         Self {
-            capacity: capacity.max(1),
+            capacity,
+            publication_retention: DEFAULT_PUBLICATION_RETENTION,
+            publication_identity_limit: capacity.saturating_mul(16).max(1024),
             logs: Arc::new(Mutex::new(BTreeMap::new())),
+        }
+    }
+
+    /// Override how long in-memory publication identities remain retryable.
+    pub fn with_publication_retention(mut self, retention: Duration) -> Self {
+        self.publication_retention = retention;
+        self
+    }
+
+    /// Bound the number of retained in-memory publication identities.
+    pub fn with_publication_identity_limit(mut self, limit: usize) -> Self {
+        self.publication_identity_limit = limit.max(1);
+        self
+    }
+
+    fn prune_publications(&self, log: &mut WorkspaceLog) {
+        let now = Instant::now();
+        log.publications.retain(|_, (_, recorded)| {
+            now.saturating_duration_since(*recorded) <= self.publication_retention
+        });
+        while log.publications.len() > self.publication_identity_limit {
+            let Some(oldest) = log
+                .publications
+                .iter()
+                .min_by_key(|(_, (seq, _))| *seq)
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            log.publications.remove(&oldest);
         }
     }
 
@@ -165,15 +203,29 @@ impl InMemoryEventBus {
         let log = logs
             .entry(workspace_id.to_string())
             .or_insert_with(WorkspaceLog::new);
+        self.prune_publications(log);
         if let Some(id) = &publication_id
-            && let Some(seq) = log.publications.get(id)
+            && let Some((seq, _)) = log.publications.get(id)
         {
             return Ok(*seq);
         }
         let seq = log.next_seq;
         log.next_seq = log.next_seq.saturating_add(1);
         if let Some(id) = &publication_id {
-            log.publications.insert(id.clone(), seq);
+            log.publications.insert(id.clone(), (seq, Instant::now()));
+            // Bound immediately after insertion so the limit is never exceeded
+            // between publications.
+            while log.publications.len() > self.publication_identity_limit {
+                let Some(oldest) = log
+                    .publications
+                    .iter()
+                    .min_by_key(|(_, (seq, _))| *seq)
+                    .map(|(id, _)| id.clone())
+                else {
+                    break;
+                };
+                log.publications.remove(&oldest);
+            }
         }
         let envelope = EventEnvelope {
             seq,

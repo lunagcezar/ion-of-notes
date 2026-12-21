@@ -114,7 +114,7 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 9i32;
+    let latest = 10i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -328,6 +328,28 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
                 &[
                     &9i32,
                     &"backfill legacy cluster publication identities",
+                    &now_iso(),
+                ],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 10 {
+        transaction
+            .batch_execute(
+                "ALTER TABLE cluster_event_publications
+                    ADD COLUMN IF NOT EXISTS recorded_at_ms BIGINT NOT NULL DEFAULT 0;
+                 UPDATE cluster_event_publications
+                 SET recorded_at_ms = (extract(epoch FROM clock_timestamp()) * 1000)::bigint
+                 WHERE recorded_at_ms = 0",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[
+                    &10i32,
+                    &"bounded cluster publication identity retention",
                     &now_iso(),
                 ],
             )

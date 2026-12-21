@@ -552,6 +552,7 @@ reports so a build is not mistaken for a verified runtime):
 | [491](spec-491-deterministic-remote-departure-clock.md) | Deterministic remote departure clock and pending-reason diagnostics | implemented | Explicit test clock, near/past-deadline and repeated close/disconnect tests, DeparturePendingReason diagnostics |
 | [492](spec-492-deterministic-subscription-reset-tests.md) | Deterministic PostgreSQL subscription reset tests | implemented | Explicit-cursor subscribe_from, gapped reset/resume and current-cursor no-reset tests; shared adapter reset regression made race-free |
 | [493](spec-493-scoped-postgres-cluster-writes.md) | Scoped PostgreSQL cluster persistence for ordinary page/block edits | implemented | ClusterWriteScope page/block paths update only affected rows; timestamp-preservation test |
+| [494](spec-494-publication-identity-retention.md) | Bounded publication identity retention and pending protection | implemented | Schema v10 timestamps, pending-aware PostgreSQL pruning, in-memory time/count bounds, ADR-026 |
 
 ## 3. Work status
 
