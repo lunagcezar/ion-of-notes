@@ -310,6 +310,16 @@ behavior is added to other composite menus.
 | R10-04 | Background digest, browser-push cleanup and webhook writers bypassed workspace leases/reload and digest/push workers lacked fencing | Fixed | [Spec 447](../spec/spec-447-cluster-background-writers.md) | `tests/cluster.rs` stale-node digest claim preserves concurrent removal/share and single delivery; worker lease owner/release assertions; failed removal keeps auth session | External PostgreSQL/Redis cluster deployment remains an opt-in operational gate. |
 | R10-05 | Settings switches exposed raw English accessible names and descriptions were translated twice | Fixed | [Spec 448](../spec/spec-448-settings-switch-accessibility.md) | `tests/visual_matrix.rs` localized switch labels in en/pt-BR/eo; `tests/i18n.rs` single-boundary source-key catalog tests | Other composite controls should keep accessible labels localized as they are added. |
 
+## Eleventh comprehensive review (R11-01 through R11-05)
+
+| ID | Finding | Status | Spec | Evidence | Residual risk |
+| --- | --- | --- | --- | --- | --- |
+| R11-01 | A peer dropped CRDT history when a remote REST change carried no reseed update because the origin never seeded the page | Fixed | [Spec 450](../spec/spec-450-remote-missing-reseed-fallback.md) | `tests/cluster.rs` origin-without-document REST PATCH and full Replace baseline-client convergence | Clients holding stale pre-generation documents still reload the page rather than merging indefinitely offline state. |
+| R11-02 | Independent cluster reset reseeds reused deterministic client ids with HashMap-ordered map deletion operations | Fixed | [Spec 451](../spec/spec-451-deterministic-cluster-reset-reseed.md) | `tests/cluster.rs` rich two-node event-log reset state-vector/baseline convergence and divergent-history id separation | Reset coordination remains snapshot-based across nodes rather than a single broadcast replacement. |
+| R11-03 | Existing WebSockets retained Member capabilities after demotion to Guest | Fixed | [Spec 452](../spec/spec-452-websocket-capability-refresh.md) | `tests/realtime.rs` live Member-to-Guest demotion over an existing socket rejects CRDT update and HTTP write | Existing sockets stay open for permitted read/comment traffic after demotion. |
+| R11-04 | Clustered manual webhook retry nested a second workspace lease and silently skipped retries | Fixed | [Spec 453](../spec/spec-453-webhook-retry-nested-lease.md) | `tests/cluster.rs` clustered POST retry updates response and durable delivery timestamp | Direct standalone callers still use the background guard. |
+| R11-05 | Auth deletion failure after roster removal left an unrecoverable orphan account | Fixed | [Spec 454](../spec/spec-454-orphan-auth-account-recovery.md) | `tests/auth.rs` fail-once delete_account, old-session denial, re-invite reconciliation and login | Operators still see the original 500 to retry cleanup if reconciliation is never used. |
+
 ## Consolidated findings ledger
 
 Historical findings are not silently pending after completion and completed
@@ -327,6 +337,7 @@ items keep their residual limitations visible.
 | 8 | 2026-12-19 at `b12b2df` | R8-01 through R8-07 | fixed and verified | specs 422-436 | Production PostgreSQL/Redis cluster rehearsal and Android physical-device checks remain pending. |
 | 9 | 2026-12-20 | R9-01 through R9-07 | fixed | specs 437-443 | Incremental localization and production multi-node operational gates remain tracked. |
 | 10 | 2026-12-20 | R10-01 through R10-05 | fixed | specs 444-449 | Stale client CRDT reload guidance and external multi-node operational rehearsal remain documented limitations. |
+| 11 | 2026-12-20 | R11-01 through R11-05 | fixed | specs 450-455 | Snapshot-based reset coordination and external multi-node operational rehearsal remain documented limitations. |
 
 ### Fourth review at 808b987 (specs 277-290)
 

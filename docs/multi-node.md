@@ -69,8 +69,10 @@ Attach a `ClusterWiring` to each `WorkspaceServer` with:
   catching-up node applies CRDT transitions in event order before later
   `CrdtUpdate` events. When the origin has no document for a page, a peer with
   an existing document falls back to a local history-preserving reseed from
-  the latest snapshot. The local realtime hub is fed from the bus by the
-  bridge.
+  the latest snapshot. Reset recovery emits sorted map operations with a
+  canonical old-state fingerprint in generation ids, keeping identical
+  histories convergent while assigning divergent histories distinct ids. The
+  local realtime hub is fed from the bus by the bridge.
 - `WorkerCoordinator`: expiring generation-fenced job leases (`claim`, `renew`,
   `release`, `owner`). The webhook worker claims `webhooks:<workspace>` before
   flushing/sending and renews before applying results; stale results are

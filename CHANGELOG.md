@@ -25,6 +25,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Spec 452. Refresh existing WebSocket connection capabilities after role changes so demoted Members lose CRDT update rights immediately.
 - Spec 453. Remove the nested workspace lease on clustered webhook retry requests so manual retries persist updated delivery attempts.
 - Spec 454. Reconcile orphan auth accounts on re-invitation or registration after membership-removal auth cleanup failure and clear old sessions.
+- Spec 455. Record the eleventh-review R11 ledger and reconcile current status through 455 with derived docs checks.
 - Spec 435. Keep swipes available for document scrolling without starting mouse-style cross-block selection.
 - Spec 434. Use OpenGL ES for Android rendering and verify that a locally edited page survives an emulator restart.
 - Spec 433. Capture the populated native video dialog in each supported locale.

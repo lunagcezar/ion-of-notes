@@ -481,6 +481,33 @@ fn eighth_and_ninth_review_ledgers_match_implemented_specs() {
             443 + number
         );
     }
+    for number in 1..=5 {
+        let id = format!("R11-{number:02}");
+        let line = review
+            .lines()
+            .find(|line| line.trim_start().starts_with(&format!("| {id} |")))
+            .unwrap_or_else(|| panic!("review-response.md is missing {id}"));
+        let mut numbers = Vec::new();
+        let mut rest = line;
+        while let Some((_, after)) = rest.split_once("../spec/spec-") {
+            let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+            if let Ok(spec) = digits.parse::<u32>() {
+                numbers.push(spec);
+                assert_eq!(
+                    statuses.get(&spec).map(String::as_str),
+                    Some("implemented"),
+                    "{id} references spec {spec}, which is not implemented"
+                );
+            }
+            rest = after;
+        }
+        assert!(!numbers.is_empty(), "{id} must link its implementing spec");
+        assert!(
+            numbers.contains(&(449 + number)),
+            "{id} should reference spec {}",
+            449 + number
+        );
+    }
 }
 
 #[test]
