@@ -1006,6 +1006,7 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 | `cargo test --no-default-features --features postgres,redis --test postgres_store --test redis_limits --test multi_node_postgres -- --test-threads=1` | Opt-in PostgreSQL/Redis integration tests (need URLs) |
 | `pwsh -File scripts/smoke-external.ps1` | Starts disposable PostgreSQL/Redis containers, runs adapter tests and external image `/ready` smoke |
 | `pwsh -File scripts/smoke-multi-node.ps1` | Two-node container rehearsal: startup validation, cross-node data/CRDT/media, backup/restore, outages and rolling replacement |
+| `pwsh -File scripts/smoke-rolling-migration.ps1` | Cross-version v6→v7 rolling migration: previous image from git, mixed-version writes/media/CRDT and old-image schema guard |
 | `cargo test --all-targets --no-default-features` | Core integration tests (337, no desktop stack) |
 | `cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot` | Desktop UI tests (87) |
 | `cargo test --all-targets`               | All default-feature tests (424; the core-only seam test is skipped) |

@@ -99,7 +99,7 @@ flowchart TD
 | `tests/visual_matrix.rs` | 6 | headless layout, locale/scale, overlay resize, Escape focus, save failure and deep-tree regressions |
 | `tests/postgres_store.rs` | opt-in | PostgreSQL workspace/collab/auth round-trip |
 | `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit and health |
-| `tests/multi_node_postgres.rs` | opt-in | PostgreSQL shared lease/worker/event/content adapters and two-node REST/CRDT/media/restart flow |
+| `tests/multi_node_postgres.rs` | opt-in | PostgreSQL shared lease/worker/event/content adapters, two-node REST/CRDT/media/restart flow and v6→v7 content compatibility |
 | `tests/smoke.rs` | 2 | real listener: operational endpoints, authenticated v2 workspace and email worker |
 | `tests/screenshot.rs` | 3 | `ColorImage` → RGBA, PNG output |
 | `tests/integration.rs` | 1 | client → server → store end to end |
@@ -140,6 +140,9 @@ ION_OF_NOTES_POSTGRES_TEST_URL=... ION_OF_NOTES_REDIS_TEST_URL=... \
 # Independent two-node container rehearsal: PostgreSQL + Redis + shared content
 # volume, auth/pages/CRDT/media, backup/restore, outages, rolling replacement:
 pwsh -File scripts/smoke-multi-node.ps1
+# Cross-version v6->v7 rolling migration rehearsal (builds previous git
+# revision image + next image; Docker required, opt-in because of build time):
+pwsh -File scripts/smoke-rolling-migration.ps1
 ```
 
 Operational smoke results recorded 2026-12-21: external PostgreSQL/Redis smoke
@@ -148,8 +151,10 @@ tablet emulator smoke captured runtime evidence, and the independent two-node
 container rehearsal in `scripts/smoke-multi-node.ps1` passed with startup
 rejections, cross-node auth/pages/CRDT/media, two backups/restores, Redis and
 PostgreSQL outage recovery, malformed-event reset and rolling replacement
-(specs 472-473). Physical Android device, IME and accessibility checks remain
-pending.
+(specs 472-473). The cross-version v6→v7 rolling migration rehearsal in
+`scripts/smoke-rolling-migration.ps1` passed with two v6 nodes migrated one at
+a time, mixed-version writes/CRDT/media and the old-image schema guard (spec
+474). Physical Android device, IME and accessibility checks remain pending.
 
 `cargo test --all-targets` runs all 595 default-feature tests with the
 `desktop` feature, but it links the window into every test binary. Prefer the

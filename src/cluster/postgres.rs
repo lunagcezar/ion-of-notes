@@ -557,7 +557,8 @@ impl ContentStore for PostgresSharedAdapters {
         let mut client = self.pool.checkout()?;
         let row = client
             .query_opt(
-                "SELECT octet_length(bytes)::bigint FROM cluster_content_objects
+                "SELECT COALESCE(size_bytes, octet_length(bytes)::bigint)
+                 FROM cluster_content_objects
                  WHERE workspace_id = $1 AND upload_id = $2",
                 &[&workspace_id, &upload_id],
             )

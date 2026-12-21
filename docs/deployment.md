@@ -21,7 +21,7 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Implemented | Complete | Compose, Dockerfile, Caddy, `/health`, `/ready`, `/metrics`, SQLite backup/restore |
 | Integration verified | Complete | `tests/deployment.rs`, `tests/web.rs`, `tests/smoke.rs`, `scripts/smoke-server.ps1` |
 | Operationally verified | Backup/restore rehearsal complete | `scripts/smoke_backup_restore.py`, spec-383: fresh-volume restore recovered accounts and media after source removal |
-| Multi-node operation | Complete (runtime and operational rehearsal passed; same-schema rolling replacement) | Production PostgreSQL/Redis coordination adapters, shared content directory or PostgreSQL content table and container rehearsal cover startup, cross-node auth/writes/CRDT/media, backup/restore, outages and rolling replacement. See [multi-node operations](multi-node.md) and `scripts/smoke-multi-node.ps1` |
+| Multi-node operation | Complete (runtime, operational and cross-version v6→v7 rolling migration rehearsals passed) | Production PostgreSQL/Redis coordination adapters, shared content directory or PostgreSQL content table and container rehearsals cover startup, cross-node auth/writes/CRDT/media, backup/restore, outages, same-version replacement and mixed-version v6/v7 rolling migration with the old-image fail-closed guard. See [multi-node operations](multi-node.md) and `scripts/smoke-multi-node.ps1` / `scripts/smoke-rolling-migration.ps1` |
 
 ## 1. Security posture
 
@@ -382,8 +382,8 @@ composition attaches PostgreSQL shared coordination adapters and optional
 command with `--serve 0.0.0.0:8787` so the PostgreSQL URL is selected without
 a conflicting database argument. The 2026-12-21 operational runs passed the
 adapter tests, external image `/ready` check, the Docker backup/restore
-rehearsal and the independent two-node rehearsal in
-`scripts/smoke-multi-node.ps1` (specs 471, 473).
+rehearsal and cross-version v6→v7 rolling migration rehearsal in
+`scripts/smoke-rolling-migration.ps1` (specs 471, 473-474).
 
 ## 13. Optional email notifications
 
@@ -558,4 +558,5 @@ The operational checklist and its manual/automated status:
 | `/health`, `/ready`, `/metrics` | automated | `tests/web.rs`, `scripts/smoke-server.ps1` |
 | PostgreSQL/Redis integration | automated (opt-in CI) | `scripts/smoke-external.ps1`, CI `adapters` job |
 | Multi-node container rehearsal | automated (Docker) | `scripts/smoke-multi-node.ps1` (spec 473) |
+| Cross-version rolling migration rehearsal | opt-in (Docker + previous git revision) | `scripts/smoke-rolling-migration.ps1` (spec 474) |
 

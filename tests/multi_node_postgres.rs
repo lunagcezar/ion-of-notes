@@ -557,3 +557,140 @@ fn postgres_multi_node_servers_share_rest_crdt_media_and_restart_state() {
     let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
     client.batch_execute(TRUNCATE).unwrap();
 }
+
+#[test]
+fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible() {
+    let Ok(url) = std::env::var("ION_OF_NOTES_POSTGRES_TEST_URL") else {
+        return;
+    };
+    reset_database(&url);
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+
+    // Put the database into the schema v6 shape and insert a legacy row using
+    // only the columns a v6 node knows.
+    client
+        .batch_execute(
+            "DROP TRIGGER IF EXISTS cluster_content_size_bytes ON cluster_content_objects;
+             DROP FUNCTION IF EXISTS cluster_content_size_bytes();
+             ALTER TABLE cluster_content_objects DROP COLUMN IF EXISTS size_bytes;
+             DELETE FROM schema_migrations WHERE version = 7",
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_content_objects (workspace_id, upload_id, bytes)
+             VALUES ($1, $2, $3)",
+            &[&"ws-v7", &"legacy", &b"legacy".to_vec()],
+        )
+        .unwrap();
+
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store);
+    let version: i32 = client
+        .query_one("SELECT MAX(version) FROM schema_migrations", &[])
+        .unwrap()
+        .get(0);
+    assert_eq!(version, 7);
+    let column: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM information_schema.columns
+             WHERE table_name = 'cluster_content_objects' AND column_name = 'size_bytes'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(column, 1);
+    let trigger: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM pg_trigger
+             WHERE tgname = 'cluster_content_size_bytes' AND NOT tgisinternal",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(trigger, 1);
+
+    let legacy_size: Option<i64> = client
+        .query_one(
+            "SELECT size_bytes FROM cluster_content_objects
+             WHERE workspace_id = 'ws-v7' AND upload_id = 'legacy'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(legacy_size, None, "migration must not rewrite old rows");
+    assert_eq!(adapters.len("ws-v7", "legacy").unwrap(), Some(6));
+    assert_eq!(
+        adapters
+            .read_range("ws-v7", "legacy", 1, 3)
+            .unwrap()
+            .as_deref(),
+        Some(&b"ega"[..])
+    );
+
+    // A still-running v6 node updates and inserts using only v6 columns; the
+    // trigger keeps the v7 derived length metadata correct.
+    client
+        .execute(
+            "UPDATE cluster_content_objects SET bytes = $1
+             WHERE workspace_id = $2 AND upload_id = $3",
+            &[&b"updated-v6".to_vec(), &"ws-v7", &"legacy"],
+        )
+        .unwrap();
+    let updated_size: Option<i64> = client
+        .query_one(
+            "SELECT size_bytes FROM cluster_content_objects
+             WHERE workspace_id = 'ws-v7' AND upload_id = 'legacy'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(updated_size, Some(10));
+    assert_eq!(adapters.len("ws-v7", "legacy").unwrap(), Some(10));
+    assert_eq!(
+        adapters.get("ws-v7", "legacy").unwrap().as_deref(),
+        Some(&b"updated-v6"[..])
+    );
+
+    client
+        .execute(
+            "INSERT INTO cluster_content_objects (workspace_id, upload_id, bytes)
+             VALUES ($1, $2, $3)",
+            &[&"ws-v7", &"v6-insert", &b"abcdef".to_vec()],
+        )
+        .unwrap();
+    let inserted_size: Option<i64> = client
+        .query_one(
+            "SELECT size_bytes FROM cluster_content_objects
+             WHERE workspace_id = 'ws-v7' AND upload_id = 'v6-insert'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(inserted_size, Some(6));
+    assert_eq!(adapters.len("ws-v7", "v6-insert").unwrap(), Some(6));
+
+    // A v7 insert/update remains readable by the v6 length query.
+    adapters.put("ws-v7", "v6-insert", b"new-writer").unwrap();
+    let old_query_len: i64 = client
+        .query_one(
+            "SELECT octet_length(bytes)::bigint FROM cluster_content_objects
+             WHERE workspace_id = 'ws-v7' AND upload_id = 'v6-insert'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(old_query_len, 10);
+    let new_size: Option<i64> = client
+        .query_one(
+            "SELECT size_bytes FROM cluster_content_objects
+             WHERE workspace_id = 'ws-v7' AND upload_id = 'v6-insert'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(new_size, Some(10));
+    assert_eq!(adapters.len("ws-v7", "v6-insert").unwrap(), Some(10));
+
+    client.batch_execute(TRUNCATE).unwrap();
+}

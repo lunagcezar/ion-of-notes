@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-21)
 
-- **Specs:** `spec-001` .. `spec-473` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-474` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -47,7 +47,9 @@ toolchain, release evidence and spec history stay here.
   PostgreSQL/Redis, Docker backup/restore and Android emulator smoke runs.
   Specs 472-473 add production PostgreSQL shared coordination adapters and
   multi-node startup wiring plus the passing independent two-container
-  rehearsal and readiness evidence.
+  rehearsal and readiness evidence. Spec 474 adds backward-compatible
+  PostgreSQL schema v7 content-size metadata and the passing cross-version
+  v6→v7 rolling migration rehearsal.
   Specs 347-455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
@@ -115,8 +117,10 @@ toolchain, release evidence and spec history stay here.
   document mutation acceptance and the distributed delivery contract.
   Production PostgreSQL shared adapters and startup wiring (spec 472) are
   **Runtime verified** and **Operationally verified** by the independent
-  two-container rehearsal in `scripts/smoke-multi-node.ps1` (spec 473),
-  including backup/restore, outages and same-schema rolling replacement; see
+  two-container rehearsal in `scripts/smoke-multi-node.ps1` (spec 473) and the
+  cross-version v6→v7 rolling migration rehearsal in
+  `scripts/smoke-rolling-migration.ps1` (spec 474), including backup/restore,
+  outages, mixed-version writes/CRDT/media and the old-image schema guard; see
   [multi-node operations](multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
   ordered background catalog and workspace operations, delayed/stopped-worker

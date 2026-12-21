@@ -111,7 +111,7 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 6i32;
+    let latest = 7i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -256,6 +256,32 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
                 "INSERT INTO schema_migrations (version, description, applied_at)
                  VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
                 &[&6i32, &"cluster shared coordination adapters", &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 7 {
+        transaction
+            .batch_execute(
+                "ALTER TABLE cluster_content_objects
+                 ADD COLUMN IF NOT EXISTS size_bytes BIGINT;
+                 CREATE OR REPLACE FUNCTION cluster_content_size_bytes() RETURNS trigger
+                 LANGUAGE plpgsql AS $$
+                 BEGIN
+                     NEW.size_bytes := octet_length(NEW.bytes);
+                     RETURN NEW;
+                 END;
+                 $$;
+                 DROP TRIGGER IF EXISTS cluster_content_size_bytes ON cluster_content_objects;
+                 CREATE TRIGGER cluster_content_size_bytes
+                 BEFORE INSERT OR UPDATE OF bytes ON cluster_content_objects
+                 FOR EACH ROW EXECUTE FUNCTION cluster_content_size_bytes()",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[&7i32, &"cluster content size metadata", &now_iso()],
             )
             .map_err(io::Error::other)?;
     }

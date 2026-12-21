@@ -702,7 +702,9 @@ invalidation. Production shared adapters in `src/cluster/postgres.rs`
 (`ION_OF_NOTES_SHARED_CONTENT_DIR`) provides filesystem content storage. The
 in-process two-node harness and opt-in PostgreSQL adapter tests verify the
 contracts; `scripts/smoke-multi-node.ps1` verifies the deployed two-container
-scenario. See [multi-node operations](../docs/multi-node.md) for configuration,
+scenario and `scripts/smoke-rolling-migration.ps1` verifies cross-version v6→v7
+rolling migration and the v7 content-size migration. See
+[multi-node operations](../docs/multi-node.md) for configuration,
 backup/restore with shared media, failure handling and recorded readiness
 gates. The [mixed-edit example](technical-study-guide.md#8-crdt-in-depth-yrsyjs)
 shows why a durable revision alone cannot establish CRDT convergence.

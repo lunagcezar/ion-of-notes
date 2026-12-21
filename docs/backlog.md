@@ -2,11 +2,12 @@
 
 For current follow-ups see the [review ledger](review-response.md#twelfth-review).
 No twelfth-review finding or local desktop follow-up remains open. Production
-multi-node shared adapters and the independent container rehearsal are complete
-(specs 472-473; see the [multi-node guide](multi-node.md)); remaining
-independent verification is Android physical-device/IME/accessibility checks
-(emulator smoke, Docker backup/restore and the two-node rehearsal passed on
-2026-12-21). Proposed numbers from reviews are provisional. Check the
+multi-node shared adapters, the independent container rehearsal and the
+cross-version v6→v7 rolling migration rehearsal are complete (specs 472-474;
+see the [multi-node guide](multi-node.md)); remaining independent verification
+is Android physical-device/IME/accessibility checks (emulator smoke, Docker
+backup/restore and the container rehearsals passed on 2026-12-21). Proposed
+numbers from reviews are provisional. Check the
 [spec index](../spec/README.md) before allocating a number.
 
 This file records work that is **planned but not started**. Each item becomes a

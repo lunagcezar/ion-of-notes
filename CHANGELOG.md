@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 474. Add backward-compatible PostgreSQL schema v7 content-size metadata/trigger and the independent cross-version v6→v7 rolling migration rehearsal with old-image fail-closed guard.
+
 - Spec 473. Add the independent two-node container rehearsal covering startup validation, cross-node auth/pages/CRDT/media, backup/restore, outage recovery and rolling replacement, and record complete runtime/operational readiness evidence.
 
 - Spec 472. Implement production PostgreSQL shared revision/worker/event/content adapters and multi-node startup wiring, readiness probes, bounded pooled connection recovery and blocking-task store calls for async handlers.

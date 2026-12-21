@@ -89,6 +89,11 @@ Residual limitation: the rolling replacement used two tags of the same schema
 version, so cross-version N→N+1 migration rehearsal and physical Android device
 checks remain follow-up verification items.
 
+Status note (2026-12-21, spec 474): the cross-version v6→v7 rolling migration
+rehearsal is now implemented and passed via
+`scripts/smoke-rolling-migration.ps1`; physical Android device checks remain
+pending.
+
 ## Plan / tasks
 
 - [x] Add repeatable multi-node container rehearsal script with cleanup and

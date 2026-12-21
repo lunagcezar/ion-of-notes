@@ -183,12 +183,14 @@ are operationally verified for two nodes by `scripts/smoke-multi-node.ps1`
 | Implemented | Complete | `src/cluster/*`, `src/cluster/postgres.rs`, server wiring/bridge/worker fencing, startup composition |
 | Integration verified | Complete | `tests/cluster.rs` deterministic two-node harness; `tests/multi_node_postgres.rs` real PostgreSQL adapters and two-node server flow |
 | Runtime verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): independent containers, PostgreSQL 16.16, Redis 7.4.12, shared content volume, cross-node auth/pages/CRDT/media |
-| Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore with second backup, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; residual: rolling replacement used the same schema version |
+| Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore with second backup, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; cross-version v6→v7 rolling migration rehearsal passed with `scripts/smoke-rolling-migration.ps1` (spec 474) |
 
-Residual verification limitations: the rolling rehearsal replaced nodes with
-the same schema version, so a cross-version N→N+1 migration rehearsal is still
-future work; Android physical-device, IME and accessibility checks remain
-pending separately.
+Residual verification limitations: Android physical-device, IME and
+accessibility checks remain pending separately. The cross-version rehearsal
+verified the PostgreSQL v6→v7 schema migration and mixed-version writes; the
+older v6 image refuses to restart after v7 is applied, so the documented
+migration order (section 8) replaces old nodes without restarting the previous
+image against the migrated database.
 
 ## 7. Independent multi-node operational verification plan (spec 470)
 
@@ -272,8 +274,46 @@ following scenario results:
 | Injected malformed CRDT event reset recovery | Passed |
 | PostgreSQL outage API/readiness 503 and pooled recovery | Passed |
 | Rolling node B then node A replacement | Passed (same schema version) |
+| Cross-version v6→v7 rolling migration (`scripts/smoke-rolling-migration.ps1`) | Passed (spec 474; mixed v6/v7 nodes, legacy and v7 content, old-image guard) |
 
 The verification date, image digest, versions, workspace/page/media ids and
 content SHA-256 are recorded in `target/multi-node/summary.json` (a build
 artifact; the command and results are documented here). The rehearsal cleans
 up its containers, network and volumes.
+
+## 8. Cross-version rolling migration (v6→v7, spec 474)
+
+PostgreSQL schema v7 adds nullable `cluster_content_objects.size_bytes`
+metadata with a `cluster_content_size_bytes` trigger that maintains the value
+on every insert or byte update. The migration is metadata-only (no table
+rewrite or backfill): pre-migration rows keep `NULL` and v7 length queries fall
+back to `octet_length(bytes)::bigint`, while v6 nodes that insert or update
+only the original columns keep the trigger-maintained value automatically.
+v6 length queries continue to use `octet_length(bytes)` on rows written by v7.
+
+`pwsh -File scripts/smoke-rolling-migration.ps1` runs the independent
+cross-version N→N+1 rehearsal:
+
+1. Builds the previous v6 image from git revision `b3c920e` in a detached
+   temporary worktree and the next v7 image from the current tree.
+2. Starts two v6 nodes on PostgreSQL 16 and Redis 7 using the PostgreSQL
+   content store (so schema v7 content rows are exercised); creates a page,
+   uploads 512 KiB media read by both nodes, and verifies v6 CRDT convergence.
+3. Replaces node B with the v7 image. The new node applies schema v7; the
+   still-running v6 node A continues serving. It verifies the migrated schema
+   version, column/trigger presence and untouched legacy row, then checks mixed
+   v6→v7 and v7→v6 page writes, media uploads/range reads in both directions,
+   trigger-populated metadata and mixed-version CRDT convergence.
+4. Replaces node A with the v7 image, verifies all three media objects by full
+   bytes, SHA-256 and bounded range reads from both nodes, and performs a final
+   post-upgrade write.
+5. Starts the old v6 image against the migrated database and confirms it fails
+   closed with `database schema version 7 is newer than supported version 6`.
+   Restarting an old image after v7 is applied is therefore not supported;
+   replace old nodes with the new image instead of restarting them on the
+   migrated database.
+
+The rehearsal writes `target/rolling-migration/summary.json` and node/guard
+logs, removes its containers, network, temporary worktree and built images on
+exit, and is opt-in because it builds a previous git revision and the current
+server image with Docker. Recorded result (2026-12-21, spec 474): **passed**.

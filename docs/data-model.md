@@ -440,6 +440,13 @@ Multi-node startup can instead place upload bytes in a shared filesystem
 directory through `ION_OF_NOTES_SHARED_CONTENT_DIR`; the database still stores
 the upload metadata and workspace records (spec-472).
 
+PostgreSQL schema migration v7 adds nullable `size_bytes` to
+`cluster_content_objects` plus the `cluster_content_size_bytes` trigger that
+maintains it on insert/update of `bytes` (spec-474). Pre-migration rows stay
+`NULL` and length reads fall back to `octet_length(bytes)`; v6 nodes writing
+only the original columns stay compatible. The migration is metadata-only and
+does not rewrite existing content rows.
+
 `CollabState.membership_recoveries` stores durable cross-store reconciliation
 records for membership removal, orphan account reassignment and old-session
 cleanup (`MembershipRecovery`). They serialize with the collaboration document

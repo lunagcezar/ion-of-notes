@@ -215,9 +215,11 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
     assert!(guide.contains("| Runtime verified | Complete |"));
     assert!(guide.contains("| Operationally verified | Complete |"));
     assert!(guide.contains("scripts/smoke-multi-node.ps1"));
+    assert!(guide.contains("scripts/smoke-rolling-migration.ps1"));
+    assert!(guide.contains("cross-version"));
     assert!(
-        guide.contains("cross-version N→N+1 migration rehearsal"),
-        "multi-node readiness must keep the rolling same-schema limitation visible"
+        !guide.contains("cross-version N→N+1 migration rehearsal is still future work"),
+        "cross-version rolling rehearsal must replace the old pending limitation"
     );
     let deployment = fs::read_to_string(root().join("docs/deployment.md")).unwrap();
     assert!(deployment.contains("multi-node.md"));

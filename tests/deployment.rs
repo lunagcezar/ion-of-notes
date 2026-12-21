@@ -157,6 +157,37 @@ fn multi_node_rehearsal_script_covers_the_operational_matrix() {
 }
 
 #[test]
+fn rolling_migration_rehearsal_script_covers_mixed_versions() {
+    let script = read("scripts/smoke-rolling-migration.ps1");
+    for required in [
+        "PreviousRef = \"b3c920e\"",
+        "git worktree add --detach",
+        "docker build",
+        "ION_OF_NOTES_DEPLOYMENT_MODE=multi-node-self-hosted",
+        "Assert-SchemaVersion 6",
+        "Assert-SchemaVersion 7",
+        "size_bytes",
+        "cluster_content_size_bytes",
+        "mixed-version-old-write",
+        "mixed-version-new-write",
+        "mixed-version-content",
+        "old-image-rejects-v7",
+        "database schema version 7 is newer than supported version 6",
+        "ROLLING MIGRATION SMOKE PASSED",
+        "summary.json",
+        "finally",
+    ] {
+        assert!(
+            script.contains(required),
+            "rolling migration rehearsal is missing {required}"
+        );
+    }
+    let guide = read("docs/multi-node.md");
+    assert!(guide.contains("scripts/smoke-rolling-migration.ps1"));
+    assert!(guide.contains("cross-version"));
+}
+
+#[test]
 fn production_compose_puts_caddy_in_front_and_keeps_the_app_private() {
     let compose = read("compose.prod.yml");
     assert!(compose.contains("caddy:"));

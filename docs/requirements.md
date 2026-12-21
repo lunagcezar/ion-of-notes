@@ -619,7 +619,11 @@ capabilities) is implemented; the rest are planned.
   blocking tasks in the async HTTP/WebSocket adapters (spec-472). The
   two-node container rehearsal verifies startup validation, cross-node
   auth/pages/CRDT/media, backup/restore, outage recovery and rolling node
-  replacement (spec-473).
+  replacement (spec-473). Schema v7 adds trigger-maintained content size
+  metadata compatible with still-running v6 nodes, and an independent
+  mixed-version v6→v7 rolling migration rehearsal verifies one-node-at-a-time
+  replacement, mixed writes/CRDT/media and the old-image schema guard
+  (spec-474).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server
