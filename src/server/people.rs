@@ -239,8 +239,7 @@ impl WorkspaceServer {
         include_removal: bool,
     ) -> std::io::Result<()> {
         while let Some(index) = self.collab.membership_recoveries.iter().position(|record| {
-            include_removal
-                || !matches!(record, MembershipRecovery::PendingAccountRemoval { .. })
+            include_removal || !matches!(record, MembershipRecovery::PendingAccountRemoval { .. })
         }) {
             let record = self.collab.membership_recoveries[index].clone();
             let next = self.apply_membership_recovery(&record)?;

@@ -224,6 +224,27 @@ impl IonOfNotesApp {
         self.server.busy || self.server.account_job.is_some() || self.shutdown.is_active()
     }
 
+    /// Update the editable server password-change draft without submitting it.
+    pub fn set_password_change_draft(
+        &mut self,
+        current_password: &str,
+        new_password: &str,
+        confirm_password: &str,
+    ) {
+        self.server.credentials.current_password = current_password.to_string();
+        self.server.credentials.new_password = new_password.to_string();
+        self.server.credentials.confirm_password = confirm_password.to_string();
+    }
+
+    /// Current editable server password-change draft after completion policy.
+    pub fn password_change_draft(&self) -> (String, String, String) {
+        (
+            self.server.credentials.current_password.clone(),
+            self.server.credentials.new_password.clone(),
+            self.server.credentials.confirm_password.clone(),
+        )
+    }
+
     /// Start a background password change; duplicate jobs are rejected.
     pub fn request_password_change(
         &mut self,
@@ -353,7 +374,7 @@ impl IonOfNotesApp {
         self.server.busy || self.server.account_job.is_some()
     }
 
-    fn poll_account_job(&mut self) {
+    pub(in crate::ui) fn poll_account_job(&mut self) {
         let Some(job) = &self.server.account_job else {
             return;
         };
@@ -367,6 +388,7 @@ impl IonOfNotesApp {
             return;
         }
         let Some(outcome) = outcome else {
+            self.clear_account_job_drafts(&job.purpose);
             self.server.status = Some(ServerStatus::RequestFailed(crate::i18n::ui_text(
                 "The account operation worker stopped.",
             )));
@@ -375,7 +397,25 @@ impl IonOfNotesApp {
         self.finish_account_job(job.purpose, outcome);
     }
 
+    fn clear_account_job_drafts(&mut self, purpose: &AccountJobPurpose) {
+        match purpose {
+            AccountJobPurpose::ChangePassword { .. } => {
+                self.server.credentials.current_password.clear();
+                self.server.credentials.new_password.clear();
+                self.server.credentials.confirm_password.clear();
+            }
+            AccountJobPurpose::ResetPassword => {
+                self.server.credentials.reset_password.clear();
+            }
+            AccountJobPurpose::Register { .. } => {
+                self.server.credentials.password.clear();
+                self.server.credentials.invite_token.clear();
+            }
+        }
+    }
+
     fn finish_account_job(&mut self, purpose: AccountJobPurpose, outcome: RemoteAccountOutcome) {
+        self.clear_account_job_drafts(&purpose);
         match (purpose, outcome) {
             (
                 AccountJobPurpose::ChangePassword {
@@ -385,15 +425,7 @@ impl IonOfNotesApp {
                 },
                 RemoteAccountOutcome::PasswordChanged(Ok(_)),
             ) => {
-                let password = std::mem::take(&mut self.server.credentials.new_password);
-                let password = if password.is_empty() {
-                    new_password
-                } else {
-                    password
-                };
-                self.server.credentials.current_password.clear();
-                self.server.credentials.confirm_password.clear();
-                self.start_server_connect(url, email, Some(password), None, None);
+                self.start_server_connect(url, email, Some(new_password), None, None);
                 if self.server.busy {
                     self.server.status = Some(ServerStatus::PasswordChanged);
                 }
@@ -405,7 +437,6 @@ impl IonOfNotesApp {
                 self.server.status = Some(ServerStatus::RequestFailed(error));
             }
             (AccountJobPurpose::ResetPassword, RemoteAccountOutcome::PasswordReset(Ok(()))) => {
-                self.server.credentials.reset_password.clear();
                 self.server.status = Some(ServerStatus::PasswordReset);
             }
             (AccountJobPurpose::ResetPassword, RemoteAccountOutcome::PasswordReset(Err(error))) => {

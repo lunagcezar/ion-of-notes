@@ -14,6 +14,18 @@ pub(in crate::ui::dialogs) fn render_server_settings(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
+    ui.add_enabled_ui(!server.busy, |ui| {
+        render_server_settings_inner(ui, server, credentials, palette, commands);
+    });
+}
+
+fn render_server_settings_inner(
+    ui: &mut egui::Ui,
+    server: &ServerView,
+    credentials: &mut crate::ui::app::ServerCredentials,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
     ui.label(
         egui::RichText::new(crate::i18n::ui_text("Self-hosted server"))
             .font(strong_font(metrics::FONT_SUBTITLE))

@@ -10,6 +10,9 @@ use crate::i18n::ui_text;
 impl IonOfNotesApp {
     pub(super) fn departure_readiness(&mut self, now: f64, deadline: f64) -> DepartureReadiness {
         self.session.catalog_mut().poll_publication();
+        if self.server.account_job.is_some() {
+            return DepartureReadiness::Pending;
+        }
         if matches!(self.storage_mode, DesktopStorageMode::Temporary { .. }) {
             return DepartureReadiness::Ready;
         }

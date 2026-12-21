@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 464. Complete account operations from immutable submitted values, clear sensitive drafts, disable busy credential controls and wait for pending account operations before closing.
+
 - Spec 463. Persist membership/account reconciliation records with roster changes and reconcile account removal, orphan reassignment and old-session cleanup idempotently across failures and restarts.
 
 - Spec 462. Return a typed webhook retry outcome, report 503 when retry persistence fails or its commit acknowledgment is unconfirmed, and reconcile in-memory deliveries with durable state.
