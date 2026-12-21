@@ -284,6 +284,136 @@ fn perf_crdt_generation_reconstruction_matrix() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn perf_media_range_reads_matrix() {
+    use axum::body::{Body, to_bytes};
+    use axum::http::Request as HttpRequest;
+    use ion_of_notes::cluster::{ContentStore, InMemoryContentStore};
+    use ion_of_notes::server::web::router;
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Method, OWNER_TOKEN, RequestTransport};
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use tower::ServiceExt;
+
+    if std::env::var("ION_OF_NOTES_PERF").ok().as_deref() != Some("1") {
+        println!("media range benchmark skipped; set ION_OF_NOTES_PERF=1 to run");
+        return;
+    }
+
+    #[derive(Clone)]
+    struct CountingRangeStore {
+        inner: InMemoryContentStore,
+        range_bytes: Arc<AtomicUsize>,
+        full_reads: Arc<AtomicUsize>,
+        full_bytes: Arc<AtomicUsize>,
+    }
+
+    impl ContentStore for CountingRangeStore {
+        fn put(&self, workspace_id: &str, upload_id: &str, bytes: &[u8]) -> std::io::Result<()> {
+            self.inner.put(workspace_id, upload_id, bytes)
+        }
+        fn get(&self, workspace_id: &str, upload_id: &str) -> std::io::Result<Option<Vec<u8>>> {
+            let bytes = self.inner.get(workspace_id, upload_id)?;
+            if let Some(bytes) = &bytes {
+                self.full_reads.fetch_add(1, Ordering::SeqCst);
+                self.full_bytes.fetch_add(bytes.len(), Ordering::SeqCst);
+            }
+            Ok(bytes)
+        }
+        fn len(&self, workspace_id: &str, upload_id: &str) -> std::io::Result<Option<u64>> {
+            self.inner.len(workspace_id, upload_id)
+        }
+        fn delete(&self, workspace_id: &str, upload_id: &str) -> std::io::Result<()> {
+            self.inner.delete(workspace_id, upload_id)
+        }
+        fn list(&self, workspace_id: &str) -> std::io::Result<Vec<String>> {
+            self.inner.list(workspace_id)
+        }
+        fn read_range(
+            &self,
+            workspace_id: &str,
+            upload_id: &str,
+            offset: u64,
+            len: usize,
+        ) -> std::io::Result<Option<Vec<u8>>> {
+            let bytes = self
+                .inner
+                .read_range(workspace_id, upload_id, offset, len)?;
+            if let Some(bytes) = &bytes {
+                self.range_bytes.fetch_add(bytes.len(), Ordering::SeqCst);
+            }
+            Ok(bytes)
+        }
+    }
+
+    let range_bytes = Arc::new(AtomicUsize::new(0));
+    let full_reads = Arc::new(AtomicUsize::new(0));
+    let full_bytes = Arc::new(AtomicUsize::new(0));
+    let store = CountingRangeStore {
+        inner: InMemoryContentStore::default(),
+        range_bytes: Arc::clone(&range_bytes),
+        full_reads: Arc::clone(&full_reads),
+        full_bytes: Arc::clone(&full_bytes),
+    };
+    let mut server = WorkspaceServer::new(Workspace::seed("media-range-bench"));
+    let workspace_id = server.workspace.settings.id.clone();
+    server.use_content_store(Arc::new(store.clone()));
+    let mut upload = ApiRequest::new(Method::Post, "/api/v2/media/video?page_id=p-home", None)
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}"));
+    upload.body_bytes = Some(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2".to_vec());
+    let uploaded = server.handle(&upload);
+    assert_eq!(uploaded.status, 201, "{}", uploaded.body);
+    let data: serde_json::Value = serde_json::from_str(&uploaded.body).unwrap();
+    let id = data["data"]["id"].as_str().expect("video id").to_string();
+    let total = 50 * 1024 * 1024usize;
+    let large: Vec<u8> = (0..total).map(|index| (index % 251) as u8).collect();
+    store.inner.put(&workspace_id, &id, &large).unwrap();
+    let app = router(server);
+
+    for size in [64 * 1024usize, 1024 * 1024, 5 * 1024 * 1024, total] {
+        const SAMPLES: usize = 3;
+        let mut latency = Vec::with_capacity(SAMPLES);
+        let mut allocated = Vec::with_capacity(SAMPLES);
+        for _ in 0..SAMPLES {
+            range_bytes.store(0, Ordering::SeqCst);
+            full_reads.store(0, Ordering::SeqCst);
+            full_bytes.store(0, Ordering::SeqCst);
+            let request = HttpRequest::builder()
+                .method("GET")
+                .uri(format!("/api/v2/media/blob/{id}"))
+                .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+                .header("range", format!("bytes=0-{}", size - 1))
+                .body(Body::empty())
+                .unwrap();
+            let before = ALLOCATED_BYTES.load(Ordering::Relaxed);
+            let started = Instant::now();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), axum::http::StatusCode::PARTIAL_CONTENT);
+            let body = to_bytes(response.into_body(), size + 1024).await.unwrap();
+            latency.push(started.elapsed());
+            allocated.push(ALLOCATED_BYTES.load(Ordering::Relaxed) - before);
+            assert_eq!(body.len(), size);
+            assert_eq!(range_bytes.load(Ordering::SeqCst), size);
+            assert_eq!(
+                full_reads.load(Ordering::SeqCst),
+                0,
+                "range path must not materialize the full object"
+            );
+            assert_eq!(full_bytes.load(Ordering::SeqCst), 0);
+        }
+        latency.sort_unstable();
+        allocated.sort_unstable();
+        println!(
+            "media range {size} bytes: p50 {:.2} ms, p95 allocated bytes {} request bytes {}",
+            latency[SAMPLES / 2].as_secs_f64() * 1000.0,
+            allocated[SAMPLES - 1],
+            size
+        );
+    }
+    println!("media range backing object size: {total} bytes");
+}
+
 #[test]
 fn perf_harness_reports_load_search_and_crdt() {
     if std::env::var("ION_OF_NOTES_PERF").ok().as_deref() != Some("1") {

@@ -4,10 +4,10 @@ For current follow-ups see the [review ledger](review-response.md#twelfth-review
 No twelfth-review finding or local desktop follow-up remains open; remaining
 work is operational verification (independent PostgreSQL/Redis multi-node
 rehearsal, container backup/restore on an independent environment, Android
-physical-device checks) and the independent verification plan in the
-[multi-node guide](multi-node.md). Proposed numbers from reviews are
-provisional. Check the [spec index](../spec/README.md) before allocating a
-number.
+physical-device checks) and production external coordination adapters; the
+plan and pending gates are in the [multi-node guide](multi-node.md). Proposed
+numbers from reviews are provisional. Check the [spec index](../spec/README.md)
+before allocating a number.
 
 This file records work that is **planned but not started**. Each item becomes a
 numbered spec in `spec/` before implementation; the spec owns the Given/When/Then

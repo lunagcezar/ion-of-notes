@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 470. Document the independent multi-node runtime/operational verification prerequisites, scenario matrix, evidence rules and pending readiness gates.
+
+- Spec 469. Add the opt-in media range seeking/allocation matrix with byte-count assertions and recorded measurements.
+
 - Spec 468. Consolidate background account operations in one controller with a narrow view projection, expose localized accessible pending status and label server-settings credential fields across locales.
 
 - Spec 467. Preserve original review finding IDs with dedicated specification columns, automate ledger completeness checks and reassess the outstanding R8-10 benchmark-cache and R8-12 restore-interruption findings.

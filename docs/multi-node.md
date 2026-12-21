@@ -160,3 +160,64 @@ verification gate.
 | Integration verified | Complete (deterministic harness) | `tests/cluster.rs` two-node HTTP/WebSocket/concurrency/interruption tests |
 | Runtime verified | Pending | Real PostgreSQL + Redis + multiple containers have not been exercised |
 | Operationally verified | Pending | Multi-node backup/restore, failure injection and rolling upgrade rehearsal remain required |
+
+## 7. Independent multi-node operational verification plan (spec 470)
+
+The deterministic harness verifies coordination contracts with shared in-memory
+adapters. Independent runtime verification requires concrete multi-process
+adapters and is intentionally a separate gate. Do not mark Runtime verified or
+Operationally verified from in-process tests alone.
+
+### 7.1 Preconditions and missing adapter work
+
+Before this plan can pass, the runtime must supply and select real shared
+adapters behind the existing ports:
+
+- PostgreSQL 16+ as the authoritative document and collaboration store,
+  including schema migration v5 (`cluster_crdt_documents`) and the durable
+  `cluster_publications` / `cluster_mutations` transaction path.
+- A shared `RevisionCoordinator` with expiring, generation-fenced workspace
+  leases and a shared `WorkerCoordinator` lease implementation (the in-memory
+  adapters in `src/cluster/` are integration fixtures, not production
+  adapters).
+- A shared `ClusterEventBus` with retained sequence/resume and ordered durable
+  publication delivery.
+- A shared `ContentStore` backed by durable object/file storage accessible to
+  every node; the in-memory adapter is test-only and a local path is not shared
+  across nodes.
+- Shared rate limiting through Redis (`ION_OF_NOTES_REDIS_URL` with the `redis`
+  feature) or documented equivalent, and explicit node IDs.
+
+Until those adapters exist and are wired by the startup composition root, the
+CLI must continue to reject `multi-node-self-hosted` instead of silently using
+process-local coordination.
+
+### 7.2 Independent environment matrix
+
+Each scenario runs two or three independent server processes/containers with
+separate filesystem views, distinct `ION_OF_NOTES_NODE_ID` values, real
+PostgreSQL and Redis services, and a shared content mount/object store.
+
+| Scenario | Procedure | Required evidence |
+| --- | --- | --- |
+| Startup validation | Start each node with resolved shared backends; then try a node without wiring/shared media/Redis and require fail-closed startup | Startup logs, successful `/health` and `/ready`, explicit rejection output |
+| Cross-node authentication | Login on node A, use the bearer on node B; revoke/logout on A and retry on B | Session denial on B after revocation, shared account row check |
+| Page and collaboration writes | Create/edit page on A, read on B; invite/role/share/remove member on B and verify on A | Durable PostgreSQL rows, exact API responses on both nodes |
+| Authoritative CRDT replacement | Seed document on B only, REST replacement on A without local document, collaborative edit on A, replay on B immediately and after pause, then edit on B and reload shared store | Exact single-copy text equal across A/B/reopened store; `cluster_crdt_documents` row matches; no duplicate text |
+| Reset/restart recovery | Force event-bus reset or restart a node while events are pending; continue edits | Cursor/reset recovery logs, converged state, retained publication records drained |
+| Worker ownership | Stop a worker holder mid-cycle; another node claims after lease expiry; verify stale result is fenced | Lease generation increase, singleton delivery, no duplicate webhook send |
+| Bounded media range | Upload > few MiB video on A, request ranges on B while another request runs | HTTP 206 exact content, bounded content-store read evidence, lock-release timing |
+| Backup and restore | Quiesce writers, snapshot PostgreSQL + shared content store at one boundary, restore into fresh independent storage, start nodes sequentially | Restored login, pages/history, media body bytes and cross-node edit; second backup after post-recovery edit |
+| Failure injection | Stop PostgreSQL/Redis, kill a node, corrupt one malformed event, restore service | Explicit 503 responses/fail-closed behavior, no fallback to local state, recovery without data loss |
+| Rolling upgrade rehearsal | Replace one node image/version at a time while keeping writers on a healthy node; verify compatibility checks | Zero lost acknowledged edits and documented migration order |
+
+### 7.3 Evidence and gate discipline
+
+Record for each scenario: commit/version, Rust version, container images and
+PostgreSQL/Redis versions, node IDs, timestamps, commands, HTTP status/body
+excerpts, database queries, content digests and cleanup. Runtime verification
+requires successful independent process startup and basic cross-node read/write;
+operational verification additionally requires backup/restore, interruption and
+rolling-upgrade success. Keep these gates Pending until an independent
+environment produces artifacts; local in-memory `tests/cluster.rs` results are
+not a substitute.

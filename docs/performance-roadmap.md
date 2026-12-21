@@ -536,3 +536,16 @@ Spec 392 extends the same opt-in harness to record each operation's request, mut
 
 These are dev-profile observations, not release budgets. The 5,000-block page dominates because generation construction copies and serializes the full document history and block snapshots; repeated replacements grow allocation as history accumulates. Fingerprint traversal and sorting remain correctness-first; any optimization should compare against this matrix and a release host baseline.
 
+## 13. Media range seeking and allocation matrix (spec 469)
+
+`ION_OF_NOTES_PERF=1 cargo test --locked --no-default-features --test perf perf_media_range_reads_matrix -- --nocapture` measures end-to-end `/api/v2/media/blob/{id}` range requests against a 50 MiB stored object through a counting content store. The dev-profile Windows x86_64 run on 2026-12-21 recorded:
+
+| Requested range | Latency p50 | Allocated bytes | Range bytes read | Full-object reads |
+| --- | ---: | ---: | ---: | ---: |
+| 64 KiB | 0.54 ms | 72,328 | 65,536 | 0 |
+| 1 MiB | 0.79 ms | 1,054,889 | 1,048,576 | 0 |
+| 5 MiB | 2.34 ms | 5,249,193 | 5,242,880 | 0 |
+| 50 MiB | 14.92 ms | 52,435,141 | 52,428,800 | 0 |
+
+Allocation scales with the requested slice rather than the complete object. The deterministic lock-release/contention fixture lives in `tests/web.rs` (`media_video_range_reads_are_bounded_and_release_the_server_lock`): a blocked range read does not prevent a concurrent authenticated workspace request from completing.
+
