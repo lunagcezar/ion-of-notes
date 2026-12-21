@@ -1143,6 +1143,51 @@ fn clustered_digest_worker_claim_preserves_concurrent_roster_and_share_changes()
 }
 
 #[test]
+fn clustered_http_webhook_retry_updates_pending_deliveries() {
+    use ion_of_notes::webhooks::WebhookDelivery;
+
+    let mut fixture = ClusterFixture::new();
+    let mut collab = fixture.collab.clone();
+    collab.webhook_deliveries.push(WebhookDelivery {
+        id: "delivery-retry".into(),
+        subscription_id: "wh-1".into(),
+        event_id: "evt-1".into(),
+        payload: "{}".into(),
+        attempts: 1,
+        last_status: Some(500),
+        last_error: Some("simulated failure".into()),
+        delivered: false,
+        next_attempt_at: Some("2020-01-01T00:00:00Z".into()),
+        dead_lettered: false,
+    });
+    fixture.collab = collab.clone();
+    *fixture.store.collab.lock().unwrap() = Some(collab);
+
+    let mut node = fixture.node("node-a");
+    let owner = login(&mut node, "owner@workspace.local", "cluster-secret");
+    let response = node.handle(&v2(
+        &owner,
+        Method::Post,
+        "/api/v2/webhook_deliveries/retry",
+        None,
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let deliveries: Vec<WebhookDelivery> = response_data(&response);
+    assert_eq!(deliveries.len(), 1);
+    assert_ne!(
+        deliveries[0].next_attempt_at.as_deref(),
+        Some("2020-01-01T00:00:00Z"),
+        "cluster retry must update the pending delivery"
+    );
+    let stored = fixture.store.collab.lock().unwrap().clone().unwrap();
+    assert_ne!(
+        stored.webhook_deliveries[0].next_attempt_at.as_deref(),
+        Some("2020-01-01T00:00:00Z"),
+        "cluster retry must persist the updated delivery"
+    );
+}
+
+#[test]
 fn failed_membership_removal_keeps_auth_session_usable() {
     let fixture = ClusterFixture::new();
     let mut node_a = fixture.node("node-a");

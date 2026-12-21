@@ -632,7 +632,9 @@ impl WorkspaceServer {
             ));
         }
         if path == "/api/v2/webhook_deliveries/retry" && request.method == Method::Post {
-            self.retry_webhook_deliveries();
+            // The request pipeline already holds the workspace lease and has
+            // reloaded authoritative state; do not re-acquire it (spec-453).
+            self.retry_webhook_deliveries_local();
             return ok(json(
                 200,
                 Envelope::ok(self.collab.webhook_deliveries.clone()),
