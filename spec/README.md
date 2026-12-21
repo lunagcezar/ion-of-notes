@@ -510,6 +510,7 @@ reports so a build is not mistaken for a verified runtime):
 | [451](spec-451-deterministic-cluster-reset-reseed.md) | Deterministic independent cluster reset reseeds | implemented | Sorted map deletes, history-fingerprinted generation ids and two-node reset convergence tests |
 | [452](spec-452-websocket-capability-refresh.md) | Refresh WebSocket capabilities after role changes | implemented | Existing sockets refresh connections before dispatch/visibility with demotion regression |
 | [453](spec-453-webhook-retry-nested-lease.md) | Avoid nested workspace lease on webhook retry endpoint | implemented | Route uses local retry under request lease with clustered HTTP persistence regression |
+| [454](spec-454-orphan-auth-account-recovery.md) | Recover from auth deletion failure during membership removal | implemented | Invite/register reconcile orphan auth accounts with old-session cleanup |
 
 ## 3. Work status
 

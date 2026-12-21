@@ -281,20 +281,27 @@ impl WorkspaceServer {
                 None,
             );
         };
-        match self.auth.find_account(&email) {
-            Ok(Some(_)) => {
-                return v2_error(
-                    409,
-                    CODE_CONFLICT,
-                    "an account already exists for this email",
-                    request_id,
-                    None,
-                );
-            }
-            Ok(None) => {}
+        let existing_account = match self.auth.find_account(&email) {
+            Ok(account) => account,
             Err(error) => {
                 return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
             }
+        };
+        let orphan_account = existing_account.as_ref().filter(|account| {
+            !self
+                .collab
+                .members
+                .iter()
+                .any(|member| member.id == account.member_id)
+        });
+        if existing_account.is_some() && orphan_account.is_none() {
+            return v2_error(
+                409,
+                CODE_CONFLICT,
+                "an account already exists for this email",
+                request_id,
+                None,
+            );
         }
         if !self.workspace.settings.allows_registration(&email)
             || !self.collab.invite_valid(&input.invite_token, &email)
@@ -307,19 +314,35 @@ impl WorkspaceServer {
                 None,
             );
         }
-        let account = Account {
-            id: format!("account-{}", uuid::Uuid::new_v4()),
-            member_id: member.id.clone(),
-            email: email.clone(),
-            password_hash: match AuthService::hash_password(&input.password) {
-                Ok(hash) => hash,
-                Err(error) => {
-                    return v2_error(500, CODE_INTERNAL, error, request_id, None);
-                }
-            },
-            created_at: now_iso(),
+        let password_hash = match AuthService::hash_password(&input.password) {
+            Ok(hash) => hash,
+            Err(error) => {
+                return v2_error(500, CODE_INTERNAL, error, request_id, None);
+            }
         };
-        if let Err(error) = self.auth.upsert_account(&account) {
+        let previous_member_id = orphan_account.map(|account| account.member_id.clone());
+        let account = match orphan_account {
+            Some(account) => Account {
+                id: account.id.clone(),
+                member_id: member.id.clone(),
+                email: email.clone(),
+                password_hash,
+                created_at: now_iso(),
+            },
+            None => Account {
+                id: format!("account-{}", uuid::Uuid::new_v4()),
+                member_id: member.id.clone(),
+                email: email.clone(),
+                password_hash,
+                created_at: now_iso(),
+            },
+        };
+        let saved = if let Some(previous_member_id) = previous_member_id {
+            self.replace_orphan_account(&previous_member_id, &account)
+        } else {
+            self.auth.upsert_account(&account)
+        };
+        if let Err(error) = saved {
             return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
         }
         self.collab.consume_invite(&input.invite_token, &email);

@@ -133,8 +133,10 @@ page and records the ownership on the stored asset.
   (`POST /api/v2/auth/reset`) are implemented (spec-152). Registration requires
   a single-use invitation token issued by the owner for that member
   (`POST /api/v2/members/{id}/invite`, spec-155). Every password change revokes
-  that member's sessions. Email verification and self-service reset tokens are
-  not implemented.
+  that member's sessions. If membership removal commits but auth deletion
+  fails, a later invitation or registration reconciles the orphan account to
+  the new member id and clears old sessions (spec-454). Email verification and
+  self-service reset tokens are not implemented.
 
 ## 6. Adding a protected resource
 

@@ -916,6 +916,134 @@ fn invited_member_can_register_change_and_reset_password() {
 }
 
 #[test]
+fn orphan_auth_account_is_reconciled_when_the_email_is_reinvited() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[derive(Clone)]
+    struct FailDeleteOnce {
+        inner: MemoryAuthStore,
+        fail: Arc<AtomicBool>,
+    }
+    impl AuthStore for FailDeleteOnce {
+        fn find_account(&self, email: &str) -> std::io::Result<Option<Account>> {
+            self.inner.find_account(email)
+        }
+        fn upsert_account(&self, account: &Account) -> std::io::Result<()> {
+            self.inner.upsert_account(account)
+        }
+        fn save_session(&self, session: &Session) -> std::io::Result<()> {
+            self.inner.save_session(session)
+        }
+        fn find_session(&self, token_hash: &str) -> std::io::Result<Option<Session>> {
+            self.inner.find_session(token_hash)
+        }
+        fn delete_session(&self, token_hash: &str) -> std::io::Result<()> {
+            self.inner.delete_session(token_hash)
+        }
+        fn delete_member_sessions(&self, member_id: &str) -> std::io::Result<()> {
+            self.inner.delete_member_sessions(member_id)
+        }
+        fn member_sessions(&self, member_id: &str) -> std::io::Result<Vec<Session>> {
+            self.inner.member_sessions(member_id)
+        }
+        fn prune_sessions(&self, now: &str) -> std::io::Result<()> {
+            self.inner.prune_sessions(now)
+        }
+        fn delete_account(&self, member_id: &str) -> std::io::Result<()> {
+            if self.fail.swap(false, Ordering::SeqCst) {
+                return Err(std::io::Error::other("simulated auth deletion failure"));
+            }
+            self.inner.delete_account(member_id)
+        }
+    }
+
+    let workspace = Workspace::seed("removal-recovery");
+    let collab = CollabState::new();
+    let guest = collab.members[1].clone();
+    let inner = MemoryAuthStore::default();
+    inner
+        .upsert_account(&owner_account(&collab, "secret"))
+        .unwrap();
+    inner
+        .upsert_account(&Account {
+            id: "account-alex".into(),
+            member_id: guest.id.clone(),
+            email: guest.email.to_lowercase(),
+            password_hash: hash_password("guest-secret").unwrap(),
+            created_at: now_iso(),
+        })
+        .unwrap();
+    let store = FailDeleteOnce {
+        inner,
+        fail: Arc::new(AtomicBool::new(true)),
+    };
+    let mut server =
+        WorkspaceServer::with_stores_and_auth(workspace, collab, NoStore, NoCollabStore, store);
+    let owner: SessionResponse =
+        common::data(&login(&mut server, "owner@workspace.local", "secret"));
+    let old_guest: SessionResponse =
+        common::data(&login(&mut server, &guest.email, "guest-secret"));
+
+    let removed = server.handle(&common::v2_request_as(
+        &owner.token,
+        Method::Delete,
+        &format!("/api/v2/members/{}", guest.id),
+        None,
+    ));
+    assert_eq!(removed.status, 500, "{}", removed.body);
+    assert_eq!(
+        server
+            .handle(&common::v2_request_as(
+                &old_guest.token,
+                Method::Get,
+                "/api/v2/workspace",
+                None,
+            ))
+            .status,
+        401,
+        "removed member sessions must not retain workspace access"
+    );
+    assert_eq!(login(&mut server, &guest.email, "guest-secret").status, 401);
+
+    let reinvited = server.handle(&common::v2_request_as(
+        &owner.token,
+        Method::Post,
+        "/api/v2/members/invitations",
+        Some(
+            serde_json::json!({
+                "email": guest.email,
+                "role": "Guest",
+                "message": "Welcome back"
+            })
+            .to_string(),
+        ),
+    ));
+    assert_eq!(reinvited.status, 201, "{}", reinvited.body);
+    let invitation: ion_of_notes::collab::WorkspaceInvitation = common::data(&reinvited);
+    assert_ne!(invitation.member.id, guest.id);
+    let login_response = login(&mut server, &guest.email, "guest-secret");
+    assert_eq!(
+        login_response.status, 200,
+        "reconciled account should sign in without manual repair: {}",
+        login_response.body
+    );
+    let fresh: SessionResponse = common::data(&login_response);
+    assert_eq!(fresh.member_id, invitation.member.id);
+    assert_eq!(
+        server
+            .handle(&common::v2_request_as(
+                &fresh.token,
+                Method::Get,
+                "/api/v2/workspace",
+                None,
+            ))
+            .status,
+        200
+    );
+}
+
+#[test]
 fn people_invitations_and_guest_management_are_scoped_to_the_roster() {
     let (mut server, _) = server_with_account();
     let owner: SessionResponse =

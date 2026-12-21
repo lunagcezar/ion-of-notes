@@ -97,13 +97,18 @@ impl WorkspaceServer {
                 role: input.role,
             })
         };
-        let (token, expires_at) = if self.requires_auth()
-            && self
-                .auth
-                .find_account(&email)
-                .map_err(storage_error)?
-                .is_none()
-        {
+        let existing_account = if self.requires_auth() {
+            self.auth.find_account(&email).map_err(storage_error)?
+        } else {
+            None
+        };
+        let orphan_account = existing_account.as_ref().filter(|account| {
+            !collab
+                .members
+                .iter()
+                .any(|member| member.id == account.member_id)
+        });
+        let (token, expires_at) = if self.requires_auth() && existing_account.is_none() {
             let (token, expires_at) = collab
                 .create_invite(&member.id)
                 .ok_or_else(|| HandlerError::internal("Could not create the invitation."))?;
@@ -111,7 +116,14 @@ impl WorkspaceServer {
         } else {
             (None, None)
         };
+        let orphan_account = orphan_account.cloned();
         self.commit_roster(collab).map_err(storage_error)?;
+        if let Some(mut account) = orphan_account {
+            let previous_member_id = account.member_id.clone();
+            account.member_id = member.id.clone();
+            self.replace_orphan_account(&previous_member_id, &account)
+                .map_err(storage_error)?;
+        }
         let email_queued = token
             .as_ref()
             .is_some_and(|token| self.enqueue_invitation(&member, token, message));
@@ -163,6 +175,21 @@ impl WorkspaceServer {
         let event = self.access_changed_event("workspace roster changed");
         self.commit_collab_candidate(collab, event)?;
         self.clear_session_caches();
+        Ok(())
+    }
+
+    /// Reconcile an orphan auth account (whose member id is no longer in the
+    /// roster) with a newly invited/registered member id, clearing old
+    /// sessions (spec-454).
+    pub(super) fn replace_orphan_account(
+        &self,
+        previous_member_id: &str,
+        account: &crate::auth::Account,
+    ) -> std::io::Result<()> {
+        self.auth.upsert_account(account)?;
+        if let Err(error) = self.auth.delete_member_sessions(previous_member_id) {
+            tracing::warn!(%error, member_id = %previous_member_id, "could not clear orphan account sessions");
+        }
         Ok(())
     }
 
