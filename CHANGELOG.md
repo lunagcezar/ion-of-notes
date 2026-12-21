@@ -21,6 +21,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Spec 448. Localize Settings switch accessibility labels and translate Account/Notifications source descriptions only once at setting_row.
 - Spec 449. Record the tenth-review R10 ledger and reconcile current spec status through 449 with derived docs checks.
 - Spec 450. Preserve peer CRDT history with local generation reseeding when a remote REST change carries no replacement update.
+- Spec 451. Make cluster reset reseeds deterministic and history-scoped so identical nodes converge and divergent histories use distinct generation client ids.
 - Spec 435. Keep swipes available for document scrolling without starting mouse-style cross-block selection.
 - Spec 434. Use OpenGL ES for Android rendering and verify that a locally edited page survives an emulator restart.
 - Spec 433. Capture the populated native video dialog in each supported locale.

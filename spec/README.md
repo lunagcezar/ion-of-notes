@@ -507,6 +507,7 @@ reports so a build is not mistaken for a verified runtime):
 | [448](spec-448-settings-switch-accessibility.md) | Localize Settings switch accessibility labels | implemented | Localized switch WidgetInfo labels and single-boundary setting_row copy |
 | [449](spec-449-tenth-review-ledger.md) | Record the tenth-review ledger and current status | implemented | R10 ledger, latest status through 449 and derived docs checks |
 | [450](spec-450-remote-missing-reseed-fallback.md) | Preserve peer history when a remote change has no reseed update | implemented | Local history-preserving fallback for remote pages without carried reseed updates |
+| [451](spec-451-deterministic-cluster-reset-reseed.md) | Deterministic independent cluster reset reseeds | implemented | Sorted map deletes, history-fingerprinted generation ids and two-node reset convergence tests |
 
 ## 3. Work status
 

@@ -1168,6 +1168,174 @@ fn failed_membership_removal_keeps_auth_session_usable() {
 }
 
 #[test]
+fn two_node_event_log_reset_converges_rich_page_documents() {
+    use ion_of_notes::model::{
+        Block, BlockKind, PageProperty, PropertyType, PropertyValue, RichText,
+    };
+    use yrs::updates::decoder::Decode;
+    use yrs::updates::encoder::Encode;
+    use yrs::{Doc, GetString, ReadTxn, Transact, Update};
+
+    fn apply_doc(doc: &Doc, update: &[u8]) {
+        let mut txn = doc.transact_mut();
+        txn.apply_update(Update::decode_v1(update).expect("decodable update"))
+            .expect("apply update");
+    }
+    let mut fixture = ClusterFixture::new();
+    let mut workspace = fixture.workspace.clone();
+    workspace.ensure_data_sources();
+    let page = workspace.page_mut("p-home").unwrap();
+    page.blocks.push(Block::new(
+        "reset-extra-block",
+        BlockKind::Paragraph,
+        "Extra block before reset",
+    ));
+    page.properties.insert(
+        "priority".into(),
+        PageProperty::new(
+            "priority",
+            PropertyType::RichText,
+            PropertyValue::RichText(vec![RichText::text("High")]),
+        ),
+    );
+    fixture.workspace = workspace.clone();
+    *fixture.store.workspace.lock().unwrap() = Some(workspace);
+
+    let bus = Arc::new(ToggleEventBus::new());
+    let mut node_a = fixture.node_with_events("node-a", bus.clone());
+    let mut node_b = fixture.node_with_events("node-b", bus.clone());
+    for page_id in ["p-home", "p-tasks"] {
+        let (seed_a, _) = node_a.cluster_crdt_sync(page_id, None).expect("seed A");
+        let (seed_b, _) = node_b.cluster_crdt_sync(page_id, None).expect("seed B");
+        assert_eq!(seed_a, seed_b);
+    }
+    let (baseline_seed, _) = node_b.cluster_crdt_sync("p-home", None).expect("baseline");
+    let baseline = Doc::new();
+    apply_doc(&baseline, &baseline_seed);
+
+    bus.set_force_reset(true);
+    assert!(matches!(
+        node_a.cluster_pull_events().expect("reset A"),
+        ClusterEventProgress::Resynced { .. }
+    ));
+    assert!(matches!(
+        node_b.cluster_pull_events().expect("reset B"),
+        ClusterEventProgress::Resynced { .. }
+    ));
+    bus.set_force_reset(false);
+
+    for page_id in ["p-home", "p-tasks"] {
+        let (_, vector_a) = node_a.cluster_crdt_sync(page_id, None).expect("sync A");
+        let (_, vector_b) = node_b.cluster_crdt_sync(page_id, None).expect("sync B");
+        assert_eq!(vector_a, vector_b, "{page_id}: reset state vectors differ");
+    }
+    let baseline_vector = {
+        let txn = baseline.transact();
+        txn.state_vector().encode_v1()
+    };
+    let (catch_up, _) = node_b
+        .cluster_crdt_sync("p-home", Some(&baseline_vector))
+        .expect("sync baseline after reset");
+    apply_doc(&baseline, &catch_up);
+    assert_eq!(
+        baseline
+            .get_or_insert_text("title")
+            .get_string(&baseline.transact()),
+        fixture.workspace.page("p-home").unwrap().title.as_str()
+    );
+    let block_id = fixture.workspace.page("p-home").unwrap().blocks[0]
+        .id
+        .clone();
+    assert_eq!(
+        baseline
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&baseline.transact()),
+        fixture.workspace.page("p-home").unwrap().blocks[0].plain_text()
+    );
+}
+
+#[test]
+fn divergent_nodes_use_distinct_generation_ids_after_event_log_reset() {
+    use std::collections::BTreeSet;
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+
+    fn apply_doc(doc: &Doc, update: &[u8]) {
+        let mut txn = doc.transact_mut();
+        txn.apply_update(Update::decode_v1(update).expect("decodable update"))
+            .expect("apply update");
+    }
+    fn client_ids(vector: &[u8]) -> BTreeSet<u64> {
+        StateVector::decode_v1(vector)
+            .expect("state vector")
+            .iter()
+            .map(|(client, _)| client.get())
+            .collect()
+    }
+
+    let fixture = ClusterFixture::new();
+    let bus = Arc::new(ToggleEventBus::new());
+    let mut node_a = fixture.node_with_events("node-a", bus.clone());
+    let mut node_b = fixture.node_with_events("node-b", bus.clone());
+    let page = node_a.workspace.page("p-home").unwrap().clone();
+    let page_id = page.id.clone();
+    let block_id = page.blocks[0].id.clone();
+    let (seed_a, _) = node_a.cluster_crdt_sync(&page_id, None).expect("seed A");
+    let (_, seed_b_vector) = node_b.cluster_crdt_sync(&page_id, None).expect("seed B");
+    let before_b = client_ids(&seed_b_vector);
+
+    let writer = Doc::new();
+    apply_doc(&writer, &seed_a);
+    let length = writer
+        .get_or_insert_text(format!("block:{block_id}"))
+        .get_string(&writer.transact())
+        .len();
+    let update = {
+        let block = writer.get_or_insert_text(format!("block:{block_id}"));
+        let mut txn = writer.transact_mut();
+        block.insert(&mut txn, length as u32, " divergent");
+        txn.encode_diff_v1(&StateVector::default())
+    };
+    node_a
+        .cluster_apply_crdt_update(&page_id, &update, "m-owner")
+        .expect("apply on A only");
+    let (_, updated_a_vector) = node_a
+        .cluster_crdt_sync(&page_id, None)
+        .expect("capture A before reset");
+    let before_a = client_ids(&updated_a_vector);
+
+    bus.set_force_reset(true);
+    assert!(matches!(
+        node_a.cluster_pull_events().expect("reset A"),
+        ClusterEventProgress::Resynced { .. }
+    ));
+    assert!(matches!(
+        node_b.cluster_pull_events().expect("reset B"),
+        ClusterEventProgress::Resynced { .. }
+    ));
+    bus.set_force_reset(false);
+
+    let (vector_a_update, vector_a) = node_a.cluster_crdt_sync(&page_id, None).expect("sync A");
+    drop(vector_a_update);
+    let (vector_b_update, vector_b) = node_b.cluster_crdt_sync(&page_id, None).expect("sync B");
+    drop(vector_b_update);
+    let new_a: BTreeSet<u64> = client_ids(&vector_a)
+        .difference(&before_a)
+        .copied()
+        .collect();
+    let new_b: BTreeSet<u64> = client_ids(&vector_b)
+        .difference(&before_b)
+        .copied()
+        .collect();
+    assert_eq!(new_a.len(), 1);
+    assert_eq!(new_b.len(), 1);
+    assert_ne!(
+        new_a, new_b,
+        "divergent old histories must not reuse one generation client id"
+    );
+}
+
+#[test]
 fn worker_leases_prevent_duplicate_work_and_recover_after_expiry() {
     let workers = InMemoryWorkerCoordinator::new();
     let lease_a = workers

@@ -300,7 +300,7 @@ fn build_generation_doc(
     let Some(page) = workspace.page(page_id) else {
         return Ok(None);
     };
-    let generation = seed_client_id(page_id, workspace.version, page);
+    let generation = seed_client_id(page_id, workspace.version, page, &document_fingerprint(old));
     let doc = Doc::with_client_id(generation);
     let state = {
         let txn = old.transact();
@@ -336,21 +336,27 @@ fn replace_page_snapshot(doc: &Doc, page: &Page, workspace: &Workspace) -> Resul
     };
     let structure_keys: Vec<String> = {
         let txn = doc.transact();
-        structure
+        let mut keys: Vec<String> = structure
             .iter(&txn)
             .map(|(key, _)| key.to_string())
-            .collect()
+            .collect();
+        keys.sort();
+        keys
     };
     let property_keys: Vec<String> = {
         let txn = doc.transact();
-        properties
+        let mut keys: Vec<String> = properties
             .iter(&txn)
             .map(|(key, _)| key.to_string())
-            .collect()
+            .collect();
+        keys.sort();
+        keys
     };
     let row_keys: Vec<String> = {
         let txn = doc.transact();
-        rows.iter(&txn).map(|(key, _)| key.to_string()).collect()
+        let mut keys: Vec<String> = rows.iter(&txn).map(|(key, _)| key.to_string()).collect();
+        keys.sort();
+        keys
     };
     let mut txn = doc.transact_mut();
     if !current_title.is_empty() {
@@ -387,21 +393,78 @@ fn replace_page_snapshot(doc: &Doc, page: &Page, workspace: &Workspace) -> Resul
     Ok(())
 }
 
-/// Seed client id for one page generation. The authoritative revision and
-/// snapshot content are part of the identity, so a reset at a changed
-/// revision never reuses the previous document's Yrs client id/clocks.
-fn seed_client_id(page_id: &str, revision: u64, page: &Page) -> u64 {
-    seed_client_id_with_domain(b"ion-of-notes-crdt-seed:", page_id, revision, page)
+/// Canonical digest of the old document state (state vector plus sorted root
+/// values). Identical histories produce identical generation ids; divergent
+/// histories never reuse the same id (spec-451).
+fn document_fingerprint(doc: &Doc) -> Vec<u8> {
+    let txn = doc.transact();
+    let mut roots: Vec<(String, String)> = txn
+        .root_refs()
+        .map(|(name, out)| {
+            let value = match out {
+                yrs::Out::YText(text) => format!("text:{}", text.get_string(&txn)),
+                yrs::Out::YMap(map) => {
+                    let mut entries: Vec<(String, String)> = map
+                        .iter(&txn)
+                        .map(|(key, value)| (key.to_string(), value.to_string(&txn)))
+                        .collect();
+                    entries.sort();
+                    format!("map:{entries:?}")
+                }
+                other => format!("other:{}", other.to_string(&txn)),
+            };
+            (name.to_string(), value)
+        })
+        .collect();
+    roots.sort();
+    let mut state: Vec<(u64, u32)> = txn
+        .state_vector()
+        .iter()
+        .map(|(client, clock)| (client.get(), *clock))
+        .collect();
+    state.sort_unstable();
+    let mut bytes = Vec::new();
+    for (client, clock) in state {
+        bytes.extend_from_slice(&client.to_le_bytes());
+        bytes.extend_from_slice(&clock.to_le_bytes());
+    }
+    bytes.push(0xff);
+    for (name, value) in roots {
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(value.as_bytes());
+        bytes.push(0);
+    }
+    bytes
+}
+
+/// Seed client id for one page generation. The authoritative revision,
+/// snapshot content and old document fingerprint are part of the identity, so
+/// a reset never reuses a prior id/clocks or collides with a divergent history.
+fn seed_client_id(page_id: &str, revision: u64, page: &Page, history: &[u8]) -> u64 {
+    seed_client_id_with_domain(b"ion-of-notes-crdt-seed:", page_id, revision, page, history)
 }
 
 /// A fresh lazy document has different construction history (only snapshot
 /// inserts, no replacement deletes) from a history-preserving generation, so
 /// it must not share the generation client id (spec-445).
 fn lazy_seed_client_id(page_id: &str, revision: u64, page: &Page) -> u64 {
-    seed_client_id_with_domain(b"ion-of-notes-crdt-lazy-seed:", page_id, revision, page)
+    seed_client_id_with_domain(
+        b"ion-of-notes-crdt-lazy-seed:",
+        page_id,
+        revision,
+        page,
+        &[],
+    )
 }
 
-fn seed_client_id_with_domain(domain: &[u8], page_id: &str, revision: u64, page: &Page) -> u64 {
+fn seed_client_id_with_domain(
+    domain: &[u8],
+    page_id: &str,
+    revision: u64,
+    page: &Page,
+    history: &[u8],
+) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let bytes = serde_json::to_vec(page).unwrap_or_default();
     for byte in domain
@@ -409,6 +472,7 @@ fn seed_client_id_with_domain(domain: &[u8], page_id: &str, revision: u64, page:
         .chain(page_id.as_bytes())
         .chain(&revision.to_le_bytes())
         .chain(&bytes)
+        .chain(history)
     {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
