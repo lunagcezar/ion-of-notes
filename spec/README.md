@@ -550,6 +550,7 @@ reports so a build is not mistaken for a verified runtime):
 | [489](spec-489-worker-expiry-after-lock.md) | Evaluate PostgreSQL worker ownership times after row-lock waits | implemented | Claim/renew lock row then read DB clock; blocked renewal returns None and claim returns valid fresh lease |
 | [490](spec-490-acquisition-deadline-bounds.md) | Bound all PostgreSQL lease acquisition stages by caller deadline | implemented | Deadline-aware pool factory, transaction lock/statement timeouts mapped to TimedOut, bounded cleanup; row-lock timeout test |
 | [491](spec-491-deterministic-remote-departure-clock.md) | Deterministic remote departure clock and pending-reason diagnostics | implemented | Explicit test clock, near/past-deadline and repeated close/disconnect tests, DeparturePendingReason diagnostics |
+| [492](spec-492-deterministic-subscription-reset-tests.md) | Deterministic PostgreSQL subscription reset tests | implemented | Explicit-cursor subscribe_from, gapped reset/resume and current-cursor no-reset tests; shared adapter reset regression made race-free |
 
 ## 3. Work status
 

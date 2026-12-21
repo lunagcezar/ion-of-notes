@@ -41,7 +41,10 @@ pub(crate) fn db_now_ms<C: postgres::GenericClient>(client: &mut C) -> io::Resul
 }
 
 fn is_postgres_deadline_error(error: &postgres::Error) -> bool {
-    matches!(error.code().map(|code| code.code()), Some("55P03" | "57014"))
+    matches!(
+        error.code().map(|code| code.code()),
+        Some("55P03" | "57014")
+    )
 }
 
 fn map_acquire_db_error(error: postgres::Error) -> io::Error {
@@ -69,10 +72,7 @@ fn apply_acquire_deadline(
             "workspace revision lease timed out",
         ));
     }
-    let millis = remaining
-        .as_millis()
-        .max(1)
-        .min(i64::MAX as u128) as i64;
+    let millis = remaining.as_millis().max(1).min(i64::MAX as u128) as i64;
     transaction
         .batch_execute(&format!(
             "SET LOCAL lock_timeout = {millis}; SET LOCAL statement_timeout = {millis};"
@@ -87,9 +87,8 @@ fn cleanup_acquired_lease(client: &mut Client, workspace_id: &str, node_id: &str
     let Ok(mut transaction) = client.transaction() else {
         return;
     };
-    let _ = transaction.batch_execute(
-        "SET LOCAL lock_timeout = 10; SET LOCAL statement_timeout = 25;",
-    );
+    let _ =
+        transaction.batch_execute("SET LOCAL lock_timeout = 10; SET LOCAL statement_timeout = 25;");
     let _ = transaction.execute(
         "UPDATE cluster_workspace_leases
          SET owner = '', token = '', expires_at_ms = 0
@@ -113,6 +112,7 @@ pub struct PostgresSharedAdapters {
     pool: Arc<crate::store::pool::Pool<Client>>,
     lease_ttl_ms: u64,
     event_capacity: usize,
+    subscribe_poll: Duration,
 }
 
 impl PostgresSharedAdapters {
@@ -122,6 +122,7 @@ impl PostgresSharedAdapters {
             pool: store.pool(),
             lease_ttl_ms: configured_lease_ttl_ms(),
             event_capacity: DEFAULT_EVENT_CAPACITY,
+            subscribe_poll: SUBSCRIBE_POLL,
         }
     }
 
@@ -135,6 +136,77 @@ impl PostgresSharedAdapters {
     pub fn with_event_capacity(mut self, capacity: usize) -> Self {
         self.event_capacity = capacity.max(1);
         self
+    }
+
+    /// Override the event-subscription polling interval (tests and tuning).
+    pub fn with_subscribe_poll(mut self, poll: Duration) -> Self {
+        self.subscribe_poll = poll.max(Duration::from_millis(1));
+        self
+    }
+
+    /// Open a subscription from an explicit cursor. Used to model a paused
+    /// subscriber and to test retained-history reset semantics deterministically.
+    pub fn subscribe_from(
+        &self,
+        workspace_id: &str,
+        since: u64,
+    ) -> io::Result<broadcast::Receiver<ClusterSubscriptionEvent>> {
+        self.spawn_subscription(workspace_id, since)
+    }
+
+    fn spawn_subscription(
+        &self,
+        workspace_id: &str,
+        initial_seq: u64,
+    ) -> io::Result<broadcast::Receiver<ClusterSubscriptionEvent>> {
+        let (sender, receiver) = broadcast::channel(256);
+        let bus = self.clone();
+        let workspace = workspace_id.to_string();
+        let poll = bus.subscribe_poll;
+        std::thread::Builder::new()
+            .name("ion-cluster-subscribe".into())
+            .spawn(move || {
+                let mut last = initial_seq;
+                loop {
+                    if sender.receiver_count() == 0 {
+                        break;
+                    }
+                    std::thread::sleep(poll);
+                    if sender.receiver_count() == 0 {
+                        break;
+                    }
+                    match bus.resume(&workspace, last, 128) {
+                        Ok(page) => {
+                            if page.reset_required {
+                                last = page.latest_seq;
+                                if sender
+                                    .send(ClusterSubscriptionEvent::ResetRequired {
+                                        latest_seq: page.latest_seq,
+                                    })
+                                    .is_err()
+                                {
+                                    return;
+                                }
+                                continue;
+                            }
+                            for envelope in page.events {
+                                last = last.max(envelope.seq);
+                                if sender
+                                    .send(ClusterSubscriptionEvent::Event(envelope))
+                                    .is_err()
+                                {
+                                    return;
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, workspace = %workspace, "cluster event subscription poll failed");
+                        }
+                    }
+                }
+            })
+            .map_err(io::Error::other)?;
+        Ok(receiver)
     }
 
     fn advisory_lock(
@@ -335,9 +407,7 @@ impl RevisionCoordinator for PostgresSharedAdapters {
             }
             let token = uuid::Uuid::new_v4().to_string();
             let mut client = self.pool.checkout_before(deadline)?;
-            let mut transaction = client
-                .transaction()
-                .map_err(map_acquire_db_error)?;
+            let mut transaction = client.transaction().map_err(map_acquire_db_error)?;
             apply_acquire_deadline(&mut transaction, deadline)?;
             if !Self::try_advisory_lock(&mut transaction, workspace_id)? {
                 drop(transaction);
@@ -430,12 +500,7 @@ impl RevisionCoordinator for PostgresSharedAdapters {
             if let Err(error) = transaction.commit() {
                 let error = map_acquire_db_error(error);
                 if error.kind() == io::ErrorKind::TimedOut {
-                    cleanup_acquired_lease(
-                        &mut client,
-                        workspace_id,
-                        node_id,
-                        &token,
-                    );
+                    cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
                 }
                 return Err(error);
             }
@@ -545,22 +610,14 @@ impl WorkerCoordinator for PostgresSharedAdapters {
                 let current_owner: String = row.get(0);
                 let generation = from_i64(row.get::<_, i64>(1));
                 let current_expires = from_i64(row.get::<_, i64>(2));
-                if current_owner == owner
-                    || current_owner.is_empty()
-                    || current_expires <= now_ms
-                {
+                if current_owner == owner || current_owner.is_empty() || current_expires <= now_ms {
                     let generation = generation.saturating_add(1);
                     transaction
                         .execute(
                             "UPDATE cluster_worker_leases
                              SET owner = $2, generation = $3, expires_at_ms = $4
                              WHERE job_id = $1",
-                            &[
-                                &job_id,
-                                &owner,
-                                &to_i64(generation),
-                                &to_i64(expires_at_ms),
-                            ],
+                            &[&job_id, &owner, &to_i64(generation), &to_i64(expires_at_ms)],
                         )
                         .map_err(io::Error::other)?;
                     Some(JobLease {
@@ -750,54 +807,8 @@ impl ClusterEventBus for PostgresSharedAdapters {
         &self,
         workspace_id: &str,
     ) -> io::Result<broadcast::Receiver<ClusterSubscriptionEvent>> {
-        let (sender, receiver) = broadcast::channel(256);
-        let bus = self.clone();
-        let workspace = workspace_id.to_string();
-        let last = bus.latest_seq(&workspace).unwrap_or(0);
-        std::thread::Builder::new()
-            .name("ion-cluster-subscribe".into())
-            .spawn(move || {
-                let mut last = last;
-                loop {
-                    if sender.receiver_count() == 0 {
-                        break;
-                    }
-                    std::thread::sleep(SUBSCRIBE_POLL);
-                    if sender.receiver_count() == 0 {
-                        break;
-                    }
-                    match bus.resume(&workspace, last, 128) {
-                        Ok(page) => {
-                            if page.reset_required {
-                                last = page.latest_seq;
-                                if sender
-                                    .send(ClusterSubscriptionEvent::ResetRequired {
-                                        latest_seq: page.latest_seq,
-                                    })
-                                    .is_err()
-                                {
-                                    return;
-                                }
-                                continue;
-                            }
-                            for envelope in page.events {
-                                last = last.max(envelope.seq);
-                                if sender
-                                    .send(ClusterSubscriptionEvent::Event(envelope))
-                                    .is_err()
-                                {
-                                    return;
-                                }
-                            }
-                        }
-                        Err(error) => {
-                            tracing::warn!(%error, workspace = %workspace, "cluster event subscription poll failed");
-                        }
-                    }
-                }
-            })
-            .map_err(io::Error::other)?;
-        Ok(receiver)
+        let last = self.latest_seq(workspace_id).unwrap_or(0);
+        self.spawn_subscription(workspace_id, last)
     }
 }
 

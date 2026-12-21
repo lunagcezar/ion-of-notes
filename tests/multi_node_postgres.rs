@@ -342,27 +342,28 @@ fn postgres_shared_adapters_coordinate_leases_workers_events_and_content() {
     assert_eq!(events_b.publish_record("ws-events", &record).unwrap(), 2);
     assert_eq!(events_b.latest_seq("ws-events").unwrap(), 5);
 
-    let mut reset_subscription = events_b.subscribe("ws-events").unwrap();
-    for reason in ["six", "seven", "eight", "nine"] {
-        events_a
-            .publish("ws-events", access_event("node-a", reason))
-            .unwrap();
-    }
+    // A subscriber whose known cursor fell outside the retained window gets
+    // an explicit reset; using subscribe_from removes any dependence on the
+    // consumer thread losing a race with the producer (spec 492).
+    let mut reset_subscription = events_b.subscribe_from("ws-events", 1).unwrap();
     let mut saw_reset = None;
-    for _ in 0..60 {
+    for _ in 0..200 {
         match reset_subscription.try_recv() {
             Ok(ClusterSubscriptionEvent::ResetRequired { latest_seq }) => {
                 saw_reset = Some(latest_seq);
                 break;
             }
-            Ok(ClusterSubscriptionEvent::Event(_)) | Err(_) => {
-                std::thread::sleep(Duration::from_millis(50));
+            Ok(ClusterSubscriptionEvent::Event(envelope)) => {
+                panic!("gapped cursor received a stale event: {envelope:?}");
+            }
+            Err(_) => {
+                std::thread::sleep(Duration::from_millis(10));
             }
         }
     }
     assert_eq!(
         saw_reset,
-        Some(9),
+        Some(5),
         "retained-history gaps must be explicit on subscriptions"
     );
 
@@ -1500,10 +1501,7 @@ fn postgres_initialization_during_active_mutations_returns_one_committed_snapsho
     transaction.commit().unwrap();
     let (initialized_workspace, initialized_collab) = initializer.join().unwrap().unwrap();
     assert_eq!(initialized_workspace.version, 10);
-    assert_eq!(
-        initialized_workspace.page("p-home").unwrap().title,
-        "old"
-    );
+    assert_eq!(initialized_workspace.page("p-home").unwrap().title, "old");
     assert_eq!(initialized_collab.version, 10);
     assert!(
         initialized_collab
@@ -1534,10 +1532,12 @@ fn postgres_initialization_during_active_mutations_returns_one_committed_snapsho
     assert_eq!(newest_workspace.version, 11);
     assert_eq!(newest_workspace.page("p-home").unwrap().title, "new");
     assert_eq!(newest_collab.version, 11);
-    assert!(newest_collab
-        .versions
-        .iter()
-        .any(|version| version.version == 999));
+    assert!(
+        newest_collab
+            .versions
+            .iter()
+            .any(|version| version.version == 999)
+    );
 }
 
 #[test]
@@ -1573,10 +1573,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .batch_execute("DROP TABLE cluster_event_publications")
         .unwrap();
     client
-        .execute(
-            "DELETE FROM schema_migrations WHERE version IN (8, 9)",
-            &[],
-        )
+        .execute("DELETE FROM schema_migrations WHERE version IN (8, 9)", &[])
         .unwrap();
     client
         .execute(
@@ -1625,8 +1622,13 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         let response = node.handle(&v1(&token, Method::Get, "/api/pages", None));
         assert_eq!(response.status, 200, "{}", response.body);
     }
-    let pending = store.pending_cluster_publications(&workspace_id, 10).unwrap();
-    assert!(pending.is_empty(), "legacy pending publication was not acknowledged");
+    let pending = store
+        .pending_cluster_publications(&workspace_id, 10)
+        .unwrap();
+    assert!(
+        pending.is_empty(),
+        "legacy pending publication was not acknowledged"
+    );
     let latest: i64 = client
         .query_one(
             "SELECT last_seq FROM cluster_event_sequences WHERE workspace_id = $1",
@@ -1634,7 +1636,10 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         )
         .unwrap()
         .get(0);
-    assert_eq!(latest, 1, "recovery must not allocate a new publication sequence");
+    assert_eq!(
+        latest, 1,
+        "recovery must not allocate a new publication sequence"
+    );
     let events: i64 = client
         .query_one(
             "SELECT COUNT(*) FROM cluster_events
@@ -1704,7 +1709,9 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .unwrap();
     let response = node.handle(&v1(&token, Method::Get, "/api/pages", None));
     assert_eq!(response.status, 200, "{}", response.body);
-    let pending = store.pending_cluster_publications(&workspace_id, 10).unwrap();
+    let pending = store
+        .pending_cluster_publications(&workspace_id, 10)
+        .unwrap();
     assert!(pending.is_empty());
     let latest: i64 = client
         .query_one(
@@ -1734,8 +1741,8 @@ fn postgres_lease_expiry_is_evaluated_after_row_lock_wait() {
     };
     reset_database(&url);
     let store = PostgresStore::open(&url).unwrap();
-    let adapters = PostgresSharedAdapters::from_store(&store)
-        .with_lease_ttl(Duration::from_millis(300));
+    let adapters =
+        PostgresSharedAdapters::from_store(&store).with_lease_ttl(Duration::from_millis(300));
     // Create the lease row that will be held by an external transaction.
     let initial = adapters
         .acquire("ws-row-wait", "node-a", Duration::from_millis(100))
@@ -1757,7 +1764,10 @@ fn postgres_lease_expiry_is_evaluated_after_row_lock_wait() {
     // Hold the row longer than the lease TTL.
     std::thread::sleep(Duration::from_millis(550));
     lock.commit().unwrap();
-    let lease = thread.join().unwrap().expect("acquire succeeds within caller timeout");
+    let lease = thread
+        .join()
+        .unwrap()
+        .expect("acquire succeeds within caller timeout");
     let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
     let db_now: i64 = monitor
         .query_one(
@@ -1789,14 +1799,98 @@ fn postgres_lease_expiry_is_evaluated_after_row_lock_wait() {
 }
 
 #[test]
+fn postgres_subscription_reset_requires_gap_and_delivers_current_cursor_events() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let producer = PostgresSharedAdapters::from_store(&store).with_event_capacity(3);
+    let consumer = PostgresSharedAdapters::from_store(&store)
+        .with_event_capacity(3)
+        .with_subscribe_poll(Duration::from_millis(10));
+    for reason in ["one", "two", "three", "four", "five"] {
+        producer
+            .publish("ws-reset", access_event("node-a", reason))
+            .unwrap();
+    }
+    // The consumer's known cursor (1) is outside the retained range (3..=5).
+    let mut gapped = consumer.subscribe_from("ws-reset", 1).unwrap();
+    let mut reset = None;
+    for _ in 0..300 {
+        match gapped.try_recv() {
+            Ok(ClusterSubscriptionEvent::ResetRequired { latest_seq }) => {
+                reset = Some(latest_seq);
+                break;
+            }
+            Ok(ClusterSubscriptionEvent::Event(envelope)) => {
+                panic!("gapped subscription delivered an event instead of a reset: {envelope:?}");
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    assert_eq!(reset, Some(5));
+    // After reset the subscriber resumes from the reported latest sequence.
+    producer
+        .publish("ws-reset", access_event("node-a", "six"))
+        .unwrap();
+    let mut received = Vec::new();
+    for _ in 0..300 {
+        match gapped.try_recv() {
+            Ok(ClusterSubscriptionEvent::Event(envelope)) => {
+                received.push(envelope.seq);
+                break;
+            }
+            Ok(ClusterSubscriptionEvent::ResetRequired { .. }) => {
+                panic!("subscription reset repeated without another gap");
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    assert_eq!(received, vec![6]);
+
+    // A current subscriber receives new events and never a spurious reset.
+    let mut current = consumer.subscribe_from("ws-reset", 6).unwrap();
+    producer
+        .publish("ws-reset", access_event("node-a", "seven"))
+        .unwrap();
+    let mut delivered = Vec::new();
+    for _ in 0..300 {
+        match current.try_recv() {
+            Ok(ClusterSubscriptionEvent::Event(envelope)) => {
+                delivered.push(envelope.seq);
+                break;
+            }
+            Ok(ClusterSubscriptionEvent::ResetRequired { .. }) => {
+                panic!("caught-up subscriber must not receive a reset");
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    assert_eq!(delivered, vec![7]);
+    // The retained events remain (4..=7) so cursor 6 is still inside range.
+    let page = producer.resume("ws-reset", 6, 10).unwrap();
+    assert!(!page.reset_required);
+    assert_eq!(
+        page.events
+            .iter()
+            .map(|event| event.seq)
+            .collect::<Vec<_>>(),
+        vec![7]
+    );
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_lease_acquisition_bounds_row_lock_waits_to_deadline() {
     let Some(url) = common::postgres_test_url() else {
         return;
     };
     reset_database(&url);
     let store = PostgresStore::open(&url).unwrap();
-    let adapters = PostgresSharedAdapters::from_store(&store)
-        .with_lease_ttl(Duration::from_secs(30));
+    let adapters =
+        PostgresSharedAdapters::from_store(&store).with_lease_ttl(Duration::from_secs(30));
     let seed = adapters
         .acquire("ws-deadline-row", "node-seed", Duration::from_millis(100))
         .unwrap();
@@ -1976,11 +2070,8 @@ fn postgres_same_lease_conflicting_writes_are_serialized() {
     let mut blocker = postgres::Client::connect(&url, postgres::NoTls).unwrap();
     let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
     let mut lock = blocker.transaction().unwrap();
-    lock.query_one(
-        "SELECT 1 FROM workspace_meta WHERE id = 1 FOR UPDATE",
-        &[],
-    )
-    .unwrap();
+    lock.query_one("SELECT 1 FROM workspace_meta WHERE id = 1 FOR UPDATE", &[])
+        .unwrap();
     let mut threads = Vec::new();
     for (label, title, publication, mutation) in [
         ("A", "Title A", "pub-a", "mut-a"),
@@ -2044,8 +2135,14 @@ fn postgres_same_lease_conflicting_writes_are_serialized() {
         std::thread::sleep(Duration::from_millis(10));
     }
     lock.commit().unwrap();
-    let results: Vec<_> = threads.into_iter().map(|thread| thread.join().unwrap()).collect();
-    let accepted: Vec<_> = results.iter().filter(|(_, result)| result.is_ok()).collect();
+    let results: Vec<_> = threads
+        .into_iter()
+        .map(|thread| thread.join().unwrap())
+        .collect();
+    let accepted: Vec<_> = results
+        .iter()
+        .filter(|(_, result)| result.is_ok())
+        .collect();
     let rejected: Vec<_> = results
         .iter()
         .filter(|(_, result)| result.is_err())
@@ -2125,11 +2222,8 @@ fn postgres_same_lease_conflicting_writes_are_serialized() {
         ..context.clone()
     };
     let mut lock = blocker.transaction().unwrap();
-    lock.query_one(
-        "SELECT 1 FROM workspace_meta WHERE id = 1 FOR UPDATE",
-        &[],
-    )
-    .unwrap();
+    lock.query_one("SELECT 1 FROM workspace_meta WHERE id = 1 FOR UPDATE", &[])
+        .unwrap();
     let mut threads = Vec::new();
     for (label, publication, mutation) in [
         ("A", "collab-pub-a", "collab-mut-a"),
@@ -2192,8 +2286,14 @@ fn postgres_same_lease_conflicting_writes_are_serialized() {
         std::thread::sleep(Duration::from_millis(10));
     }
     lock.commit().unwrap();
-    let results: Vec<_> = threads.into_iter().map(|thread| thread.join().unwrap()).collect();
-    let accepted: Vec<_> = results.iter().filter(|(_, result)| result.is_ok()).collect();
+    let results: Vec<_> = threads
+        .into_iter()
+        .map(|thread| thread.join().unwrap())
+        .collect();
+    let accepted: Vec<_> = results
+        .iter()
+        .filter(|(_, result)| result.is_ok())
+        .collect();
     let rejected: Vec<_> = results
         .iter()
         .filter(|(_, result)| result.is_err())

@@ -55,12 +55,7 @@ impl<T> Pool<T> {
         F: Fn() -> io::Result<T> + Send + Sync + 'static,
         V: Fn(&T) -> bool + Send + Sync + 'static,
     {
-        Self::with_deadline_factory(
-            max,
-            timeout,
-            move |_| factory(),
-            validator,
-        )
+        Self::with_deadline_factory(max, timeout, move |_| factory(), validator)
     }
 
     /// Build a pool whose factory receives the remaining caller budget for

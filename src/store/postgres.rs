@@ -416,17 +416,13 @@ impl PostgresStore {
                     .get_connect_timeout()
                     .copied()
                     .unwrap_or(Duration::from_secs(5));
-                let connect_timeout = configured
-                    .min(budget)
-                    .max(Duration::from_millis(1));
+                let connect_timeout = configured.min(budget).max(Duration::from_millis(1));
                 config.connect_timeout(connect_timeout);
                 let configured_tcp = config
                     .get_tcp_user_timeout()
                     .copied()
                     .unwrap_or(Duration::from_secs(5));
-                let tcp_timeout = configured_tcp
-                    .min(budget)
-                    .max(Duration::from_millis(1));
+                let tcp_timeout = configured_tcp.min(budget).max(Duration::from_millis(1));
                 config.tcp_user_timeout(tcp_timeout);
                 config.connect(NoTls).map_err(io::Error::other)
             },
