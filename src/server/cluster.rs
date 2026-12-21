@@ -190,8 +190,14 @@ impl WorkspaceServer {
                 change,
                 reseeds,
             } if node_id != local_node => {
-                let applied = self.apply_remote_reseeds(sequence, &reseeds);
+                let mut applied = self.apply_remote_reseeds(sequence, &reseeds);
                 self.sync_cluster_state()?;
+                match self.refresh_cluster_crdt_documents() {
+                    Ok(stored) => applied.extend(stored),
+                    Err(error) => {
+                        return Err(ClusterFailure::CrdtOperation(error));
+                    }
+                }
                 if matches!(change.op, crate::collab::ChangeOp::Replace) {
                     self.crdt.reset_missing(&self.workspace);
                     let pending: Vec<String> = self
@@ -219,9 +225,18 @@ impl WorkspaceServer {
             }
             ClusterEvent::Change { node_id, change } if node_id != local_node => {
                 self.sync_cluster_state()?;
-                if let Err(error) = self.crdt.reseed_page(&self.workspace, &change.page_id) {
-                    tracing::warn!(%error, page_id = %change.page_id, "cluster CRDT reseed failed; dropping document");
-                    self.crdt.reset_page(&change.page_id);
+                match self.refresh_cluster_crdt_documents() {
+                    Ok(stored) if stored.contains(&change.page_id) => {}
+                    Ok(_) => {
+                        if let Err(error) = self.crdt.reseed_page(&self.workspace, &change.page_id)
+                        {
+                            tracing::warn!(%error, page_id = %change.page_id, "cluster CRDT reseed failed; dropping document");
+                            self.crdt.reset_page(&change.page_id);
+                        }
+                    }
+                    Err(error) => {
+                        return Err(ClusterFailure::CrdtOperation(error));
+                    }
                 }
                 self.realtime.publish_change(change);
             }
@@ -269,9 +284,12 @@ impl WorkspaceServer {
 
     fn recover_cluster_reset(&mut self) -> Result<ClusterEventProgress, ClusterFailure> {
         self.sync_cluster_state()?;
-        if let Err(error) = self.crdt.reseed_all(&self.workspace) {
-            tracing::warn!(%error, "cluster reset CRDT reseed failed; dropping documents");
-            self.crdt.reset_all();
+        if let Err(error) = self.refresh_cluster_crdt_documents() {
+            tracing::warn!(%error, "cluster reset authoritative CRDT reload failed; reseeding locally");
+            if let Err(error) = self.crdt.reseed_all(&self.workspace) {
+                tracing::warn!(%error, "cluster reset CRDT reseed failed; dropping documents");
+                self.crdt.reset_all();
+            }
         }
         self.clear_session_caches();
         self.realtime
@@ -325,17 +343,143 @@ impl WorkspaceServer {
         applied
     }
 
-    /// Apply a remote node's CRDT update to an already seeded local document
-    /// without re-publishing the cluster event. Pages not yet seeded lazily
-    /// seed from the authoritative workspace snapshot instead.
+    /// Apply a remote node's CRDT update under the authoritative persisted
+    /// document when available, otherwise fall back to the local document.
     fn apply_remote_crdt_update(&mut self, page_id: &str, update: Update) -> Result<(), String> {
+        if let Some(store) = self.persistence.cluster_documents.clone() {
+            let workspace_id = self.workspace.settings.id.clone();
+            if let Some(bytes) = store
+                .load_cluster_crdt_document(&workspace_id, page_id)
+                .map_err(|error| format!("shared CRDT document load failed: {error}"))?
+            {
+                self.crdt.install_document_state(page_id, &bytes)?;
+                if self.workspace.page(page_id).is_some() {
+                    self.crdt.project(&mut self.workspace, page_id)?;
+                    self.publish_snapshot_throttled();
+                }
+                return Ok(());
+            }
+        }
         if !self.crdt.contains_page(page_id) {
             return Ok(());
         }
         self.crdt.apply_decoded_update(page_id, update)?;
-        self.crdt.project(&mut self.workspace, page_id)?;
-        self.publish_snapshot_throttled();
+        if self.workspace.page(page_id).is_some() {
+            self.crdt.project(&mut self.workspace, page_id)?;
+            self.publish_snapshot_throttled();
+        }
         Ok(())
+    }
+
+    /// Load an authoritative collaborative document into the local cache when
+    /// it exists in shared storage without creating a missing document.
+    pub(super) fn hydrate_cluster_crdt_page(&mut self, page_id: &str) -> Result<(), String> {
+        if self.cluster.is_none() {
+            return Ok(());
+        }
+        let Some(store) = self.persistence.cluster_documents.clone() else {
+            return Ok(());
+        };
+        let workspace_id = self.workspace.settings.id.clone();
+        if let Some(bytes) = store
+            .load_cluster_crdt_document(&workspace_id, page_id)
+            .map_err(|error| format!("shared CRDT document load failed: {error}"))?
+            && self.crdt.encoded_document_state(page_id).as_deref() != Some(bytes.as_slice())
+        {
+            self.crdt.install_document_state(page_id, &bytes)?;
+        }
+        Ok(())
+    }
+
+    /// Load every authoritative collaborative document for a whole-workspace
+    /// replacement without creating documents that were never initialized.
+    pub(super) fn hydrate_cluster_crdt_documents(&mut self) -> Result<(), String> {
+        if self.cluster.is_none() {
+            return Ok(());
+        }
+        let Some(store) = self.persistence.cluster_documents.clone() else {
+            return Ok(());
+        };
+        let workspace_id = self.workspace.settings.id.clone();
+        let documents = store
+            .cluster_crdt_documents(&workspace_id)
+            .map_err(|error| format!("shared CRDT documents load failed: {error}"))?;
+        for (page_id, bytes) in documents {
+            if self.crdt.encoded_document_state(&page_id).as_deref() != Some(bytes.as_slice()) {
+                self.crdt.install_document_state(&page_id, &bytes)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Ensure a clustered CRDT operation uses the single authoritative
+    /// document generation. Missing documents seed lazily and are persisted
+    /// under the caller's workspace lease.
+    pub(super) fn ensure_cluster_crdt_page(&mut self, page_id: &str) -> Result<(), String> {
+        if self.cluster.is_none() {
+            return Ok(());
+        }
+        if self.workspace.page(page_id).is_none() {
+            return Err(format!("page not found: {page_id}"));
+        }
+        let Some(store) = self.persistence.cluster_documents.clone() else {
+            return Ok(());
+        };
+        let workspace_id = self.workspace.settings.id.clone();
+        let local = self.crdt.encoded_document_state(page_id);
+        let stored = store
+            .load_cluster_crdt_document(&workspace_id, page_id)
+            .map_err(|error| format!("shared CRDT document load failed: {error}"))?;
+        match (local, stored) {
+            (Some(local), Some(stored)) => {
+                if local != stored {
+                    self.crdt.install_document_state(page_id, &stored)?;
+                }
+            }
+            (None, Some(stored)) => {
+                self.crdt.install_document_state(page_id, &stored)?;
+            }
+            (Some(local), None) => {
+                store
+                    .persist_cluster_crdt_document(&workspace_id, page_id, &local)
+                    .map_err(|error| format!("shared CRDT document save failed: {error}"))?;
+            }
+            (None, None) => {
+                self.crdt.ensure_page(&self.workspace, page_id)?;
+                let state = self
+                    .crdt
+                    .encoded_document_state(page_id)
+                    .ok_or_else(|| format!("page not found: {page_id}"))?;
+                store
+                    .persist_cluster_crdt_document(&workspace_id, page_id, &state)
+                    .map_err(|error| format!("shared CRDT document save failed: {error}"))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Replace the local collaborative cache with persisted authoritative
+    /// states and return the stored page ids.
+    fn refresh_cluster_crdt_documents(
+        &mut self,
+    ) -> Result<std::collections::HashSet<String>, String> {
+        if self.cluster.is_none() {
+            return Ok(std::collections::HashSet::new());
+        }
+        let Some(store) = self.persistence.cluster_documents.clone() else {
+            return Ok(std::collections::HashSet::new());
+        };
+        let workspace_id = self.workspace.settings.id.clone();
+        let mut documents = store
+            .cluster_crdt_documents(&workspace_id)
+            .map_err(|error| format!("shared CRDT documents load failed: {error}"))?;
+        documents.retain(|(page_id, _)| self.workspace.page(page_id).is_some());
+        let pages = documents
+            .iter()
+            .map(|(page_id, _)| page_id.clone())
+            .collect();
+        self.crdt.replace_documents(&documents)?;
+        Ok(pages)
     }
 
     pub(crate) fn cluster_publish(&self, event: ClusterEvent) {

@@ -602,6 +602,9 @@ when adding operations that acknowledge a persistent change.
 - `docs/adr-013-remote-websocket-client.md` - remote REST/WebSocket transport.
 - `docs/adr-014-server-login-settings-ui.md` - server login/settings page.
 - `docs/adr-017-icon-package.md` - Material Symbols icon package decision.
+- `docs/adr-023-multi-node-consistency.md` - multi-node coordination foundation.
+- `docs/adr-024-authoritative-mutation-and-delivery.md` - atomic document mutation acceptance.
+- `docs/adr-025-authoritative-collaborative-generations.md` - persisted authoritative Yrs document generations.
 
 
 ### Desktop session transitions
@@ -703,6 +706,10 @@ transaction as the cluster document mutation acceptance point. REST and CRDT
 operations take an exclusive lease, use synchronous atomic document persistence,
 and mirror the resulting durable revision. A later lease holder repairs a
 lagging mirror before applying new changes.
+[ADR-025](adr-025-authoritative-collaborative-generations.md) adds the
+authoritative complete Yrs document state per page to that same atomic cluster
+transaction (spec 461); nodes hydrate and replay collaborative edits from the
+shared generation so missing-origin replacement and subsequent edits converge.
 `src/cluster/mutations.rs` defines the operation identity and durable outcome
 shared by the request dispatcher and the document store. A retry can resolve
 its transaction without applying the document mutation a second time.

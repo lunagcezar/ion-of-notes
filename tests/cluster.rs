@@ -24,7 +24,8 @@ use ion_of_notes::server::{
     ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport, WorkspaceServer,
 };
 use ion_of_notes::store::{
-    ClusterDocumentStore, CollabStore, SnapshotStore, SqliteStore, WorkspaceStore,
+    ClusterCrdtChanges, ClusterDocumentStore, CollabStore, SnapshotStore, SqliteStore,
+    WorkspaceStore,
 };
 use std::collections::BTreeMap;
 use std::io;
@@ -33,6 +34,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
+
+type StoredCrdtDocuments = BTreeMap<String, BTreeMap<String, Vec<u8>>>;
 
 #[derive(Clone, Default)]
 struct SharedStore {
@@ -43,6 +46,7 @@ struct SharedStore {
     fail_acknowledgment: Arc<AtomicBool>,
     fail_after_commit: Arc<AtomicBool>,
     outcomes: Arc<Mutex<Vec<(String, ClusterMutationOutcome)>>>,
+    crdt: Arc<Mutex<StoredCrdtDocuments>>,
 }
 
 impl SharedStore {
@@ -112,6 +116,7 @@ impl ClusterDocumentStore for SharedStore {
         collab: &CollabState,
         record: &ClusterPublication,
         outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
     ) -> io::Result<()> {
         if self.fail_snapshots.load(Ordering::SeqCst) {
             return Err(io::Error::other("simulated atomic snapshot failure"));
@@ -120,6 +125,7 @@ impl ClusterDocumentStore for SharedStore {
         let mut stored_collab = self.collab.lock().unwrap();
         let mut publications = self.publications.lock().unwrap();
         let mut outcomes = self.outcomes.lock().unwrap();
+        let mut stored_crdt = self.crdt.lock().unwrap();
         if let Some(outcome) = outcome {
             if outcomes.iter().any(|(workspace, previous)| {
                 workspace == workspace_id
@@ -135,8 +141,18 @@ impl ClusterDocumentStore for SharedStore {
         }
         if let Some(workspace) = workspace {
             *stored_workspace = Some(workspace.clone());
+            if let Some(pages) = stored_crdt.get_mut(workspace_id) {
+                pages.retain(|page_id, _| workspace.page(page_id).is_some());
+            }
         }
         *stored_collab = Some(collab.clone());
+        let pages = stored_crdt.entry(workspace_id.to_string()).or_default();
+        for page_id in &crdt.removed {
+            pages.remove(page_id);
+        }
+        for (page_id, update) in &crdt.documents {
+            pages.insert(page_id.clone(), update.clone());
+        }
         publications
             .entry(workspace_id.into())
             .or_default()
@@ -195,6 +211,53 @@ impl ClusterDocumentStore for SharedStore {
             records.retain(|record| record.id != id);
         }
         Ok(())
+    }
+
+    fn load_cluster_crdt_document(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+    ) -> io::Result<Option<Vec<u8>>> {
+        Ok(self
+            .crdt
+            .lock()
+            .unwrap()
+            .get(workspace_id)
+            .and_then(|pages| pages.get(page_id))
+            .cloned())
+    }
+
+    fn persist_cluster_crdt_document(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+        update: &[u8],
+    ) -> io::Result<()> {
+        if self.fail_snapshots.load(Ordering::SeqCst) {
+            return Err(io::Error::other("simulated atomic snapshot failure"));
+        }
+        self.crdt
+            .lock()
+            .unwrap()
+            .entry(workspace_id.to_string())
+            .or_default()
+            .insert(page_id.to_string(), update.to_vec());
+        Ok(())
+    }
+
+    fn cluster_crdt_documents(&self, workspace_id: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
+        Ok(self
+            .crdt
+            .lock()
+            .unwrap()
+            .get(workspace_id)
+            .map(|pages| {
+                pages
+                    .iter()
+                    .map(|(page_id, update)| (page_id.clone(), update.clone()))
+                    .collect()
+            })
+            .unwrap_or_default())
     }
 }
 
@@ -1300,22 +1363,14 @@ fn two_node_event_log_reset_converges_rich_page_documents() {
 }
 
 #[test]
-fn divergent_nodes_use_distinct_generation_ids_after_event_log_reset() {
-    use std::collections::BTreeSet;
+fn event_log_reset_loads_the_shared_authoritative_generation() {
     use yrs::updates::decoder::Decode;
-    use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+    use yrs::{Doc, GetString, ReadTxn, Text, Transact, Update};
 
     fn apply_doc(doc: &Doc, update: &[u8]) {
         let mut txn = doc.transact_mut();
         txn.apply_update(Update::decode_v1(update).expect("decodable update"))
             .expect("apply update");
-    }
-    fn client_ids(vector: &[u8]) -> BTreeSet<u64> {
-        StateVector::decode_v1(vector)
-            .expect("state vector")
-            .iter()
-            .map(|(client, _)| client.get())
-            .collect()
     }
 
     let fixture = ClusterFixture::new();
@@ -1326,8 +1381,7 @@ fn divergent_nodes_use_distinct_generation_ids_after_event_log_reset() {
     let page_id = page.id.clone();
     let block_id = page.blocks[0].id.clone();
     let (seed_a, _) = node_a.cluster_crdt_sync(&page_id, None).expect("seed A");
-    let (_, seed_b_vector) = node_b.cluster_crdt_sync(&page_id, None).expect("seed B");
-    let before_b = client_ids(&seed_b_vector);
+    node_b.cluster_crdt_sync(&page_id, None).expect("seed B");
 
     let writer = Doc::new();
     apply_doc(&writer, &seed_a);
@@ -1339,15 +1393,11 @@ fn divergent_nodes_use_distinct_generation_ids_after_event_log_reset() {
         let block = writer.get_or_insert_text(format!("block:{block_id}"));
         let mut txn = writer.transact_mut();
         block.insert(&mut txn, length as u32, " divergent");
-        txn.encode_diff_v1(&StateVector::default())
+        txn.encode_diff_v1(&yrs::StateVector::default())
     };
     node_a
         .cluster_apply_crdt_update(&page_id, &update, "m-owner")
         .expect("apply on A only");
-    let (_, updated_a_vector) = node_a
-        .cluster_crdt_sync(&page_id, None)
-        .expect("capture A before reset");
-    let before_a = client_ids(&updated_a_vector);
 
     bus.set_force_reset(true);
     assert!(matches!(
@@ -1360,23 +1410,37 @@ fn divergent_nodes_use_distinct_generation_ids_after_event_log_reset() {
     ));
     bus.set_force_reset(false);
 
-    let (vector_a_update, vector_a) = node_a.cluster_crdt_sync(&page_id, None).expect("sync A");
-    drop(vector_a_update);
-    let (vector_b_update, vector_b) = node_b.cluster_crdt_sync(&page_id, None).expect("sync B");
-    drop(vector_b_update);
-    let new_a: BTreeSet<u64> = client_ids(&vector_a)
-        .difference(&before_a)
-        .copied()
-        .collect();
-    let new_b: BTreeSet<u64> = client_ids(&vector_b)
-        .difference(&before_b)
-        .copied()
-        .collect();
-    assert_eq!(new_a.len(), 1);
-    assert_eq!(new_b.len(), 1);
-    assert_ne!(
-        new_a, new_b,
-        "divergent old histories must not reuse one generation client id"
+    let (sync_a, vector_a) = node_a.cluster_crdt_sync(&page_id, None).expect("sync A");
+    let (sync_b, vector_b) = node_b.cluster_crdt_sync(&page_id, None).expect("sync B");
+    assert_eq!(
+        vector_a, vector_b,
+        "reset nodes load one shared authoritative generation"
+    );
+    let expected_text = format!("{} divergent", page.blocks[0].plain_text());
+    for sync in [&sync_a, &sync_b] {
+        let client = Doc::new();
+        apply_doc(&client, sync);
+        assert_eq!(
+            client
+                .get_or_insert_text(format!("block:{block_id}"))
+                .get_string(&client.transact()),
+            expected_text,
+            "authoritative content must appear once"
+        );
+    }
+    assert_eq!(
+        fixture
+            .store
+            .workspace
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap()
+            .page(&page_id)
+            .unwrap()
+            .blocks[0]
+            .text,
+        expected_text
     );
 }
 
@@ -2207,6 +2271,78 @@ fn create_cluster_page(token: &str) -> ApiRequest {
 }
 
 #[test]
+fn sqlite_cluster_store_roundtrips_authoritative_crdt_documents() {
+    let fixture = ClusterFixture::new();
+    let dir = common::temp_dir("cluster-crdt-documents");
+    let path = dir.join("shared.sqlite");
+    let workspace_id = fixture.workspace.settings.id.clone();
+    let store = SqliteStore::open(&path).unwrap();
+    store
+        .persist_snapshots(&fixture.workspace, &fixture.collab)
+        .unwrap();
+    store
+        .persist_cluster_crdt_document(&workspace_id, "p-home", &[1, 2, 3])
+        .unwrap();
+    store
+        .persist_cluster_crdt_document(&workspace_id, "p-tasks", &[4, 5])
+        .unwrap();
+    let reopened = SqliteStore::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .load_cluster_crdt_document(&workspace_id, "p-home")
+            .unwrap(),
+        Some(vec![1, 2, 3])
+    );
+    assert_eq!(
+        reopened
+            .cluster_crdt_documents(&workspace_id)
+            .unwrap()
+            .len(),
+        2
+    );
+
+    let record = ClusterPublication {
+        id: "crdt-document-roundtrip".into(),
+        event: ClusterEvent::AccessChanged {
+            node_id: "node-a".into(),
+            reason: "crdt document roundtrip".into(),
+        },
+    };
+    let changes = ClusterCrdtChanges {
+        documents: vec![("p-home".into(), vec![6, 7])],
+        removed: vec!["p-tasks".into()],
+    };
+    reopened
+        .persist_cluster_documents(
+            &workspace_id,
+            Some(&fixture.workspace),
+            &fixture.collab,
+            &record,
+            None,
+            &changes,
+        )
+        .unwrap();
+    let reloaded = SqliteStore::open(&path).unwrap();
+    assert_eq!(
+        reloaded
+            .load_cluster_crdt_document(&workspace_id, "p-home")
+            .unwrap(),
+        Some(vec![6, 7])
+    );
+    assert_eq!(
+        reloaded
+            .load_cluster_crdt_document(&workspace_id, "p-tasks")
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        reloaded.cluster_crdt_documents(&workspace_id).unwrap(),
+        vec![("p-home".to_string(), vec![6, 7])]
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn committed_cluster_event_is_delivered_after_publisher_restart() {
     let fixture = ClusterFixture::new();
     let bus = Arc::new(ToggleEventBus::new());
@@ -2244,7 +2380,8 @@ fn committed_cluster_event_is_delivered_after_publisher_restart() {
                 Some(&rejected),
                 &rejected_collab,
                 &pending[0],
-                None
+                None,
+                &ClusterCrdtChanges::default(),
             )
             .is_err()
     );
@@ -2722,6 +2859,218 @@ fn origin_without_crdt_document_preserves_peer_history_on_rest_and_workspace_rep
         node_b.workspace.page(&page_id).unwrap().title,
         "Replaced without origin doc"
     );
+}
+
+fn apply_client_update(doc: &yrs::Doc, update: &[u8]) {
+    use yrs::updates::decoder::Decode;
+    use yrs::{Transact, Update};
+
+    let mut txn = doc.transact_mut();
+    txn.apply_update(Update::decode_v1(update).expect("decodable update"))
+        .expect("apply update");
+}
+
+fn assert_same_state_vector(left: &[u8], right: &[u8], context: &str) {
+    use yrs::StateVector;
+    use yrs::updates::decoder::Decode;
+
+    let entries = |bytes: &[u8]| {
+        let vector = StateVector::decode_v1(bytes).expect("decodable state vector");
+        let mut entries: Vec<_> = vector
+            .iter()
+            .map(|(client, clock)| (client.get(), *clock))
+            .collect();
+        entries.sort_unstable();
+        entries
+    };
+    assert_eq!(entries(left), entries(right), "{context}");
+}
+
+fn run_missing_origin_replay(immediate: bool) {
+    use yrs::updates::encoder::Encode;
+    use yrs::{Doc, GetString, ReadTxn, Text, Transact};
+
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let owner = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    let page = node_a.workspace.page("p-home").unwrap().clone();
+    let page_id = page.id.clone();
+    let block_id = page.blocks[0].id.clone();
+
+    // Only node B has ever seeded this page.
+    let (seed_b, _) = node_b.cluster_crdt_sync(&page_id, None).expect("seed B");
+    let baseline = Doc::new();
+    apply_client_update(&baseline, &seed_b);
+    let baseline_vector = {
+        let txn = baseline.transact();
+        txn.state_vector().encode_v1()
+    };
+
+    let mut edited = page.clone();
+    edited.title = "REST changed without origin".into();
+    edited.blocks[0].text = "Rest body".into();
+    let patch = node_a.handle(&v2(
+        &owner,
+        Method::Patch,
+        &format!("/api/v2/pages/{page_id}"),
+        Some(serde_json::to_string(&edited).unwrap()),
+    ));
+    assert_eq!(patch.status, 200, "{}", patch.body);
+    if immediate {
+        node_b
+            .cluster_pull_events()
+            .expect("B catches up REST change immediately");
+    }
+
+    // Node A lazily initializes only after its REST replacement, then edits.
+    let (after_rest, _) = node_a
+        .cluster_crdt_sync(&page_id, None)
+        .expect("lazy sync on A");
+    let writer = Doc::new();
+    apply_client_update(&writer, &after_rest);
+    let length = writer
+        .get_or_insert_text(format!("block:{block_id}"))
+        .get_string(&writer.transact())
+        .len();
+    let update = {
+        let block = writer.get_or_insert_text(format!("block:{block_id}"));
+        let mut txn = writer.transact_mut();
+        block.insert(&mut txn, length as u32, " plus ws");
+        txn.encode_diff_v1(&yrs::StateVector::default())
+    };
+    node_a
+        .cluster_apply_crdt_update(&page_id, &update, "m-owner")
+        .expect("apply CRDT update on A");
+
+    node_b
+        .cluster_pull_events()
+        .expect("B catches up CRDT update");
+    let expected = "Rest body plus ws";
+    assert_eq!(
+        node_a.workspace.page(&page_id).unwrap().blocks[0].text,
+        expected,
+        "immediate={immediate}: origin projection"
+    );
+    assert_eq!(
+        node_b.workspace.page(&page_id).unwrap().blocks[0].text,
+        expected,
+        "immediate={immediate}: peer projection"
+    );
+    assert_eq!(
+        node_b.workspace.page(&page_id).unwrap().title,
+        "REST changed without origin",
+        "immediate={immediate}: peer title"
+    );
+
+    let (_, vector_a) = node_a.cluster_crdt_sync(&page_id, None).expect("sync A");
+    let (peer_sync, vector_b) = node_b.cluster_crdt_sync(&page_id, None).expect("sync B");
+    assert_same_state_vector(
+        &vector_a,
+        &vector_b,
+        &format!("immediate={immediate}: node documents must match exactly"),
+    );
+
+    // A returning client holding the old state vector converges without copies.
+    let (catch_up, _) = node_b
+        .cluster_crdt_sync(&page_id, Some(&baseline_vector))
+        .expect("sync baseline client");
+    apply_client_update(&baseline, &catch_up);
+    assert_eq!(
+        baseline
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&baseline.transact()),
+        expected,
+        "immediate={immediate}: returning client body"
+    );
+    assert_eq!(
+        baseline
+            .get_or_insert_text("title")
+            .get_string(&baseline.transact()),
+        "REST changed without origin",
+        "immediate={immediate}: returning client title"
+    );
+
+    // A subsequent edit on the peer must persist the exact editable text.
+    let replica_b = Doc::new();
+    apply_client_update(&replica_b, &peer_sync);
+    let peer_update = {
+        let block = replica_b.get_or_insert_text(format!("block:{block_id}"));
+        let mut txn = replica_b.transact_mut();
+        block.insert(&mut txn, 0, "B ");
+        txn.encode_diff_v1(&yrs::StateVector::default())
+    };
+    node_b
+        .cluster_apply_crdt_update(&page_id, &peer_update, "m-owner")
+        .expect("apply peer edit on B");
+    node_a
+        .cluster_pull_events()
+        .expect("A catches up peer edit");
+    let final_text = "B Rest body plus ws";
+    assert_eq!(
+        node_b.workspace.page(&page_id).unwrap().blocks[0].text,
+        final_text,
+        "immediate={immediate}: peer edit projection"
+    );
+    assert_eq!(
+        node_a.workspace.page(&page_id).unwrap().blocks[0].text,
+        final_text,
+        "immediate={immediate}: origin sees peer edit"
+    );
+    let stored = fixture
+        .store
+        .workspace
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("stored workspace");
+    assert_eq!(
+        stored.page(&page_id).unwrap().blocks[0].text,
+        final_text,
+        "immediate={immediate}: persisted shared workspace"
+    );
+    let (_, final_vector_a) = node_a.cluster_crdt_sync(&page_id, None).expect("sync A");
+    let (_, final_vector_b) = node_b.cluster_crdt_sync(&page_id, None).expect("sync B");
+    assert_same_state_vector(
+        &final_vector_a,
+        &final_vector_b,
+        &format!("immediate={immediate}: peer edit keeps node documents identical"),
+    );
+
+    // A newly initialized node and repeated syncs stay exact and idempotent.
+    let mut node_c = fixture.node("node-c");
+    let (sync_c, vector_c) = node_c
+        .cluster_crdt_sync(&page_id, None)
+        .expect("third node initializes");
+    assert_same_state_vector(
+        &vector_c,
+        &final_vector_b,
+        &format!("immediate={immediate}: third node generation"),
+    );
+    let client_c = Doc::new();
+    apply_client_update(&client_c, &sync_c);
+    assert_eq!(
+        client_c
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&client_c.transact()),
+        final_text,
+        "immediate={immediate}: third node content"
+    );
+    let (repeated, vector_c2) = node_c
+        .cluster_crdt_sync(&page_id, None)
+        .expect("repeated sync");
+    assert_same_state_vector(&vector_c2, &vector_c, "repeated sync is idempotent");
+    assert!(!repeated.is_empty(), "a full sync still carries the state");
+}
+
+#[test]
+fn missing_origin_rest_then_crdt_replay_converges_when_immediate() {
+    run_missing_origin_replay(true);
+}
+
+#[test]
+fn missing_origin_rest_then_crdt_replay_converges_when_delayed() {
+    run_missing_origin_replay(false);
 }
 
 #[test]

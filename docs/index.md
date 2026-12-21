@@ -25,9 +25,12 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-20)
 
-- **Specs:** `spec-001` .. `spec-460` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-461` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
+  Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
+  with authoritative persisted cluster CRDT generations and missing-origin
+  replay convergence regressions.
   Specs 347–455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
@@ -182,7 +185,7 @@ flowchart TD
 | [android-release-readiness.md](android-release-readiness.md) | contributors | Separate emulator evidence from physical-device and IME checks |
 | [multi-node.md](multi-node.md) | contributors | Coordination harness, deployment prerequisites and convergence limitations |
 | [graphify.md](graphify.md) | contributors | Repository graph setup and freshness checks |
-| `docs/adr-001..024` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android and multi-node decisions |
+| `docs/adr-001..025` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android, multi-node and collaborative-generation decisions |
 | `scripts/README.md` | contributors, agents | Reusable link/Mermaid/table/test/quality checks |
 | `spec/README.md` | everyone | Spec index, status, and the SDD lifecycle |
 | `CHANGELOG.md` | everyone | What changed, in what spec, with verification notes |

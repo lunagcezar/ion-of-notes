@@ -13,7 +13,7 @@ use ion_of_notes::cluster::{
 };
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Workspace, now_iso};
-use ion_of_notes::store::{ClusterDocumentStore, PostgresStore, SnapshotStore};
+use ion_of_notes::store::{ClusterCrdtChanges, ClusterDocumentStore, PostgresStore, SnapshotStore};
 
 #[test]
 fn postgres_roundtrip_when_configured() {
@@ -24,7 +24,7 @@ fn postgres_roundtrip_when_configured() {
     let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
     client
         .batch_execute(
-            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations",
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents",
         )
         .expect("truncate");
     drop(client);
@@ -63,6 +63,7 @@ fn postgres_roundtrip_when_configured() {
             &collab,
             &record,
             Some(&outcome),
+            &ClusterCrdtChanges::default(),
         )
         .unwrap();
     let reopened = PostgresStore::open(&url).unwrap();
@@ -94,7 +95,8 @@ fn postgres_roundtrip_when_configured() {
                 Some(&rejected),
                 &collab,
                 &new_publication,
-                Some(&outcome)
+                Some(&outcome),
+                &ClusterCrdtChanges::default(),
             )
             .is_err()
     );
@@ -143,7 +145,7 @@ fn postgres_roundtrip_when_configured() {
     let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
     client
         .batch_execute(
-            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations",
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents",
         )
         .expect("truncate");
 }

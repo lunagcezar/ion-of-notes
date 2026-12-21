@@ -57,6 +57,12 @@ pub(super) struct CrdtReseedPlan {
     pub(super) resets: Vec<String>,
 }
 
+impl PreparedReseed {
+    pub(super) fn encoded_state(&self) -> Vec<u8> {
+        encode_document_state(&self.doc)
+    }
+}
+
 impl CrdtStore {
     pub fn new() -> Self {
         Self::default()
@@ -235,6 +241,29 @@ impl CrdtStore {
         }
     }
 
+    /// Serialize the complete state (all histories) of one in-memory document.
+    pub(super) fn encoded_document_state(&self, page_id: &str) -> Option<Vec<u8>> {
+        let docs = self.docs.lock_or_log();
+        docs.get(page_id).map(encode_document_state)
+    }
+
+    /// Install an authoritative document state, replacing any local copy.
+    pub(super) fn install_document_state(&self, page_id: &str, bytes: &[u8]) -> Result<(), String> {
+        let doc = decode_document_state(bytes)?;
+        self.docs.lock_or_log().insert(page_id.to_string(), doc);
+        Ok(())
+    }
+
+    /// Replace the local document cache with authoritative stored states.
+    pub(super) fn replace_documents(&self, documents: &[(String, Vec<u8>)]) -> Result<(), String> {
+        let mut docs = BTreeMap::new();
+        for (page_id, bytes) in documents {
+            docs.insert(page_id.clone(), decode_document_state(bytes)?);
+        }
+        *self.docs.lock_or_log() = docs;
+        Ok(())
+    }
+
     /// Drop documents whose pages no longer exist in the workspace.
     pub(super) fn reset_missing(&self, workspace: &Workspace) {
         self.docs
@@ -277,6 +306,23 @@ impl CrdtStore {
     pub fn reset_all(&self) {
         self.docs.lock_or_log().clear();
     }
+}
+
+/// Encode a complete Yrs document state (all operations/history) for durable
+/// authoritative cluster storage.
+pub(super) fn encode_document_state(doc: &Doc) -> Vec<u8> {
+    let txn = doc.transact();
+    txn.encode_state_as_update_v1(&StateVector::default())
+}
+
+/// Decode a persisted authoritative Yrs document state into a fresh document.
+fn decode_document_state(bytes: &[u8]) -> Result<Doc, String> {
+    let update = Update::decode_v1(bytes).map_err(|error| error.to_string())?;
+    let doc = Doc::new();
+    doc.transact_mut()
+        .apply_update(update)
+        .map_err(|error| error.to_string())?;
+    Ok(doc)
 }
 
 /// Encode the operations that transform `old` into a history-preserving

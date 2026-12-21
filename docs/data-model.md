@@ -424,6 +424,12 @@ ID. The outcome records the request fingerprint and both durable revisions.
 The document write, publication record and optional outcome share a commit
 (spec-429).
 
+`cluster_crdt_documents` stores the authoritative complete Yrs document state
+for each initialized page, keyed by workspace and page. The document state,
+workspace snapshot, collaboration state, publication and optional outcome
+commit together; local node documents are caches loaded from this table
+(ADR-025, spec-461).
+
 ## Templates and onboarding
 
 The starter template catalog (`src/templates.rs`) is pure data: each

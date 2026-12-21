@@ -336,10 +336,10 @@ fixture and were removed after review. No production cluster was exercised.
 
 | Finding | Observation | Evidence | Disposition |
 | --- | --- | --- | --- |
-| R12-01 | A REST origin without a CRDT document and a seeded peer can duplicate text after the next CRDT edit. | Reproduced in immediate replay, delayed replay and the peer projection | Open |
-| R12-02 | The peer's next accepted edit saved duplicated text to the shared test store. | Reproduced by reloading through WorkspaceStore | Open, blocks multi-node editing readiness |
+| R12-01 | A REST origin without a CRDT document and a seeded peer can duplicate text after the next CRDT edit. | Reproduced in immediate replay, delayed replay and the peer projection | Fixed by [spec 461](../spec/spec-461-authoritative-collaborative-generations.md): immediate/delayed replay, returning-client, peer-edit and third-node regressions pass |
+| R12-02 | The peer's next accepted edit saved duplicated text to the shared test store. | Reproduced by reloading through WorkspaceStore | Fixed by [spec 461](../spec/spec-461-authoritative-collaborative-generations.md): authoritative stored document state is shared and the subsequent peer edit persists exact text |
 | R12-03 | Manual webhook retry returned 200 after a simulated failed snapshot write. The stored schedule was unchanged. | Reproduced in the cluster fixture | Open |
-| R12-04 | Local replacement and lazy initialization can construct distinct histories. | Design analysis of R12-01/02 | Define authoritative generation and stale-draft handling before rollout. |
+| R12-04 | Local replacement and lazy initialization can construct distinct histories. | Design analysis of R12-01/02 | Decided in [ADR-025](../docs/adr-025-authoritative-collaborative-generations.md) and implemented by [spec 461](../spec/spec-461-authoritative-collaborative-generations.md): persisted authoritative Yrs document generation with atomic cluster commits |
 | R12-05 | Roster commit, account reassignment and old-session cleanup can fail separately. | Inspection of server/people.rs | Open, inject a second failure during recovery. |
 | R12-06 | Reconnection can use the edited form instead of the submitted password. | Inspection of ui/apply/server.rs | Open, test delayed completion. |
 | R12-07 | Close drops the account result receiver while a mutation may still finish remotely. | Inspection of ui/transition/mod.rs | Open, define departure behavior. |

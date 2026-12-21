@@ -1,11 +1,12 @@
 # Multi-node operations guide (spec-408, ADR-023)
 
-**Deployment decision.** Use a single server for live editing. The two-node
-harness has reproduced duplicate text after a REST replacement followed by
-a collaborative edit. A peer can persist that text on its next write.
-Manual webhook retry can also report success after a failed write.
-See [review evidence](review-response.md#twelfth-review) and the
-[ADR-024 acceptance contract](adr-024-authoritative-mutation-and-delivery.md).
+**Deployment decision.** Use a single server for live editing until external
+PostgreSQL/Redis and multi-container rehearsal are completed. The in-process
+two-node harness now uses the authoritative persisted collaborative generation
+model in [ADR-025](adr-025-authoritative-collaborative-generations.md) and
+verifies missing-origin REST/CRDT replay without duplication or persistence of
+duplicated text (spec 461). Manual webhook retry persistence reporting remains
+tracked under the [twelfth-review evidence](review-response.md#twelfth-review).
 The configuration below describes prerequisites for integration work.
 
 This guide records the supported deployment modes, the multi-node
@@ -75,12 +76,15 @@ Attach a `ClusterWiring` to each `WorkspaceServer` with:
   unavailability when a pull reports outstanding work through that target.
   REST changes carry their exact generation replacement updates so a
   catching-up node applies CRDT transitions in event order before later
-  `CrdtUpdate` events. When the origin has no document for a page, a peer with
-  an existing document falls back to a local history-preserving reseed from
-  the latest snapshot. Reset recovery emits sorted map operations with a
-  canonical old-state fingerprint in generation ids, keeping identical
-  histories convergent while assigning divergent histories distinct ids. The
-  local realtime hub is fed from the bus by the bridge.
+  `CrdtUpdate` events. Each initialized page has one authoritative complete Yrs
+  document state in `cluster_crdt_documents`, committed with the workspace,
+  collaboration, publication and outcome (ADR-025, spec 461). Local node
+  documents are caches: missing documents load from shared storage or seed
+  lazily under the workspace lease, replacement planning hydrates the
+  authoritative previous document, remote events reload shared state, and reset
+  recovery reloads the stored generation instead of independently rebuilding
+  divergent histories. The local realtime hub is fed from the bus by the
+  bridge.
 - `WorkerCoordinator`: expiring generation-fenced job leases (`claim`, `renew`,
   `release`, `owner`). The webhook worker claims `webhooks:<workspace>` before
   flushing/sending and renews before applying results; stale results are

@@ -218,6 +218,21 @@ pub trait SnapshotStore: Send + Sync {
     }
 }
 
+/// Authoritative collaborative document changes committed with a cluster
+/// snapshot (ADR-025). The workspace, collaboration, outbox, outcome and CRDT
+/// documents share one transaction.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClusterCrdtChanges {
+    pub documents: Vec<(String, Vec<u8>)>,
+    pub removed: Vec<String>,
+}
+
+impl ClusterCrdtChanges {
+    pub fn is_empty(&self) -> bool {
+        self.documents.is_empty() && self.removed.is_empty()
+    }
+}
+
 /// Atomic document persistence and ordered publication for a shared workspace.
 pub trait ClusterDocumentStore: SnapshotStore {
     fn persist_cluster_documents(
@@ -227,6 +242,7 @@ pub trait ClusterDocumentStore: SnapshotStore {
         collab: &CollabState,
         publication: &crate::cluster::ClusterPublication,
         outcome: Option<&crate::cluster::ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
     ) -> io::Result<()>;
 
     fn cluster_mutation_outcome(
@@ -243,6 +259,25 @@ pub trait ClusterDocumentStore: SnapshotStore {
     ) -> io::Result<Vec<crate::cluster::ClusterPublication>>;
 
     fn acknowledge_cluster_publication(&self, workspace_id: &str, id: &str) -> io::Result<()>;
+
+    /// Load the authoritative collaborative document state for one page.
+    fn load_cluster_crdt_document(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+    ) -> io::Result<Option<Vec<u8>>>;
+
+    /// Persist one authoritative collaborative document state outside a
+    /// workspace mutation transaction (for example when a page seeds lazily).
+    fn persist_cluster_crdt_document(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+        update: &[u8],
+    ) -> io::Result<()>;
+
+    /// Load every authoritative collaborative document state in the workspace.
+    fn cluster_crdt_documents(&self, workspace_id: &str) -> io::Result<Vec<(String, Vec<u8>)>>;
 }
 
 /// One shared rate-limit decision.

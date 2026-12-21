@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 461. Persist authoritative collaborative document generations in the atomic cluster document store, record ADR-025 and prevent missing-origin REST/CRDT replay from duplicating or persisting content.
+
 - Spec 460. Performance and release assurance.
 
 - Spec 459. Product, clean-room, UI and game workflows.

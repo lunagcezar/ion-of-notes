@@ -14,8 +14,9 @@ use crate::model::{
     now_iso,
 };
 use crate::store::{
-    ClusterDocumentStore, CollabStore, HistoryDelta, RateLimitHit, RateLimitStore, SnapshotStore,
-    StoredHistory, WorkspaceStore, history_conflict, validate_history,
+    ClusterCrdtChanges, ClusterDocumentStore, CollabStore, HistoryDelta, RateLimitHit,
+    RateLimitStore, SnapshotStore, StoredHistory, WorkspaceStore, history_conflict,
+    validate_history,
 };
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Statement, TransactionBehavior, params};
 use std::collections::{HashMap, HashSet};
@@ -29,7 +30,9 @@ pub(crate) use verification::{BackupSnapshot, verify_backup};
 
 const BASELINE_SCHEMA_VERSION: u32 = 1;
 const CLUSTER_PUBLICATION_SCHEMA_VERSION: u32 = 2;
-const LATEST_SCHEMA_VERSION: u32 = 3;
+const CLUSTER_MUTATION_SCHEMA_VERSION: u32 = 3;
+const CLUSTER_CRDT_SCHEMA_VERSION: u32 = 4;
+const LATEST_SCHEMA_VERSION: u32 = 4;
 
 /// SQLite adapter implementing all three persistence ports.
 #[derive(Clone)]
@@ -736,7 +739,7 @@ fn initialize_schema(connection: &Connection) -> io::Result<()> {
                  ON cluster_publications(workspace_id, sequence);",
             ),
             (
-                LATEST_SCHEMA_VERSION,
+                CLUSTER_MUTATION_SCHEMA_VERSION,
                 "cluster mutation outcomes",
                 "CREATE TABLE IF NOT EXISTS cluster_mutations (
                     workspace_id TEXT NOT NULL,
@@ -744,6 +747,17 @@ fn initialize_schema(connection: &Connection) -> io::Result<()> {
                     mutation_id TEXT NOT NULL,
                     outcome_json TEXT NOT NULL,
                     PRIMARY KEY (workspace_id, member_id, mutation_id)
+                );",
+            ),
+            (
+                LATEST_SCHEMA_VERSION,
+                "cluster collaborative documents",
+                "CREATE TABLE IF NOT EXISTS cluster_crdt_documents (
+                    workspace_id TEXT NOT NULL,
+                    page_id TEXT NOT NULL,
+                    update_blob BLOB NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (workspace_id, page_id)
                 );",
             ),
         ],
@@ -1129,6 +1143,7 @@ impl ClusterDocumentStore for SqliteStore {
         collab: &CollabState,
         publication: &ClusterPublication,
         outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
     ) -> io::Result<()> {
         let now = now_iso();
         let event = serde_json::to_string(&publication.event).map_err(io::Error::other)?;
@@ -1140,7 +1155,16 @@ impl ClusterDocumentStore for SqliteStore {
             if let Some(workspace) = workspace {
                 write_meta(transaction, &WorkspaceMeta::from_workspace(workspace), &now)?;
                 write_all_pages(transaction, workspace, &now)?;
+                // A complete workspace snapshot defines which collaborative
+                // documents still belong to this workspace.
+                transaction.execute(
+                    "DELETE FROM cluster_crdt_documents
+                     WHERE workspace_id = ?1
+                       AND page_id NOT IN (SELECT id FROM workspace_pages)",
+                    params![workspace_id],
+                )?;
             }
+            apply_crdt_changes(transaction, workspace_id, crdt, &now)?;
             transaction.execute(
                 "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
                  VALUES (?1, ?2, ?3)",
@@ -1209,6 +1233,82 @@ impl ClusterDocumentStore for SqliteStore {
             Ok(())
         })
     }
+
+    fn load_cluster_crdt_document(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+    ) -> io::Result<Option<Vec<u8>>> {
+        self.with_connection(|connection| {
+            connection
+                .query_row(
+                    "SELECT update_blob FROM cluster_crdt_documents
+                     WHERE workspace_id = ?1 AND page_id = ?2",
+                    params![workspace_id, page_id],
+                    |row| row.get(0),
+                )
+                .optional()
+        })
+    }
+
+    fn persist_cluster_crdt_document(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+        update: &[u8],
+    ) -> io::Result<()> {
+        let now = now_iso();
+        self.with_connection(|connection| {
+            connection.execute(
+                "INSERT INTO cluster_crdt_documents (workspace_id, page_id, update_blob, updated_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(workspace_id, page_id) DO UPDATE SET
+                     update_blob = excluded.update_blob,
+                     updated_at = excluded.updated_at",
+                params![workspace_id, page_id, update, now],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn cluster_crdt_documents(&self, workspace_id: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT page_id, update_blob FROM cluster_crdt_documents
+                 WHERE workspace_id = ?1 ORDER BY page_id",
+            )?;
+            statement
+                .query_map(params![workspace_id], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+    }
+}
+
+fn apply_crdt_changes(
+    connection: &Connection,
+    workspace_id: &str,
+    crdt: &ClusterCrdtChanges,
+    now: &str,
+) -> rusqlite::Result<()> {
+    for page_id in &crdt.removed {
+        connection.execute(
+            "DELETE FROM cluster_crdt_documents WHERE workspace_id = ?1 AND page_id = ?2",
+            params![workspace_id, page_id],
+        )?;
+    }
+    for (page_id, update) in &crdt.documents {
+        connection.execute(
+            "INSERT INTO cluster_crdt_documents (workspace_id, page_id, update_blob, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(workspace_id, page_id) DO UPDATE SET
+                 update_blob = excluded.update_blob,
+                 updated_at = excluded.updated_at",
+            params![workspace_id, page_id, update, now],
+        )?;
+    }
+    Ok(())
 }
 
 impl AuthStore for SqliteStore {

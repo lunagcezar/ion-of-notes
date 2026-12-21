@@ -12,7 +12,8 @@ use crate::model::{
     now_iso,
 };
 use crate::store::{
-    ClusterDocumentStore, CollabStore, SnapshotStore, StoredHistory, WorkspaceStore,
+    ClusterCrdtChanges, ClusterDocumentStore, CollabStore, SnapshotStore, StoredHistory,
+    WorkspaceStore,
 };
 use postgres::{Client, NoTls, Transaction};
 use std::collections::{HashMap, HashSet};
@@ -110,7 +111,7 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 4i32;
+    let latest = 5i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -191,6 +192,26 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
                 "INSERT INTO schema_migrations (version, description, applied_at)
                  VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
                 &[&4i32, &"cluster mutation outcomes", &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 5 {
+        transaction
+            .batch_execute(
+                "CREATE TABLE IF NOT EXISTS cluster_crdt_documents (
+                    workspace_id TEXT NOT NULL,
+                    page_id TEXT NOT NULL,
+                    update_blob BYTEA NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (workspace_id, page_id)
+                )",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[&5i32, &"cluster collaborative documents", &now_iso()],
             )
             .map_err(io::Error::other)?;
     }
@@ -382,13 +403,23 @@ impl ClusterDocumentStore for PostgresStore {
         collab: &CollabState,
         publication: &ClusterPublication,
         outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
     ) -> io::Result<()> {
         let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         if let Some(workspace) = workspace {
             write_meta(&mut transaction, &WorkspaceMeta::from_workspace(workspace))?;
             write_all_pages(&mut transaction, workspace)?;
+            transaction
+                .execute(
+                    "DELETE FROM cluster_crdt_documents
+                     WHERE workspace_id = $1
+                       AND page_id NOT IN (SELECT id FROM workspace_pages)",
+                    &[&workspace_id],
+                )
+                .map_err(io::Error::other)?;
         }
+        apply_postgres_crdt_changes(&mut transaction, workspace_id, crdt)?;
         write_collab(&mut transaction, collab)?;
         let event = serde_json::to_string(&publication.event).map_err(io::Error::other)?;
         transaction
@@ -458,6 +489,84 @@ impl ClusterDocumentStore for PostgresStore {
             .map_err(io::Error::other)?;
         Ok(())
     }
+
+    fn load_cluster_crdt_document(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let mut client = self.pool.checkout()?;
+        Ok(client
+            .query_opt(
+                "SELECT update_blob FROM cluster_crdt_documents
+                 WHERE workspace_id = $1 AND page_id = $2",
+                &[&workspace_id, &page_id],
+            )
+            .map_err(io::Error::other)?
+            .map(|row| row.get(0)))
+    }
+
+    fn persist_cluster_crdt_document(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+        update: &[u8],
+    ) -> io::Result<()> {
+        let mut client = self.pool.checkout()?;
+        client
+            .execute(
+                "INSERT INTO cluster_crdt_documents (workspace_id, page_id, update_blob, updated_at)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (workspace_id, page_id) DO UPDATE SET
+                     update_blob = EXCLUDED.update_blob,
+                     updated_at = EXCLUDED.updated_at",
+                &[&workspace_id, &page_id, &update, &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn cluster_crdt_documents(&self, workspace_id: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
+        let mut client = self.pool.checkout()?;
+        client
+            .query(
+                "SELECT page_id, update_blob FROM cluster_crdt_documents
+                 WHERE workspace_id = $1 ORDER BY page_id",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?
+            .into_iter()
+            .map(|row| Ok((row.get(0), row.get(1))))
+            .collect()
+    }
+}
+
+fn apply_postgres_crdt_changes(
+    transaction: &mut Transaction<'_>,
+    workspace_id: &str,
+    crdt: &ClusterCrdtChanges,
+) -> io::Result<()> {
+    for page_id in &crdt.removed {
+        transaction
+            .execute(
+                "DELETE FROM cluster_crdt_documents WHERE workspace_id = $1 AND page_id = $2",
+                &[&workspace_id, page_id],
+            )
+            .map_err(io::Error::other)?;
+    }
+    for (page_id, update) in &crdt.documents {
+        transaction
+            .execute(
+                "INSERT INTO cluster_crdt_documents (workspace_id, page_id, update_blob, updated_at)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (workspace_id, page_id) DO UPDATE SET
+                     update_blob = EXCLUDED.update_blob,
+                     updated_at = EXCLUDED.updated_at",
+                &[&workspace_id, page_id, update, &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
+    Ok(())
 }
 
 impl SnapshotStore for PostgresStore {

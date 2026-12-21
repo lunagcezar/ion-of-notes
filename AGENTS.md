@@ -64,7 +64,7 @@ optional Resend or authenticated SMTP delivery and account links (specs 347–34
 ### Current deployment and review boundaries
 
 - Use [the deployment guide](docs/deployment.md) for single-node operation.
-  The cluster harness exercises ADR-023 and ADR-024 with shared adapters.
+  The cluster harness exercises ADR-023, ADR-024 and ADR-025 with shared adapters.
   Read [the open findings](docs/review-response.md#twelfth-review) before
   changing replay, membership or webhook retry behavior.
 - For collaborative changes, vary which node has initialized the document,

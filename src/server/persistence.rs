@@ -16,7 +16,9 @@ use crate::cluster::{
 use crate::collab::CollabState;
 use crate::lock::LockExt;
 use crate::model::Workspace;
-use crate::store::{ClusterDocumentStore, CollabStore, SnapshotStore, WorkspaceStore};
+use crate::store::{
+    ClusterCrdtChanges, ClusterDocumentStore, CollabStore, SnapshotStore, WorkspaceStore,
+};
 
 /// The injected workspace and collaboration persistence ports.
 pub(super) struct Persistence {
@@ -379,6 +381,7 @@ impl WorkspaceServer {
         workspace: Option<&Workspace>,
         collab: &CollabState,
         event: ClusterEvent,
+        crdt: &ClusterCrdtChanges,
     ) -> io::Result<()> {
         let store = self.persistence.cluster_documents.as_ref().ok_or_else(|| {
             io::Error::other("cluster document store with durable publication is unavailable")
@@ -404,6 +407,7 @@ impl WorkspaceServer {
                 collab,
                 &record,
                 outcome.as_ref(),
+                crdt,
             )
             .map_err(|error| {
                 io::Error::new(error.kind(), ClusterFailure::MutationOutcomeUnknown(error))
@@ -419,7 +423,16 @@ impl WorkspaceServer {
         workspace: Option<&Workspace>,
         event: ClusterEvent,
     ) -> io::Result<()> {
-        self.persist_cluster_document(workspace, &self.collab, event)
+        self.persist_cluster_event_with_crdt(workspace, event, &ClusterCrdtChanges::default())
+    }
+
+    pub(super) fn persist_cluster_event_with_crdt(
+        &self,
+        workspace: Option<&Workspace>,
+        event: ClusterEvent,
+        crdt: &ClusterCrdtChanges,
+    ) -> io::Result<()> {
+        self.persist_cluster_document(workspace, &self.collab, event, crdt)
     }
 
     pub(super) fn cluster_node_id(&self) -> String {
@@ -452,7 +465,7 @@ impl WorkspaceServer {
         event: ClusterEvent,
     ) -> io::Result<()> {
         if self.cluster.is_some() {
-            self.persist_cluster_document(None, collab, event)
+            self.persist_cluster_document(None, collab, event, &ClusterCrdtChanges::default())
         } else {
             self.persist_collab_state(collab)
         }

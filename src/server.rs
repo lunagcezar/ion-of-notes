@@ -16,7 +16,8 @@ use crate::collab::{ChangeOp, CollabState, Role};
 use crate::lock::LockExt;
 use crate::model::Workspace;
 use crate::store::{
-    CollabStore, JsonCollabStore, JsonStore, NoCollabStore, NoStore, WorkspaceStore,
+    ClusterCrdtChanges, CollabStore, JsonCollabStore, JsonStore, NoCollabStore, NoStore,
+    WorkspaceStore,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -1386,6 +1387,16 @@ impl WorkspaceServer {
         let actor = self.current_actor();
         let full_snapshot = matches!(op, ChangeOp::Replace);
         let change = self.collab.record(op, page_id, &actor);
+        if self.has_cluster() {
+            let hydrated = if full_snapshot {
+                self.hydrate_cluster_crdt_documents()
+            } else {
+                self.hydrate_cluster_crdt_page(page_id)
+            };
+            if let Err(error) = hydrated {
+                return Err(std::io::Error::other(error));
+            }
+        }
         // Plan the history-preserving CRDT replacement before persistence so
         // clustered peers can apply the exact same transition in event order
         // instead of re-seeding from the latest durable snapshot (spec-445).
@@ -1412,13 +1423,27 @@ impl WorkspaceServer {
                     update: base64::engine::general_purpose::STANDARD.encode(&prepared.update),
                 })
                 .collect();
-            self.persist_cluster_event(
+            let mut crdt_changes = ClusterCrdtChanges::default();
+            if reseed_error.is_none() {
+                crdt_changes.documents = plan
+                    .docs
+                    .iter()
+                    .map(|prepared| (prepared.page_id.clone(), prepared.encoded_state()))
+                    .collect();
+                crdt_changes.removed = plan.resets.clone();
+            } else if full_snapshot {
+                crdt_changes.removed = self.crdt.page_ids();
+            } else {
+                crdt_changes.removed.push(page_id.to_string());
+            }
+            self.persist_cluster_event_with_crdt(
                 Some(&self.workspace),
                 crate::cluster::ClusterEvent::ChangeWithReseed {
                     node_id: cluster.node_id().to_string(),
                     change: change.clone(),
                     reseeds,
                 },
+                &crdt_changes,
             )?;
         } else {
             persist(self)?;
@@ -1449,6 +1474,7 @@ impl WorkspaceServer {
         page_id: &str,
         state_vector: Option<&[u8]>,
     ) -> Result<(Vec<u8>, Vec<u8>), String> {
+        self.ensure_cluster_crdt_page(page_id)?;
         self.crdt.ensure_page(&self.workspace, page_id)?;
         self.crdt.sync(&self.workspace, page_id, state_vector)
     }
@@ -1460,6 +1486,7 @@ impl WorkspaceServer {
         update: &[u8],
         actor: &str,
     ) -> Result<Vec<u8>, String> {
+        self.ensure_cluster_crdt_page(page_id)?;
         self.crdt.ensure_page(&self.workspace, page_id)?;
         let previous = self.workspace.page(page_id).cloned();
         let merged = self.crdt.apply_update(&self.workspace, page_id, update)?;
@@ -1477,13 +1504,18 @@ impl WorkspaceServer {
         self.collab.record(ChangeOp::Update, page_id, actor);
         let persisted = if let Some(cluster) = &self.cluster {
             use base64::Engine as _;
-            self.persist_cluster_event(
+            let mut crdt_changes = ClusterCrdtChanges::default();
+            if let Some(bytes) = self.crdt.encoded_document_state(page_id) {
+                crdt_changes.documents.push((page_id.to_string(), bytes));
+            }
+            self.persist_cluster_event_with_crdt(
                 Some(&self.workspace),
                 crate::cluster::ClusterEvent::CrdtUpdate {
                     node_id: cluster.node_id().to_string(),
                     page_id: page_id.to_string(),
                     update: base64::engine::general_purpose::STANDARD.encode(&merged),
                 },
+                &crdt_changes,
             )
         } else {
             self.schedule_persist(page_id, None)
