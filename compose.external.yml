@@ -5,6 +5,8 @@ services:
       args:
         ION_SERVER_FEATURES: external
     image: ion-of-notes-server:external-local
+    # Override the SQLite --database CMD: external PostgreSQL is authoritative.
+    command: ["--serve", "0.0.0.0:8787"]
     environment:
       ION_OF_NOTES_POSTGRES_URL: "${ION_OF_NOTES_POSTGRES_URL:?Set the PostgreSQL connection URL}"
       ION_OF_NOTES_REDIS_URL: "${ION_OF_NOTES_REDIS_URL:?Set the Redis connection URL}"

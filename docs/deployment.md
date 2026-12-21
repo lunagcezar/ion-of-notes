@@ -372,6 +372,12 @@ Then set:
 Without the features the variables are ignored. SQLite remains the default
 zero-service store. Real-time WebSocket fan-out is still per process; running
 multiple server instances needs a shared change feed or sticky routing.
+`compose.external.yml` and `scripts/smoke-external.ps1` override the image's
+default SQLite `--database` command with `--serve 0.0.0.0:8787` so the
+PostgreSQL URL is selected without a conflicting database argument. The
+2026-12-21 operational run passed the adapter tests, external image `/ready`
+check and the separate Docker backup/restore rehearsal; independent multi-node
+runtime remains pending per the [verification plan](multi-node.md#7-independent-multi-node-operational-verification-plan-spec-470).
 
 ## 13. Optional email notifications
 

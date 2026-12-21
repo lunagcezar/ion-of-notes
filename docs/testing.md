@@ -137,6 +137,11 @@ ION_OF_NOTES_POSTGRES_TEST_URL=... ION_OF_NOTES_REDIS_TEST_URL=... \
   --test postgres_store --test redis_limits
 ```
 
+Operational smoke results recorded 2026-12-21 (spec 471): external
+PostgreSQL/Redis smoke passed, the Docker backup/restore rehearsal passed, and
+the Android tablet emulator smoke captured runtime evidence. These do not close
+the independent multi-node runtime/operational gate or physical-device checks.
+
 `cargo test --all-targets` runs all 595 default-feature tests with the
 `desktop` feature, but it links the window into every test binary. Prefer the
 two passes above; they are the gate used by `scripts/check-tests.ps1`

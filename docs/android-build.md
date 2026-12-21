@@ -35,6 +35,11 @@ Using the repository readiness vocabulary (`spec/README.md`):
 See [Android release readiness](android-release-readiness.md) for the full
 level-by-level matrix and current release decision.
 
+Runtime smoke was re-verified on 2026-12-21 with the
+`Samsung_Galaxy_Tab_A11_Plus` AVD via `scripts/smoke-android.ps1`
+(`runtime-smoke-captured`, evidence under `target/android/smoke`). Physical
+device, IME and device accessibility checks remain pending.
+
 ## Build
 
 ```powershell

@@ -100,6 +100,15 @@ fn external_store_override_builds_the_matching_server_and_requires_both_urls() {
     assert!(dockerfile.contains("ARG ION_SERVER_FEATURES="));
     assert!(dockerfile.contains("--features \"$ION_SERVER_FEATURES\""));
     assert!(external.contains("ION_SERVER_FEATURES: external"));
+    assert!(
+        external.contains("command: [\"--serve\", \"0.0.0.0:8787\"]"),
+        "external compose must override the SQLite --database command"
+    );
+    let smoke = read("scripts/smoke-external.ps1");
+    assert!(
+        smoke.contains("--serve 0.0.0.0:8787"),
+        "external smoke container must override the SQLite command"
+    );
     for key in ["ION_OF_NOTES_POSTGRES_URL", "ION_OF_NOTES_REDIS_URL"] {
         assert!(external.contains(&format!("{key}: \"${{{key}:?")));
     }

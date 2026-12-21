@@ -67,7 +67,8 @@ try {
     docker run -d --name $server --network $network `
         -e "ION_OF_NOTES_POSTGRES_URL=postgres://postgres:${password}@${postgres}:5432/${database}" `
         -e "ION_OF_NOTES_REDIS_URL=redis://${redis}:6379" `
-        -e "ION_OF_NOTES_OWNER_PASSWORD=$password" $image | Out-Null
+        -e "ION_OF_NOTES_OWNER_PASSWORD=$password" $image `
+        --serve 0.0.0.0:8787 | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "could not start the external server image" }
     Wait-Container $server "curl -fsS http://127.0.0.1:8787/ready" $TimeoutSec
 

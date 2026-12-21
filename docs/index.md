@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-20)
 
-- **Specs:** `spec-001` .. `spec-470` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-471` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -43,7 +43,8 @@ toolchain, release evidence and spec history stay here.
   controller with localized accessible server-settings pending state. Spec 469
   records bounded media range allocation/seeking measurements, and spec 470
   defines the independent multi-node operational verification plan with
-  readiness gates left pending.
+  readiness gates left pending. Spec 471 records passing external
+  PostgreSQL/Redis, Docker backup/restore and Android emulator smoke runs.
   Specs 347–455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/

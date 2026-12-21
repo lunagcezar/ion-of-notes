@@ -348,7 +348,7 @@ fixture and were removed after review. No production cluster was exercised.
 | R12-10 | Local reseed fallback obscures which recovery path ran. | Architecture review | [Spec 466](../spec/spec-466-recovery-outcomes-and-generation-benchmarks.md) | Fixed: typed ReseedOutcome decisions, recovery counters/latency metrics and Prometheus exposition |
 | R12-11 | The earlier ledger reused R8-07 and omitted R8-08 through R8-13. | Compared with the original review | [Spec 467](../spec/spec-467-review-ledger-and-operational-reassessment.md) | Fixed: distinct original IDs, separate spec links, automated completeness checks and R8-10/R8-12 reassessment |
 
-Follow-up verification after R12: [Spec 469](../spec/spec-469-media-range-benchmark.md) records bounded media range seeking/allocation measurements and [Spec 470](../spec/spec-470-independent-multi-node-verification-plan.md) records the independent multi-node operational verification plan with its readiness gates still pending.
+Follow-up verification after R12: [Spec 469](../spec/spec-469-media-range-benchmark.md) records bounded media range seeking/allocation measurements, [Spec 470](../spec/spec-470-independent-multi-node-verification-plan.md) records the independent multi-node operational verification plan with its readiness gates still pending, and [Spec 471](../spec/spec-471-external-smoke-and-operational-verification.md) records passing external PostgreSQL/Redis, Docker backup/restore and Android emulator smoke runs.
 
 
 ## Consolidated findings ledger
@@ -369,7 +369,7 @@ items keep their residual limitations visible.
 | 9 | 2026-12-20 | R9-01 through R9-07 | fixed | specs 437-443 | Incremental localization and production multi-node operational gates remain tracked. |
 | 10 | 2026-12-20 | R10-01 through R10-05 | fixed via R12 follow-up | specs 444-449, 461, 466 | External multi-node operational rehearsal remains documented limitation. |
 | 11 | 2026-12-20 | R11-01 through R11-05 | fixed via R12 follow-up | specs 450-455, 461-463 | External multi-node operational rehearsal remains documented limitation. |
-| 12 | At `d8b1099` | R12-01 through R12-11 | fixed or measured | specs 461-470 | Production multi-node rehearsal, Android physical-device checks and independent runtime adapter implementation remain follow-ups; the plan is recorded in `multi-node.md`. |
+| 12 | At `d8b1099` | R12-01 through R12-11 | fixed or measured | specs 461-471 | Independent multi-node rehearsal, Android physical-device checks and production shared-adapters wiring remain follow-ups; external PostgreSQL/Redis smoke, Docker backup/restore and Android emulator smoke passed (spec 471). |
 
 ### Fourth review at 808b987 (specs 277-290)
 
