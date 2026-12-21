@@ -1176,6 +1176,7 @@ async fn remote_password_change_uses_submitted_value_not_later_draft() {
     let test_base = base.clone();
     let desktop = tokio::task::spawn_blocking(move || {
         let ctx = egui::Context::default();
+        ctx.enable_accesskit();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
         let mut frame = eframe::Frame::_new_kittest();
         let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_desktop_session(
@@ -1183,7 +1184,7 @@ async fn remote_password_change_uses_submitted_value_not_later_draft() {
             None,
             ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
         );
-        desktop.connect_server_with_token(test_base, "owner-token".into());
+        desktop.connect_server_with_token(test_base.clone(), "owner-token".into());
         let mut time = 0.0;
         {
             let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
@@ -1193,6 +1194,7 @@ async fn remote_password_change_uses_submitted_value_not_later_draft() {
                 std::thread::yield_now();
             }
         }
+        desktop.open_server_login(test_base);
         desktop.set_password_change_draft("old-password", "new-password", "new-password");
         assert!(desktop.request_password_change("old-password", "new-password", "new-password"));
         assert!(!desktop.request_password_change(
@@ -1204,12 +1206,47 @@ async fn remote_password_change_uses_submitted_value_not_later_draft() {
         {
             let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
             let deadline = Instant::now() + Duration::from_secs(5);
+            let mut accessible = std::collections::BTreeSet::new();
+            let mut disabled_action = false;
+            let mut collect = |output: &egui::FullOutput| {
+                if let Some(update) = output.platform_output.accesskit_update.as_ref() {
+                    for (_, node) in &update.nodes {
+                        if let Some(label) = node.label() {
+                            accessible.insert(label.to_owned());
+                        }
+                        if let Some(value) = node.value() {
+                            accessible.insert(value.to_owned());
+                        }
+                        if node.role() == egui::accesskit::Role::Button
+                            && node.label() == Some("Change password")
+                            && node.is_disabled()
+                        {
+                            disabled_action = true;
+                        }
+                    }
+                }
+            };
             while !entered.load(Ordering::SeqCst) {
                 let output = render(vec![], false);
+                collect(&output);
                 assert!(frame_shows(&output, "Account operation foreground"));
                 assert!(Instant::now() < deadline, "password request never started");
                 std::thread::yield_now();
             }
+            let output = render(vec![], false);
+            collect(&output);
+            assert!(
+                frame_shows(&output, "Changing password..."),
+                "pending account operation status must be visible"
+            );
+            assert!(
+                disabled_action,
+                "credential action must be disabled while the account operation is pending"
+            );
+            assert!(
+                accessible.contains("Changing password..."),
+                "pending operation status must be exposed to assistive technology: {accessible:?}"
+            );
         }
         release.notify_one();
         let deadline = Instant::now() + Duration::from_secs(6);

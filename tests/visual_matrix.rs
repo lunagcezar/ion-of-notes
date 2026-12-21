@@ -1830,3 +1830,55 @@ fn development_gallery_uses_accessible_actions_and_dialogs() {
             .any(|shape| text_rect(&shape.shape, "Sample dialog").is_some())
     );
 }
+
+#[test]
+fn server_settings_render_localized_labels_and_accessible_fields() {
+    let _locale_guard = VISUAL_LOCALE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    for locale in ["en", "pt-BR", "eo"] {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let workspace = Workspace::seed("Server settings locale");
+        let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+            workspace.clone(),
+        ))));
+        let mut app = IonOfNotesApp::with_client(&cc, None, client, workspace);
+        ion_of_notes::i18n::set_locale(locale);
+        app.open_server_login("http://127.0.0.1:8787".into());
+        let mut render = |events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(1120.0, 760.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| eframe::App::ui(&mut app, ui, &mut frame),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        for _ in 0..2 {
+            render(vec![]);
+        }
+        let output = render(vec![]);
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1120.0, 760.0));
+        for expected in [
+            "Self-hosted server",
+            "Connect to a running --serve instance. The password is sent only to that server and is not stored.",
+            "Server URL",
+            "Email",
+            "Password",
+            "Create an account for an invited email",
+            "Connect",
+        ] {
+            visible_text(&output, screen, &ion_of_notes::i18n::ui_text(expected));
+        }
+    }
+    ion_of_notes::i18n::set_locale("en");
+}

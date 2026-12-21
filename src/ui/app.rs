@@ -139,7 +139,7 @@ pub(super) struct ServerState {
     pub connected: bool,
     pub busy: bool,
     pub slot: ServerSlot,
-    pub account_job: Option<super::account_job::AccountJob>,
+    pub account_operations: super::account_operations::AccountOperations,
 }
 
 #[derive(Default)]
@@ -896,7 +896,7 @@ impl IonOfNotesApp {
                 connected: false,
                 busy: false,
                 slot: Arc::new(Mutex::new(None)),
-                account_job: None,
+                account_operations: Default::default(),
             },
             tabs: vec![demo_current_page],
             active_tab: 0,
@@ -1260,7 +1260,7 @@ impl eframe::App for IonOfNotesApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         self.poll_server();
-        if self.server.busy || self.server.account_job.is_some() {
+        if self.server.busy || self.server.account_operations.is_pending() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         self.poll_account(&ctx);

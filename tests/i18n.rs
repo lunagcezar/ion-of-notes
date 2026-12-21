@@ -305,6 +305,112 @@ fn account_and_notification_settings_copy_is_localized_and_catalogued() {
 }
 
 #[test]
+fn server_settings_copy_is_localized_and_catalogued() {
+    let _guard = LOCALE.lock().unwrap_or_else(|error| error.into_inner());
+    let en = keys("locales/en.yml");
+    let pt = keys("locales/pt-BR.yml");
+    let eo = keys("locales/eo.yml");
+    let source_keys = [
+        "Self-hosted server",
+        "Connect to a running --serve instance. The password is sent only to that server and is not stored.",
+        "Server URL",
+        "Email",
+        "Password",
+        "Create an account for an invited email",
+        "Invitation token (inv_...)",
+        "Change password",
+        "Current password",
+        "New password (8+ characters)",
+        "Repeat the new password",
+        "Reset a member password (owner)",
+        "Member email",
+        "Reset member password",
+        "Connected",
+        "Disconnect and use local workspace",
+        "Connecting...",
+        "Connect",
+        "Tip: start the server with `--serve 127.0.0.1:8787 --database data/ion-of-notes.sqlite3`.",
+        "Changing password...",
+        "Resetting member password...",
+        "Creating account...",
+    ];
+    let source = std::fs::read_to_string("src/ui/dialogs/settings_pages/server.rs").unwrap();
+    let mut remaining = Vec::new();
+    let bytes = source.as_bytes();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] != b'"' {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        index += 1;
+        let mut literal = String::new();
+        while index < bytes.len() {
+            if bytes[index] == b'\\' && index + 1 < bytes.len() {
+                literal.push(bytes[index + 1] as char);
+                index += 2;
+            } else if bytes[index] == b'"' {
+                index += 1;
+                break;
+            } else {
+                literal.push(bytes[index] as char);
+                index += 1;
+            }
+        }
+        let translated = source[..start].trim_end().ends_with("ui_text(")
+            || source_keys.contains(&literal.as_str());
+        if !translated {
+            remaining.push(literal);
+        }
+    }
+    for technical in remaining {
+        assert!(
+            matches!(
+                technical.as_str(),
+                "" | "http://127.0.0.1:8787" | "owner@workspace.local" | "member@workspace.local"
+            ),
+            "server settings raw UI copy remains: {technical:?}"
+        );
+    }
+    let action_source = std::fs::read_to_string("src/ui/account_operations.rs").unwrap();
+    for pending in [
+        "Changing password...",
+        "Resetting member password...",
+        "Creating account...",
+    ] {
+        assert!(
+            action_source.contains(pending),
+            "account operation controller is missing pending label {pending:?}"
+        );
+    }
+    for source_key in source_keys {
+        let normalized = source_key
+            .split(|ch: char| !ch.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join("_")
+            .to_ascii_lowercase();
+        let key = format!("ui_{normalized}");
+        for (locale, catalog) in [("en", &en), ("pt-BR", &pt), ("eo", &eo)] {
+            assert!(
+                catalog.contains(&key),
+                "server settings missing {locale} key {key} for {source_key:?}"
+            );
+        }
+        for locale in ["pt-BR", "eo"] {
+            i18n::set_locale(locale);
+            assert_ne!(
+                i18n::ui_text(source_key),
+                source_key,
+                "{locale}: {source_key:?} stayed English"
+            );
+        }
+    }
+    i18n::set_locale("en");
+}
+
+#[test]
 fn sidebar_menu_terms_exist_and_translate_in_all_locales() {
     let _guard = LOCALE.lock().unwrap();
     let en = keys("locales/en.yml");

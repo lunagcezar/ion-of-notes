@@ -462,3 +462,42 @@ fn account_mutations_run_on_background_jobs_without_blocking_passthroughs() {
     assert!(!media.contains("MediaTransport"));
     assert!(media.contains("Client<DesktopApi>"));
 }
+
+#[test]
+fn account_operation_lifecycle_is_owned_by_one_controller() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let controller_path = root.join("src/ui/account_operations.rs");
+    let controller = std::fs::read_to_string(&controller_path)
+        .expect("account operation controller module must exist");
+    for expected in [
+        "struct AccountOperations",
+        "struct AccountOperationView",
+        "enum AccountOperationAction",
+        "fn submit(",
+        "fn poll(",
+        "fn discard(",
+        "fn view(",
+    ] {
+        assert!(
+            controller.contains(expected),
+            "account operation controller is missing {expected}"
+        );
+    }
+    let facade = std::fs::read_to_string(root.join("src/ui.rs")).unwrap();
+    assert!(facade.contains("mod account_operations;"));
+    assert!(!facade.contains("mod account_job;"));
+    assert!(
+        !root.join("src/ui/account_job.rs").exists(),
+        "old split account_job module must be replaced by the controller"
+    );
+    let app = std::fs::read_to_string(root.join("src/ui/app.rs")).unwrap();
+    assert!(app.contains("account_operations: super::account_operations::AccountOperations"));
+    assert!(!app.contains("account_job"));
+    let server = std::fs::read_to_string(root.join("src/ui/apply/server.rs")).unwrap();
+    assert!(server.contains("account_operations"));
+    assert!(!server.contains("self.server.account_job"));
+    let view = std::fs::read_to_string(root.join("src/ui/view.rs")).unwrap();
+    assert!(view.contains("account_operation: super::account_operations::AccountOperationView"));
+    let transition = std::fs::read_to_string(root.join("src/ui/transition/readiness.rs")).unwrap();
+    assert!(transition.contains("account_operations.is_pending()"));
+}

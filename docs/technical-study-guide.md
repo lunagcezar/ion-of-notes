@@ -720,7 +720,7 @@ threads and bounded queues:
 | Remote WebSocket | `remote/realtime.rs` | tokio current-thread runtime, reconnect, `?since=`, awareness flush | broadcast channel to UI |
 | Import parser | `ui/imports.rs` | file/zip/PDF/DOCX/EPUB parsing | result channel + workspace operation |
 | Workspace operations | `app/desktop_session.rs` + `ui/workspace_operation.rs` | catalog transition, import commit, persistence checkpoint | exclusive handle transfer through `SessionOwnership`; progress/recovery in transition UI |
-| Account mutations | `ui/account_job.rs` and `ui/apply/server.rs` | password changes, resets and registration | Compare the submitted value with the later form draft. Closing drops the receiver, which cannot confirm whether a remote write finished. |
+| Account mutations | `ui/account_operations.rs` and `ui/apply/server.rs` | password changes, resets and registration | The controller owns immutable submitted values, session identity, duplicate prevention, completion drafts and departure state; close waits for the pending result. |
 | Video | `ui/media_operation.rs`, `client/media.rs` and `app/media_staging.rs` | upload, download and private staging | Session ownership determines whether the desktop opens the file. |
 | Account/AI/cover jobs | `ui/account.rs`, `ui/apply/ai.rs`, `ui/cover/` | network/HTTP probes and generation | replaceable request slots/receivers owned by session/config |
 

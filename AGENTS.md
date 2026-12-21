@@ -419,7 +419,7 @@ src/
       navigation.rs   shared navigation widgets
       surfaces.rs   shared surfaces and headers
     account.rs   account form controller and actions
-    account_job.rs   background remote account jobs and session ownership
+    account_operations.rs   background account operation controller, immutable submissions and view projection
     app.rs   IonOfNotesApp state and eframe shell
     apply.rs   command application facade
     autoscroll.rs

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::super::account_job::{AccountJob, AccountJobPurpose};
+use super::super::account_operations::{AccountJob, AccountJobPurpose, AccountPoll};
 use super::super::app::IonOfNotesApp;
 use super::super::commands::ServerCommand;
 use crate::app::desktop_session::{DesktopSession, DesktopStorageMode};
@@ -48,7 +48,7 @@ impl IonOfNotesApp {
 
     pub(in crate::ui) fn invalidate_connection_request(&mut self) {
         self.server.slot = Default::default();
-        self.server.account_job = None;
+        self.server.account_operations.discard();
         self.server.busy = false;
     }
 
@@ -174,7 +174,7 @@ impl IonOfNotesApp {
                 let _ = self.request_password_reset(&email, &password);
             }
             ServerCommand::ConnectServer => {
-                if self.server.busy || self.server.account_job.is_some() {
+                if self.server.account_operations.blocks(self.server.busy) {
                     return;
                 }
                 let url = self.server.url.trim().trim_end_matches('/').to_string();
@@ -221,7 +221,7 @@ impl IonOfNotesApp {
 
     /// True while a server connect/account job or its departure transition is in flight.
     pub fn has_pending_server_operation(&self) -> bool {
-        self.server.busy || self.server.account_job.is_some() || self.shutdown.is_active()
+        self.server.account_operations.blocks(self.server.busy) || self.shutdown.is_active()
     }
 
     /// Update the editable server password-change draft without submitting it.
@@ -274,7 +274,7 @@ impl IonOfNotesApp {
             .spawn_remote_account_job(operation)
         {
             Ok(Some(receiver)) => {
-                self.server.account_job = Some(AccountJob {
+                let admitted = self.server.account_operations.submit(AccountJob {
                     session: self.collaboration.session.clone(),
                     purpose: AccountJobPurpose::ChangePassword {
                         url,
@@ -283,6 +283,9 @@ impl IonOfNotesApp {
                     },
                     receiver,
                 });
+                if !admitted {
+                    return false;
+                }
                 self.server.status = None;
                 true
             }
@@ -313,11 +316,14 @@ impl IonOfNotesApp {
             .spawn_remote_account_job(operation)
         {
             Ok(Some(receiver)) => {
-                self.server.account_job = Some(AccountJob {
+                let admitted = self.server.account_operations.submit(AccountJob {
                     session: self.collaboration.session.clone(),
                     purpose: AccountJobPurpose::ResetPassword,
                     receiver,
                 });
+                if !admitted {
+                    return false;
+                }
                 self.server.status = None;
                 true
             }
@@ -351,7 +357,7 @@ impl IonOfNotesApp {
             invite_token.to_string(),
         ) {
             Ok(receiver) => {
-                self.server.account_job = Some(AccountJob {
+                let admitted = self.server.account_operations.submit(AccountJob {
                     session: self.collaboration.session.clone(),
                     purpose: AccountJobPurpose::Register {
                         url: url.to_string(),
@@ -360,6 +366,9 @@ impl IonOfNotesApp {
                     },
                     receiver,
                 });
+                if !admitted {
+                    return false;
+                }
                 self.server.status = Some(ServerStatus::Connecting);
                 true
             }
@@ -371,51 +380,27 @@ impl IonOfNotesApp {
     }
 
     fn account_job_blocked(&self) -> bool {
-        self.server.busy || self.server.account_job.is_some()
+        self.server.account_operations.blocks(self.server.busy)
     }
 
     pub(in crate::ui) fn poll_account_job(&mut self) {
-        let Some(job) = &self.server.account_job else {
-            return;
-        };
-        let outcome = match job.receiver.try_recv() {
-            Ok(outcome) => Some(outcome),
-            Err(std::sync::mpsc::TryRecvError::Empty) => return,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
-        };
-        let job = self.server.account_job.take().expect("checked account job");
-        if job.session != self.collaboration.session {
-            return;
-        }
-        let Some(outcome) = outcome else {
-            self.clear_account_job_drafts(&job.purpose);
-            self.server.status = Some(ServerStatus::RequestFailed(crate::i18n::ui_text(
-                "The account operation worker stopped.",
-            )));
-            return;
-        };
-        self.finish_account_job(job.purpose, outcome);
-    }
-
-    fn clear_account_job_drafts(&mut self, purpose: &AccountJobPurpose) {
-        match purpose {
-            AccountJobPurpose::ChangePassword { .. } => {
-                self.server.credentials.current_password.clear();
-                self.server.credentials.new_password.clear();
-                self.server.credentials.confirm_password.clear();
+        let session = self.collaboration.session.clone();
+        match self.server.account_operations.poll(&session) {
+            AccountPoll::Idle | AccountPoll::StaleSession => {}
+            AccountPoll::WorkerStopped { purpose } => {
+                purpose.clear_sensitive(&mut self.server.credentials);
+                self.server.status = Some(ServerStatus::RequestFailed(crate::i18n::ui_text(
+                    "The account operation worker stopped.",
+                )));
             }
-            AccountJobPurpose::ResetPassword => {
-                self.server.credentials.reset_password.clear();
-            }
-            AccountJobPurpose::Register { .. } => {
-                self.server.credentials.password.clear();
-                self.server.credentials.invite_token.clear();
+            AccountPoll::Completed { purpose, outcome } => {
+                self.finish_account_job(purpose, outcome);
             }
         }
     }
 
     fn finish_account_job(&mut self, purpose: AccountJobPurpose, outcome: RemoteAccountOutcome) {
-        self.clear_account_job_drafts(&purpose);
+        purpose.clear_sensitive(&mut self.server.credentials);
         match (purpose, outcome) {
             (
                 AccountJobPurpose::ChangePassword {

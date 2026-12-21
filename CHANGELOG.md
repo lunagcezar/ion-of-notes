@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 468. Consolidate background account operations in one controller with a narrow view projection, expose localized accessible pending status and label server-settings credential fields across locales.
+
 - Spec 467. Preserve original review finding IDs with dedicated specification columns, automate ledger completeness checks and reassess the outstanding R8-10 benchmark-cache and R8-12 restore-interruption findings.
 
 - Spec 466. Classify distributed reseed fallback outcomes, expose recovery counters and latency metrics, record the CRDT generation benchmark matrix and guard repeated authoritative replacements.

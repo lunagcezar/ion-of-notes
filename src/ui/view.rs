@@ -81,6 +81,7 @@ pub(super) struct ServerView {
     pub(super) status: Option<String>,
     pub(super) connected: bool,
     pub(super) busy: bool,
+    pub(super) account_operation: super::account_operations::AccountOperationView,
 }
 
 /// Settings dialog and preference presentation data.

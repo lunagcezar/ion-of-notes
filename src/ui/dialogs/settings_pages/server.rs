@@ -33,12 +33,23 @@ fn render_server_settings_inner(
     );
     ui.add_space(metrics::SPACE_6);
     ui.label(
-        egui::RichText::new(
+        egui::RichText::new(crate::i18n::ui_text(
             "Connect to a running --serve instance. The password is sent only to that server and is not stored.",
-        )
+        ))
         .size(metrics::FONT_CAPTION)
         .color(palette.muted),
     );
+    if let Some(action) = server.account_operation.action {
+        let pending = crate::i18n::ui_text(action.busy_label());
+        ui.add_space(metrics::SPACE_10);
+        let response = ui.label(
+            egui::RichText::new(&pending)
+                .size(metrics::FONT_CAPTION)
+                .color(palette.muted),
+        );
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, pending.as_str()));
+    }
     ui.add_space(metrics::SPACE_14);
 
     let mut url = server.url.clone();
@@ -96,8 +107,8 @@ fn render_server_settings_inner(
         if server.register {
             credential_field(
                 ui,
-                None,
-                "Invitation token (inv_...)",
+                Some("Invitation token (inv_...)"),
+                "",
                 &mut credentials.invite_token,
                 metrics::SERVER_FORM_FIELD_WIDTH,
                 palette,
@@ -114,8 +125,8 @@ fn render_server_settings_inner(
         );
         credential_field(
             ui,
-            None,
-            "Current password",
+            Some("Current password"),
+            "",
             &mut credentials.current_password,
             metrics::SERVER_FORM_FIELD_WIDTH,
             palette,
@@ -123,8 +134,8 @@ fn render_server_settings_inner(
         ui.add_space(metrics::SPACE_8);
         credential_field(
             ui,
-            None,
-            "New password (8+ characters)",
+            Some("New password (8+ characters)"),
+            "",
             &mut credentials.new_password,
             metrics::SERVER_FORM_FIELD_WIDTH,
             palette,
@@ -132,8 +143,8 @@ fn render_server_settings_inner(
         ui.add_space(metrics::SPACE_8);
         credential_field(
             ui,
-            None,
-            "Repeat the new password",
+            Some("Repeat the new password"),
+            "",
             &mut credentials.confirm_password,
             metrics::SERVER_FORM_FIELD_WIDTH,
             palette,
@@ -168,8 +179,8 @@ fn render_server_settings_inner(
         ui.add_space(metrics::SPACE_8);
         credential_field(
             ui,
-            None,
-            "New password (8+ characters)",
+            Some("New password (8+ characters)"),
+            "",
             &mut credentials.reset_password,
             metrics::SERVER_FORM_FIELD_WIDTH,
             palette,
@@ -207,15 +218,15 @@ fn render_server_settings_inner(
         }
     } else {
         let label = if server.busy {
-            "Connecting..."
+            crate::i18n::ui_text("Connecting...")
         } else {
-            "Connect"
+            crate::i18n::ui_text("Connect")
         };
         if ui
             .add_enabled_ui(!server.busy, |ui| {
                 crate::ui::widgets::action_button(
                     ui,
-                    label,
+                    &label,
                     crate::ui::widgets::ButtonStyle::Primary,
                     None,
                     palette,
@@ -239,9 +250,9 @@ fn render_server_settings_inner(
 
     ui.add_space(metrics::SECTION_GAP);
     ui.label(
-        egui::RichText::new(
+        egui::RichText::new(crate::i18n::ui_text(
             "Tip: start the server with `--serve 127.0.0.1:8787 --database data/ion-of-notes.sqlite3`.",
-        )
+        ))
         .size(metrics::FONT_MICRO)
         .color(palette.muted),
     );
