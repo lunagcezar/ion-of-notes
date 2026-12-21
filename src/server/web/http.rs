@@ -40,7 +40,7 @@ pub(super) async fn media_blob(
             .collect(),
         client_ip: None,
     };
-    let (meta, bytes) = {
+    let media = {
         let guard = state.server.lock_or_log();
         let has_header = auth_request.header(crate::server::AUTH_HEADER).is_some();
         let connection = if !has_header && let Some(ticket) = query.get("ticket") {
@@ -59,28 +59,23 @@ pub(super) async fn media_blob(
                 }
             }
         };
-        let upload = match guard.authorized_video_upload(&connection, &id) {
-            Ok(upload) => upload,
+        match guard.authorized_video_media(&connection, &id) {
+            Ok(media) => media,
             Err((status, message)) => {
                 return plain_error(
                     StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN),
                     message,
                 );
             }
-        };
-        let Ok(bytes) = guard.read_video_file(&id) else {
-            return plain_error(StatusCode::NOT_FOUND, "media not found");
-        };
-        (
-            (
-                upload.content_type.clone().unwrap_or_default(),
-                upload.filename.clone().unwrap_or_else(|| id.clone()),
-            ),
-            bytes,
-        )
+        }
     };
-    let (mime, filename) = meta;
-    let total = bytes.len();
+    let mime = media.content_type.clone();
+    let filename = media.filename.clone();
+    let total = match media.total_len() {
+        Ok(total) => total,
+        Err(error) => return media_read_error(error),
+    };
+    let total_len = usize::try_from(total).unwrap_or(usize::MAX);
     let range = headers
         .get(http_header::RANGE)
         .and_then(|value| value.to_str().ok())
@@ -88,35 +83,53 @@ pub(super) async fn media_blob(
         .and_then(|value| value.split(',').next())
         .map(str::trim);
     let (status, start, end) = match range {
-        None => (StatusCode::OK, 0usize, total.saturating_sub(1)),
+        None => (StatusCode::OK, 0usize, total_len.saturating_sub(1)),
         Some(spec) => {
             let (from, to) = spec.split_once('-').unwrap_or((spec, ""));
             let parsed = if let Ok(start) = from.parse::<usize>() {
                 if to.is_empty() {
-                    Some((start, total.saturating_sub(1)))
+                    Some((start, total_len.saturating_sub(1)))
                 } else if let Ok(end) = to.parse::<usize>() {
-                    Some((start, end.min(total.saturating_sub(1))))
+                    Some((start, end.min(total_len.saturating_sub(1))))
                 } else {
                     None
                 }
             } else if to.is_empty() || from.is_empty() {
                 let suffix = to.parse::<usize>().ok().filter(|n| *n > 0);
-                suffix.map(|n| (total.saturating_sub(n), total.saturating_sub(1)))
+                suffix.map(|n| (total_len.saturating_sub(n), total_len.saturating_sub(1)))
             } else {
                 None
             };
-            match parsed.filter(|(start, end)| start <= end && *start < total) {
+            match parsed.filter(|(start, end)| start <= end && *start < total_len) {
                 Some((start, end)) => (StatusCode::PARTIAL_CONTENT, start, end),
                 None => return plain_error(StatusCode::RANGE_NOT_SATISFIABLE, "invalid range"),
             }
         }
     };
-    let slice = if total == 0 {
+    let slice_len = if total_len == 0 { 0 } else { end - start + 1 };
+    let slice = if slice_len == 0 {
         Vec::new()
     } else {
-        bytes[start..=end].to_vec()
+        let read =
+            tokio::task::spawn_blocking(move || media.read_range(start as u64, slice_len)).await;
+        match read {
+            Ok(Ok(bytes)) if bytes.len() == slice_len => bytes,
+            Ok(Ok(_)) => {
+                return plain_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "could not read stored video",
+                );
+            }
+            Ok(Err(error)) => return media_read_error(error),
+            Err(error) => {
+                tracing::error!(%error, "media range task failed");
+                return plain_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "the request could not be completed",
+                );
+            }
+        }
     };
-    let slice_len = if total == 0 { 0 } else { end - start + 1 };
     let mut response = (status, slice).into_response();
     let out = response.headers_mut();
     out.insert(
@@ -149,6 +162,20 @@ pub(super) async fn media_blob(
         out.insert(http_header::CONTENT_LENGTH, value);
     }
     response
+}
+
+fn media_read_error(error: std::io::Error) -> Response {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => plain_error(StatusCode::NOT_FOUND, "media not found"),
+        std::io::ErrorKind::InvalidData => plain_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "video exceeds its byte limit",
+        ),
+        _ => plain_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "could not read stored video",
+        ),
+    }
 }
 
 pub(super) async fn handle(State(state): State<AppState>, request: Request) -> Response {

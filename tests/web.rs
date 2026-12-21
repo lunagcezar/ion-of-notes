@@ -611,6 +611,158 @@ async fn browser_app_is_served_with_a_restrictive_csp() {
 }
 
 #[tokio::test]
+async fn media_video_range_reads_are_bounded_and_release_the_server_lock() {
+    use ion_of_notes::cluster::{ContentStore, InMemoryContentStore};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Condvar, Mutex};
+
+    #[derive(Default)]
+    struct ReadGate {
+        entered: AtomicBool,
+        released: AtomicBool,
+        condvar: Condvar,
+        mutex: Mutex<()>,
+    }
+
+    impl ReadGate {
+        fn block(&self) {
+            self.entered.store(true, Ordering::SeqCst);
+            let mut guard = self.mutex.lock().unwrap();
+            while !self.released.load(Ordering::SeqCst) {
+                guard = self.condvar.wait(guard).unwrap();
+            }
+        }
+
+        fn release(&self) {
+            self.released.store(true, Ordering::SeqCst);
+            let _guard = self.mutex.lock().unwrap();
+            self.condvar.notify_all();
+        }
+    }
+
+    #[derive(Clone)]
+    struct CountingContentStore {
+        inner: InMemoryContentStore,
+        bytes_read: Arc<AtomicUsize>,
+        gate: Arc<ReadGate>,
+    }
+
+    impl ContentStore for CountingContentStore {
+        fn put(&self, workspace_id: &str, upload_id: &str, bytes: &[u8]) -> std::io::Result<()> {
+            self.inner.put(workspace_id, upload_id, bytes)
+        }
+        fn get(&self, workspace_id: &str, upload_id: &str) -> std::io::Result<Option<Vec<u8>>> {
+            let bytes = self.inner.get(workspace_id, upload_id)?;
+            if let Some(bytes) = &bytes {
+                self.bytes_read.fetch_add(bytes.len(), Ordering::SeqCst);
+            }
+            Ok(bytes)
+        }
+        fn len(&self, workspace_id: &str, upload_id: &str) -> std::io::Result<Option<u64>> {
+            self.inner.len(workspace_id, upload_id)
+        }
+        fn delete(&self, workspace_id: &str, upload_id: &str) -> std::io::Result<()> {
+            self.inner.delete(workspace_id, upload_id)
+        }
+        fn list(&self, workspace_id: &str) -> std::io::Result<Vec<String>> {
+            self.inner.list(workspace_id)
+        }
+        fn read_range(
+            &self,
+            workspace_id: &str,
+            upload_id: &str,
+            offset: u64,
+            len: usize,
+        ) -> std::io::Result<Option<Vec<u8>>> {
+            self.gate.block();
+            let bytes = self
+                .inner
+                .read_range(workspace_id, upload_id, offset, len)?;
+            if let Some(bytes) = &bytes {
+                self.bytes_read.fetch_add(bytes.len(), Ordering::SeqCst);
+            }
+            Ok(bytes)
+        }
+    }
+
+    let gate = Arc::new(ReadGate::default());
+    let bytes_read = Arc::new(AtomicUsize::new(0));
+    let store = CountingContentStore {
+        inner: InMemoryContentStore::default(),
+        bytes_read: Arc::clone(&bytes_read),
+        gate: Arc::clone(&gate),
+    };
+    let mut server = server();
+    let workspace_id = server.workspace.settings.id.clone();
+    server.use_content_store(Arc::new(store.clone()));
+    let mut upload = ApiRequest::new(Method::Post, "/api/v2/media/video?page_id=p-home", None)
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}"));
+    upload.body_bytes = Some(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2".to_vec());
+    let uploaded = server.handle(&upload);
+    assert_eq!(uploaded.status, 201, "{}", uploaded.body);
+    let data: serde_json::Value = serde_json::from_str(&uploaded.body).unwrap();
+    let id = data["data"]["id"].as_str().expect("video id").to_string();
+    let large: Vec<u8> = (0..512 * 1024).map(|index| (index % 251) as u8).collect();
+    store.inner.put(&workspace_id, &id, &large).unwrap();
+    bytes_read.store(0, Ordering::SeqCst);
+    let app = router(server);
+
+    let ranged = Request::builder()
+        .method("GET")
+        .uri(format!("/api/v2/media/blob/{id}"))
+        .header("authorization", format!("Bearer {OWNER_TOKEN}"))
+        .header("range", "bytes=1024-2047")
+        .body(Body::empty())
+        .unwrap();
+    let media = tokio::spawn({
+        let app = app.clone();
+        async move { app.oneshot(ranged).await.unwrap() }
+    });
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while !gate.entered.load(Ordering::SeqCst) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "media read did not reach the content store"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let workspace = tokio::time::timeout(
+        Duration::from_millis(500),
+        app.clone()
+            .oneshot(v2_request("GET", "/api/v2/workspace", None)),
+    )
+    .await
+    .expect("workspace request must proceed while media is being read")
+    .unwrap();
+    assert_eq!(workspace.status(), StatusCode::OK);
+    assert_eq!(
+        bytes_read.load(Ordering::SeqCst),
+        0,
+        "range read has not completed yet"
+    );
+    gate.release();
+    let response = media.await.unwrap();
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        response
+            .headers()
+            .get("content-range")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        format!("bytes 1024-2047/{}", large.len())
+    );
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    assert_eq!(&body[..], &large[1024..=2047]);
+    assert_eq!(
+        bytes_read.load(Ordering::SeqCst),
+        body.len(),
+        "range request must read only the requested bytes"
+    );
+}
+
+#[tokio::test]
 async fn media_video_blob_streams_with_range_and_auth() {
     let mut server = server();
     let directory = std::env::temp_dir().join(format!("ion-media-{}", uuid::Uuid::new_v4()));

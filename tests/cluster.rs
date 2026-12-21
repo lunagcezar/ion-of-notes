@@ -1920,6 +1920,11 @@ fn local_content_store_keeps_uploads_scoped_and_bounded() {
     store.put("ws-b", "upload-1", b"beta").unwrap();
     assert_eq!(store.get("ws-a", "upload-1").unwrap().unwrap(), b"alpha");
     assert_eq!(store.get("ws-b", "upload-1").unwrap().unwrap(), b"beta");
+    assert_eq!(
+        store.read_range("ws-a", "upload-1", 1, 3).unwrap().unwrap(),
+        b"lph"
+    );
+    assert!(store.read_range("ws-b", "missing", 0, 4).unwrap().is_none());
     assert_eq!(store.len("ws-a", "upload-1").unwrap(), Some(5));
     assert_eq!(store.list("ws-a").unwrap(), vec!["upload-1".to_string()]);
     assert!(store.put("ws-a", "../escape", b"bad").is_err());

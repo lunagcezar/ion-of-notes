@@ -283,6 +283,87 @@ pub trait CollabTransport {
     fn publish_awareness(&mut self, awareness: realtime::Awareness) -> Result<(), String>;
 }
 
+/// Authorized video media resolved under the workspace lock (spec-465).
+///
+/// The descriptor carries only immutable identity and the content backend;
+/// callers release the server mutex before reading a bounded range or metadata.
+pub(crate) struct AuthorizedVideoMedia {
+    pub(crate) content_type: String,
+    pub(crate) filename: String,
+    source: VideoMediaSource,
+}
+
+enum VideoMediaSource {
+    Shared {
+        store: Arc<dyn crate::cluster::ContentStore>,
+        workspace_id: String,
+        id: String,
+    },
+    Local {
+        path: std::path::PathBuf,
+    },
+}
+
+impl AuthorizedVideoMedia {
+    pub(crate) fn total_len(&self) -> std::io::Result<u64> {
+        let total = match &self.source {
+            VideoMediaSource::Shared {
+                store,
+                workspace_id,
+                id,
+            } => store.len(workspace_id, id)?.ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::NotFound, "media not found")
+            })?,
+            VideoMediaSource::Local { path } => match std::fs::metadata(path) {
+                Ok(metadata) if metadata.is_file() => metadata.len(),
+                Ok(_) => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        "media not found",
+                    ));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        "media not found",
+                    ));
+                }
+                Err(error) => return Err(error),
+            },
+        };
+        if total > crate::media::MAX_VIDEO_BYTES as u64 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "video exceeds its byte limit",
+            ));
+        }
+        Ok(total)
+    }
+
+    pub(crate) fn read_range(&self, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
+        match &self.source {
+            VideoMediaSource::Shared {
+                store,
+                workspace_id,
+                id,
+            } => store
+                .read_range(workspace_id, id, offset, len)?
+                .ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::NotFound, "media not found")
+                }),
+            VideoMediaSource::Local { path } => {
+                use std::io::{Read as _, Seek as _, SeekFrom};
+
+                let mut file = std::fs::File::open(path)?;
+                file.seek(SeekFrom::Start(offset))?;
+                let mut bytes = Vec::with_capacity(len.min(1024 * 1024));
+                file.take(len as u64).read_to_end(&mut bytes)?;
+                Ok(bytes)
+            }
+        }
+    }
+}
+
 /// Composite seam for transports that support both requests and collaboration.
 pub trait WorkspaceApi: RequestTransport + CollabTransport {}
 
@@ -1082,6 +1163,30 @@ impl WorkspaceServer {
             return Err((403, "read access to this page is not allowed"));
         }
         Ok(upload)
+    }
+
+    pub(crate) fn authorized_video_media(
+        &self,
+        connection: &Connection,
+        id: &str,
+    ) -> Result<AuthorizedVideoMedia, (u16, &'static str)> {
+        let upload = self.authorized_video_upload(connection, id)?;
+        let source = if let Some(store) = &self.content_store {
+            VideoMediaSource::Shared {
+                store: Arc::clone(store),
+                workspace_id: self.workspace.settings.id.clone(),
+                id: id.to_string(),
+            }
+        } else {
+            VideoMediaSource::Local {
+                path: self.runtime.uploads_dir.join(id),
+            }
+        };
+        Ok(AuthorizedVideoMedia {
+            content_type: upload.content_type.clone().unwrap_or_default(),
+            filename: upload.filename.clone().unwrap_or_else(|| id.to_string()),
+            source,
+        })
     }
 
     fn read_video_file(&self, id: &str) -> std::io::Result<Vec<u8>> {

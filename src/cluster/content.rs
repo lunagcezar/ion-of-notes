@@ -12,6 +12,25 @@ pub trait ContentStore: Send + Sync {
     fn len(&self, workspace_id: &str, upload_id: &str) -> io::Result<Option<u64>>;
     fn delete(&self, workspace_id: &str, upload_id: &str) -> io::Result<()>;
     fn list(&self, workspace_id: &str) -> io::Result<Vec<String>>;
+
+    /// Read at most `len` bytes starting at `offset` without materializing the
+    /// complete object in adapters that can seek or slice (spec 465).
+    fn read_range(
+        &self,
+        workspace_id: &str,
+        upload_id: &str,
+        offset: u64,
+        len: usize,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let Some(bytes) = self.get(workspace_id, upload_id)? else {
+            return Ok(None);
+        };
+        let start = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(bytes.len());
+        let end = start.saturating_add(len).min(bytes.len());
+        Ok(Some(bytes[start..end].to_vec()))
+    }
 }
 
 type ObjectMap = BTreeMap<(String, String), Vec<u8>>;
@@ -72,6 +91,28 @@ impl ContentStore for InMemoryContentStore {
             .filter(|(workspace, _)| workspace == workspace_id)
             .map(|(_, id)| id.clone())
             .collect())
+    }
+
+    fn read_range(
+        &self,
+        workspace_id: &str,
+        upload_id: &str,
+        offset: u64,
+        len: usize,
+    ) -> io::Result<Option<Vec<u8>>> {
+        validate_id(upload_id)?;
+        let objects = self
+            .objects
+            .lock()
+            .map_err(|_| io::Error::other("content store poisoned"))?;
+        let Some(bytes) = objects.get(&(workspace_id.to_string(), upload_id.to_string())) else {
+            return Ok(None);
+        };
+        let start = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(bytes.len());
+        let end = start.saturating_add(len).min(bytes.len());
+        Ok(Some(bytes[start..end].to_vec()))
     }
 }
 
@@ -159,6 +200,28 @@ impl ContentStore for LocalContentStore {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
             Err(error) => Err(error),
         }
+    }
+
+    fn read_range(
+        &self,
+        workspace_id: &str,
+        upload_id: &str,
+        offset: u64,
+        len: usize,
+    ) -> io::Result<Option<Vec<u8>>> {
+        use std::io::{Read as _, Seek as _, SeekFrom};
+
+        validate_id(upload_id)?;
+        let path = self.workspace_dir(workspace_id)?.join(upload_id);
+        let mut file = match fs::File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        file.seek(SeekFrom::Start(offset))?;
+        let mut bytes = Vec::with_capacity(len.min(1024 * 1024));
+        file.take(len as u64).read_to_end(&mut bytes)?;
+        Ok(Some(bytes))
     }
 }
 
