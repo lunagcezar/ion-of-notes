@@ -12,6 +12,8 @@ description: Start a new Rust project from a product idea or initialize an exist
 5. Exercise one useful journey end to end. For a notes app, create, edit and reopen one note. For a game, play one round, resolve the outcome and restart. Verify the earliest risky platform assumption on the actual target when available.
 6. Follow [batch delivery](../project-sdd-workflow/SKILL.md#batch-delivery) through all requested milestones. Include reproducible run commands, platform evidence and open limitations. A runnable skeleton alone does not complete an implementation request.
 
+Use [performance engineering](../performance-engineering/SKILL.md) for budgets and [release readiness](../release-readiness/SKILL.md) for distribution. See [portable verification](references/verification.md) for host checks and dry runs.
+
 ## Reuse
 
 For planning only, make no writes. Only when asked to install these skills, preserve existing folders and copy missing skills with its relative references intact into the destination’s `.agents/skills/`. Merge guidance into an existing AGENTS.md only within scope. Keep the reference repository's changelog, spec numbering, assets, credentials and historical decisions out of the new project.

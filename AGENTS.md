@@ -119,14 +119,23 @@ repository. Reuse the [agent guide](.agents/skills/project-bootstrap/references/
 and [lessons](.agents/skills/project-bootstrap/references/lessons-learned.md)
 without inheriting this application's stack or historical spec numbers.
 
+### Foundation skills
+
 - [$project-bootstrap](.agents/skills/project-bootstrap/SKILL.md) — Start a new Rust project from a product idea or initialize an existing skeleton. Use for scaffolding and first runnable milestones, including desktop, mobile and games.
 - [$project-discovery](.agents/skills/project-discovery/SKILL.md) — Turn an underspecified software or game idea into a scoped brief, acceptance criteria and milestones. Use before major product or platform choices.
 - [$rust-architecture](.agents/skills/rust-architecture/SKILL.md) — Choose or revise Rust boundaries, framework and storage for an application, game, library or service. Use when a design decision has meaningful alternatives.
+
+### Product skills
 
 - [$clean-room-reconstruction](.agents/skills/clean-room-reconstruction/SKILL.md) — Plan and implement independent behavior from authorized descriptions, screenshots, recordings or public specifications. Use for clean-room projects and fidelity assessments.
 - [$original-product-design](.agents/skills/original-product-design/SKILL.md) — Design an original app or game from a brief when workflows, interactions or creative direction need to be invented. Use before implementation when reference fidelity is not the goal.
 - [$desktop-mobile-ui](.agents/skills/desktop-mobile-ui/SKILL.md) — Build or review native Rust desktop and mobile interfaces, shared controls, responsive layouts, accessibility and lifecycle behavior. Use for visual and input changes.
 - [$game-development](.agents/skills/game-development/SKILL.md) — Build or review an original Rust game, simulation or playable vertical slice. Use for rules, input mapping, rendering, deterministic tests, asset management and saves.
+
+### Verification skills
+
+- [$performance-engineering](.agents/skills/performance-engineering/SKILL.md) — Measure Rust latency, frame time, memory or throughput, investigate regressions and set comparable budgets. Use for optimization or benchmark design.
+- [$release-readiness](.agents/skills/release-readiness/SKILL.md) — Assess or prepare Rust releases, packaged artifacts, upgrades, recovery and platform verification. Use for readiness reports, packaging changes and release candidates.
 
 ## Development Methodology
 

@@ -555,6 +555,9 @@ also accept `component-gallery`.
 
 ## Development
 
+For another Rust app or game, see the [reusable project skills](docs/index.md#reusing-the-project-skills).
+Start with the project brief and select only the workflows that fit the target.
+
 ```sh
 cargo build
 # 405 core tests without eframe/egui/wgpu

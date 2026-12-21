@@ -3,6 +3,13 @@
 This is the entry point for contributors and agents. It explains what to read,
 in what order, and which document is the source of truth for each concern.
 
+## Reusing the project skills
+
+Start with [project bootstrap](../.agents/skills/project-bootstrap/SKILL.md)
+and [portable verification](../.agents/skills/project-bootstrap/references/verification.md).
+The templates and examples travel with the skills. The application-specific
+toolchain, release evidence and spec history stay here.
+
 ## Start here
 
 | You are… | Read in this order |
@@ -18,7 +25,7 @@ in what order, and which document is the source of truth for each concern.
 
 ## Current status (2026-12-20)
 
-- **Specs:** `spec-001` .. `spec-459` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-460` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
   Specs 347–455 cover provider-neutral email, password reset,

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 460. Performance and release assurance.
+
 - Spec 459. Product, clean-room, UI and game workflows.
 
 - Spec 458. Portable Rust project foundations.

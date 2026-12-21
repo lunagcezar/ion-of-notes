@@ -48,3 +48,9 @@ a pre-commit hook.
 - `quality.ps1` runs the same commands documented in `AGENTS.md` and
   `docs/testing.md`, and is used by both `.github/workflows/ci.yml` and
   `.gitlab-ci.yml`.
+
+## Portable skill checks
+
+Run `python .agents/skills/project-bootstrap/scripts/check_skills.py` from
+the repository root. See [portable verification](../.agents/skills/project-bootstrap/references/verification.md)
+for prerequisites, scope and independent evaluation scenarios.
