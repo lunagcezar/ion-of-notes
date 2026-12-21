@@ -190,15 +190,29 @@ impl WorkspaceServer {
                 change,
                 reseeds,
             } if node_id != local_node => {
-                self.apply_remote_reseeds(sequence, &reseeds)?;
+                let applied = self.apply_remote_reseeds(sequence, &reseeds);
                 self.sync_cluster_state()?;
-                let reseeded: std::collections::HashSet<String> = reseeds
-                    .iter()
-                    .map(|reseed| reseed.page_id.clone())
-                    .collect();
                 if matches!(change.op, crate::collab::ChangeOp::Replace) {
-                    self.crdt.retain_reseeded(&self.workspace, &reseeded);
-                } else if !reseeded.contains(&change.page_id) {
+                    self.crdt.reset_missing(&self.workspace);
+                    let pending: Vec<String> = self
+                        .crdt
+                        .page_ids()
+                        .into_iter()
+                        .filter(|page_id| !applied.contains(page_id))
+                        .collect();
+                    for page_id in pending {
+                        if let Err(error) = self.crdt.reseed_page(&self.workspace, &page_id) {
+                            tracing::warn!(%error, %page_id, "remote workspace replacement local CRDT reseed failed; dropping document");
+                            self.crdt.reset_page(&page_id);
+                        }
+                    }
+                } else if self.workspace.page(&change.page_id).is_none() {
+                    self.crdt.reset_page(&change.page_id);
+                } else if !applied.contains(&change.page_id)
+                    && self.crdt.contains_page(&change.page_id)
+                    && let Err(error) = self.crdt.reseed_page(&self.workspace, &change.page_id)
+                {
+                    tracing::warn!(%error, page_id = %change.page_id, "remote page change local CRDT reseed failed; dropping document");
                     self.crdt.reset_page(&change.page_id);
                 }
                 self.realtime.publish_change(change);
@@ -276,31 +290,39 @@ impl WorkspaceServer {
 
     fn apply_remote_reseeds(
         &mut self,
-        sequence: u64,
+        _sequence: u64,
         reseeds: &[crate::cluster::CrdtReseed],
-    ) -> Result<(), ClusterFailure> {
+    ) -> std::collections::HashSet<String> {
         use base64::Engine as _;
+        let mut applied = std::collections::HashSet::new();
         for reseed in reseeds {
             if !self.crdt.contains_page(&reseed.page_id) {
                 continue;
             }
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(&reseed.update)
-                .map_err(|error| ClusterFailure::InvalidEvent {
-                    sequence,
-                    source: io::Error::new(io::ErrorKind::InvalidData, error),
-                })?;
-            let update =
-                Update::decode_v1(&bytes).map_err(|error| ClusterFailure::InvalidEvent {
-                    sequence,
-                    source: io::Error::new(io::ErrorKind::InvalidData, error),
-                })?;
-            if let Err(error) = self.crdt.apply_decoded_update(&reseed.page_id, update) {
-                tracing::warn!(%error, page_id = %reseed.page_id, "cluster CRDT reseed update failed; dropping document");
-                self.crdt.reset_page(&reseed.page_id);
+            let bytes = match base64::engine::general_purpose::STANDARD.decode(&reseed.update) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    tracing::warn!(%error, page_id = %reseed.page_id, "cluster CRDT reseed update decode failed; will reseed locally");
+                    continue;
+                }
+            };
+            let update = match Update::decode_v1(&bytes) {
+                Ok(update) => update,
+                Err(error) => {
+                    tracing::warn!(%error, page_id = %reseed.page_id, "cluster CRDT reseed update parse failed; will reseed locally");
+                    continue;
+                }
+            };
+            match self.crdt.apply_decoded_update(&reseed.page_id, update) {
+                Ok(()) => {
+                    applied.insert(reseed.page_id.clone());
+                }
+                Err(error) => {
+                    tracing::warn!(%error, page_id = %reseed.page_id, "cluster CRDT reseed update failed; will reseed locally");
+                }
             }
         }
-        Ok(())
+        applied
     }
 
     /// Apply a remote node's CRDT update to an already seeded local document

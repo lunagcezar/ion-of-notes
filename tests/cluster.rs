@@ -2411,6 +2411,107 @@ fn paused_node_replays_rest_change_then_crdt_update_without_duplication() {
 }
 
 #[test]
+fn origin_without_crdt_document_preserves_peer_history_on_rest_and_workspace_replace() {
+    use yrs::updates::decoder::Decode;
+    use yrs::updates::encoder::Encode;
+    use yrs::{Doc, GetString, ReadTxn, Transact, Update};
+
+    fn apply_doc(doc: &Doc, update: &[u8]) {
+        let mut txn = doc.transact_mut();
+        txn.apply_update(Update::decode_v1(update).expect("decodable update"))
+            .expect("apply update");
+    }
+
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let owner = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    let page = node_a.workspace.page("p-home").unwrap().clone();
+    let page_id = page.id.clone();
+    let block_id = page.blocks[0].id.clone();
+
+    // Only peer B has ever seeded this page.
+    let (seed_b, _) = node_b.cluster_crdt_sync(&page_id, None).expect("seed B");
+    let baseline = Doc::new();
+    apply_doc(&baseline, &seed_b);
+
+    let mut edited = page.clone();
+    edited.title = "REST without origin doc".into();
+    edited.blocks[0].text = "Peer keeps history".into();
+    let patch = node_a.handle(&v2(
+        &owner,
+        Method::Patch,
+        &format!("/api/v2/pages/{page_id}"),
+        Some(serde_json::to_string(&edited).unwrap()),
+    ));
+    assert_eq!(patch.status, 200, "{}", patch.body);
+    node_b
+        .cluster_pull_events()
+        .expect("B catches up REST change");
+
+    let baseline_vector = {
+        let txn = baseline.transact();
+        txn.state_vector().encode_v1()
+    };
+    let (update, _) = node_b
+        .cluster_crdt_sync(&page_id, Some(&baseline_vector))
+        .expect("sync baseline after REST");
+    apply_doc(&baseline, &update);
+    assert_eq!(
+        baseline
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&baseline.transact()),
+        "Peer keeps history"
+    );
+    assert_eq!(
+        baseline
+            .get_or_insert_text("title")
+            .get_string(&baseline.transact()),
+        "REST without origin doc"
+    );
+
+    let mut replaced = node_a.workspace.clone();
+    let replaced_page = replaced.page_mut(&page_id).unwrap();
+    replaced_page.title = "Replaced without origin doc".into();
+    replaced_page.blocks[0].text = "Peer keeps history after replace".into();
+    let replace = node_a.handle(&v2(
+        &owner,
+        Method::Put,
+        "/api/v2/workspace",
+        Some(serde_json::to_string(&replaced).unwrap()),
+    ));
+    assert_eq!(replace.status, 200, "{}", replace.body);
+    node_b
+        .cluster_pull_events()
+        .expect("B catches up workspace replace");
+
+    let baseline_vector = {
+        let txn = baseline.transact();
+        txn.state_vector().encode_v1()
+    };
+    let (update, _) = node_b
+        .cluster_crdt_sync(&page_id, Some(&baseline_vector))
+        .expect("sync baseline after replace");
+    apply_doc(&baseline, &update);
+    assert_eq!(
+        baseline
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&baseline.transact()),
+        "Peer keeps history after replace"
+    );
+    assert_eq!(
+        baseline
+            .get_or_insert_text("title")
+            .get_string(&baseline.transact()),
+        "Replaced without origin doc"
+    );
+    assert_eq!(
+        node_b.workspace.page(&page_id).unwrap().title,
+        "Replaced without origin doc"
+    );
+}
+
+#[test]
 fn clustered_crdt_update_waits_for_shared_lease_and_commits_revision() {
     use yrs::updates::decoder::Decode;
     use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};

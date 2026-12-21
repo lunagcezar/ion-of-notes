@@ -235,12 +235,16 @@ impl CrdtStore {
         }
     }
 
-    /// Keep only documents whose pages still exist and whose replacement was
-    /// part of a remote whole-workspace change.
-    pub(super) fn retain_reseeded(&self, workspace: &Workspace, reseeded: &HashSet<String>) {
+    /// Drop documents whose pages no longer exist in the workspace.
+    pub(super) fn reset_missing(&self, workspace: &Workspace) {
         self.docs
             .lock_or_log()
-            .retain(|page_id, _| workspace.page(page_id).is_some() && reseeded.contains(page_id));
+            .retain(|page_id, _| workspace.page(page_id).is_some());
+    }
+
+    /// Page ids that currently have an in-memory CRDT document.
+    pub(super) fn page_ids(&self) -> Vec<String> {
+        self.docs.lock_or_log().keys().cloned().collect()
     }
 
     /// Rebuild one page's CRDT document for a new authoritative snapshot.
