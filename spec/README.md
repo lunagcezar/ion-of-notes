@@ -517,6 +517,7 @@ reports so a build is not mistaken for a verified runtime):
 | [456](spec-456-documentation-audit.md) | Documentation audit and review traceability | implemented | Reconcile guides and R8/R12 findings without changing runtime behavior |
 | [457](spec-457-batch-delivery.md) | Batch delivery | implemented | One verified local commit per fix or feature, then continue |
 | [458](spec-458-foundation-skills.md) | Portable Rust project foundations | implemented | Reusable skills, phase A |
+| [459](spec-459-product-skills.md) | Product, clean-room, UI and game workflows | implemented | Reusable skills, phase B |
 
 ## 3. Work status
 
@@ -540,7 +541,7 @@ reports so a build is not mistaken for a verified runtime):
 | Production auth / WebSocket / PostgreSQL / multi-node | ADR-003 / ADR-023 | **Implemented:** sessions/SQLite (039, 152), WebSocket/CRDT (040, 042, 043, 044), shared limits (041), optional PostgreSQL/Redis (137), and the multi-node coordination foundation (401-418) with fail-closed validation, revision leases, shared content, event distribution, worker fencing and cross-node CRDT/auth sync |
 | Specs 347-419 | spec/README.md | **Implemented:** email, media/video, web UI, Android build, credentials, webhooks, storage adapters, benchmarks, services, DTO/view narrowing, media lifecycle, documentation/error reconciliation and the seventh-review fixes through 419 |
 | Web UI strategy | ADR-020 / spec 353 | **Decided:** DOM `/app` over shared contracts; no egui-WASM |
-| Specs 420-458 | spec/README.md | **Implemented:** canonical architecture/documentation inventory, hardened bundle markers, eighth-review ordered durable cluster publication/recovery/failure classification, Android locale, video, editor, touch-scroll and network runtime verification, and ninth-review CRDT seed generation, cluster-safe collaboration/WebSocket authorization, pre-auth upload buffering, honest local backend resolution, settings localization review ledgers and tenth-review CRDT Unicode/catch-up, WS capability, cluster background writer, switch accessibility fixes, R10 ledger, eleventh-review ordered/federated CRDT reset recovery, capability refresh, webhook retry lease and orphan auth recovery, R11 ledger, documentation audit and sequential batch delivery. See [open review findings](../docs/review-response.md#twelfth-review). |
+| Specs 420-459 | spec/README.md | **Implemented:** canonical architecture/documentation inventory, hardened bundle markers, eighth-review ordered durable cluster publication/recovery/failure classification, Android locale, video, editor, touch-scroll and network runtime verification, and ninth-review CRDT seed generation, cluster-safe collaboration/WebSocket authorization, pre-auth upload buffering, honest local backend resolution, settings localization review ledgers and tenth-review CRDT Unicode/catch-up, WS capability, cluster background writer, switch accessibility fixes, R10 ledger, eleventh-review ordered/federated CRDT reset recovery, capability refresh, webhook retry lease and orphan auth recovery, R11 ledger, documentation audit and sequential batch delivery. See [open review findings](../docs/review-response.md#twelfth-review). |
 
 ## 4. Spec template
 

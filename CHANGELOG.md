@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 459. Product, clean-room, UI and game workflows.
+
 - Spec 458. Portable Rust project foundations.
 
 - Spec 457. Deliver supplied reviews and feature sets as batches with one verified local commit per fix or feature.

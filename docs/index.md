@@ -18,7 +18,7 @@ in what order, and which document is the source of truth for each concern.
 
 ## Current status (2026-12-20)
 
-- **Specs:** `spec-001` .. `spec-458` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-459` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
   Specs 347–455 cover provider-neutral email, password reset,

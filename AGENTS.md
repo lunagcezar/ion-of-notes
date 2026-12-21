@@ -123,6 +123,11 @@ without inheriting this application's stack or historical spec numbers.
 - [$project-discovery](.agents/skills/project-discovery/SKILL.md) — Turn an underspecified software or game idea into a scoped brief, acceptance criteria and milestones. Use before major product or platform choices.
 - [$rust-architecture](.agents/skills/rust-architecture/SKILL.md) — Choose or revise Rust boundaries, framework and storage for an application, game, library or service. Use when a design decision has meaningful alternatives.
 
+- [$clean-room-reconstruction](.agents/skills/clean-room-reconstruction/SKILL.md) — Plan and implement independent behavior from authorized descriptions, screenshots, recordings or public specifications. Use for clean-room projects and fidelity assessments.
+- [$original-product-design](.agents/skills/original-product-design/SKILL.md) — Design an original app or game from a brief when workflows, interactions or creative direction need to be invented. Use before implementation when reference fidelity is not the goal.
+- [$desktop-mobile-ui](.agents/skills/desktop-mobile-ui/SKILL.md) — Build or review native Rust desktop and mobile interfaces, shared controls, responsive layouts, accessibility and lifecycle behavior. Use for visual and input changes.
+- [$game-development](.agents/skills/game-development/SKILL.md) — Build or review an original Rust game, simulation or playable vertical slice. Use for rules, input mapping, rendering, deterministic tests, asset management and saves.
+
 ## Development Methodology
 
 ### Spec-Driven Development (SDD)
