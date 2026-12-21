@@ -134,10 +134,12 @@ page and records the ownership on the stored asset.
   a single-use invitation token issued by the owner for that member
   (`POST /api/v2/members/{id}/invite`, spec-155). Every password change revokes
   that member's sessions. If membership removal commits but auth deletion
-  fails, a later invitation or registration reconciles the orphan account to
-  the new member id and attempts to clear old sessions (spec-454). Roster
-  publication, reassignment and cleanup are separate operations. See
-  [R12-05](review-response.md#twelfth-review).
+  fails, a durable `PendingAccountRemoval` record retains the cleanup; a later
+  explicit reconciliation retries it, while a later invitation or registration
+  supersedes it with a durable orphan-account reassignment and session-cleanup
+  workflow (specs 454, 463). Deferred reassignment and session cleanup retry on
+  ordinary requests, and restart recovery reloads the persisted recovery list.
+  See [R12-05](review-response.md#twelfth-review).
 - **Email links** (spec-348) use `POST /api/v2/auth/password/forgot`,
   `POST /api/v2/auth/password/reset` and `POST /api/v2/auth/verify-email`.
   Configure [delivery and the public URL](deployment.md) for these flows.

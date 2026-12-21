@@ -36,6 +36,7 @@ impl WorkspaceServer {
 
     fn handle_request(&mut self, request: &ApiRequest, rate_charged: bool) -> ApiResponse {
         let Some(cluster) = self.cluster.clone() else {
+            self.reconcile_deferred_membership_recoveries();
             return self.dispatch_request(request, rate_charged);
         };
         let lease = match self.acquire_cluster_lease(&cluster) {
@@ -45,6 +46,7 @@ impl WorkspaceServer {
         if let Err(error) = self.prepare_cluster_projection(&cluster, &lease) {
             return cluster_unavailable(&error.to_string());
         }
+        self.reconcile_deferred_membership_recoveries();
         let before = self.workspace.version;
         let response = self.dispatch_request(request, rate_charged);
         if (200..300).contains(&response.status) && self.workspace.version > before {

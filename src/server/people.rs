@@ -3,7 +3,8 @@
 use super::error::{HandlerError, HandlerResult};
 use super::{Connection, WorkspaceServer};
 use crate::collab::{
-    CollabState, Member, MemberDraft, Role, WorkspaceInvitation, WorkspaceInvitationInput,
+    CollabState, Member, MemberDraft, MembershipRecovery, Role, WorkspaceInvitation,
+    WorkspaceInvitationInput,
 };
 
 impl WorkspaceServer {
@@ -117,11 +118,40 @@ impl WorkspaceServer {
             (None, None)
         };
         let orphan_account = orphan_account.cloned();
-        self.commit_roster(collab).map_err(storage_error)?;
-        if let Some(mut account) = orphan_account {
+        let queued_recovery = if let Some(account) = &orphan_account {
             let previous_member_id = account.member_id.clone();
-            account.member_id = member.id.clone();
-            self.replace_orphan_account(&previous_member_id, &account)
+            collab.membership_recoveries.retain(|record| match record {
+                MembershipRecovery::PendingAccountRemoval { member_id } => {
+                    member_id != &previous_member_id
+                }
+                MembershipRecovery::PendingAccountReassignment {
+                    previous_member_id: old,
+                    new_member_id: assigned,
+                    email: recorded_email,
+                } => {
+                    old != &previous_member_id
+                        && assigned != &member.id
+                        && !recorded_email.eq_ignore_ascii_case(&email)
+                }
+                MembershipRecovery::PendingSessionCleanup { member_id } => {
+                    member_id != &previous_member_id
+                }
+                MembershipRecovery::Completed => false,
+            });
+            collab
+                .membership_recoveries
+                .push(MembershipRecovery::PendingAccountReassignment {
+                    previous_member_id,
+                    new_member_id: member.id.clone(),
+                    email: email.clone(),
+                });
+            true
+        } else {
+            false
+        };
+        self.commit_roster(collab).map_err(storage_error)?;
+        if queued_recovery {
+            self.reconcile_membership_recoveries()
                 .map_err(storage_error)?;
         }
         let email_queued = token
@@ -178,19 +208,120 @@ impl WorkspaceServer {
         Ok(())
     }
 
-    /// Reconcile an orphan auth account (whose member id is no longer in the
-    /// roster) with a newly invited/registered member id, clearing old
-    /// sessions (spec-454).
-    pub(super) fn replace_orphan_account(
-        &self,
-        previous_member_id: &str,
-        account: &crate::auth::Account,
+    /// Durable membership/account reconciliation state (spec 463).
+    pub fn membership_recoveries(&self) -> &[MembershipRecovery] {
+        &self.collab.membership_recoveries
+    }
+
+    /// Retry every pending roster/account/session reconciliation record.
+    pub fn reconcile_membership_recoveries(&mut self) -> std::io::Result<()> {
+        self.reconcile_membership_recoveries_inner(true)
+    }
+
+    /// Retry deferred account reassignment and session cleanup on ordinary
+    /// requests without completing a pending removal before a possible reinvite.
+    pub(super) fn reconcile_deferred_membership_recoveries(&mut self) {
+        let has_deferred = self
+            .collab
+            .membership_recoveries
+            .iter()
+            .any(|record| !matches!(record, MembershipRecovery::PendingAccountRemoval { .. }));
+        if !has_deferred {
+            return;
+        }
+        if let Err(error) = self.reconcile_membership_recoveries_inner(false) {
+            tracing::warn!(%error, "deferred membership recovery failed; will retry");
+        }
+    }
+
+    fn reconcile_membership_recoveries_inner(
+        &mut self,
+        include_removal: bool,
     ) -> std::io::Result<()> {
-        self.auth.upsert_account(account)?;
-        if let Err(error) = self.auth.delete_member_sessions(previous_member_id) {
-            tracing::warn!(%error, member_id = %previous_member_id, "could not clear orphan account sessions");
+        while let Some(index) = self.collab.membership_recoveries.iter().position(|record| {
+            include_removal
+                || !matches!(record, MembershipRecovery::PendingAccountRemoval { .. })
+        }) {
+            let record = self.collab.membership_recoveries[index].clone();
+            let next = self.apply_membership_recovery(&record)?;
+            let mut candidate = self.collab.clone();
+            match next {
+                MembershipRecovery::Completed => {
+                    candidate.membership_recoveries.remove(index);
+                }
+                next => {
+                    candidate.membership_recoveries[index] = next;
+                }
+            }
+            candidate.version = candidate.version.saturating_add(1);
+            let event = self.access_changed_event("membership recovery progress");
+            self.commit_collab_candidate(candidate, event)?;
+            self.clear_session_caches();
         }
         Ok(())
+    }
+
+    fn apply_membership_recovery(
+        &mut self,
+        record: &MembershipRecovery,
+    ) -> std::io::Result<MembershipRecovery> {
+        match record {
+            MembershipRecovery::PendingAccountRemoval { member_id } => {
+                if self.requires_auth() {
+                    self.auth.delete_account(member_id)?;
+                }
+                self.runtime
+                    .connections
+                    .retain(|connection| connection.member_id != *member_id);
+                self.email_tests.remove(member_id);
+                self.clear_session_caches();
+                self.cluster_publish(self.auth_changed_event(Some(member_id)));
+                Ok(MembershipRecovery::Completed)
+            }
+            MembershipRecovery::PendingAccountReassignment {
+                previous_member_id,
+                new_member_id,
+                email,
+            } => {
+                if self.requires_auth()
+                    && self
+                        .collab
+                        .members
+                        .iter()
+                        .any(|member| member.id == *new_member_id)
+                {
+                    match self.auth.find_account(email)? {
+                        Some(account) if account.member_id == *new_member_id => {}
+                        Some(account) if account.member_id == *previous_member_id => {
+                            let mut updated = account;
+                            updated.member_id = new_member_id.clone();
+                            self.auth.upsert_account(&updated)?;
+                        }
+                        Some(_) => {
+                            return Err(std::io::Error::other(
+                                "orphan account belongs to another member",
+                            ));
+                        }
+                        None => {}
+                    }
+                }
+                Ok(MembershipRecovery::PendingSessionCleanup {
+                    member_id: previous_member_id.clone(),
+                })
+            }
+            MembershipRecovery::PendingSessionCleanup { member_id } => {
+                if self.requires_auth() {
+                    self.auth.delete_member_sessions(member_id)?;
+                }
+                self.runtime
+                    .connections
+                    .retain(|connection| connection.member_id != *member_id);
+                self.email_tests.remove(member_id);
+                self.clear_session_caches();
+                Ok(MembershipRecovery::Completed)
+            }
+            MembershipRecovery::Completed => Ok(MembershipRecovery::Completed),
+        }
     }
 
     pub(super) fn remove_membership(&mut self, member: &Member) -> std::io::Result<()> {
@@ -217,17 +348,35 @@ impl WorkspaceServer {
         collab
             .invites
             .retain(|invite| invite.member_id != member.id);
+        collab.membership_recoveries.retain(|record| match record {
+            MembershipRecovery::PendingAccountRemoval { member_id } => member_id != &member.id,
+            MembershipRecovery::PendingAccountReassignment {
+                previous_member_id,
+                new_member_id,
+                ..
+            } => previous_member_id != &member.id && new_member_id != &member.id,
+            MembershipRecovery::PendingSessionCleanup { member_id } => member_id != &member.id,
+            MembershipRecovery::Completed => false,
+        });
+        if self.requires_auth() {
+            collab
+                .membership_recoveries
+                .push(MembershipRecovery::PendingAccountRemoval {
+                    member_id: member.id.clone(),
+                });
+        }
         collab.version = collab.version.saturating_add(1);
         let event = self.access_changed_event("workspace membership removed");
         self.commit_collab_candidate(collab, event)?;
         if self.requires_auth()
-            && let Err(error) = self.auth.delete_account(&member.id)
+            && let Err(error) = self.reconcile_membership_recoveries()
         {
-            tracing::warn!(%error, member_id = %member.id, "removed member auth cleanup failed");
             self.clear_session_caches();
             return Err(error);
         }
-        self.cluster_publish(self.auth_changed_event(Some(&member.id)));
+        if !self.requires_auth() {
+            self.cluster_publish(self.auth_changed_event(Some(&member.id)));
+        }
         self.runtime
             .connections
             .retain(|connection| connection.member_id != member.id);

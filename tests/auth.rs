@@ -9,7 +9,7 @@ use ion_of_notes::auth::{
 use ion_of_notes::collab::{CollabState, Role};
 use ion_of_notes::model::{Workspace, now_iso};
 use ion_of_notes::server::{ApiError, ApiResponse, Method, RequestTransport, WorkspaceServer};
-use ion_of_notes::store::{NoCollabStore, NoStore, SqliteStore};
+use ion_of_notes::store::{CollabStore, NoCollabStore, NoStore, SqliteStore};
 
 fn owner_account(collab: &CollabState, password: &str) -> Account {
     let owner = collab
@@ -1041,6 +1041,383 @@ fn orphan_auth_account_is_reconciled_when_the_email_is_reinvited() {
             .status,
         200
     );
+}
+
+#[derive(Clone)]
+struct FaultAuthStore {
+    inner: MemoryAuthStore,
+    fail_delete: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    fail_upsert: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    fail_sessions: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl FaultAuthStore {
+    fn new(inner: MemoryAuthStore) -> Self {
+        Self {
+            inner,
+            fail_delete: Default::default(),
+            fail_upsert: Default::default(),
+            fail_sessions: Default::default(),
+        }
+    }
+
+    fn fail_once(counter: &std::sync::atomic::AtomicUsize) -> bool {
+        counter
+            .try_update(
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+                |value| value.checked_sub(1),
+            )
+            .is_ok()
+    }
+}
+
+impl AuthStore for FaultAuthStore {
+    fn find_account(&self, email: &str) -> std::io::Result<Option<Account>> {
+        self.inner.find_account(email)
+    }
+    fn upsert_account(&self, account: &Account) -> std::io::Result<()> {
+        if Self::fail_once(&self.fail_upsert) {
+            return Err(std::io::Error::other(
+                "simulated account reassignment failure",
+            ));
+        }
+        self.inner.upsert_account(account)
+    }
+    fn save_session(&self, session: &Session) -> std::io::Result<()> {
+        self.inner.save_session(session)
+    }
+    fn find_session(&self, token_hash: &str) -> std::io::Result<Option<Session>> {
+        self.inner.find_session(token_hash)
+    }
+    fn delete_session(&self, token_hash: &str) -> std::io::Result<()> {
+        self.inner.delete_session(token_hash)
+    }
+    fn delete_member_sessions(&self, member_id: &str) -> std::io::Result<()> {
+        if Self::fail_once(&self.fail_sessions) {
+            return Err(std::io::Error::other("simulated session cleanup failure"));
+        }
+        self.inner.delete_member_sessions(member_id)
+    }
+    fn member_sessions(&self, member_id: &str) -> std::io::Result<Vec<Session>> {
+        self.inner.member_sessions(member_id)
+    }
+    fn prune_sessions(&self, now: &str) -> std::io::Result<()> {
+        self.inner.prune_sessions(now)
+    }
+    fn delete_account(&self, member_id: &str) -> std::io::Result<()> {
+        if Self::fail_once(&self.fail_delete) {
+            return Err(std::io::Error::other("simulated account deletion failure"));
+        }
+        self.inner.delete_account(member_id)
+    }
+}
+
+fn fault_server_with_accounts(
+    workspace: &Workspace,
+    path: &std::path::Path,
+    auth: FaultAuthStore,
+) -> WorkspaceServer {
+    use ion_of_notes::store::{CollabStore, JsonCollabStore};
+
+    let collab_store = JsonCollabStore::new(path);
+    let collab = collab_store
+        .load()
+        .expect("load collab")
+        .unwrap_or_default();
+    WorkspaceServer::with_stores_and_auth(workspace.clone(), collab, NoStore, collab_store, auth)
+}
+
+fn seeded_fault_auth() -> (CollabState, FaultAuthStore) {
+    let collab = CollabState::new();
+    let inner = MemoryAuthStore::default();
+    inner
+        .upsert_account(&owner_account(&collab, "secret"))
+        .unwrap();
+    let guest = collab.members[1].clone();
+    inner
+        .upsert_account(&Account {
+            id: "account-alex".into(),
+            member_id: guest.id,
+            email: guest.email.to_lowercase(),
+            password_hash: hash_password("guest-secret").unwrap(),
+            created_at: now_iso(),
+        })
+        .unwrap();
+    (collab, FaultAuthStore::new(inner))
+}
+
+fn persisted_membership_recoveries(
+    path: &std::path::Path,
+) -> Vec<ion_of_notes::collab::MembershipRecovery> {
+    use ion_of_notes::store::{CollabStore, JsonCollabStore};
+
+    JsonCollabStore::new(path)
+        .load()
+        .expect("load collab")
+        .map(|collab| collab.membership_recoveries)
+        .unwrap_or_default()
+}
+
+fn invite_guest_request(owner: &str, email: &str) -> ion_of_notes::server::ApiRequest {
+    common::v2_request_as(
+        owner,
+        Method::Post,
+        "/api/v2/members/invitations",
+        Some(
+            serde_json::json!({
+                "email": email,
+                "role": "Guest",
+                "message": "Welcome back"
+            })
+            .to_string(),
+        ),
+    )
+}
+
+#[test]
+fn membership_removal_failure_recovers_after_restart() {
+    use ion_of_notes::store::JsonCollabStore;
+
+    let workspace = Workspace::seed("membership-removal-recovery");
+    let (collab, auth) = seeded_fault_auth();
+    let guest = collab.members[1].clone();
+    let path = common::temp_path("membership-removal-recovery", "json");
+    common::remove(&path);
+    JsonCollabStore::new(&path).persist(&collab).unwrap();
+    let mut server = fault_server_with_accounts(&workspace, &path, auth.clone());
+    let owner: SessionResponse =
+        common::data(&login(&mut server, "owner@workspace.local", "secret"));
+    let old_guest: SessionResponse =
+        common::data(&login(&mut server, &guest.email, "guest-secret"));
+
+    auth.fail_delete
+        .store(1, std::sync::atomic::Ordering::SeqCst);
+    let removed = server.handle(&common::v2_request_as(
+        &owner.token,
+        Method::Delete,
+        &format!("/api/v2/members/{}", guest.id),
+        None,
+    ));
+    assert_eq!(removed.status, 500, "{}", removed.body);
+    assert!(matches!(
+        persisted_membership_recoveries(&path).as_slice(),
+        [ion_of_notes::collab::MembershipRecovery::PendingAccountRemoval { member_id }]
+            if member_id == &guest.id
+    ));
+    drop(server);
+
+    let mut restarted = fault_server_with_accounts(&workspace, &path, auth.clone());
+    let reloaded_owner: SessionResponse =
+        common::data(&login(&mut restarted, "owner@workspace.local", "secret"));
+    assert_eq!(reloaded_owner.member_id, owner.member_id);
+    restarted
+        .reconcile_membership_recoveries()
+        .expect("reconcile account removal");
+    assert!(persisted_membership_recoveries(&path).is_empty());
+    assert_eq!(
+        login(&mut restarted, &guest.email, "guest-secret").status,
+        401
+    );
+    assert!(
+        auth.member_sessions(&guest.id).unwrap().is_empty(),
+        "recovered account deletion must also clear old sessions"
+    );
+    assert_eq!(
+        restarted
+            .handle(&common::v2_request_as(
+                &old_guest.token,
+                Method::Get,
+                "/api/v2/workspace",
+                None,
+            ))
+            .status,
+        401
+    );
+    common::remove(&path);
+}
+
+#[test]
+fn membership_reassignment_failure_persists_and_reconciles_after_restart() {
+    use ion_of_notes::store::JsonCollabStore;
+
+    let workspace = Workspace::seed("membership-reassignment-recovery");
+    let (collab, auth) = seeded_fault_auth();
+    let guest = collab.members[1].clone();
+    let path = common::temp_path("membership-reassignment-recovery", "json");
+    common::remove(&path);
+    JsonCollabStore::new(&path).persist(&collab).unwrap();
+    let mut server = fault_server_with_accounts(&workspace, &path, auth.clone());
+    let owner: SessionResponse =
+        common::data(&login(&mut server, "owner@workspace.local", "secret"));
+    auth.fail_delete
+        .store(1, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        server
+            .handle(&common::v2_request_as(
+                &owner.token,
+                Method::Delete,
+                &format!("/api/v2/members/{}", guest.id),
+                None,
+            ))
+            .status,
+        500
+    );
+
+    // Two failed reconciliation passes before the third succeeds.
+    auth.fail_upsert
+        .store(3, std::sync::atomic::Ordering::SeqCst);
+    let first = server.handle(&invite_guest_request(&owner.token, &guest.email));
+    assert_eq!(first.status, 500, "{}", first.body);
+    let recoveries = persisted_membership_recoveries(&path);
+    assert!(
+        matches!(
+            recoveries.as_slice(),
+            [ion_of_notes::collab::MembershipRecovery::PendingAccountReassignment {
+                previous_member_id,
+                ..
+            }] if previous_member_id == &guest.id
+        ),
+        "{recoveries:?}"
+    );
+    let new_member_id = server
+        .collab
+        .members
+        .iter()
+        .find(|member| member.email.eq_ignore_ascii_case(&guest.email) && member.id != guest.id)
+        .expect("reinvited member")
+        .id
+        .clone();
+
+    let second = server.handle(&invite_guest_request(&owner.token, &guest.email));
+    assert_eq!(second.status, 500, "{}", second.body);
+    let persisted = persisted_membership_recoveries(&path);
+    assert_eq!(persisted.len(), 1, "{persisted:?}");
+    drop(server);
+
+    let mut restarted = fault_server_with_accounts(&workspace, &path, auth.clone());
+    let _owner: SessionResponse =
+        common::data(&login(&mut restarted, "owner@workspace.local", "secret"));
+    restarted
+        .reconcile_membership_recoveries()
+        .expect("reconcile orphan account reassignment");
+    assert!(persisted_membership_recoveries(&path).is_empty());
+    let account = auth
+        .find_account(&guest.email)
+        .unwrap()
+        .expect("reconciled account");
+    assert_eq!(account.member_id, new_member_id);
+    assert_eq!(
+        restarted
+            .collab
+            .members
+            .iter()
+            .filter(|member| member.email.eq_ignore_ascii_case(&guest.email))
+            .count(),
+        1,
+        "repeated reinvitation must not duplicate roster members"
+    );
+    let login_response = login(&mut restarted, &guest.email, "guest-secret");
+    assert_eq!(login_response.status, 200, "{}", login_response.body);
+    let fresh: SessionResponse = common::data(&login_response);
+    assert_eq!(fresh.member_id, new_member_id);
+    assert_eq!(login_response.status, 200);
+    common::remove(&path);
+}
+
+#[test]
+fn membership_session_cleanup_failure_recovers_and_repeated_reinvitation_is_consistent() {
+    use ion_of_notes::store::JsonCollabStore;
+
+    let workspace = Workspace::seed("membership-cleanup-recovery");
+    let (collab, auth) = seeded_fault_auth();
+    let guest = collab.members[1].clone();
+    let path = common::temp_path("membership-cleanup-recovery", "json");
+    common::remove(&path);
+    JsonCollabStore::new(&path).persist(&collab).unwrap();
+    let mut server = fault_server_with_accounts(&workspace, &path, auth.clone());
+    let owner: SessionResponse =
+        common::data(&login(&mut server, "owner@workspace.local", "secret"));
+    let old_guest: SessionResponse =
+        common::data(&login(&mut server, &guest.email, "guest-secret"));
+    auth.fail_delete
+        .store(1, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        server
+            .handle(&common::v2_request_as(
+                &owner.token,
+                Method::Delete,
+                &format!("/api/v2/members/{}", guest.id),
+                None,
+            ))
+            .status,
+        500
+    );
+
+    auth.fail_sessions
+        .store(2, std::sync::atomic::Ordering::SeqCst);
+    let failed = server.handle(&invite_guest_request(&owner.token, &guest.email));
+    assert_eq!(failed.status, 500, "{}", failed.body);
+    let recoveries = persisted_membership_recoveries(&path);
+    assert!(
+        matches!(
+            recoveries.as_slice(),
+            [ion_of_notes::collab::MembershipRecovery::PendingSessionCleanup { member_id }]
+                if member_id == &guest.id
+        ),
+        "{recoveries:?}"
+    );
+    let new_member_id = server
+        .collab
+        .members
+        .iter()
+        .find(|member| member.email.eq_ignore_ascii_case(&guest.email) && member.id != guest.id)
+        .expect("reinvited member")
+        .id
+        .clone();
+
+    // Repeating the invitation keeps the pending cleanup and the same member.
+    let repeated = server.handle(&invite_guest_request(&owner.token, &guest.email));
+    assert_eq!(repeated.status, 201, "{}", repeated.body);
+    assert_eq!(persisted_membership_recoveries(&path).len(), 1);
+    assert_eq!(
+        server
+            .collab
+            .members
+            .iter()
+            .filter(|member| member.email.eq_ignore_ascii_case(&guest.email))
+            .count(),
+        1
+    );
+    drop(server);
+
+    let mut restarted = fault_server_with_accounts(&workspace, &path, auth.clone());
+    let _owner: SessionResponse =
+        common::data(&login(&mut restarted, "owner@workspace.local", "secret"));
+    restarted
+        .reconcile_membership_recoveries()
+        .expect("reconcile session cleanup");
+    assert!(persisted_membership_recoveries(&path).is_empty());
+    assert!(
+        auth.member_sessions(&guest.id).unwrap().is_empty(),
+        "old member sessions must be removed after reconciliation"
+    );
+    assert_eq!(
+        restarted
+            .handle(&common::v2_request_as(
+                &old_guest.token,
+                Method::Get,
+                "/api/v2/workspace",
+                None,
+            ))
+            .status,
+        401
+    );
+    let account = auth.find_account(&guest.email).unwrap().expect("account");
+    assert_eq!(account.member_id, new_member_id);
+    let fresh: SessionResponse = common::data(&login(&mut restarted, &guest.email, "guest-secret"));
+    assert_eq!(fresh.member_id, new_member_id);
+    common::remove(&path);
 }
 
 #[test]

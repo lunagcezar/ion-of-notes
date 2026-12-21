@@ -341,6 +341,27 @@ pub struct CollabState {
     pub(crate) page_update_digests: std::collections::BTreeMap<String, DigestSchedule>,
     #[serde(default)]
     pub(crate) page_follows: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// Durable cross-store membership/account reconciliation state (spec 463).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub membership_recoveries: Vec<MembershipRecovery>,
+}
+
+/// Pending reconciliation between the roster and the auth store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MembershipRecovery {
+    /// The roster no longer contains `member_id`, but its account/sessions remain.
+    PendingAccountRemoval { member_id: String },
+    /// A reinvited member must take ownership of an orphaned account by email.
+    PendingAccountReassignment {
+        previous_member_id: String,
+        new_member_id: String,
+        email: String,
+    },
+    /// Old member sessions must be revoked after a removal or reassignment.
+    PendingSessionCleanup { member_id: String },
+    /// Terminal marker used by reconciliation logic; completed records are not stored.
+    Completed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -415,6 +436,7 @@ impl CollabState {
             weekly_digests: Default::default(),
             page_update_digests: Default::default(),
             page_follows: Default::default(),
+            membership_recoveries: Vec::new(),
         }
     }
 

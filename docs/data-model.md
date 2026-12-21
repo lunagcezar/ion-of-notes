@@ -430,6 +430,11 @@ workspace snapshot, collaboration state, publication and optional outcome
 commit together; local node documents are caches loaded from this table
 (ADR-025, spec-461).
 
+`CollabState.membership_recoveries` stores durable cross-store reconciliation
+records for membership removal, orphan account reassignment and old-session
+cleanup (`MembershipRecovery`). They serialize with the collaboration document
+and are removed after idempotent reconciliation succeeds (spec-463).
+
 ## Templates and onboarding
 
 The starter template catalog (`src/templates.rs`) is pure data: each

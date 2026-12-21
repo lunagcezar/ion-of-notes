@@ -12,7 +12,7 @@ use crate::auth::{
     self, Account, AuthStore, EmailToken, EmailTokenPurpose, LoginInput, Session, SessionInfo,
     SessionResponse,
 };
-use crate::collab::Member;
+use crate::collab::{Member, MembershipRecovery};
 use crate::model::now_iso;
 use serde::Deserialize;
 
@@ -337,17 +337,40 @@ impl WorkspaceServer {
                 created_at: now_iso(),
             },
         };
-        let saved = if let Some(previous_member_id) = previous_member_id {
-            self.replace_orphan_account(&previous_member_id, &account)
+        if let Some(previous_member_id) = previous_member_id {
+            if let Err(error) = self.auth.upsert_account(&account) {
+                return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
+            }
+            let mut collab = self.collab.clone();
+            collab.consume_invite(&input.invite_token, &email);
+            collab.membership_recoveries.retain(|record| {
+                !matches!(
+                    record,
+                    MembershipRecovery::PendingSessionCleanup { member_id }
+                        if member_id == &previous_member_id
+                )
+            });
+            collab
+                .membership_recoveries
+                .push(MembershipRecovery::PendingSessionCleanup {
+                    member_id: previous_member_id,
+                });
+            collab.version = collab.version.saturating_add(1);
+            let event = self.access_changed_event("member registered");
+            if let Err(error) = self.commit_collab_candidate(collab, event) {
+                return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
+            }
+            if let Err(error) = self.reconcile_membership_recoveries() {
+                tracing::warn!(%error, "membership session cleanup remains pending after registration");
+            }
         } else {
-            self.auth.upsert_account(&account)
-        };
-        if let Err(error) = saved {
-            return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
-        }
-        self.collab.consume_invite(&input.invite_token, &email);
-        if let Err(error) = self.persist_collab() {
-            return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
+            if let Err(error) = self.auth.upsert_account(&account) {
+                return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
+            }
+            self.collab.consume_invite(&input.invite_token, &email);
+            if let Err(error) = self.persist_collab() {
+                return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
+            }
         }
         self.queue_verification_email(&email);
         match self.issue_session(&member) {
