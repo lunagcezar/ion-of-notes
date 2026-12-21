@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 491. Make remote departure tests advance simulated time explicitly, add near/past-deadline and repeated close/disconnect coverage, and expose DeparturePendingReason diagnostics derived from existing readiness checks.
+
 - Spec 490. Bound PostgreSQL lease acquisition row locks, statements, commits and cleanup with the caller's remaining deadline; pass remaining budget into pool connection factories and add row-lock/pool deadline regressions.
 
 - Spec 489. Evaluate PostgreSQL worker claim and renewal expiry from fresh post-lock database time; reject blocked renewal after expiry and keep newer generations intact.

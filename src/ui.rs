@@ -113,5 +113,6 @@ pub use search_cache::SearchCache;
 pub use settings_search::{SettingsRow, rows_for, section_matches, settings_matches, visible_rows};
 pub use sidebar_rows::{TreeRow, visible_tree_rows};
 pub use spellcheck::mark_and_suggest;
+pub use transition::DeparturePendingReason;
 pub use undo::{UndoCapture, UndoEntry};
 pub use widgets::checkbox;

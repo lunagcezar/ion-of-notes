@@ -58,11 +58,44 @@ pub(super) enum Departure {
     Workspace(WorkspaceOperation),
 }
 
+/// Observable reason a departure is still waiting for confirmation. These
+/// categories mirror the readiness checks instead of adding a parallel state
+/// machine; diagnostics can distinguish remote work from local persistence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeparturePendingReason {
+    RemoteCommit,
+    CrdtAcknowledgment,
+    LocalPersistence,
+    CatalogPublication,
+    AccountOperation,
+    WorkspaceTransition,
+    LocalEdits,
+    VideoOperation,
+}
+
 pub(super) struct PendingDeparture {
     pub(super) intent: Departure,
     pub(super) phase: Phase,
     pub(super) close_after: bool,
     pub(super) catalog_retried: bool,
+    pub(super) pending_reason: Option<DeparturePendingReason>,
+}
+
+impl PendingDeparture {
+    pub(super) fn new(
+        intent: Departure,
+        phase: Phase,
+        close_after: bool,
+        catalog_retried: bool,
+    ) -> Self {
+        Self {
+            intent,
+            phase,
+            close_after,
+            catalog_retried,
+            pending_reason: None,
+        }
+    }
 }
 
 pub(super) enum Phase {
@@ -82,7 +115,7 @@ pub(super) enum Phase {
 }
 
 pub(super) enum DepartureReadiness {
-    Pending,
+    Pending(DeparturePendingReason),
     LocalBarrier(Receiver<std::io::Result<Option<DurableRevision>>>),
     Failed(String),
     Ready,

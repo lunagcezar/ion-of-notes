@@ -12,6 +12,7 @@ mod state;
 
 pub(in crate::ui) use coordinator::Shutdown;
 pub(in crate::ui) use state::ClientTransition;
+pub use state::DeparturePendingReason;
 
 use std::sync::mpsc::TryRecvError;
 

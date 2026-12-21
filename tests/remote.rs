@@ -733,19 +733,55 @@ async fn directory_failure_is_distinct_from_an_empty_successful_retry() {
 }
 
 #[cfg(feature = "desktop")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DepartureClockCase {
+    Normal,
+    NearDeadline,
+    PastDeadline,
+}
+
+#[cfg(feature = "desktop")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn closing_during_a_remote_write_saves_the_newer_edit() {
-    departing_during_a_remote_write(false).await;
+    departing_during_a_remote_write(false, DepartureClockCase::Normal).await;
 }
 
 #[cfg(feature = "desktop")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn disconnecting_during_a_remote_write_saves_the_newer_edit() {
-    departing_during_a_remote_write(true).await;
+    departing_during_a_remote_write(true, DepartureClockCase::Normal).await;
 }
 
 #[cfg(feature = "desktop")]
-async fn departing_during_a_remote_write(disconnect: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_close_acknowledged_just_before_deadline_completes() {
+    departing_during_a_remote_write(false, DepartureClockCase::NearDeadline).await;
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_close_acknowledged_after_deadline_reports_pending_reason() {
+    departing_during_a_remote_write(false, DepartureClockCase::PastDeadline).await;
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_during_a_remote_write_saves_the_newer_edit_repeatedly() {
+    for _ in 0..5 {
+        departing_during_a_remote_write(false, DepartureClockCase::Normal).await;
+    }
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disconnecting_during_a_remote_write_saves_the_newer_edit_repeatedly() {
+    for _ in 0..5 {
+        departing_during_a_remote_write(true, DepartureClockCase::Normal).await;
+    }
+}
+
+#[cfg(feature = "desktop")]
+async fn departing_during_a_remote_write(disconnect: bool, clock_case: DepartureClockCase) {
     use axum::{extract::Request, http::Method, middleware::Next, response::IntoResponse};
     use std::sync::{
         Arc,
@@ -803,18 +839,18 @@ async fn departing_during_a_remote_write(disconnect: bool) {
             ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
         );
         desktop.connect_server_with_token(base, "owner-token".into());
-        let mut time = 0.0;
+        let time = std::cell::Cell::new(0.0);
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
-            while !frame_shows(&render(vec![], false), "Remote close title") {
+            while !frame_shows(&render(&mut desktop, vec![], false), "Remote close title") {
                 assert!(
                     Instant::now() < deadline,
                     "the remote workspace did not open"
                 );
                 std::thread::yield_now();
             }
-            let initial = render(vec![], false);
+            let initial = render(&mut desktop, vec![], false);
             let (_, position) = initial
                 .shapes
                 .iter()
@@ -823,6 +859,7 @@ async fn departing_during_a_remote_write(disconnect: bool) {
                 .expect("visible title");
             for pressed in [true, false] {
                 render(
+                    &mut desktop,
                     vec![
                         egui::Event::PointerMoved(position),
                         egui::Event::PointerButton {
@@ -836,6 +873,7 @@ async fn departing_during_a_remote_write(disconnect: bool) {
                 );
             }
             render(
+                &mut desktop,
                 vec![
                     egui::Event::Key {
                         key: egui::Key::End,
@@ -848,53 +886,109 @@ async fn departing_during_a_remote_write(disconnect: bool) {
                 ],
                 false,
             );
+            // Advance simulated application time explicitly to pass the typing
+            // debounce, then stop advancing it while waiting on real network
+            // work so frame speed cannot trip the departure deadline.
+            time.set(time.get() + 5.0);
             let deadline = Instant::now() + Duration::from_secs(4);
             while !entered.load(Ordering::SeqCst) {
-                render(vec![], false);
+                render(&mut desktop, vec![], false);
                 assert!(Instant::now() < deadline, "the first edit was never sent");
                 std::thread::yield_now();
             }
 
-            let changed = render(vec![egui::Event::Text(" second".into())], false);
+            let changed = render(
+                &mut desktop,
+                vec![egui::Event::Text(" second".into())],
+                false,
+            );
             assert!(changed.shapes.iter().any(|shape| {
                 title_center(&shape.shape, "Remote close title first second").is_some()
             }));
         }
         if disconnect {
             desktop.request_server_disconnect();
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
-            let before = render(vec![], false);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
+            let before = render(&mut desktop, vec![], false);
             assert!(frame_shows(&before, "Saving before changing connection…"));
             assert!(
                 !before.viewport_output[&egui::ViewportId::ROOT]
                     .commands
                     .contains(&egui::ViewportCommand::Close)
             );
+            assert!(
+                desktop.pending_departure_reason().is_some(),
+                "disconnect while a write is pending must expose its pending reason"
+            );
             test_release.notify_one();
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
-                let output = render(vec![], false);
+                let output = render(&mut desktop, vec![], false);
                 if frame_shows(&output, "Home") {
+                    assert_eq!(desktop.pending_departure_reason(), None);
                     return;
                 }
                 assert!(
                     Instant::now() < deadline,
-                    "disconnect did not install the local workspace"
+                    "disconnect did not install the local workspace; pending reason: {:?}",
+                    desktop.pending_departure_reason()
                 );
                 std::thread::yield_now();
             }
         }
 
-        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
-        let closing = render(vec![], true);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        let closing = render(&mut desktop, vec![], true);
         let commands = &closing.viewport_output[&egui::ViewportId::ROOT].commands;
         assert!(commands.contains(&egui::ViewportCommand::CancelClose));
         assert!(!commands.contains(&egui::ViewportCommand::Close));
+        match clock_case {
+            DepartureClockCase::PastDeadline => {
+                assert!(
+                    desktop.pending_departure_reason().is_some(),
+                    "close while a write is pending must expose its pending reason"
+                );
+                // Time is controlled by the test: advance only the simulated
+                // application clock while the network gate stays closed.
+                time.set(time.get() + 31.0);
+                let failed = render(&mut desktop, vec![], false);
+                let labels = frame_texts(&failed);
+                assert!(
+                    frame_shows(&failed, "Could not finish saving."),
+                    "acknowledgement after the departure deadline must enter failure state; \
+                     pending reason: {:?}, labels: {labels:?}",
+                    desktop.pending_departure_reason()
+                );
+                let reason = desktop.pending_departure_reason();
+                assert!(
+                    reason.is_some(),
+                    "failed departure must retain the last pending reason for diagnostics"
+                );
+                // Release the real request so content still reaches the server;
+                // the departure remains failed and does not silently close.
+                test_release.notify_one();
+                return;
+            }
+            DepartureClockCase::NearDeadline => {
+                assert!(
+                    desktop.pending_departure_reason().is_some(),
+                    "close while a write is pending must expose its pending reason"
+                );
+                time.set(time.get() + 29.0);
+                let pending = render(&mut desktop, vec![], false);
+                assert!(!frame_shows(&pending, "Could not finish saving."));
+                assert!(
+                    desktop.pending_departure_reason().is_some(),
+                    "acknowledgement just before the deadline must still be pending"
+                );
+            }
+            DepartureClockCase::Normal => {}
+        }
         test_release.notify_one();
 
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             if output.viewport_output[&egui::ViewportId::ROOT]
                 .commands
                 .contains(&egui::ViewportCommand::Close)
@@ -903,19 +997,33 @@ async fn departing_during_a_remote_write(disconnect: bool) {
             }
             assert!(
                 Instant::now() < deadline,
-                "close never received both acknowledgments"
+                "close never received both acknowledgments; pending reason: {:?}",
+                desktop.pending_departure_reason()
             );
             std::thread::yield_now();
         }
     })
     .await;
     release.notify_waiters();
+    let expected = if clock_case == DepartureClockCase::PastDeadline {
+        "Remote close title first"
+    } else {
+        "Remote close title first second"
+    };
     let observed = tokio::task::spawn_blocking(move || {
-        remote_client(&finished_base)
-            .get_page("p-home")
-            .unwrap()
-            .title
-            .clone()
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Ok(page) = remote_client(&finished_base).get_page("p-home")
+                && page.title == expected
+            {
+                return page.title.clone();
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "expected server title {expected:?} was not persisted"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     })
     .await;
     server.abort();
@@ -924,24 +1032,26 @@ async fn departing_during_a_remote_write(disconnect: bool) {
     }
     let _ = std::fs::remove_dir_all(&profile);
     desktop.unwrap();
-    assert_eq!(observed.unwrap(), "Remote close title first second");
+    assert_eq!(observed.unwrap(), expected);
 }
 
 #[cfg(feature = "desktop")]
 fn render_remote_frame<'a>(
     ctx: &'a egui::Context,
-    desktop: &'a mut ion_of_notes::ui::IonOfNotesApp,
     frame: &'a mut eframe::Frame,
-    time: &'a mut f64,
-) -> impl FnMut(Vec<egui::Event>, bool) -> egui::FullOutput + 'a {
-    move |events, close| {
-        *time += 0.5;
+    time: &'a std::cell::Cell<f64>,
+) -> impl FnMut(&mut ion_of_notes::ui::IonOfNotesApp, Vec<egui::Event>, bool) -> egui::FullOutput + 'a
+{
+    move |desktop, events, close| {
+        // Simulated application time is controlled explicitly by the test;
+        // rendering a frame must not advance timers while real network work
+        // is still pending (spec 491).
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(1060.0, 700.0),
             )),
-            time: Some(*time),
+            time: Some(time.get()),
             events,
             ..Default::default()
         };
@@ -980,6 +1090,26 @@ fn frame_shows(output: &egui::FullOutput, label: &str) -> bool {
         .shapes
         .iter()
         .any(|shape| title_center(&shape.shape, label).is_some())
+}
+
+#[cfg(feature = "desktop")]
+fn frame_texts(output: &egui::FullOutput) -> Vec<String> {
+    fn collect(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect(shape, out);
+                }
+            }
+            egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+            _ => {}
+        }
+    }
+    let mut texts = Vec::new();
+    for shape in &output.shapes {
+        collect(&shape.shape, &mut texts);
+    }
+    texts
 }
 
 #[cfg(feature = "desktop")]
@@ -1100,11 +1230,14 @@ async fn remote_password_change_keeps_frames_interactive_and_rejects_duplicates(
             ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
         );
         desktop.connect_server_with_token(test_base.clone(), "owner-token".into());
-        let mut time = 0.0;
+        let time = std::cell::Cell::new(0.0);
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
-            while !frame_shows(&render(vec![], false), "Account operation foreground") {
+            while !frame_shows(
+                &render(&mut desktop, vec![], false),
+                "Account operation foreground",
+            ) {
                 assert!(Instant::now() < deadline, "remote workspace did not open");
                 std::thread::yield_now();
             }
@@ -1116,10 +1249,10 @@ async fn remote_password_change_keeps_frames_interactive_and_rejects_duplicates(
             "a second password change must be rejected while one is in flight"
         );
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
             while !entered.load(Ordering::SeqCst) {
-                let output = render(vec![], false);
+                let output = render(&mut desktop, vec![], false);
                 assert!(
                     frame_shows(&output, "Account operation foreground"),
                     "the UI stayed interactive while the password request waited"
@@ -1132,8 +1265,8 @@ async fn remote_password_change_keeps_frames_interactive_and_rejects_duplicates(
         let deadline = Instant::now() + Duration::from_secs(6);
         loop {
             {
-                let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
-                let _ = render(vec![], false);
+                let mut render = render_remote_frame(&ctx, &mut frame, &time);
+                let _ = render(&mut desktop, vec![], false);
             }
             if !desktop.has_pending_server_operation() {
                 break;
@@ -1146,8 +1279,8 @@ async fn remote_password_change_keeps_frames_interactive_and_rejects_duplicates(
         }
         for _ in 0..4 {
             let output = {
-                let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
-                render(vec![], false)
+                let mut render = render_remote_frame(&ctx, &mut frame, &time);
+                render(&mut desktop, vec![], false)
             };
             assert!(
                 frame_shows(&output, "Account operation foreground"),
@@ -1185,11 +1318,14 @@ async fn remote_password_change_uses_submitted_value_not_later_draft() {
             ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
         );
         desktop.connect_server_with_token(test_base.clone(), "owner-token".into());
-        let mut time = 0.0;
+        let time = std::cell::Cell::new(0.0);
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
-            while !frame_shows(&render(vec![], false), "Account operation foreground") {
+            while !frame_shows(
+                &render(&mut desktop, vec![], false),
+                "Account operation foreground",
+            ) {
                 assert!(Instant::now() < deadline, "remote workspace did not open");
                 std::thread::yield_now();
             }
@@ -1204,7 +1340,7 @@ async fn remote_password_change_uses_submitted_value_not_later_draft() {
         ));
         desktop.set_password_change_draft("", "later-draft", "later-draft");
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
             let mut accessible = std::collections::BTreeSet::new();
             let mut disabled_action = false;
@@ -1227,13 +1363,13 @@ async fn remote_password_change_uses_submitted_value_not_later_draft() {
                 }
             };
             while !entered.load(Ordering::SeqCst) {
-                let output = render(vec![], false);
+                let output = render(&mut desktop, vec![], false);
                 collect(&output);
                 assert!(frame_shows(&output, "Account operation foreground"));
                 assert!(Instant::now() < deadline, "password request never started");
                 std::thread::yield_now();
             }
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             collect(&output);
             assert!(
                 frame_shows(&output, "Changing password..."),
@@ -1252,8 +1388,8 @@ async fn remote_password_change_uses_submitted_value_not_later_draft() {
         let deadline = Instant::now() + Duration::from_secs(6);
         loop {
             {
-                let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
-                let _ = render(vec![], false);
+                let mut render = render_remote_frame(&ctx, &mut frame, &time);
+                let _ = render(&mut desktop, vec![], false);
             }
             if !desktop.has_pending_server_operation() {
                 break;
@@ -1311,28 +1447,31 @@ async fn closing_waits_for_a_pending_account_operation() {
             ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
         );
         desktop.connect_server_with_token(test_base, "owner-token".into());
-        let mut time = 0.0;
+        let time = std::cell::Cell::new(0.0);
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
-            while !frame_shows(&render(vec![], false), "Account operation foreground") {
+            while !frame_shows(
+                &render(&mut desktop, vec![], false),
+                "Account operation foreground",
+            ) {
                 assert!(Instant::now() < deadline, "remote workspace did not open");
                 std::thread::yield_now();
             }
         }
         assert!(desktop.request_password_change("old-password", "new-password", "new-password"));
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
             while !entered.load(Ordering::SeqCst) {
-                let _ = render(vec![], false);
+                let _ = render(&mut desktop, vec![], false);
                 assert!(Instant::now() < deadline, "password request never started");
                 std::thread::yield_now();
             }
         }
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
-            let closing = render(vec![], true);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
+            let closing = render(&mut desktop, vec![], true);
             let commands = &closing.viewport_output[&egui::ViewportId::ROOT].commands;
             assert!(commands.contains(&egui::ViewportCommand::CancelClose));
             assert!(
@@ -1340,7 +1479,7 @@ async fn closing_waits_for_a_pending_account_operation() {
                 "close must wait for the account operation result"
             );
             for _ in 0..3 {
-                let output = render(vec![], false);
+                let output = render(&mut desktop, vec![], false);
                 assert!(
                     !output.viewport_output[&egui::ViewportId::ROOT]
                         .commands
@@ -1354,10 +1493,10 @@ async fn closing_waits_for_a_pending_account_operation() {
             "the account operation remains owned while closing"
         );
         release.notify_one();
-        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             if output.viewport_output[&egui::ViewportId::ROOT]
                 .commands
                 .contains(&egui::ViewportCommand::Close)
@@ -1399,11 +1538,14 @@ async fn remote_password_reset_result_after_session_replacement_is_ignored() {
             ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
         );
         desktop.connect_server_with_token(test_base.clone(), "owner-token".into());
-        let mut time = 0.0;
+        let time = std::cell::Cell::new(0.0);
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
-            while !frame_shows(&render(vec![], false), "Account operation foreground") {
+            while !frame_shows(
+                &render(&mut desktop, vec![], false),
+                "Account operation foreground",
+            ) {
                 assert!(Instant::now() < deadline, "remote workspace did not open");
                 std::thread::yield_now();
             }
@@ -1415,10 +1557,10 @@ async fn remote_password_reset_result_after_session_replacement_is_ignored() {
             "duplicate password reset must be rejected"
         );
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
             while !entered.load(Ordering::SeqCst) {
-                let output = render(vec![], false);
+                let output = render(&mut desktop, vec![], false);
                 assert!(
                     frame_shows(&output, "Account operation foreground"),
                     "the UI stayed interactive while the reset waited"
@@ -1429,10 +1571,10 @@ async fn remote_password_reset_result_after_session_replacement_is_ignored() {
         }
         desktop.request_server_disconnect();
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
-                let output = render(vec![], false);
+                let output = render(&mut desktop, vec![], false);
                 if frame_shows(&output, "Home") {
                     break;
                 }
@@ -1444,16 +1586,16 @@ async fn remote_password_reset_result_after_session_replacement_is_ignored() {
             }
         }
         release.notify_one();
-        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
         let deadline = Instant::now() + Duration::from_secs(5);
         while !finished.load(Ordering::SeqCst) {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             assert!(frame_shows(&output, "Home"));
             assert!(Instant::now() < deadline, "reset request never completed");
             std::thread::yield_now();
         }
         for _ in 0..8 {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             assert!(frame_shows(&output, "Home"));
             assert!(
                 !frame_shows(&output, "Member password reset."),
@@ -1488,10 +1630,10 @@ async fn remote_registration_keeps_frames_interactive_and_rejects_duplicates() {
             None,
             ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
         );
-        let mut time = 0.0;
+        let time = std::cell::Cell::new(0.0);
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
-            let _ = render(vec![], false);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
+            let _ = render(&mut desktop, vec![], false);
         }
         assert!(desktop.request_registration(
             &test_base,
@@ -1508,10 +1650,10 @@ async fn remote_registration_keeps_frames_interactive_and_rejects_duplicates() {
             ),
             "a second registration must be rejected while one is in flight"
         );
-        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
         let deadline = Instant::now() + Duration::from_secs(5);
         while !entered.load(Ordering::SeqCst) {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             assert!(
                 frame_shows(&output, "Home"),
                 "the UI stayed interactive while registration waited"
@@ -1522,7 +1664,7 @@ async fn remote_registration_keeps_frames_interactive_and_rejects_duplicates() {
         release.notify_one();
         let deadline = Instant::now() + Duration::from_secs(6);
         loop {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             if frame_shows(&output, "Account operation foreground") {
                 break;
             }
@@ -1569,11 +1711,11 @@ async fn remote_video_transfer_keeps_frames_available_and_close_waits() {
         assert_eq!(published.file_uploads.len(), 1);
         assert_eq!(published.file_uploads[0].page_id.as_deref(), Some("p-home"));
 
-        let mut time = 0.0;
-        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
-        let active = render(vec![], false);
+        let time = std::cell::Cell::new(0.0);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        let active = render(&mut desktop, vec![], false);
         assert!(frame_shows(&active, "Video transfer foreground"));
-        let closing = render(vec![], true);
+        let closing = render(&mut desktop, vec![], true);
         let commands = &closing.viewport_output[&egui::ViewportId::ROOT].commands;
         assert!(commands.contains(&egui::ViewportCommand::CancelClose));
         assert!(!commands.contains(&egui::ViewportCommand::Close));
@@ -1581,7 +1723,7 @@ async fn remote_video_transfer_keeps_frames_available_and_close_waits() {
         release.send(Ok(())).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             if output.viewport_output[&egui::ViewportId::ROOT]
                 .commands
                 .contains(&egui::ViewportCommand::Close)
@@ -1661,11 +1803,14 @@ async fn remote_video_completion_after_session_replacement_is_ignored() {
             ion_of_notes::app::desktop_session::DesktopSession::new(workspace_path, collab_path),
         );
         desktop.connect_server_with_token(test_base, "owner-token".into());
-        let mut time = 0.0;
+        let time = std::cell::Cell::new(0.0);
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
-            while !frame_shows(&render(vec![], false), "Video transition source") {
+            while !frame_shows(
+                &render(&mut desktop, vec![], false),
+                "Video transition source",
+            ) {
                 assert!(
                     Instant::now() < deadline,
                     "the remote workspace did not open"
@@ -1677,10 +1822,10 @@ async fn remote_video_completion_after_session_replacement_is_ignored() {
         assert!(desktop.upload_video_from_path(source.clone()));
         assert!(!desktop.upload_video_from_path(source));
         {
-            let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+            let mut render = render_remote_frame(&ctx, &mut frame, &time);
             let deadline = Instant::now() + Duration::from_secs(5);
             while !entered.load(Ordering::SeqCst) {
-                let active = render(vec![], false);
+                let active = render(&mut desktop, vec![], false);
                 assert!(
                     frame_shows(&active, "Video transition source"),
                     "the application stayed interactive while the upload waited"
@@ -1695,9 +1840,9 @@ async fn remote_video_completion_after_session_replacement_is_ignored() {
 
         desktop.request_server_disconnect();
         let deadline = Instant::now() + Duration::from_secs(5);
-        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
         loop {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             if frame_shows(&output, "Home") {
                 break;
             }
@@ -1710,7 +1855,7 @@ async fn remote_video_completion_after_session_replacement_is_ignored() {
         test_release.notify_one();
         let deadline = Instant::now() + Duration::from_secs(5);
         while !test_finished.load(Ordering::SeqCst) {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             assert!(frame_shows(&output, "Home"));
             assert!(
                 Instant::now() < deadline,
@@ -1719,7 +1864,7 @@ async fn remote_video_completion_after_session_replacement_is_ignored() {
             std::thread::yield_now();
         }
         for _ in 0..8 {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             assert!(frame_shows(&output, "Home"));
             assert!(
                 !frame_shows(&output, "Video uploaded as recording.mp4."),
@@ -1780,11 +1925,11 @@ async fn connecting_during_local_write(close: bool) {
         let mut desktop =
             ion_of_notes::ui::IonOfNotesApp::with_client(&creation, None, client, workspace);
         desktop.connect_server_with_token(url, "owner-token".into());
-        let mut time = 0.0;
-        let mut render = render_remote_frame(&ctx, &mut desktop, &mut frame, &mut time);
+        let time = std::cell::Cell::new(0.0);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             assert!(!frame_shows(&output, "Incoming server title"));
             if frame_shows(&output, "Saving before changing connection…") {
                 break;
@@ -1797,7 +1942,7 @@ async fn connecting_during_local_write(close: bool) {
         }
 
         if close {
-            let closing = render(vec![], true);
+            let closing = render(&mut desktop, vec![], true);
             assert!(
                 closing.viewport_output[&egui::ViewportId::ROOT]
                     .commands
@@ -1807,7 +1952,7 @@ async fn connecting_during_local_write(close: bool) {
         release.send(()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let output = render(vec![], false);
+            let output = render(&mut desktop, vec![], false);
             let connected = frame_shows(&output, "Incoming server title");
             let closed = output.viewport_output[&egui::ViewportId::ROOT]
                 .commands

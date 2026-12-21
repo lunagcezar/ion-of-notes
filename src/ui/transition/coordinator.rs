@@ -1,7 +1,10 @@
 //! Coordination rules for departure and workspace-operation state.
 
 use super::super::workspace_operation::WorkspaceOperation;
-use super::state::{ClientTransition, Departure, DepartureReadiness, PendingDeparture, Phase};
+use super::state::{
+    ClientTransition, Departure, DeparturePendingReason, DepartureReadiness, PendingDeparture,
+    Phase,
+};
 
 #[derive(Default)]
 pub(in crate::ui) struct Shutdown {
@@ -66,12 +69,33 @@ impl Shutdown {
         deadline: f64,
     ) {
         let next = match readiness {
-            DepartureReadiness::Pending => return,
-            DepartureReadiness::LocalBarrier(result) => Phase::WaitingForLocal { deadline, result },
+            DepartureReadiness::Pending(reason) => {
+                if let Some(active) = &mut self.active {
+                    active.pending_reason = Some(reason);
+                }
+                return;
+            }
+            DepartureReadiness::LocalBarrier(result) => {
+                if let Some(active) = &mut self.active {
+                    active.pending_reason = Some(DeparturePendingReason::LocalPersistence);
+                }
+                Phase::WaitingForLocal { deadline, result }
+            }
             DepartureReadiness::Failed(error) => Phase::Failed(error),
-            DepartureReadiness::Ready => Phase::Ready,
+            DepartureReadiness::Ready => {
+                if let Some(active) = &mut self.active {
+                    active.pending_reason = None;
+                }
+                Phase::Ready
+            }
         };
         self.set_phase(next);
+    }
+
+    pub(super) fn pending_departure_reason(&self) -> Option<DeparturePendingReason> {
+        self.active
+            .as_ref()
+            .and_then(|active| active.pending_reason)
     }
 
     pub(super) fn take_catalog_retry(&mut self) -> bool {
@@ -81,24 +105,19 @@ impl Shutdown {
     }
 
     pub(super) fn begin_close(&mut self, phase: Phase) {
-        self.active = Some(PendingDeparture {
-            intent: Departure::Close,
-            phase,
-            close_after: false,
-            catalog_retried: false,
-        });
+        self.active = Some(PendingDeparture::new(Departure::Close, phase, false, false));
     }
 
     pub(super) fn begin_client_transition(&mut self, transition: ClientTransition) -> bool {
         if self.is_active() {
             return false;
         }
-        self.active = Some(PendingDeparture {
-            intent: Departure::ChangeClient(transition),
-            phase: Phase::Starting,
-            close_after: false,
-            catalog_retried: false,
-        });
+        self.active = Some(PendingDeparture::new(
+            Departure::ChangeClient(transition),
+            Phase::Starting,
+            false,
+            false,
+        ));
         true
     }
 
@@ -106,12 +125,12 @@ impl Shutdown {
         if self.is_active() {
             return false;
         }
-        self.active = Some(PendingDeparture {
-            intent: Departure::Workspace(operation),
-            phase: Phase::Starting,
-            close_after: false,
-            catalog_retried: false,
-        });
+        self.active = Some(PendingDeparture::new(
+            Departure::Workspace(operation),
+            Phase::Starting,
+            false,
+            false,
+        ));
         true
     }
 
