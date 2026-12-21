@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-20)
 
-- **Specs:** `spec-001` .. `spec-466` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-467` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -38,7 +38,8 @@ toolchain, release evidence and spec history stay here.
   account operations during close. Spec 465 adds bounded shared-content range
   reads and releases the server lock before video range reads. Spec 466 adds
   typed recovery outcomes and metrics plus the generation reconstruction
-  benchmark matrix.
+  benchmark matrix. Spec 467 reconciles historical review IDs and automates
+  ledger completeness checks.
   Specs 347–455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/

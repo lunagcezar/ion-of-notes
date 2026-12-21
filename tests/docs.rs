@@ -467,6 +467,55 @@ fn eighth_and_ninth_review_ledgers_match_implemented_specs() {
             .is_some_and(|numbers| numbers.contains(&443)),
         "R9-07 must reference spec 443"
     );
+    let mut r8_rows = 0;
+    let mut r12_rows = 0;
+    for line in review.lines().map(str::trim) {
+        if line.starts_with("| R8-") {
+            r8_rows += 1;
+            let cells: Vec<&str> = line.split('|').collect();
+            assert!(cells.len() >= 8, "R8 ledger rows need six columns: {line}");
+            assert!(!cells[3].trim().is_empty(), "R8 status is empty: {line}");
+            assert!(
+                cells[4].contains("../spec/"),
+                "R8 row must keep specification links in the Spec column: {line}"
+            );
+        } else if line.starts_with("| R12-") {
+            r12_rows += 1;
+            let cells: Vec<&str> = line.split('|').collect();
+            assert!(
+                cells.len() >= 7,
+                "R12 ledger rows need five columns: {line}"
+            );
+            assert!(
+                cells[4].contains("../spec/"),
+                "R12 row must keep specification links in the Spec column: {line}"
+            );
+            assert!(
+                !cells[5].trim().is_empty(),
+                "R12 disposition is empty: {line}"
+            );
+            let mut rest = cells[4];
+            while let Some((_, after)) = rest.split_once("../spec/spec-") {
+                let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+                if let Ok(spec) = digits.parse::<u32>() {
+                    assert_eq!(
+                        statuses.get(&spec).map(String::as_str),
+                        Some("implemented"),
+                        "R12 row references unimplemented spec {spec}: {line}"
+                    );
+                }
+                rest = after;
+            }
+        }
+    }
+    assert_eq!(r8_rows, 13, "expected 13 distinct R8 ledger rows");
+    assert_eq!(r12_rows, 11, "expected 11 distinct R12 ledger rows");
+    assert!(
+        review
+            .lines()
+            .any(|line| line.trim_start().starts_with("| Additional work |")),
+        "historical extra R8 work must stay in a non-ID row"
+    );
     for number in 1..=5 {
         let id = format!("R10-{number:02}");
         let line = review

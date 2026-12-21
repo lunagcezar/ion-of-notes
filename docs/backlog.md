@@ -1,9 +1,13 @@
 # Backlog - ordered follow-ups
 
-For open work from the [twelfth review](review-response.md#twelfth-review),
-prioritize exact document convergence after mixed edits and durable webhook
-retry outcomes. Proposed numbers from reviews are provisional. Check the
-[spec index](../spec/README.md) before allocating a number.
+For current follow-ups see the [review ledger](review-response.md#twelfth-review).
+No twelfth-review finding remains open; remaining work is operational
+verification (independent PostgreSQL/Redis multi-node rehearsal, container
+backup/restore on an independent environment, Android physical-device checks)
+and incremental organization (dedicated account-operation controller/narrow
+projection, server-settings pending-state localization/accessibility). Proposed
+numbers from reviews are provisional. Check the [spec index](../spec/README.md)
+before allocating a number.
 
 This file records work that is **planned but not started**. Each item becomes a
 numbered spec in `spec/` before implementation; the spec owns the Given/When/Then
