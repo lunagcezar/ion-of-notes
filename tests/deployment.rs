@@ -162,17 +162,31 @@ fn rolling_migration_rehearsal_script_covers_mixed_versions() {
     for required in [
         "PreviousRef = \"b3c920e\"",
         "git worktree add --detach",
+        "Get-SourceSchemaVersion",
+        "let latest = (\\d+)i32",
         "docker build",
         "ION_OF_NOTES_DEPLOYMENT_MODE=multi-node-self-hosted",
-        "Assert-SchemaVersion 6",
-        "Assert-SchemaVersion 8",
+        "Assert-SchemaVersion $previousSchemaVersion",
+        "Assert-SchemaVersion $currentSchemaVersion",
         "size_bytes",
         "cluster_content_size_bytes",
         "mixed-version-old-write",
         "mixed-version-new-write",
         "mixed-version-content",
-        "old-image-rejects-v7",
-        "database schema version 8 is newer than supported version 6",
+        "mixed-version-crdt",
+        "legacy-pending-publication-recovery",
+        "late-legacy-publication-recovery",
+        "stage-b-schema-$currentSchemaVersion-upgrade",
+        "stage-a-schema-$currentSchemaVersion-upgrade",
+        "old-image-rejects-schema-$currentSchemaVersion",
+        "database schema version $currentSchemaVersion is newer than supported version $previousSchemaVersion",
+        "cluster_event_publications",
+        "rolling-legacy-publication",
+        "rolling-late-publication",
+        "schema_after = $currentSchemaVersion",
+        "schema_after_media_id",
+        "legacy_publication_id",
+        "late_legacy_publication_sequence",
         "ROLLING MIGRATION SMOKE PASSED",
         "summary.json",
         "finally",
@@ -180,6 +194,18 @@ fn rolling_migration_rehearsal_script_covers_mixed_versions() {
         assert!(
             script.contains(required),
             "rolling migration rehearsal is missing {required}"
+        );
+    }
+    for obsolete in [
+        "Assert-SchemaVersion 8",
+        "old-image-rejects-v7",
+        "schema_after = 8",
+        "v7_media_id",
+        "database schema version 8 is newer",
+    ] {
+        assert!(
+            !script.contains(obsolete),
+            "rolling migration rehearsal retains obsolete label {obsolete}"
         );
     }
     let guide = read("docs/multi-node.md");

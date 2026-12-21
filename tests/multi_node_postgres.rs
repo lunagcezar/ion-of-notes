@@ -1873,6 +1873,56 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .get(0);
     assert_eq!(mapped, 2);
 
+    // The server's pending-publication flush must discover a retained event
+    // inserted after migration by a previous-schema publisher, register its
+    // identity and acknowledge the pending row through an ordinary request.
+    client
+        .execute(
+            "UPDATE cluster_event_sequences SET last_seq = 3 WHERE workspace_id = $1",
+            &[&workspace_id],
+        )
+        .unwrap();
+    let server_event = access_event("node-v7", "late publication through server flush");
+    let server_json = serde_json::to_string(&server_event).unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_events (workspace_id, seq, publication_id, event_json)
+             VALUES ($1, 3, $2, $3)",
+            &[&workspace_id, &"late-server-publication", &server_json],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[
+                &workspace_id,
+                &"late-server-publication",
+                &server_json,
+            ],
+        )
+        .unwrap();
+    let late_response = node.handle(&v1(&token, Method::Get, "/api/pages", None));
+    assert_eq!(late_response.status, 200, "{}", late_response.body);
+    let late_pending = store
+        .pending_cluster_publications(&workspace_id, 10)
+        .unwrap();
+    assert!(
+        late_pending
+            .iter()
+            .all(|record| record.id != "late-server-publication"),
+        "server flush did not acknowledge late publication"
+    );
+    let late_identity: i64 = client
+        .query_one(
+            "SELECT seq FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"late-server-publication"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(late_identity, 3);
+
     // Explicit recovery policy for a pending publication whose retained
     // event was already evicted before migration: republish once and
     // acknowledge it instead of blocking all future requests forever.
@@ -1898,7 +1948,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         )
         .unwrap()
         .get(0);
-    assert_eq!(latest, 3);
+    assert_eq!(latest, 4);
     let mapped: i64 = client
         .query_one(
             "SELECT seq FROM cluster_event_publications
@@ -1907,7 +1957,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         )
         .unwrap()
         .get(0);
-    assert_eq!(mapped, 3);
+    assert_eq!(mapped, 4);
 
     client.batch_execute(TRUNCATE).unwrap();
 }

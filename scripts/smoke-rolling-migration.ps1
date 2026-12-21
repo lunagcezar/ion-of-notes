@@ -1,11 +1,13 @@
-# Independent cross-version rolling migration rehearsal (spec 474).
+# Independent cross-version rolling migration rehearsal (specs 474 and 495).
 #
-# Builds the previous N server image from a detached git worktree (schema v6)
-# and the next N+1 image from the current tree (schema v7), then runs two v6
-# nodes, replaces one node at a time, exercises mixed-version writes/CRDT/media
-# and verifies that the old image refuses the migrated schema. Requires Docker
-# and a local git checkout; removes its containers, network, volumes, worktree
-# and built images on exit.
+# Builds the previous N server image from a detached git worktree (schema 6)
+# and the next N+1 image from the current tree (current schema), then runs two
+# previous-schema nodes, replaces one node at a time, exercises mixed-version
+# writes/CRDT/media, verifies retained legacy pending-publication recovery and
+# that the old image refuses the migrated schema. Schema numbers and scenario
+# labels are derived from the source migration version. Requires Docker and a
+# local git checkout; removes containers, network, volumes, worktree and built
+# images on exit.
 
 param(
     [string]$PreviousRef = "b3c920e",
@@ -41,6 +43,22 @@ $scenarios = [ordered]@{}
 $worktreeAdded = $false
 $builtPrevious = $false
 $builtNext = $false
+
+function Get-SourceSchemaVersion([string]$source) {
+    if ($source -match 'let latest = (\d+)i32;') {
+        return [int]$Matches[1]
+    }
+    Fail "could not derive PostgreSQL schema version from source migration runner"
+}
+$previousSource = ((& git show "${PreviousRef}:src/store/postgres.rs") -join "`n")
+if ($LASTEXITCODE -ne 0) { Fail "could not read previous source schema at $PreviousRef" }
+$previousSchemaVersion = Get-SourceSchemaVersion $previousSource
+$currentSchemaVersion = Get-SourceSchemaVersion (
+    Get-Content (Join-Path $root "src/store/postgres.rs") -Raw
+)
+if ($currentSchemaVersion -le $previousSchemaVersion) {
+    Fail "current schema $currentSchemaVersion must be newer than previous schema $previousSchemaVersion"
+}
 
 function Fail([string]$message) {
     Write-Host "ROLLING MIGRATION SMOKE FAILED: $message" -ForegroundColor Red
@@ -293,89 +311,140 @@ try {
     Wait-HttpOk "http://127.0.0.1:$portB/ready" $TimeoutSec | Out-Null
     $baseA = "http://127.0.0.1:$portA"
     $baseB = "http://127.0.0.1:$portB"
-    Assert-SchemaVersion 6
-    Note "initial-v6-nodes" "two v6 nodes ready; schema version 6"
+    Assert-SchemaVersion $previousSchemaVersion
+    Note "initial-v${previousSchemaVersion}-nodes" "two v$previousSchemaVersion nodes ready; schema version $previousSchemaVersion"
 
     $token = Login $baseA $ownerPassword
     $created = Invoke-Json -method "Post" -url "$baseA/api/pages" -token $token `
         -body @{ title = "V6 before rolling"; icon = "V"; parent = $null }
-    if ($created.Status -ne 201) { Fail "v6 page create failed: $($created.Status) $($created.Body)" }
+    if ($created.Status -ne 201) { Fail "old-schema page create failed: $($created.Status) $($created.Body)" }
     $pageId = $created.Json.data.id
     $oldVideo = New-VideoBytes 524288 1
     $oldHash = Get-Sha256 $oldVideo
     $oldMediaId = Upload-Video $baseA $token $oldVideo
-    Assert-Video $baseB $token $oldMediaId $oldVideo "v6 initial media"
-    Note "initial-v6-data" "page and 512 KiB v6 media $oldMediaId ($oldHash) read from both v6 nodes"
+    Assert-Video $baseB $token $oldMediaId $oldVideo "old-schema initial media"
+    Note "initial-v${previousSchemaVersion}-data" "page and 512 KiB old-schema media $oldMediaId ($oldHash) read from both old-schema nodes"
 
     $seed = Invoke-Json -method "Post" -url "$baseB/api/v2/crdt/sync" -token $token `
         -body @{ page_id = "p-home" } -versioned
-    if ($seed.Status -ne 200) { Fail "v6 CRDT seed failed: $($seed.Status) $($seed.Body)" }
+    if ($seed.Status -ne 200) { Fail "old-schema CRDT seed failed: $($seed.Status) $($seed.Body)" }
     $homeResponse = Invoke-Json -method "Get" -url "$baseA/api/pages/p-home" -token $token
     $homeData = $homeResponse.Json.data
     $homeData.title = "V6 CRDT base"
     $basePatch = Invoke-Json -method "Patch" -url "$baseA/api/v2/pages/p-home" -token $token `
         -body $homeData -versioned
-    if ($basePatch.Status -ne 200) { Fail "v6 CRDT page replacement failed: $($basePatch.Status) $($basePatch.Body)" }
+    if ($basePatch.Status -ne 200) { Fail "old-schema CRDT page replacement failed: $($basePatch.Status) $($basePatch.Body)" }
     $syncOldA = Invoke-Json -method "Post" -url "$baseA/api/v2/crdt/sync" -token $token `
         -body @{ page_id = "p-home"; state_vector = $null } -versioned
     $syncOldB = Invoke-Json -method "Post" -url "$baseB/api/v2/crdt/sync" -token $token `
         -body @{ page_id = "p-home"; state_vector = $null } -versioned
-    if ($syncOldA.Status -ne 200 -or $syncOldB.Status -ne 200) { Fail "v6 CRDT sync failed" }
+    if ($syncOldA.Status -ne 200 -or $syncOldB.Status -ne 200) { Fail "old-schema CRDT sync failed" }
     if ($syncOldA.Json.data.state_vector -ne $syncOldB.Json.data.state_vector) {
-        Fail "v6 nodes have divergent CRDT state vectors"
+        Fail "old-schema nodes have divergent CRDT state vectors"
     }
-    Note "initial-v6-crdt" "v6 REST replacement and CRDT state vectors converged"
+    Note "initial-v${previousSchemaVersion}-crdt" "v$previousSchemaVersion REST replacement and CRDT state vectors converged"
 
-    # Stage 1: replace node B with the v7 image; migration applies while old A
-    # continues serving.
+    # Seed a legacy pending publication while the previous-schema nodes are
+    # active: the event was retained as published but its pending row survived
+    # an interrupted acknowledgement. The current schema's migration and
+    # publisher must recover its original sequence without blocking requests.
+    $workspaceId = Get-DbScalar "SELECT json::jsonb->'settings'->>'id' FROM workspace_meta WHERE id=1"
+    if (-not $workspaceId) { Fail "could not read workspace id for publication fixture" }
+    $legacySeq = [int64](Get-DbScalar "SELECT COALESCE(MAX(last_seq), 0) FROM cluster_event_sequences WHERE workspace_id='$workspaceId'")
+    $legacySeq += 1
+    $legacyEventJson = '{"kind":"access_changed","node_id":"node-old","reason":"rolling legacy pending"}'
+    Get-DbScalar "INSERT INTO cluster_event_sequences (workspace_id, last_seq) VALUES ('$workspaceId', $legacySeq) ON CONFLICT (workspace_id) DO UPDATE SET last_seq = EXCLUDED.last_seq; INSERT INTO cluster_events (workspace_id, seq, publication_id, event_json) VALUES ('$workspaceId', $legacySeq, 'rolling-legacy-publication', '$legacyEventJson'); INSERT INTO cluster_publications (workspace_id, publication_id, event_json) VALUES ('$workspaceId', 'rolling-legacy-publication', '$legacyEventJson')" | Out-Null
+
+    # Stage 1: replace node B with the current-schema image; migration applies
+    # while old A continues serving.
     Replace-Node $nodeB "node-b" $portB $NextImage
     Wait-HttpOk "$baseB/ready" $TimeoutSec | Out-Null
-    Assert-SchemaVersion 8
+    Assert-SchemaVersion $currentSchemaVersion
     $columnCount = [int](Get-DbScalar "SELECT COUNT(*) FROM information_schema.columns WHERE table_name='cluster_content_objects' AND column_name='size_bytes'")
-    if ($columnCount -ne 1) { Fail "schema v7 size_bytes column missing" }
+    if ($columnCount -ne 1) { Fail "schema size_bytes column missing" }
     $triggerCount = [int](Get-DbScalar "SELECT COUNT(*) FROM pg_trigger WHERE tgname='cluster_content_size_bytes' AND NOT tgisinternal")
-    if ($triggerCount -ne 1) { Fail "schema v7 size trigger missing" }
+    if ($triggerCount -ne 1) { Fail "schema size trigger missing" }
     $legacyNull = Get-DbScalar "SELECT size_bytes IS NULL FROM cluster_content_objects WHERE upload_id='$oldMediaId'"
-    if ($legacyNull -ne "t") { Fail "v6 content row was unexpectedly rewritten during migration" }
-    Assert-Video $baseB $token $oldMediaId $oldVideo "v7 node reading legacy v6 media"
-    Note "stage-b-v7-migration" "node B migrated schema v6 to v7 (size_bytes + trigger), legacy row NULL and readable"
+    if ($legacyNull -ne "t") { Fail "previous-schema content row was unexpectedly rewritten during migration" }
+    $legacyIdentity = Get-DbScalar "SELECT seq FROM cluster_event_publications WHERE workspace_id='$workspaceId' AND publication_id='rolling-legacy-publication'"
+    if ([int64]$legacyIdentity -ne $legacySeq) {
+        Fail "migration did not backfill legacy publication identity: expected $legacySeq, got $legacyIdentity"
+    }
+    $recoveryRequest = Invoke-Json -method "Get" -url "$baseB/api/pages" -token $token
+    if ($recoveryRequest.Status -ne 200) {
+        Fail "legacy pending publication recovery request failed: $($recoveryRequest.Status) $($recoveryRequest.Body)"
+    }
+    $legacyPending = [int](Get-DbScalar "SELECT COUNT(*) FROM cluster_publications WHERE workspace_id='$workspaceId' AND publication_id='rolling-legacy-publication'")
+    if ($legacyPending -ne 0) { Fail "legacy pending publication was not acknowledged" }
+    $legacyRows = [int](Get-DbScalar "SELECT COUNT(*) FROM cluster_events WHERE workspace_id='$workspaceId' AND publication_id='rolling-legacy-publication'")
+    if ($legacyRows -ne 1) { Fail "legacy publication event duplicated or lost: $legacyRows rows" }
+    $legacyLatest = [int64](Get-DbScalar "SELECT last_seq FROM cluster_event_sequences WHERE workspace_id='$workspaceId'")
+    if ($legacyLatest -ne $legacySeq) { Fail "legacy publication recovery consumed a new sequence: $legacyLatest vs $legacySeq" }
+    Note "legacy-pending-publication-recovery" "schema $currentSchemaVersion backfilled and acknowledged retained legacy publication at sequence $legacySeq"
 
-    # Mixed-version writes: old v6 node A and new v7 node B share leases/events.
-    Set-PageTitle $baseA $token $pageId "Written by v6 node during mixed"
-    Assert-PageTitle $baseB $token $pageId "Written by v6 node during mixed"
-    Note "mixed-version-old-write" "v6 node A write read on v7 node B"
+    # A previous-schema node publishing after the new schema is installed is
+    # discovered at retry time without duplicating the retained event.
+    $lateSeq = $legacySeq + 1
+    $lateEventJson = '{"kind":"access_changed","node_id":"node-old","reason":"rolling late publication"}'
+    Get-DbScalar "UPDATE cluster_event_sequences SET last_seq = $lateSeq WHERE workspace_id='$workspaceId'; INSERT INTO cluster_events (workspace_id, seq, publication_id, event_json) VALUES ('$workspaceId', $lateSeq, 'rolling-late-publication', '$lateEventJson'); INSERT INTO cluster_publications (workspace_id, publication_id, event_json) VALUES ('$workspaceId', 'rolling-late-publication', '$lateEventJson')" | Out-Null
+    $lateRequest = Invoke-Json -method "Get" -url "$baseB/api/pages" -token $token
+    if ($lateRequest.Status -ne 200) {
+        Fail "mixed-version publication retry failed: $($lateRequest.Status) $($lateRequest.Body)"
+    }
+    $lateIdentity = Get-DbScalar "SELECT COALESCE((SELECT seq FROM cluster_event_publications WHERE workspace_id='$workspaceId' AND publication_id='rolling-late-publication'), -1)"
+    if ([int64]$lateIdentity -ne $lateSeq) {
+        $latePendingDebug = Get-DbScalar "SELECT COUNT(*) FROM cluster_publications WHERE workspace_id='$workspaceId' AND publication_id='rolling-late-publication'"
+        $lateEventDebug = Get-DbScalar "SELECT COUNT(*) FROM cluster_events WHERE workspace_id='$workspaceId' AND publication_id='rolling-late-publication'"
+        $lateLatestDebug = Get-DbScalar "SELECT last_seq FROM cluster_event_sequences WHERE workspace_id='$workspaceId'"
+        Fail "late previous-schema publication was not recovered at its original sequence: expected $lateSeq, got $lateIdentity (pending $latePendingDebug, events $lateEventDebug, latest $lateLatestDebug)"
+    }
+    $latePending = [int](Get-DbScalar "SELECT COUNT(*) FROM cluster_publications WHERE workspace_id='$workspaceId' AND publication_id='rolling-late-publication'")
+    if ($latePending -ne 0) { Fail "late previous-schema pending publication was not acknowledged" }
+    $lateRows = [int](Get-DbScalar "SELECT COUNT(*) FROM cluster_events WHERE workspace_id='$workspaceId' AND publication_id='rolling-late-publication'")
+    if ($lateRows -ne 1) { Fail "late previous-schema publication event was duplicated: $lateRows rows" }
+    $lateLatest = [int64](Get-DbScalar "SELECT last_seq FROM cluster_event_sequences WHERE workspace_id='$workspaceId'")
+    if ($lateLatest -ne $lateSeq) { Fail "late publication recovery advanced sequence: $lateLatest vs $lateSeq" }
+    Note "late-legacy-publication-recovery" "previous-schema publication after v$currentSchemaVersion migration recovered at sequence $lateSeq"
 
-    Set-PageTitle $baseB $token $pageId "Written by v7 node during mixed"
-    Assert-PageTitle $baseA $token $pageId "Written by v7 node during mixed"
-    Note "mixed-version-new-write" "v7 node B write read on v6 node A"
+    Assert-Video $baseB $token $oldMediaId $oldVideo "current-schema node reading legacy media"
+    Note "stage-b-schema-$currentSchemaVersion-upgrade" "node B upgraded schema $previousSchemaVersion to $currentSchemaVersion (size metadata + publication identity backfill), legacy row NULL and readable, pending publications recovered"
+
+    # Mixed-version writes: old and new nodes share leases/events.
+    Set-PageTitle $baseA $token $pageId "Written by old-schema node during mixed"
+    Assert-PageTitle $baseB $token $pageId "Written by old-schema node during mixed"
+    Note "mixed-version-old-write" "old-schema node A write read on schema-$currentSchemaVersion node B"
+
+    Set-PageTitle $baseB $token $pageId "Written by current-schema node during mixed"
+    Assert-PageTitle $baseA $token $pageId "Written by current-schema node during mixed"
+    Note "mixed-version-new-write" "schema-$currentSchemaVersion node B write read on old-schema node A"
 
     $newVideo = New-VideoBytes 393216 2
     $newHash = Get-Sha256 $newVideo
     $newMediaId = Upload-Video $baseB $token $newVideo
     $syncOldWorkspace = Invoke-Json -method "Get" -url "$baseA/api/v2/workspace" -token $token -versioned
-    if ($syncOldWorkspace.Status -ne 200) { Fail "v6 node workspace sync failed" }
-    Assert-Video $baseA $token $newMediaId $newVideo "v6 node reading v7 media"
+    if ($syncOldWorkspace.Status -ne 200) { Fail "old-schema node workspace sync failed" }
+    Assert-Video $baseA $token $newMediaId $newVideo "old-schema node reading current-schema media"
     $newSize = Get-DbScalar "SELECT size_bytes FROM cluster_content_objects WHERE upload_id='$newMediaId'"
-    if ([int64]$newSize -ne $newVideo.Length) { Fail "v7 media row size_bytes mismatch: $newSize" }
+    if ([int64]$newSize -ne $newVideo.Length) { Fail "current-schema media row size_bytes mismatch: $newSize" }
 
     $oldAfterVideo = New-VideoBytes 196608 3
     $oldAfterHash = Get-Sha256 $oldAfterVideo
     $oldAfterMediaId = Upload-Video $baseA $token $oldAfterVideo
     $syncNewWorkspace = Invoke-Json -method "Get" -url "$baseB/api/v2/workspace" -token $token -versioned
-    if ($syncNewWorkspace.Status -ne 200) { Fail "v7 node workspace sync failed" }
-    Assert-Video $baseB $token $oldAfterMediaId $oldAfterVideo "v7 node reading media written by v6 node"
+    if ($syncNewWorkspace.Status -ne 200) { Fail "current-schema node workspace sync failed" }
+    Assert-Video $baseB $token $oldAfterMediaId $oldAfterVideo "current-schema node reading media written by old-schema node"
     $oldAfterSize = Get-DbScalar "SELECT size_bytes FROM cluster_content_objects WHERE upload_id='$oldAfterMediaId'"
     if ([int64]$oldAfterSize -ne $oldAfterVideo.Length) {
-        Fail "trigger did not populate size_bytes for v6 media write: $oldAfterSize"
+        Fail "trigger did not populate size_bytes for old-schema media write: $oldAfterSize"
     }
-    Note "mixed-version-content" "v6/v7 nodes read each other's 384 KiB / 192 KiB media; migrated size metadata exact ($newMediaId, $oldAfterMediaId)"
+    Note "mixed-version-content" "old/current-schema nodes read each other's 384 KiB / 192 KiB media; migrated size metadata exact ($newMediaId, $oldAfterMediaId)"
 
     $mixedHome = Invoke-Json -method "Get" -url "$baseB/api/pages/p-home" -token $token
     $mixedData = $mixedHome.Json.data
     $mixedData.title = "Mixed version CRDT"
     $mixedPatch = Invoke-Json -method "Patch" -url "$baseB/api/v2/pages/p-home" -token $token `
         -body $mixedData -versioned
-    if ($mixedPatch.Status -ne 200) { Fail "v7 mixed-version CRDT replacement failed: $($mixedPatch.Status) $($mixedPatch.Body)" }
+    if ($mixedPatch.Status -ne 200) { Fail "mixed-version CRDT replacement failed: $($mixedPatch.Status) $($mixedPatch.Body)" }
     $mixedA = Invoke-Json -method "Post" -url "$baseA/api/v2/crdt/sync" -token $token `
         -body @{ page_id = "p-home"; state_vector = $null } -versioned
     $mixedB = Invoke-Json -method "Post" -url "$baseB/api/v2/crdt/sync" -token $token `
@@ -384,26 +453,26 @@ try {
     if ($mixedA.Json.data.state_vector -ne $mixedB.Json.data.state_vector) {
         Fail "mixed-version CRDT state vectors diverged"
     }
-    Note "mixed-version-crdt" "v7 REST replacement converged with v6 node's CRDT projection"
+    Note "mixed-version-crdt" "current-schema REST replacement converged with old-schema node's CRDT projection"
 
-    # Stage 2: replace old node A with the v7 image.
+    # Stage 2: replace old node A with the current-schema image.
     Replace-Node $nodeA "node-a" $portA $NextImage
     Wait-HttpOk "$baseA/ready" $TimeoutSec | Out-Null
-    Assert-SchemaVersion 8
-    Assert-PageTitle $baseA $token $pageId "Written by v7 node during mixed"
-    Assert-PageTitle $baseB $token $pageId "Written by v7 node during mixed"
+    Assert-SchemaVersion $currentSchemaVersion
+    Assert-PageTitle $baseA $token $pageId "Written by current-schema node during mixed"
+    Assert-PageTitle $baseB $token $pageId "Written by current-schema node during mixed"
     Assert-Video $baseA $token $oldMediaId $oldVideo "upgraded A legacy media"
-    Assert-Video $baseA $token $newMediaId $newVideo "upgraded A v7 media"
-    Assert-Video $baseA $token $oldAfterMediaId $oldAfterVideo "upgraded A v6-after-migration media"
+    Assert-Video $baseA $token $newMediaId $newVideo "upgraded A current-schema media"
+    Assert-Video $baseA $token $oldAfterMediaId $oldAfterVideo "upgraded A old-after-migration media"
     Assert-Video $baseB $token $oldMediaId $oldVideo "final B legacy media"
-    Assert-Video $baseB $token $newMediaId $newVideo "final B v7 media"
-    Assert-Video $baseB $token $oldAfterMediaId $oldAfterVideo "final B v6-after-migration media"
+    Assert-Video $baseB $token $newMediaId $newVideo "final B current-schema media"
+    Assert-Video $baseB $token $oldAfterMediaId $oldAfterVideo "final B old-after-migration media"
 
     Set-PageTitle $baseA $token $pageId "After both nodes upgraded"
     Assert-PageTitle $baseB $token $pageId "After both nodes upgraded"
-    Note "stage-a-v7-upgrade" "node A replaced with v7; both nodes read all media and final mixed edit"
+    Note "stage-a-schema-$currentSchemaVersion-upgrade" "node A replaced with schema $currentSchemaVersion; both nodes read all media and final mixed edit"
 
-    # Compatibility guard: the old v6 image must fail closed on a v7 schema.
+    # Compatibility guard: the old image must fail closed on the current schema.
     Start-Tracked $oldGuard @(
         "--network", $network,
         "-e", "ION_OF_NOTES_DEPLOYMENT_MODE=multi-node-self-hosted",
@@ -424,13 +493,13 @@ try {
         if ($state -eq "exited") { break }
         Start-Sleep -Milliseconds 300
     }
-    if ($state -ne "exited") { Fail "old v6 image did not exit against schema v7" }
+    if ($state -ne "exited") { Fail "old v$previousSchemaVersion image did not exit against schema $currentSchemaVersion" }
     $oldGuardExit = [int](& docker inspect -f "{{.State.ExitCode}}" $oldGuard)
     $oldGuardLogs = (& docker logs $oldGuard 2>&1 | Out-String)
-    if ($oldGuardExit -eq 0 -or $oldGuardLogs -notmatch "database schema version 8 is newer than supported version 6") {
-        Fail "old v6 image compatibility guard failed: exit $oldGuardExit logs $oldGuardLogs"
+    if ($oldGuardExit -eq 0 -or $oldGuardLogs -notmatch "database schema version $currentSchemaVersion is newer than supported version $previousSchemaVersion") {
+        Fail "old v$previousSchemaVersion image compatibility guard failed: exit $oldGuardExit logs $oldGuardLogs"
     }
-    Note "old-image-rejects-v7" "v6 image refused migrated schema: $($oldGuardLogs.Trim() -replace '\s+', ' ')"
+    Note "old-image-rejects-schema-$currentSchemaVersion" "old v$previousSchemaVersion image refused migrated schema $currentSchemaVersion`: $($oldGuardLogs.Trim() -replace '\s+', ' ')"
 
     New-Item -ItemType Directory -Force -Path $summaryPath | Out-Null
     & docker logs $nodeA *> (Join-Path $summaryPath "next-a.log")
@@ -449,15 +518,18 @@ try {
         working_tree_dirty = $workingTreeDirty
         postgres_version = $pgVersion
         redis_version = $redisVersion
-        schema_before = 6
-        schema_after = 8
+        schema_before = $previousSchemaVersion
+        schema_after = $currentSchemaVersion
         page_id = $pageId
         legacy_media_id = $oldMediaId
         legacy_media_sha256 = $oldHash
-        v7_media_id = $newMediaId
-        v7_media_sha256 = $newHash
-        v6_after_migration_media_id = $oldAfterMediaId
-        v6_after_migration_media_sha256 = $oldAfterHash
+        schema_after_media_id = $newMediaId
+        schema_after_media_sha256 = $newHash
+        old_after_migration_media_id = $oldAfterMediaId
+        old_after_migration_media_sha256 = $oldAfterHash
+        legacy_publication_id = "rolling-legacy-publication"
+        legacy_publication_sequence = $legacySeq
+        late_legacy_publication_sequence = $lateSeq
         scenarios = $scenarios
     }
     $summary | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $summaryFile

@@ -554,6 +554,7 @@ reports so a build is not mistaken for a verified runtime):
 | [493](spec-493-scoped-postgres-cluster-writes.md) | Scoped PostgreSQL cluster persistence for ordinary page/block edits | implemented | ClusterWriteScope page/block paths update only affected rows; timestamp-preservation test |
 | [494](spec-494-publication-identity-retention.md) | Bounded publication identity retention and pending protection | implemented | Schema v10 timestamps, pending-aware PostgreSQL pruning, in-memory time/count bounds, ADR-026 |
 | [495](spec-495-postgres-amplification-benchmarks.md) | PostgreSQL write/read/allocation amplification benchmark matrix | implemented | Opt-in matrix with WAL, heap, scans, rows, allocation and latency; small/typical/large results recorded |
+| [496](spec-496-rolling-migration-labels-and-publication-recovery.md) | Dynamic rolling-migration labels and pending-publication rehearsal | implemented | Source-derived schema labels/artifacts, legacy and late publication recovery scenarios through HTTP, deployment guards |
 
 ## 3. Work status
 
