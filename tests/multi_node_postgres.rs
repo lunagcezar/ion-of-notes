@@ -1359,6 +1359,290 @@ fn postgres_incremental_persistence_only_updates_changed_rows() {
 }
 
 #[test]
+fn postgres_server_structural_mutations_use_page_diff_scope() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let workspace = Workspace::seed("server structural diff");
+    let collab = CollabState::new();
+    let owner = collab.members[0].clone();
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    setup
+        .upsert_account(&Account {
+            id: format!("account-{}", owner.id),
+            member_id: owner.id.clone(),
+            email: owner.email.clone(),
+            password_hash: hash_password("cluster-secret").unwrap(),
+            created_at: now_iso(),
+        })
+        .unwrap();
+    let store = PostgresStore::open(&url).unwrap();
+    let mut node = build_named_node(&store, &workspace, &collab, "node-a");
+    let token = login(&mut node, &owner.email, "cluster-secret");
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let untouched_page: String = monitor
+        .query_one(
+            "SELECT updated_at FROM workspace_pages WHERE id = 'p-start'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    let untouched_blocks: HashMap<String, String> = monitor
+        .query(
+            "SELECT id, updated_at FROM workspace_blocks WHERE page_id = 'p-start'",
+            &[],
+        )
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    assert!(!untouched_blocks.is_empty());
+
+    std::thread::sleep(Duration::from_millis(2));
+    let created = node.handle(&v1(
+        &token,
+        Method::Post,
+        "/api/pages",
+        Some(
+            serde_json::to_string(&PageDraft {
+                title: "Diff child".into(),
+                icon: "D".into(),
+                parent: Some("p-home".into()),
+            })
+            .unwrap(),
+        ),
+    ));
+    assert_eq!(created.status, 201, "{}", created.body);
+    let page: Page = response_data(&created);
+    let after_create: String = monitor
+        .query_one(
+            "SELECT updated_at FROM workspace_pages WHERE id = 'p-start'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        after_create, untouched_page,
+        "creating a child rewrote an unrelated page row"
+    );
+    for (id, updated_at) in &untouched_blocks {
+        let after: String = monitor
+            .query_one(
+                "SELECT updated_at FROM workspace_blocks WHERE id = $1",
+                &[id],
+            )
+            .unwrap()
+            .get(0);
+        assert_eq!(&after, updated_at, "create rewrote unrelated block {id}");
+    }
+    let new_page_rows: i64 = monitor
+        .query_one(
+            "SELECT COUNT(*) FROM workspace_pages WHERE id = $1",
+            &[&page.id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(new_page_rows, 1);
+
+    std::thread::sleep(Duration::from_millis(2));
+    let deleted = node.handle(&v1(
+        &token,
+        Method::Delete,
+        &format!("/api/pages/{}", page.id),
+        None,
+    ));
+    assert_eq!(deleted.status, 200, "{}", deleted.body);
+    let new_page_rows: i64 = monitor
+        .query_one(
+            "SELECT COUNT(*) FROM workspace_pages WHERE id = $1",
+            &[&page.id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(new_page_rows, 0);
+    let new_block_rows: i64 = monitor
+        .query_one(
+            "SELECT COUNT(*) FROM workspace_blocks WHERE page_id = $1",
+            &[&page.id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(new_block_rows, 0);
+    let after_delete: String = monitor
+        .query_one(
+            "SELECT updated_at FROM workspace_pages WHERE id = 'p-start'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        after_delete, untouched_page,
+        "deleting a child rewrote an unrelated page row"
+    );
+    monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
+fn postgres_structural_page_diff_scope_updates_changed_and_removes_deleted_rows() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let workspace = Workspace::seed("structural scope");
+    let collab = CollabState::new();
+    let workspace_id = workspace.settings.id.clone();
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters =
+        PostgresSharedAdapters::from_store(&store).with_lease_ttl(Duration::from_secs(5));
+    let lease = adapters
+        .acquire(&workspace_id, "node-a", Duration::from_millis(500))
+        .unwrap();
+    let context = ClusterWriteContext {
+        workspace_id: workspace_id.clone(),
+        node_id: "node-a".into(),
+        lease_token: lease.token().to_string(),
+        expected_workspace_revision: workspace.version,
+        expected_collaboration_revision: collab.version,
+    };
+    let mut reader = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let page_times: HashMap<String, String> = reader
+        .query("SELECT id, updated_at FROM workspace_pages", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    let block_times: HashMap<String, String> = reader
+        .query("SELECT id, updated_at FROM workspace_blocks", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    let block_pages: HashMap<String, String> = reader
+        .query("SELECT id, page_id FROM workspace_blocks", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    let removed_id = workspace
+        .pages
+        .iter()
+        .rev()
+        .find(|page| page.id != "p-home" && page.id != "p-start")
+        .unwrap()
+        .id
+        .clone();
+    let untouched_id = "p-start".to_string();
+    reader
+        .execute(
+            "INSERT INTO cluster_crdt_documents (workspace_id, page_id, update_blob, updated_at)
+             VALUES ($1, $2, $3, $4)",
+            &[&workspace_id, &removed_id, &b"removed-doc".to_vec(), &"now"],
+        )
+        .unwrap();
+
+    std::thread::sleep(Duration::from_millis(2));
+    let mut candidate = workspace.clone();
+    candidate.bump_version();
+    candidate.page_mut("p-home").unwrap().title = "Changed root".into();
+    candidate.remove_page(&removed_id).unwrap();
+    let mut added = Page::new("p-added", "Added page", "");
+    added.parent = Some("p-home".into());
+    candidate.add_page(added).unwrap();
+    candidate
+        .page_mut("p-home")
+        .unwrap()
+        .append_subpage("p-added");
+    let changes = workspace.changes_since(&candidate);
+    assert!(changes.changed_pages.contains(&"p-home".to_string()));
+    assert!(changes.changed_pages.contains(&"p-added".to_string()));
+    assert!(!changes.changed_pages.contains(&untouched_id));
+    assert_eq!(changes.removed_pages, vec![removed_id.clone()]);
+
+    store
+        .persist_cluster_documents_fenced_scoped(
+            &context,
+            &workspace_id,
+            Some(&candidate),
+            &collab,
+            &ClusterPublication {
+                id: "structural-pages-pub".into(),
+                event: access_event("node-a", "structural pages"),
+            },
+            None,
+            &ClusterCrdtChanges::default(),
+            &ClusterWriteScope::Pages {
+                changed: changes.changed_pages.clone(),
+                removed: changes.removed_pages.clone(),
+            },
+        )
+        .unwrap();
+
+    let loaded = store.load_workspace().unwrap().unwrap();
+    assert_eq!(loaded.page("p-home").unwrap().title, "Changed root");
+    assert!(loaded.page("p-added").is_some());
+    assert!(loaded.page(&removed_id).is_none());
+    let page_after: HashMap<String, String> = reader
+        .query("SELECT id, updated_at FROM workspace_pages", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    assert!(!page_after.contains_key(&removed_id));
+    assert!(page_after.contains_key("p-added"));
+    assert_eq!(
+        page_after[&untouched_id], page_times[&untouched_id],
+        "untouched page row must not be rewritten"
+    );
+    let removed_blocks: i64 = reader
+        .query_one(
+            "SELECT COUNT(*) FROM workspace_blocks WHERE page_id = $1",
+            &[&removed_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(removed_blocks, 0);
+    let removed_crdt: i64 = reader
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_crdt_documents
+             WHERE workspace_id = $1 AND page_id = $2",
+            &[&workspace_id, &removed_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(removed_crdt, 0);
+    for (id, updated_at) in &block_times {
+        if block_pages.get(id).is_some_and(|page| page == &removed_id) {
+            continue;
+        }
+        let after = reader
+            .query_opt(
+                "SELECT updated_at FROM workspace_blocks WHERE id = $1",
+                &[id],
+            )
+            .unwrap()
+            .map(|row| row.get::<_, String>(0));
+        if let Some(after) = after {
+            assert_eq!(
+                &after, updated_at,
+                "structural diff rewrote untouched block {id}"
+            );
+        } else {
+            assert_ne!(
+                block_pages.get(id).map(String::as_str),
+                Some(untouched_id.as_str()),
+                "untouched page block {id} was deleted"
+            );
+        }
+    }
+    drop(lease);
+    reader.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_scoped_cluster_writes_update_only_target_rows() {
     let Some(url) = common::postgres_test_url() else {
         return;

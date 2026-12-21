@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 499. Add copy-on-write page-diff persistence for clustered structural edits: compute changed/removed pages against the last durable snapshot, avoid cloning untouched pages in subpage/trash helpers, delete removed page/block/CRDT rows, and benchmark structural page creation.
+
 - Spec 498. Record the fourteenth-review ledger (R14-01..R14-12), reconcile guides/requirements/index/backlog/AGENTS with schema v10, scoped persistence, benchmarks, retention ADR and deterministic tests, and add automated R14 ledger/consistency checks.
 
 - Spec 497. Extend distributed-systems-correctness and deep-code-review skills with migration-of-unfinished-work, post-blocking time, same-lease writer races, active-system initialization, deadline timing, controlled interleavings and identity retention lessons.

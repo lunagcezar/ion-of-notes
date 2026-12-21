@@ -56,6 +56,13 @@ pub enum ClusterWriteScope {
         page_id: String,
         block_id: String,
     },
+    /// Explicit page-level structural diff: changed pages (added/modified/
+    /// moved/repositioned) and removed pages. Used for create/delete/move/
+    /// import/replace paths detected from copy-on-write page handles.
+    Pages {
+        changed: Vec<String>,
+        removed: Vec<String>,
+    },
 }
 
 /// Optional multi-node adapters attached to a [`crate::server::WorkspaceServer`].

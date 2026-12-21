@@ -360,8 +360,45 @@ fn run_scenario(url: &str, label: &str, pages: usize, blocks: usize, heavy: bool
         Ok(())
     });
 
+    context.expected_workspace_revision = candidate3.version;
+    let mut candidate_struct = candidate3.clone();
+    candidate_struct.bump_version();
+    let mut added_page = Page::new("page-added", "Structural child", "");
+    added_page.parent = Some("page-0".into());
+    candidate_struct.add_page(added_page).unwrap();
+    candidate_struct
+        .page_mut("page-0")
+        .unwrap()
+        .append_subpage("page-added");
+    let changes = candidate3.changes_since(&candidate_struct);
+    assert_eq!(
+        changes.changed_pages,
+        vec!["page-0".to_string(), "page-added".to_string()]
+    );
+    let structural_write = measure("structural_page_create", url, &mut reset, |store| {
+        store.persist_cluster_documents_fenced_scoped(
+            &context,
+            &workspace_id,
+            Some(&candidate_struct),
+            &collab,
+            &publication("perf-structural"),
+            None,
+            &ClusterCrdtChanges::default(),
+            &ClusterWriteScope::Pages {
+                changed: changes.changed_pages.clone(),
+                removed: changes.removed_pages.clone(),
+            },
+        )
+    });
+    let loaded = PostgresStore::open(url)
+        .unwrap()
+        .load_workspace()
+        .unwrap()
+        .unwrap();
+    assert!(loaded.page("page-added").is_some());
+
     println!("scenario={label} pages={pages} blocks={total_blocks} heavy_history={heavy}");
-    for measurement in [page_write, block_write, full_write, read] {
+    for measurement in [page_write, block_write, full_write, read, structural_write] {
         let stats = measurement.stats;
         println!(
             "  {}: {:.2} ms alloc={} B wal={} B db_delta={} B ins={} upd={} del={} seq_scan={} idx_scan={} heap_blocks={}",

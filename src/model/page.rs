@@ -122,6 +122,13 @@ fn default_created_by() -> String {
 }
 
 impl Page {
+    /// True when two page handles share the same immutable snapshot payload.
+    /// Used by workspace diffing to skip unchanged pages without deep equality
+    /// or serialization.
+    pub fn ptr_eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     pub fn new(id: impl Into<String>, title: impl Into<String>, icon: impl Into<String>) -> Self {
         let id = id.into();
         Self(Arc::new(PageData {

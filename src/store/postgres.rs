@@ -980,6 +980,29 @@ fn persist_cluster_documents_in_transaction_scoped(
             ClusterWriteScope::Block { page_id, block_id } => {
                 write_block_scoped(transaction, workspace, page_id, block_id)?;
             }
+            ClusterWriteScope::Pages { changed, removed } => {
+                for page_id in removed {
+                    transaction
+                        .execute(
+                            "DELETE FROM workspace_blocks WHERE page_id = $1",
+                            &[&page_id],
+                        )
+                        .map_err(io::Error::other)?;
+                    transaction
+                        .execute("DELETE FROM workspace_pages WHERE id = $1", &[&page_id])
+                        .map_err(io::Error::other)?;
+                    transaction
+                        .execute(
+                            "DELETE FROM cluster_crdt_documents
+                             WHERE workspace_id = $1 AND page_id = $2",
+                            &[&workspace_id, &page_id],
+                        )
+                        .map_err(io::Error::other)?;
+                }
+                for page_id in changed {
+                    write_page_scoped(transaction, workspace, page_id)?;
+                }
+            }
         }
     }
     apply_postgres_crdt_changes(transaction, workspace_id, crdt)?;

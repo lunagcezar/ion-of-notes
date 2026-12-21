@@ -769,7 +769,21 @@ impl Workspace {
             return ids;
         }
         let doomed: HashSet<String> = ids.iter().cloned().collect();
-        for page in &mut self.pages {
+        let affected: Vec<usize> = self
+            .pages
+            .iter()
+            .enumerate()
+            .filter_map(|(index, page)| {
+                let trashed = doomed.contains(&page.id);
+                let has_marker = page
+                    .blocks
+                    .iter()
+                    .any(|block| block.kind.is_child_page() && doomed.contains(&block.text));
+                (trashed || has_marker).then_some(index)
+            })
+            .collect();
+        for index in affected {
+            let page = &mut self.pages[index];
             if doomed.contains(&page.id) {
                 page.trashed = true;
             }
@@ -787,10 +801,14 @@ impl Workspace {
     pub fn restore_page(&mut self, id: &str) -> Vec<String> {
         let ids = self.subtree_ids(id);
         let restored: HashSet<String> = ids.iter().cloned().collect();
-        for page in &mut self.pages {
-            if restored.contains(&page.id) {
-                page.trashed = false;
-            }
+        let affected: Vec<usize> = self
+            .pages
+            .iter()
+            .enumerate()
+            .filter_map(|(index, page)| restored.contains(&page.id).then_some(index))
+            .collect();
+        for index in affected {
+            self.pages[index].trashed = false;
         }
         for page_id in &ids {
             self.search_cache.mark_dirty(page_id);
@@ -811,13 +829,15 @@ impl Workspace {
             })
             .collect();
         for (parent_id, child_id) in pairs {
-            if let Some(parent) = self.page_mut(&parent_id)
-                && !parent
+            let has_marker = self.page(&parent_id).is_some_and(|parent| {
+                parent
                     .blocks
                     .iter()
                     .any(|block| block.kind.is_child_page() && block.text == child_id)
-            {
+            });
+            if !has_marker && let Some(parent) = self.page_mut(&parent_id) {
                 parent.append_subpage(&child_id);
+                self.search_cache.mark_dirty(&parent_id);
             }
         }
     }
@@ -847,10 +867,24 @@ impl Workspace {
         true
     }
 
-    /// Remove every subpage marker that points at `page_id`.
+    /// Remove every subpage marker that points at `page_id`. Pages without a
+    /// matching marker are left untouched so copy-on-write page handles remain
+    /// shared with the previous persisted snapshot.
     pub fn remove_subpage_markers(&mut self, page_id: &str) {
-        for page in &mut self.pages {
-            page.blocks
+        let affected: Vec<usize> = self
+            .pages
+            .iter()
+            .enumerate()
+            .filter_map(|(index, page)| {
+                page.blocks
+                    .iter()
+                    .any(|block| block.kind.is_child_page() && block.text == page_id)
+                    .then_some(index)
+            })
+            .collect();
+        for index in affected {
+            self.pages[index]
+                .blocks
                 .retain(|block| !(block.kind.is_child_page() && block.text == page_id));
         }
     }

@@ -414,6 +414,9 @@ struct Runtime {
     simulate_write_timeout: bool,
     cluster_mutation: std::sync::Mutex<Option<ClusterMutationIdentity>>,
     cluster_write: std::sync::Mutex<Option<crate::cluster::ClusterWriteContext>>,
+    /// Last durable workspace snapshot accepted by the clustered store, used
+    /// to compute page-level structural diffs via copy-on-write handles.
+    persisted_workspace: std::sync::Mutex<Option<crate::model::Workspace>>,
     rate_limiter: Box<dyn RateLimitPolicy>,
     login_limiter: RateLimiter,
     shared_rate_store: Option<Arc<dyn crate::store::RateLimitStore>>,
@@ -700,6 +703,7 @@ impl WorkspaceServer {
     {
         let owner = collab.owner_id();
         let workspace_id = workspace.settings.id.clone();
+        let persisted_workspace = workspace.clone();
         let requires_auth = auth_store.requires_auth();
         let connections = if requires_auth {
             Vec::new()
@@ -728,6 +732,7 @@ impl WorkspaceServer {
                 simulate_write_timeout: false,
                 cluster_mutation: std::sync::Mutex::new(None),
                 cluster_write: std::sync::Mutex::new(None),
+                persisted_workspace: std::sync::Mutex::new(Some(persisted_workspace)),
                 rate_limiter: Box::new(RateLimiter::for_plan(Plan::Free, Duration::from_secs(60))),
                 login_limiter: RateLimiter::new(
                     DEFAULT_LOGIN_PER_CLIENT,

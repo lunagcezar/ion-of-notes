@@ -1140,3 +1140,47 @@ fn editing_a_page_snapshot_shares_untouched_block_payloads() {
     assert_eq!(json["blocks"][1]["text"], "Unchanged second paragraph");
     assert_eq!(serde_json::from_value::<Page>(json).unwrap(), edited);
 }
+
+#[test]
+fn workspace_changes_since_uses_copy_on_write_page_handles() {
+    use ion_of_notes::model::{Page, Workspace};
+
+    let mut workspace = Workspace::new("changes");
+    for id in ["a", "b", "c"] {
+        workspace
+            .add_page(Page::new(id, format!("Page {id}"), ""))
+            .unwrap();
+    }
+    let baseline = workspace.clone();
+    assert!(baseline.changes_since(&workspace).is_empty());
+
+    workspace.page_mut("b").unwrap().title = "Page B changed".into();
+    let changes = baseline.changes_since(&workspace);
+    assert_eq!(changes.changed_pages, vec!["b".to_string()]);
+    assert!(changes.removed_pages.is_empty());
+
+    let mut added = Page::new("d", "Page d", "");
+    added.parent = Some("a".to_string());
+    workspace.add_page(added).unwrap();
+    workspace.page_mut("a").unwrap().append_subpage("d");
+    let changes = baseline.changes_since(&workspace);
+    assert_eq!(
+        changes.changed_pages,
+        vec!["a".to_string(), "b".to_string(), "d".to_string()]
+    );
+
+    workspace.remove_page("c").unwrap();
+    let changes = baseline.changes_since(&workspace);
+    assert!(changes.changed_pages.contains(&"a".to_string()));
+    assert!(changes.changed_pages.contains(&"b".to_string()));
+    assert!(changes.changed_pages.contains(&"d".to_string()));
+    assert_eq!(changes.removed_pages, vec!["c".to_string()]);
+
+    let before_reorder = workspace.clone();
+    workspace.pages.swap(0, 1);
+    let changes = before_reorder.changes_since(&workspace);
+    assert_eq!(
+        changes.changed_pages,
+        vec!["b".to_string(), "a".to_string()]
+    );
+}

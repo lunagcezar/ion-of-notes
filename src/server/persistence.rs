@@ -444,6 +444,7 @@ impl WorkspaceServer {
             io::Error::other("cluster document store with durable publication is unavailable")
         })?;
         let context = self.cluster_write_context()?;
+        let resolved_scope = self.resolve_cluster_write_scope(workspace, scope);
         let record = ClusterPublication {
             id: uuid::Uuid::new_v4().to_string(),
             event,
@@ -467,16 +468,50 @@ impl WorkspaceServer {
                 &record,
                 outcome.as_ref(),
                 crdt,
-                scope,
+                &resolved_scope,
             )
             .map_err(|error| {
                 io::Error::new(error.kind(), ClusterFailure::MutationOutcomeUnknown(error))
             })?;
+        if let Some(workspace) = workspace {
+            *self.runtime.persisted_workspace.lock_or_log() = Some(workspace.clone());
+        }
         self.update_cluster_write_expected(workspace, collab.version);
         if let Err(error) = self.flush_cluster_publications() {
             tracing::warn!(%error, publication = %record.id, "cluster publication remains pending");
         }
         Ok(())
+    }
+
+    fn resolve_cluster_write_scope(
+        &self,
+        workspace: Option<&Workspace>,
+        requested: &crate::cluster::ClusterWriteScope,
+    ) -> crate::cluster::ClusterWriteScope {
+        use crate::cluster::ClusterWriteScope;
+        if !matches!(requested, ClusterWriteScope::Full) {
+            return requested.clone();
+        }
+        let Some(workspace) = workspace else {
+            return ClusterWriteScope::Full;
+        };
+        let guard = self.runtime.persisted_workspace.lock_or_log();
+        let Some(baseline) = guard.as_ref() else {
+            return ClusterWriteScope::Full;
+        };
+        let changes = baseline.changes_since(workspace);
+        if changes.is_empty() {
+            ClusterWriteScope::MetadataOnly
+        } else {
+            ClusterWriteScope::Pages {
+                changed: changes.changed_pages,
+                removed: changes.removed_pages,
+            }
+        }
+    }
+
+    pub(super) fn remember_persisted_workspace(&self) {
+        *self.runtime.persisted_workspace.lock_or_log() = Some(self.workspace.clone());
     }
 
     pub(super) fn persist_cluster_crdt_document_fenced(
@@ -590,6 +625,7 @@ impl WorkspaceServer {
     pub(super) fn reload_after_failure(&mut self) {
         if let Ok(Some(workspace)) = self.persistence.workspace_store.load() {
             self.workspace = workspace;
+            self.remember_persisted_workspace();
         }
         if let Ok(Some(collab)) = self.persistence.collab_store.load() {
             self.collab = collab;

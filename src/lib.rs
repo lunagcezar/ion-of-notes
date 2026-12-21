@@ -84,8 +84,8 @@ pub use model::{
     FormulaResult, Mention, OptionRef, Page, PageDiff, PageDraft, PagePropertiesInput,
     PageProperty, PageRef, PageSummary, ParentDto, Person, Property, PropertyConfig, PropertyType,
     PropertyValue, RichText, RollupResult, SearchResult, SelectOption, StatusGroup, TableRow,
-    TextContent, TextLink, UploadStatus, UserDto, UserRef, UserType, Workspace, WorkspaceError,
-    WorkspaceLimits,
+    TextContent, TextLink, UploadStatus, UserDto, UserRef, UserType, Workspace, WorkspaceChanges,
+    WorkspaceError, WorkspaceLimits,
 };
 pub use ollama::{
     DEFAULT_HOST, DEFAULT_MODEL, DEFAULT_PORT, OllamaConfig, OllamaStatus, build_generate_body,

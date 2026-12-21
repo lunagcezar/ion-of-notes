@@ -37,7 +37,7 @@ pub use database::{
     DataSource, DataSourceInput, DataSourceRef, Database, DatabaseInput, PagePropertiesInput,
     TableRow,
 };
-pub use diff::PageDiff;
+pub use diff::{PageDiff, WorkspaceChanges};
 pub use dto::{
     AttachmentInput, BlockChildrenRequest, BlockDto, BlockInput, CommentAnchor,
     CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, CommentReactionToggle,

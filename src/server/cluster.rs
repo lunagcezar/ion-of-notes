@@ -106,6 +106,7 @@ impl WorkspaceServer {
         {
             self.workspace = snapshot.workspace;
             self.collab = snapshot.collaboration;
+            self.remember_persisted_workspace();
             self.publish_snapshot();
             return Ok(());
         }
@@ -119,6 +120,7 @@ impl WorkspaceServer {
         )?;
         self.workspace = workspace;
         self.collab = collab;
+        self.remember_persisted_workspace();
         self.publish_snapshot();
         Ok(())
     }
