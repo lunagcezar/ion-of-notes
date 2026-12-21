@@ -11,6 +11,19 @@ use std::net::IpAddr;
 
 type HmacSha256 = Hmac<Sha256>;
 
+/// Result of scheduling every pending webhook delivery for an immediate retry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebhookRetryOutcome {
+    /// The updated delivery schedule was accepted by durable storage.
+    Confirmed,
+    /// No delivery needed a schedule change; the current state is durable.
+    Unchanged,
+    /// Persistence failed and reconciliation confirmed the change was not accepted.
+    PersistenceFailed,
+    /// The commit outcome could not be reconciled from durable storage.
+    Unconfirmed,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WebhookEventType {
     #[serde(rename = "page.created")]

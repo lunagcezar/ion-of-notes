@@ -5,9 +5,10 @@ PostgreSQL/Redis and multi-container rehearsal are completed. The in-process
 two-node harness now uses the authoritative persisted collaborative generation
 model in [ADR-025](adr-025-authoritative-collaborative-generations.md) and
 verifies missing-origin REST/CRDT replay without duplication or persistence of
-duplicated text (spec 461). Manual webhook retry persistence reporting remains
-tracked under the [twelfth-review evidence](review-response.md#twelfth-review).
-The configuration below describes prerequisites for integration work.
+duplicated text (spec 461). Manual webhook retry persistence reporting now
+returns explicit failure/unconfirmed outcomes and reconciles uncertain
+acknowledgments (spec 462). The configuration below describes prerequisites for
+integration work.
 
 This guide records the supported deployment modes, the multi-node
 coordination contract, recovery procedure and honest readiness limits. Read it

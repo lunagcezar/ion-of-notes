@@ -484,6 +484,22 @@ impl WorkspaceServer {
         Ok(())
     }
 
+    /// Reload the durable collaboration state after an uncertain write and
+    /// report whether authoritative state could be read back.
+    pub(super) fn reconcile_collab_from_store(&mut self) -> bool {
+        match self.persistence.collab_store.load() {
+            Ok(Some(collab)) => {
+                self.collab = collab;
+                true
+            }
+            Ok(None) => false,
+            Err(error) => {
+                tracing::warn!(%error, "could not reload collaboration state for reconciliation");
+                false
+            }
+        }
+    }
+
     /// Reload the durable snapshots after a failed write, when the adapters
     /// can read them back. This keeps the in-memory state from drifting ahead
     /// of the store.

@@ -1,16 +1,18 @@
 //! Webhook subscription, delivery and v2 route use cases.
 
 use super::super::WebhookSender;
-use super::super::contract::{CODE_INVALID_JSON, CODE_NOT_FOUND, CODE_VALIDATION_ERROR};
+use super::super::contract::{
+    CODE_INVALID_JSON, CODE_NOT_FOUND, CODE_SERVICE_UNAVAILABLE, CODE_VALIDATION_ERROR,
+};
 use super::super::error::{HandlerResult, fail, ok};
 use super::super::response::{json, parse_body, v2_error};
 use super::super::{ApiRequest, ApiResponse, Envelope, Method, WorkspaceServer};
 use crate::model::now_iso;
 use crate::webhooks::{
     EntityRef, MAX_WEBHOOK_DELIVERIES, SubscriptionStatus, WebhookCreatedDto, WebhookDelivery,
-    WebhookEvent, WebhookEventType, WebhookRequeueInput, WebhookStats, WebhookSubscription,
-    WebhookSubscriptionDto, WebhookSubscriptionInput, WebhookVerificationInput, aggregate_events,
-    is_allowed_url, sign,
+    WebhookEvent, WebhookEventType, WebhookRequeueInput, WebhookRetryOutcome, WebhookStats,
+    WebhookSubscription, WebhookSubscriptionDto, WebhookSubscriptionInput,
+    WebhookVerificationInput, aggregate_events, is_allowed_url, sign,
 };
 use std::sync::Arc;
 
@@ -542,22 +544,50 @@ impl WorkspaceServer {
     /// Schedule an immediate retry of every non-delivered, non-dead-lettered
     /// delivery. The worker performs the send on its next tick; the method
     /// itself performs no network I/O under the workspace lock.
-    pub fn retry_webhook_deliveries(&mut self) {
+    pub fn retry_webhook_deliveries(&mut self) -> WebhookRetryOutcome {
         if self.has_cluster() {
-            if let Err(error) = self.with_cluster_guard(|server| {
-                server.retry_webhook_deliveries_local();
-                Ok(())
-            }) {
-                tracing::warn!(%error, "webhook retry coordination failed");
+            match self.with_cluster_guard(|server| Ok(server.retry_webhook_deliveries_local())) {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    tracing::warn!(%error, "webhook retry coordination failed");
+                    self.webhooks.set_outbox_durable(false);
+                    WebhookRetryOutcome::PersistenceFailed
+                }
             }
         } else {
-            self.retry_webhook_deliveries_local();
+            self.retry_webhook_deliveries_local()
         }
     }
 
-    fn retry_webhook_deliveries_local(&mut self) {
-        WebhookService::retry_pending(&mut self.collab);
-        self.persist_outbox();
+    fn retry_webhook_deliveries_local(&mut self) -> WebhookRetryOutcome {
+        let previous = self.collab.clone();
+        let mut candidate = previous.clone();
+        WebhookService::retry_pending(&mut candidate);
+        if candidate == previous {
+            self.webhooks.set_outbox_durable(true);
+            return WebhookRetryOutcome::Unchanged;
+        }
+        let event = self.access_changed_event("webhook retry scheduled");
+        match self.commit_collab_candidate(candidate.clone(), event) {
+            Ok(()) => {
+                self.webhooks.set_outbox_durable(true);
+                WebhookRetryOutcome::Confirmed
+            }
+            Err(error) => {
+                eprintln!("webhook persistence error: {error}");
+                if !self.reconcile_collab_from_store() {
+                    self.webhooks.set_outbox_durable(false);
+                    return WebhookRetryOutcome::Unconfirmed;
+                }
+                if self.collab == candidate {
+                    self.webhooks.set_outbox_durable(true);
+                    WebhookRetryOutcome::Confirmed
+                } else {
+                    self.webhooks.set_outbox_durable(true);
+                    WebhookRetryOutcome::PersistenceFailed
+                }
+            }
+        }
     }
 
     fn enqueue_delivery(
@@ -634,11 +664,30 @@ impl WorkspaceServer {
         if path == "/api/v2/webhook_deliveries/retry" && request.method == Method::Post {
             // The request pipeline already holds the workspace lease and has
             // reloaded authoritative state; do not re-acquire it (spec-453).
-            self.retry_webhook_deliveries_local();
-            return ok(json(
-                200,
-                Envelope::ok(self.collab.webhook_deliveries.clone()),
-            ));
+            return match self.retry_webhook_deliveries_local() {
+                WebhookRetryOutcome::Confirmed | WebhookRetryOutcome::Unchanged => ok(json(
+                    200,
+                    Envelope::ok(self.collab.webhook_deliveries.clone()),
+                )),
+                WebhookRetryOutcome::PersistenceFailed => fail(v2_error(
+                    503,
+                    CODE_SERVICE_UNAVAILABLE,
+                    "Webhook retry was not persisted; the delivery schedule is unchanged.",
+                    request_id,
+                    Some(serde_json::json!({
+                        "retry_guidance": ["Read the delivery list to confirm the schedule before retrying."]
+                    })),
+                )),
+                WebhookRetryOutcome::Unconfirmed => fail(v2_error(
+                    503,
+                    CODE_SERVICE_UNAVAILABLE,
+                    "Webhook retry persistence outcome is unconfirmed; read the delivery list before retrying.",
+                    request_id,
+                    Some(serde_json::json!({
+                        "retry_guidance": ["Read the delivery list to confirm the authoritative schedule before retrying."]
+                    })),
+                )),
+            };
         }
         if path == "/api/v2/webhook_deliveries/dead_letters" && request.method == Method::Get {
             return ok(json(200, Envelope::ok(self.dead_letter_deliveries())));

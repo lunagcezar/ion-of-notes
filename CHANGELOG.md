@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 462. Return a typed webhook retry outcome, report 503 when retry persistence fails or its commit acknowledgment is unconfirmed, and reconcile in-memory deliveries with durable state.
+
 - Spec 461. Persist authoritative collaborative document generations in the atomic cluster document store, record ADR-025 and prevent missing-origin REST/CRDT replay from duplicating or persisting content.
 
 - Spec 460. Performance and release assurance.

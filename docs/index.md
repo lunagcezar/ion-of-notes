@@ -25,12 +25,13 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-20)
 
-- **Specs:** `spec-001` .. `spec-461` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-462` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
   with authoritative persisted cluster CRDT generations and missing-origin
-  replay convergence regressions.
+  replay convergence regressions. Spec 462 reports webhook retry persistence
+  outcomes explicitly and reconciles uncertain commit acknowledgments.
   Specs 347–455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/

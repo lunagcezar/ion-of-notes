@@ -1205,6 +1205,131 @@ fn clustered_digest_worker_claim_preserves_concurrent_roster_and_share_changes()
     );
 }
 
+fn fixture_with_pending_webhook_delivery() -> ClusterFixture {
+    use ion_of_notes::webhooks::WebhookDelivery;
+
+    let mut fixture = ClusterFixture::new();
+    let mut collab = fixture.collab.clone();
+    collab.webhook_deliveries.push(WebhookDelivery {
+        id: "delivery-retry".into(),
+        subscription_id: "wh-1".into(),
+        event_id: "evt-1".into(),
+        payload: "{}".into(),
+        attempts: 1,
+        last_status: Some(500),
+        last_error: Some("simulated failure".into()),
+        delivered: false,
+        next_attempt_at: Some("2020-01-01T00:00:00Z".into()),
+        dead_lettered: false,
+    });
+    fixture.collab = collab.clone();
+    *fixture.store.collab.lock().unwrap() = Some(collab);
+    fixture
+}
+
+#[test]
+fn clustered_http_webhook_retry_reports_persistence_failure_and_reconciles() {
+    use ion_of_notes::webhooks::WebhookDelivery;
+
+    let fixture = fixture_with_pending_webhook_delivery();
+    let mut node = fixture.node("node-a");
+    let owner = login(&mut node, "owner@workspace.local", "cluster-secret");
+
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    let failed = node.handle(&v2(
+        &owner,
+        Method::Post,
+        "/api/v2/webhook_deliveries/retry",
+        None,
+    ));
+    assert_eq!(failed.status, 503, "{}", failed.body);
+    assert!(
+        failed.body.contains("service_unavailable"),
+        "failed persistence must not report success: {}",
+        failed.body
+    );
+    let stored = fixture.store.collab.lock().unwrap().clone().unwrap();
+    assert_eq!(
+        stored.webhook_deliveries[0].next_attempt_at.as_deref(),
+        Some("2020-01-01T00:00:00Z"),
+        "rejected retry leaves the durable schedule unchanged"
+    );
+    assert_eq!(
+        node.webhook_deliveries()[0].next_attempt_at.as_deref(),
+        Some("2020-01-01T00:00:00Z"),
+        "rejected retry restores the authoritative in-memory schedule"
+    );
+
+    fixture.store.fail_snapshots.store(false, Ordering::SeqCst);
+    let listed = node.handle(&v2(&owner, Method::Get, "/api/v2/webhook_deliveries", None));
+    assert_eq!(listed.status, 200, "{}", listed.body);
+    let deliveries: Vec<WebhookDelivery> = response_data(&listed);
+    assert_eq!(
+        deliveries[0].next_attempt_at.as_deref(),
+        Some("2020-01-01T00:00:00Z")
+    );
+
+    let accepted = node.handle(&v2(
+        &owner,
+        Method::Post,
+        "/api/v2/webhook_deliveries/retry",
+        None,
+    ));
+    assert_eq!(accepted.status, 200, "{}", accepted.body);
+    let deliveries: Vec<WebhookDelivery> = response_data(&accepted);
+    let accepted_at = deliveries[0].next_attempt_at.clone();
+    assert_ne!(accepted_at.as_deref(), Some("2020-01-01T00:00:00Z"));
+    let stored = fixture.store.collab.lock().unwrap().clone().unwrap();
+    assert_eq!(stored.webhook_deliveries[0].next_attempt_at, accepted_at);
+
+    // Reopening a fresh node preserves the accepted retry from shared storage.
+    let mut restarted = fixture.node("node-b");
+    let listed = restarted.handle(&v2(&owner, Method::Get, "/api/v2/webhook_deliveries", None));
+    assert_eq!(listed.status, 200, "{}", listed.body);
+    let deliveries: Vec<WebhookDelivery> = response_data(&listed);
+    assert_eq!(deliveries[0].next_attempt_at, accepted_at);
+}
+
+#[test]
+fn clustered_http_webhook_retry_reconciles_uncertain_commit_acknowledgment() {
+    use ion_of_notes::webhooks::WebhookDelivery;
+
+    let fixture = fixture_with_pending_webhook_delivery();
+    let mut node = fixture.node("node-a");
+    let owner = login(&mut node, "owner@workspace.local", "cluster-secret");
+    fixture
+        .store
+        .fail_after_commit
+        .store(true, Ordering::SeqCst);
+
+    let response = node.handle(&v2(
+        &owner,
+        Method::Post,
+        "/api/v2/webhook_deliveries/retry",
+        None,
+    ));
+    assert_eq!(
+        response.status, 200,
+        "reconciled committed retry must report success: {}",
+        response.body
+    );
+    let deliveries: Vec<WebhookDelivery> = response_data(&response);
+    let committed_at = deliveries[0].next_attempt_at.clone();
+    assert_ne!(committed_at.as_deref(), Some("2020-01-01T00:00:00Z"));
+    let stored = fixture.store.collab.lock().unwrap().clone().unwrap();
+    assert_eq!(stored.webhook_deliveries[0].next_attempt_at, committed_at);
+    assert_eq!(
+        node.webhook_deliveries()[0].next_attempt_at,
+        committed_at,
+        "uncertain acknowledgment reconciles in-memory state with the committed store"
+    );
+
+    let listed = node.handle(&v2(&owner, Method::Get, "/api/v2/webhook_deliveries", None));
+    assert_eq!(listed.status, 200, "{}", listed.body);
+    let deliveries: Vec<WebhookDelivery> = response_data(&listed);
+    assert_eq!(deliveries[0].next_attempt_at, committed_at);
+}
+
 #[test]
 fn clustered_http_webhook_retry_updates_pending_deliveries() {
     use ion_of_notes::webhooks::WebhookDelivery;
