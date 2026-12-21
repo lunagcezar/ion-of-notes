@@ -113,18 +113,45 @@ impl PostgresSharedAdapters {
         let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         Self::advisory_lock(&mut transaction, workspace_id)?;
-        if let Some(id) = publication_id
-            && let Some(row) = transaction
+        if let Some(id) = publication_id {
+            if let Some(row) = transaction
                 .query_opt(
                     "SELECT seq FROM cluster_event_publications
                      WHERE workspace_id = $1 AND publication_id = $2",
                     &[&workspace_id, &id],
                 )
                 .map_err(io::Error::other)?
-        {
-            let seq = from_i64(row.get(0));
-            transaction.commit().map_err(io::Error::other)?;
-            return Ok(seq);
+            {
+                let seq = from_i64(row.get(0));
+                transaction.commit().map_err(io::Error::other)?;
+                return Ok(seq);
+            }
+            // A schema-v7 node can still publish after this node applied
+            // schema v8/v9. Recover the retained event's original sequence
+            // and record its identity instead of attempting a duplicate insert
+            // that would violate cluster_events(workspace_id, publication_id)
+            // (spec 485).
+            if let Some(row) = transaction
+                .query_opt(
+                    "SELECT seq FROM cluster_events
+                     WHERE workspace_id = $1 AND publication_id = $2",
+                    &[&workspace_id, &id],
+                )
+                .map_err(io::Error::other)?
+            {
+                let seq = from_i64(row.get(0));
+                transaction
+                    .execute(
+                        "INSERT INTO cluster_event_publications
+                            (workspace_id, publication_id, seq)
+                         VALUES ($1, $2, $3)
+                         ON CONFLICT (workspace_id, publication_id) DO NOTHING",
+                        &[&workspace_id, &id, &to_i64(seq)],
+                    )
+                    .map_err(io::Error::other)?;
+                transaction.commit().map_err(io::Error::other)?;
+                return Ok(seq);
+            }
         }
         let seq = from_i64(
             transaction

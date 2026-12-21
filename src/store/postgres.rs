@@ -112,7 +112,7 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 8i32;
+    let latest = 9i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -302,6 +302,32 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
                 "INSERT INTO schema_migrations (version, description, applied_at)
                  VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
                 &[&8i32, &"durable cluster publication identities", &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 9 {
+        // Backfill identities for events published by schema-v7 nodes. A newer
+        // node also discovers later legacy rows at publish time, so a rolling
+        // mixed-version upgrade cannot leave a pending publication blocked by
+        // the cluster_events unique constraint (spec 485).
+        transaction
+            .batch_execute(
+                "INSERT INTO cluster_event_publications (workspace_id, publication_id, seq)
+                 SELECT workspace_id, publication_id, seq
+                 FROM cluster_events
+                 WHERE publication_id IS NOT NULL
+                 ON CONFLICT (workspace_id, publication_id) DO NOTHING",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[
+                    &9i32,
+                    &"backfill legacy cluster publication identities",
+                    &now_iso(),
+                ],
             )
             .map_err(io::Error::other)?;
     }

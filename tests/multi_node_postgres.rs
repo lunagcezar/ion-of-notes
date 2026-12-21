@@ -673,7 +673,7 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 8);
+    assert_eq!(version, 9);
     let identities: i64 = client
         .query_one(
             "SELECT COUNT(*) FROM information_schema.tables
@@ -1399,4 +1399,191 @@ fn postgres_concurrent_initialization_converges_on_one_snapshot() {
         stored.collaboration.members[0].name,
         winner.1.members[0].name
     );
+}
+
+#[test]
+fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let workspace = Workspace::seed("legacy publications");
+    let collab = CollabState::new();
+    let owner = collab.members[0].clone();
+    let workspace_id = workspace.settings.id.clone();
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    setup
+        .upsert_account(&Account {
+            id: format!("account-{}", owner.id),
+            member_id: owner.id.clone(),
+            email: owner.email.clone(),
+            password_hash: hash_password("cluster-secret").unwrap(),
+            created_at: now_iso(),
+        })
+        .unwrap();
+    drop(setup);
+
+    let legacy_event = access_event("node-v7", "legacy pending publication");
+    let legacy_json = serde_json::to_string(&legacy_event).unwrap();
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    // Recreate the pre-v8 schema shape: the v6/v7 node published the event
+    // and left its durable pending-publication row after an acknowledgement
+    // failure, but no publication identity table exists yet.
+    client
+        .batch_execute("DROP TABLE cluster_event_publications")
+        .unwrap();
+    client
+        .execute(
+            "DELETE FROM schema_migrations WHERE version IN (8, 9)",
+            &[],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_event_sequences (workspace_id, last_seq)
+             VALUES ($1, 1)
+             ON CONFLICT (workspace_id) DO UPDATE SET last_seq = 1",
+            &[&workspace_id],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_events (workspace_id, seq, publication_id, event_json)
+             VALUES ($1, 1, $2, $3)",
+            &[&workspace_id, &"legacy-publication", &legacy_json],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[&workspace_id, &"legacy-publication", &legacy_json],
+        )
+        .unwrap();
+
+    // A current node reopens the database, applies v8 then v9, and must
+    // backfill the retained publication identity.
+    let store = PostgresStore::open(&url).unwrap();
+    let version: i32 = client
+        .query_one("SELECT MAX(version) FROM schema_migrations", &[])
+        .unwrap()
+        .get(0);
+    assert_eq!(version, 9);
+    let mapped: i64 = client
+        .query_one(
+            "SELECT seq FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"legacy-publication"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(mapped, 1);
+
+    let mut node = build_named_node(&store, &workspace, &collab, "node-a");
+    let token = login(&mut node, &owner.email, "cluster-secret");
+    for _ in 0..2 {
+        let response = node.handle(&v1(&token, Method::Get, "/api/pages", None));
+        assert_eq!(response.status, 200, "{}", response.body);
+    }
+    let pending = store.pending_cluster_publications(&workspace_id, 10).unwrap();
+    assert!(pending.is_empty(), "legacy pending publication was not acknowledged");
+    let latest: i64 = client
+        .query_one(
+            "SELECT last_seq FROM cluster_event_sequences WHERE workspace_id = $1",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(latest, 1, "recovery must not allocate a new publication sequence");
+    let events: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_events
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"legacy-publication"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(events, 1, "recovery must not duplicate the retained event");
+
+    // A schema-v7 node can publish after this node installed schema v9: the
+    // new node discovers that retained publication record at retry time.
+    let late_event = access_event("node-v7", "late legacy publication");
+    let late_json = serde_json::to_string(&late_event).unwrap();
+    client
+        .execute(
+            "UPDATE cluster_event_sequences SET last_seq = 2 WHERE workspace_id = $1",
+            &[&workspace_id],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_events (workspace_id, seq, publication_id, event_json)
+             VALUES ($1, 2, $2, $3)",
+            &[&workspace_id, &"late-legacy", &late_json],
+        )
+        .unwrap();
+    let adapters = store.shared_adapters();
+    let record = ClusterPublication {
+        id: "late-legacy".into(),
+        event: late_event,
+    };
+    assert_eq!(
+        adapters.publish_record(&workspace_id, &record).unwrap(),
+        2,
+        "mixed-version publication retry must return its original sequence"
+    );
+    let latest: i64 = client
+        .query_one(
+            "SELECT last_seq FROM cluster_event_sequences WHERE workspace_id = $1",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(latest, 2);
+    let mapped: i64 = client
+        .query_one(
+            "SELECT seq FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"late-legacy"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(mapped, 2);
+
+    // Explicit recovery policy for a pending publication whose retained
+    // event was already evicted before migration: republish once and
+    // acknowledge it instead of blocking all future requests forever.
+    let evicted_event = access_event("node-v7", "evicted pending publication");
+    let evicted_json = serde_json::to_string(&evicted_event).unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[&workspace_id, &"evicted-legacy", &evicted_json],
+        )
+        .unwrap();
+    let response = node.handle(&v1(&token, Method::Get, "/api/pages", None));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let pending = store.pending_cluster_publications(&workspace_id, 10).unwrap();
+    assert!(pending.is_empty());
+    let latest: i64 = client
+        .query_one(
+            "SELECT last_seq FROM cluster_event_sequences WHERE workspace_id = $1",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(latest, 3);
+    let mapped: i64 = client
+        .query_one(
+            "SELECT seq FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"evicted-legacy"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(mapped, 3);
+
+    client.batch_execute(TRUNCATE).unwrap();
 }

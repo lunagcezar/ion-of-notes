@@ -543,6 +543,7 @@ reports so a build is not mistaken for a verified runtime):
 | [482](spec-482-required-external-integration-gates.md) | Required external integration gates | implemented | Explicit skip or failure when REQUIRE flags lack PostgreSQL/Redis configuration; CI/smoke wiring guarded |
 | [483](spec-483-incremental-postgres-pages.md) | Incremental PostgreSQL page and block writes | implemented | Only changed page/block rows upserted or deleted; unchanged timestamps verified |
 | [484](spec-484-distributed-correctness-skill-and-ledger.md) | Distributed correctness skill, study guide and thirteenth-review ledger | implemented | New portable skill, deep-review rule, study-guide chapter and complete R13 ledger |
+| [485](spec-485-legacy-publication-identity-recovery.md) | Recover legacy and mixed-version PostgreSQL publication identities | implemented | Schema v9 backfill + runtime discovery; server request recovery and evicted-event policy tests |
 
 ## 3. Work status
 
