@@ -430,6 +430,16 @@ workspace snapshot, collaboration state, publication and optional outcome
 commit together; local node documents are caches loaded from this table
 (ADR-025, spec-461).
 
+PostgreSQL schema migration v6 adds the shared multi-node tables:
+`cluster_workspace_leases` (workspace owner, fencing token, expiry and mirrored
+revision), `cluster_worker_leases` (job owner, generation and expiry),
+`cluster_event_sequences` (per-workspace last sequence),
+`cluster_events` (retained ordered event payloads with nullable unique
+publication id) and `cluster_content_objects` (workspace-scoped upload bytes).
+Multi-node startup can instead place upload bytes in a shared filesystem
+directory through `ION_OF_NOTES_SHARED_CONTENT_DIR`; the database still stores
+the upload metadata and workspace records (spec-472).
+
 `CollabState.membership_recoveries` stores durable cross-store reconciliation
 records for membership removal, orphan account reassignment and old-session
 cleanup (`MembershipRecovery`). They serialize with the collaboration document

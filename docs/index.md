@@ -23,9 +23,9 @@ toolchain, release evidence and spec history stay here.
 | Reviewing quality | [Open findings](review-response.md#twelfth-review) → `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
 | Working on visuals | `docs/ui-guidelines.md` → the relevant spec; review the pictures supplied with the task prompt |
 
-## Current status (2026-12-20)
+## Current status (2026-12-21)
 
-- **Specs:** `spec-001` .. `spec-471` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-473` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -45,7 +45,10 @@ toolchain, release evidence and spec history stay here.
   defines the independent multi-node operational verification plan with
   readiness gates left pending. Spec 471 records passing external
   PostgreSQL/Redis, Docker backup/restore and Android emulator smoke runs.
-  Specs 347–455 cover provider-neutral email, password reset,
+  Specs 472-473 add production PostgreSQL shared coordination adapters and
+  multi-node startup wiring plus the passing independent two-container
+  rehearsal and readiness evidence.
+  Specs 347-455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
   history, crash recovery, scheduled benchmarks, incremental JSON history,
@@ -110,8 +113,11 @@ toolchain, release evidence and spec history stay here.
   session/access invalidation, verified by a two-node HTTP/WebSocket harness.
   [ADR-024](adr-024-authoritative-mutation-and-delivery.md) defines durable
   document mutation acceptance and the distributed delivery contract.
-  Production PostgreSQL/Redis cluster adapters and container rehearsal remain
-  pending; see [multi-node operations](multi-node.md).
+  Production PostgreSQL shared adapters and startup wiring (spec 472) are
+  **Runtime verified** and **Operationally verified** by the independent
+  two-container rehearsal in `scripts/smoke-multi-node.ps1` (spec 473),
+  including backup/restore, outages and same-schema rolling replacement; see
+  [multi-node operations](multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
   ordered background catalog and workspace operations, delayed/stopped-worker
   recovery views, explicit session ownership and the separated `ui/transition`

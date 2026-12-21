@@ -41,37 +41,74 @@ pub(super) async fn media_blob(
         client_ip: None,
     };
     let media = {
-        let guard = state.server.lock_or_log();
-        let has_header = auth_request.header(crate::server::AUTH_HEADER).is_some();
-        let connection = if !has_header && let Some(ticket) = query.get("ticket") {
-            match guard.redeem_media_ticket(ticket, &id) {
-                Some(connection) => connection,
-                None => return plain_error(StatusCode::UNAUTHORIZED, "invalid or expired ticket"),
-            }
-        } else {
-            match guard.authenticate_local_or_session(&auth_request) {
-                Ok(connection) => connection,
-                Err(error) => {
-                    return plain_error(
-                        StatusCode::from_u16(error.status()).unwrap_or(StatusCode::UNAUTHORIZED),
-                        error.message(),
-                    );
+        let server = Arc::clone(&state.server);
+        let auth_request = auth_request.clone();
+        let ticket = query.get("ticket").cloned();
+        let media_id = id.clone();
+        let resolved = tokio::task::spawn_blocking(move || {
+            let guard = server.lock_or_log();
+            let has_header = auth_request.header(crate::server::AUTH_HEADER).is_some();
+            let connection = if !has_header && let Some(ticket) = ticket {
+                match guard.redeem_media_ticket(&ticket, &media_id) {
+                    Some(connection) => connection,
+                    None => {
+                        return Err(plain_error(
+                            StatusCode::UNAUTHORIZED,
+                            "invalid or expired ticket",
+                        ));
+                    }
                 }
-            }
-        };
-        match guard.authorized_video_media(&connection, &id) {
-            Ok(media) => media,
-            Err((status, message)) => {
-                return plain_error(
+            } else {
+                match guard.authenticate_local_or_session(&auth_request) {
+                    Ok(connection) => connection,
+                    Err(error) => {
+                        return Err(plain_error(
+                            StatusCode::from_u16(error.status())
+                                .unwrap_or(StatusCode::UNAUTHORIZED),
+                            error.message(),
+                        ));
+                    }
+                }
+            };
+            match guard.authorized_video_media(&connection, &media_id) {
+                Ok(media) => Ok(media),
+                Err((status, message)) => Err(plain_error(
                     StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN),
                     message,
+                )),
+            }
+        })
+        .await;
+        match resolved {
+            Ok(Ok(media)) => media,
+            Ok(Err(response)) => return response,
+            Err(error) => {
+                tracing::error!(%error, "media resolution task failed");
+                return plain_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "the request could not be completed",
                 );
             }
         }
     };
     let mime = media.content_type.clone();
     let filename = media.filename.clone();
-    let total = match media.total_len() {
+    let (media, total) = match tokio::task::spawn_blocking(move || {
+        let total = media.total_len();
+        (media, total)
+    })
+    .await
+    {
+        Ok(pair) => pair,
+        Err(error) => {
+            tracing::error!(%error, "media metadata task failed");
+            return plain_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "the request could not be completed",
+            );
+        }
+    };
+    let total = match total {
         Ok(total) => total,
         Err(error) => return media_read_error(error),
     };

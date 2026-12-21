@@ -27,25 +27,35 @@ pub(super) async fn ws_handler(
         .get("since")
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(0);
-    let (connection, hub, backlog, seq, member_name, reset_required) = {
-        let mut server = state.server.lock_or_log();
+    let server = Arc::clone(&state.server);
+    let requested_workspace = workspace_id.clone();
+    let token_for_task = token.clone();
+    let ticket_for_task = ticket.clone();
+    let prepared = tokio::task::spawn_blocking(move || -> Result<_, Response> {
+        let mut server = server.lock_or_log();
         if server.has_cluster()
             && let Err(error) = server
                 .sync_cluster_state()
                 .and_then(|()| server.require_current_cluster_events())
         {
-            return plain_error(StatusCode::SERVICE_UNAVAILABLE, &error.to_string());
+            return Err(plain_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &error.to_string(),
+            ));
         }
-        if server.workspace.settings.id != workspace_id {
-            return plain_error(StatusCode::NOT_FOUND, "workspace not found");
+        if server.workspace.settings.id != requested_workspace {
+            return Err(plain_error(StatusCode::NOT_FOUND, "workspace not found"));
         }
-        let connection = match (token.as_deref(), ticket.as_deref()) {
+        let connection = match (token_for_task.as_deref(), ticket_for_task.as_deref()) {
             (Some(token), _) => server.connection_for_token(token),
-            (None, Some(ticket)) => server.redeem_realtime_ticket(ticket, &workspace_id),
+            (None, Some(ticket)) => server.redeem_realtime_ticket(ticket, &requested_workspace),
             _ => None,
         };
         let Some(connection) = connection else {
-            return plain_error(StatusCode::UNAUTHORIZED, "invalid token or ticket");
+            return Err(plain_error(
+                StatusCode::UNAUTHORIZED,
+                "invalid token or ticket",
+            ));
         };
         let member_name = server
             .collab
@@ -69,14 +79,26 @@ pub(super) async fn ws_handler(
             .front()
             .is_some_and(|change| since.saturating_add(1) < change.seq);
         let backlog = if reset_required { Vec::new() } else { backlog };
-        (
+        Ok((
             connection,
             server.realtime(),
             backlog,
             seq,
             member_name,
             reset_required,
-        )
+        ))
+    })
+    .await;
+    let (connection, hub, backlog, seq, member_name, reset_required) = match prepared {
+        Ok(Ok(prepared)) => prepared,
+        Ok(Err(response)) => return response,
+        Err(error) => {
+            tracing::error!(%error, "websocket handshake task failed");
+            return plain_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "the request could not be completed",
+            );
+        }
     };
     let ws = ws
         .max_message_size(MAX_WS_MESSAGE_BYTES)
@@ -143,7 +165,7 @@ async fn websocket_session(
         tokio::select! {
             event = receiver.recv() => match event {
                 Ok(message) => {
-                    if !refresh_connection(&server, &mut connection) {
+                    if !refresh_connection(&server, &mut connection).await {
                         break;
                     }
                     let Some(message) = message_visible(&server, &connection, message).await else {
@@ -169,7 +191,7 @@ async fn websocket_session(
                 Err(_) => break,
                 Ok(incoming) => match incoming {
                 Some(Ok(Message::Text(text))) => {
-                    if !refresh_connection(&server, &mut connection) {
+                    if !refresh_connection(&server, &mut connection).await {
                         break;
                     }
                     if !budget.allow(std::time::Instant::now()) {
@@ -255,28 +277,47 @@ async fn websocket_session(
         }
     }
     hub.leave(&session_id);
-    server.lock_or_log().publish_presence_left(&session_id);
+    let presence_server = Arc::clone(&server);
+    let presence_session = session_id.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        presence_server
+            .lock_or_log()
+            .publish_presence_left(&presence_session);
+    })
+    .await;
 }
 
 /// Pull cross-node events/state and re-resolve this socket's connection so
 /// capability changes (for example Member demoted to Guest) and revocations
 /// apply to existing sockets immediately. Event-bus failures fail closed.
-fn refresh_connection(server: &Arc<Mutex<WorkspaceServer>>, connection: &mut Connection) -> bool {
+async fn refresh_connection(
+    server: &Arc<Mutex<WorkspaceServer>>,
+    connection: &mut Connection,
+) -> bool {
     let token = connection.token.clone();
-    let mut guard = server.lock_or_log();
-    if guard.has_cluster()
-        && guard
-            .require_current_cluster_events()
-            .and_then(|()| guard.sync_cluster_state())
-            .is_err()
-    {
-        return false;
+    let shared = Arc::clone(server);
+    let current = tokio::task::spawn_blocking(move || {
+        let mut guard = shared.lock_or_log();
+        if guard.has_cluster()
+            && guard
+                .require_current_cluster_events()
+                .and_then(|()| guard.sync_cluster_state())
+                .is_err()
+        {
+            return None;
+        }
+        guard.connection_for_token(&token)
+    })
+    .await
+    .ok()
+    .flatten();
+    match current {
+        Some(current) => {
+            *connection = current;
+            true
+        }
+        None => false,
     }
-    let Some(current) = guard.connection_for_token(&token) else {
-        return false;
-    };
-    *connection = current;
-    true
 }
 
 async fn send_json(socket: &mut WebSocket, message: &ServerMessage) -> bool {
@@ -391,50 +432,60 @@ async fn message_visible(
     connection: &Connection,
     message: ServerMessage,
 ) -> Option<ServerMessage> {
-    let page_id = match &message {
-        ServerMessage::CommentCreated { actor, page_id, .. } => {
-            let guard = server.lock_or_log();
-            return (actor != &connection.member_id && guard.can_read_page(connection, page_id))
+    let shared = Arc::clone(server);
+    let connection = connection.clone();
+    tokio::task::spawn_blocking(move || {
+        let visible =
+            |guard: &WorkspaceServer, page_id: &str| guard.change_visible(&connection, page_id);
+        let page_id = match &message {
+            ServerMessage::CommentCreated { actor, page_id, .. } => {
+                let guard = shared.lock_or_log();
+                return (actor != &connection.member_id
+                    && guard.can_read_page(&connection, page_id))
                 .then_some(message);
-        }
-        ServerMessage::Change { change } => Some(change.page_id.as_str()),
-        ServerMessage::CrdtUpdate { page_id, .. } | ServerMessage::CrdtSync { page_id, .. } => {
-            Some(page_id.as_str())
-        }
-        ServerMessage::Awareness { .. } => {
-            let guard = server.lock_or_log();
-            let ServerMessage::Awareness { members } = message else {
-                return None;
-            };
-            let members: Vec<_> = members
-                .into_iter()
-                .filter(|awareness| guard.can_read_page(connection, &awareness.page_id))
-                .collect();
-            return (!members.is_empty()).then_some(ServerMessage::Awareness { members });
-        }
-        ServerMessage::AwarenessDelta { .. } => {
-            let guard = server.lock_or_log();
-            let ServerMessage::AwarenessDelta { updated, removed } = message else {
-                return None;
-            };
-            let updated: Vec<_> = updated
-                .into_iter()
-                .filter(|awareness| guard.can_read_page(connection, &awareness.page_id))
-                .collect();
-            return (!updated.is_empty() || !removed.is_empty())
-                .then_some(ServerMessage::AwarenessDelta { updated, removed });
-        }
-        ServerMessage::Ready { .. }
-        | ServerMessage::Resync { .. }
-        | ServerMessage::Presence { .. }
-        | ServerMessage::Pong
-        | ServerMessage::Error { .. } => return Some(message),
-    };
-    let Some(page_id) = page_id else {
-        return Some(message);
-    };
-    let guard = server.lock_or_log();
-    guard.change_visible(connection, page_id).then_some(message)
+            }
+            ServerMessage::Change { change } => Some(change.page_id.as_str()),
+            ServerMessage::CrdtUpdate { page_id, .. } | ServerMessage::CrdtSync { page_id, .. } => {
+                Some(page_id.as_str())
+            }
+            ServerMessage::Awareness { .. } => {
+                let guard = shared.lock_or_log();
+                let ServerMessage::Awareness { members } = message else {
+                    return None;
+                };
+                let members: Vec<_> = members
+                    .into_iter()
+                    .filter(|awareness| guard.can_read_page(&connection, &awareness.page_id))
+                    .collect();
+                return (!members.is_empty()).then_some(ServerMessage::Awareness { members });
+            }
+            ServerMessage::AwarenessDelta { .. } => {
+                let guard = shared.lock_or_log();
+                let ServerMessage::AwarenessDelta { updated, removed } = message else {
+                    return None;
+                };
+                let updated: Vec<_> = updated
+                    .into_iter()
+                    .filter(|awareness| guard.can_read_page(&connection, &awareness.page_id))
+                    .collect();
+                return (!updated.is_empty() || !removed.is_empty())
+                    .then_some(ServerMessage::AwarenessDelta { updated, removed });
+            }
+            ServerMessage::Ready { .. }
+            | ServerMessage::Resync { .. }
+            | ServerMessage::Presence { .. }
+            | ServerMessage::Pong
+            | ServerMessage::Error { .. } => return Some(message),
+        };
+        let Some(page_id) = page_id else {
+            return Some(message);
+        };
+        let guard = shared.lock_or_log();
+        visible(&guard, page_id).then_some(message)
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Validate one awareness update against the authenticated session and the
@@ -444,32 +495,39 @@ async fn validate_awareness(
     connection: &Connection,
     awareness: &Awareness,
 ) -> Result<(), String> {
-    let guard = server.lock_or_log();
-    if !guard.can_read_page(connection, &awareness.page_id) {
-        return Err("read access to this page is not allowed".to_string());
-    }
-    if guard.workspace.page(&awareness.page_id).is_none() {
-        return Err("page not found".to_string());
-    }
-    if guard
-        .workspace
-        .page_id_for_block(&awareness.block_id)
-        .as_deref()
-        != Some(awareness.page_id.as_str())
-    {
-        return Err("block does not belong to the page".to_string());
-    }
-    let Some(block) = guard.workspace.block(&awareness.block_id) else {
-        return Err("block not found".to_string());
-    };
-    let length = block.text.chars().count();
-    if awareness.index > length {
-        return Err("cursor index is outside the block".to_string());
-    }
-    if let Some(end) = awareness.selection_end
-        && end > length
-    {
-        return Err("selection end is outside the block".to_string());
-    }
-    Ok(())
+    let shared = Arc::clone(server);
+    let connection = connection.clone();
+    let awareness = awareness.clone();
+    tokio::task::spawn_blocking(move || {
+        let guard = shared.lock_or_log();
+        if !guard.can_read_page(&connection, &awareness.page_id) {
+            return Err("read access to this page is not allowed".to_string());
+        }
+        if guard.workspace.page(&awareness.page_id).is_none() {
+            return Err("page not found".to_string());
+        }
+        if guard
+            .workspace
+            .page_id_for_block(&awareness.block_id)
+            .as_deref()
+            != Some(awareness.page_id.as_str())
+        {
+            return Err("block does not belong to the page".to_string());
+        }
+        let Some(block) = guard.workspace.block(&awareness.block_id) else {
+            return Err("block not found".to_string());
+        };
+        let length = block.text.chars().count();
+        if awareness.index > length {
+            return Err("cursor index is outside the block".to_string());
+        }
+        if let Some(end) = awareness.selection_end
+            && end > length
+        {
+            return Err("selection end is outside the block".to_string());
+        }
+        Ok(())
+    })
+    .await
+    .unwrap_or_else(|error| Err(format!("awareness validation failed: {error}")))
 }

@@ -13,6 +13,11 @@ pub trait ContentStore: Send + Sync {
     fn delete(&self, workspace_id: &str, upload_id: &str) -> io::Result<()>;
     fn list(&self, workspace_id: &str) -> io::Result<Vec<String>>;
 
+    /// Readiness probe for a shared content backend.
+    fn health(&self) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Read at most `len` bytes starting at `offset` without materializing the
     /// complete object in adapters that can seek or slice (spec 465).
     fn read_range(
@@ -138,6 +143,10 @@ impl LocalContentStore {
 }
 
 impl ContentStore for LocalContentStore {
+    fn health(&self) -> io::Result<()> {
+        crate::store::validate_writable_directory(&self.root)
+    }
+
     fn put(&self, workspace_id: &str, upload_id: &str, bytes: &[u8]) -> io::Result<()> {
         validate_id(upload_id)?;
         let dir = self.workspace_dir(workspace_id)?;
@@ -225,7 +234,7 @@ impl ContentStore for LocalContentStore {
     }
 }
 
-fn validate_id(id: &str) -> io::Result<()> {
+pub(crate) fn validate_id(id: &str) -> io::Result<()> {
     if id.is_empty() || id.contains(['/', '\\', '\0']) || id.contains("..") {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -235,7 +244,7 @@ fn validate_id(id: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn validate_workspace_id(id: &str) -> io::Result<()> {
+pub(crate) fn validate_workspace_id(id: &str) -> io::Result<()> {
     if id.is_empty() || id.contains(['/', '\\', '\0']) || id.contains("..") {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

@@ -11,6 +11,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 type Factory<T> = Box<dyn Fn() -> io::Result<T> + Send + Sync>;
+type Validator<T> = Box<dyn Fn(&T) -> bool + Send + Sync>;
 
 struct State<T> {
     idle: Vec<T>,
@@ -22,6 +23,7 @@ pub struct Pool<T> {
     state: Mutex<State<T>>,
     ready: Condvar,
     factory: Factory<T>,
+    validator: Option<Validator<T>>,
     max: usize,
     timeout: Duration,
 }
@@ -38,6 +40,21 @@ impl<T> Pool<T> {
     where
         F: Fn() -> io::Result<T> + Send + Sync + 'static,
     {
+        Self::with_validator(max, timeout, factory, |_| true)
+    }
+
+    /// Build a pool that discards idle or returned connections the validator
+    /// rejects (for example after a database restart closed the socket).
+    pub fn with_validator<F, V>(
+        max: usize,
+        timeout: Duration,
+        factory: F,
+        validator: V,
+    ) -> Arc<Self>
+    where
+        F: Fn() -> io::Result<T> + Send + Sync + 'static,
+        V: Fn(&T) -> bool + Send + Sync + 'static,
+    {
         Arc::new(Self {
             state: Mutex::new(State {
                 idle: Vec::new(),
@@ -45,13 +62,15 @@ impl<T> Pool<T> {
             }),
             ready: Condvar::new(),
             factory: Box::new(factory),
+            validator: Some(Box::new(validator)),
             max: max.max(1),
             timeout,
         })
     }
 
     /// Check out a value, creating one if below the cap or waiting for a
-    /// returned value until the acquire timeout.
+    /// returned value until the acquire timeout. Invalid idle connections are
+    /// discarded before a new one is created.
     pub fn checkout(&self) -> io::Result<Pooled<'_, T>> {
         let deadline = Instant::now() + self.timeout;
         let mut state = self
@@ -59,11 +78,18 @@ impl<T> Pool<T> {
             .lock()
             .map_err(|_| io::Error::other("connection pool poisoned"))?;
         loop {
-            if let Some(value) = state.idle.pop() {
-                return Ok(Pooled {
-                    pool: self,
-                    value: Some(value),
-                });
+            while let Some(value) = state.idle.pop() {
+                let valid = self
+                    .validator
+                    .as_ref()
+                    .is_none_or(|validate| validate(&value));
+                if valid {
+                    return Ok(Pooled {
+                        pool: self,
+                        value: Some(value),
+                    });
+                }
+                state.created = state.created.saturating_sub(1);
             }
             if state.created < self.max {
                 state.created += 1;
@@ -135,11 +161,20 @@ impl<T> DerefMut for Pooled<'_, T> {
 
 impl<T> Drop for Pooled<'_, T> {
     fn drop(&mut self) {
-        if let Some(value) = self.value.take()
-            && let Ok(mut state) = self.pool.state.lock()
-        {
-            state.idle.push(value);
-            self.pool.ready.notify_one();
+        if let Some(value) = self.value.take() {
+            let valid = self
+                .pool
+                .validator
+                .as_ref()
+                .is_none_or(|validate| validate(&value));
+            if let Ok(mut state) = self.pool.state.lock() {
+                if valid {
+                    state.idle.push(value);
+                } else {
+                    state.created = state.created.saturating_sub(1);
+                }
+                self.pool.ready.notify_one();
+            }
         }
     }
 }

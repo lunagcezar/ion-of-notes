@@ -5,7 +5,7 @@
 //! in a small Lua script so the first hit always sets the TTL atomically.
 
 use crate::store::{RateLimitHit, RateLimitStore};
-use redis::Client;
+use redis::{Client, ConnectionLike};
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,9 +35,21 @@ impl RedisRateLimitStore {
             .filter(|value| (1..=64).contains(value))
             .unwrap_or(8);
         let factory_client = Arc::clone(&client);
-        let connection = crate::store::pool::Pool::new(max, Duration::from_secs(5), move || {
-            factory_client.get_connection().map_err(io::Error::other)
-        });
+        let connection = crate::store::pool::Pool::with_validator(
+            max,
+            Duration::from_secs(5),
+            move || {
+                let connection = factory_client.get_connection().map_err(io::Error::other)?;
+                connection
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .map_err(io::Error::other)?;
+                connection
+                    .set_write_timeout(Some(Duration::from_secs(5)))
+                    .map_err(io::Error::other)?;
+                Ok(connection)
+            },
+            |connection| connection.is_open(),
+        );
         {
             let _connection = connection.checkout()?;
         }
@@ -76,6 +88,20 @@ impl RateLimitStore for RedisRateLimitStore {
                 allowed: true,
                 retry_after: 0,
             })
+        }
+    }
+
+    fn health(&self) -> io::Result<()> {
+        let mut connection = self.connection()?;
+        let reply: String = redis::cmd("PING")
+            .query(&mut *connection)
+            .map_err(io::Error::other)?;
+        if reply == "PONG" {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "unexpected Redis PING reply: {reply}"
+            )))
         }
     }
 }

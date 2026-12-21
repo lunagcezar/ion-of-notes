@@ -28,6 +28,21 @@ impl WorkspaceLease {
         &self.workspace_id
     }
 
+    #[cfg(feature = "postgres")]
+    pub(crate) fn new(
+        workspace_id: String,
+        node_id: String,
+        revision: u64,
+        release: impl FnOnce() + Send + 'static,
+    ) -> Self {
+        Self {
+            release: Some(Box::new(release)),
+            workspace_id,
+            node_id,
+            revision,
+        }
+    }
+
     pub fn node_id(&self) -> &str {
         &self.node_id
     }

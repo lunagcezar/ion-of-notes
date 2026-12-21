@@ -111,7 +111,7 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 5i32;
+    let latest = 6i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -215,6 +215,50 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
             )
             .map_err(io::Error::other)?;
     }
+    if current < 6 {
+        transaction
+            .batch_execute(
+                "CREATE TABLE IF NOT EXISTS cluster_workspace_leases (
+                    workspace_id TEXT PRIMARY KEY,
+                    owner TEXT NOT NULL,
+                    token TEXT NOT NULL DEFAULT '',
+                    expires_at_ms BIGINT NOT NULL,
+                    revision BIGINT NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS cluster_worker_leases (
+                    job_id TEXT PRIMARY KEY,
+                    owner TEXT NOT NULL,
+                    generation BIGINT NOT NULL,
+                    expires_at_ms BIGINT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS cluster_event_sequences (
+                    workspace_id TEXT PRIMARY KEY,
+                    last_seq BIGINT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS cluster_events (
+                    workspace_id TEXT NOT NULL,
+                    seq BIGINT NOT NULL,
+                    publication_id TEXT,
+                    event_json TEXT NOT NULL,
+                    PRIMARY KEY (workspace_id, seq),
+                    UNIQUE (workspace_id, publication_id)
+                );
+                CREATE TABLE IF NOT EXISTS cluster_content_objects (
+                    workspace_id TEXT NOT NULL,
+                    upload_id TEXT NOT NULL,
+                    bytes BYTEA NOT NULL,
+                    PRIMARY KEY (workspace_id, upload_id)
+                )",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[&6i32, &"cluster shared coordination adapters", &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
     transaction.commit().map_err(io::Error::other)
 }
 
@@ -285,15 +329,41 @@ impl PostgresStore {
             .unwrap_or(8);
         let url = url.to_string();
         let factory_url = url.clone();
-        let pool = crate::store::pool::Pool::new(max, Duration::from_secs(5), move || {
-            Client::connect(&factory_url, NoTls).map_err(io::Error::other)
-        });
+        let pool = crate::store::pool::Pool::with_validator(
+            max,
+            Duration::from_secs(5),
+            move || {
+                let mut config = factory_url
+                    .parse::<postgres::Config>()
+                    .map_err(io::Error::other)?;
+                config.application_name("ion-of-notes");
+                if config.get_connect_timeout().is_none() {
+                    config.connect_timeout(Duration::from_secs(5));
+                }
+                if config.get_tcp_user_timeout().is_none() {
+                    config.tcp_user_timeout(Duration::from_secs(5));
+                }
+                config.connect(NoTls).map_err(io::Error::other)
+            },
+            |client| !client.is_closed(),
+        );
         {
             let mut client = pool.checkout()?;
             apply_postgres_migrations(&mut client)?;
         }
         let _ = url;
         Ok(Self { pool })
+    }
+
+    /// Shared connection pool for cluster coordination adapters.
+    pub(crate) fn pool(&self) -> Arc<crate::store::pool::Pool<Client>> {
+        Arc::clone(&self.pool)
+    }
+
+    /// Shared coordination adapters backed by the same PostgreSQL pool.
+    #[cfg(feature = "postgres")]
+    pub fn shared_adapters(&self) -> crate::cluster::PostgresSharedAdapters {
+        crate::cluster::PostgresSharedAdapters::from_store(self)
     }
 
     /// Load the workspace snapshot, if present.

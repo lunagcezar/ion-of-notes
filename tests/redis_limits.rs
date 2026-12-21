@@ -13,6 +13,7 @@ fn redis_rate_limit_when_configured() {
         return;
     };
     let store = RedisRateLimitStore::open(&url).expect("redis");
+    store.health().expect("redis health");
     let key = format!("test-{}", uuid::Uuid::new_v4());
     let window = 60u64;
     let now = 1_000u64;

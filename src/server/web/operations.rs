@@ -12,7 +12,10 @@ pub(super) async fn health() -> Response {
 /// Readiness probe: the process is up, the router is serving and upload
 /// storage is writable and inside the configured data root.
 pub(super) async fn ready(State(state): State<AppState>) -> Response {
-    let storage = { state.server.lock_or_log().validate_upload_storage() };
+    let server = Arc::clone(&state.server);
+    let storage = tokio::task::spawn_blocking(move || server.lock_or_log().validate_readiness())
+        .await
+        .unwrap_or_else(|error| Err(std::io::Error::other(error)));
     let (status, body) = match storage {
         Ok(()) => (
             StatusCode::OK,
@@ -40,11 +43,12 @@ pub(super) async fn ready(State(state): State<AppState>) -> Response {
 pub(super) async fn metrics(State(state): State<AppState>) -> Response {
     let uptime = state.started.elapsed().as_secs();
     let requests = state.requests.load(Ordering::Relaxed);
-    let snapshot = {
-        let server = state.server.lock_or_log();
+    let server = Arc::clone(&state.server);
+    let snapshot = tokio::task::spawn_blocking(move || {
+        let server = server.lock_or_log();
         let stats = server.webhook_stats();
         let recovery = server.cluster_recovery_metrics();
-        Some((
+        (
             stats.pending,
             stats.dead_letters,
             stats.deliveries,
@@ -58,8 +62,10 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
             server.upload_quota_remaining(),
             server.async_persistence_failures(),
             recovery,
-        ))
-    };
+        )
+    })
+    .await
+    .ok();
     let (
         pending,
         dead_letters,

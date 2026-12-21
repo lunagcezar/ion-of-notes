@@ -24,7 +24,7 @@ fn postgres_roundtrip_when_configured() {
     let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
     client
         .batch_execute(
-            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents",
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents, cluster_workspace_leases, cluster_worker_leases, cluster_event_sequences, cluster_events, cluster_content_objects",
         )
         .expect("truncate");
     drop(client);
@@ -145,7 +145,7 @@ fn postgres_roundtrip_when_configured() {
     let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
     client
         .batch_execute(
-            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents",
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents, cluster_workspace_leases, cluster_worker_leases, cluster_event_sequences, cluster_events, cluster_content_objects",
         )
         .expect("truncate");
 }

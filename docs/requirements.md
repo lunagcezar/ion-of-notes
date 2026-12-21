@@ -611,6 +611,15 @@ capabilities) is implemented; the rest are planned.
   WebSocket CRDT update does not advance either document revision (spec-429).
   A malformed cluster CRDT event requires authoritative recovery through its
   sequence before later events can apply (spec-431).
+  Multi-node self-hosted mode requires PostgreSQL and Redis adapters plus
+  explicit shared media/realtime/worker declarations; startup wires shared
+  revision, worker, event and content adapters behind the existing ports
+  (content may use a configured shared directory or the PostgreSQL content
+  table), `/ready` probes those dependencies, and synchronous stores run on
+  blocking tasks in the async HTTP/WebSocket adapters (spec-472). The
+  two-node container rehearsal verifies startup validation, cross-node
+  auth/pages/CRDT/media, backup/restore, outage recovery and rolling node
+  replacement (spec-473).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server

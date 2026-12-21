@@ -217,6 +217,7 @@ src/
     events.rs   sequenced ClusterEventBus with bounded resume and subscriptions
     failure.rs   typed cluster failure phases and underlying causes
     mutations.rs   retry identities and durable cluster mutation outcomes
+    postgres.rs   PostgreSQL-backed shared lease, worker, event and content adapters
     publication.rs   ordered transient and durable publication delivery
     recovery.rs   pending history reset and successful completion
     mod.rs   ClusterWiring: shared coordination adapters attached to the server
@@ -537,6 +538,9 @@ tests/
   sqlite_store.rs  SQLite round-trip, accounts/sessions, JSON migration
   integration.rs   end-to-end client/server/store scenario
   deployment.rs    Docker/Compose/Caddy/build-profile drift tests
+  postgres_store.rs opt-in PostgreSQL workspace/collab/auth and cluster tables
+  redis_limits.rs  opt-in Redis shared rate limit and health
+  multi_node_postgres.rs opt-in PostgreSQL shared adapters and two-node server flow
   smoke.rs         real-listener HTTP smoke test
   workspace_import.rs  document import parsing and hierarchy tests
   visual_matrix.rs headless desktop layout and interaction regressions
@@ -999,8 +1003,9 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 | `cargo build --no-default-features`      | Build the core library without eframe/egui/wgpu |
 | `cargo build --release --no-default-features --bin ion-of-notes-server` | Build the headless server binary |
 | `cargo build --no-default-features --features postgres,redis` | Build the server with external stores |
-| `cargo test --no-default-features --features postgres,redis --test postgres_store --test redis_limits` | Opt-in PostgreSQL/Redis integration tests (need URLs) |
-| `pwsh -File scripts/smoke-external.ps1` | Starts disposable PostgreSQL/Redis containers, runs both opt-in tests, removes them |
+| `cargo test --no-default-features --features postgres,redis --test postgres_store --test redis_limits --test multi_node_postgres -- --test-threads=1` | Opt-in PostgreSQL/Redis integration tests (need URLs) |
+| `pwsh -File scripts/smoke-external.ps1` | Starts disposable PostgreSQL/Redis containers, runs adapter tests and external image `/ready` smoke |
+| `pwsh -File scripts/smoke-multi-node.ps1` | Two-node container rehearsal: startup validation, cross-node data/CRDT/media, backup/restore, outages and rolling replacement |
 | `cargo test --all-targets --no-default-features` | Core integration tests (337, no desktop stack) |
 | `cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot` | Desktop UI tests (87) |
 | `cargo test --all-targets`               | All default-feature tests (424; the core-only seam test is skipped) |

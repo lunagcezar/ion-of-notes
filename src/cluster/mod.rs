@@ -6,6 +6,8 @@ pub mod deployment;
 pub mod events;
 mod failure;
 mod mutations;
+#[cfg(feature = "postgres")]
+pub mod postgres;
 pub(crate) mod publication;
 mod recovery;
 pub mod revision;
@@ -23,6 +25,8 @@ pub use events::{
 };
 pub use failure::{ClusterDocument, ClusterFailure};
 pub use mutations::{ClusterMutationIdentity, ClusterMutationOutcome};
+#[cfg(feature = "postgres")]
+pub use postgres::PostgresSharedAdapters;
 pub use recovery::{RecoveryMetrics, ReseedOutcome};
 pub use revision::{InMemoryRevisionCoordinator, RevisionCoordinator, WorkspaceLease};
 pub use workers::{InMemoryWorkerCoordinator, JobLease, WorkerCoordinator};

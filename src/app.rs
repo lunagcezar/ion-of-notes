@@ -269,7 +269,7 @@ pub fn serve(addr: &str, database: Option<PathBuf>) -> io::Result<()> {
     let config = crate::cluster::deployment_from_env(&vars).map_err(invalid_configuration)?;
     let resolved = crate::cluster::resolve_runtime_backend(
         config.as_ref(),
-        crate::cluster::RuntimeFeatures::compiled(false),
+        crate::cluster::RuntimeFeatures::compiled(cfg!(feature = "postgres")),
         database.as_deref(),
         &vars,
     )
@@ -278,7 +278,20 @@ pub fn serve(addr: &str, database: Option<PathBuf>) -> io::Result<()> {
         crate::cluster::RuntimeDatabase::Postgres(url) => {
             #[cfg(feature = "postgres")]
             {
-                build_server_postgres(&url)?
+                match config
+                    .as_ref()
+                    .filter(|config| {
+                        config.mode == crate::cluster::DeploymentMode::MultiNodeSelfHosted
+                    })
+                    .and_then(|config| config.node_id.as_deref())
+                {
+                    Some(node_id) => build_server_postgres_clustered(
+                        &url,
+                        node_id,
+                        resolved.shared_content_dir.clone(),
+                    )?,
+                    None => build_server_postgres(&url)?,
+                }
             }
             #[cfg(not(feature = "postgres"))]
             {
@@ -300,8 +313,8 @@ pub fn serve(addr: &str, database: Option<PathBuf>) -> io::Result<()> {
         }
         crate::cluster::RuntimeDatabase::JsonFiles => build_server()?,
     };
-    server.validate_upload_storage()?;
     configure_redis(&mut server, resolved.redis_url.as_deref())?;
+    server.validate_readiness()?;
     crate::server::serve_axum(addr, server)
 }
 
@@ -320,9 +333,21 @@ fn invalid_configuration(errors: Vec<crate::cluster::DeploymentError>) -> io::Er
 /// database is empty.
 #[cfg(feature = "postgres")]
 pub fn build_server_postgres(url: &str) -> io::Result<WorkspaceServer> {
+    let (server, _) = build_server_postgres_store(url)?;
+    Ok(server)
+}
+
+#[cfg(feature = "postgres")]
+fn build_server_postgres_store(url: &str) -> io::Result<(WorkspaceServer, store::PostgresStore)> {
+    let postgres = store::PostgresStore::open(url)?;
+    let server = build_server_for_postgres(&postgres)?;
+    Ok((server, postgres))
+}
+
+#[cfg(feature = "postgres")]
+fn build_server_for_postgres(postgres: &store::PostgresStore) -> io::Result<WorkspaceServer> {
     use crate::store::SnapshotStore;
 
-    let postgres = store::PostgresStore::open(url)?;
     let workspace_path = store::data_path();
     let collab_path = store::collab_path();
     let collab = match postgres.load_collab()? {
@@ -337,7 +362,7 @@ pub fn build_server_postgres(url: &str) -> io::Result<WorkspaceServer> {
             workspace
         }
     };
-    seed_owner_account(&postgres, &collab, None)?;
+    seed_owner_account(postgres, &collab, None)?;
     let mut server = WorkspaceServer::with_stores_and_auth(
         workspace,
         collab,
@@ -345,7 +370,30 @@ pub fn build_server_postgres(url: &str) -> io::Result<WorkspaceServer> {
         postgres.clone(),
         postgres.clone(),
     );
-    server.use_cluster_document_store(postgres);
+    server.use_cluster_document_store(postgres.clone());
+    Ok(server)
+}
+
+/// Compose a multi-node PostgreSQL server with shared cluster coordination.
+#[cfg(feature = "postgres")]
+pub fn build_server_postgres_clustered(
+    url: &str,
+    node_id: &str,
+    shared_content_dir: Option<PathBuf>,
+) -> io::Result<WorkspaceServer> {
+    let (mut server, postgres) = build_server_postgres_store(url)?;
+    let shared = Arc::new(postgres.shared_adapters());
+    let content: Arc<dyn crate::cluster::ContentStore> = match shared_content_dir {
+        Some(directory) => Arc::new(crate::cluster::LocalContentStore::new(directory)),
+        None => shared.clone(),
+    };
+    server.attach_cluster(crate::cluster::ClusterWiring::new(
+        node_id,
+        shared.clone(),
+        content,
+        shared.clone(),
+        shared,
+    ));
     Ok(server)
 }
 

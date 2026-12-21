@@ -1,18 +1,14 @@
-# Multi-node operations guide (spec-408, ADR-023)
+# Multi-node operations
 
-**Deployment decision.** Use a single server for live editing until external
-PostgreSQL/Redis and multi-container rehearsal are completed. The in-process
-two-node harness now uses the authoritative persisted collaborative generation
-model in [ADR-025](adr-025-authoritative-collaborative-generations.md) and
-verifies missing-origin REST/CRDT replay without duplication or persistence of
-duplicated text (spec 461). Manual webhook retry persistence reporting now
-returns explicit failure/unconfirmed outcomes and reconciles uncertain
-acknowledgments (spec 462). The configuration below describes prerequisites for
-integration work.
+**Deployment decision.** Use a single server for most self-hosted installs.
+Multi-node self-hosted mode is implemented and verified by the container
+rehearsal in section 7 (specs 472-473): PostgreSQL 16, Redis 7 and a shared
+content path or PostgreSQL content table coordinate independent nodes. Keep
+the database, Redis and shared content snapshot aligned in backups.
 
 This guide records the supported deployment modes, the multi-node
-coordination contract, recovery procedure and honest readiness limits. Read it
-with `docs/adr-023-multi-node-consistency.md` and `docs/deployment.md`.
+coordination contract, recovery procedure and readiness limits. Read it with
+`docs/adr-023-multi-node-consistency.md` and `docs/deployment.md`.
 
 ## 1. Supported modes
 
@@ -20,15 +16,17 @@ with `docs/adr-023-multi-node-consistency.md` and `docs/deployment.md`.
 | --- | --- | --- | --- | --- | --- |
 | Local desktop | `local-desktop` | JSON files, SQLite (or local profile) | Local files | In-process | optional |
 | Single-node self-hosted | `single-node-self-hosted` | SQLite or PostgreSQL | Local files | In-process | optional |
-| Multi-node self-hosted | `multi-node-self-hosted` | PostgreSQL (required) | Shared object/content store (required) | Shared distribution and worker ownership (required) | non-empty unique `ION_OF_NOTES_NODE_ID` |
+| Multi-node self-hosted | `multi-node-self-hosted` | PostgreSQL (required) | Shared content store (required) | Shared distribution and worker ownership (required) | non-empty unique `ION_OF_NOTES_NODE_ID` |
 
 The API server validates these combinations at startup. Unknown modes/values
 and incomplete multi-node configurations fail with actionable errors; a
-multi-node mode without explicit shared `ClusterWiring` fails closed instead of
-silently using process-local coordination. In `local-desktop` mode, an explicit
-SQLite declaration requires `--database`, an explicit JSON declaration rejects
-`--database`, and the default environment-only local mode keeps the historical
-JSON-without-flag / SQLite-with-`--database` selection.
+multi-node mode without explicit shared `ClusterWiring`, compiled PostgreSQL
+and Redis adapters, a Redis URL or shared media/realtime/worker declarations
+fails closed instead of silently using process-local coordination. In
+`local-desktop` mode, an explicit SQLite declaration requires `--database`, an
+explicit JSON declaration rejects `--database`, and the default
+environment-only local mode keeps the historical JSON-without-flag /
+SQLite-with-`--database` selection.
 
 Relevant environment variables:
 
@@ -40,43 +38,60 @@ ION_OF_NOTES_MEDIA_BACKEND=shared
 ION_OF_NOTES_REALTIME_BACKEND=shared
 ION_OF_NOTES_WORKER_BACKEND=shared
 ION_OF_NOTES_POSTGRES_URL=postgres://user:pass@host/db
+ION_OF_NOTES_REDIS_URL=redis://redis:6379
+# Optional shared filesystem content mount; omit to use the PostgreSQL
+# cluster_content_objects table instead.
+ION_OF_NOTES_SHARED_CONTENT_DIR=/shared-content
+# Optional workspace lease lifetime (1000-300000 ms, default 60000).
+ION_OF_NOTES_CLUSTER_LEASE_TTL_MS=60000
 ```
+
+Each node must have its own writable `ION_OF_NOTES_DATA_DIR` for local staging
+and remembered-session files. `ION_OF_NOTES_SHARED_CONTENT_DIR` points at a
+directory mounted from shared storage visible to every node.
 
 ## 2. Coordination contract
 
-Attach a `ClusterWiring` to each `WorkspaceServer` with:
+`app::serve` attaches `ClusterWiring` to each `WorkspaceServer` in
+`multi-node-self-hosted` mode. Production shared adapters live in
+`src/cluster/postgres.rs` on the same PostgreSQL pool as the authoritative
+workspace, collaboration, session and CRDT document store. Deterministic
+in-memory adapters remain in `src/cluster/` for the two-node integration
+harness.
 
 - `RevisionCoordinator`: a timed exclusive lease per workspace and a mirror
   of the durable workspace revision (`acquire`, `revision`, `commit`). REST
   and CRDT mutations reload shared state under the lease before dispatch.
   An atomic snapshot store accepts workspace and collaboration changes before
   the node advances the mirror. The next lease holder repairs a lagging mirror
-  from durable state (ADR-024).
+  from durable state (ADR-024). PostgreSQL stores lease owner, token, expiry and
+  mirrored revision in `cluster_workspace_leases`.
 - Cluster mutation outcomes survive a node restart. Clustered v2 writers may
   supply a UUID key and retry the same request after an uncertain response.
   WebSocket CRDT retries use the same member, page and update bytes to find
   the previous outcome (spec-429).
 - `ContentStore`: workspace-scoped upload bodies (`put`, `get`, `len`,
-  `delete`, `list`). Local files and the deterministic in-memory shared adapter
-  are implemented; ObjectStore needs a production adapter.
+  `delete`, `list`, bounded `read_range`). Multi-node mode uses either the
+  PostgreSQL `cluster_content_objects` table or a shared directory configured
+  with `ION_OF_NOTES_SHARED_CONTENT_DIR`; a node-local upload directory is not
+  shared unless it is mounted on every node.
 - `ClusterEventBus`: ordered `ClusterEvent`s (`Change`, `ChangeWithReseed`,
   `CrdtUpdate`, `Awareness`, `PresenceLeft`, `AccessChanged`, `AuthChanged`)
-  with bounded
-  resume and explicit reset when a cursor is too old. Document publications
-  are committed in the shared document store and remain pending through a
-  process restart. Cluster nodes drain them in insertion order. The event bus
-  reuses the sequence for a publication ID it still retains. Ephemeral retry
-  work remains in process memory. A consumer acknowledges an envelope after
-  applying its effects. On failure it retries that envelope before processing
-  later events. After a history gap, the reset remains pending until shared
-  workspace and collaboration reload succeeds and the node sends `Resync`.
-  Later events replay from the sequence saved when the gap was detected.
-  Each pull applies up to 256 events and compares the applied sequence with
-  the target observed in that page. The periodic consumer continues replay on
-  its next tick. Requests that require a current projection return temporary
-  unavailability when a pull reports outstanding work through that target.
-  REST changes carry their exact generation replacement updates so a
-  catching-up node applies CRDT transitions in event order before later
+  with bounded resume and explicit reset when a cursor is too old. Document
+  publications are committed in the shared document store and remain pending
+  through a process restart. Cluster nodes drain them in insertion order. The
+  event bus reuses the sequence for a publication ID it still retains.
+  Ephemeral retry work remains in process memory. A consumer acknowledges an
+  envelope after applying its effects. On failure it retries that envelope
+  before processing later events. After a history gap, the reset remains
+  pending until shared workspace and collaboration reload succeeds and the node
+  sends `Resync`. Later events replay from the sequence saved when the gap was
+  detected. Each pull applies up to 256 events and compares the applied
+  sequence with the target observed in that page. The periodic consumer
+  continues replay on its next tick. Requests that require a current projection
+  return temporary unavailability when a pull reports outstanding work through
+  that target. REST changes carry their exact generation replacement updates
+  so a catching-up node applies CRDT transitions in event order before later
   `CrdtUpdate` events. Each initialized page has one authoritative complete Yrs
   document state in `cluster_crdt_documents`, committed with the workspace,
   collaboration, publication and outcome (ADR-025, spec 461). Local node
@@ -85,21 +100,25 @@ Attach a `ClusterWiring` to each `WorkspaceServer` with:
   authoritative previous document, remote events reload shared state, and reset
   recovery reloads the stored generation instead of independently rebuilding
   divergent histories. The local realtime hub is fed from the bus by the
-  bridge.
+  bridge. PostgreSQL stores sequences in `cluster_event_sequences` and retained
+  envelopes in `cluster_events`.
 - `WorkerCoordinator`: expiring generation-fenced job leases (`claim`, `renew`,
-  `release`, `owner`). The webhook worker claims `webhooks:<workspace>` before
-  flushing/sending and renews before applying results; stale results are
-  discarded. Weekly digest delivery claims a deterministic per-member/period
-  lease and renews it before completion, and browser-push cleanup claims a
-  per-subscription lease; digest, browser-push and webhook outbox mutations
-  all run under the workspace lease with authoritative reload and event
-  catch-up.
+  `release`, `owner`) stored in `cluster_worker_leases`. The webhook worker
+  claims `webhooks:<workspace>` before flushing/sending and renews before
+  applying results; stale results are discarded. Weekly digest delivery claims
+  a deterministic per-member/period lease and renews it before completion, and
+  browser-push cleanup claims a per-subscription lease; digest, browser-push
+  and webhook outbox mutations all run under the workspace lease with
+  authoritative reload and event catch-up.
+- Readiness: `/ready` probes the content backend, the cluster revision store
+  and the shared Redis rate limiter through `validate_readiness`. PostgreSQL
+  connections use bounded connect and TCP user timeouts; Redis connections use
+  bounded read/write timeouts; the connection pool discards closed clients
+  instead of reusing them after a database or Redis restart.
 
-In this repository the contract is implemented and verified with shared
-in-memory adapters in `src/cluster/` and `tests/cluster.rs`. External
-PostgreSQL/Redis adapter wiring and a real multi-container deployment are the
-remaining operational integration gate; do not enable
-`multi-node-self-hosted` via the CLI until that wiring is supplied.
+Schema migration v6 in `src/store/postgres.rs` creates the shared lease, event
+and content tables. The schema version guard rejects databases newer than the
+supported version.
 
 ## 3. Session, authorization and realtime consistency
 
@@ -115,6 +134,8 @@ Browser realtime tickets are currently node-local; use sticky routing or
 Authorization-header clients/reconnects until a shared ticket adapter is added.
 An interrupted node can recover acknowledged edits from shared persistence; a
 reconnecting WebSocket cursor replays from shared collaboration history.
+Synchronous store calls from HTTP and WebSocket adapters run on blocking tasks
+so the multi-node PostgreSQL client does not violate Tokio's runtime boundary.
 
 ## 4. Backup and restore with shared media
 
@@ -123,7 +144,8 @@ reconnecting WebSocket cursor replays from shared collaboration history.
 2. Back up the authoritative database **and** the shared content store at the
    same snapshot boundary. SQLite `--backup-workspace` bundles database and
    upload bodies; PostgreSQL deployments must snapshot the database and shared
-   object storage consistently.
+   object/file storage consistently (`pg_dump` plus a shared-content archive
+   is exercised by the multi-node rehearsal).
 3. Restore into fresh storage, run the application-aware verifier, and check
    that every completed upload referenced by the database exists with matching
    bytes in the restored content store.
@@ -133,9 +155,10 @@ reconnecting WebSocket cursor replays from shared collaboration history.
 5. Take a second backup after a post-recovery edit and restart once more.
 
 The offline SQLite bundle rehearsal (`scripts/smoke_backup_restore.py`,
-spec-383) is operationally verified for single-node data. A PostgreSQL +
-shared-content multi-node backup/restore rehearsal remains an operational
-verification gate.
+spec-383) is operationally verified for single-node data. PostgreSQL plus
+shared-content backup/restore and a second backup after a post-recovery edit
+are operationally verified for two nodes by `scripts/smoke-multi-node.ps1`
+(spec 473).
 
 ## 5. Failure handling
 
@@ -148,49 +171,56 @@ verification gate.
 | Worker stops mid-cycle | Lease expires; another node claims with higher generation; stale worker cannot renew/apply/release |
 | Session revoked on node A | Auth invalidation event clears node B cache; shared-store lookup rejects token with 401 |
 | Share/role changed on node A | Authorization uses reloaded shared collaboration state on node B |
-| Content store unavailable | Upload/read fails explicitly; metadata writes roll back upload cleanup; health/readiness should reflect outage |
-| PostgreSQL/Redis unavailable | Requests fail with explicit service errors; do not fall back to unshared local coordination |
+| Content store unavailable | Upload/read fails explicitly; metadata writes roll back upload cleanup; `/ready` reflects the backend outage |
+| Redis unavailable | `/ready` returns 503 until Redis recovers; requests use the existing conservative local contingency for rate counting without sharing workspace state |
+| PostgreSQL unavailable | Requests fail with explicit 503 responses; do not fall back to local coordination; `/ready` returns 503 and recovers after restart |
 
 ## 6. Readiness status
 
 | Level | Status | Evidence |
 | --- | --- | --- |
 | Designed | Complete | ADR-023, specs 401-408 |
-| Implemented | Complete | `src/cluster/*`, server wiring/bridge/worker fencing |
-| Integration verified | Complete (deterministic harness) | `tests/cluster.rs` two-node HTTP/WebSocket/concurrency/interruption tests |
-| Runtime verified | Pending | Real PostgreSQL + Redis + multiple containers have not been exercised |
-| Operationally verified | Pending | Multi-node backup/restore, failure injection and rolling upgrade rehearsal remain required |
+| Implemented | Complete | `src/cluster/*`, `src/cluster/postgres.rs`, server wiring/bridge/worker fencing, startup composition |
+| Integration verified | Complete | `tests/cluster.rs` deterministic two-node harness; `tests/multi_node_postgres.rs` real PostgreSQL adapters and two-node server flow |
+| Runtime verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): independent containers, PostgreSQL 16.16, Redis 7.4.12, shared content volume, cross-node auth/pages/CRDT/media |
+| Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore with second backup, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; residual: rolling replacement used the same schema version |
+
+Residual verification limitations: the rolling rehearsal replaced nodes with
+the same schema version, so a cross-version N→N+1 migration rehearsal is still
+future work; Android physical-device, IME and accessibility checks remain
+pending separately.
 
 ## 7. Independent multi-node operational verification plan (spec 470)
 
-The deterministic harness verifies coordination contracts with shared in-memory
-adapters. Independent runtime verification requires concrete multi-process
-adapters and is intentionally a separate gate. Do not mark Runtime verified or
-Operationally verified from in-process tests alone.
+The deterministic harness verifies coordination contracts with shared
+in-memory adapters. Independent runtime verification uses concrete
+multi-process adapters and is executed by `scripts/smoke-multi-node.ps1`
+(spec 473) with separate containers, real PostgreSQL and Redis, distinct
+`ION_OF_NOTES_NODE_ID` values and a shared content volume.
 
-### 7.1 Preconditions and missing adapter work
+### 7.1 Preconditions and implemented adapters
 
-Before this plan can pass, the runtime must supply and select real shared
-adapters behind the existing ports:
+The runtime supplies real shared adapters behind the existing ports:
 
 - PostgreSQL 16+ as the authoritative document and collaboration store,
-  including schema migration v5 (`cluster_crdt_documents`) and the durable
-  `cluster_publications` / `cluster_mutations` transaction path.
-- A shared `RevisionCoordinator` with expiring, generation-fenced workspace
-  leases and a shared `WorkerCoordinator` lease implementation (the in-memory
-  adapters in `src/cluster/` are integration fixtures, not production
-  adapters).
-- A shared `ClusterEventBus` with retained sequence/resume and ordered durable
-  publication delivery.
-- A shared `ContentStore` backed by durable object/file storage accessible to
-  every node; the in-memory adapter is test-only and a local path is not shared
+  including schema migrations through v6 (`cluster_crdt_documents`,
+  `cluster_workspace_leases`, `cluster_worker_leases`,
+  `cluster_event_sequences`, `cluster_events`, `cluster_content_objects`) and
+  the durable `cluster_publications` / `cluster_mutations` transaction path.
+- A PostgreSQL `RevisionCoordinator` with expiring workspace leases and a
+  generation-fenced `WorkerCoordinator` (the in-memory adapters in
+  `src/cluster/` remain integration fixtures).
+- A PostgreSQL `ClusterEventBus` with retained sequence/resume and ordered
+  durable publication delivery.
+- A shared `ContentStore` backed by either the PostgreSQL content table or a
+  shared directory mounted at `ION_OF_NOTES_SHARED_CONTENT_DIR`; the
+  in-memory adapter is test-only and a non-mounted local path is not shared
   across nodes.
-- Shared rate limiting through Redis (`ION_OF_NOTES_REDIS_URL` with the `redis`
-  feature) or documented equivalent, and explicit node IDs.
+- Shared rate limiting through Redis (`ION_OF_NOTES_REDIS_URL` with the
+  `redis` feature) and explicit node IDs.
 
-Until those adapters exist and are wired by the startup composition root, the
-CLI must continue to reject `multi-node-self-hosted` instead of silently using
-process-local coordination.
+`app::serve` wires these adapters when the `multi-node-self-hosted`
+configuration resolves and fails closed when a prerequisite is missing.
 
 ### 7.2 Independent environment matrix
 
@@ -218,6 +248,32 @@ PostgreSQL/Redis versions, node IDs, timestamps, commands, HTTP status/body
 excerpts, database queries, content digests and cleanup. Runtime verification
 requires successful independent process startup and basic cross-node read/write;
 operational verification additionally requires backup/restore, interruption and
-rolling-upgrade success. Keep these gates Pending until an independent
-environment produces artifacts; local in-memory `tests/cluster.rs` results are
+rolling-upgrade success. Local in-memory `tests/cluster.rs` results alone are
 not a substitute.
+
+### 7.4 Recorded rehearsal (2026-12-21)
+
+`pwsh -File scripts/smoke-multi-node.ps1` passed with Docker Desktop, external
+server image `ion-of-notes-server:multi-local`, PostgreSQL 16.16 and Redis
+7.4.12. The run recorded `target/multi-node/summary.json` and node logs plus the
+following scenario results:
+
+| Scenario | Result |
+| --- | --- |
+| Missing node id / Redis URL / local media startup probes | Passed (exit 1 with specific validation error) |
+| Two-node startup and `/ready` | Passed |
+| Cross-node session, revocation, page create/edit/read | Passed |
+| Authoritative CRDT replacement convergence | Passed |
+| 2.5 MiB shared-volume upload, exact 206 range and full read on peer | Passed |
+| PostgreSQL dump + content archive restore, media bytes, post-recovery edit | Passed |
+| Second backup and restart | Passed |
+| Redis outage readiness 503 and recovery | Passed |
+| Node B stop, write on A, B restart recovery | Passed |
+| Injected malformed CRDT event reset recovery | Passed |
+| PostgreSQL outage API/readiness 503 and pooled recovery | Passed |
+| Rolling node B then node A replacement | Passed (same schema version) |
+
+The verification date, image digest, versions, workspace/page/media ids and
+content SHA-256 are recorded in `target/multi-node/summary.json` (a build
+artifact; the command and results are documented here). The rehearsal cleans
+up its containers, network and volumes.

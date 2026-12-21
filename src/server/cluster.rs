@@ -17,6 +17,7 @@ const CLUSTER_LEASE_TIMEOUT: Duration = Duration::from_secs(5);
 impl WorkspaceServer {
     /// Attach multi-node coordination adapters (ADR-023, specs 402-406).
     pub fn attach_cluster(&mut self, cluster: crate::cluster::ClusterWiring) {
+        self.content_store = Some(cluster.content().clone());
         self.cluster = Some(cluster);
         self.cluster_consumer = EventConsumer::default();
         self.cluster_pending = PublicationQueue::default();

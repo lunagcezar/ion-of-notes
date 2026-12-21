@@ -112,6 +112,48 @@ fn external_store_override_builds_the_matching_server_and_requires_both_urls() {
     for key in ["ION_OF_NOTES_POSTGRES_URL", "ION_OF_NOTES_REDIS_URL"] {
         assert!(external.contains(&format!("{key}: \"${{{key}:?")));
     }
+    assert!(
+        smoke.contains("--test multi_node_postgres"),
+        "external smoke must run the production cluster adapter tests"
+    );
+}
+
+#[test]
+fn multi_node_rehearsal_script_covers_the_operational_matrix() {
+    let script = read("scripts/smoke-multi-node.ps1");
+    for required in [
+        "ION_OF_NOTES_DEPLOYMENT_MODE=multi-node-self-hosted",
+        "ION_OF_NOTES_SHARED_CONTENT_DIR",
+        "ION_OF_NOTES_NODE_ID=$nodeId",
+        "missing-node-id",
+        "missing-redis-url",
+        "local-media",
+        "cross-node-auth",
+        "cross-node-pages",
+        "authoritative-crdt-replacement",
+        "bounded-media-range",
+        "Backup-Cluster \"first\"",
+        "backup-restore",
+        "Backup-Cluster \"second\"",
+        "second-backup-restart",
+        "redis-outage",
+        "node-restart",
+        "malformed-event",
+        "postgres-outage",
+        "rolling-replacement",
+        "MULTI-NODE SMOKE PASSED",
+        "finally",
+        "docker network rm",
+        "summary.json",
+    ] {
+        assert!(
+            script.contains(required),
+            "multi-node rehearsal is missing {required}"
+        );
+    }
+    let guide = read("docs/multi-node.md");
+    assert!(guide.contains("scripts/smoke-multi-node.ps1"));
+    assert!(guide.contains("2026-12-21"));
 }
 
 #[test]

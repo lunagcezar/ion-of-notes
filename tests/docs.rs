@@ -212,11 +212,12 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
             "multi-node operations guide is missing {required}"
         );
     }
-    assert!(guide.contains("| Runtime verified | Pending |"));
-    assert!(guide.contains("| Operationally verified | Pending |"));
+    assert!(guide.contains("| Runtime verified | Complete |"));
+    assert!(guide.contains("| Operationally verified | Complete |"));
+    assert!(guide.contains("scripts/smoke-multi-node.ps1"));
     assert!(
-        !guide.contains("| Operationally verified | Complete |"),
-        "multi-node operational verification must remain pending until the external rehearsal exists"
+        guide.contains("cross-version N→N+1 migration rehearsal"),
+        "multi-node readiness must keep the rolling same-schema limitation visible"
     );
     let deployment = fs::read_to_string(root().join("docs/deployment.md")).unwrap();
     assert!(deployment.contains("multi-node.md"));

@@ -99,16 +99,22 @@ pub fn router(server: WorkspaceServer) -> Router {
 /// Build the router around an already shared server (tests, embedding).
 pub fn router_with_server(server: Arc<Mutex<WorkspaceServer>>) -> Router {
     let (snapshot, clustered) = {
-        let mut guard = server.lock_or_log();
+        let guard = server.lock_or_log();
         let snapshot = guard.snapshot_cell();
         guard.enable_read_snapshots();
         let clustered = guard.has_cluster();
-        if clustered && let Err(error) = guard.cluster_pull_events() {
-            tracing::error!(%error, "cluster event pull failed during router startup");
-        }
         (snapshot, clustered)
     };
     if clustered {
+        let startup = Arc::clone(&server);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn_blocking(move || {
+                let mut guard = startup.lock_or_log();
+                if let Err(error) = guard.cluster_pull_events() {
+                    tracing::error!(%error, "cluster event pull failed during router startup");
+                }
+            });
+        }
         spawn_cluster_bridge(Arc::clone(&server));
     }
     let state = AppState {

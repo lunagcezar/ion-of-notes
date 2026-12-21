@@ -71,6 +71,12 @@ pub fn validate_upload_directory(path: &Path) -> io::Result<()> {
             ));
         }
     }
+    validate_writable_directory(path)
+}
+
+/// Validate that a directory exists (or can be created), is not a symlink and
+/// accepts a write probe. Used for uploads and shared content mounts.
+pub(crate) fn validate_writable_directory(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
         Ok(_) => {
@@ -291,6 +297,11 @@ pub struct RateLimitHit {
 pub trait RateLimitStore: Send + Sync {
     /// Account for one request under `key` in a fixed `window_secs` window.
     fn check(&self, key: &str, window_secs: u64, limit: u32, now: u64) -> io::Result<RateLimitHit>;
+
+    /// Readiness probe for the shared store; local stores need no probe.
+    fn health(&self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Null-object adapter: keeps a server purely in memory (tests, previews).

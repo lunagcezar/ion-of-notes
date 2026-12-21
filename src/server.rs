@@ -1099,6 +1099,23 @@ impl WorkspaceServer {
         crate::store::validate_upload_directory(&self.runtime.uploads_dir)
     }
 
+    /// Validate every runtime dependency required to serve requests: upload
+    /// storage or shared content backend, cluster revision storage and shared
+    /// rate limiting. Local deployments need no external probe.
+    pub fn validate_readiness(&self) -> std::io::Result<()> {
+        self.validate_upload_storage()?;
+        if let Some(store) = &self.content_store {
+            store.health()?;
+        }
+        if let Some(cluster) = &self.cluster {
+            cluster.revision().revision(&self.workspace.settings.id)?;
+        }
+        if let Some(store) = &self.runtime.shared_rate_store {
+            store.health()?;
+        }
+        Ok(())
+    }
+
     /// Override the directory that stores uploaded file content (spec-138).
     pub fn use_uploads_dir(&mut self, dir: std::path::PathBuf) {
         self.runtime.uploads_dir = dir;

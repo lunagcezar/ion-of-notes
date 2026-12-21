@@ -89,7 +89,7 @@ flowchart TD
 | `tests/templates.rs` | 3 | template catalog, stable page building, purpose mapping |
 | `tests/app.rs` | 14 | composition root wiring, replace-workspace, catalog publication/retry, session ownership, restart/recovery, core-without-desktop feature seam |
 | `tests/i18n.rs` | 5 | key completeness across locales, fallback, desktop literal coverage, dynamic plural/parameter messages |
-| `tests/deployment.rs` | 8 | Dockerfile, Compose hardening, Caddy TLS, build profiles, toolchain pins, release workflow matrix |
+| `tests/deployment.rs` | 13 | Dockerfile, Compose hardening, Caddy TLS, build profiles, toolchain pins, release workflow matrix, multi-node rehearsal script |
 | `tests/perf.rs` | 3 | opt-in load/serialize/search/CRDT, snapshot/retention and real save-path history benchmarks |
 | `tests/load.rs` | 1 | opt-in 8-thread read/write p50/p95 under the workspace lock |
 | `tests/docs.rs` | 1 | relative links, table columns and Mermaid fences |
@@ -98,7 +98,8 @@ flowchart TD
 | `tests/workspace_import.rs` | 4 | markdown/text/CSV/HTML/PDF/DOCX/EPUB/ZIP import hierarchy (desktop) |
 | `tests/visual_matrix.rs` | 6 | headless layout, locale/scale, overlay resize, Escape focus, save failure and deep-tree regressions |
 | `tests/postgres_store.rs` | opt-in | PostgreSQL workspace/collab/auth round-trip |
-| `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit |
+| `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit and health |
+| `tests/multi_node_postgres.rs` | opt-in | PostgreSQL shared lease/worker/event/content adapters and two-node REST/CRDT/media/restart flow |
 | `tests/smoke.rs` | 2 | real listener: operational endpoints, authenticated v2 workspace and email worker |
 | `tests/screenshot.rs` | 3 | `ColorImage` → RGBA, PNG output |
 | `tests/integration.rs` | 1 | client → server → store end to end |
@@ -129,18 +130,26 @@ cargo test --all-targets
 
 # Optional external stores:
 cargo check --no-default-features --features postgres,redis
-# Starts disposable PostgreSQL/Redis containers, runs both opt-in tests and
-# removes the containers again (needs Docker):
+# Starts disposable PostgreSQL/Redis containers, runs the opt-in adapter
+# tests and removes the containers again (needs Docker):
 pwsh -File scripts/smoke-external.ps1
 ION_OF_NOTES_POSTGRES_TEST_URL=... ION_OF_NOTES_REDIS_TEST_URL=... \
   cargo test --no-default-features --features postgres,redis \
-  --test postgres_store --test redis_limits
+  --test postgres_store --test redis_limits --test multi_node_postgres \
+  -- --test-threads=1
+# Independent two-node container rehearsal: PostgreSQL + Redis + shared content
+# volume, auth/pages/CRDT/media, backup/restore, outages, rolling replacement:
+pwsh -File scripts/smoke-multi-node.ps1
 ```
 
-Operational smoke results recorded 2026-12-21 (spec 471): external
-PostgreSQL/Redis smoke passed, the Docker backup/restore rehearsal passed, and
-the Android tablet emulator smoke captured runtime evidence. These do not close
-the independent multi-node runtime/operational gate or physical-device checks.
+Operational smoke results recorded 2026-12-21: external PostgreSQL/Redis smoke
+passed (spec 471), the Docker backup/restore rehearsal passed, the Android
+tablet emulator smoke captured runtime evidence, and the independent two-node
+container rehearsal in `scripts/smoke-multi-node.ps1` passed with startup
+rejections, cross-node auth/pages/CRDT/media, two backups/restores, Redis and
+PostgreSQL outage recovery, malformed-event reset and rolling replacement
+(specs 472-473). Physical Android device, IME and accessibility checks remain
+pending.
 
 `cargo test --all-targets` runs all 595 default-feature tests with the
 `desktop` feature, but it links the window into every test binary. Prefer the

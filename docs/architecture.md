@@ -695,9 +695,15 @@ The multi-node coordination foundation (ADR-023, specs 401-408) adds explicit
 deployment modes, timed workspace revision leases with shared-store reload,
 workspace-scoped content storage, a sequenced cluster event bus with resume and
 presence expiry, generation-fenced worker leases and cross-node session/access
-invalidation. The in-process two-node harness verifies these contracts; see
-[multi-node operations](../docs/multi-node.md) for configuration, backup/restore
-with shared media, failure handling and the honest pending runtime/operational
+invalidation. Production shared adapters in `src/cluster/postgres.rs`
+(spec-472) implement all four coordination ports on PostgreSQL schema v6, and
+`app::serve` wires them with Redis shared limits for
+`multi-node-self-hosted`; an optional shared directory
+(`ION_OF_NOTES_SHARED_CONTENT_DIR`) provides filesystem content storage. The
+in-process two-node harness and opt-in PostgreSQL adapter tests verify the
+contracts; `scripts/smoke-multi-node.ps1` verifies the deployed two-container
+scenario. See [multi-node operations](../docs/multi-node.md) for configuration,
+backup/restore with shared media, failure handling and recorded readiness
 gates. The [mixed-edit example](technical-study-guide.md#8-crdt-in-depth-yrsyjs)
 shows why a durable revision alone cannot establish CRDT convergence.
 
@@ -718,7 +724,8 @@ its transaction without applying the document mutation a second time.
 and durable publications. `cluster/consumption` tracks the applied sequence
 and calls `cluster/recovery` to retain a pending reset. `server/cluster`
 connects these services to authoritative state, collaboration, CRDT and the
-local realtime hub (spec-430).
+local realtime hub (spec-430). `cluster/postgres.rs` supplies the shared
+PostgreSQL revision, worker, event and content adapters (spec-472).
 `cluster/failure` gives the consumer and transport adapters a typed failure
 with its cause. An invalid event initiates recovery through its sequence.
 Storage failures preserve the outstanding event or reset for retry (spec-431).

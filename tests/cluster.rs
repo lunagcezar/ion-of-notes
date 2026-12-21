@@ -692,7 +692,8 @@ fn runtime_backend_resolution_requires_matching_compiled_adapters() {
     let resolved = resolve_runtime_backend(Some(&single_postgres), compiled, None, &vars).unwrap();
     assert!(matches!(resolved.database, RuntimeDatabase::Postgres(_)));
 
-    // Multi-node needs explicit shared wiring plus compiled shared adapters.
+    // Multi-node needs explicit shared wiring, compiled postgres/redis
+    // adapters and a shared Redis rate-limit URL.
     let errors = resolve_runtime_backend(Some(&multi), compiled, None, &vars).unwrap_err();
     assert!(errors.contains(&DeploymentError::MultiNodeWiringUnavailable));
     let wired = RuntimeFeatures {
@@ -714,8 +715,31 @@ fn runtime_backend_resolution_requires_matching_compiled_adapters() {
             DatabaseBackend::Postgres
         ))
     );
+    let errors = resolve_runtime_backend(Some(&multi), wired, None, &vars).unwrap_err();
+    assert!(errors.contains(&DeploymentError::MultiNodeRequiresRedis));
+    vars.insert("ION_OF_NOTES_REDIS_URL".into(), "redis://127.0.0.1".into());
+    let errors = resolve_runtime_backend(
+        Some(&multi),
+        RuntimeFeatures {
+            redis: false,
+            ..wired
+        },
+        None,
+        &vars,
+    )
+    .unwrap_err();
+    assert!(errors.contains(&DeploymentError::RedisFeatureUnavailable));
+    vars.insert(
+        "ION_OF_NOTES_SHARED_CONTENT_DIR".into(),
+        "/shared/ion-content".into(),
+    );
     let resolved = resolve_runtime_backend(Some(&multi), wired, None, &vars).unwrap();
     assert!(matches!(resolved.database, RuntimeDatabase::Postgres(_)));
+    assert_eq!(resolved.redis_url.as_deref(), Some("redis://127.0.0.1"));
+    assert_eq!(
+        resolved.shared_content_dir.as_deref(),
+        Some(std::path::Path::new("/shared/ion-content"))
+    );
 }
 
 #[test]

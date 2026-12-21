@@ -1,11 +1,12 @@
 # Deployment guide - ion-of-notes
 
-**Before deploying**, use single-node mode and keep the upload directory
-with the database in your recovery plan. For SQLite use `--backup-workspace`
-and restore to a fresh destination with `--restore-workspace`. The shorter
-`--backup` and `--restore` commands operate on the database alone.
-[Cluster prerequisites and open consistency issues](multi-node.md) apply
-even when PostgreSQL and Redis are available.
+**Before deploying**, single-node mode is the default recommended setup; keep
+the upload directory with the database in your recovery plan. Multi-node mode
+requires PostgreSQL, Redis, a shared content backend and explicit node IDs; use
+the [multi-node operations guide](multi-node.md) and its rehearsal before
+scaling. For SQLite use `--backup-workspace` and restore to a fresh destination
+with `--restore-workspace`. The shorter `--backup` and `--restore` commands
+operate on the database alone.
 
 This guide covers the self-hosted server container from `spec-050` and the
 hardening/operations work in `spec-051`. The desktop app remains a local GUI;
@@ -20,7 +21,7 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Implemented | Complete | Compose, Dockerfile, Caddy, `/health`, `/ready`, `/metrics`, SQLite backup/restore |
 | Integration verified | Complete | `tests/deployment.rs`, `tests/web.rs`, `tests/smoke.rs`, `scripts/smoke-server.ps1` |
 | Operationally verified | Backup/restore rehearsal complete | `scripts/smoke_backup_restore.py`, spec-383: fresh-volume restore recovered accounts and media after source removal |
-| Multi-node operation | Foundations implemented; **Runtime verified / Operationally verified pending** | Coordination ports and two-node integration harness cover revision leases, shared content, event distribution, worker fencing and session/access consistency; production PostgreSQL/Redis adapters and container rehearsal remain open. See [multi-node operations](multi-node.md) |
+| Multi-node operation | Complete (runtime and operational rehearsal passed; same-schema rolling replacement) | Production PostgreSQL/Redis coordination adapters, shared content directory or PostgreSQL content table and container rehearsal cover startup, cross-node auth/writes/CRDT/media, backup/restore, outages and rolling replacement. See [multi-node operations](multi-node.md) and `scripts/smoke-multi-node.ps1` |
 
 ## 1. Security posture
 
@@ -370,14 +371,19 @@ Then set:
   backend.
 
 Without the features the variables are ignored. SQLite remains the default
-zero-service store. Real-time WebSocket fan-out is still per process; running
-multiple server instances needs a shared change feed or sticky routing.
-`compose.external.yml` and `scripts/smoke-external.ps1` override the image's
-default SQLite `--database` command with `--serve 0.0.0.0:8787` so the
-PostgreSQL URL is selected without a conflicting database argument. The
-2026-12-21 operational run passed the adapter tests, external image `/ready`
-check and the separate Docker backup/restore rehearsal; independent multi-node
-runtime remains pending per the [verification plan](multi-node.md#7-independent-multi-node-operational-verification-plan-spec-470).
+zero-service store. Single-node PostgreSQL/Redis remains single-process for
+realtime fan-out. For `ION_OF_NOTES_DEPLOYMENT_MODE=multi-node-self-hosted`,
+both features are required together with `ION_OF_NOTES_NODE_ID`, shared
+media/realtime/worker declarations, PostgreSQL and a Redis URL; the startup
+composition attaches PostgreSQL shared coordination adapters and optional
+`ION_OF_NOTES_SHARED_CONTENT_DIR` shared filesystem content storage. See the
+[multi-node guide](multi-node.md). `compose.external.yml` and
+`scripts/smoke-external.ps1` override the image's default SQLite `--database`
+command with `--serve 0.0.0.0:8787` so the PostgreSQL URL is selected without
+a conflicting database argument. The 2026-12-21 operational runs passed the
+adapter tests, external image `/ready` check, the Docker backup/restore
+rehearsal and the independent two-node rehearsal in
+`scripts/smoke-multi-node.ps1` (specs 471, 473).
 
 ## 13. Optional email notifications
 
@@ -459,7 +465,7 @@ best effort. [Web Push on iOS and iPadOS](https://webkit.org/blog/13878/web-push
 
 ## PostgreSQL and Redis connection pools
 
-The optional PostgreSQL and Redis adapters use a bounded lazy pool (src/store/pool.rs) instead of a single mutex-wrapped connection. Configure ION_OF_NOTES_POSTGRES_POOL_SIZE or ION_OF_NOTES_REDIS_POOL_SIZE (1-64, default 8); acquisition waits at most 5 seconds and returns a typed timeout error. Docker is available locally for opt-in integration tests (	ests/postgres_store.rs, 	ests/redis_limits.rs).
+The optional PostgreSQL and Redis adapters use a bounded lazy pool (src/store/pool.rs) instead of a single mutex-wrapped connection. Configure ION_OF_NOTES_POSTGRES_POOL_SIZE or ION_OF_NOTES_REDIS_POOL_SIZE (1-64, default 8); acquisition waits at most 5 seconds and returns a typed timeout error. PostgreSQL connections use bounded connect/TCP-user timeouts and Redis connections bounded read/write timeouts; closed pooled connections are discarded after an outage. Docker is available locally for opt-in integration tests (`tests/postgres_store.rs`, `tests/redis_limits.rs`, `tests/multi_node_postgres.rs`).
 
 
 ## Release preflight and backup/restore rehearsal (spec-367)
@@ -551,4 +557,5 @@ The operational checklist and its manual/automated status:
 | TLS reverse proxy / certificate renewal | manual | Compose/Caddy `docs/deployment.md` §2-4 |
 | `/health`, `/ready`, `/metrics` | automated | `tests/web.rs`, `scripts/smoke-server.ps1` |
 | PostgreSQL/Redis integration | automated (opt-in CI) | `scripts/smoke-external.ps1`, CI `adapters` job |
+| Multi-node container rehearsal | automated (Docker) | `scripts/smoke-multi-node.ps1` (spec 473) |
 

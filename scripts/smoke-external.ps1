@@ -59,7 +59,8 @@ try {
     $env:ION_OF_NOTES_REDIS_TEST_URL = "redis://127.0.0.1:${RedisPort}"
 
     cargo test --no-default-features --features postgres,redis `
-        --test postgres_store --test redis_limits
+        --test postgres_store --test redis_limits --test multi_node_postgres `
+        -- --test-threads=1
     if ($LASTEXITCODE -ne 0) { Fail "integration tests failed" }
 
     docker build --build-arg ION_SERVER_FEATURES=external -t $image .

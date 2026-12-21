@@ -1,0 +1,617 @@
+//! PostgreSQL-backed shared coordination adapters for multi-node operation
+//! (spec 472). All nodes share one database pool for lease ownership,
+//! monotonic revisions, worker fencing, the ordered event log and upload
+//! content bodies.
+
+use super::ContentStore;
+use super::content::{validate_id, validate_workspace_id};
+use super::events::{ClusterEvent, ClusterEventBus, ClusterPublication, EventEnvelope, EventPage};
+use super::revision::{RevisionCoordinator, WorkspaceLease};
+use super::workers::{JobLease, WorkerCoordinator};
+use crate::store::PostgresStore;
+use postgres::{Client, IsolationLevel};
+use std::io;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::broadcast;
+
+const DEFAULT_EVENT_CAPACITY: usize = 512;
+const DEFAULT_LEASE_TTL_MS: u64 = 60_000;
+const SUBSCRIBE_POLL: Duration = Duration::from_millis(50);
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn to_i64(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+fn from_i64(value: i64) -> u64 {
+    u64::try_from(value).unwrap_or(0)
+}
+
+fn configured_lease_ttl_ms() -> u64 {
+    std::env::var("ION_OF_NOTES_CLUSTER_LEASE_TTL_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| (1_000..=300_000).contains(value))
+        .unwrap_or(DEFAULT_LEASE_TTL_MS)
+}
+
+/// Shared PostgreSQL adapter implementing every multi-node coordination port.
+#[derive(Clone)]
+pub struct PostgresSharedAdapters {
+    pool: Arc<crate::store::pool::Pool<Client>>,
+    lease_ttl_ms: u64,
+    event_capacity: usize,
+}
+
+impl PostgresSharedAdapters {
+    /// Build shared adapters on the pool of an opened `PostgresStore`.
+    pub fn from_store(store: &PostgresStore) -> Self {
+        Self {
+            pool: store.pool(),
+            lease_ttl_ms: configured_lease_ttl_ms(),
+            event_capacity: DEFAULT_EVENT_CAPACITY,
+        }
+    }
+
+    /// Override the workspace lease lifetime (tests and tuning).
+    pub fn with_lease_ttl(mut self, ttl: Duration) -> Self {
+        self.lease_ttl_ms = ttl.as_millis().clamp(1, u64::MAX as u128) as u64;
+        self
+    }
+
+    /// Override the retained event log length (tests and tuning).
+    pub fn with_event_capacity(mut self, capacity: usize) -> Self {
+        self.event_capacity = capacity.max(1);
+        self
+    }
+
+    fn advisory_lock(
+        transaction: &mut postgres::Transaction<'_>,
+        workspace_id: &str,
+    ) -> io::Result<()> {
+        transaction
+            .query_one(
+                "SELECT pg_advisory_xact_lock(0, hashtext($1))",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn publish_envelope(
+        &self,
+        workspace_id: &str,
+        event: &ClusterEvent,
+        publication_id: Option<&str>,
+    ) -> io::Result<u64> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        Self::advisory_lock(&mut transaction, workspace_id)?;
+        if let Some(id) = publication_id
+            && let Some(row) = transaction
+                .query_opt(
+                    "SELECT seq FROM cluster_events
+                     WHERE workspace_id = $1 AND publication_id = $2",
+                    &[&workspace_id, &id],
+                )
+                .map_err(io::Error::other)?
+        {
+            let seq = from_i64(row.get(0));
+            transaction.commit().map_err(io::Error::other)?;
+            return Ok(seq);
+        }
+        let seq = from_i64(
+            transaction
+                .query_one(
+                    "INSERT INTO cluster_event_sequences (workspace_id, last_seq)
+                     VALUES ($1, 1)
+                     ON CONFLICT (workspace_id) DO UPDATE SET
+                         last_seq = cluster_event_sequences.last_seq + 1
+                     RETURNING last_seq",
+                    &[&workspace_id],
+                )
+                .map_err(io::Error::other)?
+                .get(0),
+        );
+        let json = serde_json::to_string(event).map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO cluster_events (workspace_id, seq, publication_id, event_json)
+                 VALUES ($1, $2, $3, $4)",
+                &[&workspace_id, &to_i64(seq), &publication_id, &json],
+            )
+            .map_err(io::Error::other)?;
+        let cutoff = to_i64(seq).saturating_sub(self.event_capacity as i64);
+        transaction
+            .execute(
+                "DELETE FROM cluster_events WHERE workspace_id = $1 AND seq <= $2",
+                &[&workspace_id, &cutoff],
+            )
+            .map_err(io::Error::other)?;
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(seq)
+    }
+}
+
+impl RevisionCoordinator for PostgresSharedAdapters {
+    fn acquire(
+        &self,
+        workspace_id: &str,
+        node_id: &str,
+        timeout: Duration,
+    ) -> io::Result<WorkspaceLease> {
+        if node_id.trim().is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "node id must not be empty",
+            ));
+        }
+        let deadline = Instant::now() + timeout;
+        loop {
+            let now = now_ms();
+            let ttl = self.lease_ttl_ms;
+            let token = uuid::Uuid::new_v4().to_string();
+            let mut client = self.pool.checkout()?;
+            let mut transaction = client.transaction().map_err(io::Error::other)?;
+            Self::advisory_lock(&mut transaction, workspace_id)?;
+            let existing = transaction
+                .query_opt(
+                    "SELECT owner, expires_at_ms, revision
+                     FROM cluster_workspace_leases WHERE workspace_id = $1 FOR UPDATE",
+                    &[&workspace_id],
+                )
+                .map_err(io::Error::other)?;
+            let revision = match existing {
+                None => {
+                    transaction
+                        .execute(
+                            "INSERT INTO cluster_workspace_leases
+                             (workspace_id, owner, token, expires_at_ms, revision)
+                             VALUES ($1, $2, $3, $4, 0)",
+                            &[&workspace_id, &node_id, &token, &to_i64(now + ttl)],
+                        )
+                        .map_err(io::Error::other)?;
+                    0
+                }
+                Some(row) => {
+                    let owner: String = row.get(0);
+                    let expires_at_ms = from_i64(row.get::<_, i64>(1));
+                    let revision = from_i64(row.get::<_, i64>(2));
+                    if owner == node_id && expires_at_ms > now {
+                        return Err(io::Error::new(
+                            io::ErrorKind::WouldBlock,
+                            "node already holds this workspace lease",
+                        ));
+                    }
+                    if owner.is_empty() || expires_at_ms <= now {
+                        transaction
+                            .execute(
+                                "UPDATE cluster_workspace_leases
+                                 SET owner = $2, token = $3, expires_at_ms = $4
+                                 WHERE workspace_id = $1",
+                                &[&workspace_id, &node_id, &token, &to_i64(now + ttl)],
+                            )
+                            .map_err(io::Error::other)?;
+                        revision
+                    } else {
+                        transaction.commit().map_err(io::Error::other)?;
+                        drop(client);
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            return Err(io::Error::new(
+                                io::ErrorKind::TimedOut,
+                                "workspace revision lease timed out",
+                            ));
+                        }
+                        std::thread::sleep(remaining.min(Duration::from_millis(25)));
+                        continue;
+                    }
+                }
+            };
+            transaction.commit().map_err(io::Error::other)?;
+            let pool = Arc::clone(&self.pool);
+            let workspace = workspace_id.to_string();
+            let owner = node_id.to_string();
+            return Ok(WorkspaceLease::new(
+                workspace_id.to_string(),
+                node_id.to_string(),
+                revision,
+                move || {
+                    if let Ok(mut client) = pool.checkout() {
+                        let _ = client.execute(
+                            "UPDATE cluster_workspace_leases
+                             SET owner = '', token = '', expires_at_ms = 0
+                             WHERE workspace_id = $1 AND owner = $2 AND token = $3",
+                            &[&workspace, &owner, &token],
+                        );
+                    }
+                },
+            ));
+        }
+    }
+
+    fn revision(&self, workspace_id: &str) -> io::Result<u64> {
+        let mut client = self.pool.checkout()?;
+        let row = client
+            .query_opt(
+                "SELECT revision FROM cluster_workspace_leases WHERE workspace_id = $1",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?;
+        Ok(row.map(|row| from_i64(row.get(0))).unwrap_or(0))
+    }
+
+    fn commit(&self, workspace_id: &str, node_id: &str, revision: u64) -> io::Result<u64> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        Self::advisory_lock(&mut transaction, workspace_id)?;
+        let row = transaction
+            .query_opt(
+                "SELECT owner, expires_at_ms, revision
+                 FROM cluster_workspace_leases WHERE workspace_id = $1 FOR UPDATE",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workspace revision commit requires the active node lease",
+                )
+            })?;
+        let owner: String = row.get(0);
+        let expires_at_ms = from_i64(row.get::<_, i64>(1));
+        let current = from_i64(row.get::<_, i64>(2));
+        let now = now_ms();
+        if owner != node_id || expires_at_ms <= now {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "workspace revision commit requires the active node lease",
+            ));
+        }
+        if revision < current {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("stale workspace revision {revision}; authoritative revision is {current}"),
+            ));
+        }
+        let expires = to_i64(now + self.lease_ttl_ms);
+        transaction
+            .execute(
+                "UPDATE cluster_workspace_leases
+                 SET revision = $2, expires_at_ms = $3 WHERE workspace_id = $1",
+                &[&workspace_id, &to_i64(revision), &expires],
+            )
+            .map_err(io::Error::other)?;
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(revision)
+    }
+}
+
+impl WorkerCoordinator for PostgresSharedAdapters {
+    fn claim(
+        &self,
+        job_id: &str,
+        owner: &str,
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> io::Result<Option<JobLease>> {
+        if owner.trim().is_empty() || ttl_ms == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "worker lease requires an owner and positive ttl",
+            ));
+        }
+        let mut client = self.pool.checkout()?;
+        let expires_at_ms = now_ms.saturating_add(ttl_ms);
+        let row = client
+            .query_opt(
+                "INSERT INTO cluster_worker_leases (job_id, owner, generation, expires_at_ms)
+                 VALUES ($1, $2, 1, $4)
+                 ON CONFLICT (job_id) DO UPDATE SET
+                     owner = EXCLUDED.owner,
+                     generation = cluster_worker_leases.generation + 1,
+                     expires_at_ms = EXCLUDED.expires_at_ms
+                 WHERE cluster_worker_leases.owner = EXCLUDED.owner
+                    OR cluster_worker_leases.expires_at_ms <= $3
+                 RETURNING generation",
+                &[&job_id, &owner, &to_i64(now_ms), &to_i64(expires_at_ms)],
+            )
+            .map_err(io::Error::other)?;
+        Ok(row.map(|row| JobLease {
+            job_id: job_id.to_string(),
+            owner: owner.to_string(),
+            generation: from_i64(row.get(0)),
+            expires_at_ms,
+        }))
+    }
+
+    fn renew(&self, lease: &JobLease, now_ms: u64, ttl_ms: u64) -> io::Result<Option<JobLease>> {
+        if ttl_ms == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "worker lease requires a positive ttl",
+            ));
+        }
+        let mut client = self.pool.checkout()?;
+        let expires_at_ms = now_ms.saturating_add(ttl_ms);
+        let row = client
+            .query_opt(
+                "UPDATE cluster_worker_leases
+                 SET expires_at_ms = $4
+                 WHERE job_id = $1 AND owner = $2 AND generation = $3
+                   AND expires_at_ms > $5
+                 RETURNING expires_at_ms",
+                &[
+                    &lease.job_id,
+                    &lease.owner,
+                    &to_i64(lease.generation),
+                    &to_i64(expires_at_ms),
+                    &to_i64(now_ms),
+                ],
+            )
+            .map_err(io::Error::other)?;
+        Ok(row.map(|row| JobLease {
+            expires_at_ms: from_i64(row.get(0)),
+            ..lease.clone()
+        }))
+    }
+
+    fn release(&self, lease: &JobLease) -> io::Result<()> {
+        let mut client = self.pool.checkout()?;
+        client
+            .execute(
+                "DELETE FROM cluster_worker_leases
+                 WHERE job_id = $1 AND owner = $2 AND generation = $3",
+                &[&lease.job_id, &lease.owner, &to_i64(lease.generation)],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn owner(&self, job_id: &str, now_ms: u64) -> io::Result<Option<String>> {
+        let mut client = self.pool.checkout()?;
+        let row = client
+            .query_opt(
+                "SELECT owner FROM cluster_worker_leases
+                 WHERE job_id = $1 AND expires_at_ms > $2",
+                &[&job_id, &to_i64(now_ms)],
+            )
+            .map_err(io::Error::other)?;
+        Ok(row.map(|row| row.get(0)))
+    }
+}
+
+impl ClusterEventBus for PostgresSharedAdapters {
+    fn publish(&self, workspace_id: &str, event: ClusterEvent) -> io::Result<u64> {
+        self.publish_envelope(workspace_id, &event, None)
+    }
+
+    fn publish_record(&self, workspace_id: &str, record: &ClusterPublication) -> io::Result<u64> {
+        self.publish_envelope(workspace_id, &record.event, Some(&record.id))
+    }
+
+    fn resume(&self, workspace_id: &str, since: u64, limit: usize) -> io::Result<EventPage> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client
+            .build_transaction()
+            .isolation_level(IsolationLevel::RepeatableRead)
+            .start()
+            .map_err(io::Error::other)?;
+        let latest = transaction
+            .query_opt(
+                "SELECT last_seq FROM cluster_event_sequences WHERE workspace_id = $1",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?
+            .map(|row| from_i64(row.get(0)))
+            .unwrap_or(0);
+        let min_seq = transaction
+            .query_one(
+                "SELECT MIN(seq) FROM cluster_events WHERE workspace_id = $1",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?
+            .get::<_, Option<i64>>(0)
+            .map(from_i64);
+        let reset_required = min_seq.is_some_and(|earliest| since.saturating_add(1) < earliest);
+        let events = if reset_required {
+            Vec::new()
+        } else {
+            let limit = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
+            let rows = transaction
+                .query(
+                    "SELECT seq, publication_id, event_json
+                     FROM cluster_events
+                     WHERE workspace_id = $1 AND seq > $2
+                     ORDER BY seq LIMIT $3",
+                    &[&workspace_id, &to_i64(since), &limit],
+                )
+                .map_err(io::Error::other)?;
+            let mut events = Vec::with_capacity(rows.len());
+            for row in rows {
+                let seq = from_i64(row.get(0));
+                let publication_id: Option<String> = row.get(1);
+                let json: String = row.get(2);
+                let event: ClusterEvent = serde_json::from_str(&json)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                events.push(EventEnvelope {
+                    seq,
+                    workspace_id: workspace_id.to_string(),
+                    publication_id,
+                    event,
+                });
+            }
+            events
+        };
+        transaction.commit().map_err(io::Error::other)?;
+        let earliest_seq = min_seq.unwrap_or_else(|| latest.saturating_add(1));
+        Ok(EventPage {
+            events,
+            earliest_seq,
+            latest_seq: latest,
+            reset_required,
+        })
+    }
+
+    fn latest_seq(&self, workspace_id: &str) -> io::Result<u64> {
+        let mut client = self.pool.checkout()?;
+        Ok(client
+            .query_opt(
+                "SELECT last_seq FROM cluster_event_sequences WHERE workspace_id = $1",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?
+            .map(|row| from_i64(row.get(0)))
+            .unwrap_or(0))
+    }
+
+    fn subscribe(&self, workspace_id: &str) -> io::Result<broadcast::Receiver<EventEnvelope>> {
+        let (sender, receiver) = broadcast::channel(256);
+        let bus = self.clone();
+        let workspace = workspace_id.to_string();
+        let last = bus.latest_seq(&workspace).unwrap_or(0);
+        std::thread::Builder::new()
+            .name("ion-cluster-subscribe".into())
+            .spawn(move || {
+                let mut last = last;
+                loop {
+                    if sender.receiver_count() == 0 {
+                        break;
+                    }
+                    std::thread::sleep(SUBSCRIBE_POLL);
+                    if sender.receiver_count() == 0 {
+                        break;
+                    }
+                    match bus.resume(&workspace, last, 128) {
+                        Ok(page) => {
+                            if page.reset_required {
+                                last = page.latest_seq;
+                                continue;
+                            }
+                            for envelope in page.events {
+                                last = last.max(envelope.seq);
+                                if sender.send(envelope).is_err() {
+                                    return;
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, workspace = %workspace, "cluster event subscription poll failed");
+                        }
+                    }
+                }
+            })
+            .map_err(io::Error::other)?;
+        Ok(receiver)
+    }
+}
+
+impl ContentStore for PostgresSharedAdapters {
+    fn health(&self) -> io::Result<()> {
+        let mut client = self.pool.checkout()?;
+        client
+            .query("SELECT last_seq FROM cluster_event_sequences LIMIT 0", &[])
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn put(&self, workspace_id: &str, upload_id: &str, bytes: &[u8]) -> io::Result<()> {
+        validate_workspace_id(workspace_id)?;
+        validate_id(upload_id)?;
+        let mut client = self.pool.checkout()?;
+        client
+            .execute(
+                "INSERT INTO cluster_content_objects (workspace_id, upload_id, bytes)
+                 VALUES ($1, $2, $3)
+                 ON CONFLICT (workspace_id, upload_id) DO UPDATE SET bytes = EXCLUDED.bytes",
+                &[&workspace_id, &upload_id, &bytes],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn get(&self, workspace_id: &str, upload_id: &str) -> io::Result<Option<Vec<u8>>> {
+        validate_workspace_id(workspace_id)?;
+        validate_id(upload_id)?;
+        let mut client = self.pool.checkout()?;
+        let row = client
+            .query_opt(
+                "SELECT bytes FROM cluster_content_objects
+                 WHERE workspace_id = $1 AND upload_id = $2",
+                &[&workspace_id, &upload_id],
+            )
+            .map_err(io::Error::other)?;
+        Ok(row.map(|row| row.get(0)))
+    }
+
+    fn len(&self, workspace_id: &str, upload_id: &str) -> io::Result<Option<u64>> {
+        validate_workspace_id(workspace_id)?;
+        validate_id(upload_id)?;
+        let mut client = self.pool.checkout()?;
+        let row = client
+            .query_opt(
+                "SELECT octet_length(bytes)::bigint FROM cluster_content_objects
+                 WHERE workspace_id = $1 AND upload_id = $2",
+                &[&workspace_id, &upload_id],
+            )
+            .map_err(io::Error::other)?;
+        Ok(row.map(|row| from_i64(row.get(0))))
+    }
+
+    fn delete(&self, workspace_id: &str, upload_id: &str) -> io::Result<()> {
+        validate_workspace_id(workspace_id)?;
+        validate_id(upload_id)?;
+        let mut client = self.pool.checkout()?;
+        client
+            .execute(
+                "DELETE FROM cluster_content_objects
+                 WHERE workspace_id = $1 AND upload_id = $2",
+                &[&workspace_id, &upload_id],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn list(&self, workspace_id: &str) -> io::Result<Vec<String>> {
+        validate_workspace_id(workspace_id)?;
+        let mut client = self.pool.checkout()?;
+        let rows = client
+            .query(
+                "SELECT upload_id FROM cluster_content_objects
+                 WHERE workspace_id = $1 ORDER BY upload_id",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?;
+        Ok(rows.into_iter().map(|row| row.get(0)).collect())
+    }
+
+    fn read_range(
+        &self,
+        workspace_id: &str,
+        upload_id: &str,
+        offset: u64,
+        len: usize,
+    ) -> io::Result<Option<Vec<u8>>> {
+        validate_workspace_id(workspace_id)?;
+        validate_id(upload_id)?;
+        let mut client = self.pool.checkout()?;
+        let start = i32::try_from(offset.saturating_add(1)).unwrap_or(i32::MAX);
+        let count = i32::try_from(len).unwrap_or(i32::MAX);
+        let row = client
+            .query_opt(
+                "SELECT substring(bytes from $3::integer for $4::integer)
+                 FROM cluster_content_objects
+                 WHERE workspace_id = $1 AND upload_id = $2",
+                &[&workspace_id, &upload_id, &start, &count],
+            )
+            .map_err(io::Error::other)?;
+        Ok(row.map(|row| row.get(0)))
+    }
+}

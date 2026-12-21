@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 473. Add the independent two-node container rehearsal covering startup validation, cross-node auth/pages/CRDT/media, backup/restore, outage recovery and rolling replacement, and record complete runtime/operational readiness evidence.
+
+- Spec 472. Implement production PostgreSQL shared revision/worker/event/content adapters and multi-node startup wiring, readiness probes, bounded pooled connection recovery and blocking-task store calls for async handlers.
+
 - Spec 471. Override the external-image SQLite command in compose/smoke wiring and record passing PostgreSQL/Redis, Docker backup/restore and Android emulator smoke verification.
 
 - Spec 470. Document the independent multi-node runtime/operational verification prerequisites, scenario matrix, evidence rules and pending readiness gates.

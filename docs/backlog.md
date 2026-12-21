@@ -1,13 +1,13 @@
 # Backlog - ordered follow-ups
 
 For current follow-ups see the [review ledger](review-response.md#twelfth-review).
-No twelfth-review finding or local desktop follow-up remains open; remaining
-work is independent multi-node runtime verification (requires production shared
-coordination adapters and the rehearsal in the [multi-node guide](multi-node.md))
-and Android physical-device checks (emulator smoke and Docker backup/restore
-rehearsal passed on 2026-12-21, spec 471). Proposed numbers from reviews are
-provisional. Check the [spec index](../spec/README.md) before allocating a
-number.
+No twelfth-review finding or local desktop follow-up remains open. Production
+multi-node shared adapters and the independent container rehearsal are complete
+(specs 472-473; see the [multi-node guide](multi-node.md)); remaining
+independent verification is Android physical-device/IME/accessibility checks
+(emulator smoke, Docker backup/restore and the two-node rehearsal passed on
+2026-12-21). Proposed numbers from reviews are provisional. Check the
+[spec index](../spec/README.md) before allocating a number.
 
 This file records work that is **planned but not started**. Each item becomes a
 numbered spec in `spec/` before implementation; the spec owns the Given/When/Then

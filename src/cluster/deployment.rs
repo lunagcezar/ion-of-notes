@@ -73,6 +73,7 @@ pub enum DeploymentError {
     MultiNodeRequiresSharedMedia,
     MultiNodeRequiresSharedRealtime,
     MultiNodeRequiresSharedWorkers,
+    MultiNodeRequiresRedis,
     SingleNodeRequiresSqliteOrPostgres,
     SingleNodeRequiresDatabaseChoice,
     LocalRequiresLocalBackends,
@@ -104,6 +105,9 @@ impl fmt::Display for DeploymentError {
             Self::MultiNodeRequiresSharedWorkers => {
                 f.write_str("multi-node mode requires shared worker ownership")
             }
+            Self::MultiNodeRequiresRedis => f.write_str(
+                "multi-node mode requires ION_OF_NOTES_REDIS_URL for shared rate limiting",
+            ),
             Self::SingleNodeRequiresSqliteOrPostgres => {
                 f.write_str("single-node self-hosted mode requires SQLite or PostgreSQL")
             }
@@ -244,6 +248,9 @@ pub enum RuntimeDatabase {
 pub struct RuntimeBackend {
     pub database: RuntimeDatabase,
     pub redis_url: Option<String>,
+    /// Optional shared filesystem path for upload bodies in multi-node mode.
+    /// When absent the PostgreSQL shared content adapter stores the bodies.
+    pub shared_content_dir: Option<std::path::PathBuf>,
 }
 
 fn env_value<'a>(vars: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
@@ -265,6 +272,8 @@ pub fn resolve_runtime_backend(
 ) -> Result<RuntimeBackend, Vec<DeploymentError>> {
     let postgres_url = env_value(vars, "ION_OF_NOTES_POSTGRES_URL").map(str::to_string);
     let redis_url = env_value(vars, "ION_OF_NOTES_REDIS_URL").map(str::to_string);
+    let shared_content_dir =
+        env_value(vars, "ION_OF_NOTES_SHARED_CONTENT_DIR").map(std::path::PathBuf::from);
     let mut errors = Vec::new();
 
     if let Some(config) = config {
@@ -315,6 +324,7 @@ pub fn resolve_runtime_backend(
                     return Ok(RuntimeBackend {
                         database,
                         redis_url: None,
+                        shared_content_dir: None,
                     });
                 }
                 return Err(errors);
@@ -365,7 +375,9 @@ pub fn resolve_runtime_backend(
                 if postgres_url.is_none() {
                     errors.push(DeploymentError::PostgresUrlMissing);
                 }
-                if redis_url.is_some() && !features.redis {
+                if redis_url.is_none() {
+                    errors.push(DeploymentError::MultiNodeRequiresRedis);
+                } else if !features.redis {
                     errors.push(DeploymentError::RedisFeatureUnavailable);
                 }
             }
@@ -381,6 +393,11 @@ pub fn resolve_runtime_backend(
             return Ok(RuntimeBackend {
                 database,
                 redis_url,
+                shared_content_dir: if config.mode == DeploymentMode::MultiNodeSelfHosted {
+                    shared_content_dir
+                } else {
+                    None
+                },
             });
         }
         return Err(errors);
@@ -411,6 +428,7 @@ pub fn resolve_runtime_backend(
     Ok(RuntimeBackend {
         database,
         redis_url,
+        shared_content_dir: None,
     })
 }
 
