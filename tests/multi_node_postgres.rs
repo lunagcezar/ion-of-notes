@@ -1789,6 +1789,103 @@ fn postgres_lease_expiry_is_evaluated_after_row_lock_wait() {
 }
 
 #[test]
+fn postgres_worker_ownership_times_are_evaluated_after_row_lock_waits() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store);
+    let first = adapters
+        .claim("job-wait", "worker-1", 0, 500)
+        .unwrap()
+        .expect("initial claim");
+    assert_eq!(first.generation, 1);
+
+    let mut blocker = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut lock = blocker.transaction().unwrap();
+    lock.query_one(
+        "SELECT 1 FROM cluster_worker_leases WHERE job_id = $1 FOR UPDATE",
+        &[&"job-wait"],
+    )
+    .unwrap();
+    let renew_adapters = adapters.clone();
+    let renew_lease = first.clone();
+    let renewal = std::thread::spawn(move || renew_adapters.renew(&renew_lease, 0, 5_000));
+    // Block renewal past the original 500 ms ownership period.
+    std::thread::sleep(Duration::from_millis(700));
+    lock.commit().unwrap();
+    let renewed = renewal.join().unwrap().unwrap();
+    assert!(
+        renewed.is_none(),
+        "renewal blocked past expiry must not revive ownership: {renewed:?}"
+    );
+    assert!(
+        adapters.owner("job-wait", 0).unwrap().is_none(),
+        "expired ownership must not remain active"
+    );
+
+    // A claim blocked past its requested lifetime evaluates fresh time after
+    // the lock and returns a usable lease with a newer generation.
+    let mut lock = blocker.transaction().unwrap();
+    lock.query_one(
+        "SELECT 1 FROM cluster_worker_leases WHERE job_id = $1 FOR UPDATE",
+        &[&"job-wait"],
+    )
+    .unwrap();
+    let claim_adapters = adapters.clone();
+    let claim = std::thread::spawn(move || claim_adapters.claim("job-wait", "worker-2", 0, 500));
+    std::thread::sleep(Duration::from_millis(700));
+    lock.commit().unwrap();
+    let second = claim
+        .join()
+        .unwrap()
+        .unwrap()
+        .expect("expired claim takeover succeeds");
+    assert_eq!(second.owner, "worker-2");
+    assert_eq!(second.generation, first.generation + 1);
+    let db_now: i64 = blocker
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        second.expires_at_ms as i64 > db_now,
+        "claim returned an already-expired worker lease: {} <= {db_now}",
+        second.expires_at_ms
+    );
+    assert!(
+        second.expires_at_ms as i64 <= db_now + 700,
+        "claim expiry must use fresh post-lock database time: {} vs {db_now}",
+        second.expires_at_ms
+    );
+    assert_eq!(
+        adapters.owner("job-wait", 0).unwrap().as_deref(),
+        Some("worker-2")
+    );
+
+    // Renewal from the previous owner/generation is rejected after takeover.
+    assert!(adapters.renew(&first, 0, 5_000).unwrap().is_none());
+    adapters.release(&second).unwrap();
+    let third = adapters
+        .claim("job-wait", "worker-3", 0, 5_000)
+        .unwrap()
+        .expect("reclaim after release");
+    assert!(third.generation > second.generation);
+    assert!(adapters.renew(&second, 0, 5_000).unwrap().is_none());
+    adapters.release(&second).unwrap();
+    assert_eq!(
+        adapters.owner("job-wait", 0).unwrap().as_deref(),
+        Some("worker-3"),
+        "delayed release from an old generation must be inert"
+    );
+    adapters.release(&third).unwrap();
+    assert!(adapters.owner("job-wait", 0).unwrap().is_none());
+}
+
+#[test]
 fn postgres_same_lease_conflicting_writes_are_serialized() {
     let Some(url) = common::postgres_test_url() else {
         return;

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 489. Evaluate PostgreSQL worker claim and renewal expiry from fresh post-lock database time; reject blocked renewal after expiry and keep newer generations intact.
+
 - Spec 488. Evaluate PostgreSQL workspace lease expiry with database time read after acquiring the lease-row lock; add row-lock contention regression.
 
 - Spec 487. Lock authoritative PostgreSQL revision rows before validating expected revisions so concurrent writes sharing one lease token cannot both commit; add workspace and collaboration-only serialization regressions.
