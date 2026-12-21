@@ -344,8 +344,8 @@ fixture and were removed after review. No production cluster was exercised.
 | R12-06 | Reconnection can use the edited form instead of the submitted password. | Inspection of ui/apply/server.rs | Fixed by [spec 464](../spec/spec-464-immutable-account-and-departure.md): immutable job submission, draft clearing and captured reconnect-body regression |
 | R12-07 | Close drops the account result receiver while a mutation may still finish remotely. | Inspection of ui/transition/mod.rs | Fixed by [spec 464](../spec/spec-464-immutable-account-and-departure.md): close waits for the pending account operation and drains its result |
 | R12-08 | Video range responses read the full object under the workspace guard. | Inspection of server/web/http.rs | Fixed by [spec 465](../spec/spec-465-bounded-video-range-reads.md): bounded content-store range reads with lock release, blocking-task I/O and byte-count/lock-contention fixture |
-| R12-09 | Generation fingerprinting traverses and sorts document data. | Inspection of server/crdt.rs | Measure before optimizing. |
-| R12-10 | Local reseed fallback obscures which recovery path ran. | Architecture review | Distinguish missing, invalid and incompatible updates. |
+| R12-09 | Generation fingerprinting traverses and sorts document data. | Inspection of server/crdt.rs | Measured by [spec 466](../spec/spec-466-recovery-outcomes-and-generation-benchmarks.md): opt-in scenario matrix and allocation growth recorded in `docs/performance-roadmap.md`; no optimization before baseline |
+| R12-10 | Local reseed fallback obscures which recovery path ran. | Architecture review | Fixed by [spec 466](../spec/spec-466-recovery-outcomes-and-generation-benchmarks.md): typed ReseedOutcome decisions, recovery counters/latency metrics and Prometheus exposition |
 | R12-11 | The earlier ledger reused R8-07 and omitted R8-08 through R8-13. | Compared with the original review | Corrected in spec 456. |
 
 

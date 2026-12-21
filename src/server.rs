@@ -394,6 +394,7 @@ pub struct WorkspaceServer {
     cluster: Option<crate::cluster::ClusterWiring>,
     cluster_consumer: EventConsumer,
     cluster_pending: PublicationQueue,
+    cluster_recovery: crate::cluster::RecoveryMetrics,
     content_store: Option<Arc<dyn crate::cluster::ContentStore>>,
 }
 
@@ -759,6 +760,7 @@ impl WorkspaceServer {
             cluster: None,
             cluster_consumer: EventConsumer::default(),
             cluster_pending: PublicationQueue::default(),
+            cluster_recovery: crate::cluster::RecoveryMetrics::default(),
             content_store: None,
         }
     }

@@ -682,3 +682,57 @@ fn row_registers_project_database_cells_and_explicit_deletion() {
             .any(|candidate| candidate.id == row.id)
     );
 }
+
+#[test]
+fn repeated_authoritative_replacements_converge_returning_clients() {
+    use ion_of_notes::server::{ApiRequest, OWNER_TOKEN};
+    use yrs::updates::encoder::Encode;
+
+    let mut server = WorkspaceServer::new(Workspace::seed("crdt-repeated-replacements"));
+    let (page_id, block_id) = page_and_block(&server);
+    let (initial, _) = server.crdt_sync(&page_id, None).expect("initial sync");
+    let client = Doc::new();
+    apply(&client, &initial);
+    for revision in 0..6 {
+        let title = format!("Repeated title {revision}");
+        let body = format!("Repeated body {revision}");
+        let mut page = server.workspace.page(&page_id).unwrap().clone();
+        page.title = title.clone();
+        page.blocks[0].text = body.clone();
+        let response = server.handle(
+            &ApiRequest::new(
+                Method::Patch,
+                format!("/api/pages/{page_id}"),
+                Some(serde_json::to_string(&page).unwrap()),
+            )
+            .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+        );
+        assert_eq!(response.status, 200, "{}", response.body);
+        let vector = {
+            let txn = client.transact();
+            txn.state_vector().encode_v1()
+        };
+        let (update, _) = server
+            .crdt_sync(&page_id, Some(&vector))
+            .expect("sync returning client");
+        apply(&client, &update);
+        assert_eq!(
+            client
+                .get_or_insert_text("title")
+                .get_string(&client.transact()),
+            title,
+            "revision {revision} title"
+        );
+        assert_eq!(
+            client
+                .get_or_insert_text(format!("block:{block_id}"))
+                .get_string(&client.transact()),
+            body,
+            "revision {revision} body"
+        );
+        assert_eq!(
+            server.workspace.page(&page_id).unwrap().blocks[0].text,
+            body
+        );
+    }
+}

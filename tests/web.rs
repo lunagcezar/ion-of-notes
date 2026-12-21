@@ -154,6 +154,16 @@ async fn metrics_route_exposes_prometheus_text() {
     assert!(body.contains("ion_of_notes_workspace_version"));
     assert!(body.contains("ion_of_notes_sync_seq"));
     assert!(body.contains("ion_of_notes_request_log_entries"));
+    assert!(body.contains("ion_of_notes_cluster_reseed_applied_total"));
+    assert!(body.contains("ion_of_notes_cluster_reseed_missing_total"));
+    assert!(body.contains("ion_of_notes_cluster_local_generation_reconstructions_total"));
+    assert!(body.contains("ion_of_notes_cluster_incompatible_generations_total"));
+    assert!(body.contains("ion_of_notes_cluster_documents_requiring_reload_total"));
+    assert!(body.contains("ion_of_notes_cluster_recovery_failures_total"));
+    assert!(body.contains("ion_of_notes_cluster_recovery_completed_total"));
+    assert!(body.contains("ion_of_notes_cluster_recovery_latency_microseconds_total"));
+    assert!(body.contains("ion_of_notes_cluster_recovery_latency_microseconds_max"));
+    assert!(body.contains("ion_of_notes_cluster_recovery_outstanding"));
 }
 
 #[tokio::test]

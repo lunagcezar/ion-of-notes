@@ -2401,6 +2401,82 @@ fn create_cluster_page(token: &str) -> ApiRequest {
 }
 
 #[test]
+fn cluster_recovery_metrics_classify_outcomes_and_reset_latency() {
+    use ion_of_notes::cluster::events::CrdtReseed;
+    use ion_of_notes::cluster::{RecoveryMetrics, ReseedOutcome};
+    use ion_of_notes::collab::{Change, ChangeOp};
+
+    let mut metrics = RecoveryMetrics::default();
+    for outcome in [
+        ReseedOutcome::Applied,
+        ReseedOutcome::NoLocalDocument,
+        ReseedOutcome::MissingAuthoritativeUpdate,
+        ReseedOutcome::InvalidUpdate,
+        ReseedOutcome::IncompatibleGeneration,
+        ReseedOutcome::RequiresReload,
+    ] {
+        metrics.record(outcome);
+    }
+    assert_eq!(metrics.authoritative_reseed_applications, 1);
+    assert_eq!(metrics.missing_reseed_updates, 1);
+    assert_eq!(metrics.incompatible_generations, 2);
+    assert_eq!(metrics.documents_requiring_reload, 1);
+    metrics.begin_recovery();
+    metrics.record_recovery_failure();
+    metrics.complete_recovery(Duration::from_millis(7));
+    assert_eq!(metrics.outstanding_recoveries, 0);
+    assert_eq!(metrics.recovery_failures, 1);
+    assert_eq!(metrics.recovery_completions, 1);
+    assert_eq!(metrics.max_recovery_micros, 7_000);
+
+    let fixture = ClusterFixture::new();
+    let bus = Arc::new(ToggleEventBus::new());
+    let mut node = fixture.node_with_events("node-b", bus.clone());
+    let page_id = "p-home".to_string();
+    node.cluster_crdt_sync(&page_id, None)
+        .expect("seed document");
+    let workspace_id = fixture.workspace.settings.id.clone();
+    bus.publish(
+        &workspace_id,
+        ClusterEvent::ChangeWithReseed {
+            node_id: "node-x".into(),
+            change: Change {
+                seq: 1,
+                page_id: page_id.clone(),
+                op: ChangeOp::Update,
+                actor: "m-owner".into(),
+                occurred_at: None,
+            },
+            reseeds: vec![CrdtReseed {
+                page_id: page_id.clone(),
+                update: "not-base64".into(),
+            }],
+        },
+    )
+    .unwrap();
+    node.cluster_pull_events().expect("apply remote change");
+    let observed = node.cluster_recovery_metrics();
+    assert_eq!(
+        observed.incompatible_generations, 1,
+        "invalid carried update is classified"
+    );
+    assert!(
+        observed.authoritative_reseed_applications >= 1,
+        "authoritative reload covers the document"
+    );
+    assert_eq!(observed.outstanding_recoveries, 0);
+
+    bus.set_force_reset(true);
+    assert!(matches!(
+        node.cluster_pull_events().expect("recover reset"),
+        ClusterEventProgress::Resynced { .. }
+    ));
+    let observed = node.cluster_recovery_metrics();
+    assert_eq!(observed.recovery_completions, 1);
+    assert_eq!(observed.outstanding_recoveries, 0);
+}
+
+#[test]
 fn sqlite_cluster_store_roundtrips_authoritative_crdt_documents() {
     let fixture = ClusterFixture::new();
     let dir = common::temp_dir("cluster-crdt-documents");

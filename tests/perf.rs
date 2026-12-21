@@ -156,6 +156,135 @@ fn measure(pages: usize, blocks_per_page: usize) {
 }
 
 #[test]
+fn perf_crdt_generation_reconstruction_matrix() {
+    if std::env::var("ION_OF_NOTES_PERF").ok().as_deref() != Some("1") {
+        println!("CRDT generation benchmark skipped; set ION_OF_NOTES_PERF=1 to run");
+        return;
+    }
+    use ion_of_notes::server::CrdtStore;
+
+    fn measured<T>(label: &str, run: impl FnOnce() -> T) -> T {
+        let allocated = ALLOCATED_BYTES.load(Ordering::Relaxed);
+        let started = Instant::now();
+        let value = run();
+        let elapsed = started.elapsed();
+        let bytes = ALLOCATED_BYTES.load(Ordering::Relaxed) - allocated;
+        println!(
+            "{label}: {:.1} ms, {} allocated bytes",
+            elapsed.as_secs_f64() * 1000.0,
+            bytes
+        );
+        value
+    }
+
+    // Small collaborative page.
+    let mut workspace = workspace_with_blocks(1, 10);
+    let page_id = "page-0".to_string();
+    {
+        let store = CrdtStore::new();
+        store.ensure_page(&workspace, &page_id).unwrap();
+        workspace.page_mut(&page_id).unwrap().title = "Small replacement".into();
+        workspace.page_mut(&page_id).unwrap().blocks[0].text = "Updated body".into();
+        measured("crdt generation small page", || {
+            store.reseed_page(&workspace, &page_id).unwrap();
+        });
+    }
+
+    // 5,000-block page.
+    let mut workspace = workspace_with_blocks(1, 5_000);
+    {
+        let store = CrdtStore::new();
+        store.ensure_page(&workspace, &page_id).unwrap();
+        workspace.page_mut(&page_id).unwrap().title = "Large page replacement".into();
+        workspace.page_mut(&page_id).unwrap().blocks[0].text = "Updated large body".into();
+        measured("crdt generation 5000-block page", || {
+            store.reseed_page(&workspace, &page_id).unwrap();
+        });
+    }
+
+    // Large database page (rows map collection and sorting).
+    let mut workspace = Workspace::seed("crdt-generation-database");
+    workspace.ensure_data_sources();
+    let database_page = "p-tasks".to_string();
+    let data_source_id = {
+        let data_source = workspace
+            .data_sources
+            .iter_mut()
+            .find(|data_source| data_source.id == "ds-p-tasks")
+            .expect("seeded tasks data source");
+        for index in 0..1_000 {
+            let mut row = Page::new(format!("row-perf-{index}"), format!("Row {index}"), "");
+            row.data_source_id = Some(data_source.id.clone());
+            row.blocks.clear();
+            data_source.rows.push(row);
+        }
+        data_source.id.clone()
+    };
+    assert!(!data_source_id.is_empty());
+    {
+        let store = CrdtStore::new();
+        store.ensure_page(&workspace, &database_page).unwrap();
+        workspace.page_mut(&database_page).unwrap().title = "Database replacement".into();
+        measured("crdt generation large database page", || {
+            store.reseed_page(&workspace, &database_page).unwrap();
+        });
+    }
+
+    // 100 initialized documents on a whole-workspace replacement.
+    let mut workspace = workspace_with_blocks(100, 5);
+    {
+        let store = CrdtStore::new();
+        for index in 0..100 {
+            store
+                .ensure_page(&workspace, &format!("page-{index}"))
+                .unwrap();
+        }
+        for index in 0..100 {
+            workspace.page_mut(&format!("page-{index}")).unwrap().title =
+                format!("Workspace replacement {index}");
+        }
+        measured("crdt generation 100 initialized documents", || {
+            store.reseed_all(&workspace).unwrap();
+        });
+    }
+
+    // Reset recovery reconstruction over initialized documents.
+    {
+        let store = CrdtStore::new();
+        for index in 0..100 {
+            store
+                .ensure_page(&workspace, &format!("page-{index}"))
+                .unwrap();
+        }
+        measured("crdt reset recovery reconstruction (100 documents)", || {
+            store.reseed_all(&workspace).unwrap();
+        });
+    }
+
+    // Repeated authoritative replacements: latency and allocation growth.
+    let mut workspace = workspace_with_blocks(1, 20);
+    let store = CrdtStore::new();
+    store.ensure_page(&workspace, &page_id).unwrap();
+    let mut allocations = Vec::new();
+    let mut latencies = Vec::new();
+    for revision in 0..10 {
+        workspace.page_mut(&page_id).unwrap().title = format!("Repeated {revision}");
+        let allocated = ALLOCATED_BYTES.load(Ordering::Relaxed);
+        let started = Instant::now();
+        store.reseed_page(&workspace, &page_id).unwrap();
+        latencies.push(started.elapsed());
+        allocations.push(ALLOCATED_BYTES.load(Ordering::Relaxed) - allocated);
+    }
+    latencies.sort_unstable();
+    println!(
+        "crdt generation repeated replacements: p50 {:.1} ms, first alloc {}, last alloc {}",
+        latencies[latencies.len() / 2].as_secs_f64() * 1000.0,
+        allocations.first().copied().unwrap_or(0),
+        allocations.last().copied().unwrap_or(0)
+    );
+}
+
+#[test]
 fn perf_harness_reports_load_search_and_crdt() {
     if std::env::var("ION_OF_NOTES_PERF").ok().as_deref() != Some("1") {
         println!("perf harness skipped; set ION_OF_NOTES_PERF=1 to run");

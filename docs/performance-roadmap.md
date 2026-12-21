@@ -519,3 +519,18 @@ Median and p95 mutex wait is effectively zero; the p99 tail comes from the synch
 
 Spec 392 extends the same opt-in harness to record each operation's request, mutex wait and lock hold together, report the p50/p95/p99/maximum per operation family and count tail overlap between those dimensions. The scenarios are mixed distinct/same-page reads and writes, sustained distinct-page traffic, writes with snapshots disabled/enabled, a 2 ms delayed workspace store, 4 MiB video uploads, authenticated reads and writes that queue webhook outbox events. Benchmark servers use the Business plan with explicit high rate limits so admission limits do not masquerade as lock contention. A debug-profile smoke run verified all scenario categories and correlation fields; the figures are not a release baseline, and a release rerun on the documented host is still required before using them for an architectural decision. Run it with `ION_OF_NOTES_WRITE_BENCH=1 cargo test --locked --release --no-default-features --test write_coordination -- --nocapture --test-threads=1`.
 
+## 12. CRDT generation reconstruction matrix (spec 466)
+
+`ION_OF_NOTES_PERF=1 cargo test --locked --no-default-features --test perf perf_crdt_generation_reconstruction_matrix -- --nocapture` measures authoritative replacement fingerprinting and generation reconstruction with allocator counts. The local dev-profile Windows x86_64 run on 2026-12-21 recorded:
+
+| Scenario | Latency | Requested allocation bytes |
+| --- | ---: | ---: |
+| Small collaborative page | 1.3 ms | 181,710 |
+| 5,000-block page | 342.3 ms | 93,001,693 |
+| Large database page (1,000 rows) | 26.5 ms | 9,276,057 |
+| 100 initialized documents workspace replacement | 44.5 ms | 9,334,982 |
+| Reset recovery reconstruction (100 documents) | 40.5 ms | 9,341,442 |
+| Repeated replacements p50 | 1.8 ms | first 362,811, last 500,691 |
+
+These are dev-profile observations, not release budgets. The 5,000-block page dominates because generation construction copies and serializes the full document history and block snapshots; repeated replacements grow allocation as history accumulates. Fingerprint traversal and sorting remain correctness-first; any optimization should compare against this matrix and a release host baseline.
+

@@ -35,6 +35,11 @@ impl WorkspaceServer {
         self.cluster.is_some()
     }
 
+    /// Cumulative distributed recovery outcomes and latency observations (spec 466).
+    pub fn cluster_recovery_metrics(&self) -> crate::cluster::RecoveryMetrics {
+        self.cluster_recovery
+    }
+
     /// Replace the upload content backend with a shared content store.
     pub fn use_content_store(&mut self, store: Arc<dyn crate::cluster::ContentStore>) {
         self.content_store = Some(store);
@@ -193,8 +198,19 @@ impl WorkspaceServer {
                 let mut applied = self.apply_remote_reseeds(sequence, &reseeds);
                 self.sync_cluster_state()?;
                 match self.refresh_cluster_crdt_documents() {
-                    Ok(stored) => applied.extend(stored),
+                    Ok(stored) => {
+                        for page_id in &stored {
+                            if !applied.contains(page_id) {
+                                self.cluster_recovery
+                                    .record(crate::cluster::ReseedOutcome::Applied);
+                            }
+                        }
+                        applied.extend(stored);
+                    }
                     Err(error) => {
+                        self.cluster_recovery
+                            .record(crate::cluster::ReseedOutcome::RequiresReload);
+                        self.cluster_recovery.record_recovery_failure();
                         return Err(ClusterFailure::CrdtOperation(error));
                     }
                 }
@@ -207,19 +223,40 @@ impl WorkspaceServer {
                         .filter(|page_id| !applied.contains(page_id))
                         .collect();
                     for page_id in pending {
+                        self.cluster_recovery
+                            .record(crate::cluster::ReseedOutcome::MissingAuthoritativeUpdate);
                         if let Err(error) = self.crdt.reseed_page(&self.workspace, &page_id) {
                             tracing::warn!(%error, %page_id, "remote workspace replacement local CRDT reseed failed; dropping document");
                             self.crdt.reset_page(&page_id);
+                            self.cluster_recovery
+                                .record(crate::cluster::ReseedOutcome::RequiresReload);
+                            self.cluster_recovery.record_recovery_failure();
+                        } else {
+                            self.cluster_recovery.local_generation_reconstructions = self
+                                .cluster_recovery
+                                .local_generation_reconstructions
+                                .saturating_add(1);
                         }
                     }
                 } else if self.workspace.page(&change.page_id).is_none() {
                     self.crdt.reset_page(&change.page_id);
                 } else if !applied.contains(&change.page_id)
                     && self.crdt.contains_page(&change.page_id)
-                    && let Err(error) = self.crdt.reseed_page(&self.workspace, &change.page_id)
                 {
-                    tracing::warn!(%error, page_id = %change.page_id, "remote page change local CRDT reseed failed; dropping document");
-                    self.crdt.reset_page(&change.page_id);
+                    self.cluster_recovery
+                        .record(crate::cluster::ReseedOutcome::MissingAuthoritativeUpdate);
+                    if let Err(error) = self.crdt.reseed_page(&self.workspace, &change.page_id) {
+                        tracing::warn!(%error, page_id = %change.page_id, "remote page change local CRDT reseed failed; dropping document");
+                        self.crdt.reset_page(&change.page_id);
+                        self.cluster_recovery
+                            .record(crate::cluster::ReseedOutcome::RequiresReload);
+                        self.cluster_recovery.record_recovery_failure();
+                    } else {
+                        self.cluster_recovery.local_generation_reconstructions = self
+                            .cluster_recovery
+                            .local_generation_reconstructions
+                            .saturating_add(1);
+                    }
                 }
                 self.realtime.publish_change(change);
             }
@@ -228,13 +265,28 @@ impl WorkspaceServer {
                 match self.refresh_cluster_crdt_documents() {
                     Ok(stored) if stored.contains(&change.page_id) => {}
                     Ok(_) => {
+                        if self.crdt.contains_page(&change.page_id) {
+                            self.cluster_recovery
+                                .record(crate::cluster::ReseedOutcome::MissingAuthoritativeUpdate);
+                        }
                         if let Err(error) = self.crdt.reseed_page(&self.workspace, &change.page_id)
                         {
                             tracing::warn!(%error, page_id = %change.page_id, "cluster CRDT reseed failed; dropping document");
                             self.crdt.reset_page(&change.page_id);
+                            self.cluster_recovery
+                                .record(crate::cluster::ReseedOutcome::RequiresReload);
+                            self.cluster_recovery.record_recovery_failure();
+                        } else {
+                            self.cluster_recovery.local_generation_reconstructions = self
+                                .cluster_recovery
+                                .local_generation_reconstructions
+                                .saturating_add(1);
                         }
                     }
                     Err(error) => {
+                        self.cluster_recovery
+                            .record(crate::cluster::ReseedOutcome::RequiresReload);
+                        self.cluster_recovery.record_recovery_failure();
                         return Err(ClusterFailure::CrdtOperation(error));
                     }
                 }
@@ -284,13 +336,30 @@ impl WorkspaceServer {
 
     fn recover_cluster_reset(&mut self) -> Result<ClusterEventProgress, ClusterFailure> {
         self.sync_cluster_state()?;
+        let started = std::time::Instant::now();
+        self.cluster_recovery.begin_recovery();
         if let Err(error) = self.refresh_cluster_crdt_documents() {
             tracing::warn!(%error, "cluster reset authoritative CRDT reload failed; reseeding locally");
-            if let Err(error) = self.crdt.reseed_all(&self.workspace) {
-                tracing::warn!(%error, "cluster reset CRDT reseed failed; dropping documents");
-                self.crdt.reset_all();
+            self.cluster_recovery.record_recovery_failure();
+            let pages = self.crdt.page_ids().len() as u64;
+            match self.crdt.reseed_all(&self.workspace) {
+                Ok(()) => {
+                    self.cluster_recovery.local_generation_reconstructions = self
+                        .cluster_recovery
+                        .local_generation_reconstructions
+                        .saturating_add(pages);
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "cluster reset CRDT reseed failed; dropping documents");
+                    self.crdt.reset_all();
+                    self.cluster_recovery.documents_requiring_reload = self
+                        .cluster_recovery
+                        .documents_requiring_reload
+                        .saturating_add(pages);
+                }
             }
         }
+        self.cluster_recovery.complete_recovery(started.elapsed());
         self.clear_session_caches();
         self.realtime
             .publish_resync("cluster event stream was reset; reload the workspace snapshot");
@@ -315,12 +384,16 @@ impl WorkspaceServer {
         let mut applied = std::collections::HashSet::new();
         for reseed in reseeds {
             if !self.crdt.contains_page(&reseed.page_id) {
+                self.cluster_recovery
+                    .record(crate::cluster::ReseedOutcome::NoLocalDocument);
                 continue;
             }
             let bytes = match base64::engine::general_purpose::STANDARD.decode(&reseed.update) {
                 Ok(bytes) => bytes,
                 Err(error) => {
                     tracing::warn!(%error, page_id = %reseed.page_id, "cluster CRDT reseed update decode failed; will reseed locally");
+                    self.cluster_recovery
+                        .record(crate::cluster::ReseedOutcome::InvalidUpdate);
                     continue;
                 }
             };
@@ -328,15 +401,21 @@ impl WorkspaceServer {
                 Ok(update) => update,
                 Err(error) => {
                     tracing::warn!(%error, page_id = %reseed.page_id, "cluster CRDT reseed update parse failed; will reseed locally");
+                    self.cluster_recovery
+                        .record(crate::cluster::ReseedOutcome::InvalidUpdate);
                     continue;
                 }
             };
             match self.crdt.apply_decoded_update(&reseed.page_id, update) {
                 Ok(()) => {
+                    self.cluster_recovery
+                        .record(crate::cluster::ReseedOutcome::Applied);
                     applied.insert(reseed.page_id.clone());
                 }
                 Err(error) => {
                     tracing::warn!(%error, page_id = %reseed.page_id, "cluster CRDT reseed update failed; will reseed locally");
+                    self.cluster_recovery
+                        .record(crate::cluster::ReseedOutcome::IncompatibleGeneration);
                 }
             }
         }

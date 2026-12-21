@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 466. Classify distributed reseed fallback outcomes, expose recovery counters and latency metrics, record the CRDT generation benchmark matrix and guard repeated authoritative replacements.
+
 - Spec 465. Introduce authorized immutable media descriptors and bounded content-store range reads so video range requests do not hold the server lock or materialize the complete object.
 
 - Spec 464. Complete account operations from immutable submitted values, clear sensitive drafts, disable busy credential controls and wait for pending account operations before closing.

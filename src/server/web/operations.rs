@@ -43,6 +43,7 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
     let snapshot = {
         let server = state.server.lock_or_log();
         let stats = server.webhook_stats();
+        let recovery = server.cluster_recovery_metrics();
         Some((
             stats.pending,
             stats.dead_letters,
@@ -56,6 +57,7 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
             server.upload_usage(),
             server.upload_quota_remaining(),
             server.async_persistence_failures(),
+            recovery,
         ))
     };
     let (
@@ -71,7 +73,22 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
         upload_bytes,
         upload_free,
         async_persistence_failures,
-    ) = snapshot.unwrap_or((0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+        recovery,
+    ) = snapshot.unwrap_or((
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        crate::cluster::RecoveryMetrics::default(),
+    ));
     let body = format!(
         "# HELP ion_of_notes_up Whether the server process is running.\n\
          # TYPE ion_of_notes_up gauge\n\
@@ -120,8 +137,48 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
          ion_of_notes_poisoned_locks_total {poisoned}\n\
          # HELP ion_of_notes_async_persistence_failures_total Background writes that failed.\n\
          # TYPE ion_of_notes_async_persistence_failures_total counter\n\
-         ion_of_notes_async_persistence_failures_total {async_persistence_failures}\n",
-        poisoned = crate::lock::POISONED_LOCKS.load(Ordering::Relaxed)
+         ion_of_notes_async_persistence_failures_total {async_persistence_failures}\n\
+         # HELP ion_of_notes_cluster_reseed_applied_total Authoritative collaborative reseeds applied.\n\
+         # TYPE ion_of_notes_cluster_reseed_applied_total counter\n\
+         ion_of_notes_cluster_reseed_applied_total {reseed_applied}\n\
+         # HELP ion_of_notes_cluster_reseed_missing_total Authoritative updates missing for expected documents.\n\
+         # TYPE ion_of_notes_cluster_reseed_missing_total counter\n\
+         ion_of_notes_cluster_reseed_missing_total {reseed_missing}\n\
+         # HELP ion_of_notes_cluster_local_generation_reconstructions_total Local CRDT generations reconstructed.\n\
+         # TYPE ion_of_notes_cluster_local_generation_reconstructions_total counter\n\
+         ion_of_notes_cluster_local_generation_reconstructions_total {local_reconstructions}\n\
+         # HELP ion_of_notes_cluster_incompatible_generations_total Incompatible or invalid CRDT generation updates.\n\
+         # TYPE ion_of_notes_cluster_incompatible_generations_total counter\n\
+         ion_of_notes_cluster_incompatible_generations_total {incompatible_generations}\n\
+         # HELP ion_of_notes_cluster_documents_requiring_reload_total Documents that fell back to authoritative reload.\n\
+         # TYPE ion_of_notes_cluster_documents_requiring_reload_total counter\n\
+         ion_of_notes_cluster_documents_requiring_reload_total {documents_reloading}\n\
+         # HELP ion_of_notes_cluster_recovery_failures_total Distributed recovery fallbacks that failed.\n\
+         # TYPE ion_of_notes_cluster_recovery_failures_total counter\n\
+         ion_of_notes_cluster_recovery_failures_total {recovery_failures}\n\
+         # HELP ion_of_notes_cluster_recovery_completed_total Completed cluster reset recoveries.\n\
+         # TYPE ion_of_notes_cluster_recovery_completed_total counter\n\
+         ion_of_notes_cluster_recovery_completed_total {recovery_completions}\n\
+         # HELP ion_of_notes_cluster_recovery_latency_microseconds_total Cumulative cluster recovery latency.\n\
+         # TYPE ion_of_notes_cluster_recovery_latency_microseconds_total counter\n\
+         ion_of_notes_cluster_recovery_latency_microseconds_total {recovery_micros_total}\n\
+         # HELP ion_of_notes_cluster_recovery_latency_microseconds_max Maximum observed recovery latency.\n\
+         # TYPE ion_of_notes_cluster_recovery_latency_microseconds_max gauge\n\
+         ion_of_notes_cluster_recovery_latency_microseconds_max {recovery_micros_max}\n\
+         # HELP ion_of_notes_cluster_recovery_outstanding Outstanding cluster recoveries.\n\
+         # TYPE ion_of_notes_cluster_recovery_outstanding gauge\n\
+         ion_of_notes_cluster_recovery_outstanding {recovery_outstanding}\n",
+        poisoned = crate::lock::POISONED_LOCKS.load(Ordering::Relaxed),
+        reseed_applied = recovery.authoritative_reseed_applications,
+        reseed_missing = recovery.missing_reseed_updates,
+        local_reconstructions = recovery.local_generation_reconstructions,
+        incompatible_generations = recovery.incompatible_generations,
+        documents_reloading = recovery.documents_requiring_reload,
+        recovery_failures = recovery.recovery_failures,
+        recovery_completions = recovery.recovery_completions,
+        recovery_micros_total = recovery.recovery_completion_micros_total,
+        recovery_micros_max = recovery.max_recovery_micros,
+        recovery_outstanding = recovery.outstanding_recoveries,
     );
     let mut response = body.into_response();
     response.headers_mut().insert(
