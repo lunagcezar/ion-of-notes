@@ -8,8 +8,8 @@ A self-hosted, local-first workspace for notes, pages and databases. Built
 independently in Rust with **eframe/egui** for the desktop window and
 **Axum/Tokio/Tower** for the optional HTTP/WebSocket server.
 
-The desktop is local-first and works without a server. The same workspace
-contract is also exposed over a loopback API, with accounts, sessions, SQLite
+The desktop runs an in-process server and needs no separate server installation.
+The same workspace contract is also exposed over a loopback API, with accounts, sessions, SQLite
 persistence, a versioned change feed, WebSocket CRDT sync and signed webhooks.
 
 Documentation and source code are written in English while the interface
@@ -196,8 +196,10 @@ directory under `share/ion-of-notes/dictionaries/` in the installation prefix.
   `workspaces.json` (the local workspace catalog)
 - macOS/Linux: `$HOME/ion-of-notes/workspace.json`, `collab.json` and
   `workspaces.json`
-- Remote mode: `remote-session.json` in the same folder (token only; never the
-  password)
+- Remote mode keeps server and account metadata in `remote-session.json`.
+  The desktop prefers Windows Credential Manager, macOS Keychain or Secret
+  Service on Linux/BSD. A private file can hold the token if native storage
+  is disabled or unavailable. Use **Disconnect** to clear the saved session.
 - SQLite server mode (`--database`): one SQLite file holds workspace metadata,
   pages/blocks, collaboration state and page versions, accounts and sessions.
 
@@ -429,10 +431,13 @@ background WebSocket. Without `--server`, the desktop stays fully local.
 
 You can also connect from **Settings → Server** by entering the server URL,
 email and password. Login/connect runs in the background, so the window keeps
-rendering. A successful login stores the token in `remote-session.json`;
-starting with `--server` restores it automatically. The password is never
-persisted and is cleared after a successful login. Disconnect removes the saved
-session.
+rendering. Starting with `--server` can restore a remembered session for
+that server. The desktop never persists the password. See the
+[credential storage policy](docs/security-hardening.md) for fallback behavior.
+
+For authenticated SMTP, verification links and password reset, see the
+[email deployment instructions](docs/deployment.md). Set
+`ION_OF_NOTES_PUBLIC_URL` to the public HTTPS origin for actionable links.
 
 ## Set up email notifications with Resend
 
@@ -512,7 +517,8 @@ and the desktop reconciles from the server snapshot if the local view diverges.
 | `ION_OF_NOTES_LOCALE`                 | `en`                                | Initial locale (`en`, `pt-BR`, `eo`)                                                                     |
 | `ION_OF_NOTES_OLLAMA_MODEL`           | `llama3.2` / detected               | Preferred Ollama model                                                                                   |
 | `ION_OF_NOTES_WEBHOOK_INTERVAL_SECS`  | `30`                                | Webhook flush/retry worker interval                                                                      |
-| `ION_OF_NOTES_EMAIL_FROM`             | unset                               | Resend sender address on the authenticated server                                                        |
+| `ION_OF_NOTES_EMAIL_PROVIDER` | See [deployment](docs/deployment.md) | Select `resend` or `smtp` for email delivery |
+| `ION_OF_NOTES_EMAIL_FROM`             | unset                               | Sender address for Resend or SMTP                                                        |
 | `RESEND_API_KEY_FILE`                 | unset                               | Path to the Resend API key file, including the Compose secret                                            |
 | `RESEND_API_KEY`                      | unset                               | Optional direct Resend API key on the server, with precedence over the file                              |
 | `ION_OF_NOTES_VAPID_KEY_FILE`         | unset                               | Owner-readable Base64URL VAPID private key; enables browser Web Push                                    |
@@ -648,7 +654,9 @@ src/
                    CRDT, webhooks, limits, authorization
   server/services/ auth/account and webhook service modules
   server/email_notifications.rs, weekly_digest.rs, browser_push.rs
-  client.rs        the UI's only data access
+  client/mod.rs    typed client facade
+  cluster/         coordination ports and recovery for the multi-node harness
+  ops/             workspace bundles and operation errors
   client/          resource modules (pages, blocks, databases, views,
                    comments, sharing, account, webhooks, collab) + retry
   remote/          remote REST/WebSocket transport, session persistence and
@@ -723,10 +731,12 @@ eframe, JSON files or sockets.
 
 ## Current limitations
 
-- Remote mode remembers the session token in
-  `remote-session.json` (a bearer secret; clear it with Disconnect). The file
-  is mode `0600` on Unix and has a protected owner-only DACL on Windows; the
-  password is never persisted.
+- Use **single-node** deployment for hosted workspaces. The multi-node
+  harness has a [known editing defect](docs/review-response.md#twelfth-review).
+  Combining a REST replacement and a collaborative edit can duplicate text
+  that a peer later saves. PostgreSQL and Redis alone do not enable clustering.
+- For SQLite disaster recovery, [back up the full workspace](docs/deployment.md)
+  with `--backup-workspace`. A database copy excludes uploaded file bodies.
 - Login, the initial workspace fetch, CRUD, member directories, imports,
   catalog transitions and workspace operations run in the background with
   ordered/pending queues and recovery views. A workspace operation that owns
@@ -735,10 +745,10 @@ eframe, JSON files or sockets.
 - CRDT covers page title, block text, block structure, page properties and
   database row registers. Other resources (files, comments, views and webhook
   metadata) remain REST-owned.
-- SQLite is single-node; PostgreSQL and Redis are optional adapters, and
-  multi-node realtime fan-out is not implemented.
-- Registration is invite-first; password change and owner-driven reset are
-  implemented, but email verification and self-service reset tokens are not.
+- Registration is invite-first. Email verification and self-service reset
+  require configured delivery for account links.
+- Android tablet editing and reconnection have emulator coverage. Physical
+  devices, IME composition and accessibility still need [validation](docs/android-release-readiness.md).
 - The browser UI at `/app` covers login/register, pages, block text, search,
   account/password management, mobile preferences and browser push; it does
   not wire real-time WebSockets yet.

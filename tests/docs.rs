@@ -404,11 +404,20 @@ fn eighth_and_ninth_review_ledgers_match_implemented_specs() {
         "spec/README.md work status range is stale"
     );
 
+    for (round, count) in [(8, 13), (12, 11)] {
+        for number in 1..=count {
+            let prefix = format!("| R{round}-{number:02} |");
+            assert_eq!(
+                review
+                    .lines()
+                    .filter(|line| line.starts_with(&prefix))
+                    .count(),
+                1,
+                "expected one ledger row for {prefix}"
+            );
+        }
+    }
     for number in 1..=7 {
-        assert!(
-            review.contains(&format!("| R8-{number:02} |")),
-            "review-response.md is missing R8-{number:02}"
-        );
         assert!(
             review.contains(&format!("| R9-{number:02} |")),
             "review-response.md is missing R9-{number:02}"
@@ -447,7 +456,11 @@ fn eighth_and_ninth_review_ledgers_match_implemented_specs() {
         }
         ledger_specs.insert(id, numbers);
     }
-    assert_eq!(ledger_specs.len(), 14, "expected 7 R8 and 7 R9 ledger rows");
+    assert_eq!(
+        ledger_specs.len(),
+        20,
+        "expected 13 R8 and 7 R9 ledger rows"
+    );
     assert!(
         ledger_specs
             .get("R9-07")

@@ -489,7 +489,7 @@ Adapters implement the ports; the composition root wires them.
 | ------ | ---------- |
 | New page/block field | `src/model/page.rs` or `src/model/block.rs` + `docs/data-model.md` + migration test |
 | New pure rule | `src/model/*` or `src/collab.rs` + `tests/model.rs`/`tests/collab.rs` |
-| New server route/DTO | DTO in `src/model/*`, route in `src/server/routes/v2.rs`, handler in `src/server/handlers/`, policy row in `src/server/routes/policy.rs`, client in `src/client.rs` |
+| New server route/DTO | DTO in `src/model/*`, route in `src/server/routes/v2.rs`, handler in `src/server/handlers/`, policy row in `src/server/routes/policy.rs`, client in `src/client/mod.rs` |
 | New persistence backend | implement `WorkspaceStore`/`CollabStore`, wire in `src/app.rs` |
 | New UI surface | `ui/commands.rs` + `ui/view.rs` + `ui/apply/<family>.rs` + `ui/render/*` or `ui/dialogs/*` |
 | New translation | `locales/*.yml` + `i18n::t("key")` + `tests/i18n.rs` |
@@ -577,10 +577,12 @@ decomposition, pipeline stages, transport segregation, resource-oriented client
 modules, web adapter split, typed handler errors, search state/view,
 per-block SQLite persistence and the read snapshot.
 
-Deferred: extracting `AuthService`/`WebhookService` from inherent
-`WorkspaceServer` methods (the seam already isolates the logic) and extending
-`DomainEvent` to the remaining write families. Full detail:
-`docs/refactoring-roadmap.md`.
+`AuthService` owns the authentication store and `WebhookService` owns the
+delivery runtime (spec 374). Webhook-producing writes use `DomainEvent`
+(spec 375). The server coordinates persistence. Follow the
+[service boundaries](refactoring-roadmap.md) and check the
+[manual retry durability limitation](review-response.md#twelfth-review)
+when adding operations that acknowledge a persistent change.
 
 ## 12. Further reading
 
@@ -693,7 +695,8 @@ presence expiry, generation-fenced worker leases and cross-node session/access
 invalidation. The in-process two-node harness verifies these contracts; see
 [multi-node operations](../docs/multi-node.md) for configuration, backup/restore
 with shared media, failure handling and the honest pending runtime/operational
-gates.
+gates. The [mixed-edit example](technical-study-guide.md#8-crdt-in-depth-yrsyjs)
+shows why a durable revision alone cannot establish CRDT convergence.
 
 [ADR-024](adr-024-authoritative-mutation-and-delivery.md) defines the database
 transaction as the cluster document mutation acceptance point. REST and CRDT

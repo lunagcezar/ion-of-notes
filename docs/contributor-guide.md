@@ -108,7 +108,7 @@ flowchart LR
 | Export | `src/collab/export.rs` | `tests/collab.rs` |
 | Use case | `src/server/usecases/*` | `tests/server.rs` |
 | Route adapter | `src/server/routes/*`, `src/server/handlers/*` | `tests/server.rs`, `tests/contract.rs` |
-| Typed client | `src/client.rs` | `tests/client.rs` |
+| Typed client | `src/client/mod.rs` | `tests/client.rs` |
 | Persistence port/adapter | `src/store.rs` | `tests/store.rs`, `tests/store_port.rs` |
 | HTTP adapter | `src/server/http.rs` | `tests/server.rs` |
 | Composition root | `src/app.rs` | `tests/app.rs` |
@@ -141,7 +141,7 @@ flowchart LR
    `tests/contract.rs` route table.
 3. Persist through `WorkspaceServer::write` or `persist_collab`; return `500`
    on storage failure.
-4. Add a typed method in `src/client.rs`.
+4. Add a typed method in `src/client/mod.rs`.
 5. Add tests in `tests/server.rs` and `tests/client.rs`.
 6. Update `docs/api-contract.md`, `docs/data-model.md` and ADR-003 if the
    contract changed.

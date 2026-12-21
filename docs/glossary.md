@@ -53,15 +53,15 @@ definition.
 | **Fenwick height index** | Binary-indexed tree of block heights for logarithmic visible-window lookup. | `src/ui/render/content/heights.rs` |
 | **PageWindow** | Offset/limit slice of view or data-source rows materialized for one request. | `src/server/pagination.rs` |
 | **DeepWiki review** | External wiki reading used as an independent architectural cross-check; reconciled in `docs/wiki-findings.md`. | `docs/wiki-findings.md` |
-| **Readiness probe** | `GET /ready`; reports that the router is serving, distinct from the `/health` liveness probe. | `src/server/web.rs` |
-| **Prometheus metrics** | `GET /metrics` text with up, uptime and API request count. | `src/server/web.rs` |
+| **Readiness probe** | `GET /ready`; reports that the router is serving, distinct from the `/health` liveness probe. | `src/server/web/mod.rs` |
+| **Prometheus metrics** | `GET /metrics` text with up, uptime and API request count. | `src/server/web/mod.rs` |
 | **Docker secret** | `secrets/owner_password.txt`, mounted at `/run/secrets/owner_password` and read through `ION_OF_NOTES_OWNER_PASSWORD_FILE`. | `compose.yml`, `src/auth.rs` |
 | **Renovate** | Automated dependency-update proposals for Cargo, GitHub Actions and Docker. | `renovate.json` |
 | **`cargo audit`** | RustSec advisory check run by the CI `security` job. | `.github/workflows/ci.yml`, `.gitlab-ci.yml` |
 | **Digest pinning** | Referencing a container image by `@sha256:...` instead of a mutable tag. | `Dockerfile`, `.gitlab-ci.yml` |
-| **Webhook outbox** | Persisted aggregated events waiting for the delivery worker. | `src/collab.rs`, `src/server/handlers/webhooks.rs` |
+| **Webhook outbox** | Persisted aggregated events waiting for the delivery worker. | `src/collab.rs`, `src/server/services/webhooks.rs` |
 | **Dead letter** | A webhook delivery that exhausted its retry budget and can be requeued. | `src/webhooks.rs`, `/api/v2/webhook_deliveries/dead_letters` |
-| **Remote session** | Persisted `base_url`/`email`/`token` for the desktop remote mode; never the password. | `src/remote.rs`, `remote-session.json` |
+| **Remote session** | Desktop server and account metadata plus a token in the native credential store or a private fallback. Legacy metadata may still contain the token. | `src/remote/mod.rs`, `remote-session.json` |
 | **Production stack** | `compose.prod.yml`: app + Caddy TLS, internal network, optional backup profile. | `compose.prod.yml`, `deploy/Caddyfile` |
 | **Backup profile** | Opt-in Compose service that runs a daily online SQLite backup with retention. | `compose.prod.yml` |
 
@@ -109,11 +109,11 @@ definition.
 | Term | Meaning | Where |
 | ---- | ------- | ----- |
 | **WorkspaceApi** | The transport seam: `handle(ApiRequest) -> ApiResponse`. | `src/server.rs` |
-| **Client** | The only data access the UI may use; typed methods over `WorkspaceApi`. | `src/client.rs` |
+| **Client** | The only data access the UI may use; typed methods over `WorkspaceApi`. | `src/client/mod.rs` |
 | **Envelope** | JSON response shape `{ data, error }`. | `src/server.rs` |
 | **ApiRequest / ApiResponse** | Transport-neutral request (`method`, `path`, `body`) and response (`status`, `body`). | `src/server.rs` |
 | **Loopback adapter** | The optional `--serve` HTTP/1.1 listener bound to `127.0.0.1`. | `src/server/http.rs` |
-| **PATCH path** | Single-page edit persistence (`PATCH /api/pages/{id}`). | `src/client.rs` |
+| **PATCH path** | Single-page edit persistence (`PATCH /api/pages/{id}`). | `src/client/mod.rs` |
 | **Full replace** | `PUT /api/workspace` for structural or settings changes. | `src/server/routes/v1.rs` |
 | **Debounce** | Wait 250 ms after the last edit before sending, with force-flush points. | `src/ui/edit_queue.rs` |
 | **Commit plan** | Pure decision: `None`, patch changed pages, or full replace. | `src/ui/edit_queue.rs` |

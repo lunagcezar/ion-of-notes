@@ -265,7 +265,8 @@ unexported temporary edits requires an explicit discard.
   incremental, but the JSON collaboration adapter still writes all history in
   one document.
 - SQLite is single-node in practice; PostgreSQL/Redis adapters exist behind
-  features, while multi-node realtime fan-out is not implemented.
+  features. The [multi-node harness](multi-node.md) exercises shared-state
+  contracts. The shipped CLI lacks production cluster wiring.
 - A failed page write stays visible until a full snapshot recovers it; the UI
   must show this state honestly.
 
@@ -450,7 +451,8 @@ sequenceDiagram
 
 If two people edit the same block or page concurrently, naive “last write
 wins the whole document” loses edits. CRDTs represent concurrent operations so
-all replicas converge without a central lock.
+replicas with compatible histories can merge without locking each keystroke.
+The server still coordinates writes to the durable workspace.
 
 ### Mechanism
 
@@ -489,7 +491,7 @@ Important details:
   structural/property/row changes can also be sent as CRDT updates when a diff
   matches a single page; changes that include page tree/metadata/comments or
   fail planning fall back to REST commit paths. REST writes reset/seed the
-  page CRDT document for that page to avoid divergence.
+  affected document. See the mixed-edit example below for a known limit.
 - **Explicit tombstone in rows:** Y.Map deletion cannot always distinguish
   “never seen” from “explicitly removed” across replicas, so `RowRegister`
   carries `deleted`.
@@ -515,6 +517,38 @@ Important details:
   [`spec/spec-043-client-yrs-and-awareness.md`](../spec/spec-043-client-yrs-and-awareness.md),
   [`spec/spec-134-crdt-structure-properties-rows.md`](../spec/spec-134-crdt-structure-properties-rows.md),
   [`spec/spec-135-desktop-crdt-operations.md`](../spec/spec-135-desktop-crdt-operations.md).
+
+### Worked example — one page, two histories
+
+Start with [the server document cache](../src/server/crdt.rs) and
+[cluster replay](../src/server/cluster.rs). A page snapshot answers “what
+text is visible?” A Yrs state vector describes which operations a replica
+has seen. Equal text alone cannot establish a shared operation history.
+
+1. Peer B opens a page. Node A has no in-memory Yrs document for it.
+2. A replaces the text through REST with `Rest body`. Without a replacement
+   update from A, B reconstructs the page using its existing history.
+3. A opens its own document from the snapshot and appends ` plus ws`.
+4. B receives the edit. Its reconstructed text and A's original inserts can
+   both survive the merge. Processing the replacement immediately still
+   produced `Rest bodyRest body plus ws` in the review fixture.
+
+**Exercise.** Compare `paused_node_replays_rest_change_then_crdt_update_without_duplication`
+and `origin_without_crdt_document_preserves_peer_history_on_rest_and_workspace_replace`
+in [the cluster tests](../tests/cluster.rs). Which node opens the document
+before the PATCH? Change only that condition in an isolated fixture. Check
+B's visible text, sync an old client, prepend `B ` on B, then reload through
+`WorkspaceStore`. The intended value is `B Rest body plus ws`. The
+[twelfth review](review-response.md#twelfth-review) observed a duplicated
+suffix in shared storage. These combined cases are open regressions.
+
+[ADR-024](adr-024-authoritative-mutation-and-delivery.md) explains why a
+transaction can correctly commit an incorrect projection. Trace the decision
+to accept a mutation separately from the later delivery of its event.
+In [publication](../src/cluster/publication.rs), follow the unpublished
+suffix after a failure. In [consumption](../src/cluster/consumption.rs),
+identify the last applied sequence. In [recovery](../src/cluster/recovery.rs),
+check what keeps a reset pending after a failed reload.
 
 ### Limits and trade-offs
 
@@ -570,9 +604,11 @@ undo history, comment anchors and concurrent remote updates.
   stays outside; covering replacement moves the range to inserted text.
   Comments on other blocks are untouched. The server applies rebasing for REST
   edits and the desktop applies it for local edits and CRDT projections.
-- **Unicode:** the edit/range unit is Rust `char` offsets (not UTF-8 byte
-  offsets), which handles multibyte scalar values but is not grapheme-cluster
-  aware; emoji ZWJ sequences and combining marks deserve explicit study.
+- **Unicode:** model edits and comment anchors count Rust `char` values.
+  Yrs text operations here use UTF-8 byte offsets. In `Aé🙂B`, the position
+  before B is character index 3 and byte offset 7 (1 + 2 + 4). Trace the
+  conversion in [desktop CRDT edits](../src/ui/crdt.rs) and [server replacements](../src/server/crdt.rs). A visible grapheme can
+  span several scalar values, so test combining marks and emoji sequences.
 
 ### Where to read
 
@@ -684,6 +720,8 @@ threads and bounded queues:
 | Remote WebSocket | `remote/realtime.rs` | tokio current-thread runtime, reconnect, `?since=`, awareness flush | broadcast channel to UI |
 | Import parser | `ui/imports.rs` | file/zip/PDF/DOCX/EPUB parsing | result channel + workspace operation |
 | Workspace operations | `app/desktop_session.rs` + `ui/workspace_operation.rs` | catalog transition, import commit, persistence checkpoint | exclusive handle transfer through `SessionOwnership`; progress/recovery in transition UI |
+| Account mutations | `ui/account_job.rs` and `ui/apply/server.rs` | password changes, resets and registration | Compare the submitted value with the later form draft. Closing drops the receiver, which cannot confirm whether a remote write finished. |
+| Video | `ui/media_operation.rs`, `client/media.rs` and `app/media_staging.rs` | upload, download and private staging | Session ownership determines whether the desktop opens the file. |
 | Account/AI/cover jobs | `ui/account.rs`, `ui/apply/ai.rs`, `ui/cover/` | network/HTTP probes and generation | replaceable request slots/receivers owned by session/config |
 
 Backpressure is intentional: queues are bounded; when the remote worker queue
@@ -718,7 +756,7 @@ artifacts:
   model/store, no catalog persistence bypass in UI, transition state separate
   from presentation, shared widget tokens.
 - Documentation gates in `tests/docs.rs` validate Markdown links, table column
-  counts and Mermaid fences.
+  counts, Mermaid fences, the module inventory, specification status and review IDs.
 - Review rounds are converted into specs with explicit acceptance criteria;
   `docs/review-response.md` tracks each finding, status, spec, tests, commit
   and residual risk.
@@ -824,6 +862,9 @@ For each feature you study, write six short answers:
 | Question | Start here |
 | -------- | ---------- |
 | How are client calls abstracted? | [`src/client/mod.rs`](../src/client/mod.rs), [`src/server.rs`](../src/server.rs) |
+| How do I recover uploads as well as SQLite data? | [Bundle publication](../src/ops/workspace_bundle.rs), [restore tests](../tests/release.rs), [operator commands](deployment.md) |
+| How does a desktop session remember its token? | [Session metadata](../src/remote/session.rs), [native and fallback stores](../src/credential_store.rs) |
+| Where are active risks recorded? | [Review ledger](review-response.md#twelfth-review), [multi-node readiness](multi-node.md) |
 | How is persistence injected? | [`src/app.rs`](../src/app.rs), [`src/store.rs`](../src/store.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs) |
 | How does the server handle HTTP? | [`src/server/web/`](../src/server/web/mod.rs), [`src/server/routes/`](../src/server/routes.rs) |
 | How does CRDT sync work? | [`src/server/crdt.rs`](../src/server/crdt.rs), [`src/ui/crdt.rs`](../src/ui/crdt.rs), [`tests/crdt.rs`](../tests/crdt.rs) |

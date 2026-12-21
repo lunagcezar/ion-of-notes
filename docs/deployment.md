@@ -1,5 +1,12 @@
 # Deployment guide - ion-of-notes
 
+**Before deploying**, use single-node mode and keep the upload directory
+with the database in your recovery plan. For SQLite use `--backup-workspace`
+and restore to a fresh destination with `--restore-workspace`. The shorter
+`--backup` and `--restore` commands operate on the database alone.
+[Cluster prerequisites and open consistency issues](multi-node.md) apply
+even when PostgreSQL and Redis are available.
+
 This guide covers the self-hosted server container from `spec-050` and the
 hardening/operations work in `spec-051`. The desktop app remains a local GUI;
 only the server is deployed.

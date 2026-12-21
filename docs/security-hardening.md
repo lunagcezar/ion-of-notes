@@ -178,7 +178,7 @@ logs, traces or browser history.
   owner for that member (`POST /api/v2/members/{id}/invite`); only its SHA-256
   hash is stored, it expires after 7 days and it is consumed on success
   (spec-155). Password change/reset revoke the member's sessions; email
-  verification and self-service reset tokens are not implemented.
+  verification and self-service reset links use the [token service](../src/server/services/email_tokens.rs) and require [delivery configuration](deployment.md).
 - Remote clients require HTTPS/WSS outside loopback; plaintext is accepted only
   for localhost/127.0.0.1/::1.
 - Uploads have a 5 MB per-file limit (video uses the 50 MiB shared media

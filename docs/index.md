@@ -9,19 +9,18 @@ in what order, and which document is the source of truth for each concern.
 | -------- | ------------------ |
 | New contributor | `README.md` → `docs/architecture.md` → `docs/contributor-guide.md` → `docs/testing.md` → `docs/glossary.md` |
 | Studying the codebase | `README.md` → `docs/technical-study-guide.md` → `docs/architecture.md` → the linked tests and specs |
-| Agent starting a task | `AGENTS.md` → `spec/README.md` → `docs/backlog.md` → `docs/architecture.md` → the relevant spec → `docs/review-findings.md` |
+| Agent starting a task | `AGENTS.md` → `spec/README.md` → `docs/backlog.md` → `docs/architecture.md` → the relevant spec → [review ledger](review-response.md#twelfth-review) |
 | Working on the server/API | `docs/api-contract.md` → `docs/security-hardening.md` → `docs/authorization.md` → `docs/public-api-analysis.md` → `docs/api-observations.md` → `docs/clean-room.md` → ADR-003/ADR-006/ADR-007/ADR-008/ADR-009/ADR-010/ADR-011/ADR-012/ADR-013/ADR-014/ADR-015/ADR-016 |
 | Reviewing a security finding | `docs/review-response.md` → `docs/security-hardening.md` → `docs/authorization.md` → the relevant spec |
 | Deploying the server | `docs/deployment.md` → `compose.yml` → `Dockerfile` → `spec-050`/`spec-051` |
-| Reviewing quality | `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
+| Reviewing quality | [Open findings](review-response.md#twelfth-review) → `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
 | Working on visuals | `docs/ui-guidelines.md` → the relevant spec; review the pictures supplied with the task prompt |
 
 ## Current status (2026-12-20)
 
-- **Specs:** `spec-001` .. `spec-455` exist; 001-408 are implemented except
-  `spec-007` (retired), and the seventh-review specs 409-421, eighth-review
-  specs 422-436, ninth-review specs 437-443, tenth-review specs 444-449 and
-  eleventh-review specs 450-455 are implemented. The 347-455 pass covers provider-neutral email, password reset,
+- **Specs:** `spec-001` .. `spec-456` are indexed in the [spec catalog](../spec/README.md).
+  Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
+  Specs 347–455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
   history, crash recovery, scheduled benchmarks, incremental JSON history,
@@ -163,7 +162,7 @@ flowchart TD
 | `docs/backlog.md` | maintainers, agents | Ordered work that is planned but not started; each item becomes a spec |
 | `docs/upload-security.md` | maintainers, reviewers | Custom emoji/upload/paste threat model and dependency gate |
 | `docs/data-model.md` | contributors, agents | Entities, fields, relationships, invariants, persistence shape |
-| `docs/api-contract.md` | client/server contributors | Current loopback API, decided `/api/v1` target, DTOs, status codes |
+| `docs/api-contract.md` | client/server contributors | In-process and Axum routes, legacy and v2 DTOs, capabilities and status codes |
 | `docs/api-observations.md` | clean-room researchers | UI/public evidence inventory and unknown server behavior |
 | `docs/public-api-analysis.md` | architects, API contributors | B4 public Notion API analysis, comparison and roadmap |
 | `docs/clean-room.md` | everyone | Allowed sources, observation levels, stop conditions, Wireshark guidance |
@@ -171,6 +170,10 @@ flowchart TD
 | `docs/unknowns.md` | everyone | Open reconstruction questions and their status |
 | `docs/security-assurance.md` | maintainers, operators | Security/privacy assurance register and release gate evidence |
 | `docs/research-spellcheck-and-email.md` | contributors | Spellcheck engine and Resend research notes and follow-ups |
+| [android-build.md](android-build.md) | contributors | Build the NativeActivity tablet target and run emulator checks |
+| [android-release-readiness.md](android-release-readiness.md) | contributors | Separate emulator evidence from physical-device and IME checks |
+| [multi-node.md](multi-node.md) | contributors | Coordination harness, deployment prerequisites and convergence limitations |
+| [graphify.md](graphify.md) | contributors | Repository graph setup and freshness checks |
 | `docs/adr-001..024` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android and multi-node decisions |
 | `scripts/README.md` | contributors, agents | Reusable link/Mermaid/table/test/quality checks |
 | `spec/README.md` | everyone | Spec index, status, and the SDD lifecycle |
@@ -207,7 +210,10 @@ flowchart TD
   `docs/ui-guidelines.md` and the relevant spec.
 - Completed spec → update `CHANGELOG.md`, `spec/README.md`, and commit.
 
-## Recent implemented specs (2026-12-19)
+## Recent changes and outstanding work
 
-Specs 347-363: provider-neutral email + authenticated SMTP, email verification and self-service password reset, shared server media validation/upload and browser /app upload, video validation/blob streaming (no transcoding), Web UI DOM strategy/ADR-020, invitation message delivery, workspace deletion confirmation, authorized page move, placeholder cleanup, custom templates API/search, filtered pagination contract, local-mode sharing boundary, Android build spike/ADR-022 (NDK prerequisite recorded), credential-store port, and webhook egress allowlist.
-
+See the [specification index](../spec/README.md) for implementation status and
+the [twelfth review](review-response.md#twelfth-review) for outstanding risks.
+Specs 450–454 cover peer history, deterministic reseeding, live socket roles,
+manual webhook retries and orphan accounts. Specs 455–456 record evidence.
+Use single-node deployment while the mixed REST/CRDT replay defect remains open.

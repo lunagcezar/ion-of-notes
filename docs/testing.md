@@ -1,5 +1,13 @@
 # Testing guide — ion-of-notes
 
+**Interpreting the gates.** Run `cargo test --locked --all-targets` and
+`cargo test --locked --test docs`. A passing suite covers the checked-in
+scenarios. [Review 12](review-response.md#twelfth-review) used temporary
+probes outside that suite. For mixed REST/CRDT changes, vary which peer
+opens first, replay immediately and after a delay, then check an old client
+and reload the next peer edit from the store. For manual webhook retries,
+compare the HTTP result with the stored schedule after an injected failure.
+
 This document explains the test strategy, the test-crate layout, the shared
 fixtures, and the red → green → refactor discipline. It is the practical
 companion to `AGENTS.md` (TDD rules) and `docs/contributor-guide.md` (the
@@ -228,8 +236,9 @@ AccessKit in PR 834). Remove each entry when its upstream dependency migrates.
   runner.
 - The webhook worker interval can be shortened for a manual check with
   `ION_OF_NOTES_WEBHOOK_INTERVAL_SECS=1` when running `--serve`.
-- Remote session file: `remote-session.json` beside `workspace.json`; delete it
-  or use Disconnect to clear it. The password is never written.
+- Use Disconnect to clear a remembered session. Removing metadata alone can
+  leave a native credential or private fallback token. Test both providers
+  with isolated fixtures in `tests/credentials.rs`.
 
 ### 3.5 Performance harness
 
@@ -263,7 +272,7 @@ flowchart LR
     end
     subgraph Application
         SV[server.rs]
-        CL[client.rs]
+        CL[client/mod.rs]
     end
     subgraph Infrastructure
         ST[store.rs]

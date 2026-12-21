@@ -1,5 +1,9 @@
 # Review findings — ion-of-notes
 
+**Historical assessment.** Statements below describe the reviewed revision.
+For current email and reset support see [authorization](authorization.md).
+For later corrections and remaining issues see the [review ledger](review-response.md#twelfth-review).
+
 This document records the findings of the full documentation and architecture
 review performed on 2026-11-08 (spec-029). It is deliberately candid: a
 finding is a gap between what the project claims and what it actually does, or

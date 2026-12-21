@@ -15,8 +15,10 @@ This document is the reference for the **implemented** loopback API and the
   adapters for unversioned `/api/...` and versioned `/api/v2`, sessions and
   authorization middleware, SQLite/PostgreSQL/Redis adapters, WebSocket/CRDT
   and optional email/browser-push delivery.
-- **Decided later / out of scope:** multi-node realtime fan-out, external
-  message queues, private CA/mTLS webhook setup and native mobile clients.
+- **Deployment scope:** the shipped server runs single-node. See the
+  [multi-node harness](multi-node.md) and [Android tablet runtime](android-release-readiness.md)
+  for separate verification limits. External message queues and private
+  CA/mTLS webhook setup remain out of scope.
 
 Nothing here is a claim about the original product's private API. The
 clean-room inventory is `docs/api-observations.md`.
@@ -248,8 +250,9 @@ Comment/user/file methods: `list_comments_v2`/`list_comments_page_v2`,
 - Request parsing, header/body limits and response formatting are Axum's
   (bounded body cap, structured envelopes, `Content-Type: application/json;
   charset=utf-8`, `X-Request-Id`, `Retry-After`).
-- The server mutex is held only for `handle`/snapshot preparation, not while
-  response bodies are serialized.
+- Snapshot reads release the server mutex before serializing the projection.
+  The video endpoint reads the complete object under the guard before
+  selecting a byte range. A partial response can still require a full read.
 - Binds to the address given to `--serve` (use `127.0.0.1:8787` locally).
 
 ```mermaid
@@ -348,17 +351,13 @@ sequenceDiagram
 
 ### 7.3 Implementation status
 
-| Capability | Status |
-| ---------- | ------ |
-| Workspace/page CRUD, search | Implemented (loopback) |
-| Members, shares, sync log, versions | Implemented (loopback + `collab.json`) |
-| Export tree | Implemented (in memory) |
-| Realtime contract | Implemented as data |
-| `/api/v1` prefix | Decided |
-| Sessions/password hashing/Bearer auth | Decided, not implemented |
-| WebSocket/CRDT server | Decided, not implemented |
-| PostgreSQL/SQLx store | Decided, not implemented |
-| Pagination/sorting | Not implemented; full snapshots |
+| Capability | Current implementation |
+| --- | --- |
+| Pages, members, shares, history and search | In-process or Axum HTTP, with legacy `/api/...` and versioned `/api/v2/...` routes |
+| Authentication | Argon2id, bearer sessions and invite-first registration on authenticated servers |
+| Realtime | WebSocket change feed and Yrs page updates. See [cluster limits](multi-node.md). |
+| Storage | JSON for local workspaces, SQLite and optional PostgreSQL. Redis supports shared rate limits. |
+| Lists | V2 cursor pagination and resource-specific filters. Legacy snapshots remain available. |
 
 ## 8. Public API alignment (v2 foundation implemented)
 
@@ -773,6 +772,9 @@ and `href`.
   `POST /api/v2/webhook_deliveries/retry` schedules an immediate retry on the
   next worker tick and `POST /api/v2/webhook_deliveries/requeue` resets one
   dead-lettered delivery (`{"id":"delivery-..."}`).
+  **Known limitation.** In the cluster harness, a failed snapshot write
+  could still produce HTTP 200 on manual retry. Check the durable schedule
+  before relying on it. See [R12-03](review-response.md#twelfth-review).
 - Subscription URLs must be HTTPS; loopback HTTP is accepted only when the
   server enables the explicit development override.
 - Delivery uses the `WebhookSender` port. The default `UreqWebhookSender` uses

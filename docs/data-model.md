@@ -1,9 +1,15 @@
 # Data Model — ion-of-notes
 
-All entities are plain Rust structs deriving `Serialize`/`Deserialize`. The
-workspace is one JSON document (`workspace.json`); collaboration state is a
-second document (`collab.json`) so a corrupt collaboration file cannot destroy
-pages (spec-019). No egui types appear here.
+The JSON adapter separates workspace data (`workspace.json`) from collaboration
+state (`collab.json`, spec-019). SQLite and optional PostgreSQL use their own
+storage layouts. Upload metadata can reference external file bodies. For
+SQLite recovery use a [workspace bundle](persistence-integrity.md).
+The domain has no egui dependency.
+
+The stored page is a projection of collaborative edits. Its visible text does
+not encode the Yrs operation history or client state vectors. See the
+[worked example](technical-study-guide.md#8-crdt-in-depth-yrsyjs) before
+changing replacement or restart semantics.
 
 ## Entity: Workspace
 

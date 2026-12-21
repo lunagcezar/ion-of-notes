@@ -25,9 +25,9 @@ deliberately deferred. It complements `docs/architecture.md` and
 | Feature-owned commands | Sidebar, search, AI, and server connection commands are grouped by feature. | spec-230 |
 | Performance baseline | Workspace, preview, snapshot clone and lock contention measurements are reproducible through the opt-in harnesses. | spec-245 |
 
-## 2. Deferred server request work
+## 2. Server request work
 
-| Item | Why it is deferred | Suggested first slice |
+| Item | Current state | Follow-up |
 | ---- | ------------------ | --------------------- |
 | Service split | **Implemented (spec-374):** `AuthService` owns the `AuthStore` (login verification with dummy-hash timing, session creation/resolution/logout, account/email-token store methods) and `WebhookService` owns the webhook runtime (allowlist flag, sender, outbox durability) plus subscription/delivery/requeue/prune/result logic in `server/services/`; `WorkspaceServer` delegates and keeps persistence ordering locks in one place. | Keep the services as the boundary for later multi-node/session work. |
 | Cluster event services | **Implemented (spec-430):** `cluster/publication`, `cluster/consumption` and `cluster/recovery` own delivery, acknowledgment and pending resets. `server/cluster` applies the corresponding workspace and realtime effects. | Use the cluster service boundary for typed failure handling. |
@@ -35,13 +35,13 @@ deliberately deferred. It complements `docs/architecture.md` and
 | Store ports | `WorkspaceStore` and `CollabStore` still have the same shape and separate null adapters. | Do not collapse them until a second backend needs the generic form; an abstraction for its own sake is not worth it. |
 | Second HTTP adapter | **Completed (spec-378):** the hand-written HTTP/1.1 parser/formatter and `serve_once` were removed; `serve_on`/`serve_forever` hand the listener to the Axum router and all HTTP tests exercise Axum. | - |
 
-## 3. Deferred: UI and domain
+## 3. UI and domain
 
-| Item | Why it is deferred | Suggested first slice |
+| Item | Current state | Follow-up |
 | ---- | ------------------ | --------------------- |
 | Composable app state | `SearchState`, `SharingState`, `CollaborationState`, `AiState`, `ServerState` and `SettingsState` are grouped; the remaining flat fields are window/navigation state. | — |
 | Narrow view models | **Completed (spec-377):** `ChromeView`, `SidebarView` and `ContentView` are narrow render inputs; sidebar/content submodules (including library/database peek rendering) no longer reference `ViewState`, and `tests/architecture.rs` guards the boundary. | Add fields only when the owning renderer needs them. |
-| DTO/domain separation | **Completed (spec-376):** user plus page (`PageDraft`, `PageSummary`, `SearchResult`), database/data source/table row/input, view/filter/sort/query and file/upload/attachment DTOs live in `model/dto/*.rs`; domain modules re-export them so the `model` facade and JSON/API wire shapes are unchanged. `domain/database.rs` and `domain/file.rs` are now facades; `view.rs` keeps filter/sort evaluation and `page.rs` keeps page behavior. | Add new wire shapes to `model/dto/` from the start. |
+| DTO/domain separation | **Completed (spec-376):** user plus page (`PageDraft`, `PageSummary`, `SearchResult`), database/data source/table row/input, view/filter/sort/query and file/upload/attachment DTOs live in `model/dto/*.rs`; domain modules re-export them so the `model` facade and JSON/API wire shapes are unchanged. `model/database.rs` and `model/file.rs` are now facades; `view.rs` keeps filter/sort evaluation and `page.rs` keeps page behavior. | Add new wire shapes to `model/dto/` from the start. |
 
 ## 4. Rules for the next refactor
 

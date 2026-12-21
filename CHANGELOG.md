@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 456. Reconcile setup, storage and collaboration guides, restore original review IDs and record twelfth-review findings. Documentation only.
+
 - Spec 436. Authenticate the initial remote workspace request and verify Android login and reconnection across a server restart.
 - Spec 437. Reseed CRDT documents with a fresh generation client id and replacement operations so REST resets converge clients with older state vectors.
 - Spec 438. Route roster/profile/push/digest collaboration writes through the cluster document transaction and remove collaboration persistence from the auth account-deletion port.

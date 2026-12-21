@@ -38,7 +38,7 @@ and in `docs/adr-002-architecture-guidelines.md`.
 | Window / UI      | eframe 0.37 + egui 0.37             | Immediate-mode UI; behind the default-on `desktop` feature |
 | Icons            | `egui_material_icons` 0.9 (outline) | Material Symbols for every chrome glyph (spec-164) |
 | Data model       | `serde` + `serde_json`              | JSON documents; SQLite document store for `--database` |
-| PNG output       | `image` (png feature only)          | `--screenshot`; behind the default-on `desktop` feature |
+| Image codecs | `image` (PNG, JPEG, GIF, WebP) | Desktop screenshots use PNG. See `src/media.rs` for validation and normalization. |
 | Display fonts    | Segoe UI (Windows system fonts)     | Optional bold "Strong" family; egui built-ins are the fallback |
 | Server transport | Axum 0.8 + Tokio + Tower/Tower-HTTP | Optional HTTP server for `--serve` (spec-038)        |
 | Persistence      | JSON files + `rusqlite` (bundled)   | `SqliteStore` behind the existing store ports (spec-039) |
@@ -59,7 +59,22 @@ Dependencies are kept deliberately small. No web view and no browser engine.
 The desktop connects to a self-hosted API or uses the in-process transport.
 The optional services include Ollama (`OLLAMA_HOST`, default `127.0.0.1:11434`),
 the browser UI served from Axum at `/app` (spec-153), outbound webhooks and
-opt-in Resend delivery for account notifications (spec-184).
+optional Resend or authenticated SMTP delivery and account links (specs 347–348).
+
+### Current deployment and review boundaries
+
+- Use [the deployment guide](docs/deployment.md) for single-node operation.
+  The cluster harness exercises ADR-023 and ADR-024 with shared adapters.
+  Read [the open findings](docs/review-response.md#twelfth-review) before
+  changing replay, membership or webhook retry behavior.
+- For collaborative changes, vary which node has initialized the document,
+  check immediate and delayed replay, then edit from the peer and reload
+  through the store. Assert exact content as well as protocol progress.
+- Preserve review IDs across rounds. Distinguish the original regression
+  from any follow-up and link both in the ledger. Update the
+  [study guide](docs/technical-study-guide.md) when teaching examples change.
+- Keep dated decisions and historical verification results in context.
+  Use [the documentation index](docs/index.md) for current status.
 
 ## Project Skills
 
@@ -519,7 +534,7 @@ deploy/
 Dependency direction: `ui -> client -> server -> model`, `server -> store`,
 and `app` (the composition root) wires the concrete adapters into the core.
 `model` and `store` have no UI dependencies. The `WorkspaceApi` trait is the
-seam that makes the client testable and allows a future remote client; the
+seam that makes the client testable and supports the remote client; the
 `WorkspaceStore` trait is the seam that makes persistence swappable. The
 domain (`model`) knows nothing about egui, eframe, the JSON file or any
 framework; adapters implement ports, never the reverse (see the layer table

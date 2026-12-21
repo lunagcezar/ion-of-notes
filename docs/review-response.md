@@ -4,6 +4,8 @@ This document maps the external review findings (Kimi, ChatGPT, Claude) to the
 work done in this cycle and to the items deliberately deferred. It is the
 single place to check whether a finding was fixed, mitigated or planned.
 
+See the [twelfth review](#twelfth-review) for current follow-up. Earlier dated assessments describe their original checkouts.
+
 ## Sixth comprehensive review (`78005ad`)
 
 | Finding | Status | Response | Evidence |
@@ -150,8 +152,7 @@ authorization boundary.
 
 Still open and tracked in `docs/performance-roadmap.md`: awareness deltas, the
 incremental snapshot publication, the single-writer mutex, a scheduled
-performance gate and the large-file splits. Email verification/self-service
-reset and multi-node realtime remain deferred with a documented plan.
+performance gate and the large-file splits. Spec 348 subsequently added email verification and reset tokens. Production multi-node operation remains pending.
 
 ## 1. Implemented in this cycle
 
@@ -163,9 +164,9 @@ reset and multi-node realtime remain deferred with a documented plan.
 | Login limits | One global login bucket allowed lockout and no per-account protection | Dedicated per-client and per-account login limiter with a workspace cap | spec-073 | `tests/security.rs` |
 | Memory growth | Request log and session connections grew without bound | Request log cap; sessions resolved from the auth store instead of retained connections | spec-073 | `tests/security.rs` |
 | Session file | Write-then-chmod race on Unix | File is opened with `0600` before writing; Windows limitation documented | spec-073 | `tests/remote.rs` (`cfg(unix)`) |
-| Timeouts | No request timeout in the Axum adapter | 30-second `TimeoutLayer` | spec-073 | `src/server/web.rs` |
+| Timeouts | No request timeout in the Axum adapter | 30-second `TimeoutLayer` | spec-073 | `src/server/web/mod.rs` |
 | Owner password | Development password could be used silently in production | Startup fails unless an env/file password is set; `ION_OF_NOTES_ALLOW_DEFAULT_PASSWORD=1` is the explicit development override | spec-073 | `tests/security.rs` |
-| Login timing | Unknown email returned early without hashing | Dummy Argon2id verification before the same `401` | spec-073 | `src/server/handlers/auth.rs` |
+| Login timing | Unknown email returned early without hashing | Dummy Argon2id verification before the same `401` | spec-073 | `src/server/services/auth.rs` |
 | Persistence | Workspace and collaboration snapshots could commit separately | `SnapshotStore` port; SQLite writes both rows in one transaction; failed writes reload the durable state | spec-074 | `tests/persistence.rs` |
 | Webhook SSRF | Any HTTPS URL was accepted, including private/link-local targets | Creation-time private-host policy plus delivery-time DNS resolution guard; development override for loopback | spec-075 | `tests/webhooks.rs` |
 | Authorization | Sessions received all capabilities and page shares were not enforced | Role-derived capabilities; direct/general page share checks; owner-only management routes; v1 and v2 page checks | spec-076 | `tests/authorization.rs` |
@@ -206,8 +207,7 @@ reset and multi-node realtime remain deferred with a documented plan.
 
 | Finding | Why deferred | Where it is tracked |
 | ------- | ------------ | ------------------- |
-| Email delivery, verification and self-service reset tokens | Registration is invite-first and password reset is owner-driven; no mail transport is configured | `docs/authorization.md`, `docs/performance-roadmap.md` |
-| Multi-node realtime fan-out | The WebSocket hub is per process; PostgreSQL/Redis cover storage and rate limits | `docs/deployment.md`, `docs/performance-roadmap.md` |
+| Production multi-node realtime | Shared coordination is exercised in a harness. External adapters and convergence verification remain open. | [Multi-node guide](multi-node.md) |
 
 ## 4. Review scope and limitations
 
@@ -276,7 +276,7 @@ history serialization as remaining performance costs. The interaction
 matrix covers the reviewed control paths and can be expanded as keyboard
 behavior is added to other composite menus.
 
-## Eighth comprehensive review (R8-01 through R8-07)
+## Eighth comprehensive review (R8-01 through R8-13)
 
 | ID | Finding | Status | Specs and evidence | Residual risk |
 | --- | --- | --- | --- | --- |
@@ -286,7 +286,14 @@ behavior is added to other composite menus.
 | R8-04 | Concurrent SQLite writer crash test could time out without identifying the failed child phase | Fixed | [Spec 425](../spec/spec-425-concurrent-writer-coordination.md); `tests/crash_recovery.rs` shared write rounds, child diagnostics and integrity checks | Process crash tests remain opt-in on constrained runners. |
 | R8-05 | Split revision/publication acceptance and uncertain mutation outcomes could duplicate writes | Fixed | [Spec 427](../spec/spec-427-authoritative-cluster-revision.md), [Spec 428](../spec/spec-428-durable-cluster-publication.md), [Spec 429](../spec/spec-429-cluster-mutation-reconciliation.md); `tests/cluster.rs` revision mirror repair, durable publication and idempotency reconciliation tests; optional PostgreSQL outcome tests | Live PostgreSQL reconciliation is opt-in and requires a disposable database. |
 | R8-06 | Bounded cluster catch-up did not report applied versus observed progress | Fixed | [Spec 426](../spec/spec-426-bounded-cluster-event-catch-up.md); `tests/cluster.rs` bounded pull and projection catch-up request tests | Multi-page replay still advances one bounded pull at a time. |
-| R8-07 | Cluster coordination ownership, typed recovery failures, incremental locale catalogs and runtime evidence gaps | Fixed | [Spec 430](../spec/spec-430-cluster-coordination-services.md), [Spec 431](../spec/spec-431-typed-cluster-recovery-failures.md), [Spec 432](../spec/spec-432-incremental-locale-catalogs.md), [Spec 433](../spec/spec-433-native-video-viewer-capture.md), [Spec 434](../spec/spec-434-android-editor-runtime.md), [Spec 435](../spec/spec-435-document-touch-scrolling.md), [Spec 436](../spec/spec-436-android-network-runtime.md); `tests/architecture.rs`, `tests/cluster.rs`, `tests/i18n.rs`, `tests/crdt.rs`, `tests/screenshot.rs`, `tests/visual_matrix.rs` and Android emulator evidence | Android physical-device, IME and accessibility checks remain pending; multi-node production adapters and container rehearsal remain pending. |
+| R8-07 | Video ranges read the full object under the server lock | Open | [Spec 411](../spec/spec-411-real-sized-video-upload-limits.md) covers uploads | See R12-08 for reads. |
+| R8-08 | Password completion consults a later draft | Open | [Spec 418](../spec/spec-418-async-account-mutations-boundary.md) | R12-06 |
+| R8-09 | Close discards the account result receiver | Open | [Spec 418](../spec/spec-418-async-account-mutations-boundary.md) | R12-07 |
+| R8-10 | CI cache key covers fewer dimensions than the comparator | Recheck | [Spec 419](../spec/spec-419-environment-aware-benchmarks.md) | Distinguish bootstrap from a historical comparison. |
+| R8-11 | Account operation ownership spans several UI modules | Open | [Spec 418](../spec/spec-418-async-account-mutations-boundary.md) | Reconcile departure and submission state together. |
+| R8-12 | Process interruption during restore needs behavioral coverage | Recheck | [Spec 421](../spec/spec-421-bundle-publication-hardening.md) | Marker tests cover incomplete input. Verify interrupted destination publication separately. |
+| R8-13 | Recovery status overstated | Updated | [Spec 456](../spec/spec-456-documentation-audit.md) | See the individual recovery findings above and R12 below. |
+| Additional work | Cluster coordination ownership, typed recovery failures, incremental locale catalogs and runtime evidence gaps | Fixed | [Spec 430](../spec/spec-430-cluster-coordination-services.md), [Spec 431](../spec/spec-431-typed-cluster-recovery-failures.md), [Spec 432](../spec/spec-432-incremental-locale-catalogs.md), [Spec 433](../spec/spec-433-native-video-viewer-capture.md), [Spec 434](../spec/spec-434-android-editor-runtime.md), [Spec 435](../spec/spec-435-document-touch-scrolling.md), [Spec 436](../spec/spec-436-android-network-runtime.md); `tests/architecture.rs`, `tests/cluster.rs`, `tests/i18n.rs`, `tests/crdt.rs`, `tests/screenshot.rs`, `tests/visual_matrix.rs` and Android emulator evidence | Android physical-device, IME and accessibility checks remain pending; multi-node production adapters and container rehearsal remain pending. |
 
 ## Ninth comprehensive review (R9-01 through R9-07)
 
@@ -305,7 +312,7 @@ behavior is added to other composite menus.
 | ID | Finding | Status | Spec | Evidence | Residual risk |
 | --- | --- | --- | --- | --- | --- |
 | R10-01 | Yrs text ranges used character counts as UTF-8 byte offsets for reseeding and desktop edits | Fixed | [Spec 444](../spec/spec-444-crdt-unicode-offsets.md) | `tests/crdt.rs` non-ASCII/emoji REST reseed convergence; `tests/ui_crdt.rs` Unicode insert/replace/delete projection | Very large single-document interactions still follow Yrs's in-memory model. |
-| R10-02 | A paused node replayed a remote REST Change snapshot and later CrdtUpdate out of order; lazy seeds reused generation client ids | Fixed | [Spec 445](../spec/spec-445-cluster-change-replay-order.md) | `tests/cluster.rs` paused catch-up Change+CrdtUpdate state-vector and baseline-client convergence; `tests/crdt.rs` lazy/generation client-id separation | Clients reconnecting with a stale pre-generation CRDT document should reload the page rather than merge indefinitely offline state. |
+| R10-02 | A paused node replayed a remote REST Change snapshot and later CrdtUpdate out of order; lazy seeds reused generation client ids | Original regression covered, see R12 | [Spec 445](../spec/spec-445-cluster-change-replay-order.md) | `tests/cluster.rs` paused catch-up Change+CrdtUpdate state-vector and baseline-client convergence; `tests/crdt.rs` lazy/generation client-id separation | Clients reconnecting with a stale pre-generation CRDT document should reload the page rather than merge indefinitely offline state. |
 | R10-03 | WebSocket CRDT updates skipped the UpdateContent capability required by HTTP | Fixed | [Spec 446](../spec/spec-446-websocket-crdt-capability.md) | `tests/realtime.rs` Guest Edit-share rejection over HTTP/WS and Member success; `tests/cluster.rs` WS lease/revocation regressions | ReadContent/UpdateContent are role-level; per-page grants remain the second gate. |
 | R10-04 | Background digest, browser-push cleanup and webhook writers bypassed workspace leases/reload and digest/push workers lacked fencing | Fixed | [Spec 447](../spec/spec-447-cluster-background-writers.md) | `tests/cluster.rs` stale-node digest claim preserves concurrent removal/share and single delivery; worker lease owner/release assertions; failed removal keeps auth session | External PostgreSQL/Redis cluster deployment remains an opt-in operational gate. |
 | R10-05 | Settings switches exposed raw English accessible names and descriptions were translated twice | Fixed | [Spec 448](../spec/spec-448-settings-switch-accessibility.md) | `tests/visual_matrix.rs` localized switch labels in en/pt-BR/eo; `tests/i18n.rs` single-boundary source-key catalog tests | Other composite controls should keep accessible labels localized as they are added. |
@@ -314,11 +321,33 @@ behavior is added to other composite menus.
 
 | ID | Finding | Status | Spec | Evidence | Residual risk |
 | --- | --- | --- | --- | --- | --- |
-| R11-01 | A peer dropped CRDT history when a remote REST change carried no reseed update because the origin never seeded the page | Fixed | [Spec 450](../spec/spec-450-remote-missing-reseed-fallback.md) | `tests/cluster.rs` origin-without-document REST PATCH and full Replace baseline-client convergence | Clients holding stale pre-generation documents still reload the page rather than merging indefinitely offline state. |
+| R11-01 | A peer dropped CRDT history when a remote REST change carried no reseed update because the origin never seeded the page | Original regression covered, see R12 | [Spec 450](../spec/spec-450-remote-missing-reseed-fallback.md) | `tests/cluster.rs` origin-without-document REST PATCH and full Replace baseline-client convergence | Clients holding stale pre-generation documents still reload the page rather than merging indefinitely offline state. |
 | R11-02 | Independent cluster reset reseeds reused deterministic client ids with HashMap-ordered map deletion operations | Fixed | [Spec 451](../spec/spec-451-deterministic-cluster-reset-reseed.md) | `tests/cluster.rs` rich two-node event-log reset state-vector/baseline convergence and divergent-history id separation | Reset coordination remains snapshot-based across nodes rather than a single broadcast replacement. |
 | R11-03 | Existing WebSockets retained Member capabilities after demotion to Guest | Fixed | [Spec 452](../spec/spec-452-websocket-capability-refresh.md) | `tests/realtime.rs` live Member-to-Guest demotion over an existing socket rejects CRDT update and HTTP write | Existing sockets stay open for permitted read/comment traffic after demotion. |
-| R11-04 | Clustered manual webhook retry nested a second workspace lease and silently skipped retries | Fixed | [Spec 453](../spec/spec-453-webhook-retry-nested-lease.md) | `tests/cluster.rs` clustered POST retry updates response and durable delivery timestamp | Direct standalone callers still use the background guard. |
-| R11-05 | Auth deletion failure after roster removal left an unrecoverable orphan account | Fixed | [Spec 454](../spec/spec-454-orphan-auth-account-recovery.md) | `tests/auth.rs` fail-once delete_account, old-session denial, re-invite reconciliation and login | Operators still see the original 500 to retry cleanup if reconciliation is never used. |
+| R11-04 | Clustered manual webhook retry nested a second workspace lease and silently skipped retries | Original regression covered, see R12 | [Spec 453](../spec/spec-453-webhook-retry-nested-lease.md) | `tests/cluster.rs` clustered POST retry updates response and durable delivery timestamp | Direct standalone callers still use the background guard. |
+| R11-05 | Auth deletion failure after roster removal left an unrecoverable orphan account | Original regression covered, see R12 | [Spec 454](../spec/spec-454-orphan-auth-account-recovery.md) | `tests/auth.rs` fail-once delete_account, old-session denial, re-invite reconciliation and login | Operators still see the original 500 to retry cleanup if reconciliation is never used. |
+
+## Twelfth review
+
+At `d8b1099`, 799 default tests passed. Separate temporary probes failed in
+five scenarios covering two defects. They used the shared in-memory cluster
+fixture and were removed after review. No production cluster was exercised.
+[Spec 456](../spec/spec-456-documentation-audit.md) records the findings only.
+
+| Finding | Observation | Evidence | Disposition |
+| --- | --- | --- | --- |
+| R12-01 | A REST origin without a CRDT document and a seeded peer can duplicate text after the next CRDT edit. | Reproduced in immediate replay, delayed replay and the peer projection | Open |
+| R12-02 | The peer's next accepted edit saved duplicated text to the shared test store. | Reproduced by reloading through WorkspaceStore | Open, blocks multi-node editing readiness |
+| R12-03 | Manual webhook retry returned 200 after a simulated failed snapshot write. The stored schedule was unchanged. | Reproduced in the cluster fixture | Open |
+| R12-04 | Local replacement and lazy initialization can construct distinct histories. | Design analysis of R12-01/02 | Define authoritative generation and stale-draft handling before rollout. |
+| R12-05 | Roster commit, account reassignment and old-session cleanup can fail separately. | Inspection of server/people.rs | Open, inject a second failure during recovery. |
+| R12-06 | Reconnection can use the edited form instead of the submitted password. | Inspection of ui/apply/server.rs | Open, test delayed completion. |
+| R12-07 | Close drops the account result receiver while a mutation may still finish remotely. | Inspection of ui/transition/mod.rs | Open, define departure behavior. |
+| R12-08 | Video range responses read the full object under the workspace guard. | Inspection of server/web/http.rs | Open, measure bytes read and lock duration. |
+| R12-09 | Generation fingerprinting traverses and sorts document data. | Inspection of server/crdt.rs | Measure before optimizing. |
+| R12-10 | Local reseed fallback obscures which recovery path ran. | Architecture review | Distinguish missing, invalid and incompatible updates. |
+| R12-11 | The earlier ledger reused R8-07 and omitted R8-08 through R8-13. | Compared with the original review | Corrected in spec 456. |
+
 
 ## Consolidated findings ledger
 
@@ -334,10 +363,11 @@ items keep their residual limitations visible.
 | 5 | 2026-12-17 at `eca37fc` | R5-01 through R5-11 | fixed, measured or accepted with a plan | specs 291-300 | Histories remain materialized; live PostgreSQL validation is opt-in. |
 | 6 | 2026-12-18 at `78005ad` | R6-01 through R6-12 and review 8/9 items | fixed or runtime verified | specs 381-395, 409-410, 432-436 | Physical Android device checks and unfinished multi-node operational rehearsal remain pending. |
 | 7 | 2026-12-19 | R7-01 through R7-13 | fixed | specs 409-421 | External multi-node runtime gate remains documented in `multi-node.md`. |
-| 8 | 2026-12-19 at `b12b2df` | R8-01 through R8-07 | fixed and verified | specs 422-436 | Production PostgreSQL/Redis cluster rehearsal and Android physical-device checks remain pending. |
+| 8 | 2026-12-19 at `b12b2df` | R8-01 through R8-13 | partial | specs 422-436, 456 | Production PostgreSQL/Redis cluster rehearsal and Android physical-device checks remain pending. |
 | 9 | 2026-12-20 | R9-01 through R9-07 | fixed | specs 437-443 | Incremental localization and production multi-node operational gates remain tracked. |
-| 10 | 2026-12-20 | R10-01 through R10-05 | fixed | specs 444-449 | Stale client CRDT reload guidance and external multi-node operational rehearsal remain documented limitations. |
-| 11 | 2026-12-20 | R11-01 through R11-05 | fixed | specs 450-455 | Snapshot-based reset coordination and external multi-node operational rehearsal remain documented limitations. |
+| 10 | 2026-12-20 | R10-01 through R10-05 | follow-up required | specs 444-449 | Stale client CRDT reload guidance and external multi-node operational rehearsal remain documented limitations. |
+| 11 | 2026-12-20 | R11-01 through R11-05 | follow-up required | specs 450-455 | Snapshot-based reset coordination and external multi-node operational rehearsal remain documented limitations. |
+| 12 | At `d8b1099` | R12-01 through R12-11 | open findings | spec 456 records evidence | Distributed editing and retry durability require follow-up. |
 
 ### Fourth review at 808b987 (specs 277-290)
 

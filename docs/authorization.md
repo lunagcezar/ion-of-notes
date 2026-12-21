@@ -135,8 +135,12 @@ page and records the ownership on the stored asset.
   (`POST /api/v2/members/{id}/invite`, spec-155). Every password change revokes
   that member's sessions. If membership removal commits but auth deletion
   fails, a later invitation or registration reconciles the orphan account to
-  the new member id and clears old sessions (spec-454). Email verification and
-  self-service reset tokens are not implemented.
+  the new member id and attempts to clear old sessions (spec-454). Roster
+  publication, reassignment and cleanup are separate operations. See
+  [R12-05](review-response.md#twelfth-review).
+- **Email links** (spec-348) use `POST /api/v2/auth/password/forgot`,
+  `POST /api/v2/auth/password/reset` and `POST /api/v2/auth/verify-email`.
+  Configure [delivery and the public URL](deployment.md) for these flows.
 
 ## 6. Adding a protected resource
 

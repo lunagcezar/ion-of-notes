@@ -1,5 +1,13 @@
 # Multi-node operations guide (spec-408, ADR-023)
 
+**Deployment decision.** Use a single server for live editing. The two-node
+harness has reproduced duplicate text after a REST replacement followed by
+a collaborative edit. A peer can persist that text on its next write.
+Manual webhook retry can also report success after a failed write.
+See [review evidence](review-response.md#twelfth-review) and the
+[ADR-024 acceptance contract](adr-024-authoritative-mutation-and-delivery.md).
+The configuration below describes prerequisites for integration work.
+
 This guide records the supported deployment modes, the multi-node
 coordination contract, recovery procedure and honest readiness limits. Read it
 with `docs/adr-023-multi-node-consistency.md` and `docs/deployment.md`.

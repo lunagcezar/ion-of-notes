@@ -1,5 +1,9 @@
 # DeepWiki findings - ion-of-notes
 
+**Historical assessment.** Statements below describe the reviewed revision.
+For current email and reset support see [authorization](authorization.md).
+For later corrections and remaining issues see the [review ledger](review-response.md#twelfth-review).
+
 This document records what the public DeepWiki pages for this repository add to
 the project documentation, what was adopted, and what was stale or wrong.
 
