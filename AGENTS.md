@@ -106,8 +106,13 @@ those changes.
 Use [`$deep-code-review`](.agents/skills/deep-code-review/SKILL.md) when
 performing or standardizing a deep code review round written by another
 agent: it defines the required evidence, section order and report format.
-Reviews are read-only unless the user asks to record or implement findings;
-use `$project-review-delivery` to implement them afterwards.
+A request to conduct a review is read-only by default. A supplied review
+without another instruction starts batch delivery. Reports attached as
+references for another task stay references. For a feature set, use the
+[batch delivery loop](.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
+Complete all requested items in the same turn, committing each verified fix
+or feature locally before continuing. Explicit scope and commit instructions
+take precedence.
 
 ## Development Methodology
 
@@ -130,8 +135,8 @@ Every feature starts with a spec. The order of work is:
    change.
 
 Specs live in `spec/` and are numbered sequentially (`001`, `002`, ... `009`).
-A spec is the boundary of one working session: nothing outside its scope is
-built in that session. Reference example for this workflow: `tcg-matchmaker`.
+One spec bounds one implementation cycle. A batch runs successive cycles
+within the same request. Reference example for this workflow: `tcg-matchmaker`.
 Reference pictures are supplied with the task prompt. Review the supplied
 pictures directly; do not look for a local image folder. Historical specs may
 still name the image sets they originally observed.
@@ -1015,13 +1020,13 @@ Do not start long-running watchers or dev servers during a build session.
 
 ### Commits (automation rule)
 
-**Always commit after completing a spec.** Finishing a spec means: build green,
-`cargo test` green, a fresh `--screenshot` reviewed against the reference
-pictures supplied in the task prompt, and the docs above updated
-(`CHANGELOG.md`, the relevant spec,
-`AGENTS.md` when foundations change, and any ADR). Then stage the whole
-`app/` tree and create one git commit whose message names the spec. This is
-registered here so the step is automated rather than remembered.
+Unless the user specifies otherwise, commit each verified spec locally.
+Include the fix or feature, regression tests and related documentation.
+For UI work, inspect a fresh screenshot and compare supplied references.
+Review the staged diff and include only the current item's changes. Preserve
+unrelated work, including existing staged edits. Name the spec and purpose
+in the commit message. Continue through the batch without waiting for a
+new prompt. Push only on explicit request.
 
 ## Docs Maintenance
 

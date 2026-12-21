@@ -1,9 +1,22 @@
 ---
 name: project-review-delivery
-description: Turn project feedback into verified fixes or a review, especially batches of bugs and improvements with numbered screenshots, reproduction notes, comparison products, shared-component requests, or sequential specs and commits. Use when the user submits a review round or asks to implement its findings.
+description: Use when the user supplies an existing review, bug list, screenshots or feedback for delivery. Triage the full batch and implement confirmed findings sequentially with a local commit per fix. For a new read-only assessment use $deep-code-review.
 ---
 
 # Deliver a project review round
+
+A supplied review on its own is a request to deliver the full batch. A review
+attached as context for another task stays context. For explicit analysis,
+validation or planning only, respect that scope. For “review and fix”, assess
+first and then continue directly into implementation.
+
+Follow [Batch delivery](../project-sdd-workflow/SKILL.md#batch-delivery)
+through the final item. Preserve original finding IDs in the checklist and
+review ledger. Verify each claim against the checkout. Link already-fixed
+items to evidence, map duplicates to their primary fix and explain any
+unconfirmed findings. Do not turn illustrative proposals into extra scope.
+For each confirmed defect, reproduce the behavior, implement its regression
+test and fix, verify, update the ledger and commit locally before continuing.
 
 ## Read the request as a batch
 
@@ -16,7 +29,6 @@ description: Turn project feedback into verified fixes or a review, especially b
 
 - Read the repository guidance, relevant specs and documentation. Trace the normal entry point from interaction through state and persistence where applicable. Find existing shared components and their callers. A screenshot can establish alignment or layout, but keyboard traversal, dismissal, hover timing, and persistence need interaction or code evidence.
 - When feedback repeats across screens, find the common primitive and confirm whether the defect is in the primitive or the caller. Reuse a working component or add a supported variant when the behavior is genuinely shared. Preserve deliberate exceptions, such as a clear button on a filter or a cover that extends past the content column. When asked to check the wider app, search for other callers of the same deprecated component.
-- Follow the requested workflow for specs, regression tests, and commits. When asked to work one spec at a time, define observable acceptance criteria, implement and verify each coherent spec, update the relevant documentation, and commit the verified change before starting the next spec. Keep unrelated work out of that commit. When the user only wants a review, give prioritized findings with evidence, impact, and file references.
 
 ## Verify what the user can observe
 

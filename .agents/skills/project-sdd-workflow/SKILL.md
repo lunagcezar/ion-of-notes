@@ -1,6 +1,6 @@
 ---
 name: project-sdd-workflow
-description: Deliver work through the project's Spec-Driven Development workflow, including planning or writing a numbered spec, handing a spec from a planning model to an implementation model, implementing test-first, updating requirements/CHANGELOG/docs, running quality and security gates, and committing one verified spec per session. Use when starting, implementing or closing a feature, bug fix or maintenance spec in this repository.
+description: Use for a feature set, implementation backlog, numbered specs or a single feature. Deliver the full requested batch sequentially with SDD, TDD and one local commit per verified fix or feature. Also supports explicit planning and spec handoffs.
 ---
 
 # Deliver a spec end to end
@@ -9,6 +9,32 @@ The spec is the contract between the session that plans the work and the
 session that implements it. The repository rules in `AGENTS.md` and the spec
 template in `spec/README.md` remain authoritative; this skill turns them into
 the working sequence.
+
+## Batch delivery
+
+A batch is one request with multiple spec cycles. Use this loop for feature
+sets and for fixes handed off by [review delivery](../project-review-delivery/SKILL.md).
+Explicit limits such as planning only, one item, no commits or a different
+commit grouping take precedence.
+
+1. Inventory the entire request, including acceptance checks, exclusions and
+   dependencies. Keep a compact checklist mapping each item to its spec,
+   status, verification and commit. Use existing specs where applicable.
+   Honor user order, otherwise do prerequisites first and prioritize impact.
+2. Repeat steps 1–7 below for **each** independent fix or feature. Finish its
+   tests, implementation and documentation together. Keep unrelated items
+   out of that commit. Link duplicate findings to the same verified fix.
+3. After each local commit, record its hash and immediately continue with
+   the next item in the same turn. Do not stop for routine confirmation,
+   a progress report or a new prompt. Never push unless explicitly asked.
+4. If interrupted, reconcile the checklist against Git history, working
+   changes and current tests before resuming. Preserve prior commits.
+   If genuinely blocked, record the cause and dependent items. Continue
+   independent work when it can be isolated and verified. Never commit
+   failing work or silently skip a requested item.
+5. After the last item, check the combined result and Git status. Report
+   every item with its commit and verification, or the evidence for an
+   already-satisfied, excluded or blocked disposition. Identify unrun gates.
 
 ## 1. Orient before writing
 
@@ -29,7 +55,7 @@ the working sequence.
 ## 2. Write or refresh the spec
 
 - If the task needs a new spec, use the next free number in `spec/` and add it
-  to `spec/README.md`. Keep one coherent session inside the spec boundary.
+  to `spec/README.md`. Keep each implementation cycle inside its spec boundary.
 - Put purpose and scope, evidence, acceptance criteria in Given / When / Then
   form, test scenarios written before implementation, a short plan and task
   list, and a verification section in
@@ -102,9 +128,8 @@ the working sequence.
 
 ## 7. Commit one verified spec
 
-- Review `git status` and the staged diff; keep unrelated changes out.
-- Commit the complete verified spec with a message naming its number and
-  purpose. Do not start the next spec until the current one is green and
-  committed.
-- Push only when the user asks. Report the commit hash, checks that ran and any
-  remaining gaps or next-spec options.
+- Compare `git status --short` and the staged diff with the starting state.
+  Stage only this item's files or hunks. Preserve unrelated staged and
+  unstaged edits. Avoid broad staging and verify the exact commit contents.
+- Commit locally with the spec number and purpose. Confirm the hash and
+  changed paths with `git show --stat -1`. Return to the batch checklist.

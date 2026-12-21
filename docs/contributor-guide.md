@@ -57,7 +57,9 @@ Rules:
 1. **No production code without a failing test first.** For a pure refactor,
    the existing suite is the regression guard and the red step is a compile
    failure when the new module is declared before the code moves.
-2. **One spec is one working session.** If a spec grows, split it into the next
+2. **One spec covers one implementation cycle.** For a batch,
+   [commit each verified item and continue](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
+   If a spec grows, split it into the next
    numbered spec.
 3. **Tests never live in `src/`.** Every test is an integration test in
    `tests/`; shared helpers live in `tests/common/mod.rs`.

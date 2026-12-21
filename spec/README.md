@@ -1,7 +1,7 @@
 # Spec index — ion-of-notes
 
-Every feature starts here. A spec is the boundary of one working session:
-nothing outside its scope is built in that session. This index is the map; the
+Every feature starts here. Each spec covers one implementation cycle. A batch
+runs as many cycles as needed within the same request. This index is the map; the
 individual files are the source of truth for their scope and acceptance
 criteria.
 
@@ -18,8 +18,10 @@ flowchart TD
     DOCS --> SHOT[Compare --screenshot if UI changed]
     SHOT --> CHANGELOG[Add CHANGELOG entry]
     CHANGELOG --> COMMIT[Commit naming the spec]
-    COMMIT --> DONE[Status: implemented]
-    WRITE --> SPLIT{Too large for one session?}
+    COMMIT --> MORE{More requested items?}
+    MORE -->|yes| WRITE
+    MORE -->|no| DONE[Verify batch and report commits]
+    WRITE --> SPLIT{Too large for one spec?}
     SPLIT -->|yes| NEXT[Split into spec-NNN+1]
     SPLIT -->|no| TESTS
 ```
@@ -513,6 +515,7 @@ reports so a build is not mistaken for a verified runtime):
 | [454](spec-454-orphan-auth-account-recovery.md) | Recover from auth deletion failure during membership removal | implemented | Invite/register reconcile orphan auth accounts with old-session cleanup |
 | [455](spec-455-eleventh-review-ledger.md) | Record the eleventh-review ledger and current status | implemented | R11 ledger, latest status through 455 and derived docs checks |
 | [456](spec-456-documentation-audit.md) | Documentation audit and review traceability | implemented | Reconcile guides and R8/R12 findings without changing runtime behavior |
+| [457](spec-457-batch-delivery.md) | Batch delivery | implemented | One verified local commit per fix or feature, then continue |
 
 ## 3. Work status
 
@@ -536,7 +539,7 @@ reports so a build is not mistaken for a verified runtime):
 | Production auth / WebSocket / PostgreSQL / multi-node | ADR-003 / ADR-023 | **Implemented:** sessions/SQLite (039, 152), WebSocket/CRDT (040, 042, 043, 044), shared limits (041), optional PostgreSQL/Redis (137), and the multi-node coordination foundation (401-418) with fail-closed validation, revision leases, shared content, event distribution, worker fencing and cross-node CRDT/auth sync |
 | Specs 347-419 | spec/README.md | **Implemented:** email, media/video, web UI, Android build, credentials, webhooks, storage adapters, benchmarks, services, DTO/view narrowing, media lifecycle, documentation/error reconciliation and the seventh-review fixes through 419 |
 | Web UI strategy | ADR-020 / spec 353 | **Decided:** DOM `/app` over shared contracts; no egui-WASM |
-| Specs 420-456 | spec/README.md | **Implemented:** canonical architecture/documentation inventory, hardened bundle markers, eighth-review ordered durable cluster publication/recovery/failure classification, Android locale, video, editor, touch-scroll and network runtime verification, and ninth-review CRDT seed generation, cluster-safe collaboration/WebSocket authorization, pre-auth upload buffering, honest local backend resolution, settings localization review ledgers and tenth-review CRDT Unicode/catch-up, WS capability, cluster background writer, switch accessibility fixes, R10 ledger, eleventh-review ordered/federated CRDT reset recovery, capability refresh, webhook retry lease and orphan auth recovery, R11 ledger and documentation audit. See [open review findings](../docs/review-response.md#twelfth-review). |
+| Specs 420-457 | spec/README.md | **Implemented:** canonical architecture/documentation inventory, hardened bundle markers, eighth-review ordered durable cluster publication/recovery/failure classification, Android locale, video, editor, touch-scroll and network runtime verification, and ninth-review CRDT seed generation, cluster-safe collaboration/WebSocket authorization, pre-auth upload buffering, honest local backend resolution, settings localization review ledgers and tenth-review CRDT Unicode/catch-up, WS capability, cluster background writer, switch accessibility fixes, R10 ledger, eleventh-review ordered/federated CRDT reset recovery, capability refresh, webhook retry lease and orphan auth recovery, R11 ledger, documentation audit and sequential batch delivery. See [open review findings](../docs/review-response.md#twelfth-review). |
 
 ## 4. Spec template
 
@@ -564,7 +567,7 @@ Where the code goes and why.
 
 ## 5. Rules
 
-1. One spec is one working session. Split rather than sprawl.
+1. Keep each spec focused. For a batch, commit each verified item locally and continue to the next.
 2. Acceptance criteria are observable, not implementation steps.
 3. Test scenarios are listed before implementation.
 4. A spec that changes behavior updates `docs/requirements.md`; a new entity

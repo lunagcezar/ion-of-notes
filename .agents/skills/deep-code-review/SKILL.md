@@ -1,9 +1,15 @@
 ---
 name: deep-code-review
-description: Produce deep, evidence-backed code review rounds in the project's standard review report format, comparing a reviewed commit with the previous round and documenting findings, benchmarks, tests, roadmap and verdict. Use when asked to review code deeply, write a review round, or standardize a review produced by another agent. Not for implementing review feedback; use $project-review-delivery for that.
+description: Use to conduct a new deep code review or assess or standardize another report when the user requests analysis. Produce an evidence-backed report. Route supplied reviews for implementation to $project-review-delivery.
 ---
 
 # Deep code review round
+
+For a supplied review without a narrower instruction, use
+[review delivery](../project-review-delivery/SKILL.md) directly. When asked
+to review and fix, complete the assessment first, then hand the finding IDs
+and evidence to that workflow in the same turn. For review-only requests,
+leave the repository unchanged.
 
 Read [references/review-format.md](references/review-format.md) before writing the report.
 
