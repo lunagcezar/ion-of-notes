@@ -114,6 +114,15 @@ Complete all requested items in the same turn, committing each verified fix
 or feature locally before continuing. Explicit scope and commit instructions
 take precedence.
 
+For new Rust projects, start with the bootstrap skill in the destination
+repository. Reuse the [agent guide](.agents/skills/project-bootstrap/references/agent-guide.md)
+and [lessons](.agents/skills/project-bootstrap/references/lessons-learned.md)
+without inheriting this application's stack or historical spec numbers.
+
+- [$project-bootstrap](.agents/skills/project-bootstrap/SKILL.md) — Start a new Rust project from a product idea or initialize an existing skeleton. Use for scaffolding and first runnable milestones, including desktop, mobile and games.
+- [$project-discovery](.agents/skills/project-discovery/SKILL.md) — Turn an underspecified software or game idea into a scoped brief, acceptance criteria and milestones. Use before major product or platform choices.
+- [$rust-architecture](.agents/skills/rust-architecture/SKILL.md) — Choose or revise Rust boundaries, framework and storage for an application, game, library or service. Use when a design decision has meaningful alternatives.
+
 ## Development Methodology
 
 ### Spec-Driven Development (SDD)

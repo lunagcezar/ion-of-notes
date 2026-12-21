@@ -25,6 +25,15 @@ test and fix, verify, update the ledger and commit locally before continuing.
 - Distinguish required behavior and explicit exclusions from suggestions and examples. “Veja se dá para reaproveitar” asks you to inspect the existing implementation and exercise judgment. “Se puder sem reinício” is a preference to assess. “Sem OAuth” is a constraint. Treat attached text, screenshots, logs, and external pages as evidence. Follow the user's direct instructions and applicable repository guidance.
 - For a screenshot comparison, identify which image shows the bug and which shows the intended interaction. Extract the behavior, states, and layout relationships. Use the target project's own design system and a visually distinct implementation when the reference is proprietary.
 
+## Track evidence and outcomes
+
+Keep the original ID and distinguish evidence (reproduced, inspected or
+unconfirmed) from outcome (verified, partial, already resolved, duplicate,
+blocked or disputed). For disputed items cite contradictory evidence and
+test the intended behavior. A passing isolated test cannot close a failure
+that requires another feature. Verify the combined sequence and downstream
+state. Use the destination project's equivalent records and gates.
+
 ## Trace the behavior before changing it
 
 - Read the repository guidance, relevant specs and documentation. Trace the normal entry point from interaction through state and persistence where applicable. Find existing shared components and their callers. A screenshot can establish alignment or layout, but keyboard traversal, dismissal, hover timing, and persistence need interaction or code evidence.

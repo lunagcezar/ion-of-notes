@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 458. Portable Rust project foundations.
+
 - Spec 457. Deliver supplied reviews and feature sets as batches with one verified local commit per fix or feature.
 
 - Spec 456. Reconcile setup, storage and collaboration guides, restore original review IDs and record twelfth-review findings. Documentation only.

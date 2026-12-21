@@ -13,6 +13,21 @@ leave the repository unchanged.
 
 Read [references/review-format.md](references/review-format.md) before writing the report.
 
+## Choose the review profile
+
+Match scope to the request. For architecture trace ownership and dependencies.
+For UI or mobile inspect input, accessibility and resume. For games verify a
+replay, scene restart and asset lifetime. For persistence interrupt a write and
+reopen. For performance compare matching fixtures. For defensive assurance
+check documented controls and privacy boundaries. For release inspect the
+actual package. Label untested areas. In another repository use its conventions
+and omit unavailable historical comparisons.
+
+For every high-impact change, combine it with an adjacent feature. Vary order,
+initialization and failure timing. Check the result after the next operation
+or restart. Preserve finding IDs and distinguish a fixed original case from
+a failing follow-up.
+
 ## Establish the review baseline
 
 - Identify the reviewed commit (or range), the previous reviewed commit, the specs covered and the diff size from git. Read `docs/review-response.md`, `docs/review-findings.md`, recent ADRs and the relevant specs to recover earlier findings, scores and pending proposals.

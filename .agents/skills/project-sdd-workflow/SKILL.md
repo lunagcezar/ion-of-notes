@@ -10,6 +10,15 @@ session that implements it. The repository rules in `AGENTS.md` and the spec
 template in `spec/README.md` remain authoritative; this skill turns them into
 the working sequence.
 
+## Applying this workflow outside ion-of-notes
+
+Use the destination repository's conventions, tests and release gates. The
+paths, tools, product modules and platform examples below describe ion-of-notes.
+In a new repository start with a brief and a focused acceptance spec, then
+add docs as decisions arise. Use the checks supported by the selected targets.
+A native game may use a replay and frame capture instead of a screenshot CLI.
+Keep the user's requested grouping, including one commit per phase.
+
 ## Batch delivery
 
 A batch is one request with multiple spec cycles. Use this loop for feature
@@ -32,7 +41,11 @@ commit grouping take precedence.
    If genuinely blocked, record the cause and dependent items. Continue
    independent work when it can be isolated and verified. Never commit
    failing work or silently skip a requested item.
-5. After the last item, check the combined result and Git status. Report
+5. At milestone boundaries exercise the integrated journey, including one
+   interaction between features. Summarize completed IDs, hashes, current
+   work and blockers, then continue. A checklist row can be as small as
+   `ID | dependency | spec | outcome | verification | commit`.
+6. After the last item, check the combined result and Git status. Report
    every item with its commit and verification, or the evidence for an
    already-satisfied, excluded or blocked disposition. Identify unrun gates.
 
