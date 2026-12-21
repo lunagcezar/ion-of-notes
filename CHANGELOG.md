@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 486. Separate PostgreSQL initialization locking from a fresh repeatable-read startup snapshot so concurrent startup against active mutations returns one committed workspace/collaboration pair.
+
 - Spec 485. Add schema v9 publication-identity backfill and runtime discovery so retained legacy or mixed-version PostgreSQL publications recover their original sequence without blocking clustered requests; document explicit republish-once policy for already-evicted pending events.
 
 - Spec 484. Add the distributed-systems-correctness skill, deep-review durable-result rule, study-guide lessons and thirteenth-review ledger.

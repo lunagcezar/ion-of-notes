@@ -1402,6 +1402,145 @@ fn postgres_concurrent_initialization_converges_on_one_snapshot() {
 }
 
 #[test]
+fn postgres_initialization_during_active_mutations_returns_one_committed_snapshot() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::seed("init snapshot");
+    workspace.version = 10;
+    workspace.page_mut("p-home").unwrap().title = "old".into();
+    let page_id = "p-home".to_string();
+    let mut collab = CollabState::new();
+    collab.record_version(workspace.page(&page_id).unwrap(), "m-owner");
+    collab.version = 10;
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let reader_store = Arc::new(PostgresStore::open(&url).unwrap());
+    let monitor = Arc::new(Mutex::new(
+        postgres::Client::connect(&url, postgres::NoTls).unwrap(),
+    ));
+    let mut writer = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut transaction = writer.transaction().unwrap();
+    transaction
+        .batch_execute("LOCK TABLE workspace_pages IN ACCESS EXCLUSIVE MODE")
+        .unwrap();
+    transaction
+        .execute(
+            "UPDATE workspace_meta SET json = json::jsonb || '{\"version\":11}'::jsonb WHERE id = 1",
+            &[],
+        )
+        .unwrap();
+    transaction
+        .execute(
+            "UPDATE workspace_pages
+             SET json = json::jsonb || jsonb_build_object('title', $1::text)
+             WHERE id = $2",
+            &[&"new", &page_id],
+        )
+        .unwrap();
+    transaction
+        .batch_execute("LOCK TABLE collab_versions IN ACCESS EXCLUSIVE MODE")
+        .unwrap();
+    transaction
+        .execute(
+            "UPDATE collab SET json = json::jsonb || '{\"version\":11}'::jsonb WHERE id = 1",
+            &[],
+        )
+        .unwrap();
+    transaction
+        .execute(
+            "INSERT INTO collab_versions (page_id, version, title, actor, updated_at, snapshot)
+             SELECT page_id, 999, title, actor, updated_at, snapshot
+             FROM collab_versions LIMIT 1",
+            &[],
+        )
+        .unwrap();
+
+    let reader = Arc::clone(&reader_store);
+    let initializer = std::thread::spawn(move || {
+        reader.initialize_or_load_snapshot(
+            || {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "existing workspace must not be seeded",
+                ))
+            },
+            || {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "existing collab must not be seeded",
+                ))
+            },
+        )
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let waiting: i64 = monitor
+            .lock()
+            .unwrap()
+            .query_one(
+                "SELECT COUNT(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'
+                   AND query LIKE '%workspace_pages%'",
+                &[],
+            )
+            .unwrap()
+            .get(0);
+        if waiting >= 1 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "initializer snapshot read never waited on the active writer"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    transaction.commit().unwrap();
+    let (initialized_workspace, initialized_collab) = initializer.join().unwrap().unwrap();
+    assert_eq!(initialized_workspace.version, 10);
+    assert_eq!(
+        initialized_workspace.page("p-home").unwrap().title,
+        "old"
+    );
+    assert_eq!(initialized_collab.version, 10);
+    assert!(
+        initialized_collab
+            .versions
+            .iter()
+            .all(|version| version.version != 999),
+        "startup collaboration state must match its workspace snapshot"
+    );
+
+    // After the writer commits, a new startup observes the complete new
+    // committed state rather than the mixed pair above.
+    let (newest_workspace, newest_collab) = reader_store
+        .initialize_or_load_snapshot(
+            || {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "existing workspace must not be seeded",
+                ))
+            },
+            || {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "existing collab must not be seeded",
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(newest_workspace.version, 11);
+    assert_eq!(newest_workspace.page("p-home").unwrap().title, "new");
+    assert_eq!(newest_collab.version, 11);
+    assert!(newest_collab
+        .versions
+        .iter()
+        .any(|version| version.version == 999));
+}
+
+#[test]
 fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
     let Some(url) = common::postgres_test_url() else {
         return;
