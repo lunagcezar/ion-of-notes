@@ -33,6 +33,14 @@ the final durable application result under an interrupted operation. A
 coordinator-level assertion alone is not sufficient evidence; use
 `$distributed-systems-correctness` for the design and testing checklist.
 
+Also review **combinations of guarantees** (migration + pending publication,
+snapshot + active writer, lease fencing + shared expected revision, database
+clock + blocking lock, worker generation + renewal crossing expiry, event reset
++ slow/fast consumer, incremental writes + large workspace, desktop clock +
+network delay). For intermittent tests, check whether test time advances with
+frame count or depends on thread scheduling; require explicit clocks, barriers,
+database locks and diagnostic failure reasons before accepting a reproof.
+
 ## Establish the review baseline
 
 - Identify the reviewed commit (or range), the previous reviewed commit, the specs covered and the diff size from git. Read `docs/review-response.md`, `docs/review-findings.md`, recent ADRs and the relevant specs to recover earlier findings, scores and pending proposals.

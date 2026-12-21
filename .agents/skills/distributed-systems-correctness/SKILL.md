@@ -43,10 +43,68 @@ isolation, ordering or idempotency.
     readable/writable by the old node during rolling replacement; rehearse the
     old image against the new schema and document fail-closed restart behavior.
 
+## Ownership, time and migration lessons
+
+### A. Test migration of unfinished operations
+
+Before accepting a migration, initialize the previous schema with outstanding
+work, partially delivered operations and pending acknowledgements. Verify that
+the new version resumes each operation correctly. Backfill durable identity
+tables and also discover rows an older node writes after the new schema is
+installed.
+
+### B. Validate time after blocking
+
+A timestamp captured before a blocking database operation can become obsolete.
+Evaluate time-sensitive ownership conditions (lease expiry, worker renewal,
+attempted takeover) only after obtaining the required row locks, using
+authoritative store time. Test both a hold shorter and longer than the TTL.
+
+### C. Test multiple writers within one ownership period
+
+Lease fencing and expected-revision checks are separate guarantees. Verify that
+two operations sharing one otherwise valid lease token and expected revision
+cannot both commit: lock expected-revision rows before validating or use
+conditional updates, and prove the rejected operation leaves no document,
+publication or mutation-outcome effect. Include collaboration-only writes.
+
+### D. Verify initialization against an active system
+
+Test fresh empty-database initialization, concurrent initializers and startup
+while another process commits changes. A repeatable-read snapshot must be
+established after any initialization lock wait; do not read initialization
+state under a lock-holding transaction whose snapshot predates the wait.
+
+### E. Separate success from timely completion
+
+For every contention class verify both the returned outcome and the elapsed
+deadline. Bound pool checkout, connection creation, advisory locks, row locks,
+statements, commit and cleanup with the same monotonic budget; map database
+lock/statement timeouts to the public timeout error.
+
+### F. Control test interleavings
+
+Use explicit barriers, controlled clocks, SQL row/table locks and observable
+database state rather than assuming one background worker is faster than
+another. Rendering a frame must not implicitly advance simulated application
+time while real network I/O is pending. For event subscriptions, open from an
+explicit known cursor to test retained-history resets deterministically. When
+a test fails, print the pending operation reason and database state.
+
+### G. Bound durable identity storage with a documented retry horizon
+
+Event retention must not silently bound publication deduplication. Store
+identity mappings separately, keep pending publications protected regardless
+of age, define and configure the retry horizon, prune expired identities
+lazily in a transaction, and bound in-memory maps by both time and count.
+
 ## Workflow
 
 - Write a regression that reproduces the interleaving or durable inconsistency
   against the real adapter (PostgreSQL/Redis) and checks final stored state.
+- Combine adjacent guarantees in tests: publication identity + migration,
+  consistent read + active writer, lease token + concurrent expected revision,
+  database clock + blocking row lock, retention + delayed retry.
 - Add transaction-level validation/token tests and deterministic lock/barrier
   or SQL-lock orchestration tests for concurrency paths.
 - Verify that rejected operations leave no workspace, collaboration, CRDT,

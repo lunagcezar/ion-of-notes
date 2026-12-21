@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 497. Extend distributed-systems-correctness and deep-code-review skills with migration-of-unfinished-work, post-blocking time, same-lease writer races, active-system initialization, deadline timing, controlled interleavings and identity retention lessons.
+
 - Spec 496. Derive rolling-migration schema labels/artifact names from source, add legacy and post-migration mixed-version publication recovery scenarios to the Docker rehearsal, and guard against obsolete labels.
 
 - Spec 495. Add opt-in PostgreSQL write/read amplification benchmark matrix (small/typical/large/very_large/collab_heavy) with WAL, database growth, heap blocks, scans, row counts, allocation and latency; record measured results.
