@@ -5,7 +5,9 @@
 //! page rows without blocks and one `workspace_blocks` row per block.
 
 use crate::auth::{Account, AuthStore, EmailToken, EmailTokenPurpose, Session};
-use crate::cluster::{ClusterMutationOutcome, ClusterPublication, ClusterWriteContext};
+use crate::cluster::{
+    ClusterMutationOutcome, ClusterPublication, ClusterWriteContext, ClusterWriteScope,
+};
 use crate::collab::CollabState;
 use crate::model::{
     Block, CommentDto, DataSource, Database, FileUpload, Page, View, Workspace, WorkspaceSettings,
@@ -608,10 +610,34 @@ impl ClusterDocumentStore for PostgresStore {
         outcome: Option<&ClusterMutationOutcome>,
         crdt: &ClusterCrdtChanges,
     ) -> io::Result<()> {
+        self.persist_cluster_documents_fenced_scoped(
+            context,
+            workspace_id,
+            workspace,
+            collab,
+            publication,
+            outcome,
+            crdt,
+            &ClusterWriteScope::Full,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn persist_cluster_documents_fenced_scoped(
+        &self,
+        context: &ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+        scope: &ClusterWriteScope,
+    ) -> io::Result<()> {
         let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         validate_cluster_write_start(&mut transaction, context, workspace_id)?;
-        persist_cluster_documents_in_transaction(
+        persist_cluster_documents_in_transaction_scoped(
             &mut transaction,
             workspace_id,
             workspace,
@@ -619,6 +645,7 @@ impl ClusterDocumentStore for PostgresStore {
             publication,
             outcome,
             crdt,
+            scope,
         )?;
         validate_cluster_write_commit(&mut transaction, context, workspace_id)?;
         transaction.commit().map_err(io::Error::other)
@@ -887,17 +914,51 @@ fn persist_cluster_documents_in_transaction(
     outcome: Option<&ClusterMutationOutcome>,
     crdt: &ClusterCrdtChanges,
 ) -> io::Result<()> {
+    persist_cluster_documents_in_transaction_scoped(
+        transaction,
+        workspace_id,
+        workspace,
+        collab,
+        publication,
+        outcome,
+        crdt,
+        &ClusterWriteScope::Full,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn persist_cluster_documents_in_transaction_scoped(
+    transaction: &mut Transaction<'_>,
+    workspace_id: &str,
+    workspace: Option<&Workspace>,
+    collab: &CollabState,
+    publication: &ClusterPublication,
+    outcome: Option<&ClusterMutationOutcome>,
+    crdt: &ClusterCrdtChanges,
+    scope: &ClusterWriteScope,
+) -> io::Result<()> {
     if let Some(workspace) = workspace {
         write_meta(transaction, &WorkspaceMeta::from_workspace(workspace))?;
-        write_all_pages(transaction, workspace)?;
-        transaction
-            .execute(
-                "DELETE FROM cluster_crdt_documents
-                 WHERE workspace_id = $1
-                   AND page_id NOT IN (SELECT id FROM workspace_pages)",
-                &[&workspace_id],
-            )
-            .map_err(io::Error::other)?;
+        match scope {
+            ClusterWriteScope::Full => {
+                write_all_pages(transaction, workspace)?;
+                transaction
+                    .execute(
+                        "DELETE FROM cluster_crdt_documents
+                         WHERE workspace_id = $1
+                           AND page_id NOT IN (SELECT id FROM workspace_pages)",
+                        &[&workspace_id],
+                    )
+                    .map_err(io::Error::other)?;
+            }
+            ClusterWriteScope::MetadataOnly => {}
+            ClusterWriteScope::Page(page_id) => {
+                write_page_scoped(transaction, workspace, page_id)?;
+            }
+            ClusterWriteScope::Block { page_id, block_id } => {
+                write_block_scoped(transaction, workspace, page_id, block_id)?;
+            }
+        }
     }
     apply_postgres_crdt_changes(transaction, workspace_id, crdt)?;
     write_collab(transaction, collab)?;
@@ -1398,19 +1459,14 @@ fn write_all_pages(transaction: &mut Transaction<'_>, workspace: &Workspace) -> 
             },
         );
         if !unchanged {
-            transaction
-                .execute(
-                    "INSERT INTO workspace_blocks (id, page_id, parent_id, position, json, updated_at)
-                     VALUES ($1, $2, $3, $4, $5, $6)
-                     ON CONFLICT (id) DO UPDATE SET
-                         page_id = EXCLUDED.page_id,
-                         parent_id = EXCLUDED.parent_id,
-                         position = EXCLUDED.position,
-                         json = EXCLUDED.json,
-                         updated_at = EXCLUDED.updated_at",
-                    &[&id, &page_id, &parent_id, &position, &json, &now_iso()],
-                )
-                .map_err(io::Error::other)?;
+            upsert_block_row(
+                transaction,
+                &id,
+                &page_id,
+                parent_id.as_deref(),
+                position,
+                &json,
+            )?;
         }
     }
     for (id, _) in existing_pages {
@@ -1422,6 +1478,166 @@ fn write_all_pages(transaction: &mut Transaction<'_>, workspace: &Workspace) -> 
         transaction
             .execute("DELETE FROM workspace_blocks WHERE id = $1", &[&id])
             .map_err(io::Error::other)?;
+    }
+    Ok(())
+}
+
+/// Upsert one pre-serialized block row (without child payload).
+fn upsert_block_row(
+    transaction: &mut Transaction<'_>,
+    id: &str,
+    page_id: &str,
+    parent_id: Option<&str>,
+    position: i64,
+    json: &str,
+) -> io::Result<()> {
+    transaction
+        .execute(
+            "INSERT INTO workspace_blocks (id, page_id, parent_id, position, json, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (id) DO UPDATE SET
+                 page_id = EXCLUDED.page_id,
+                 parent_id = EXCLUDED.parent_id,
+                 position = EXCLUDED.position,
+                 json = EXCLUDED.json,
+                 updated_at = EXCLUDED.updated_at",
+            &[&id, &page_id, &parent_id, &position, &json, &now_iso()],
+        )
+        .map_err(io::Error::other)?;
+    Ok(())
+}
+
+/// Write one page and its block tree, reading and updating only that page's
+/// rows. Ordinary page edits use this path (spec 496) instead of scanning and
+/// serializing the entire workspace.
+fn write_page_scoped(
+    transaction: &mut Transaction<'_>,
+    workspace: &Workspace,
+    page_id: &str,
+) -> io::Result<()> {
+    let Some(index) = workspace.pages.iter().position(|page| page.id == page_id) else {
+        transaction
+            .execute("DELETE FROM workspace_blocks WHERE page_id = $1", &[&page_id])
+            .map_err(io::Error::other)?;
+        transaction
+            .execute("DELETE FROM workspace_pages WHERE id = $1", &[&page_id])
+            .map_err(io::Error::other)?;
+        return Ok(());
+    };
+    let page = &workspace.pages[index];
+    let desired_page = stored_page_json(page)?;
+    let existing_page = transaction
+        .query_opt(
+            "SELECT position, json FROM workspace_pages WHERE id = $1",
+            &[&page_id],
+        )
+        .map_err(io::Error::other)?;
+    let page_unchanged = existing_page.is_some_and(|row| {
+        row.get::<_, i64>(0) == index as i64 && row.get::<_, String>(1) == desired_page
+    });
+    if !page_unchanged {
+        write_page(transaction, page, index)?;
+    }
+
+    let mut desired = Vec::new();
+    collect_desired_blocks(page_id, None, &page.blocks, &mut desired)?;
+    let mut existing: HashMap<String, (Option<String>, i64, String)> = transaction
+        .query(
+            "SELECT id, parent_id, position, json FROM workspace_blocks WHERE page_id = $1",
+            &[&page_id],
+        )
+        .map_err(io::Error::other)?
+        .into_iter()
+        .map(|row| {
+            (
+                row.get::<_, String>(0),
+                (
+                    row.get::<_, Option<String>>(1),
+                    row.get::<_, i64>(2),
+                    row.get::<_, String>(3),
+                ),
+            )
+        })
+        .collect();
+    for (id, page_id, parent_id, position, json) in desired {
+        let unchanged = existing.remove(&id).is_some_and(
+            |(old_parent, old_position, old_json)| {
+                old_parent == parent_id && old_position == position && old_json == json
+            },
+        );
+        if !unchanged {
+            upsert_block_row(
+                transaction,
+                &id,
+                &page_id,
+                parent_id.as_deref(),
+                position,
+                &json,
+            )?;
+        }
+    }
+    for (id, _) in existing {
+        transaction
+            .execute("DELETE FROM workspace_blocks WHERE id = $1", &[&id])
+            .map_err(io::Error::other)?;
+    }
+    Ok(())
+}
+
+/// Write only the owning page (when changed) and one block row or subtree.
+fn write_block_scoped(
+    transaction: &mut Transaction<'_>,
+    workspace: &Workspace,
+    page_id: &str,
+    block_id: &str,
+) -> io::Result<()> {
+    let Some(index) = workspace.pages.iter().position(|page| page.id == page_id) else {
+        transaction
+            .execute("DELETE FROM workspace_blocks WHERE id = $1", &[&block_id])
+            .map_err(io::Error::other)?;
+        return Ok(());
+    };
+    let page = &workspace.pages[index];
+    let desired_page = stored_page_json(page)?;
+    let existing_page = transaction
+        .query_opt(
+            "SELECT position, json FROM workspace_pages WHERE id = $1",
+            &[&page_id],
+        )
+        .map_err(io::Error::other)?;
+    let page_unchanged = existing_page.is_some_and(|row| {
+        row.get::<_, i64>(0) == index as i64 && row.get::<_, String>(1) == desired_page
+    });
+    if !page_unchanged {
+        write_page(transaction, page, index)?;
+    }
+    let Some((parent_id, position, block)) = find_block_slot(&page.blocks, block_id, None) else {
+        delete_block_subtree(transaction, page_id, block_id)?;
+        return Ok(());
+    };
+    let json = stored_block_json(block)?;
+    let existing = transaction
+        .query_opt(
+            "SELECT page_id, parent_id, position, json
+             FROM workspace_blocks WHERE id = $1",
+            &[&block_id],
+        )
+        .map_err(io::Error::other)?;
+    let unchanged = existing.is_some_and(|row| {
+        row.get::<_, String>(0) == page_id
+            && row.get::<_, Option<String>>(1) == parent_id
+            && row.get::<_, i64>(2) == position as i64
+            && row.get::<_, String>(3) == json
+    });
+    if !unchanged {
+        upsert_block_row(
+            transaction,
+            block_id,
+            page_id,
+            parent_id.as_deref(),
+            position as i64,
+            &json,
+        )?;
     }
     Ok(())
 }

@@ -43,6 +43,21 @@ pub struct ClusterWriteContext {
     pub expected_collaboration_revision: u64,
 }
 
+/// Scope hint carried from the server mutation path to document adapters.
+/// Structural or unknown changes use `Full`; ordinary page/block edits allow
+/// row-scoped persistence without scanning/serializing the whole workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ClusterWriteScope {
+    #[default]
+    Full,
+    MetadataOnly,
+    Page(String),
+    Block {
+        page_id: String,
+        block_id: String,
+    },
+}
+
 /// Optional multi-node adapters attached to a [`crate::server::WorkspaceServer`].
 #[derive(Clone)]
 pub struct ClusterWiring {

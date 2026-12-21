@@ -423,6 +423,23 @@ impl WorkspaceServer {
         event: ClusterEvent,
         crdt: &ClusterCrdtChanges,
     ) -> io::Result<()> {
+        self.persist_cluster_document_scoped(
+            workspace,
+            collab,
+            event,
+            crdt,
+            &crate::cluster::ClusterWriteScope::Full,
+        )
+    }
+
+    pub(super) fn persist_cluster_document_scoped(
+        &self,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        event: ClusterEvent,
+        crdt: &ClusterCrdtChanges,
+        scope: &crate::cluster::ClusterWriteScope,
+    ) -> io::Result<()> {
         let store = self.persistence.cluster_documents.as_ref().ok_or_else(|| {
             io::Error::other("cluster document store with durable publication is unavailable")
         })?;
@@ -442,7 +459,7 @@ impl WorkspaceServer {
                 collaboration_revision: collab.version,
             });
         store
-            .persist_cluster_documents_fenced(
+            .persist_cluster_documents_fenced_scoped(
                 &context,
                 &self.workspace.settings.id,
                 workspace,
@@ -450,6 +467,7 @@ impl WorkspaceServer {
                 &record,
                 outcome.as_ref(),
                 crdt,
+                scope,
             )
             .map_err(|error| {
                 io::Error::new(error.kind(), ClusterFailure::MutationOutcomeUnknown(error))
@@ -489,6 +507,16 @@ impl WorkspaceServer {
         crdt: &ClusterCrdtChanges,
     ) -> io::Result<()> {
         self.persist_cluster_document(workspace, &self.collab, event, crdt)
+    }
+
+    pub(super) fn persist_cluster_event_with_crdt_scoped(
+        &self,
+        workspace: Option<&Workspace>,
+        event: ClusterEvent,
+        crdt: &ClusterCrdtChanges,
+        scope: &crate::cluster::ClusterWriteScope,
+    ) -> io::Result<()> {
+        self.persist_cluster_document_scoped(workspace, &self.collab, event, crdt, scope)
     }
 
     pub(super) fn cluster_node_id(&self) -> String {

@@ -44,6 +44,7 @@ impl WorkspaceServer {
             ChangeOp::Replace,
             "__workspace__",
             Self::try_queue_snapshot,
+            crate::cluster::ClusterWriteScope::Full,
         ) {
             self.workspace = before;
             self.collab = collab_before;

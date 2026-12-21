@@ -91,7 +91,7 @@ pub(in crate::server) fn update_page(
     let actor = server.current_actor();
     server.collab.record_version(&page, &actor);
     server
-        .write(ChangeOp::Update, id)
+        .write_page(ChangeOp::Update, id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
     if was_locked != page.locked {
         server.notify(DomainEvent::PageLockChanged {

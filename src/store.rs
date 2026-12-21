@@ -263,6 +263,33 @@ pub trait ClusterDocumentStore: SnapshotStore {
         self.persist_cluster_documents(workspace_id, workspace, collab, publication, outcome, crdt)
     }
 
+    /// Scoped variant of a fenced write. Adapters may persist only affected
+    /// pages/blocks for ordinary edits; the default preserves full-snapshot
+    /// behavior so existing adapters remain correct.
+    #[allow(clippy::too_many_arguments)]
+    fn persist_cluster_documents_fenced_scoped(
+        &self,
+        context: &crate::cluster::ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &crate::cluster::ClusterPublication,
+        outcome: Option<&crate::cluster::ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+        scope: &crate::cluster::ClusterWriteScope,
+    ) -> io::Result<()> {
+        let _ = scope;
+        self.persist_cluster_documents_fenced(
+            context,
+            workspace_id,
+            workspace,
+            collab,
+            publication,
+            outcome,
+            crdt,
+        )
+    }
+
     fn persist_cluster_documents(
         &self,
         workspace_id: &str,

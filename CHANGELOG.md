@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 493. Carry explicit page/block write scopes into PostgreSQL cluster persistence so ordinary page and block edits update only affected rows instead of scanning and serializing the complete workspace; add scope timestamp-preservation regression.
+
 - Spec 492. Make PostgreSQL subscription reset tests deterministic via explicit known cursors, covering gapped reset/resume and current-cursor deliveries without timing assumptions.
 
 - Spec 491. Make remote departure tests advance simulated time explicitly, add near/past-deadline and repeated close/disconnect coverage, and expose DeparturePendingReason diagnostics derived from existing readiness checks.

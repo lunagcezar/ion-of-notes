@@ -151,7 +151,7 @@ impl WorkspaceServer {
                     }
                 }
                 self.workspace.blocks_changed();
-                if let Err(error) = self.write(ChangeOp::Update, &page_id) {
+                if let Err(error) = self.write_page(ChangeOp::Update, &page_id) {
                     return fail(v2_error(
                         500,
                         CODE_INTERNAL,

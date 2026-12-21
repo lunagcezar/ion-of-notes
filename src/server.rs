@@ -1475,12 +1475,36 @@ impl WorkspaceServer {
     /// and persist both documents. Every mutation goes through here and reports
     /// a storage failure to the caller instead of hiding it (spec-015).
     fn write(&mut self, op: ChangeOp, page_id: &str) -> std::io::Result<()> {
-        self.commit_write(op, page_id, None)
+        self.commit_write(
+            op,
+            page_id,
+            None,
+            crate::cluster::ClusterWriteScope::Full,
+        )
+    }
+
+    /// Write path for a single page mutation whose only page-tree impact is
+    /// that page. Clustered adapters may write only this page's rows.
+    fn write_page(&mut self, op: ChangeOp, page_id: &str) -> std::io::Result<()> {
+        self.commit_write(
+            op,
+            page_id,
+            None,
+            crate::cluster::ClusterWriteScope::Page(page_id.to_string()),
+        )
     }
 
     /// Write path for a single block mutation (spec-133).
     fn write_block(&mut self, op: ChangeOp, page_id: &str, block_id: &str) -> std::io::Result<()> {
-        self.commit_write(op, page_id, Some(block_id))
+        self.commit_write(
+            op,
+            page_id,
+            Some(block_id),
+            crate::cluster::ClusterWriteScope::Block {
+                page_id: page_id.to_string(),
+                block_id: block_id.to_string(),
+            },
+        )
     }
 
     fn commit_write(
@@ -1488,6 +1512,7 @@ impl WorkspaceServer {
         op: ChangeOp,
         page_id: &str,
         block_id: Option<&str>,
+        scope: crate::cluster::ClusterWriteScope,
     ) -> std::io::Result<()> {
         let full_snapshot = matches!(op, ChangeOp::Replace);
         let result = self.commit_with_persistence(op, page_id, |server| {
@@ -1496,7 +1521,7 @@ impl WorkspaceServer {
             } else {
                 server.schedule_persist(page_id, block_id)
             }
-        });
+        }, scope);
         if result.is_err() {
             self.reload_after_failure();
         }
@@ -1508,6 +1533,7 @@ impl WorkspaceServer {
         op: ChangeOp,
         page_id: &str,
         persist: impl FnOnce(&Self) -> std::io::Result<()>,
+        scope: crate::cluster::ClusterWriteScope,
     ) -> std::io::Result<()> {
         self.workspace.bump_version();
         let actor = self.current_actor();
@@ -1562,7 +1588,7 @@ impl WorkspaceServer {
             } else {
                 crdt_changes.removed.push(page_id.to_string());
             }
-            self.persist_cluster_event_with_crdt(
+            self.persist_cluster_event_with_crdt_scoped(
                 Some(&self.workspace),
                 crate::cluster::ClusterEvent::ChangeWithReseed {
                     node_id: cluster.node_id().to_string(),
@@ -1570,6 +1596,7 @@ impl WorkspaceServer {
                     reseeds,
                 },
                 &crdt_changes,
+                &scope,
             )?;
         } else {
             persist(self)?;

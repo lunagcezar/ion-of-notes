@@ -9,8 +9,9 @@ mod common;
 use ion_of_notes::auth::{Account, AuthStore, LoginInput, hash_password};
 use ion_of_notes::cluster::{
     ClusterEvent, ClusterEventBus, ClusterMutationIdentity, ClusterMutationOutcome,
-    ClusterPublication, ClusterSubscriptionEvent, ClusterWiring, ClusterWriteContext, ContentStore,
-    EventEnvelope, PostgresSharedAdapters, RevisionCoordinator, WorkerCoordinator,
+    ClusterPublication, ClusterSubscriptionEvent, ClusterWiring, ClusterWriteContext,
+    ClusterWriteScope, ContentStore, EventEnvelope, PostgresSharedAdapters, RevisionCoordinator,
+    WorkerCoordinator,
 };
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Page, PageDraft, Workspace, now_iso};
@@ -1355,6 +1356,183 @@ fn postgres_incremental_persistence_only_updates_changed_rows() {
             .get(0);
         assert_eq!(&after, updated_at, "block edit rewrote block {id}");
     }
+}
+
+#[test]
+fn postgres_scoped_cluster_writes_update_only_target_rows() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let workspace = Workspace::seed("scoped writes");
+    let collab = CollabState::new();
+    let workspace_id = workspace.settings.id.clone();
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters =
+        PostgresSharedAdapters::from_store(&store).with_lease_ttl(Duration::from_secs(5));
+    let lease = adapters
+        .acquire(&workspace_id, "node-a", Duration::from_millis(500))
+        .unwrap();
+    let context = ClusterWriteContext {
+        workspace_id: workspace_id.clone(),
+        node_id: "node-a".into(),
+        lease_token: lease.token().to_string(),
+        expected_workspace_revision: workspace.version,
+        expected_collaboration_revision: collab.version,
+    };
+    let mut reader = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let page_times: HashMap<String, String> = reader
+        .query("SELECT id, updated_at FROM workspace_pages", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    let block_times: HashMap<String, String> = reader
+        .query("SELECT id, updated_at FROM workspace_blocks", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    assert!(page_times.len() > 1);
+    assert!(!block_times.is_empty());
+    let untouched_page = workspace
+        .pages
+        .iter()
+        .find(|page| page.id != "p-home")
+        .unwrap()
+        .id
+        .clone();
+
+    std::thread::sleep(Duration::from_millis(2));
+    let mut candidate = workspace.clone();
+    candidate.bump_version();
+    candidate.page_mut("p-home").unwrap().title = "Scoped title".into();
+    store
+        .persist_cluster_documents_fenced_scoped(
+            &context,
+            &workspace_id,
+            Some(&candidate),
+            &collab,
+            &ClusterPublication {
+                id: "scoped-page-pub".into(),
+                event: access_event("node-a", "scoped page"),
+            },
+            None,
+            &ClusterCrdtChanges::default(),
+            &ClusterWriteScope::Page("p-home".into()),
+        )
+        .unwrap();
+    let page_after_title: HashMap<String, String> = reader
+        .query("SELECT id, updated_at FROM workspace_pages", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    assert_ne!(page_after_title["p-home"], page_times["p-home"]);
+    assert_eq!(page_after_title[&untouched_page], page_times[&untouched_page]);
+    for (id, updated_at) in &block_times {
+        let after: String = reader
+            .query_one(
+                "SELECT updated_at FROM workspace_blocks WHERE id = $1",
+                &[id],
+            )
+            .unwrap()
+            .get(0);
+        assert_eq!(&after, updated_at, "title-only page scope rewrote block {id}");
+    }
+    let loaded = store.load_workspace().unwrap().unwrap();
+    assert_eq!(loaded.page("p-home").unwrap().title, "Scoped title");
+
+    std::thread::sleep(Duration::from_millis(2));
+    let edited_block = candidate
+        .page("p-home")
+        .unwrap()
+        .blocks
+        .first()
+        .unwrap()
+        .id
+        .clone();
+    let mut candidate2 = candidate.clone();
+    candidate2.bump_version();
+    candidate2
+        .page_mut("p-home")
+        .unwrap()
+        .blocks
+        .iter_mut()
+        .find(|block| block.id == edited_block)
+        .unwrap()
+        .text = "Scoped block text".into();
+    let context = ClusterWriteContext {
+        expected_workspace_revision: candidate.version,
+        expected_collaboration_revision: collab.version,
+        ..context
+    };
+    store
+        .persist_cluster_documents_fenced_scoped(
+            &context,
+            &workspace_id,
+            Some(&candidate2),
+            &collab,
+            &ClusterPublication {
+                id: "scoped-block-pub".into(),
+                event: access_event("node-a", "scoped block"),
+            },
+            None,
+            &ClusterCrdtChanges::default(),
+            &ClusterWriteScope::Block {
+                page_id: "p-home".into(),
+                block_id: edited_block.clone(),
+            },
+        )
+        .unwrap();
+    let page_after_block: HashMap<String, String> = reader
+        .query("SELECT id, updated_at FROM workspace_pages", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    assert_eq!(
+        page_after_block["p-home"], page_after_title["p-home"],
+        "block-only scope must not rewrite unchanged page row"
+    );
+    assert_eq!(page_after_block[&untouched_page], page_times[&untouched_page]);
+    let edited_after: String = reader
+        .query_one(
+            "SELECT updated_at FROM workspace_blocks WHERE id = $1",
+            &[&edited_block],
+        )
+        .unwrap()
+        .get(0);
+    assert_ne!(edited_after, block_times[&edited_block]);
+    for (id, updated_at) in &block_times {
+        if id == &edited_block {
+            continue;
+        }
+        let after: String = reader
+            .query_one(
+                "SELECT updated_at FROM workspace_blocks WHERE id = $1",
+                &[id],
+            )
+            .unwrap()
+            .get(0);
+        assert_eq!(&after, updated_at, "block scope rewrote untouched block {id}");
+    }
+    let loaded = store.load_workspace().unwrap().unwrap();
+    assert_eq!(
+        loaded
+            .page("p-home")
+            .unwrap()
+            .blocks
+            .iter()
+            .find(|block| block.id == edited_block)
+            .unwrap()
+            .text,
+        "Scoped block text"
+    );
+    drop(lease);
+    reader.batch_execute(TRUNCATE).unwrap();
 }
 
 #[test]
