@@ -6,6 +6,26 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 484. Add the distributed-systems-correctness skill, deep-review durable-result rule, study-guide lessons and thirteenth-review ledger.
+
+- Spec 483. Replace full PostgreSQL page/block rewrites with incremental changed-row persistence and timestamp-preservation coverage.
+
+- Spec 482. Make external PostgreSQL/Redis integration gates fail when explicitly required without configuration and guard CI/smoke wiring.
+
+- Spec 481. Store durable publication identities in schema v8 so retries remain deduplicated after event retention eviction.
+
+- Spec 480. Replace subscription gap skipping with explicit typed reset notifications and preserve publication deduplication.
+
+- Spec 479. Initialize missing cluster snapshots transactionally under a database advisory lock so concurrent starters converge on one workspace/collaboration pair.
+
+- Spec 478. Enforce complete lease acquisition deadlines across pool checkout and bounded advisory-lock attempts, and use PostgreSQL clock time for lease/worker expiry.
+
+- Spec 477. Retain released worker lease generations and reject delayed release/renewal from older ownership periods.
+
+- Spec 476. Load workspace, pages, blocks and collaboration history through repeatable-read snapshots with a combined cluster snapshot read.
+
+- Spec 475. Fence clustered writes with the active lease token and expected durable revisions inside the accepting PostgreSQL transaction, rejecting expired/overwritten writers and preserving all acknowledged edits.
+
 - Spec 474. Add backward-compatible PostgreSQL schema v7 content-size metadata/trigger and the independent cross-version v6→v7 rolling migration rehearsal with old-image fail-closed guard.
 
 - Spec 473. Add the independent two-node container rehearsal covering startup validation, cross-node auth/pages/CRDT/media, backup/restore, outage recovery and rolling replacement, and record complete runtime/operational readiness evidence.

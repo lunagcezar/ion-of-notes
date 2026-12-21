@@ -17,14 +17,14 @@ use ion_of_notes::store::{ClusterCrdtChanges, ClusterDocumentStore, PostgresStor
 
 #[test]
 fn postgres_roundtrip_when_configured() {
-    let Ok(url) = std::env::var("ION_OF_NOTES_POSTGRES_TEST_URL") else {
+    let Some(url) = common::postgres_test_url() else {
         return;
     };
     let store = PostgresStore::open(&url).expect("open");
     let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
     client
         .batch_execute(
-            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents, cluster_workspace_leases, cluster_worker_leases, cluster_event_sequences, cluster_events, cluster_content_objects",
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents, cluster_workspace_leases, cluster_worker_leases, cluster_event_sequences, cluster_events, cluster_event_publications, cluster_content_objects",
         )
         .expect("truncate");
     drop(client);
@@ -145,7 +145,7 @@ fn postgres_roundtrip_when_configured() {
     let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
     client
         .batch_execute(
-            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents, cluster_workspace_leases, cluster_worker_leases, cluster_event_sequences, cluster_events, cluster_content_objects",
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents, cluster_workspace_leases, cluster_worker_leases, cluster_event_sequences, cluster_events, cluster_event_publications, cluster_content_objects",
         )
         .expect("truncate");
 }

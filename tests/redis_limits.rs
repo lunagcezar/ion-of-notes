@@ -5,11 +5,13 @@
 
 #![cfg(feature = "redis")]
 
+mod common;
+
 use ion_of_notes::store::{RateLimitStore, RedisRateLimitStore};
 
 #[test]
 fn redis_rate_limit_when_configured() {
-    let Ok(url) = std::env::var("ION_OF_NOTES_REDIS_TEST_URL") else {
+    let Some(url) = common::redis_test_url() else {
         return;
     };
     let store = RedisRateLimitStore::open(&url).expect("redis");

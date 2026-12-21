@@ -62,6 +62,15 @@ pub struct EventEnvelope {
     pub event: ClusterEvent,
 }
 
+/// Message delivered to a cluster subscription. A retained-history gap is an
+/// explicit discontinuity rather than silently skipped events.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClusterSubscriptionEvent {
+    Event(EventEnvelope),
+    ResetRequired { latest_seq: u64 },
+}
+
 /// An event committed with its originating document mutation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterPublication {
@@ -103,14 +112,18 @@ pub trait ClusterEventBus: Send + Sync {
     fn publish_record(&self, workspace_id: &str, record: &ClusterPublication) -> io::Result<u64>;
     fn resume(&self, workspace_id: &str, since: u64, limit: usize) -> io::Result<EventPage>;
     fn latest_seq(&self, workspace_id: &str) -> io::Result<u64>;
-    fn subscribe(&self, workspace_id: &str) -> io::Result<broadcast::Receiver<EventEnvelope>>;
+    fn subscribe(
+        &self,
+        workspace_id: &str,
+    ) -> io::Result<broadcast::Receiver<ClusterSubscriptionEvent>>;
 }
 
 struct WorkspaceLog {
     next_seq: u64,
     earliest_seq: u64,
     log: VecDeque<EventEnvelope>,
-    senders: Vec<broadcast::Sender<EventEnvelope>>,
+    publications: BTreeMap<String, u64>,
+    senders: Vec<broadcast::Sender<ClusterSubscriptionEvent>>,
 }
 
 impl WorkspaceLog {
@@ -119,6 +132,7 @@ impl WorkspaceLog {
             next_seq: 1,
             earliest_seq: 1,
             log: VecDeque::new(),
+            publications: BTreeMap::new(),
             senders: Vec::new(),
         }
     }
@@ -152,15 +166,15 @@ impl InMemoryEventBus {
             .entry(workspace_id.to_string())
             .or_insert_with(WorkspaceLog::new);
         if let Some(id) = &publication_id
-            && let Some(previous) = log
-                .log
-                .iter()
-                .find(|envelope| envelope.publication_id.as_ref() == Some(id))
+            && let Some(seq) = log.publications.get(id)
         {
-            return Ok(previous.seq);
+            return Ok(*seq);
         }
         let seq = log.next_seq;
         log.next_seq = log.next_seq.saturating_add(1);
+        if let Some(id) = &publication_id {
+            log.publications.insert(id.clone(), seq);
+        }
         let envelope = EventEnvelope {
             seq,
             workspace_id: workspace_id.to_string(),
@@ -169,8 +183,9 @@ impl InMemoryEventBus {
         };
         log.log.push_back(envelope.clone());
         log.senders.retain(|sender| sender.receiver_count() > 0);
+        let message = ClusterSubscriptionEvent::Event(envelope.clone());
         for sender in &log.senders {
-            let _ = sender.send(envelope.clone());
+            let _ = sender.send(message.clone());
         }
         while log.log.len() > self.capacity {
             log.log.pop_front();
@@ -237,7 +252,10 @@ impl ClusterEventBus for InMemoryEventBus {
             .map_or(0, |log| log.next_seq.saturating_sub(1)))
     }
 
-    fn subscribe(&self, workspace_id: &str) -> io::Result<broadcast::Receiver<EventEnvelope>> {
+    fn subscribe(
+        &self,
+        workspace_id: &str,
+    ) -> io::Result<broadcast::Receiver<ClusterSubscriptionEvent>> {
         let mut logs = self
             .logs
             .lock()

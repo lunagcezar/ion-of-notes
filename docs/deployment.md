@@ -21,7 +21,7 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Implemented | Complete | Compose, Dockerfile, Caddy, `/health`, `/ready`, `/metrics`, SQLite backup/restore |
 | Integration verified | Complete | `tests/deployment.rs`, `tests/web.rs`, `tests/smoke.rs`, `scripts/smoke-server.ps1` |
 | Operationally verified | Backup/restore rehearsal complete | `scripts/smoke_backup_restore.py`, spec-383: fresh-volume restore recovered accounts and media after source removal |
-| Multi-node operation | Complete (runtime, operational and cross-version v6→v7 rolling migration rehearsals passed) | Production PostgreSQL/Redis coordination adapters, shared content directory or PostgreSQL content table and container rehearsals cover startup, cross-node auth/writes/CRDT/media, backup/restore, outages, same-version replacement and mixed-version v6/v7 rolling migration with the old-image fail-closed guard. See [multi-node operations](multi-node.md) and `scripts/smoke-multi-node.ps1` / `scripts/smoke-rolling-migration.ps1` |
+| Multi-node operation | Complete (runtime, operational and cross-version v6→v7→v8 rolling migration rehearsals passed; thirteenth-review fencing/snapshot fixes landed) | Production PostgreSQL/Redis coordination adapters, shared content directory or PostgreSQL content table and container rehearsals cover startup, cross-node auth/writes/CRDT/media, backup/restore, outages, same-version replacement and mixed-version v6/v7 rolling migration with the old-image fail-closed guard. See [multi-node operations](multi-node.md) and `scripts/smoke-multi-node.ps1` / `scripts/smoke-rolling-migration.ps1` |
 
 ## 1. Security posture
 

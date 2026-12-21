@@ -121,6 +121,7 @@ without inheriting this application's stack or historical spec numbers.
 
 ### Foundation skills
 
+- [$distributed-systems-correctness](.agents/skills/distributed-systems-correctness/SKILL.md) — Distributed ownership, fencing, snapshots, idempotency, deadlines, initialization and real-adapter failure interleavings. Use when coordinating writers or claiming durable isolation/ordering/deduplication.
 - [$project-bootstrap](.agents/skills/project-bootstrap/SKILL.md) — Start a new Rust project from a product idea or initialize an existing skeleton. Use for scaffolding and first runnable milestones, including desktop, mobile and games.
 - [$project-discovery](.agents/skills/project-discovery/SKILL.md) — Turn an underspecified software or game idea into a scoped brief, acceptance criteria and milestones. Use before major product or platform choices.
 - [$rust-architecture](.agents/skills/rust-architecture/SKILL.md) — Choose or revise Rust boundaries, framework and storage for an application, game, library or service. Use when a design decision has meaningful alternatives.

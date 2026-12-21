@@ -20,8 +20,8 @@ pub use deployment::{
     deployment_from_env, resolve_runtime_backend, validate_deployment,
 };
 pub use events::{
-    ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterPublication, CrdtReseed,
-    EventEnvelope, EventPage, InMemoryEventBus,
+    ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterPublication,
+    ClusterSubscriptionEvent, CrdtReseed, EventEnvelope, EventPage, InMemoryEventBus,
 };
 pub use failure::{ClusterDocument, ClusterFailure};
 pub use mutations::{ClusterMutationIdentity, ClusterMutationOutcome};
@@ -32,6 +32,16 @@ pub use revision::{InMemoryRevisionCoordinator, RevisionCoordinator, WorkspaceLe
 pub use workers::{InMemoryWorkerCoordinator, JobLease, WorkerCoordinator};
 
 use std::sync::Arc;
+
+/// Durable fencing and expected-revision context for a clustered write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterWriteContext {
+    pub workspace_id: String,
+    pub node_id: String,
+    pub lease_token: String,
+    pub expected_workspace_revision: u64,
+    pub expected_collaboration_revision: u64,
+}
 
 /// Optional multi-node adapters attached to a [`crate::server::WorkspaceServer`].
 #[derive(Clone)]

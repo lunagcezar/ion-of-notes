@@ -57,6 +57,8 @@ try {
     $env:ION_OF_NOTES_POSTGRES_TEST_URL =
         "postgres://postgres:${password}@127.0.0.1:${PostgresPort}/${database}"
     $env:ION_OF_NOTES_REDIS_TEST_URL = "redis://127.0.0.1:${RedisPort}"
+    $env:ION_OF_NOTES_REQUIRE_POSTGRES_TESTS = "1"
+    $env:ION_OF_NOTES_REQUIRE_REDIS_TESTS = "1"
 
     cargo test --no-default-features --features postgres,redis `
         --test postgres_store --test redis_limits --test multi_node_postgres `

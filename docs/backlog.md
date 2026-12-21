@@ -1,10 +1,12 @@
 # Backlog - ordered follow-ups
 
-For current follow-ups see the [review ledger](review-response.md#twelfth-review).
-No twelfth-review finding or local desktop follow-up remains open. Production
-multi-node shared adapters, the independent container rehearsal and the
-cross-version v6→v7 rolling migration rehearsal are complete (specs 472-474;
-see the [multi-node guide](multi-node.md)); remaining independent verification
+For current follow-ups see the [review ledger](review-response.md#thirteenth-review).
+All thirteenth-review findings are fixed with residual follow-ups recorded in
+the ledger (publication-identity growth policy, full PostgreSQL write-amplification
+benchmark and physical Android checks). Production multi-node shared adapters,
+the independent container rehearsal, cross-version rolling migration and the
+thirteenth-review PostgreSQL fencing/snapshot fixes are complete (specs 472-484;
+see the [multi-node guide](multi-node.md)). Remaining independent verification
 is Android physical-device/IME/accessibility checks (emulator smoke, Docker
 backup/restore and the container rehearsals passed on 2026-12-21). Proposed
 numbers from reviews are provisional. Check the

@@ -5,26 +5,22 @@
 
 use super::ContentStore;
 use super::content::{validate_id, validate_workspace_id};
-use super::events::{ClusterEvent, ClusterEventBus, ClusterPublication, EventEnvelope, EventPage};
+use super::events::{
+    ClusterEvent, ClusterEventBus, ClusterPublication, ClusterSubscriptionEvent, EventEnvelope,
+    EventPage,
+};
 use super::revision::{RevisionCoordinator, WorkspaceLease};
 use super::workers::{JobLease, WorkerCoordinator};
 use crate::store::PostgresStore;
 use postgres::{Client, IsolationLevel};
 use std::io;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
 const DEFAULT_EVENT_CAPACITY: usize = 512;
 const DEFAULT_LEASE_TTL_MS: u64 = 60_000;
 const SUBSCRIBE_POLL: Duration = Duration::from_millis(50);
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as u64)
-        .unwrap_or(0)
-}
 
 fn to_i64(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
@@ -32,6 +28,16 @@ fn to_i64(value: u64) -> i64 {
 
 fn from_i64(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
+}
+
+pub(crate) fn db_now_ms<C: postgres::GenericClient>(client: &mut C) -> io::Result<u64> {
+    let row = client
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .map_err(io::Error::other)?;
+    Ok(from_i64(row.get(0)))
 }
 
 fn configured_lease_ttl_ms() -> u64 {
@@ -85,6 +91,19 @@ impl PostgresSharedAdapters {
         Ok(())
     }
 
+    fn try_advisory_lock(
+        transaction: &mut postgres::Transaction<'_>,
+        workspace_id: &str,
+    ) -> io::Result<bool> {
+        Ok(transaction
+            .query_one(
+                "SELECT pg_try_advisory_xact_lock(0, hashtext($1))",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?
+            .get(0))
+    }
+
     fn publish_envelope(
         &self,
         workspace_id: &str,
@@ -97,7 +116,7 @@ impl PostgresSharedAdapters {
         if let Some(id) = publication_id
             && let Some(row) = transaction
                 .query_opt(
-                    "SELECT seq FROM cluster_events
+                    "SELECT seq FROM cluster_event_publications
                      WHERE workspace_id = $1 AND publication_id = $2",
                     &[&workspace_id, &id],
                 )
@@ -121,6 +140,15 @@ impl PostgresSharedAdapters {
                 .get(0),
         );
         let json = serde_json::to_string(event).map_err(io::Error::other)?;
+        if let Some(id) = publication_id {
+            transaction
+                .execute(
+                    "INSERT INTO cluster_event_publications (workspace_id, publication_id, seq)
+                     VALUES ($1, $2, $3)",
+                    &[&workspace_id, &id, &to_i64(seq)],
+                )
+                .map_err(io::Error::other)?;
+        }
         transaction
             .execute(
                 "INSERT INTO cluster_events (workspace_id, seq, publication_id, event_json)
@@ -140,6 +168,63 @@ impl PostgresSharedAdapters {
     }
 }
 
+impl PostgresSharedAdapters {
+    fn commit_with_token(
+        &self,
+        workspace_id: &str,
+        node_id: &str,
+        lease_token: Option<&str>,
+        revision: u64,
+    ) -> io::Result<u64> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        Self::advisory_lock(&mut transaction, workspace_id)?;
+        let row = transaction
+            .query_opt(
+                "SELECT owner, token, expires_at_ms, revision
+                 FROM cluster_workspace_leases WHERE workspace_id = $1 FOR UPDATE",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workspace revision commit requires the active node lease",
+                )
+            })?;
+        let owner: String = row.get(0);
+        let token: String = row.get(1);
+        let expires_at_ms = from_i64(row.get::<_, i64>(2));
+        let current = from_i64(row.get::<_, i64>(3));
+        let now = db_now_ms(&mut transaction)?;
+        if owner != node_id
+            || expires_at_ms <= now
+            || lease_token.is_some_and(|expected| expected != token)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "workspace revision commit requires the active lease token",
+            ));
+        }
+        if revision < current {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("stale workspace revision {revision}; authoritative revision is {current}"),
+            ));
+        }
+        let expires = to_i64(now.saturating_add(self.lease_ttl_ms));
+        transaction
+            .execute(
+                "UPDATE cluster_workspace_leases
+                 SET revision = $2, expires_at_ms = $3 WHERE workspace_id = $1",
+                &[&workspace_id, &to_i64(revision), &expires],
+            )
+            .map_err(io::Error::other)?;
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(revision)
+    }
+}
+
 impl RevisionCoordinator for PostgresSharedAdapters {
     fn acquire(
         &self,
@@ -155,12 +240,31 @@ impl RevisionCoordinator for PostgresSharedAdapters {
         }
         let deadline = Instant::now() + timeout;
         loop {
-            let now = now_ms();
-            let ttl = self.lease_ttl_ms;
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "workspace revision lease timed out",
+                ));
+            }
             let token = uuid::Uuid::new_v4().to_string();
-            let mut client = self.pool.checkout()?;
+            let mut client = self.pool.checkout_before(deadline)?;
             let mut transaction = client.transaction().map_err(io::Error::other)?;
-            Self::advisory_lock(&mut transaction, workspace_id)?;
+            if !Self::try_advisory_lock(&mut transaction, workspace_id)? {
+                drop(transaction);
+                drop(client);
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "workspace revision lease timed out",
+                    ));
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(10)));
+                continue;
+            }
+            let now = db_now_ms(&mut transaction)?;
+            let ttl = self.lease_ttl_ms;
             let existing = transaction
                 .query_opt(
                     "SELECT owner, expires_at_ms, revision
@@ -196,12 +300,17 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                                 "UPDATE cluster_workspace_leases
                                  SET owner = $2, token = $3, expires_at_ms = $4
                                  WHERE workspace_id = $1",
-                                &[&workspace_id, &node_id, &token, &to_i64(now + ttl)],
+                                &[
+                                    &workspace_id,
+                                    &node_id,
+                                    &token,
+                                    &to_i64(now.saturating_add(ttl)),
+                                ],
                             )
                             .map_err(io::Error::other)?;
                         revision
                     } else {
-                        transaction.commit().map_err(io::Error::other)?;
+                        transaction.rollback().map_err(io::Error::other)?;
                         drop(client);
                         let remaining = deadline.saturating_duration_since(Instant::now());
                         if remaining.is_zero() {
@@ -215,13 +324,36 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                     }
                 }
             };
+            if Instant::now() >= deadline {
+                transaction.rollback().map_err(io::Error::other)?;
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "workspace revision lease timed out",
+                ));
+            }
             transaction.commit().map_err(io::Error::other)?;
+            if Instant::now() >= deadline {
+                if let Ok(mut cleanup) = self.pool.checkout() {
+                    let _ = cleanup.execute(
+                        "UPDATE cluster_workspace_leases
+                         SET owner = '', token = '', expires_at_ms = 0
+                         WHERE workspace_id = $1 AND owner = $2 AND token = $3",
+                        &[&workspace_id, &node_id, &token],
+                    );
+                }
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "workspace revision lease timed out",
+                ));
+            }
             let pool = Arc::clone(&self.pool);
             let workspace = workspace_id.to_string();
             let owner = node_id.to_string();
+            let release_token = token.clone();
             return Ok(WorkspaceLease::new(
                 workspace_id.to_string(),
                 node_id.to_string(),
+                token,
                 revision,
                 move || {
                     if let Ok(mut client) = pool.checkout() {
@@ -229,7 +361,7 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                             "UPDATE cluster_workspace_leases
                              SET owner = '', token = '', expires_at_ms = 0
                              WHERE workspace_id = $1 AND owner = $2 AND token = $3",
-                            &[&workspace, &owner, &token],
+                            &[&workspace, &owner, &release_token],
                         );
                     }
                 },
@@ -249,48 +381,16 @@ impl RevisionCoordinator for PostgresSharedAdapters {
     }
 
     fn commit(&self, workspace_id: &str, node_id: &str, revision: u64) -> io::Result<u64> {
-        let mut client = self.pool.checkout()?;
-        let mut transaction = client.transaction().map_err(io::Error::other)?;
-        Self::advisory_lock(&mut transaction, workspace_id)?;
-        let row = transaction
-            .query_opt(
-                "SELECT owner, expires_at_ms, revision
-                 FROM cluster_workspace_leases WHERE workspace_id = $1 FOR UPDATE",
-                &[&workspace_id],
-            )
-            .map_err(io::Error::other)?
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "workspace revision commit requires the active node lease",
-                )
-            })?;
-        let owner: String = row.get(0);
-        let expires_at_ms = from_i64(row.get::<_, i64>(1));
-        let current = from_i64(row.get::<_, i64>(2));
-        let now = now_ms();
-        if owner != node_id || expires_at_ms <= now {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "workspace revision commit requires the active node lease",
-            ));
-        }
-        if revision < current {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("stale workspace revision {revision}; authoritative revision is {current}"),
-            ));
-        }
-        let expires = to_i64(now + self.lease_ttl_ms);
-        transaction
-            .execute(
-                "UPDATE cluster_workspace_leases
-                 SET revision = $2, expires_at_ms = $3 WHERE workspace_id = $1",
-                &[&workspace_id, &to_i64(revision), &expires],
-            )
-            .map_err(io::Error::other)?;
-        transaction.commit().map_err(io::Error::other)?;
-        Ok(revision)
+        self.commit_with_token(workspace_id, node_id, None, revision)
+    }
+
+    fn commit_lease(&self, lease: &WorkspaceLease, revision: u64) -> io::Result<u64> {
+        self.commit_with_token(
+            lease.workspace_id(),
+            lease.node_id(),
+            Some(lease.token()),
+            revision,
+        )
     }
 }
 
@@ -299,7 +399,7 @@ impl WorkerCoordinator for PostgresSharedAdapters {
         &self,
         job_id: &str,
         owner: &str,
-        now_ms: u64,
+        _now_ms: u64,
         ttl_ms: u64,
     ) -> io::Result<Option<JobLease>> {
         if owner.trim().is_empty() || ttl_ms == 0 {
@@ -309,8 +409,10 @@ impl WorkerCoordinator for PostgresSharedAdapters {
             ));
         }
         let mut client = self.pool.checkout()?;
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        let now_ms = db_now_ms(&mut transaction)?;
         let expires_at_ms = now_ms.saturating_add(ttl_ms);
-        let row = client
+        let row = transaction
             .query_opt(
                 "INSERT INTO cluster_worker_leases (job_id, owner, generation, expires_at_ms)
                  VALUES ($1, $2, 1, $4)
@@ -319,20 +421,22 @@ impl WorkerCoordinator for PostgresSharedAdapters {
                      generation = cluster_worker_leases.generation + 1,
                      expires_at_ms = EXCLUDED.expires_at_ms
                  WHERE cluster_worker_leases.owner = EXCLUDED.owner
+                    OR cluster_worker_leases.owner = ''
                     OR cluster_worker_leases.expires_at_ms <= $3
-                 RETURNING generation",
+                 RETURNING generation, expires_at_ms",
                 &[&job_id, &owner, &to_i64(now_ms), &to_i64(expires_at_ms)],
             )
             .map_err(io::Error::other)?;
+        transaction.commit().map_err(io::Error::other)?;
         Ok(row.map(|row| JobLease {
             job_id: job_id.to_string(),
             owner: owner.to_string(),
             generation: from_i64(row.get(0)),
-            expires_at_ms,
+            expires_at_ms: from_i64(row.get(1)),
         }))
     }
 
-    fn renew(&self, lease: &JobLease, now_ms: u64, ttl_ms: u64) -> io::Result<Option<JobLease>> {
+    fn renew(&self, lease: &JobLease, _now_ms: u64, ttl_ms: u64) -> io::Result<Option<JobLease>> {
         if ttl_ms == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -340,23 +444,26 @@ impl WorkerCoordinator for PostgresSharedAdapters {
             ));
         }
         let mut client = self.pool.checkout()?;
-        let expires_at_ms = now_ms.saturating_add(ttl_ms);
-        let row = client
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        let now = db_now_ms(&mut transaction)?;
+        let expires_at_ms = now.saturating_add(ttl_ms);
+        let row = transaction
             .query_opt(
                 "UPDATE cluster_worker_leases
                  SET expires_at_ms = $4
                  WHERE job_id = $1 AND owner = $2 AND generation = $3
-                   AND expires_at_ms > $5
+                   AND owner <> '' AND expires_at_ms > $5
                  RETURNING expires_at_ms",
                 &[
                     &lease.job_id,
                     &lease.owner,
                     &to_i64(lease.generation),
                     &to_i64(expires_at_ms),
-                    &to_i64(now_ms),
+                    &to_i64(now),
                 ],
             )
             .map_err(io::Error::other)?;
+        transaction.commit().map_err(io::Error::other)?;
         Ok(row.map(|row| JobLease {
             expires_at_ms: from_i64(row.get(0)),
             ..lease.clone()
@@ -367,7 +474,8 @@ impl WorkerCoordinator for PostgresSharedAdapters {
         let mut client = self.pool.checkout()?;
         client
             .execute(
-                "DELETE FROM cluster_worker_leases
+                "UPDATE cluster_worker_leases
+                 SET owner = '', expires_at_ms = 0
                  WHERE job_id = $1 AND owner = $2 AND generation = $3",
                 &[&lease.job_id, &lease.owner, &to_i64(lease.generation)],
             )
@@ -375,15 +483,18 @@ impl WorkerCoordinator for PostgresSharedAdapters {
         Ok(())
     }
 
-    fn owner(&self, job_id: &str, now_ms: u64) -> io::Result<Option<String>> {
+    fn owner(&self, job_id: &str, _now_ms: u64) -> io::Result<Option<String>> {
         let mut client = self.pool.checkout()?;
-        let row = client
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        let now = db_now_ms(&mut transaction)?;
+        let row = transaction
             .query_opt(
                 "SELECT owner FROM cluster_worker_leases
-                 WHERE job_id = $1 AND expires_at_ms > $2",
-                &[&job_id, &to_i64(now_ms)],
+                 WHERE job_id = $1 AND owner <> '' AND expires_at_ms > $2",
+                &[&job_id, &to_i64(now)],
             )
             .map_err(io::Error::other)?;
+        transaction.commit().map_err(io::Error::other)?;
         Ok(row.map(|row| row.get(0)))
     }
 }
@@ -472,7 +583,10 @@ impl ClusterEventBus for PostgresSharedAdapters {
             .unwrap_or(0))
     }
 
-    fn subscribe(&self, workspace_id: &str) -> io::Result<broadcast::Receiver<EventEnvelope>> {
+    fn subscribe(
+        &self,
+        workspace_id: &str,
+    ) -> io::Result<broadcast::Receiver<ClusterSubscriptionEvent>> {
         let (sender, receiver) = broadcast::channel(256);
         let bus = self.clone();
         let workspace = workspace_id.to_string();
@@ -493,11 +607,22 @@ impl ClusterEventBus for PostgresSharedAdapters {
                         Ok(page) => {
                             if page.reset_required {
                                 last = page.latest_seq;
+                                if sender
+                                    .send(ClusterSubscriptionEvent::ResetRequired {
+                                        latest_seq: page.latest_seq,
+                                    })
+                                    .is_err()
+                                {
+                                    return;
+                                }
                                 continue;
                             }
                             for envelope in page.events {
                                 last = last.max(envelope.seq);
-                                if sender.send(envelope).is_err() {
+                                if sender
+                                    .send(ClusterSubscriptionEvent::Event(envelope))
+                                    .is_err()
+                                {
                                     return;
                                 }
                             }

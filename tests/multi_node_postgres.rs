@@ -4,25 +4,29 @@
 
 #![cfg(feature = "postgres")]
 
+mod common;
+
 use ion_of_notes::auth::{Account, AuthStore, LoginInput, hash_password};
 use ion_of_notes::cluster::{
-    ClusterEvent, ClusterEventBus, ClusterPublication, ClusterWiring, ContentStore, EventEnvelope,
-    PostgresSharedAdapters, RevisionCoordinator, WorkerCoordinator,
+    ClusterEvent, ClusterEventBus, ClusterMutationIdentity, ClusterMutationOutcome,
+    ClusterPublication, ClusterSubscriptionEvent, ClusterWiring, ClusterWriteContext, ContentStore,
+    EventEnvelope, PostgresSharedAdapters, RevisionCoordinator, WorkerCoordinator,
 };
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Page, PageDraft, Workspace, now_iso};
 use ion_of_notes::server::{
     ApiRequest, ApiResponse, Envelope, Method, RequestTransport, WorkspaceServer,
 };
-use ion_of_notes::store::{ClusterDocumentStore, PostgresStore, SnapshotStore};
+use ion_of_notes::store::{ClusterCrdtChanges, ClusterDocumentStore, PostgresStore, SnapshotStore};
+use std::collections::HashMap;
 use std::io;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Barrier, Mutex};
+use std::time::{Duration, Instant};
 
 const TRUNCATE: &str = "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, \
 collab_versions, accounts, sessions, email_tokens, email_verified, cluster_publications, \
 cluster_mutations, cluster_crdt_documents, cluster_workspace_leases, cluster_worker_leases, \
-cluster_event_sequences, cluster_events, cluster_content_objects";
+cluster_event_sequences, cluster_events, cluster_event_publications, cluster_content_objects";
 
 fn reset_database(url: &str) {
     let store = PostgresStore::open(url).expect("open migrations");
@@ -96,7 +100,7 @@ fn assert_same_state_vector(left: &[u8], right: &[u8], context: &str) {
 
 #[test]
 fn postgres_shared_adapters_coordinate_leases_workers_events_and_content() {
-    let Ok(url) = std::env::var("ION_OF_NOTES_POSTGRES_TEST_URL") else {
+    let Some(url) = common::postgres_test_url() else {
         return;
     };
     reset_database(&url);
@@ -160,43 +164,69 @@ fn postgres_shared_adapters_coordinate_leases_workers_events_and_content() {
     drop(expiring);
     drop(takeover);
 
-    // Worker ownership is generation-fenced and expires for takeover.
+    // Worker ownership uses database time, never reuses generations after
+    // release, and fences delayed renew/release from older generations.
     let first = revisions_a
-        .claim("job", "node-a", 1_000, 500)
+        .claim("job", "node-a", 0, 5_000)
         .unwrap()
         .expect("first claim");
     assert_eq!(first.generation, 1);
+    assert!(
+        first.expires_at_ms > 1_000_000_000_000,
+        "worker expiry must use authoritative database time"
+    );
     assert_eq!(
-        revisions_b.owner("job", 1_100).unwrap().as_deref(),
+        revisions_b.owner("job", 0).unwrap().as_deref(),
         Some("node-a")
     );
     assert!(
         revisions_b
-            .claim("job", "node-b", 1_100, 500)
+            .claim("job", "node-b", 0, 5_000)
             .unwrap()
             .is_none()
     );
-    let renewed = revisions_a.renew(&first, 1_200, 500).unwrap().unwrap();
-    assert_eq!(renewed.expires_at_ms, 1_700);
-    assert!(
-        revisions_b
-            .claim("job", "node-b", 1_600, 500)
-            .unwrap()
-            .is_none()
-    );
-    let stolen = revisions_b
-        .claim("job", "node-b", 1_800, 500)
+    let renewed = revisions_a.renew(&first, 0, 5_000).unwrap().unwrap();
+    assert_eq!(renewed.generation, first.generation);
+    assert!(renewed.expires_at_ms >= first.expires_at_ms);
+    revisions_a.release(&first).unwrap();
+    assert!(revisions_b.owner("job", 0).unwrap().is_none());
+    let second = revisions_a
+        .claim("job", "node-a", 0, 5_000)
         .unwrap()
-        .expect("expired takeover");
-    assert!(stolen.generation > first.generation);
-    assert!(revisions_a.renew(&first, 1_850, 500).unwrap().is_none());
+        .expect("reclaim after release");
+    assert!(
+        second.generation > first.generation,
+        "released generation must not be reused"
+    );
+    // Delayed release/renew from the previous ownership period cannot touch
+    // the newer lease.
     revisions_a.release(&first).unwrap();
     assert_eq!(
-        revisions_b.owner("job", 1_850).unwrap().as_deref(),
+        revisions_b.owner("job", 0).unwrap().as_deref(),
+        Some("node-a")
+    );
+    assert!(revisions_a.renew(&first, 0, 5_000).unwrap().is_none());
+
+    let mut worker_client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    worker_client
+        .execute(
+            "UPDATE cluster_worker_leases SET expires_at_ms = 0 WHERE job_id = $1",
+            &[&"job"],
+        )
+        .unwrap();
+    let stolen = revisions_b
+        .claim("job", "node-b", 0, 5_000)
+        .unwrap()
+        .expect("expired takeover");
+    assert!(stolen.generation > second.generation);
+    assert!(revisions_a.renew(&second, 0, 5_000).unwrap().is_none());
+    revisions_a.release(&second).unwrap();
+    assert_eq!(
+        revisions_b.owner("job", 0).unwrap().as_deref(),
         Some("node-b")
     );
     revisions_b.release(&stolen).unwrap();
-    assert!(revisions_b.owner("job", 1_850).unwrap().is_none());
+    assert!(revisions_b.owner("job", 0).unwrap().is_none());
 
     // Shared content bodies support upload, bounded range reads and deletion.
     revisions_a
@@ -265,16 +295,18 @@ fn postgres_shared_adapters_coordinate_leases_workers_events_and_content() {
             .unwrap(),
         3
     );
-    let received = (0..40)
-        .find_map(|_| match subscription.try_recv() {
-            Ok(EventEnvelope { seq: 3, .. }) => Some(3),
-            _ => {
-                std::thread::sleep(Duration::from_millis(50));
-                None
+    let mut received = Vec::new();
+    for _ in 0..40 {
+        match subscription.try_recv() {
+            Ok(ClusterSubscriptionEvent::Event(EventEnvelope { seq: 3, .. })) => {
+                received.push(3);
+                break;
             }
-        })
-        .expect("cross-node event subscription");
-    assert_eq!(received, 3);
+            Ok(_) => {}
+            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+    assert_eq!(received, vec![3]);
 
     assert_eq!(
         events_a
@@ -297,6 +329,42 @@ fn postgres_shared_adapters_coordinate_leases_workers_events_and_content() {
             .collect::<Vec<_>>(),
         vec![2, 3, 4]
     );
+    assert_eq!(
+        events_a
+            .publish("ws-events", access_event("node-a", "five"))
+            .unwrap(),
+        5
+    );
+    // The retained event row for publication-1 is now evicted, but durable
+    // publication identity still deduplicates the retry without consuming a
+    // new sequence.
+    assert_eq!(events_a.publish_record("ws-events", &record).unwrap(), 2);
+    assert_eq!(events_b.publish_record("ws-events", &record).unwrap(), 2);
+    assert_eq!(events_b.latest_seq("ws-events").unwrap(), 5);
+
+    let mut reset_subscription = events_b.subscribe("ws-events").unwrap();
+    for reason in ["six", "seven", "eight", "nine"] {
+        events_a
+            .publish("ws-events", access_event("node-a", reason))
+            .unwrap();
+    }
+    let mut saw_reset = None;
+    for _ in 0..60 {
+        match reset_subscription.try_recv() {
+            Ok(ClusterSubscriptionEvent::ResetRequired { latest_seq }) => {
+                saw_reset = Some(latest_seq);
+                break;
+            }
+            Ok(ClusterSubscriptionEvent::Event(_)) | Err(_) => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+    assert_eq!(
+        saw_reset,
+        Some(9),
+        "retained-history gaps must be explicit on subscriptions"
+    );
 
     let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
     client.batch_execute(TRUNCATE).unwrap();
@@ -308,7 +376,21 @@ fn build_named_node(
     collab: &CollabState,
     node_id: &str,
 ) -> WorkspaceServer {
-    let shared = Arc::new(postgres.shared_adapters());
+    build_named_node_with_ttl(postgres, workspace, collab, node_id, None)
+}
+
+fn build_named_node_with_ttl(
+    postgres: &PostgresStore,
+    workspace: &Workspace,
+    collab: &CollabState,
+    node_id: &str,
+    lease_ttl: Option<Duration>,
+) -> WorkspaceServer {
+    let mut adapters = postgres.shared_adapters();
+    if let Some(ttl) = lease_ttl {
+        adapters = adapters.with_lease_ttl(ttl);
+    }
+    let shared = Arc::new(adapters);
     let mut server = WorkspaceServer::with_stores_and_auth(
         workspace.clone(),
         collab.clone(),
@@ -333,7 +415,7 @@ fn postgres_multi_node_servers_share_rest_crdt_media_and_restart_state() {
     use yrs::updates::encoder::Encode as _;
     use yrs::{Doc, GetString, ReadTxn, Text, Transact};
 
-    let Ok(url) = std::env::var("ION_OF_NOTES_POSTGRES_TEST_URL") else {
+    let Some(url) = common::postgres_test_url() else {
         return;
     };
     reset_database(&url);
@@ -560,7 +642,7 @@ fn postgres_multi_node_servers_share_rest_crdt_media_and_restart_state() {
 
 #[test]
 fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible() {
-    let Ok(url) = std::env::var("ION_OF_NOTES_POSTGRES_TEST_URL") else {
+    let Some(url) = common::postgres_test_url() else {
         return;
     };
     reset_database(&url);
@@ -573,7 +655,8 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
             "DROP TRIGGER IF EXISTS cluster_content_size_bytes ON cluster_content_objects;
              DROP FUNCTION IF EXISTS cluster_content_size_bytes();
              ALTER TABLE cluster_content_objects DROP COLUMN IF EXISTS size_bytes;
-             DELETE FROM schema_migrations WHERE version = 7",
+             DROP TABLE IF EXISTS cluster_event_publications;
+             DELETE FROM schema_migrations WHERE version IN (7, 8)",
         )
         .unwrap();
     client
@@ -590,7 +673,16 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 7);
+    assert_eq!(version, 8);
+    let identities: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM information_schema.tables
+             WHERE table_name = 'cluster_event_publications'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(identities, 1);
     let column: i64 = client
         .query_one(
             "SELECT COUNT(*) FROM information_schema.columns
@@ -693,4 +785,618 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
     assert_eq!(adapters.len("ws-v7", "v6-insert").unwrap(), Some(10));
 
     client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
+fn postgres_lease_acquisition_enforces_timeout_and_database_time() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store);
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut locker = monitor.transaction().unwrap();
+    locker
+        .query_one(
+            "SELECT pg_advisory_xact_lock(0, hashtext($1))",
+            &[&"ws-timeout"],
+        )
+        .unwrap();
+    let started = Instant::now();
+    let error = adapters
+        .acquire("ws-timeout", "node-a", Duration::from_millis(60))
+        .unwrap_err();
+    let elapsed = started.elapsed();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(
+        elapsed >= Duration::from_millis(50),
+        "lease acquisition must honor minimum timeout: {elapsed:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(300),
+        "lease acquisition must not wait for a blocking advisory lock: {elapsed:?}"
+    );
+    locker.rollback().unwrap();
+
+    let lease = adapters
+        .acquire("ws-timeout", "node-a", Duration::from_millis(500))
+        .unwrap();
+    assert!(!lease.token().is_empty());
+    let db_now: i64 = monitor
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    let expires: i64 = monitor
+        .query_one(
+            "SELECT expires_at_ms FROM cluster_workspace_leases WHERE workspace_id = 'ws-timeout'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        expires >= db_now && expires <= db_now + 62_000,
+        "lease expiry must use database time: expires {expires}, database now {db_now}"
+    );
+    drop(lease);
+
+    // Reacquisition by the same node identity always gets a distinct fence.
+    let first = adapters
+        .acquire("ws-same-node", "node-a", Duration::from_millis(100))
+        .unwrap();
+    let first_token = first.token().to_string();
+    drop(first);
+    let second = adapters
+        .acquire("ws-same-node", "node-a", Duration::from_millis(100))
+        .unwrap();
+    assert_ne!(first_token, second.token());
+    drop(second);
+}
+
+#[test]
+fn postgres_expired_writer_cannot_persist_documents_crdt_or_collab() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let workspace = Workspace::seed("fencing");
+    let workspace_id = workspace.settings.id.clone();
+    let mut collab = CollabState::new();
+    collab.version = 4;
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let store_a = PostgresStore::open(&url).unwrap();
+    let store_b = PostgresStore::open(&url).unwrap();
+    let revisions_a =
+        PostgresSharedAdapters::from_store(&store_a).with_lease_ttl(Duration::from_millis(80));
+    let revisions_b =
+        PostgresSharedAdapters::from_store(&store_b).with_lease_ttl(Duration::from_millis(5_000));
+    let lease_a = revisions_a
+        .acquire(&workspace_id, "node-a", Duration::from_millis(200))
+        .unwrap();
+    let stale_context = ClusterWriteContext {
+        workspace_id: workspace_id.clone(),
+        node_id: "node-a".into(),
+        lease_token: lease_a.token().to_string(),
+        expected_workspace_revision: workspace.version,
+        expected_collaboration_revision: collab.version,
+    };
+    std::thread::sleep(Duration::from_millis(130));
+    let lease_b = revisions_b
+        .acquire(&workspace_id, "node-b", Duration::from_millis(500))
+        .unwrap();
+    let context_b = ClusterWriteContext {
+        workspace_id: workspace_id.clone(),
+        node_id: "node-b".into(),
+        lease_token: lease_b.token().to_string(),
+        expected_workspace_revision: workspace.version,
+        expected_collaboration_revision: collab.version,
+    };
+    let mut newer_workspace = workspace.clone();
+    newer_workspace.bump_version();
+    newer_workspace.page_mut("p-home").unwrap().title = "newer".into();
+    let mut newer_collab = collab.clone();
+    newer_collab.version = collab.version + 1;
+    let record_b = ClusterPublication {
+        id: "pub-b".into(),
+        event: access_event("node-b", "newer"),
+    };
+    store_b
+        .persist_cluster_documents_fenced(
+            &context_b,
+            &workspace_id,
+            Some(&newer_workspace),
+            &newer_collab,
+            &record_b,
+            None,
+            &ClusterCrdtChanges::default(),
+        )
+        .unwrap();
+    let context_b_after = ClusterWriteContext {
+        expected_workspace_revision: newer_workspace.version,
+        expected_collaboration_revision: newer_collab.version,
+        ..context_b.clone()
+    };
+    store_b
+        .persist_cluster_crdt_document_fenced(
+            &context_b_after,
+            &workspace_id,
+            "p-home",
+            b"newer-document",
+        )
+        .unwrap();
+
+    let mut stale_workspace = workspace.clone();
+    stale_workspace.page_mut("p-home").unwrap().title = "stale".into();
+    let stale_record = ClusterPublication {
+        id: "pub-stale".into(),
+        event: access_event("node-a", "stale"),
+    };
+    let stale_outcome = ClusterMutationOutcome {
+        identity: ClusterMutationIdentity {
+            id: "stale-mutation".into(),
+            member_id: "m-owner".into(),
+            fingerprint: "stale".into(),
+        },
+        workspace_revision: stale_workspace.version,
+        collaboration_revision: collab.version,
+    };
+    let error = store_a
+        .persist_cluster_documents_fenced(
+            &stale_context,
+            &workspace_id,
+            Some(&stale_workspace),
+            &collab,
+            &stale_record,
+            Some(&stale_outcome),
+            &ClusterCrdtChanges {
+                documents: vec![("p-home".into(), b"stale-document".to_vec())],
+                removed: Vec::new(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+
+    // Even with the latest expected revisions, the expired token is fenced.
+    let token_context = ClusterWriteContext {
+        expected_workspace_revision: newer_workspace.version,
+        expected_collaboration_revision: newer_collab.version,
+        ..stale_context.clone()
+    };
+    let error = store_a
+        .persist_cluster_documents_fenced(
+            &token_context,
+            &workspace_id,
+            None,
+            &collab,
+            &stale_record,
+            None,
+            &ClusterCrdtChanges {
+                documents: Vec::new(),
+                removed: Vec::new(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    let error = store_a
+        .persist_cluster_crdt_document_fenced(
+            &token_context,
+            &workspace_id,
+            "p-home",
+            b"stale-document",
+        )
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+
+    let loaded = store_b.load_workspace().unwrap().unwrap();
+    assert_eq!(loaded.version, newer_workspace.version);
+    assert_eq!(loaded.page("p-home").unwrap().title, "newer");
+    let loaded_collab = store_b.load_collab().unwrap().unwrap();
+    assert_eq!(loaded_collab.version, newer_collab.version);
+    assert_eq!(
+        store_b
+            .load_cluster_crdt_document(&workspace_id, "p-home")
+            .unwrap()
+            .as_deref(),
+        Some(&b"newer-document"[..])
+    );
+    let publications = store_b
+        .pending_cluster_publications(&workspace_id, 10)
+        .unwrap();
+    assert_eq!(publications.len(), 1);
+    assert_eq!(publications[0].id, "pub-b");
+    assert!(
+        store_b
+            .cluster_mutation_outcome(&workspace_id, "m-owner", "stale-mutation")
+            .unwrap()
+            .is_none()
+    );
+    drop(lease_a);
+    drop(lease_b);
+}
+
+#[test]
+fn postgres_concurrent_mutations_reject_expired_writer_and_keep_acknowledged_pages() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let workspace = Workspace::seed("overlap");
+    let collab = CollabState::new();
+    let owner = collab.members[0].clone();
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    setup
+        .upsert_account(&Account {
+            id: format!("account-{}", owner.id),
+            member_id: owner.id.clone(),
+            email: owner.email.clone(),
+            password_hash: hash_password("cluster-secret").unwrap(),
+            created_at: now_iso(),
+        })
+        .unwrap();
+    let store_a = PostgresStore::open(&url).unwrap();
+    let store_b = PostgresStore::open(&url).unwrap();
+    let mut node_a = build_named_node_with_ttl(
+        &store_a,
+        &workspace,
+        &collab,
+        "node-a",
+        Some(Duration::from_millis(300)),
+    );
+    let node_b = build_named_node_with_ttl(
+        &store_b,
+        &workspace,
+        &collab,
+        "node-b",
+        Some(Duration::from_secs(5)),
+    );
+    let token = login(&mut node_a, &owner.email, "cluster-secret");
+    let node_a = Arc::new(Mutex::new(node_a));
+    let node_b = Arc::new(Mutex::new(node_b));
+
+    let mut blocker = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut lock = blocker.transaction().unwrap();
+    lock.query_one(
+        "SELECT json FROM workspace_meta WHERE id = 1 FOR UPDATE",
+        &[],
+    )
+    .unwrap();
+
+    let node_a_thread = Arc::clone(&node_a);
+    let token_a = token.clone();
+    let a = std::thread::spawn(move || {
+        node_a_thread.lock().unwrap().handle(&v1(
+            &token_a,
+            Method::Post,
+            "/api/pages",
+            Some(
+                serde_json::to_string(&PageDraft {
+                    title: "Page A".into(),
+                    icon: "A".into(),
+                    parent: None,
+                })
+                .unwrap(),
+            ),
+        ))
+    });
+    std::thread::sleep(Duration::from_millis(420));
+
+    let node_b_thread = Arc::clone(&node_b);
+    let token_b = token.clone();
+    let b = std::thread::spawn(move || {
+        node_b_thread.lock().unwrap().handle(&v1(
+            &token_b,
+            Method::Post,
+            "/api/pages",
+            Some(
+                serde_json::to_string(&PageDraft {
+                    title: "Page B".into(),
+                    icon: "B".into(),
+                    parent: None,
+                })
+                .unwrap(),
+            ),
+        ))
+    });
+    std::thread::sleep(Duration::from_millis(150));
+    lock.rollback().unwrap();
+    let response_a = a.join().unwrap();
+    let response_b = b.join().unwrap();
+    assert_eq!(response_b.status, 201, "{}", response_b.body);
+    assert_ne!(response_a.status, 201, "{}", response_a.body);
+
+    let reloaded = PostgresStore::open(&url)
+        .unwrap()
+        .load_workspace()
+        .unwrap()
+        .unwrap();
+    assert!(reloaded.pages.iter().any(|page| page.title == "Page B"));
+    assert!(!reloaded.pages.iter().any(|page| page.title == "Page A"));
+    let acknowledged_pages = [("Page A", response_a.status), ("Page B", response_b.status)]
+        .into_iter()
+        .filter(|(_, status)| *status == 201)
+        .count();
+    let durable_pages = reloaded
+        .pages
+        .iter()
+        .filter(|page| page.title == "Page A" || page.title == "Page B")
+        .count();
+    assert_eq!(durable_pages, acknowledged_pages);
+    drop(store_a);
+    drop(store_b);
+}
+
+#[test]
+fn postgres_snapshots_use_one_committed_transaction_snapshot() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::seed("snapshots");
+    workspace.version = 10;
+    workspace.page_mut("p-home").unwrap().title = "old".into();
+    let page_id = workspace.pages[0].id.clone();
+    let mut collab = CollabState::new();
+    collab.record_version(&workspace.pages[0], "m-owner");
+    collab.version = 10;
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let reader_store = Arc::new(PostgresStore::open(&url).unwrap());
+    let monitor = Arc::new(Mutex::new(
+        postgres::Client::connect(&url, postgres::NoTls).unwrap(),
+    ));
+    let mut writer = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut transaction = writer.transaction().unwrap();
+    transaction
+        .execute(
+            "UPDATE workspace_meta SET json = json::jsonb || '{\"version\":11}'::jsonb WHERE id = 1",
+            &[],
+        )
+        .unwrap();
+    transaction
+        .execute(
+            "UPDATE collab SET json = json::jsonb || '{\"version\":11}'::jsonb WHERE id = 1",
+            &[],
+        )
+        .unwrap();
+    transaction
+        .batch_execute("LOCK TABLE workspace_pages IN ACCESS EXCLUSIVE MODE")
+        .unwrap();
+    transaction
+        .execute(
+            "UPDATE workspace_pages
+             SET json = json::jsonb || jsonb_build_object('title', $1::text)
+             WHERE id = $2",
+            &[&"new", &page_id],
+        )
+        .unwrap();
+    transaction
+        .batch_execute("LOCK TABLE collab_versions IN ACCESS EXCLUSIVE MODE")
+        .unwrap();
+    transaction
+        .execute(
+            "INSERT INTO collab_versions (page_id, version, title, actor, updated_at, snapshot)
+             SELECT page_id, 999, title, actor, updated_at, snapshot
+             FROM collab_versions LIMIT 1",
+            &[],
+        )
+        .unwrap();
+
+    let reader_workspace = Arc::clone(&reader_store);
+    let workspace_thread = std::thread::spawn(move || reader_workspace.load_workspace());
+    let reader_collab = Arc::clone(&reader_store);
+    let collab_thread = std::thread::spawn(move || reader_collab.load_collab());
+    let reader_snapshot = Arc::clone(&reader_store);
+    let snapshot_thread = std::thread::spawn(move || reader_snapshot.load_cluster_snapshot());
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let waiting: i64 = monitor
+            .lock()
+            .unwrap()
+            .query_one(
+                "SELECT COUNT(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'
+                   AND (query LIKE '%workspace_pages%' OR query LIKE '%collab_versions%')",
+                &[],
+            )
+            .unwrap()
+            .get(0);
+        if waiting >= 3 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "snapshot readers did not block on the writer locks ({waiting})"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    transaction.commit().unwrap();
+    let old_workspace = workspace_thread.join().unwrap().unwrap().unwrap();
+    assert_eq!(old_workspace.version, 10);
+    assert_eq!(old_workspace.page("p-home").unwrap().title, "old");
+    let old_collab = collab_thread.join().unwrap().unwrap().unwrap();
+    assert_eq!(old_collab.version, 10);
+    assert!(
+        old_collab
+            .versions
+            .iter()
+            .all(|version| version.version != 999),
+        "collaboration history must match the metadata snapshot"
+    );
+    let old_snapshot = snapshot_thread.join().unwrap().unwrap().unwrap();
+    assert_eq!(old_snapshot.workspace.version, 10);
+    assert_eq!(old_snapshot.workspace.page("p-home").unwrap().title, "old");
+    assert_eq!(old_snapshot.collaboration.version, 10);
+    assert!(
+        old_snapshot
+            .collaboration
+            .versions
+            .iter()
+            .all(|version| version.version != 999)
+    );
+
+    let newest = reader_store.load_workspace().unwrap().unwrap();
+    assert_eq!(newest.version, 11);
+    assert_eq!(newest.page("p-home").unwrap().title, "new");
+    let newest_collab = reader_store.load_collab().unwrap().unwrap();
+    assert_eq!(newest_collab.version, 11);
+    assert!(
+        newest_collab
+            .versions
+            .iter()
+            .any(|version| version.version == 999)
+    );
+}
+
+#[test]
+fn postgres_incremental_persistence_only_updates_changed_rows() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::seed("incremental");
+    let collab = CollabState::new();
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let mut reader = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let page_times: HashMap<String, String> = reader
+        .query("SELECT id, updated_at FROM workspace_pages", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    let block_times: HashMap<String, String> = reader
+        .query("SELECT id, updated_at FROM workspace_blocks", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    assert!(page_times.len() > 1);
+    assert!(!block_times.is_empty());
+    let untouched_page = workspace
+        .pages
+        .iter()
+        .find(|page| page.id != "p-home")
+        .unwrap()
+        .id
+        .clone();
+    std::thread::sleep(Duration::from_millis(2));
+    workspace.page_mut("p-home").unwrap().title = "changed title".into();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let page_after: HashMap<String, String> = reader
+        .query("SELECT id, updated_at FROM workspace_pages", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    assert_ne!(page_after["p-home"], page_times["p-home"]);
+    assert_eq!(page_after[&untouched_page], page_times[&untouched_page]);
+    for (id, updated_at) in &block_times {
+        let after: String = reader
+            .query_one(
+                "SELECT updated_at FROM workspace_blocks WHERE id = $1",
+                &[id],
+            )
+            .unwrap()
+            .get(0);
+        assert_eq!(&after, updated_at, "title edit rewrote block {id}");
+    }
+
+    // A block edit updates only that block row and leaves page rows intact.
+    std::thread::sleep(Duration::from_millis(2));
+    let edited_block = workspace
+        .page_mut("p-home")
+        .unwrap()
+        .blocks
+        .first_mut()
+        .unwrap()
+        .id
+        .clone();
+    workspace
+        .page_mut("p-home")
+        .unwrap()
+        .blocks
+        .iter_mut()
+        .find(|block| block.id == edited_block)
+        .unwrap()
+        .text = "changed block".into();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let page_final: HashMap<String, String> = reader
+        .query("SELECT id, updated_at FROM workspace_pages", &[])
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    assert_eq!(page_final["p-home"], page_after["p-home"]);
+    let edited_after: String = reader
+        .query_one(
+            "SELECT updated_at FROM workspace_blocks WHERE id = $1",
+            &[&edited_block],
+        )
+        .unwrap()
+        .get(0);
+    assert_ne!(edited_after, block_times[&edited_block]);
+    for (id, updated_at) in &block_times {
+        if id == &edited_block {
+            continue;
+        }
+        let after: String = reader
+            .query_one(
+                "SELECT updated_at FROM workspace_blocks WHERE id = $1",
+                &[id],
+            )
+            .unwrap()
+            .get(0);
+        assert_eq!(&after, updated_at, "block edit rewrote block {id}");
+    }
+}
+
+#[test]
+fn postgres_concurrent_initialization_converges_on_one_snapshot() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let barrier = Arc::new(Barrier::new(4));
+    let mut threads = Vec::new();
+    for index in 0..4 {
+        let url = url.clone();
+        let barrier = Arc::clone(&barrier);
+        threads.push(std::thread::spawn(move || {
+            let store = PostgresStore::open(&url).unwrap();
+            let mut candidate = Workspace::seed(&format!("candidate-{index}"));
+            candidate.settings.id = format!("ws-{index}");
+            let mut collab = CollabState::new();
+            collab.members[0].name = format!("Owner {index}");
+            barrier.wait();
+            store
+                .initialize_or_load_snapshot(|| Ok(candidate), || Ok(collab))
+                .unwrap()
+        }));
+    }
+    let results: Vec<(Workspace, CollabState)> = threads
+        .into_iter()
+        .map(|thread| thread.join().unwrap())
+        .collect();
+    let winner = &results[0];
+    for (workspace, collab) in &results {
+        assert_eq!(workspace.settings.id, winner.0.settings.id);
+        assert_eq!(workspace.name, winner.0.name);
+        assert_eq!(collab.members[0].name, winner.1.members[0].name);
+    }
+    let stored = PostgresStore::open(&url)
+        .unwrap()
+        .load_cluster_snapshot()
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.workspace.settings.id, winner.0.settings.id);
+    assert_eq!(
+        stored.collaboration.members[0].name,
+        winner.1.members[0].name
+    );
 }

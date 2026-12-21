@@ -5,12 +5,13 @@
 //! page rows without blocks and one `workspace_blocks` row per block.
 
 use crate::auth::{Account, AuthStore, EmailToken, EmailTokenPurpose, Session};
-use crate::cluster::{ClusterMutationOutcome, ClusterPublication};
+use crate::cluster::{ClusterMutationOutcome, ClusterPublication, ClusterWriteContext};
 use crate::collab::CollabState;
 use crate::model::{
     Block, CommentDto, DataSource, Database, FileUpload, Page, View, Workspace, WorkspaceSettings,
     now_iso,
 };
+use crate::store::ClusterSnapshot;
 use crate::store::{
     ClusterCrdtChanges, ClusterDocumentStore, CollabStore, SnapshotStore, StoredHistory,
     WorkspaceStore,
@@ -111,7 +112,7 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 7i32;
+    let latest = 8i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -285,6 +286,25 @@ fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
             )
             .map_err(io::Error::other)?;
     }
+    if current < 8 {
+        transaction
+            .batch_execute(
+                "CREATE TABLE IF NOT EXISTS cluster_event_publications (
+                    workspace_id TEXT NOT NULL,
+                    publication_id TEXT NOT NULL,
+                    seq BIGINT NOT NULL,
+                    PRIMARY KEY (workspace_id, publication_id)
+                )",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[&8i32, &"durable cluster publication identities", &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
     transaction.commit().map_err(io::Error::other)
 }
 
@@ -392,24 +412,90 @@ impl PostgresStore {
         crate::cluster::PostgresSharedAdapters::from_store(self)
     }
 
-    /// Load the workspace snapshot, if present.
+    /// Load the workspace snapshot, if present, from one repeatable-read
+    /// transaction so metadata, pages and blocks cannot mix commits.
     pub fn load_workspace(&self) -> io::Result<Option<Workspace>> {
         let mut client = self.pool.checkout()?;
-        let row = client
-            .query_opt("SELECT json FROM workspace_meta WHERE id = 1", &[])
+        let mut transaction = client
+            .build_transaction()
+            .isolation_level(postgres::IsolationLevel::RepeatableRead)
+            .start()
             .map_err(io::Error::other)?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let meta_json: String = row.get(0);
-        let meta: WorkspaceMeta = serde_json::from_str(&meta_json)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let mut pages = read_pages(&mut client)?;
-        let mut blocks = read_blocks(&mut client)?;
-        for page in &mut pages {
-            attach_blocks(page, blocks.remove(&page.id).unwrap_or_default());
+        let workspace = read_workspace(&mut transaction)?;
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(workspace)
+    }
+
+    /// Load workspace and collaboration state from one committed snapshot.
+    pub fn load_cluster_snapshot(&self) -> io::Result<Option<ClusterSnapshot>> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client
+            .build_transaction()
+            .isolation_level(postgres::IsolationLevel::RepeatableRead)
+            .start()
+            .map_err(io::Error::other)?;
+        let workspace = read_workspace(&mut transaction)?;
+        let collaboration = read_collab(&mut transaction)?;
+        transaction.commit().map_err(io::Error::other)?;
+        match (workspace, collaboration) {
+            (Some(workspace), Some(collaboration)) => Ok(Some(ClusterSnapshot {
+                workspace,
+                collaboration,
+            })),
+            _ => Ok(None),
         }
-        Ok(Some(meta.into_workspace(pages)))
+    }
+
+    /// Atomically initialize missing workspace/collaboration documents under a
+    /// database advisory lock, or return the documents another node seeded.
+    pub fn initialize_or_load_snapshot<FW, FC>(
+        &self,
+        load_workspace: FW,
+        load_collab: FC,
+    ) -> io::Result<(Workspace, CollabState)>
+    where
+        FW: FnOnce() -> io::Result<Workspace>,
+        FC: FnOnce() -> io::Result<CollabState>,
+    {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        transaction
+            .execute("SELECT pg_advisory_xact_lock(4242424243)", &[])
+            .map_err(io::Error::other)?;
+        let mut workspace = read_workspace(&mut transaction)?;
+        let mut collaboration = read_collab(&mut transaction)?;
+        let seeded_workspace = if workspace.is_none() {
+            Some(load_workspace()?)
+        } else {
+            None
+        };
+        let seeded_collab = if collaboration.is_none() {
+            Some(load_collab()?)
+        } else {
+            None
+        };
+        let wrote = seeded_workspace.is_some() || seeded_collab.is_some();
+        if let Some(seeded) = seeded_workspace {
+            write_meta(&mut transaction, &WorkspaceMeta::from_workspace(&seeded))?;
+            write_all_pages(&mut transaction, &seeded)?;
+            workspace = Some(seeded);
+        }
+        if let Some(seeded) = seeded_collab {
+            write_collab(&mut transaction, &seeded)?;
+            collaboration = Some(seeded);
+        }
+        if wrote {
+            transaction.commit().map_err(io::Error::other)?;
+        } else {
+            transaction.rollback().map_err(io::Error::other)?;
+        }
+        match (workspace, collaboration) {
+            (Some(workspace), Some(collaboration)) => Ok((workspace, collaboration)),
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cluster snapshot initialization did not produce both documents",
+            )),
+        }
     }
 
     /// Persist one workspace snapshot.
@@ -421,45 +507,18 @@ impl PostgresStore {
         transaction.commit().map_err(io::Error::other)
     }
 
-    /// Load the collaboration document, if present.
+    /// Load the collaboration document, if present, from one repeatable-read
+    /// transaction so metadata and history versions share one snapshot.
     pub fn load_collab(&self) -> io::Result<Option<CollabState>> {
         let mut client = self.pool.checkout()?;
-        let row = client
-            .query_opt("SELECT json FROM collab WHERE id = 1", &[])
+        let mut transaction = client
+            .build_transaction()
+            .isolation_level(postgres::IsolationLevel::RepeatableRead)
+            .start()
             .map_err(io::Error::other)?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let json: String = row.get(0);
-        let mut collab: CollabState = serde_json::from_str(&json)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let rows = client
-            .query(
-                "SELECT page_id, version, title, actor, updated_at, snapshot
-                 FROM collab_versions ORDER BY id",
-                &[],
-            )
-            .map_err(io::Error::other)?;
-        if !rows.is_empty() {
-            let mut versions = Vec::with_capacity(rows.len());
-            for row in rows {
-                let version: i64 = row.get(1);
-                let snapshot_json: String = row.get(5);
-                let snapshot: crate::collab::PageSnapshot =
-                    serde_json::from_value(serde_json::Value::String(snapshot_json))
-                        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-                versions.push(crate::collab::PageVersion {
-                    page_id: row.get(0),
-                    version: version as u64,
-                    title: row.get(2),
-                    actor: row.get(3),
-                    updated_at: row.get(4),
-                    snapshot: std::sync::Arc::new(snapshot),
-                });
-            }
-            collab.versions = versions;
-        }
-        Ok(Some(collab))
+        let collab = read_collab(&mut transaction)?;
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(collab)
     }
 
     /// Persist one collaboration snapshot.
@@ -492,6 +551,33 @@ impl CollabStore for PostgresStore {
 }
 
 impl ClusterDocumentStore for PostgresStore {
+    #[allow(clippy::too_many_arguments)]
+    fn persist_cluster_documents_fenced(
+        &self,
+        context: &ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+    ) -> io::Result<()> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        validate_cluster_write_start(&mut transaction, context, workspace_id)?;
+        persist_cluster_documents_in_transaction(
+            &mut transaction,
+            workspace_id,
+            workspace,
+            collab,
+            publication,
+            outcome,
+            crdt,
+        )?;
+        validate_cluster_write_commit(&mut transaction, context, workspace_id)?;
+        transaction.commit().map_err(io::Error::other)
+    }
+
     fn persist_cluster_documents(
         &self,
         workspace_id: &str,
@@ -503,39 +589,20 @@ impl ClusterDocumentStore for PostgresStore {
     ) -> io::Result<()> {
         let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
-        if let Some(workspace) = workspace {
-            write_meta(&mut transaction, &WorkspaceMeta::from_workspace(workspace))?;
-            write_all_pages(&mut transaction, workspace)?;
-            transaction
-                .execute(
-                    "DELETE FROM cluster_crdt_documents
-                     WHERE workspace_id = $1
-                       AND page_id NOT IN (SELECT id FROM workspace_pages)",
-                    &[&workspace_id],
-                )
-                .map_err(io::Error::other)?;
-        }
-        apply_postgres_crdt_changes(&mut transaction, workspace_id, crdt)?;
-        write_collab(&mut transaction, collab)?;
-        let event = serde_json::to_string(&publication.event).map_err(io::Error::other)?;
-        transaction
-            .execute(
-                "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
-                 VALUES ($1, $2, $3)",
-                &[&workspace_id, &publication.id, &event],
-            )
-            .map_err(io::Error::other)?;
-        if let Some(outcome) = outcome {
-            let json = serde_json::to_string(outcome).map_err(io::Error::other)?;
-            transaction
-                .execute(
-                    "INSERT INTO cluster_mutations (workspace_id, member_id, mutation_id, outcome_json)
-                     VALUES ($1, $2, $3, $4)",
-                    &[&workspace_id, &outcome.identity.member_id, &outcome.identity.id, &json],
-                )
-                .map_err(io::Error::other)?;
-        }
+        persist_cluster_documents_in_transaction(
+            &mut transaction,
+            workspace_id,
+            workspace,
+            collab,
+            publication,
+            outcome,
+            crdt,
+        )?;
         transaction.commit().map_err(io::Error::other)
+    }
+
+    fn load_cluster_snapshot(&self) -> io::Result<Option<ClusterSnapshot>> {
+        PostgresStore::load_cluster_snapshot(self)
     }
 
     fn cluster_mutation_outcome(
@@ -622,6 +689,30 @@ impl ClusterDocumentStore for PostgresStore {
         Ok(())
     }
 
+    fn persist_cluster_crdt_document_fenced(
+        &self,
+        context: &ClusterWriteContext,
+        workspace_id: &str,
+        page_id: &str,
+        update: &[u8],
+    ) -> io::Result<()> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        validate_cluster_write_start(&mut transaction, context, workspace_id)?;
+        transaction
+            .execute(
+                "INSERT INTO cluster_crdt_documents (workspace_id, page_id, update_blob, updated_at)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (workspace_id, page_id) DO UPDATE SET
+                     update_blob = EXCLUDED.update_blob,
+                     updated_at = EXCLUDED.updated_at",
+                &[&workspace_id, &page_id, &update, &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+        validate_cluster_write_commit(&mut transaction, context, workspace_id)?;
+        transaction.commit().map_err(io::Error::other)
+    }
+
     fn cluster_crdt_documents(&self, workspace_id: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
         let mut client = self.pool.checkout()?;
         client
@@ -635,6 +726,155 @@ impl ClusterDocumentStore for PostgresStore {
             .map(|row| Ok((row.get(0), row.get(1))))
             .collect()
     }
+}
+
+fn validate_cluster_write_start(
+    transaction: &mut Transaction<'_>,
+    context: &ClusterWriteContext,
+    workspace_id: &str,
+) -> io::Result<()> {
+    if context.workspace_id != workspace_id {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "cluster write context does not match the workspace",
+        ));
+    }
+    let row = transaction
+        .query_opt(
+            "SELECT owner, token, expires_at_ms
+             FROM cluster_workspace_leases WHERE workspace_id = $1",
+            &[&workspace_id],
+        )
+        .map_err(io::Error::other)?
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "cluster write requires an active workspace lease",
+            )
+        })?;
+    let owner: String = row.get(0);
+    let token: String = row.get(1);
+    let expires_at_ms = u64::try_from(row.get::<_, i64>(2)).unwrap_or(0);
+    let now = crate::cluster::postgres::db_now_ms(transaction)?;
+    if owner != context.node_id || token != context.lease_token || expires_at_ms <= now {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "cluster write lease is expired or owned by another fencing token",
+        ));
+    }
+    let workspace_revision: u64 = transaction
+        .query_opt(
+            "SELECT COALESCE((json::jsonb->>'version')::bigint, 0)
+             FROM workspace_meta WHERE id = 1",
+            &[],
+        )
+        .map_err(io::Error::other)?
+        .map(|row| u64::try_from(row.get::<_, i64>(0)).unwrap_or(0))
+        .unwrap_or(0);
+    let collaboration_revision: u64 = transaction
+        .query_opt(
+            "SELECT COALESCE((json::jsonb->>'version')::bigint, 0)
+             FROM collab WHERE id = 1",
+            &[],
+        )
+        .map_err(io::Error::other)?
+        .map(|row| u64::try_from(row.get::<_, i64>(0)).unwrap_or(0))
+        .unwrap_or(0);
+    if workspace_revision != context.expected_workspace_revision
+        || collaboration_revision != context.expected_collaboration_revision
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "stale cluster write context: expected revisions {}/{}, durable revisions are {}/{}",
+                context.expected_workspace_revision,
+                context.expected_collaboration_revision,
+                workspace_revision,
+                collaboration_revision
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_cluster_write_commit(
+    transaction: &mut Transaction<'_>,
+    context: &ClusterWriteContext,
+    workspace_id: &str,
+) -> io::Result<()> {
+    let row = transaction
+        .query_opt(
+            "SELECT owner, token, expires_at_ms
+             FROM cluster_workspace_leases WHERE workspace_id = $1 FOR UPDATE",
+            &[&workspace_id],
+        )
+        .map_err(io::Error::other)?
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "cluster write lease disappeared before commit",
+            )
+        })?;
+    let owner: String = row.get(0);
+    let token: String = row.get(1);
+    let expires_at_ms = u64::try_from(row.get::<_, i64>(2)).unwrap_or(0);
+    let now = crate::cluster::postgres::db_now_ms(transaction)?;
+    if owner != context.node_id || token != context.lease_token || expires_at_ms <= now {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "cluster write lease expired or was fenced before commit",
+        ));
+    }
+    Ok(())
+}
+
+fn persist_cluster_documents_in_transaction(
+    transaction: &mut Transaction<'_>,
+    workspace_id: &str,
+    workspace: Option<&Workspace>,
+    collab: &CollabState,
+    publication: &ClusterPublication,
+    outcome: Option<&ClusterMutationOutcome>,
+    crdt: &ClusterCrdtChanges,
+) -> io::Result<()> {
+    if let Some(workspace) = workspace {
+        write_meta(transaction, &WorkspaceMeta::from_workspace(workspace))?;
+        write_all_pages(transaction, workspace)?;
+        transaction
+            .execute(
+                "DELETE FROM cluster_crdt_documents
+                 WHERE workspace_id = $1
+                   AND page_id NOT IN (SELECT id FROM workspace_pages)",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?;
+    }
+    apply_postgres_crdt_changes(transaction, workspace_id, crdt)?;
+    write_collab(transaction, collab)?;
+    let event = serde_json::to_string(&publication.event).map_err(io::Error::other)?;
+    transaction
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[&workspace_id, &publication.id, &event],
+        )
+        .map_err(io::Error::other)?;
+    if let Some(outcome) = outcome {
+        let json = serde_json::to_string(outcome).map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO cluster_mutations (workspace_id, member_id, mutation_id, outcome_json)
+                 VALUES ($1, $2, $3, $4)",
+                &[
+                    &workspace_id,
+                    &outcome.identity.member_id,
+                    &outcome.identity.id,
+                    &json,
+                ],
+            )
+            .map_err(io::Error::other)?;
+    }
+    Ok(())
 }
 
 fn apply_postgres_crdt_changes(
@@ -1013,16 +1253,125 @@ fn write_page(transaction: &mut Transaction<'_>, page: &Page, position: usize) -
     Ok(())
 }
 
+fn stored_page_json(page: &Page) -> io::Result<String> {
+    let mut stored = page.clone();
+    stored.blocks.clear();
+    serde_json::to_string(&stored).map_err(io::Error::other)
+}
+
+fn stored_block_json(block: &Block) -> io::Result<String> {
+    let mut stored = block.clone();
+    stored.children.clear();
+    serde_json::to_string(&stored).map_err(io::Error::other)
+}
+
+fn collect_desired_blocks(
+    page_id: &str,
+    parent_id: Option<&str>,
+    blocks: &[Block],
+    out: &mut Vec<(String, String, Option<String>, i64, String)>,
+) -> io::Result<()> {
+    for (position, block) in blocks.iter().enumerate() {
+        out.push((
+            block.id.clone(),
+            page_id.to_string(),
+            parent_id.map(str::to_string),
+            position as i64,
+            stored_block_json(block)?,
+        ));
+        collect_desired_blocks(page_id, Some(block.id.as_str()), &block.children, out)?;
+    }
+    Ok(())
+}
+
+/// Write only changed rows. Explicit workspace replacement, imports and
+/// ordinary mutations all use this path, so unchanged pages/blocks are not
+/// deleted and reinserted.
 fn write_all_pages(transaction: &mut Transaction<'_>, workspace: &Workspace) -> io::Result<()> {
-    transaction
-        .execute("DELETE FROM workspace_pages", &[])
-        .map_err(io::Error::other)?;
-    transaction
-        .execute("DELETE FROM workspace_blocks", &[])
-        .map_err(io::Error::other)?;
+    let existing_pages: HashMap<String, (i64, String)> = transaction
+        .query("SELECT id, position, json FROM workspace_pages", &[])
+        .map_err(io::Error::other)?
+        .into_iter()
+        .map(|row| {
+            (
+                row.get::<_, String>(0),
+                (row.get::<_, i64>(1), row.get::<_, String>(2)),
+            )
+        })
+        .collect();
+    let mut existing_pages = existing_pages;
+    let existing_blocks: HashMap<String, (String, Option<String>, i64, String)> = transaction
+        .query(
+            "SELECT id, page_id, parent_id, position, json FROM workspace_blocks",
+            &[],
+        )
+        .map_err(io::Error::other)?
+        .into_iter()
+        .map(|row| {
+            (
+                row.get::<_, String>(0),
+                (
+                    row.get::<_, String>(1),
+                    row.get::<_, Option<String>>(2),
+                    row.get::<_, i64>(3),
+                    row.get::<_, String>(4),
+                ),
+            )
+        })
+        .collect();
+    let mut existing_blocks = existing_blocks;
+
+    let mut desired_pages = Vec::with_capacity(workspace.pages.len());
+    let mut desired_blocks = Vec::new();
     for (position, page) in workspace.pages.iter().enumerate() {
-        write_page(transaction, page, position)?;
-        write_blocks_recursive(transaction, &page.id, None, &page.blocks)?;
+        desired_pages.push((page.id.clone(), position as i64, stored_page_json(page)?));
+        collect_desired_blocks(&page.id, None, &page.blocks, &mut desired_blocks)?;
+    }
+
+    for (index, (id, position, json)) in desired_pages.iter().enumerate() {
+        let unchanged = existing_pages
+            .remove(id)
+            .is_some_and(|(old_position, old_json)| {
+                old_position == *position && old_json == json.as_str()
+            });
+        if !unchanged {
+            write_page(transaction, &workspace.pages[index], index)?;
+        }
+    }
+    for (id, page_id, parent_id, position, json) in desired_blocks {
+        let unchanged = existing_blocks.remove(&id).is_some_and(
+            |(old_page, old_parent, old_position, old_json)| {
+                old_page == page_id
+                    && old_parent == parent_id
+                    && old_position == position
+                    && old_json == json.as_str()
+            },
+        );
+        if !unchanged {
+            transaction
+                .execute(
+                    "INSERT INTO workspace_blocks (id, page_id, parent_id, position, json, updated_at)
+                     VALUES ($1, $2, $3, $4, $5, $6)
+                     ON CONFLICT (id) DO UPDATE SET
+                         page_id = EXCLUDED.page_id,
+                         parent_id = EXCLUDED.parent_id,
+                         position = EXCLUDED.position,
+                         json = EXCLUDED.json,
+                         updated_at = EXCLUDED.updated_at",
+                    &[&id, &page_id, &parent_id, &position, &json, &now_iso()],
+                )
+                .map_err(io::Error::other)?;
+        }
+    }
+    for (id, _) in existing_pages {
+        transaction
+            .execute("DELETE FROM workspace_pages WHERE id = $1", &[&id])
+            .map_err(io::Error::other)?;
+    }
+    for (id, _) in existing_blocks {
+        transaction
+            .execute("DELETE FROM workspace_blocks WHERE id = $1", &[&id])
+            .map_err(io::Error::other)?;
     }
     Ok(())
 }
@@ -1193,7 +1542,64 @@ fn write_collab(transaction: &mut Transaction<'_>, collab: &CollabState) -> io::
     Ok(())
 }
 
-fn read_pages(client: &mut Client) -> io::Result<Vec<Page>> {
+fn read_workspace<C: postgres::GenericClient>(client: &mut C) -> io::Result<Option<Workspace>> {
+    let row = client
+        .query_opt("SELECT json FROM workspace_meta WHERE id = 1", &[])
+        .map_err(io::Error::other)?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let meta_json: String = row.get(0);
+    let meta: WorkspaceMeta = serde_json::from_str(&meta_json)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let mut pages = read_pages(client)?;
+    let mut blocks = read_blocks(client)?;
+    for page in &mut pages {
+        attach_blocks(page, blocks.remove(&page.id).unwrap_or_default());
+    }
+    Ok(Some(meta.into_workspace(pages)))
+}
+
+fn read_collab<C: postgres::GenericClient>(client: &mut C) -> io::Result<Option<CollabState>> {
+    let row = client
+        .query_opt("SELECT json FROM collab WHERE id = 1", &[])
+        .map_err(io::Error::other)?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let json: String = row.get(0);
+    let mut collab: CollabState = serde_json::from_str(&json)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let rows = client
+        .query(
+            "SELECT page_id, version, title, actor, updated_at, snapshot
+             FROM collab_versions ORDER BY id",
+            &[],
+        )
+        .map_err(io::Error::other)?;
+    if !rows.is_empty() {
+        let mut versions = Vec::with_capacity(rows.len());
+        for row in rows {
+            let version: i64 = row.get(1);
+            let snapshot_json: String = row.get(5);
+            let snapshot: crate::collab::PageSnapshot =
+                serde_json::from_value(serde_json::Value::String(snapshot_json))
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            versions.push(crate::collab::PageVersion {
+                page_id: row.get(0),
+                version: version as u64,
+                title: row.get(2),
+                actor: row.get(3),
+                updated_at: row.get(4),
+                snapshot: std::sync::Arc::new(snapshot),
+            });
+        }
+        collab.versions = versions;
+    }
+    Ok(Some(collab))
+}
+
+fn read_pages<C: postgres::GenericClient>(client: &mut C) -> io::Result<Vec<Page>> {
     let rows = client
         .query(
             "SELECT json FROM workspace_pages ORDER BY position, id",
@@ -1215,7 +1621,9 @@ struct StoredBlock {
     block: Block,
 }
 
-fn read_blocks(client: &mut Client) -> io::Result<HashMap<String, Vec<StoredBlock>>> {
+fn read_blocks<C: postgres::GenericClient>(
+    client: &mut C,
+) -> io::Result<HashMap<String, Vec<StoredBlock>>> {
     let rows = client
         .query(
             "SELECT page_id, parent_id, position, json FROM workspace_blocks

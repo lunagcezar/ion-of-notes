@@ -8,8 +8,8 @@ use ion_of_notes::auth::{
 use ion_of_notes::client::Client;
 use ion_of_notes::cluster::{
     ClusterDocument, ClusterEvent, ClusterEventBus, ClusterEventProgress, ClusterFailure,
-    ClusterMutationOutcome, ClusterPublication, ClusterWiring, ContentStore, DatabaseBackend,
-    DeploymentConfig, DeploymentError, DeploymentMode, EventEnvelope, EventPage,
+    ClusterMutationOutcome, ClusterPublication, ClusterSubscriptionEvent, ClusterWiring,
+    ContentStore, DatabaseBackend, DeploymentConfig, DeploymentError, DeploymentMode, EventPage,
     InMemoryContentStore, InMemoryEventBus, InMemoryRevisionCoordinator, InMemoryWorkerCoordinator,
     MediaBackend, RealtimeBackend, RevisionCoordinator, RuntimeDatabase, RuntimeFeatures,
     WorkerBackend, WorkerCoordinator, WorkspaceLease, deployment_from_env, resolve_runtime_backend,
@@ -500,7 +500,7 @@ impl ClusterEventBus for ToggleEventBus {
     fn subscribe(
         &self,
         workspace_id: &str,
-    ) -> io::Result<tokio::sync::broadcast::Receiver<EventEnvelope>> {
+    ) -> io::Result<tokio::sync::broadcast::Receiver<ClusterSubscriptionEvent>> {
         self.inner.subscribe(workspace_id)
     }
 }
@@ -1703,8 +1703,14 @@ fn cross_instance_events_preserve_order_resume_and_fail_over() {
         .unwrap(),
         2
     );
-    let first = receiver.try_recv().unwrap();
-    let second = receiver.try_recv().unwrap();
+    let first = match receiver.try_recv().unwrap() {
+        ClusterSubscriptionEvent::Event(envelope) => envelope,
+        other => panic!("expected event, got {other:?}"),
+    };
+    let second = match receiver.try_recv().unwrap() {
+        ClusterSubscriptionEvent::Event(envelope) => envelope,
+        other => panic!("expected event, got {other:?}"),
+    };
     assert!(first.seq < second.seq);
     let page = bus.resume("ws", 1, 10).unwrap();
     assert_eq!(page.events.len(), 1);

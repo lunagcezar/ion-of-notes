@@ -239,8 +239,30 @@ impl ClusterCrdtChanges {
     }
 }
 
+/// Workspace and collaboration state loaded from one committed snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterSnapshot {
+    pub workspace: Workspace,
+    pub collaboration: CollabState,
+}
+
 /// Atomic document persistence and ordered publication for a shared workspace.
 pub trait ClusterDocumentStore: SnapshotStore {
+    #[allow(clippy::too_many_arguments)]
+    fn persist_cluster_documents_fenced(
+        &self,
+        context: &crate::cluster::ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &crate::cluster::ClusterPublication,
+        outcome: Option<&crate::cluster::ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+    ) -> io::Result<()> {
+        let _ = context;
+        self.persist_cluster_documents(workspace_id, workspace, collab, publication, outcome, crdt)
+    }
+
     fn persist_cluster_documents(
         &self,
         workspace_id: &str,
@@ -281,6 +303,22 @@ pub trait ClusterDocumentStore: SnapshotStore {
         page_id: &str,
         update: &[u8],
     ) -> io::Result<()>;
+
+    fn persist_cluster_crdt_document_fenced(
+        &self,
+        context: &crate::cluster::ClusterWriteContext,
+        workspace_id: &str,
+        page_id: &str,
+        update: &[u8],
+    ) -> io::Result<()> {
+        let _ = context;
+        self.persist_cluster_crdt_document(workspace_id, page_id, update)
+    }
+
+    /// Load workspace and collaboration state through one consistent snapshot.
+    fn load_cluster_snapshot(&self) -> io::Result<Option<ClusterSnapshot>> {
+        Ok(None)
+    }
 
     /// Load every authoritative collaborative document state in the workspace.
     fn cluster_crdt_documents(&self, workspace_id: &str) -> io::Result<Vec<(String, Vec<u8>)>>;

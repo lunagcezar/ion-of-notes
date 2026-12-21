@@ -28,6 +28,11 @@ initialization and failure timing. Check the result after the next operation
 or restart. Preserve finding IDs and distinguish a fixed original case from
 a failing follow-up.
 
+When an adapter claims ownership, isolation, ordering or idempotency, verify
+the final durable application result under an interrupted operation. A
+coordinator-level assertion alone is not sufficient evidence; use
+`$distributed-systems-correctness` for the design and testing checklist.
+
 ## Establish the review baseline
 
 - Identify the reviewed commit (or range), the previous reviewed commit, the specs covered and the diff size from git. Read `docs/review-response.md`, `docs/review-findings.md`, recent ADRs and the relevant specs to recover earlier findings, scores and pending proposals.

@@ -854,8 +854,74 @@ For each feature you study, write six short answers:
   publication, temporary workspace recovery and stopped workers.
 - “Backpressure without freezing the frame”: bounded queues, pending CRDT
   updates and admission slots.
-- “How architectural tests keep a growing codebase honest”: `tests/architecture.rs`
+- "How architectural tests keep a growing codebase honest": `tests/architecture.rs`
   and spec-driven review loops.
+
+## 16. Distributed correctness lessons (thirteenth review)
+
+### 16.1 Atomicity is not fencing
+
+A transaction makes a write all-or-nothing; it does not prove the writer still
+owns the right to make that write. Leases have two separate boundaries:
+acquiring a lease and the durable transaction accepting a mutation. Both matter.
+An expired node can continue executing after another node takes over, so the
+accepting transaction must validate the active lease token (fencing) and the
+expected durable revisions before commit. Coordinator-level assertions are not
+enough. See `src/store/postgres.rs::validate_cluster_write_start` and
+`validate_cluster_write_commit`, and the lock-delayed server regression in
+`tests/multi_node_postgres.rs`.
+
+### 16.2 Snapshots are a transaction property
+
+A single database connection is not a coherent read snapshot. Reading workspace
+metadata, pages, blocks and collaboration history in separate statements under
+READ COMMITTED can combine two commits. A repeatable-read transaction (or one
+combined snapshot method) fixes the read side, while the writer transaction
+enforces the ownership side. Compare `read_workspace`/`read_collab` and the
+blocked-reader test in `tests/multi_node_postgres.rs`.
+
+### 16.3 Ownership generations are lifetimes
+
+Deleting a lease row on release resets its generation and makes an old delayed
+release indistinguishable from the current owner. Keep generation history
+(either a retained row or a monotonic sequence/token) and reject stale renew,
+release or result application. Timeouts cover every blocking stage: pool
+checkout, lock acquisition, database connect and final validation. Use a
+monotonic local clock for deadlines and the shared database clock for lease
+expiry decisions so clock skew cannot change ownership.
+
+### 16.4 Initialization, retention and test gates
+
+Concurrent first startup should serialize through a database transaction and
+advisory lock so every node returns the same workspace and collaboration state.
+Event subscriptions must surface history gaps explicitly, and durable
+deduplication identities must outlive retained event rows. Integration tests
+that return early without an external service must be explicitly distinguished
+from executed verification: require-mode environment variables turn missing
+configuration into a failure.
+
+### 16.5 Incremental writes and migration compatibility
+
+Rewriting every page/block for a one-row edit increases lock duration and WAL;
+compute a diff and write only changed rows, keeping unchanged row metadata
+observable in tests. Additive schema migrations should remain compatible with
+still-running previous versions, and old binaries must fail closed on newer
+schemas; rehearse the previous image and the new image together with a clear
+documented replacement order.
+
+### Where to read and practice
+
+- [`src/cluster/postgres.rs`](../src/cluster/postgres.rs),
+  [`src/store/postgres.rs`](../src/store/postgres.rs),
+  [`src/server/persistence.rs`](../src/server/persistence.rs),
+  [`src/server/cluster.rs`](../src/server/cluster.rs).
+- [`tests/multi_node_postgres.rs`](../tests/multi_node_postgres.rs) — stale
+  writer, torn snapshot, worker generation, deadline, concurrent init,
+  subscription reset, publication retention and incremental-write tests.
+- [distributed-systems-correctness skill](../.agents/skills/distributed-systems-correctness/SKILL.md)
+  and [review ledger](review-response.md#thirteenth-review).
+- Exercise: force a lease to expire while a writer is blocked on a row lock,
+  then prove the final stored data contains exactly the acknowledged writes.
 
 ## 15. Quick file map
 

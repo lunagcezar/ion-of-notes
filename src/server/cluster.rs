@@ -74,11 +74,13 @@ impl WorkspaceServer {
             .map_err(|error| io::Error::other(error.to_string()))?;
         self.prepare_cluster_projection(&cluster, &lease)
             .map_err(|error| io::Error::other(error.to_string()))?;
+        self.begin_cluster_write(&cluster, &lease);
         let before = self.workspace.version;
         let result = operation(self);
         if result.is_ok() && self.workspace.version > before {
             self.mirror_cluster_revision(&cluster, &lease);
         }
+        self.end_cluster_write();
         drop(lease);
         result
     }
@@ -93,6 +95,19 @@ impl WorkspaceServer {
         }
         if self.persistence.cluster_documents.is_none() || self.persistence.async_writer.is_some() {
             return Err(ClusterFailure::InvalidDocumentStore);
+        }
+        if let Some(store) = &self.persistence.cluster_documents
+            && let Some(snapshot) = store.load_cluster_snapshot().map_err(|source| {
+                ClusterFailure::StateUnavailable {
+                    document: ClusterDocument::Workspace,
+                    source: Some(source),
+                }
+            })?
+        {
+            self.workspace = snapshot.workspace;
+            self.collab = snapshot.collaboration;
+            self.publish_snapshot();
+            return Ok(());
         }
         let workspace = require_document(
             self.persistence.workspace_store.load(),
@@ -127,11 +142,7 @@ impl WorkspaceServer {
 
     pub(super) fn mirror_cluster_revision(&self, cluster: &ClusterWiring, lease: &WorkspaceLease) {
         let revision = self.workspace.version;
-        if let Err(error) =
-            cluster
-                .revision()
-                .commit(lease.workspace_id(), lease.node_id(), revision)
-        {
+        if let Err(error) = cluster.revision().commit_lease(lease, revision) {
             tracing::warn!(%error, workspace = lease.workspace_id(), revision,
                 "durable workspace revision has not reached the cluster mirror");
         }
@@ -520,8 +531,7 @@ impl WorkspaceServer {
                 self.crdt.install_document_state(page_id, &stored)?;
             }
             (Some(local), None) => {
-                store
-                    .persist_cluster_crdt_document(&workspace_id, page_id, &local)
+                self.persist_cluster_crdt_document_fenced(&workspace_id, page_id, &local)
                     .map_err(|error| format!("shared CRDT document save failed: {error}"))?;
             }
             (None, None) => {
@@ -530,8 +540,7 @@ impl WorkspaceServer {
                     .crdt
                     .encoded_document_state(page_id)
                     .ok_or_else(|| format!("page not found: {page_id}"))?;
-                store
-                    .persist_cluster_crdt_document(&workspace_id, page_id, &state)
+                self.persist_cluster_crdt_document_fenced(&workspace_id, page_id, &state)
                     .map_err(|error| format!("shared CRDT document save failed: {error}"))?;
             }
         }
@@ -603,7 +612,7 @@ impl WorkspaceServer {
     pub fn cluster_subscribe(
         &self,
         workspace_id: &str,
-    ) -> Option<tokio::sync::broadcast::Receiver<crate::cluster::EventEnvelope>> {
+    ) -> Option<tokio::sync::broadcast::Receiver<crate::cluster::ClusterSubscriptionEvent>> {
         self.cluster.as_ref()?.events().subscribe(workspace_id).ok()
     }
 
@@ -670,8 +679,13 @@ impl WorkspaceServer {
                 "read access to this page is not allowed".into(),
             ));
         }
-        self.crdt_sync(page_id, state_vector)
-            .map_err(ClusterFailure::CrdtOperation)
+        self.begin_cluster_write(&cluster, &lease);
+        let result = self
+            .crdt_sync(page_id, state_vector)
+            .map_err(ClusterFailure::CrdtOperation);
+        self.end_cluster_write();
+        drop(lease);
+        result
     }
 
     /// WebSocket CRDT sync through the same cluster lease/reload path as an
@@ -688,8 +702,13 @@ impl WorkspaceServer {
         };
         let lease = self.acquire_cluster_lease(&cluster)?;
         self.prepare_cluster_projection(&cluster, &lease)?;
-        self.crdt_sync(page_id, state_vector)
-            .map_err(ClusterFailure::CrdtOperation)
+        self.begin_cluster_write(&cluster, &lease);
+        let result = self
+            .crdt_sync(page_id, state_vector)
+            .map_err(ClusterFailure::CrdtOperation);
+        self.end_cluster_write();
+        drop(lease);
+        result
     }
 
     /// Authorized WebSocket CRDT update under the shared workspace lease,
@@ -723,7 +742,10 @@ impl WorkspaceServer {
                 "write access to this page is not allowed".into(),
             ));
         }
-        self.cluster_apply_crdt_update_with_lease(&cluster, &lease, page_id, update, actor)
+        let result =
+            self.cluster_apply_crdt_update_with_lease(&cluster, &lease, page_id, update, actor);
+        drop(lease);
+        result
     }
 
     /// WebSocket CRDT update under the shared workspace lease, reload and
@@ -741,7 +763,10 @@ impl WorkspaceServer {
         };
         let lease = self.acquire_cluster_lease(&cluster)?;
         self.prepare_cluster_projection(&cluster, &lease)?;
-        self.cluster_apply_crdt_update_with_lease(&cluster, &lease, page_id, update, actor)
+        let result =
+            self.cluster_apply_crdt_update_with_lease(&cluster, &lease, page_id, update, actor);
+        drop(lease);
+        result
     }
 
     fn cluster_apply_crdt_update_with_lease(
@@ -752,25 +777,31 @@ impl WorkspaceServer {
         update: &[u8],
         actor: &str,
     ) -> Result<Vec<u8>, ClusterFailure> {
-        let fingerprint = ClusterMutationIdentity::fingerprint("websocket-crdt", page_id, update);
-        let identity = ClusterMutationIdentity {
-            id: format!("crdt-{fingerprint}"),
-            member_id: actor.to_string(),
-            fingerprint,
-        };
-        if self.cluster_mutation_outcome(&identity)?.is_some() {
-            return Ok(update.to_vec());
-        }
-        let before = self.workspace.version;
-        let merged = self
-            .with_cluster_mutation(Some(identity), |server| {
-                server.apply_crdt_update(page_id, update, actor)
-            })
-            .map_err(ClusterFailure::CrdtOperation)?;
-        if self.workspace.version > before {
-            self.mirror_cluster_revision(cluster, lease);
-        }
-        Ok(merged)
+        self.begin_cluster_write(cluster, lease);
+        let result = (|| {
+            let fingerprint =
+                ClusterMutationIdentity::fingerprint("websocket-crdt", page_id, update);
+            let identity = ClusterMutationIdentity {
+                id: format!("crdt-{fingerprint}"),
+                member_id: actor.to_string(),
+                fingerprint,
+            };
+            if self.cluster_mutation_outcome(&identity)?.is_some() {
+                return Ok(update.to_vec());
+            }
+            let before = self.workspace.version;
+            let merged = self
+                .with_cluster_mutation(Some(identity), |server| {
+                    server.apply_crdt_update(page_id, update, actor)
+                })
+                .map_err(ClusterFailure::CrdtOperation)?;
+            if self.workspace.version > before {
+                self.mirror_cluster_revision(cluster, lease);
+            }
+            Ok(merged)
+        })();
+        self.end_cluster_write();
+        result
     }
 }
 

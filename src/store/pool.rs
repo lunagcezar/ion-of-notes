@@ -72,7 +72,22 @@ impl<T> Pool<T> {
     /// returned value until the acquire timeout. Invalid idle connections are
     /// discarded before a new one is created.
     pub fn checkout(&self) -> io::Result<Pooled<'_, T>> {
-        let deadline = Instant::now() + self.timeout;
+        self.checkout_before(Instant::now() + self.timeout)
+    }
+
+    /// Check out a value within an explicit caller deadline.
+    pub fn checkout_with_timeout(&self, timeout: Duration) -> io::Result<Pooled<'_, T>> {
+        self.checkout_before(Instant::now() + timeout)
+    }
+
+    /// Check out a value before an absolute monotonic deadline.
+    pub fn checkout_before(&self, deadline: Instant) -> io::Result<Pooled<'_, T>> {
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "connection pool acquire timed out",
+            ));
+        }
         let mut state = self
             .state
             .lock()
@@ -95,10 +110,23 @@ impl<T> Pool<T> {
                 state.created += 1;
                 drop(state);
                 return match (self.factory)() {
-                    Ok(value) => Ok(Pooled {
-                        pool: self,
-                        value: Some(value),
-                    }),
+                    Ok(value) => {
+                        if Instant::now() >= deadline {
+                            drop(value);
+                            if let Ok(mut state) = self.state.lock() {
+                                state.created = state.created.saturating_sub(1);
+                                self.ready.notify_one();
+                            }
+                            return Err(io::Error::new(
+                                io::ErrorKind::TimedOut,
+                                "connection pool acquire timed out",
+                            ));
+                        }
+                        Ok(Pooled {
+                            pool: self,
+                            value: Some(value),
+                        })
+                    }
                     Err(error) => {
                         if let Ok(mut state) = self.state.lock() {
                             state.created = state.created.saturating_sub(1);

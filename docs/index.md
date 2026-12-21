@@ -16,16 +16,16 @@ toolchain, release evidence and spec history stay here.
 | -------- | ------------------ |
 | New contributor | `README.md` → `docs/architecture.md` → `docs/contributor-guide.md` → `docs/testing.md` → `docs/glossary.md` |
 | Studying the codebase | `README.md` → `docs/technical-study-guide.md` → `docs/architecture.md` → the linked tests and specs |
-| Agent starting a task | `AGENTS.md` → `spec/README.md` → `docs/backlog.md` → `docs/architecture.md` → the relevant spec → [review ledger](review-response.md#twelfth-review) |
+| Agent starting a task | `AGENTS.md` → `spec/README.md` → `docs/backlog.md` → `docs/architecture.md` → the relevant spec → [review ledger](review-response.md#thirteenth-review) |
 | Working on the server/API | `docs/api-contract.md` → `docs/security-hardening.md` → `docs/authorization.md` → `docs/public-api-analysis.md` → `docs/api-observations.md` → `docs/clean-room.md` → ADR-003/ADR-006/ADR-007/ADR-008/ADR-009/ADR-010/ADR-011/ADR-012/ADR-013/ADR-014/ADR-015/ADR-016 |
 | Reviewing a security finding | `docs/review-response.md` → `docs/security-hardening.md` → `docs/authorization.md` → the relevant spec |
 | Deploying the server | `docs/deployment.md` → `compose.yml` → `Dockerfile` → `spec-050`/`spec-051` |
-| Reviewing quality | [Open findings](review-response.md#twelfth-review) → `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
+| Reviewing quality | [Open findings](review-response.md#thirteenth-review) → `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
 | Working on visuals | `docs/ui-guidelines.md` → the relevant spec; review the pictures supplied with the task prompt |
 
 ## Current status (2026-12-21)
 
-- **Specs:** `spec-001` .. `spec-474` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-484` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -49,7 +49,12 @@ toolchain, release evidence and spec history stay here.
   multi-node startup wiring plus the passing independent two-container
   rehearsal and readiness evidence. Spec 474 adds backward-compatible
   PostgreSQL schema v7 content-size metadata and the passing cross-version
-  v6→v7 rolling migration rehearsal.
+  v6→v7 rolling migration rehearsal. Specs 475-484 fix the thirteenth-review
+  PostgreSQL findings: transaction-level fencing, consistent snapshots,
+  persistent worker generations, database-clock bounded lease acquisition,
+  concurrent initialization, explicit subscription resets, durable publication
+  identities (schema v8), required integration gates, incremental row writes
+  and the distributed-correctness skill/ledger.
   Specs 347-455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
@@ -117,11 +122,11 @@ toolchain, release evidence and spec history stay here.
   document mutation acceptance and the distributed delivery contract.
   Production PostgreSQL shared adapters and startup wiring (spec 472) are
   **Runtime verified** and **Operationally verified** by the independent
-  two-container rehearsal in `scripts/smoke-multi-node.ps1` (spec 473) and the
+  two-container rehearsal in `scripts/smoke-multi-node.ps1` (spec 473), the
   cross-version v6→v7 rolling migration rehearsal in
-  `scripts/smoke-rolling-migration.ps1` (spec 474), including backup/restore,
-  outages, mixed-version writes/CRDT/media and the old-image schema guard; see
-  [multi-node operations](multi-node.md).
+  `scripts/smoke-rolling-migration.ps1` (spec 474) and the thirteenth-review
+  durable fencing/snapshot/worker/deadline/schema-v8 fixes with PostgreSQL
+  regression tests (specs 475-484). See [multi-node operations](multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
   ordered background catalog and workspace operations, delayed/stopped-worker
   recovery views, explicit session ownership and the separated `ui/transition`
@@ -248,7 +253,7 @@ flowchart TD
 ## Recent changes and outstanding work
 
 See the [specification index](../spec/README.md) for implementation status and
-the [twelfth review](review-response.md#twelfth-review) for outstanding risks.
+the [thirteenth review](review-response.md#thirteenth-review) for current residual risks.
 Specs 450–454 cover peer history, deterministic reseeding, live socket roles,
 manual webhook retries and orphan accounts. Specs 455–456 record evidence.
 Use single-node deployment while the mixed REST/CRDT replay defect remains open.

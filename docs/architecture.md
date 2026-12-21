@@ -721,6 +721,13 @@ shared generation so missing-origin replacement and subsequent edits converge.
 `src/cluster/mutations.rs` defines the operation identity and durable outcome
 shared by the request dispatcher and the document store. A retry can resolve
 its transaction without applying the document mutation a second time.
+`ClusterWriteContext` carries the active lease token and expected durable
+revisions into the accepting PostgreSQL transaction; stale or expired writers
+are fenced before any document, CRDT, outcome or publication commit. Workspace
+and collaboration reads use repeatable-read snapshots (including the combined
+`ClusterSnapshot`), worker generations persist across release, lease/worker
+expiry uses database time, and publication identities survive event-history
+retention (specs 475-483).
 
 `cluster/publication` owns ordered delivery and acknowledgment of transient
 and durable publications. `cluster/consumption` tracks the applied sequence

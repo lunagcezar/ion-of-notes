@@ -113,3 +113,11 @@ The exact ids, digests and scenario log excerpts are recorded in
 - [x] Run opt-in PostgreSQL v6→v7 migration test, full local gates and the
       independent container rehearsal.
 - [x] Update docs, spec index, changelog, review ledger and readiness evidence.
+
+Status note (2026-12-21, specs 475-484): schema v8 adds durable publication
+identities; the rehearsal script now asserts the current schema version 8
+while preserving this v6→v7 content-migration evidence. PostgreSQL write
+fencing, snapshot transactions, worker generations, lease deadlines/DB time,
+concurrent initialization, subscription resets, publication dedup retention,
+required integration gates and incremental row updates were added afterward;
+see the thirteenth-review ledger.

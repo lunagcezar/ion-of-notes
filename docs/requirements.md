@@ -623,7 +623,15 @@ capabilities) is implemented; the rest are planned.
   metadata compatible with still-running v6 nodes, and an independent
   mixed-version v6→v7 rolling migration rehearsal verifies one-node-at-a-time
   replacement, mixed writes/CRDT/media and the old-image schema guard
-  (spec-474).
+  (spec-473). Schema v7 adds trigger-maintained content size metadata compatible
+  with still-running v6 nodes, and an independent mixed-version v6→v7 rolling
+  migration rehearsal verifies one-node-at-a-time replacement, mixed
+  writes/CRDT/media and the old-image schema guard (spec-474). Schema v8 adds
+  durable publication identities; transaction-level lease fencing, consistent
+  repeatable-read snapshots, persistent worker generations, database-clock
+  deadlines, concurrent-safe initialization, explicit subscription resets,
+  required integration gates and incremental page/block writes address the
+  thirteenth-review PostgreSQL findings (specs 475-484).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server

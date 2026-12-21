@@ -227,6 +227,26 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
     assert!(index.contains("multi-node.md"));
     let review = fs::read_to_string(root().join("docs/review-response.md")).unwrap();
     assert!(review.contains("adr-023-multi-node-consistency.md"));
+    for (index, number) in [
+        (1, 475),
+        (2, 476),
+        (3, 477),
+        (4, 478),
+        (5, 478),
+        (6, 483),
+        (7, 480),
+        (8, 479),
+        (9, 482),
+        (10, 481),
+    ] {
+        let id = format!("R13-{index:02}");
+        let line = review
+            .lines()
+            .find(|line| line.trim_start().starts_with(&format!("| {id} |")))
+            .unwrap_or_else(|| panic!("review-response.md is missing {id}"));
+        let spec = format!("../spec/spec-{number}-");
+        assert!(line.contains(&spec), "{id} must link spec {number}: {line}");
+    }
 }
 
 #[test]

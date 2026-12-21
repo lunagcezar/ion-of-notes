@@ -165,14 +165,14 @@ fn rolling_migration_rehearsal_script_covers_mixed_versions() {
         "docker build",
         "ION_OF_NOTES_DEPLOYMENT_MODE=multi-node-self-hosted",
         "Assert-SchemaVersion 6",
-        "Assert-SchemaVersion 7",
+        "Assert-SchemaVersion 8",
         "size_bytes",
         "cluster_content_size_bytes",
         "mixed-version-old-write",
         "mixed-version-new-write",
         "mixed-version-content",
         "old-image-rejects-v7",
-        "database schema version 7 is newer than supported version 6",
+        "database schema version 8 is newer than supported version 6",
         "ROLLING MIGRATION SMOKE PASSED",
         "summary.json",
         "finally",
@@ -185,6 +185,35 @@ fn rolling_migration_rehearsal_script_covers_mixed_versions() {
     let guide = read("docs/multi-node.md");
     assert!(guide.contains("scripts/smoke-rolling-migration.ps1"));
     assert!(guide.contains("cross-version"));
+}
+
+#[test]
+fn external_integration_gates_require_configured_services() {
+    let ci = read(".github/workflows/ci.yml");
+    for key in [
+        "ION_OF_NOTES_REQUIRE_POSTGRES_TESTS: \"1\"",
+        "ION_OF_NOTES_REQUIRE_REDIS_TESTS: \"1\"",
+    ] {
+        assert!(ci.contains(key), "CI adapter job must set {key}");
+    }
+    let smoke = read("scripts/smoke-external.ps1");
+    for key in [
+        "$env:ION_OF_NOTES_REQUIRE_POSTGRES_TESTS = \"1\"",
+        "$env:ION_OF_NOTES_REQUIRE_REDIS_TESTS = \"1\"",
+    ] {
+        assert!(smoke.contains(key), "external smoke must set {key}");
+    }
+    let common = read("tests/common/mod.rs");
+    for key in [
+        "ION_OF_NOTES_REQUIRE_POSTGRES_TESTS",
+        "ION_OF_NOTES_REQUIRE_REDIS_TESTS",
+        "SKIPPED:",
+    ] {
+        assert!(
+            common.contains(key),
+            "integration gate helper missing {key}"
+        );
+    }
 }
 
 #[test]

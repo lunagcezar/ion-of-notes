@@ -20,6 +20,42 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// Shared opt-in integration URL resolver. Without the URL the test reports an
+/// explicit skip and returns; setting the matching REQUIRE variable makes a
+/// missing URL a hard failure instead of a silent pass.
+pub fn external_test_url(url_key: &str, require_key: &str, service: &str) -> Option<String> {
+    match std::env::var(url_key) {
+        Ok(url) if !url.trim().is_empty() => Some(url),
+        _ => {
+            if std::env::var(require_key).is_ok_and(|value| value == "1") {
+                panic!(
+                    "{service} verification was requested by {require_key}=1 but {url_key} is not configured"
+                );
+            }
+            eprintln!(
+                "SKIPPED: {service} integration test requires {url_key} (set {require_key}=1 to require it)"
+            );
+            None
+        }
+    }
+}
+
+pub fn postgres_test_url() -> Option<String> {
+    external_test_url(
+        "ION_OF_NOTES_POSTGRES_TEST_URL",
+        "ION_OF_NOTES_REQUIRE_POSTGRES_TESTS",
+        "PostgreSQL",
+    )
+}
+
+pub fn redis_test_url() -> Option<String> {
+    external_test_url(
+        "ION_OF_NOTES_REDIS_TEST_URL",
+        "ION_OF_NOTES_REQUIRE_REDIS_TESTS",
+        "Redis",
+    )
+}
+
 /// A unique temporary path for one test artifact.
 pub fn temp_path(tag: &str, extension: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);

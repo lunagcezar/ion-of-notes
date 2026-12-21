@@ -358,6 +358,46 @@ impl WorkspaceServer {
         result
     }
 
+    pub(super) fn begin_cluster_write(
+        &mut self,
+        cluster: &crate::cluster::ClusterWiring,
+        lease: &crate::cluster::WorkspaceLease,
+    ) {
+        *self.runtime.cluster_write.lock_or_log() = Some(crate::cluster::ClusterWriteContext {
+            workspace_id: self.workspace.settings.id.clone(),
+            node_id: cluster.node_id().to_string(),
+            lease_token: lease.token().to_string(),
+            expected_workspace_revision: self.workspace.version,
+            expected_collaboration_revision: self.collab.version,
+        });
+    }
+
+    pub(super) fn end_cluster_write(&mut self) {
+        *self.runtime.cluster_write.lock_or_log() = None;
+    }
+
+    fn cluster_write_context(&self) -> io::Result<crate::cluster::ClusterWriteContext> {
+        self.runtime
+            .cluster_write
+            .lock_or_log()
+            .clone()
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "cluster write requires an active workspace lease",
+                )
+            })
+    }
+
+    fn update_cluster_write_expected(&self, workspace: Option<&Workspace>, collab_version: u64) {
+        if let Some(context) = self.runtime.cluster_write.lock_or_log().as_mut() {
+            if let Some(workspace) = workspace {
+                context.expected_workspace_revision = workspace.version;
+            }
+            context.expected_collaboration_revision = collab_version;
+        }
+    }
+
     pub(super) fn cluster_mutation_outcome(
         &self,
         identity: &ClusterMutationIdentity,
@@ -386,6 +426,7 @@ impl WorkspaceServer {
         let store = self.persistence.cluster_documents.as_ref().ok_or_else(|| {
             io::Error::other("cluster document store with durable publication is unavailable")
         })?;
+        let context = self.cluster_write_context()?;
         let record = ClusterPublication {
             id: uuid::Uuid::new_v4().to_string(),
             event,
@@ -401,7 +442,8 @@ impl WorkspaceServer {
                 collaboration_revision: collab.version,
             });
         store
-            .persist_cluster_documents(
+            .persist_cluster_documents_fenced(
+                &context,
                 &self.workspace.settings.id,
                 workspace,
                 collab,
@@ -412,10 +454,24 @@ impl WorkspaceServer {
             .map_err(|error| {
                 io::Error::new(error.kind(), ClusterFailure::MutationOutcomeUnknown(error))
             })?;
+        self.update_cluster_write_expected(workspace, collab.version);
         if let Err(error) = self.flush_cluster_publications() {
             tracing::warn!(%error, publication = %record.id, "cluster publication remains pending");
         }
         Ok(())
+    }
+
+    pub(super) fn persist_cluster_crdt_document_fenced(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+        update: &[u8],
+    ) -> io::Result<()> {
+        let store = self.persistence.cluster_documents.as_ref().ok_or_else(|| {
+            io::Error::other("cluster document store with durable publication is unavailable")
+        })?;
+        let context = self.cluster_write_context()?;
+        store.persist_cluster_crdt_document_fenced(&context, workspace_id, page_id, update)
     }
 
     pub(super) fn persist_cluster_event(

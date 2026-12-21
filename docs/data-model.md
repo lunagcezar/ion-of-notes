@@ -447,6 +447,15 @@ maintains it on insert/update of `bytes` (spec-474). Pre-migration rows stay
 only the original columns stay compatible. The migration is metadata-only and
 does not rewrite existing content rows.
 
+PostgreSQL schema migration v8 adds `cluster_event_publications`, mapping each
+workspace/publication identity to its original event sequence independently of
+retained `cluster_events` rows, so durable publication retries remain
+idempotent after retention eviction (spec 481). `cluster_workspace_leases`
+now stores the fencing token used by the clustered write transaction and its
+expiry/revision decisions use PostgreSQL clock time; `cluster_worker_leases`
+retain released rows with empty ownership so generations are never reused
+(specs 475-478).
+
 `CollabState.membership_recoveries` stores durable cross-store reconciliation
 records for membership removal, orphan account reassignment and old-session
 cleanup (`MembershipRecovery`). They serialize with the collaboration document

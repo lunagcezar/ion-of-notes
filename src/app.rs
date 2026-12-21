@@ -346,22 +346,12 @@ fn build_server_postgres_store(url: &str) -> io::Result<(WorkspaceServer, store:
 
 #[cfg(feature = "postgres")]
 fn build_server_for_postgres(postgres: &store::PostgresStore) -> io::Result<WorkspaceServer> {
-    use crate::store::SnapshotStore;
-
     let workspace_path = store::data_path();
     let collab_path = store::collab_path();
-    let collab = match postgres.load_collab()? {
-        Some(collab) => collab,
-        None => store::load_collab_or_seed(&collab_path)?,
-    };
-    let workspace = match postgres.load_workspace()? {
-        Some(workspace) => workspace,
-        None => {
-            let workspace = store::load_or_seed(&workspace_path)?;
-            postgres.persist_snapshots(&workspace, &collab)?;
-            workspace
-        }
-    };
+    let (workspace, collab) = postgres.initialize_or_load_snapshot(
+        || store::load_or_seed(&workspace_path),
+        || store::load_collab_or_seed(&collab_path),
+    )?;
     seed_owner_account(postgres, &collab, None)?;
     let mut server = WorkspaceServer::with_stores_and_auth(
         workspace,

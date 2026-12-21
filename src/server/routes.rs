@@ -46,12 +46,14 @@ impl WorkspaceServer {
         if let Err(error) = self.prepare_cluster_projection(&cluster, &lease) {
             return cluster_unavailable(&error.to_string());
         }
+        self.begin_cluster_write(&cluster, &lease);
         self.reconcile_deferred_membership_recoveries();
         let before = self.workspace.version;
         let response = self.dispatch_request(request, rate_charged);
         if (200..300).contains(&response.status) && self.workspace.version > before {
             self.mirror_cluster_revision(&cluster, &lease);
         }
+        self.end_cluster_write();
         drop(lease);
         response
     }

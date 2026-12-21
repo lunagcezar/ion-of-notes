@@ -70,6 +70,14 @@ harness.
   supply a UUID key and retry the same request after an uncertain response.
   WebSocket CRDT retries use the same member, page and update bytes to find
   the previous outcome (spec-429).
+- `ClusterWriteContext`: every clustered document/CRDT write carries the active
+  lease token and expected workspace/collaboration revisions. PostgreSQL
+  validates ownership and expected revisions inside the accepting transaction
+  before commit, so an expired or superseded writer cannot persist documents,
+  collaboration state, CRDT generations, mutation outcomes or publications
+  (spec 475). Workspace and collaboration snapshots load in one repeatable-read
+  transaction via `ClusterSnapshot`, and clustered state reloads both together
+  (spec 476).
 - `ContentStore`: workspace-scoped upload bodies (`put`, `get`, `len`,
   `delete`, `list`, bounded `read_range`). Multi-node mode uses either the
   PostgreSQL `cluster_content_objects` table or a shared directory configured
@@ -114,10 +122,18 @@ harness.
   and the shared Redis rate limiter through `validate_readiness`. PostgreSQL
   connections use bounded connect and TCP user timeouts; Redis connections use
   bounded read/write timeouts; the connection pool discards closed clients
-  instead of reusing them after a database or Redis restart.
+  instead of reusing them after a database or Redis restart. Lease and worker
+  expiry use the database clock and acquisition deadlines bound pool checkout
+  and lock attempts. Worker generations persist across release, subscriptions
+  surface history gaps as `ResetRequired`, and durable publication identities
+  survive event retention eviction.
 
-Schema migration v6 in `src/store/postgres.rs` creates the shared lease, event
-and content tables. The schema version guard rejects databases newer than the
+Schema migrations through v8 in `src/store/postgres.rs` create shared lease,
+event and content tables plus durable publication identities and content-size
+metadata.
+Lease/worker expiry uses PostgreSQL clock time and the acquisition deadline
+covers pool checkout and advisory-lock attempts; worker generations persist
+across release. The schema version guard rejects databases newer than the
 supported version.
 
 ## 3. Session, authorization and realtime consistency
@@ -281,7 +297,7 @@ content SHA-256 are recorded in `target/multi-node/summary.json` (a build
 artifact; the command and results are documented here). The rehearsal cleans
 up its containers, network and volumes.
 
-## 8. Cross-version rolling migration (v6→v7, spec 474)
+## 8. Cross-version rolling migration (v6→v7→v8, specs 474 and 481)
 
 PostgreSQL schema v7 adds nullable `cluster_content_objects.size_bytes`
 metadata with a `cluster_content_size_bytes` trigger that maintains the value
@@ -308,10 +324,12 @@ cross-version N→N+1 rehearsal:
    bytes, SHA-256 and bounded range reads from both nodes, and performs a final
    post-upgrade write.
 5. Starts the old v6 image against the migrated database and confirms it fails
-   closed with `database schema version 7 is newer than supported version 6`.
-   Restarting an old image after v7 is applied is therefore not supported;
+   closed with `database schema version 8 is newer than supported version 6`.
+   Restarting an old image after v7/v8 is applied is therefore not supported;
    replace old nodes with the new image instead of restarting them on the
-   migrated database.
+   migrated database. The current script asserts schema version 8 (v7 adds the
+   content-size trigger and v8 adds durable publication identities, spec 481)
+   while still exercising the v6→v7 content migration.
 
 The rehearsal writes `target/rolling-migration/summary.json` and node/guard
 logs, removes its containers, network, temporary worktree and built images on

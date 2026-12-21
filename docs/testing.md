@@ -99,7 +99,7 @@ flowchart TD
 | `tests/visual_matrix.rs` | 6 | headless layout, locale/scale, overlay resize, Escape focus, save failure and deep-tree regressions |
 | `tests/postgres_store.rs` | opt-in | PostgreSQL workspace/collab/auth round-trip |
 | `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit and health |
-| `tests/multi_node_postgres.rs` | opt-in | PostgreSQL shared lease/worker/event/content adapters, two-node REST/CRDT/media/restart flow and v6→v7 content compatibility |
+| `tests/multi_node_postgres.rs` | opt-in | PostgreSQL fencing, snapshots, worker generations, deadlines, concurrent init, subscription reset/publication identity and v6→v7/v8 compatibility |
 | `tests/smoke.rs` | 2 | real listener: operational endpoints, authenticated v2 workspace and email worker |
 | `tests/screenshot.rs` | 3 | `ColorImage` → RGBA, PNG output |
 | `tests/integration.rs` | 1 | client → server → store end to end |
@@ -134,9 +134,12 @@ cargo check --no-default-features --features postgres,redis
 # tests and removes the containers again (needs Docker):
 pwsh -File scripts/smoke-external.ps1
 ION_OF_NOTES_POSTGRES_TEST_URL=... ION_OF_NOTES_REDIS_TEST_URL=... \
+ION_OF_NOTES_REQUIRE_POSTGRES_TESTS=1 ION_OF_NOTES_REQUIRE_REDIS_TESTS=1 \
   cargo test --no-default-features --features postgres,redis \
   --test postgres_store --test redis_limits --test multi_node_postgres \
   -- --test-threads=1
+# Without the URLs tests print explicit SKIPPED lines; with the REQUIRE flags
+# a missing URL fails instead of silently returning.
 # Independent two-node container rehearsal: PostgreSQL + Redis + shared content
 # volume, auth/pages/CRDT/media, backup/restore, outages, rolling replacement:
 pwsh -File scripts/smoke-multi-node.ps1

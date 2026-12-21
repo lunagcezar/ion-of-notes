@@ -413,6 +413,7 @@ struct Runtime {
     overloaded: bool,
     simulate_write_timeout: bool,
     cluster_mutation: std::sync::Mutex<Option<ClusterMutationIdentity>>,
+    cluster_write: std::sync::Mutex<Option<crate::cluster::ClusterWriteContext>>,
     rate_limiter: Box<dyn RateLimitPolicy>,
     login_limiter: RateLimiter,
     shared_rate_store: Option<Arc<dyn crate::store::RateLimitStore>>,
@@ -726,6 +727,7 @@ impl WorkspaceServer {
                 overloaded: false,
                 simulate_write_timeout: false,
                 cluster_mutation: std::sync::Mutex::new(None),
+                cluster_write: std::sync::Mutex::new(None),
                 rate_limiter: Box::new(RateLimiter::for_plan(Plan::Free, Duration::from_secs(60))),
                 login_limiter: RateLimiter::new(
                     DEFAULT_LOGIN_PER_CLIENT,

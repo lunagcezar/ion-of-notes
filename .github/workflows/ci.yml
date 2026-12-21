@@ -140,4 +140,6 @@ jobs:
         env:
           ION_OF_NOTES_POSTGRES_TEST_URL: postgres://postgres:postgres@localhost:5432/postgres
           ION_OF_NOTES_REDIS_TEST_URL: redis://localhost:6379
+          ION_OF_NOTES_REQUIRE_POSTGRES_TESTS: "1"
+          ION_OF_NOTES_REQUIRE_REDIS_TESTS: "1"
         run: cargo test --locked --no-default-features --features postgres,redis --test postgres_store --test redis_limits --test multi_node_postgres -- --test-threads=1

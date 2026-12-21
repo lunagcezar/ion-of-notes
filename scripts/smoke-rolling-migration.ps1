@@ -330,7 +330,7 @@ try {
     # continues serving.
     Replace-Node $nodeB "node-b" $portB $NextImage
     Wait-HttpOk "$baseB/ready" $TimeoutSec | Out-Null
-    Assert-SchemaVersion 7
+    Assert-SchemaVersion 8
     $columnCount = [int](Get-DbScalar "SELECT COUNT(*) FROM information_schema.columns WHERE table_name='cluster_content_objects' AND column_name='size_bytes'")
     if ($columnCount -ne 1) { Fail "schema v7 size_bytes column missing" }
     $triggerCount = [int](Get-DbScalar "SELECT COUNT(*) FROM pg_trigger WHERE tgname='cluster_content_size_bytes' AND NOT tgisinternal")
@@ -389,7 +389,7 @@ try {
     # Stage 2: replace old node A with the v7 image.
     Replace-Node $nodeA "node-a" $portA $NextImage
     Wait-HttpOk "$baseA/ready" $TimeoutSec | Out-Null
-    Assert-SchemaVersion 7
+    Assert-SchemaVersion 8
     Assert-PageTitle $baseA $token $pageId "Written by v7 node during mixed"
     Assert-PageTitle $baseB $token $pageId "Written by v7 node during mixed"
     Assert-Video $baseA $token $oldMediaId $oldVideo "upgraded A legacy media"
@@ -427,7 +427,7 @@ try {
     if ($state -ne "exited") { Fail "old v6 image did not exit against schema v7" }
     $oldGuardExit = [int](& docker inspect -f "{{.State.ExitCode}}" $oldGuard)
     $oldGuardLogs = (& docker logs $oldGuard 2>&1 | Out-String)
-    if ($oldGuardExit -eq 0 -or $oldGuardLogs -notmatch "database schema version 7 is newer than supported version 6") {
+    if ($oldGuardExit -eq 0 -or $oldGuardLogs -notmatch "database schema version 8 is newer than supported version 6") {
         Fail "old v6 image compatibility guard failed: exit $oldGuardExit logs $oldGuardLogs"
     }
     Note "old-image-rejects-v7" "v6 image refused migrated schema: $($oldGuardLogs.Trim() -replace '\s+', ' ')"
@@ -450,7 +450,7 @@ try {
         postgres_version = $pgVersion
         redis_version = $redisVersion
         schema_before = 6
-        schema_after = 7
+        schema_after = 8
         page_id = $pageId
         legacy_media_id = $oldMediaId
         legacy_media_sha256 = $oldHash
