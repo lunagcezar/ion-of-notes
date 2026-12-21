@@ -70,7 +70,10 @@ After version, token, rate-limit and capability checks:
 `page_id`; `POST /api/v2/crdt/update` requires `UpdateContent` and write access
 before the document is read or merged. The same capability and page-access
 checks run for WebSocket `crdt_sync` and `crdt_update` messages, so a Guest with
-an explicit Edit share still cannot write over either transport (spec-446). The connection backlog and live change/CRDT messages are dropped when
+an explicit Edit share still cannot write over either transport (spec-446).
+Existing WebSocket sessions re-resolve their connection on every message and
+event visibility check, so role demotions and cluster access reloads refresh
+capabilities without requiring a reconnect (spec-452). The connection backlog and live change/CRDT messages are dropped when
 they belong to a page the connection cannot read. Workspace-level change markers
 (`*`, `__workspace__`, resource markers) are owner-only.
 

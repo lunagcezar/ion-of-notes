@@ -101,7 +101,7 @@ pub(super) async fn ws_handler(
 async fn websocket_session(
     mut socket: WebSocket,
     server: Arc<Mutex<WorkspaceServer>>,
-    connection: Connection,
+    mut connection: Connection,
     hub: RealtimeHub,
     backlog: Vec<Change>,
     seq: u64,
@@ -143,7 +143,7 @@ async fn websocket_session(
         tokio::select! {
             event = receiver.recv() => match event {
                 Ok(message) => {
-                    if !session_is_current(&server, &connection.token) {
+                    if !refresh_connection(&server, &mut connection) {
                         break;
                     }
                     let Some(message) = message_visible(&server, &connection, message).await else {
@@ -169,7 +169,7 @@ async fn websocket_session(
                 Err(_) => break,
                 Ok(incoming) => match incoming {
                 Some(Ok(Message::Text(text))) => {
-                    if !session_is_current(&server, &connection.token) {
+                    if !refresh_connection(&server, &mut connection) {
                         break;
                     }
                     if !budget.allow(std::time::Instant::now()) {
@@ -258,10 +258,11 @@ async fn websocket_session(
     server.lock_or_log().publish_presence_left(&session_id);
 }
 
-/// Pull cross-node auth events before resolving a socket token so a session
-/// revoked on another node closes the connection instead of serving stale
-/// authorization. Event-bus failures fail closed.
-fn session_is_current(server: &Arc<Mutex<WorkspaceServer>>, token: &str) -> bool {
+/// Pull cross-node events/state and re-resolve this socket's connection so
+/// capability changes (for example Member demoted to Guest) and revocations
+/// apply to existing sockets immediately. Event-bus failures fail closed.
+fn refresh_connection(server: &Arc<Mutex<WorkspaceServer>>, connection: &mut Connection) -> bool {
+    let token = connection.token.clone();
     let mut guard = server.lock_or_log();
     if guard.has_cluster()
         && guard
@@ -271,7 +272,11 @@ fn session_is_current(server: &Arc<Mutex<WorkspaceServer>>, token: &str) -> bool
     {
         return false;
     }
-    guard.connection_for_token(token).is_some()
+    let Some(current) = guard.connection_for_token(&token) else {
+        return false;
+    };
+    *connection = current;
+    true
 }
 
 async fn send_json(socket: &mut WebSocket, message: &ServerMessage) -> bool {

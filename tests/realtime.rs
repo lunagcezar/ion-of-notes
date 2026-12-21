@@ -314,6 +314,165 @@ async fn guest_with_edit_share_cannot_write_over_websocket_or_http() {
     handle.abort();
 }
 
+#[tokio::test]
+async fn demoted_member_existing_socket_loses_crdt_update_capability() {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD as BASE64;
+    use ion_of_notes::auth::{Account, AuthStore, MemoryAuthStore, hash_password};
+    use ion_of_notes::collab::{Access, CollabState, Member, Role, Share};
+    use ion_of_notes::model::now_iso;
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Envelope, RequestTransport};
+    use ion_of_notes::store::{NoCollabStore, NoStore};
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+
+    fn login(server: &mut WorkspaceServer, email: &str) -> String {
+        let body = serde_json::json!({ "email": email, "password": "secret" }).to_string();
+        let request = ApiRequest::new(Method::Post, "/api/v2/auth/login", Some(body))
+            .with_header("ion-of-notes-version", API_VERSION);
+        let response = server.handle(&request);
+        assert_eq!(response.status, 200, "{}", response.body);
+        let envelope: Envelope<ion_of_notes::auth::SessionResponse> =
+            serde_json::from_str(&response.body).expect("envelope");
+        envelope.data.expect("session").token
+    }
+
+    fn v2(token: &str, method: Method, path: &str, body: Option<String>) -> ApiRequest {
+        ApiRequest::new(method, path, body)
+            .with_header("ion-of-notes-version", API_VERSION)
+            .with_header("authorization", format!("Bearer {token}"))
+    }
+
+    let mut collab = CollabState::new();
+    collab.members.push(Member::new(
+        "m-member",
+        "Morgan Member",
+        "member@workspace.local",
+        Role::Member,
+    ));
+    collab.shares.clear();
+    collab.shares.push(Share {
+        page_id: "p-home".into(),
+        subject: "m-member".into(),
+        access: Access::Edit,
+    });
+    let store = MemoryAuthStore::default();
+    for member in &collab.members {
+        store
+            .upsert_account(&Account {
+                id: format!("account-{}", member.id),
+                member_id: member.id.clone(),
+                email: member.email.to_lowercase(),
+                password_hash: hash_password("secret").expect("hash"),
+                created_at: now_iso(),
+            })
+            .expect("account");
+    }
+    let mut server =
+        WorkspaceServer::with_stores_and_auth(workspace(), collab, NoStore, NoCollabStore, store);
+    let owner = login(&mut server, "owner@workspace.local");
+    let member = login(&mut server, "member@workspace.local");
+    let block_id = server.workspace.page("p-home").unwrap().blocks[0]
+        .id
+        .clone();
+    let server = Arc::new(Mutex::new(server));
+    let (base, workspace_id, handle) = start_shared(Arc::clone(&server)).await;
+
+    let mut request = format!("{base}/ws/workspace/{workspace_id}")
+        .into_client_request()
+        .expect("ws request");
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {member}")).expect("header"),
+    );
+    let (mut socket, _) = connect_async(request).await.expect("connect");
+    assert!(matches!(
+        next_message(&mut socket).await,
+        ServerMessage::Ready { .. }
+    ));
+    socket
+        .send(Message::Text(
+            serde_json::to_string(&ClientMessage::CrdtSync {
+                page_id: "p-home".into(),
+                state_vector: None,
+            })
+            .unwrap()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    let seed = loop {
+        if let ServerMessage::CrdtSync { update, .. } = next_message(&mut socket).await {
+            break BASE64.decode(update).expect("seed");
+        }
+    };
+    let doc = Doc::new();
+    {
+        let mut txn = doc.transact_mut();
+        txn.apply_update(Update::decode_v1(&seed).expect("seed update"))
+            .expect("apply seed");
+    }
+    let length = doc
+        .get_or_insert_text(format!("block:{block_id}"))
+        .get_string(&doc.transact())
+        .len();
+    let update = {
+        let block = doc.get_or_insert_text(format!("block:{block_id}"));
+        let mut txn = doc.transact_mut();
+        block.insert(&mut txn, length as u32, " demoted");
+        txn.encode_diff_v1(&StateVector::default())
+    };
+
+    let demote = server.lock().unwrap().handle(&v2(
+        &owner,
+        Method::Patch,
+        "/api/v2/members/m-member",
+        Some(serde_json::json!({ "role": "Guest" }).to_string()),
+    ));
+    assert_eq!(demote.status, 200, "{}", demote.body);
+
+    socket
+        .send(Message::Text(
+            serde_json::to_string(&ClientMessage::CrdtUpdate {
+                page_id: "p-home".into(),
+                update: BASE64.encode(&update),
+            })
+            .unwrap()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    let rejected = loop {
+        match next_message(&mut socket).await {
+            ServerMessage::Error { code, message } => break (code, message),
+            ServerMessage::CrdtUpdate { .. } => panic!("demoted guest write must be rejected"),
+            _ => {}
+        }
+    };
+    assert_eq!(rejected.0, "crdt_error");
+    assert!(
+        rejected.1.contains("update content capability"),
+        "{}",
+        rejected.1
+    );
+    let page = server
+        .lock()
+        .unwrap()
+        .workspace
+        .page("p-home")
+        .unwrap()
+        .clone();
+    assert!(!page.blocks[0].text.ends_with(" demoted"));
+    let http = server.lock().unwrap().handle(&v2(
+        &member,
+        Method::Patch,
+        "/api/v2/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(http.status, 403, "{}", http.body);
+    handle.abort();
+}
+
 #[test]
 fn hub_broadcasts_changes_and_presence() {
     let hub = RealtimeHub::new(16);
