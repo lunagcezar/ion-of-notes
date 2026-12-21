@@ -696,14 +696,17 @@ deployment modes, timed workspace revision leases with shared-store reload,
 workspace-scoped content storage, a sequenced cluster event bus with resume and
 presence expiry, generation-fenced worker leases and cross-node session/access
 invalidation. Production shared adapters in `src/cluster/postgres.rs`
-(spec-472) implement all four coordination ports on PostgreSQL schema v6, and
+(spec-472) implement all four coordination ports on PostgreSQL schema v10
+(shared leases/events/content, durable publication identities with v9 legacy
+backfill and v10 retention timestamps), and
 `app::serve` wires them with Redis shared limits for
 `multi-node-self-hosted`; an optional shared directory
 (`ION_OF_NOTES_SHARED_CONTENT_DIR`) provides filesystem content storage. The
 in-process two-node harness and opt-in PostgreSQL adapter tests verify the
 contracts; `scripts/smoke-multi-node.ps1` verifies the deployed two-container
-scenario and `scripts/smoke-rolling-migration.ps1` verifies cross-version v6→v7
-rolling migration and the v7 content-size migration. See
+scenario and `scripts/smoke-rolling-migration.ps1` verifies cross-version
+schema v6→v10 rolling migration, pending-publication recovery and content-size
+metadata. See
 [multi-node operations](../docs/multi-node.md) for configuration,
 backup/restore with shared media, failure handling and recorded readiness
 gates. The [mixed-edit example](technical-study-guide.md#8-crdt-in-depth-yrsyjs)
@@ -726,8 +729,11 @@ revisions into the accepting PostgreSQL transaction; stale or expired writers
 are fenced before any document, CRDT, outcome or publication commit. Workspace
 and collaboration reads use repeatable-read snapshots (including the combined
 `ClusterSnapshot`), worker generations persist across release, lease/worker
-expiry uses database time, and publication identities survive event-history
-retention (specs 475-483).
+expiry uses post-lock database time with deadline-bounded acquisition, expected
+revision rows are locked before validation, publication identities survive
+event-history retention within a pending-aware retry horizon, and ordinary
+page/block writes carry `ClusterWriteScope` to persist only affected rows
+(specs 475-495).
 
 `cluster/publication` owns ordered delivery and acknowledgment of transient
 and durable publications. `cluster/consumption` tracks the applied sequence

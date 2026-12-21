@@ -44,6 +44,8 @@ ION_OF_NOTES_REDIS_URL=redis://redis:6379
 ION_OF_NOTES_SHARED_CONTENT_DIR=/shared-content
 # Optional workspace lease lifetime (1000-300000 ms, default 60000).
 ION_OF_NOTES_CLUSTER_LEASE_TTL_MS=60000
+# Optional durable publication identity retry horizon (ms, default 7 days).
+ION_OF_NOTES_CLUSTER_PUBLICATION_RETENTION_MS=604800000
 ```
 
 Each node must have its own writable `ION_OF_NOTES_DATA_DIR` for local staging
@@ -77,7 +79,19 @@ harness.
   collaboration state, CRDT generations, mutation outcomes or publications
   (spec 475). Workspace and collaboration snapshots load in one repeatable-read
   transaction via `ClusterSnapshot`, and clustered state reloads both together
-  (spec 476).
+  (spec 476). Expected-revision validation locks the authoritative workspace
+  and collaboration rows in fixed order before comparing revisions so
+  concurrent writes sharing one valid lease cannot both commit (spec 487).
+  Startup seeding is serialized under an advisory lock in a short transaction,
+  then existing documents are read through a fresh repeatable-read snapshot so
+  startup racing active writers returns one committed pair (spec 486). Ordinary
+  page and block edits carry an explicit `ClusterWriteScope` so only affected
+  rows are read/serialized; structural replace/import/move paths keep the full
+  snapshot path (spec 493). Acquisition bounds pool checkout, connection
+  creation, advisory locks, row locks, statements, commit and cleanup with the
+  caller deadline and evaluates expiry with post-lock database time (specs
+  488, 490). Worker claim/renew also read database time after locking the
+  ownership row (spec 489).
 - `ContentStore`: workspace-scoped upload bodies (`put`, `get`, `len`,
   `delete`, `list`, bounded `read_range`). Multi-node mode uses either the
   PostgreSQL `cluster_content_objects` table or a shared directory configured
@@ -108,8 +122,15 @@ harness.
   authoritative previous document, remote events reload shared state, and reset
   recovery reloads the stored generation instead of independently rebuilding
   divergent histories. The local realtime hub is fed from the bus by the
-  bridge. PostgreSQL stores sequences in `cluster_event_sequences` and retained
-  envelopes in `cluster_events`.
+  bridge. PostgreSQL stores sequences in `cluster_event_sequences`, retained
+  envelopes in `cluster_events`, and durable publication identities in
+  `cluster_event_publications`. Schema v9 backfills identities for retained
+  legacy events; the publisher also discovers retained legacy rows written by
+  an older node after migration (spec 485). Unacknowledged legacy pending rows
+  with an already-evicted event republish once under the same publication ID.
+  Identities are pruned lazily beyond the configured retry horizon (default
+  7 days) while any identity referenced by `cluster_publications` is retained
+  (spec 494, ADR-026).
 - `WorkerCoordinator`: expiring generation-fenced job leases (`claim`, `renew`,
   `release`, `owner`) stored in `cluster_worker_leases`. The webhook worker
   claims `webhooks:<workspace>` before flushing/sending and renews before
@@ -128,12 +149,14 @@ harness.
   surface history gaps as `ResetRequired`, and durable publication identities
   survive event retention eviction.
 
-Schema migrations through v8 in `src/store/postgres.rs` create shared lease,
-event and content tables plus durable publication identities and content-size
-metadata.
-Lease/worker expiry uses PostgreSQL clock time and the acquisition deadline
-covers pool checkout and advisory-lock attempts; worker generations persist
-across release. The schema version guard rejects databases newer than the
+Schema migrations through v10 in `src/store/postgres.rs` create shared lease,
+event and content tables, content-size metadata (v7), durable publication
+identities (v8), legacy identity backfill (v9) and identity timestamp metadata
+(v10). Lease/worker expiry uses PostgreSQL clock time; acquisition deadlines
+cover pool checkout, connection creation, advisory tries, row locks, statements,
+commit and cleanup; worker generations persist across release; publication
+identities are retained for the configured retry horizon while pending rows
+stay protected. The schema version guard rejects databases newer than the
 supported version.
 
 ## 3. Session, authorization and realtime consistency
@@ -199,14 +222,14 @@ are operationally verified for two nodes by `scripts/smoke-multi-node.ps1`
 | Implemented | Complete | `src/cluster/*`, `src/cluster/postgres.rs`, server wiring/bridge/worker fencing, startup composition |
 | Integration verified | Complete | `tests/cluster.rs` deterministic two-node harness; `tests/multi_node_postgres.rs` real PostgreSQL adapters and two-node server flow |
 | Runtime verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): independent containers, PostgreSQL 16.16, Redis 7.4.12, shared content volume, cross-node auth/pages/CRDT/media |
-| Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore with second backup, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; cross-version v6→v7 rolling migration rehearsal passed with `scripts/smoke-rolling-migration.ps1` (spec 474) |
+| Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore with second backup, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; rolling migration rehearsal `scripts/smoke-rolling-migration.ps1` (2026-12-21, specs 474/496): schema 6→10, mixed-version writes/media/CRDT, retained legacy and post-migration pending publication recovery, old-image guard |
 
 Residual verification limitations: Android physical-device, IME and
 accessibility checks remain pending separately. The cross-version rehearsal
-verified the PostgreSQL v6→v7 schema migration and mixed-version writes; the
-older v6 image refuses to restart after v7 is applied, so the documented
-migration order (section 8) replaces old nodes without restarting the previous
-image against the migrated database.
+verified the PostgreSQL schema v6→v10 migration and mixed-version writes; the
+older v6 image refuses to restart after the current schema is applied, so the
+documented migration order (section 8) replaces old nodes without restarting
+the previous image against the migrated database.
 
 ## 7. Independent multi-node operational verification plan (spec 470)
 
@@ -290,48 +313,62 @@ following scenario results:
 | Injected malformed CRDT event reset recovery | Passed |
 | PostgreSQL outage API/readiness 503 and pooled recovery | Passed |
 | Rolling node B then node A replacement | Passed (same schema version) |
-| Cross-version v6→v7 rolling migration (`scripts/smoke-rolling-migration.ps1`) | Passed (spec 474; mixed v6/v7 nodes, legacy and v7 content, old-image guard) |
+| Cross-version rolling migration (`scripts/smoke-rolling-migration.ps1`) | Passed (specs 474, 496; schema 6→10, mixed old/current nodes, legacy and current-schema content, retained and post-migration pending publication recovery, old-image guard) |
 
 The verification date, image digest, versions, workspace/page/media ids and
 content SHA-256 are recorded in `target/multi-node/summary.json` (a build
 artifact; the command and results are documented here). The rehearsal cleans
 up its containers, network and volumes.
 
-## 8. Cross-version rolling migration (v6→v7→v8, specs 474 and 481)
+## 8. Cross-version rolling migration (v6→v10, specs 474, 481, 494 and 496)
 
 PostgreSQL schema v7 adds nullable `cluster_content_objects.size_bytes`
 metadata with a `cluster_content_size_bytes` trigger that maintains the value
-on every insert or byte update. The migration is metadata-only (no table
-rewrite or backfill): pre-migration rows keep `NULL` and v7 length queries fall
-back to `octet_length(bytes)::bigint`, while v6 nodes that insert or update
-only the original columns keep the trigger-maintained value automatically.
-v6 length queries continue to use `octet_length(bytes)` on rows written by v7.
+on every insert or byte update. That migration is metadata-only (no table
+rewrite or backfill): pre-migration rows keep `NULL` and current length queries
+fall back to `octet_length(bytes)::bigint`, while old-schema nodes that insert
+or update only original columns keep the trigger-maintained value
+automatically. Schema v8 adds `cluster_event_publications`; v9 backfills
+identities for retained legacy events; v10 adds `recorded_at_ms` for the
+bounded identity retention policy (ADR-026). Legacy pending publications whose
+event row survives migration are acknowledged without a new sequence, and
+events written by an older node after migration are discovered and registered
+at retry time.
 
-`pwsh -File scripts/smoke-rolling-migration.ps1` runs the independent
-cross-version N→N+1 rehearsal:
+`pwsh -File scripts/smoke-rolling-migration.ps1` derives the previous/current
+schema versions from the source migration runner and runs the independent
+rolling rehearsal:
 
 1. Builds the previous v6 image from git revision `b3c920e` in a detached
-   temporary worktree and the next v7 image from the current tree.
+   temporary worktree and the current image from the current tree.
 2. Starts two v6 nodes on PostgreSQL 16 and Redis 7 using the PostgreSQL
-   content store (so schema v7 content rows are exercised); creates a page,
-   uploads 512 KiB media read by both nodes, and verifies v6 CRDT convergence.
-3. Replaces node B with the v7 image. The new node applies schema v7; the
-   still-running v6 node A continues serving. It verifies the migrated schema
-   version, column/trigger presence and untouched legacy row, then checks mixed
-   v6→v7 and v7→v6 page writes, media uploads/range reads in both directions,
-   trigger-populated metadata and mixed-version CRDT convergence.
-4. Replaces node A with the v7 image, verifies all three media objects by full
+   content store; creates a page, uploads 512 KiB media read by both nodes, and
+   verifies v6 CRDT convergence.
+3. Seeds a retained legacy event and matching pending publication row while
+   old nodes run (simulating an interrupted acknowledgement before upgrade).
+4. Replaces node B with the current image. It verifies the migrated schema
+   version, size metadata column/trigger and untouched legacy row, backfilled
+   publication identity, then issues an authenticated request that
+   acknowledges the legacy pending row without duplicating the event or
+   advancing the sequence. It also inserts a retained publication row as an
+   old node would after migration and verifies the new node discovers it at
+   the original sequence through HTTP. Mixed old/current page writes, media
+   uploads/range reads and CRDT convergence are then exercised.
+5. Replaces node A with the current image, verifies all media objects by full
    bytes, SHA-256 and bounded range reads from both nodes, and performs a final
    post-upgrade write.
-5. Starts the old v6 image against the migrated database and confirms it fails
-   closed with `database schema version 8 is newer than supported version 6`.
-   Restarting an old image after v7/v8 is applied is therefore not supported;
-   replace old nodes with the new image instead of restarting them on the
-   migrated database. The current script asserts schema version 8 (v7 adds the
-   content-size trigger and v8 adds durable publication identities, spec 481)
-   while still exercising the v6→v7 content migration.
+6. Starts the old v6 image against the migrated database and confirms it fails
+   closed with `database schema version 10 is newer than supported version 6`.
+   Restarting an old image after a newer schema is applied is therefore not
+   supported; replace old nodes with the new image instead of restarting them
+   on the migrated database.
 
-The rehearsal writes `target/rolling-migration/summary.json` and node/guard
-logs, removes its containers, network, temporary worktree and built images on
-exit, and is opt-in because it builds a previous git revision and the current
-server image with Docker. Recorded result (2026-12-21, spec 474): **passed**.
+The rehearsal writes `target/rolling-migration/summary.json` with derived
+schema labels, publication sequences and node/guard logs, removes its
+containers, network, temporary worktree and built images on exit, and is
+opt-in because it builds a previous git revision and the current server image
+with Docker. Recorded result (2026-12-21, commit `161390a`, spec 496, clean
+working tree): **passed** (schema 6→10; scenario
+`legacy-pending-publication-recovery` recovered at sequence 4,
+`late-legacy-publication-recovery` at sequence 5; artifact ignored under
+`target/rolling-migration/`).

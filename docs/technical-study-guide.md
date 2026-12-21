@@ -923,6 +923,100 @@ documented replacement order.
 - Exercise: force a lease to expire while a writer is blocked on a row lock,
   then prove the final stored data contains exactly the acknowledged writes.
 
+## 17. Combined-guarantee lessons (fourteenth review)
+
+### 17.1 Migration must resume unfinished operations
+
+A schema migration is not complete just because new tables exist. Initialize
+the previous schema with outstanding work (a retained event plus an
+unacknowledged publication row) and verify the new version resumes it without
+duplicating events or consuming a sequence; also simulate a previous-version
+node publishing *after* the new schema is installed. Compare
+`src/store/postgres.rs` schema v9/v10 migrations,
+`PostgresSharedAdapters::publish_envelope` retained-event discovery, and the
+HTTP rehearsal in `scripts/smoke-rolling-migration.ps1` (specs 485, 496).
+
+### 17.2 Two isolation boundaries are not one
+
+A startup advisory lock serialized empty-database initialization, but reading
+existing workspace metadata and pages in one READ COMMITTED transaction could
+still mix commits. Separate the lock-holding seed transaction from a fresh
+repeatable-read snapshot transaction so the snapshot is established after any
+initialization wait. Compare `initialize_or_load_snapshot` and the
+blocked-writer active-mutation test (spec 486).
+
+### 17.3 A valid lease does not make revision checks atomic
+
+Fencing proves ownership; it does not serialize two operations using the same
+valid owner token. Lock the authoritative workspace and collaboration rows in
+fixed order before comparing expected revisions so a waiting writer observes
+the winner's commit and is rejected. Compare `validate_cluster_write_start`
+and the same-lease concurrent write test (spec 487).
+
+### 17.4 Read authoritative time after blocking, not before
+
+Database `clock_timestamp()` is authoritative only if evaluated after the row
+lock wait. Lease acquisition, worker renewal and claim all moved time reads
+after `FOR UPDATE`; a timestamp captured before a block can calculate an
+already-expired TTL or revive expired ownership. Compare the post-lock lease and
+worker tests (specs 488-489).
+
+### 17.5 Success and timely completion are separate assertions
+
+A correct result returned after four times the caller's timeout still violates
+the timeout contract. Apply the monotonic deadline as transaction-local
+`lock_timeout` and `statement_timeout`, pass remaining budget to pool
+connection creation, bound cleanup, and test both elapsed time and the returned
+state. Compare `apply_acquire_deadline`, `Pool::with_deadline_factory` and the
+row-lock timeout test (spec 490).
+
+### 17.6 Controlled interleavings beat scheduler assumptions
+
+Remote departure tests advanced egui time by 0.5 s per rendered frame, so fast
+frame loops hit a 30 s deadline before real HTTP completed. Advance simulated
+time explicitly, separate rendering from time, hold network gates, and expose
+a `DeparturePendingReason` derived from the existing readiness checks. For
+event subscriptions, start from an explicit known cursor to create a
+deterministic retained-history gap. Compare `tests/remote.rs` (spec 491) and
+`PostgresSharedAdapters::subscribe_from` in spec 492.
+
+### 17.7 Identity retention needs a pending-aware contract
+
+Bounding durable publication deduplication by event retention or deleting
+identities by age alone can reintroduce duplicate/lost ambiguity. Store
+identities separately with timestamps, prune lazily while protecting any
+identity with a pending publication row, bound in-memory maps by time and
+count, and document the retry horizon (ADR-026, spec 494).
+
+### 17.8 Measure before changing structural persistence
+
+Scoped page/block writes keep normal edits proportional to affected rows, but
+full structural replacements still scan and serialize the workspace. The
+opt-in PostgreSQL matrix measures WAL, database growth, heap blocks, scans, row
+changes, allocation and latency across small through very-large fixtures so any
+future `WorkspaceChanges` contract has a baseline. Compare
+`tests/postgres_perf.rs` and `docs/performance-roadmap.md` (specs 493, 495).
+
+### Where to read and practice
+
+- [`src/store/postgres.rs`](../src/store/postgres.rs) (`initialize_or_load_snapshot`,
+  schema migrations, scoped writers), [`src/cluster/postgres.rs`](../src/cluster/postgres.rs)
+  (publish discovery/retention, post-lock time, deadlines), [`src/cluster/mod.rs`](../src/cluster/mod.rs)
+  (`ClusterWriteScope`), [`src/store.rs`](../src/store.rs) (scoped store port).
+- [`tests/multi_node_postgres.rs`](../tests/multi_node_postgres.rs) — legacy
+  publication recovery, active-writer initialization, same-lease races,
+  post-lock lease/worker time, row-lock timeout, deterministic subscription
+  reset, retention pruning and scoped writes.
+- [`tests/remote.rs`](../tests/remote.rs) — explicit clock and pending-reason
+  departure tests; [`tests/postgres_perf.rs`](../tests/postgres_perf.rs) —
+  amplification matrix.
+- [distributed-systems-correctness skill](../.agents/skills/distributed-systems-correctness/SKILL.md),
+  [ADR-026](adr-026-publication-identity-retention.md) and
+  [review ledger](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12).
+- Exercise: insert a pending publication with a retained event, upgrade the
+  schema, then verify an ordinary HTTP request acknowledges it without
+  changing `last_seq`; repeat with a row-lock wait longer than a lease TTL.
+
 ## 15. Quick file map
 
 | Question | Start here |
@@ -930,7 +1024,7 @@ documented replacement order.
 | How are client calls abstracted? | [`src/client/mod.rs`](../src/client/mod.rs), [`src/server.rs`](../src/server.rs) |
 | How do I recover uploads as well as SQLite data? | [Bundle publication](../src/ops/workspace_bundle.rs), [restore tests](../tests/release.rs), [operator commands](deployment.md) |
 | How does a desktop session remember its token? | [Session metadata](../src/remote/session.rs), [native and fallback stores](../src/credential_store.rs) |
-| Where are active risks recorded? | [Review ledger](review-response.md#twelfth-review), [multi-node readiness](multi-node.md) |
+| Where are active risks recorded? | [Review ledger](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12), [multi-node readiness](multi-node.md) |
 | How is persistence injected? | [`src/app.rs`](../src/app.rs), [`src/store.rs`](../src/store.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs) |
 | How does the server handle HTTP? | [`src/server/web/`](../src/server/web/mod.rs), [`src/server/routes/`](../src/server/routes.rs) |
 | How does CRDT sync work? | [`src/server/crdt.rs`](../src/server/crdt.rs), [`src/ui/crdt.rs`](../src/ui/crdt.rs), [`tests/crdt.rs`](../tests/crdt.rs) |

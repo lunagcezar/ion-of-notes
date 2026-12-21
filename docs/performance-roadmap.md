@@ -549,3 +549,38 @@ These are dev-profile observations, not release budgets. The 5,000-block page do
 
 Allocation scales with the requested slice rather than the complete object. The deterministic lock-release/contention fixture lives in `tests/web.rs` (`media_video_range_reads_are_bounded_and_release_the_server_lock`): a blocked range read does not prevent a concurrent authenticated workspace request from completing.
 
+
+## 14. PostgreSQL write/read amplification matrix (spec 495)
+
+`tests/postgres_perf.rs` (opt-in with `ION_OF_NOTES_POSTGRES_PERF=1`, a
+disposable `ION_OF_NOTES_POSTGRES_TEST_URL` and
+`ION_OF_NOTES_REQUIRE_POSTGRES_TESTS=1`) measures scoped page-title edits,
+scoped block edits, full workspace replacement and coherent snapshot reads
+across 10/100/1,000/5,000-page fixtures plus a collaboration-heavy case. Each
+operation reports latency, allocator bytes, WAL bytes, database-size delta,
+row inserts/updates/deletes, seq/idx scans and heap blocks.
+
+Debug-profile Windows run on 2026-12-21 against PostgreSQL 16 (spec 495):
+
+| Scenario | Operation | Duration | Alloc bytes | Heap blocks | Rows ins/upd/del |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 10p/100b | scoped_page_title | 21.81 ms | 90,980 | 20 | 1/3/0 |
+| 10p/100b | scoped_block_edit | 108.85 ms | 36,635 | 26 | 1/3/0 |
+| 10p/100b | full_workspace_replace | 44.10 ms | 603,269 | 31 | 1/3/0 |
+| 10p/100b | load_cluster_snapshot | 28.19 ms | 607,385 | 15 | 0/0/0 |
+| 100p/5,000b | scoped_page_title | 20.07 ms | 322,844 | 27 | 1/3/0 |
+| 100p/5,000b | scoped_block_edit | 28.43 ms | 36,979 | 27 | 1/3/0 |
+| 100p/5,000b | full_workspace_replace | 349.43 ms | 28,799,676 | 526 | 1/3/0 |
+| 100p/5,000b | load_cluster_snapshot | 245.21 ms | 28,837,957 | 510 | 0/0/0 |
+| 1,000p/50,000b | scoped_page_title | 21.14 ms | 314,617 | 27 | 1/3/0 |
+| 1,000p/50,000b | scoped_block_edit | 20.26 ms | 37,003 | 27 | 1/3/0 |
+| 1,000p/50,000b | full_workspace_replace | 3,134.60 ms | 280,631,852 | 5,079 | 1/3/0 |
+| 1,000p/50,000b | load_cluster_snapshot | 2,939.24 ms | 284,986,533 | 5,063 | 0/0/0 |
+
+Scoped page/block writes stay flat (~20 ms, ~37-323 KB allocation, <=27 heap
+blocks) from 100 to 50,000 blocks while full replace and snapshot read scale
+linearly to ~3 s, ~285 MB and ~5,000 heap blocks at 50,000 blocks. The
+`very_large` (5,000 pages/250,000 blocks) and `collab_heavy` (extra history)
+scenarios remain in the harness for release/CI runs. Structural
+create/delete/move/import/replace writes still use the full workspace path; a
+broader changed-set contract is the next optimization if those dominate.

@@ -1539,7 +1539,10 @@ fn write_page_scoped(
 ) -> io::Result<()> {
     let Some(index) = workspace.pages.iter().position(|page| page.id == page_id) else {
         transaction
-            .execute("DELETE FROM workspace_blocks WHERE page_id = $1", &[&page_id])
+            .execute(
+                "DELETE FROM workspace_blocks WHERE page_id = $1",
+                &[&page_id],
+            )
             .map_err(io::Error::other)?;
         transaction
             .execute("DELETE FROM workspace_pages WHERE id = $1", &[&page_id])
@@ -1582,11 +1585,11 @@ fn write_page_scoped(
         })
         .collect();
     for (id, page_id, parent_id, position, json) in desired {
-        let unchanged = existing.remove(&id).is_some_and(
-            |(old_parent, old_position, old_json)| {
+        let unchanged = existing
+            .remove(&id)
+            .is_some_and(|(old_parent, old_position, old_json)| {
                 old_parent == parent_id && old_position == position && old_json == json
-            },
-        );
+            });
         if !unchanged {
             upsert_block_row(
                 transaction,

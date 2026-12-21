@@ -59,9 +59,13 @@ that obsolete hard-coded labels are absent.
 
 - `cargo test --locked --no-default-features --test deployment rolling_migration_rehearsal_script_covers_mixed_versions`
   passed.
-- Full Docker rehearsal execution is recorded in the specification status
-  note after running `pwsh -File scripts/smoke-rolling-migration.ps1` against a
-  clean checkout (see `target/rolling-migration/summary.json` for artifact).
+- `pwsh -NoProfile -File scripts/smoke-rolling-migration.ps1 -TimeoutSec 180`
+  passed on clean commit `161390a` on 2026-12-21 with PostgreSQL 16.16 and Redis
+  7.4.12: `working_tree_dirty=false`, `schema_before=6`, `schema_after=10`,
+  legacy publication recovered at sequence 4, late previous-schema publication
+  recovered at sequence 5, old v6 image rejected schema 10, and all mixed
+  version scenarios passed. Artifact: `target/rolling-migration/summary.json`
+  plus node/guard logs (ignored build output).
 
 ## Remaining limitations
 

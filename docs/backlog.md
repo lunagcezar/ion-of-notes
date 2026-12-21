@@ -1,16 +1,24 @@
 # Backlog - ordered follow-ups
 
-For current follow-ups see the [review ledger](review-response.md#thirteenth-review).
-All thirteenth-review findings are fixed with residual follow-ups recorded in
-the ledger (publication-identity growth policy, full PostgreSQL write-amplification
-benchmark and physical Android checks). Production multi-node shared adapters,
-the independent container rehearsal, cross-version rolling migration and the
-thirteenth-review PostgreSQL fencing/snapshot fixes are complete (specs 472-484;
-see the [multi-node guide](multi-node.md)). Remaining independent verification
-is Android physical-device/IME/accessibility checks (emulator smoke, Docker
-backup/restore and the container rehearsals passed on 2026-12-21). Proposed
-numbers from reviews are provisional. Check the
-[spec index](../spec/README.md) before allocating a number.
+For current follow-ups see the
+[review ledger](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12).
+All fourteenth-review findings are fixed or measured with residual scope
+recorded in the ledger. Specs 485-498 cover legacy/mixed publication identity
+recovery (schema v9), coherent two-phase startup snapshots, same-lease
+expected-revision locking, post-lock lease/worker database time,
+deadline-bounded acquisition including row locks/connection creation, explicit
+departure clock/diagnostics, deterministic subscription reset tests, scoped
+page/block PostgreSQL writes, amplification benchmarks, bounded pending-aware
+identity retention (schema v10, ADR-026), dynamic rolling migration labels and
+rehearsal, extended skills and the fourteenth-review ledger. Remaining
+documented follow-ups are structural full-workspace write changes, a
+`very_large`/`collab_heavy` release benchmark run, and Android
+physical-device/IME/accessibility checks. Production multi-node shared
+adapters, the two-container rehearsal and the rolling migration rehearsal
+(schema 6→10, 2026-12-21) are complete (specs 472-496; see the
+[multi-node guide](multi-node.md)). Proposed numbers from reviews are
+provisional. Check the [spec index](../spec/README.md) before allocating a
+number.
 
 This file records work that is **planned but not started**. Each item becomes a
 numbered spec in `spec/` before implementation; the spec owns the Given/When/Then

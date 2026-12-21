@@ -151,8 +151,7 @@ impl PostgresSharedAdapters {
     /// Override how long durable publication identities remain retryable after
     /// acknowledgement (unless a matching pending publication still exists).
     pub fn with_publication_retention(mut self, retention: Duration) -> Self {
-        self.publication_retention_ms =
-            retention.as_millis().min(u64::MAX as u128) as u64;
+        self.publication_retention_ms = retention.as_millis().min(u64::MAX as u128) as u64;
         self
     }
 

@@ -1475,12 +1475,7 @@ impl WorkspaceServer {
     /// and persist both documents. Every mutation goes through here and reports
     /// a storage failure to the caller instead of hiding it (spec-015).
     fn write(&mut self, op: ChangeOp, page_id: &str) -> std::io::Result<()> {
-        self.commit_write(
-            op,
-            page_id,
-            None,
-            crate::cluster::ClusterWriteScope::Full,
-        )
+        self.commit_write(op, page_id, None, crate::cluster::ClusterWriteScope::Full)
     }
 
     /// Write path for a single page mutation whose only page-tree impact is
@@ -1515,13 +1510,18 @@ impl WorkspaceServer {
         scope: crate::cluster::ClusterWriteScope,
     ) -> std::io::Result<()> {
         let full_snapshot = matches!(op, ChangeOp::Replace);
-        let result = self.commit_with_persistence(op, page_id, |server| {
-            if full_snapshot {
-                server.persist()
-            } else {
-                server.schedule_persist(page_id, block_id)
-            }
-        }, scope);
+        let result = self.commit_with_persistence(
+            op,
+            page_id,
+            |server| {
+                if full_snapshot {
+                    server.persist()
+                } else {
+                    server.schedule_persist(page_id, block_id)
+                }
+            },
+            scope,
+        );
         if result.is_err() {
             self.reload_after_failure();
         }

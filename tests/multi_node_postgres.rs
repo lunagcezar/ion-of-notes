@@ -1431,7 +1431,10 @@ fn postgres_scoped_cluster_writes_update_only_target_rows() {
         .map(|row| (row.get(0), row.get(1)))
         .collect();
     assert_ne!(page_after_title["p-home"], page_times["p-home"]);
-    assert_eq!(page_after_title[&untouched_page], page_times[&untouched_page]);
+    assert_eq!(
+        page_after_title[&untouched_page],
+        page_times[&untouched_page]
+    );
     for (id, updated_at) in &block_times {
         let after: String = reader
             .query_one(
@@ -1440,7 +1443,10 @@ fn postgres_scoped_cluster_writes_update_only_target_rows() {
             )
             .unwrap()
             .get(0);
-        assert_eq!(&after, updated_at, "title-only page scope rewrote block {id}");
+        assert_eq!(
+            &after, updated_at,
+            "title-only page scope rewrote block {id}"
+        );
     }
     let loaded = store.load_workspace().unwrap().unwrap();
     assert_eq!(loaded.page("p-home").unwrap().title, "Scoped title");
@@ -1497,7 +1503,10 @@ fn postgres_scoped_cluster_writes_update_only_target_rows() {
         page_after_block["p-home"], page_after_title["p-home"],
         "block-only scope must not rewrite unchanged page row"
     );
-    assert_eq!(page_after_block[&untouched_page], page_times[&untouched_page]);
+    assert_eq!(
+        page_after_block[&untouched_page],
+        page_times[&untouched_page]
+    );
     let edited_after: String = reader
         .query_one(
             "SELECT updated_at FROM workspace_blocks WHERE id = $1",
@@ -1517,7 +1526,10 @@ fn postgres_scoped_cluster_writes_update_only_target_rows() {
             )
             .unwrap()
             .get(0);
-        assert_eq!(&after, updated_at, "block scope rewrote untouched block {id}");
+        assert_eq!(
+            &after, updated_at,
+            "block scope rewrote untouched block {id}"
+        );
     }
     let loaded = store.load_workspace().unwrap().unwrap();
     assert_eq!(
@@ -1751,7 +1763,10 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .batch_execute("DROP TABLE cluster_event_publications")
         .unwrap();
     client
-        .execute("DELETE FROM schema_migrations WHERE version IN (8, 9, 10)", &[])
+        .execute(
+            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10)",
+            &[],
+        )
         .unwrap();
     client
         .execute(
@@ -1895,11 +1910,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .execute(
             "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
              VALUES ($1, $2, $3)",
-            &[
-                &workspace_id,
-                &"late-server-publication",
-                &server_json,
-            ],
+            &[&workspace_id, &"late-server-publication", &server_json],
         )
         .unwrap();
     let late_response = node.handle(&v1(&token, Method::Get, "/api/pages", None));
@@ -2125,7 +2136,9 @@ fn postgres_publication_identity_retention_is_bounded_and_protects_pending() {
         event: access_event("node-a", id),
     };
     assert_eq!(
-        adapters.publish_record("ws-retain", &record("pending")).unwrap(),
+        adapters
+            .publish_record("ws-retain", &record("pending"))
+            .unwrap(),
         1
     );
     let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
@@ -2141,12 +2154,16 @@ fn postgres_publication_identity_retention_is_bounded_and_protects_pending() {
         )
         .unwrap();
     assert_eq!(
-        adapters.publish_record("ws-retain", &record("expired")).unwrap(),
+        adapters
+            .publish_record("ws-retain", &record("expired"))
+            .unwrap(),
         2
     );
     std::thread::sleep(Duration::from_millis(60));
     assert_eq!(
-        adapters.publish_record("ws-retain", &record("fresh")).unwrap(),
+        adapters
+            .publish_record("ws-retain", &record("fresh"))
+            .unwrap(),
         3
     );
     let identities: Vec<String> = client
@@ -2172,7 +2189,9 @@ fn postgres_publication_identity_retention_is_bounded_and_protects_pending() {
         .unwrap();
     std::thread::sleep(Duration::from_millis(60));
     assert_eq!(
-        adapters.publish_record("ws-retain", &record("fresh2")).unwrap(),
+        adapters
+            .publish_record("ws-retain", &record("fresh2"))
+            .unwrap(),
         4
     );
     let identities: Vec<String> = client

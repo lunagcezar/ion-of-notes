@@ -21,9 +21,7 @@ mod common;
 use ion_of_notes::cluster::{ClusterPublication, ClusterWriteContext, ClusterWriteScope};
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
-use ion_of_notes::store::{
-    ClusterCrdtChanges, ClusterDocumentStore, PostgresStore, SnapshotStore,
-};
+use ion_of_notes::store::{ClusterCrdtChanges, ClusterDocumentStore, PostgresStore, SnapshotStore};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
@@ -362,9 +360,7 @@ fn run_scenario(url: &str, label: &str, pages: usize, blocks: usize, heavy: bool
         Ok(())
     });
 
-    println!(
-        "scenario={label} pages={pages} blocks={total_blocks} heavy_history={heavy}"
-    );
+    println!("scenario={label} pages={pages} blocks={total_blocks} heavy_history={heavy}");
     for measurement in [page_write, block_write, full_write, read] {
         let stats = measurement.stats;
         println!(

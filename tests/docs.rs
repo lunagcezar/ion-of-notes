@@ -247,6 +247,53 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
         let spec = format!("../spec/spec-{number}-");
         assert!(line.contains(&spec), "{id} must link spec {number}: {line}");
     }
+    for (index, number) in [
+        (1, 485),
+        (2, 486),
+        (3, 487),
+        (4, 488),
+        (5, 489),
+        (6, 490),
+        (7, 491),
+        (8, 492),
+        (9, 493),
+        (10, 494),
+        (11, 496),
+        (12, 497),
+    ] {
+        let id = format!("R14-{index:02}");
+        let line = review
+            .lines()
+            .find(|line| line.trim_start().starts_with(&format!("| {id} |")))
+            .unwrap_or_else(|| panic!("review-response.md is missing {id}"));
+        let spec = format!("../spec/spec-{number}-");
+        assert!(line.contains(&spec), "{id} must link spec {number}: {line}");
+        for number in [
+            485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498,
+        ] {
+            let file = fs::read_dir(root().join("spec"))
+                .unwrap()
+                .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().to_string()))
+                .find(|name| name.starts_with(&format!("spec-{number}-")))
+                .unwrap_or_else(|| panic!("missing spec {number}"));
+            assert!(file.ends_with(".md"));
+        }
+    }
+    assert_eq!(
+        review
+            .lines()
+            .filter(|line| line.trim_start().starts_with("| R14-"))
+            .count(),
+        12,
+        "expected 12 distinct R14 ledger rows"
+    );
+    assert!(deployment.contains("ION_OF_NOTES_CLUSTER_PUBLICATION_RETENTION_MS"));
+    let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
+    assert!(testing.contains("tests/postgres_perf.rs"));
+    assert!(testing.contains("explicit clock") || testing.contains("explicit clocks"));
+    let guide = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
+    assert!(guide.contains("schema 6→10"));
+    assert!(guide.contains("legacy-pending-publication-recovery"));
 }
 
 #[test]

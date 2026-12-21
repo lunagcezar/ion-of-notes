@@ -1005,9 +1005,10 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 | `cargo build --release --no-default-features --bin ion-of-notes-server` | Build the headless server binary |
 | `cargo build --no-default-features --features postgres,redis` | Build the server with external stores |
 | `cargo test --no-default-features --features postgres,redis --test postgres_store --test redis_limits --test multi_node_postgres -- --test-threads=1` | Opt-in PostgreSQL/Redis integration tests (need URLs) |
+| `ION_OF_NOTES_POSTGRES_PERF=1 ION_OF_NOTES_POSTGRES_TEST_URL=... cargo test --no-default-features --features postgres --test postgres_perf -- --nocapture --test-threads=1` | Opt-in PostgreSQL write/read/allocation amplification matrix (optional `ION_OF_NOTES_POSTGRES_PERF_SCENARIOS=small,typical,large`) |
 | `pwsh -File scripts/smoke-external.ps1` | Starts disposable PostgreSQL/Redis containers, runs adapter tests and external image `/ready` smoke |
 | `pwsh -File scripts/smoke-multi-node.ps1` | Two-node container rehearsal: startup validation, cross-node data/CRDT/media, backup/restore, outages and rolling replacement |
-| `pwsh -File scripts/smoke-rolling-migration.ps1` | Cross-version v6→v7 rolling migration: previous image from git, mixed-version writes/media/CRDT and old-image schema guard |
+| `pwsh -File scripts/smoke-rolling-migration.ps1` | Rolling migration: derives schema versions from source (currently 6→10), builds previous/current images, exercises mixed-version writes/media/CRDT, retained/late publication recovery and old-image schema guard |
 | `cargo test --all-targets --no-default-features` | Core integration tests (337, no desktop stack) |
 | `cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot` | Desktop UI tests (87) |
 | `cargo test --all-targets`               | All default-feature tests (424; the core-only seam test is skipped) |
@@ -1169,6 +1170,28 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
 
 
 
+
+### Distributed correctness review (fourteenth review)
+
+- When an adapter claims ownership, isolation, ordering or idempotency, test
+  combinations of guarantees against the real adapter and inspect final durable
+  state, not only coordinator responses. Use
+  [`$distributed-systems-correctness`](.agents/skills/distributed-systems-correctness/SKILL.md).
+- Migration compatibility includes unfinished work: seed the previous schema
+  with pending publication rows and retained events, upgrade, and verify the
+  new node acknowledges them without a new sequence; also test a previous
+  version publishing after the new schema is installed (schemas v9/v10).
+- Evaluate ownership/expiry time after acquiring row locks, lock expected
+  revision rows before validating concurrent same-lease writes, and bound every
+  blocking acquisition stage (pool checkout, connect, advisory/row locks,
+  statements, commit, cleanup) by the caller deadline.
+- Keep test time controllable: rendering a frame must not implicitly advance
+  simulated time; use explicit known cursors, barriers and SQL locks. Expose a
+  pending-departure reason for failure diagnostics.
+- Bound publication identity storage with ADR-026's configurable 7-day default
+  horizon while protecting pending publication rows; document residual scope for
+  structural full-workspace persistence (benchmark matrix in spec 495) and
+  physical Android checks.
 
 ### Desktop lifecycle review (ADR-018)
 

@@ -11,6 +11,11 @@ not encode the Yrs operation history or client state vectors. See the
 [worked example](technical-study-guide.md#8-crdt-in-depth-yrsyjs) before
 changing replacement or restart semantics.
 
+`ClusterWriteScope` (`Full`, `MetadataOnly`, `Page(page_id)`,
+`Block { page_id, block_id }`) is a transient port hint, not persisted data;
+it selects the PostgreSQL row scope while the transaction fence and revision
+checks remain identical.
+
 ## Entity: Workspace
 
 | Field      | Type                | Description                                  |
@@ -450,11 +455,21 @@ does not rewrite existing content rows.
 PostgreSQL schema migration v8 adds `cluster_event_publications`, mapping each
 workspace/publication identity to its original event sequence independently of
 retained `cluster_events` rows, so durable publication retries remain
-idempotent after retention eviction (spec 481). `cluster_workspace_leases`
-now stores the fencing token used by the clustered write transaction and its
-expiry/revision decisions use PostgreSQL clock time; `cluster_worker_leases`
-retain released rows with empty ownership so generations are never reused
-(specs 475-478).
+idempotent after retention eviction (spec 481). Migration v9 backfills
+identities for retained legacy events and the publisher discovers retained
+rows written by older nodes; pending legacy rows whose event was evicted are
+republished once under the same publication ID (spec 485). Migration v10 adds
+`recorded_at_ms`; identities are pruned lazily beyond the configurable retry
+horizon (default 7 days) while identities referenced by `cluster_publications`
+are always protected (spec 494, ADR-026). `cluster_workspace_leases` stores the
+fencing token used by the clustered write transaction; expected workspace and
+collaboration revision rows are locked before validation, and expiry/revision
+decisions use post-lock PostgreSQL clock time. `cluster_worker_leases` retain
+released rows with empty ownership so generations are never reused and
+claim/renew read database time after locking the row (specs 475-478, 485-490,
+494). Ordinary clustered page/block edits carry `ClusterWriteScope` so only
+affected rows are read/written; full structural changes use the full snapshot
+path (spec 493).
 
 `CollabState.membership_recoveries` stores durable cross-store reconciliation
 records for membership removal, orphan account reassignment and old-session

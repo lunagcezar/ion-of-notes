@@ -114,10 +114,12 @@ The exact ids, digests and scenario log excerpts are recorded in
       independent container rehearsal.
 - [x] Update docs, spec index, changelog, review ledger and readiness evidence.
 
-Status note (2026-12-21, specs 475-484): schema v8 adds durable publication
-identities; the rehearsal script now asserts the current schema version 8
-while preserving this v6→v7 content-migration evidence. PostgreSQL write
-fencing, snapshot transactions, worker generations, lease deadlines/DB time,
-concurrent initialization, subscription resets, publication dedup retention,
-required integration gates and incremental row updates were added afterward;
-see the thirteenth-review ledger.
+Status note (2026-12-21, specs 475-498): the earlier v6→v7 rehearsal
+evidence above remains preserved. Later schema migrations v8 (durable
+publication identities), v9 (legacy backfill/runtime discovery) and v10
+(pending-aware identity retention timestamps) are covered by the dynamic
+rolling rehearsal in spec 496, which passed schema 6→10 on commit `161390a`
+with both retained and post-migration previous-schema publication recovery
+(see `target/rolling-migration/summary.json`, ignored build artifact). The
+rehearsal derives current labels from source rather than hard-coding schema
+versions.

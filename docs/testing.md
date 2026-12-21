@@ -3,10 +3,14 @@
 **Interpreting the gates.** Run `cargo test --locked --all-targets` and
 `cargo test --locked --test docs`. A passing suite covers the checked-in
 scenarios. [Review 12](review-response.md#twelfth-review) used temporary
-probes outside that suite. For mixed REST/CRDT changes, vary which peer
-opens first, replay immediately and after a delay, then check an old client
-and reload the next peer edit from the store. For manual webhook retries,
-compare the HTTP result with the stored schedule after an injected failure.
+probes outside that suite. [Review 14](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12)
+used temporary probes then added real-adapter and deterministic regressions.
+For mixed REST/CRDT changes, vary which peer opens first, replay immediately
+and after a delay, then check an old client and reload the next peer edit from
+the store. For manual webhook retries, compare the HTTP result with the stored
+schedule after an injected failure. Remote departure and PostgreSQL
+subscription tests use explicit clocks/cursors and SQL locks rather than
+sleep/thread-speed assumptions.
 
 This document explains the test strategy, the test-crate layout, the shared
 fixtures, and the red → green → refactor discipline. It is the practical
@@ -75,7 +79,7 @@ flowchart TD
 | `tests/realtime.rs` | 10 | WebSocket auth, ready/backlog/resync, live change, presence, awareness, ping, message budget |
 | `tests/crdt.rs` | 6 | Yrs convergence, structure/property/row registers, server projection, WebSocket CRDT sync |
 | `tests/ui_crdt.rs` | 8 | client Yrs diff, structure/property/row planning, empty-sync baseline, projection, convergence |
-| `tests/remote.rs` | 18 | login, remote REST/CRUD/CRDT and WebSocket change/awareness, pending awareness, remembered session privacy, platform ACL/permission, held writes and reconnects |
+| `tests/remote.rs` | 32 | login, remote REST/CRUD/CRDT and WebSocket change/awareness, pending awareness, remembered session privacy, platform ACL/permission, held writes and reconnects, explicit departure clock near/past deadline, repeated close/disconnect, pending reason diagnostics |
 | `tests/auth.rs` | 15 | Argon2id, login, logout, demo token, sessions, SQLite restart, password-file secret, invitations, password change/reset |
 | `tests/sqlite_store.rs` | 10 | workspace/collab round-trip, page/block writes, block migration, incremental history versions and legacy migration, accounts/sessions, JSON migration |
 | `tests/limits.rs` | 14 | rate/workspace budgets, size/block boundaries, block limit, 409/503/529, Retry-After |
@@ -89,7 +93,7 @@ flowchart TD
 | `tests/templates.rs` | 3 | template catalog, stable page building, purpose mapping |
 | `tests/app.rs` | 14 | composition root wiring, replace-workspace, catalog publication/retry, session ownership, restart/recovery, core-without-desktop feature seam |
 | `tests/i18n.rs` | 5 | key completeness across locales, fallback, desktop literal coverage, dynamic plural/parameter messages |
-| `tests/deployment.rs` | 13 | Dockerfile, Compose hardening, Caddy TLS, build profiles, toolchain pins, release workflow matrix, multi-node rehearsal script |
+| `tests/deployment.rs` | 15 | Dockerfile, Compose hardening, Caddy TLS, build profiles, toolchain pins, release workflow matrix, multi-node/rolling rehearsal script and required external gate wiring |
 | `tests/perf.rs` | 3 | opt-in load/serialize/search/CRDT, snapshot/retention and real save-path history benchmarks |
 | `tests/load.rs` | 1 | opt-in 8-thread read/write p50/p95 under the workspace lock |
 | `tests/docs.rs` | 1 | relative links, table columns and Mermaid fences |
@@ -99,7 +103,8 @@ flowchart TD
 | `tests/visual_matrix.rs` | 6 | headless layout, locale/scale, overlay resize, Escape focus, save failure and deep-tree regressions |
 | `tests/postgres_store.rs` | opt-in | PostgreSQL workspace/collab/auth round-trip |
 | `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit and health |
-| `tests/multi_node_postgres.rs` | opt-in | PostgreSQL fencing, snapshots, worker generations, deadlines, concurrent init, subscription reset/publication identity and v6→v7/v8 compatibility |
+| `tests/multi_node_postgres.rs` | opt-in (18) | PostgreSQL fencing, snapshots, worker generations, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, bounded identity retention, scoped page/block writes and schema v6→v10 compatibility |
+| `tests/postgres_perf.rs` | opt-in benchmark (1) | PostgreSQL amplification matrix (small/typical/large/very_large/collab_heavy): scoped page/block, full replace, snapshot read; WAL, DB growth, heap blocks, scans, row counts, allocator bytes, latency |
 | `tests/smoke.rs` | 2 | real listener: operational endpoints, authenticated v2 workspace and email worker |
 | `tests/screenshot.rs` | 3 | `ColorImage` → RGBA, PNG output |
 | `tests/integration.rs` | 1 | client → server → store end to end |
@@ -140,11 +145,17 @@ ION_OF_NOTES_REQUIRE_POSTGRES_TESTS=1 ION_OF_NOTES_REQUIRE_REDIS_TESTS=1 \
   -- --test-threads=1
 # Without the URLs tests print explicit SKIPPED lines; with the REQUIRE flags
 # a missing URL fails instead of silently returning.
+# Opt-in PostgreSQL amplification matrix (disposable database):
+ION_OF_NOTES_POSTGRES_PERF=1 ION_OF_NOTES_POSTGRES_TEST_URL=... \
+ION_OF_NOTES_REQUIRE_POSTGRES_TESTS=1 \
+ION_OF_NOTES_POSTGRES_PERF_SCENARIOS=small,typical,large \
+  cargo test --locked --no-default-features --features postgres \
+  --test postgres_perf -- --nocapture --test-threads=1
 # Independent two-node container rehearsal: PostgreSQL + Redis + shared content
 # volume, auth/pages/CRDT/media, backup/restore, outages, rolling replacement:
 pwsh -File scripts/smoke-multi-node.ps1
-# Cross-version v6->v7 rolling migration rehearsal (builds previous git
-# revision image + next image; Docker required, opt-in because of build time):
+# Cross-version rolling migration rehearsal (builds previous git revision image
+# + current image; derives schema versions/labels from source; Docker required):
 pwsh -File scripts/smoke-rolling-migration.ps1
 ```
 
@@ -154,10 +165,12 @@ tablet emulator smoke captured runtime evidence, and the independent two-node
 container rehearsal in `scripts/smoke-multi-node.ps1` passed with startup
 rejections, cross-node auth/pages/CRDT/media, two backups/restores, Redis and
 PostgreSQL outage recovery, malformed-event reset and rolling replacement
-(specs 472-473). The cross-version v6→v7 rolling migration rehearsal in
-`scripts/smoke-rolling-migration.ps1` passed with two v6 nodes migrated one at
-a time, mixed-version writes/CRDT/media and the old-image schema guard (spec
-474). Physical Android device, IME and accessibility checks remain pending.
+(specs 472-473). The rolling migration rehearsal in
+`scripts/smoke-rolling-migration.ps1` passed (spec 496, schema 6→10, commit
+`161390a`) with two v6 nodes migrated one at a time, mixed-version
+writes/CRDT/media, retained and post-migration legacy publication recovery and
+the old-image schema guard. Physical Android device, IME and accessibility
+checks remain pending.
 
 `cargo test --all-targets` runs all 595 default-feature tests with the
 `desktop` feature, but it links the window into every test binary. Prefer the

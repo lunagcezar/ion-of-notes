@@ -3673,7 +3673,10 @@ fn in_memory_publication_identities_are_bounded_by_time_and_count() {
         .with_publication_identity_limit(16);
     assert_eq!(bus.publish_record("ws-retain", &record("old")).unwrap(), 1);
     std::thread::sleep(Duration::from_millis(5));
-    assert_eq!(bus.publish_record("ws-retain", &record("trigger")).unwrap(), 2);
+    assert_eq!(
+        bus.publish_record("ws-retain", &record("trigger")).unwrap(),
+        2
+    );
     assert_eq!(
         bus.publish_record("ws-retain", &record("old")).unwrap(),
         3,
