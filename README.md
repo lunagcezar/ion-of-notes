@@ -560,11 +560,11 @@ Start with the project brief and select only the workflows that fit the target.
 
 ```sh
 cargo build
-# 587 core tests without eframe/egui/wgpu
+# 589 core tests without eframe/egui/wgpu
 cargo test --all-targets --no-default-features
 # 190 desktop UI tests with the default-on desktop feature
 cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot
-# Full default-feature suite, including visual_matrix and desktop-gated tests (828)
+# Full default-feature suite, including visual_matrix and desktop-gated tests (830)
 cargo test --all-targets
 cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --no-default-features -- -D warnings
@@ -684,8 +684,8 @@ src/
   screenshot.rs    PNG output (desktop feature)
   cli.rs           argument parsing
   i18n.rs          locale switching and plural/parameter helpers
-tests/             one integration-test crate per module (587 core tests;
-                   828 default-feature tests)
+tests/             one integration-test crate per module (589 core tests;
+                   830 default-feature tests)
 Dockerfile         multi-stage server-only image
 compose.yml        development/self-hosted server stack
 compose.prod.yml   production app + Caddy TLS + optional backup profile

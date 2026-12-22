@@ -54,7 +54,7 @@ flowchart TD
 | End-to-end | client + server + store work together | milliseconds |
 | Visual checks | headless layout/interaction matrix plus opt-in screenshot comparison | seconds, manual comparison |
 
-## 3. Test-crate map (828 default-feature tests, 587 core, 2026-12-22)
+## 3. Test-crate map (830 default-feature tests, 589 core, 2026-12-22)
 
 | File | Tests | Covers |
 | ---- | ----: | ------ |
@@ -103,8 +103,8 @@ flowchart TD
 | `tests/visual_matrix.rs` | 6 | headless layout, locale/scale, overlay resize, Escape focus, save failure and deep-tree regressions |
 | `tests/postgres_store.rs` | opt-in | PostgreSQL workspace/collab/auth round-trip |
 | `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit and health |
-| `tests/multi_node_postgres.rs` | opt-in (20) | PostgreSQL fencing, snapshots, worker generations, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, bounded identity retention with proactive sweep, scoped/structural page persistence, schema v6→v11 compatibility and collaboration history hashing |
-| `tests/postgres_perf.rs` | opt-in benchmark (2) | PostgreSQL amplification matrix (small/typical/large/very_large/collab_heavy): scoped page/block, structural page create, full replace, snapshot read; WAL, DB growth, heap blocks, scans, row counts, allocator bytes, latency; plus CRDT encode/decode and PostgreSQL hydration benchmark |
+| `tests/multi_node_postgres.rs` | opt-in (21) | PostgreSQL fencing, snapshots, worker generations, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, bounded identity retention with proactive sweep, scoped/structural page persistence, COPY bulk snapshot staging/server-side diff and schema v6→v11 compatibility and collaboration history hashing |
+| `tests/postgres_perf.rs` | opt-in benchmark (2) | PostgreSQL amplification matrix (small/typical/large/very_large/collab_heavy): scoped page/block, structural page create, full replace, snapshot read; WAL, DB growth, heap blocks, scans, row counts, allocator bytes, latency, fixture seed timing; plus corrected CRDT encode/decode and PostgreSQL hydration benchmark with exact block-count assertion |
 | `tests/smoke.rs` | 2 | real listener: operational endpoints, authenticated v2 workspace and email worker |
 | `tests/screenshot.rs` | 3 | `ColorImage` → RGBA, PNG output |
 | `tests/integration.rs` | 1 | client → server → store end to end |
@@ -113,7 +113,7 @@ flowchart TD
 Run the two feature passes:
 
 ```sh
-# 587 core tests: no eframe/egui/wgpu, no binary and no UI test crates
+# 589 core tests: no eframe/egui/wgpu, no binary and no UI test crates
 cargo test --all-targets --no-default-features
 
 # 190 desktop UI tests: the four UI crates, with the default-on desktop feature
@@ -129,7 +129,7 @@ pwsh -File scripts/quality.ps1
 # PowerShell-free equivalent (docs checks are in tests/docs.rs):
 sh scripts/quality.sh
 
-# Full default-feature suite: 828 tests including visual_matrix and
+# Full default-feature suite: 830 tests including visual_matrix and
 # desktop-gated tests
 cargo test --all-targets
 
@@ -173,10 +173,10 @@ an old-schema write actively blocked on a row lock and rolled back while its
 node was replaced, and the old-image schema guard. Physical Android device, IME and accessibility
 checks remain pending.
 
-`cargo test --all-targets` runs all 828 default-feature tests with the
+`cargo test --all-targets` runs all 830 default-feature tests with the
 `desktop` feature, but it links the window into every test binary. Prefer the
 two passes above; they are the gate used by `scripts/check-tests.ps1`
-(spec-048), covering 587 core tests plus 190 tests in the four desktop UI
+(spec-048), covering 589 core tests plus 190 tests in the four desktop UI
 crates (with `tests/visual_matrix.rs` and the other desktop-gated tests run by
 the full pass).
 

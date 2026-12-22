@@ -6,7 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::{SinkExt, StreamExt};
 use ion_of_notes::model::{
-    Block, BlockKind, PageProperty, PropertyType, PropertyValue, RichText, Workspace,
+    Block, BlockKind, Page, PageProperty, PropertyType, PropertyValue, RichText, Workspace,
 };
 use ion_of_notes::server::crdt::{BlockStructure, RowRegister};
 use ion_of_notes::server::realtime::{ClientMessage, ServerMessage};
@@ -485,6 +485,170 @@ fn remote_doc(store: &CrdtStore, workspace: &Workspace, page_id: &str) -> Doc {
     let doc = Doc::new();
     apply(&doc, &update);
     doc
+}
+
+#[test]
+fn repeated_authoritative_replacements_do_not_reencode_unchanged_page_content() {
+    use ion_of_notes::server::{ApiRequest, OWNER_TOKEN};
+    use yrs::updates::encoder::Encode;
+
+    let mut workspace = Workspace::new("crdt-delta-encoding");
+    let mut page = Page::new("p-100", "Original title", "");
+    page.blocks = (0..100)
+        .map(|index| {
+            Block::new(
+                format!("block-{index}"),
+                BlockKind::Paragraph,
+                format!("body {index}"),
+            )
+        })
+        .collect();
+    workspace.add_page(page).unwrap();
+
+    let mut server = WorkspaceServer::new(workspace);
+    let (initial, _) = server.crdt_sync("p-100", None).expect("initial sync");
+    let client = Doc::new();
+    apply(&client, &initial);
+    let initial_len = initial.len();
+    let mut lengths = vec![initial_len];
+    for revision in 0..4 {
+        let mut changed = server.workspace.page("p-100").unwrap().clone();
+        changed.title = format!("Title {revision}");
+        changed.blocks[0].text = format!("updated body {revision}");
+        let response = server.handle(
+            &ApiRequest::new(
+                Method::Patch,
+                "/api/pages/p-100",
+                Some(serde_json::to_string(&changed).unwrap()),
+            )
+            .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+        );
+        assert_eq!(response.status, 200, "{}", response.body);
+        let vector = { client.transact().state_vector().encode_v1() };
+        let (update, _) = server
+            .crdt_sync("p-100", Some(&vector))
+            .expect("returning client sync");
+        apply(&client, &update);
+        assert_eq!(
+            client
+                .get_or_insert_text("title")
+                .get_string(&client.transact()),
+            format!("Title {revision}")
+        );
+        assert_eq!(
+            client
+                .get_or_insert_text("block:block-0")
+                .get_string(&client.transact()),
+            format!("updated body {revision}")
+        );
+        let (full, _) = server.crdt_sync("p-100", None).expect("full sync");
+        lengths.push(full.len());
+    }
+    assert!(
+        lengths.last().copied().unwrap() < initial_len + 8_192,
+        "unchanged page content was re-encoded into CRDT history: {lengths:?}"
+    );
+}
+
+#[test]
+fn authoritative_replacement_converges_changed_structure_properties_and_text() {
+    use ion_of_notes::server::{ApiRequest, OWNER_TOKEN};
+    use std::collections::BTreeSet;
+    use yrs::updates::encoder::Encode;
+    use yrs::{Map, ReadTxn};
+
+    let workspace = Workspace::seed("crdt-structure-delta");
+    let mut server = WorkspaceServer::new(workspace);
+    let (initial, _) = server.crdt_sync("p-home", None).expect("initial sync");
+    let client = Doc::new();
+    apply(&client, &initial);
+    let removed = server
+        .workspace
+        .page("p-home")
+        .unwrap()
+        .blocks
+        .last()
+        .unwrap()
+        .id
+        .clone();
+
+    let mut changed = server.workspace.page("p-home").unwrap().clone();
+    changed.title = "Delta title".into();
+    changed.blocks.retain(|block| block.id != removed);
+    changed.blocks[0].text = "Updated first body".into();
+    changed.blocks.push(Block::new(
+        "added-by-replace",
+        BlockKind::Paragraph,
+        "Added body",
+    ));
+    changed.properties.insert(
+        "priority".into(),
+        PageProperty::new(
+            "priority",
+            PropertyType::RichText,
+            PropertyValue::RichText(vec![RichText::text("Urgent")]),
+        ),
+    );
+    let response = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            "/api/pages/p-home",
+            Some(serde_json::to_string(&changed).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+
+    let vector = { client.transact().state_vector().encode_v1() };
+    let (update, _) = server
+        .crdt_sync("p-home", Some(&vector))
+        .expect("returning client sync");
+    apply(&client, &update);
+    let structure_map = client.get_or_insert_map("structure");
+    let structure_keys: BTreeSet<String> = {
+        let txn = client.transact();
+        structure_map
+            .iter(&txn)
+            .map(|(key, _)| key.to_string())
+            .collect()
+    };
+    assert!(!structure_keys.contains(&removed));
+    assert!(structure_keys.contains("added-by-replace"));
+    assert_eq!(
+        client
+            .get_or_insert_text("title")
+            .get_string(&client.transact()),
+        "Delta title"
+    );
+    assert_eq!(
+        client
+            .get_or_insert_text(format!("block:{}", changed.blocks[0].id))
+            .get_string(&client.transact()),
+        "Updated first body"
+    );
+    assert_eq!(
+        client
+            .get_or_insert_text("block:added-by-replace")
+            .get_string(&client.transact()),
+        "Added body"
+    );
+    let properties_map = client.get_or_insert_map("properties");
+    let property = {
+        let txn = client.transact();
+        properties_map
+            .get(&txn, "priority")
+            .map(|value| value.to_string(&txn))
+    };
+    assert!(property.as_deref().unwrap_or("").contains("Urgent"));
+    let projected = server.workspace.page("p-home").unwrap();
+    assert_eq!(projected.title, "Delta title");
+    assert!(projected.blocks.iter().all(|block| block.id != removed));
+    assert!(
+        projected
+            .blocks
+            .iter()
+            .any(|block| block.id == "added-by-replace")
+    );
 }
 
 #[test]

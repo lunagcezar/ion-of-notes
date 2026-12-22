@@ -534,7 +534,20 @@ Spec 392 extends the same opt-in harness to record each operation's request, mut
 | Reset recovery reconstruction (100 documents) | 40.5 ms | 9,341,442 |
 | Repeated replacements p50 | 1.8 ms | first 362,811, last 500,691 |
 
-These are dev-profile observations, not release budgets. The 5,000-block page dominates because generation construction copies and serializes the full document history and block snapshots; repeated replacements grow allocation as history accumulates. Fingerprint traversal and sorting remain correctness-first; any optimization should compare against this matrix and a release host baseline.
+These are dev-profile observations, not release budgets. The 5,000-block page dominates because generation construction copies and serializes the full document history and block snapshots; repeated replacements previously grew allocation as history accumulated. Fingerprint traversal and sorting remain correctness-first; any optimization should compare against this matrix and a release host baseline.
+
+Spec 504 makes authoritative replacement delta-only (unchanged title/text/structure/properties/rows are not removed and reinserted into the new generation). Re-run on the same debug host on 2026-12-22:
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Small page | 11.4 ms / 181,710 B | 4.4 ms / 158,531 B |
+| 5,000-block page | 1,041.2 ms / 93,001,693 B | 944.4 ms / 78,483,744 B |
+| 1,000-row database page | 76.3 ms / 9,276,057 B | 71.8 ms / 8,035,209 B |
+| 100 initialized documents | 125.4 ms / 9,334,982 B | 113.7 ms / 8,305,632 B |
+| Reset recovery (100 documents) | 124.1 ms / 9,341,442 B | 114.1 ms / 8,074,902 B |
+| Repeated replacements p50 / alloc growth | 6.5 ms / 362,811 -> 501,267 B | 4.0 ms / 310,274 -> 317,970 B |
+
+Repeated authoritative replacements now stay nearly flat (7.7 KB allocation growth over 10 revisions instead of 138 KB); copying one 5,000-block generation document still costs ~0.9 s / 78 MB in debug because old Yrs state is encoded/decoded into the new document.
 
 ## 13. Media range seeking and allocation matrix (spec 469)
 
@@ -599,46 +612,65 @@ Debug-profile Windows run on 2026-12-21/22 against PostgreSQL 16 after specs 499
 
 Structural page creation/removal/restore uses copy-on-write page handles
 (`Workspace::changes_since`, `ClusterWriteScope::Pages`) so unchanged pages stay
-shared and only changed/removed page rows are persisted. Explicit full
-workspace replacement still serializes/parses all pages and remains the
-dominant residual write path.
+shared and only changed/removed page rows are persisted. Explicit full-scope
+replacement stages desired rows through COPY and diffs server-side (spec 503),
+so existing JSON no longer crosses the client connection; desired rows are
+still serialized into staging tables.
 
-Release-profile `very_large` run (5,000 pages / 250,000 blocks, spec 502,
-Windows x86_64 PostgreSQL 16, 2026-12-22):
+Original release-profile `very_large` run (spec 502, 5,000 pages / 250,000
+blocks): total 687.02 s, fixture seed ~680 s, full_workspace_replace
+1,873.09 ms / 1,405,247,002 B, load_cluster_snapshot 2,198.81 ms /
+1,458,526,141 B. Spec 503 corrected the attribution and the cost: most of the
+setup time came from the benchmark fixture's quadratic `Workspace::add_page`
+loop (rebuilding the derived index for every page), combined with row-by-row
+snapshot inserts. The fixture now assigns pages directly and calls
+`blocks_changed()` once; snapshot writes stage rows through PostgreSQL COPY,
+diff server-side without transferring existing JSON, and serialize stored
+blocks through a borrowed projection.
 
-| `very_large` operation | Duration | Alloc bytes | Heap blocks | Rows ins/upd/del |
-| --- | ---: | ---: | ---: | ---: |
-| scoped_page_title | 19.67 ms | 322,626 | 27 | 1/3/0 |
-| scoped_block_edit | 21.68 ms | 37,084 | 27 | 1/3/0 |
-| full_workspace_replace | 1,873.09 ms | 1,405,247,002 | 25,315 | 1/3/0 |
-| load_cluster_snapshot | 2,198.81 ms | 1,458,526,141 | 25,299 | 0/0/0 |
-| structural_page_create | 21.26 ms | 334,979 | 31 | 4/2/0 |
+Release-profile `very_large` after spec 503 (Windows x86_64 PostgreSQL 16,
+2026-12-22):
 
-The run took 687 s total; measured operations were ~4.1 s and the remaining
-~680 s was the out-of-measurement fixture seed (`persist_snapshots` inserts
-250,000 block rows one statement at a time). That initial/bulk seed path is a
-measured residual optimization target: batch/COPY inserts for imports and
-first snapshots should be evaluated separately from incremental mutations. The
-full replacement and snapshot read also still materialize ~1.4 GB of transient
-allocation because existing page/block JSON is loaded, serialized and reparsed
-whole; scoped and structural writes stay flat at 19-22 ms and 37-335 KB.
+| `very_large` operation | Duration | Alloc bytes | Heap blocks |
+| --- | ---: | ---: | ---: |
+| combined fixture seed | 10,852.69 ms | — | — |
+| scoped_page_title | 33.99 ms | 277,405 | 28 |
+| scoped_block_edit | 18.92 ms | 36,373 | 27 |
+| full_workspace_replace | 5,663.89 ms | 189,445,569 | 50,611 |
+| load_cluster_snapshot | 2,680.14 ms | 1,470,377,669 | 25,299 |
+| structural_page_create | 33.95 ms | 291,137 | 31 |
 
-## 15. CRDT generation encoding and hydration matrix (spec 500)
+Total test time fell from 687.02 s to 28.75 s (repeat direct-binary run 27.06
+s). Full replacement allocation fell 7.4x (1.405 GB -> 189.4 MB); the explicit
+`ClusterWriteScope::Full` wall time is still 5.7 s because all desired rows are
+serialized/staged, while normal server replacements resolve to page diffs and
+scoped/structural writes stay flat. Debug `large` (1,000p/50,000b) full
+replacement allocation fell from 280.6 MB (spec 495) to 43.5 MB.
+
+## 15. CRDT generation encoding and hydration matrix (spec 500, corrected spec 504)
 
 `ION_OF_NOTES_POSTGRES_PERF=1 ION_OF_NOTES_POSTGRES_TEST_URL=...
 ION_OF_NOTES_POSTGRES_PERF_SCENARIOS=crdt_10_pages,crdt_100_pages,crdt_large_page
 cargo test --locked --no-default-features --features postgres --test
 postgres_perf postgres_crdt_encoding_and_hydration_matrix -- --nocapture
 --test-threads=1` separates Yrs generation encoding/decoding from PostgreSQL
-document hydration. Debug-profile Windows run on 2026-12-21:
+document hydration. The original fixture accidentally started
+`workspace_fixture(pages, pages * blocks_per_page)` even though the helper's
+second argument is blocks per page, so `crdt_100_pages` measured 100 pages x
+5,000 blocks (500,000 blocks) instead of 100 x 50 and reported 403 MB state.
+Spec 504 fixes the argument and asserts the exact block count. Corrected
+debug-profile Windows run on 2026-12-22:
 
 | Scenario | Documents | Encoded bytes | Encode all | Decode all | Hydrate all | Hydrate one |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 10 pages x 10 blocks | 10 | 778,070 | 1.89 ms / 2.64 MB | 19.47 ms / 2.22 MB | 5.71 ms / 2.82 MB | 2.90 ms / 0.33 MB |
-| 100 pages x 50 blocks | 100 | 403,320,781 | 1,258.76 ms / 846.89 MB | 9,291.32 ms / 1,184.52 MB | 1,178.52 ms / 1,408.76 MB | 11.97 ms / 12.38 MB |
+| 10 pages x 10 blocks | 10 | 76,960 | 0.25 ms / 168,380 B | 1.68 ms / 251,352 B | 2.45 ms / 237,824 B | 1.37 ms / 17,461 B |
+| 100 pages x 50 blocks | 100 | 3,917,185 | 14.12 ms / 13,216,690 B | 102.66 ms / 11,236,100 B | 13.60 ms / 14,742,112 B | 1.82 ms / 163,293 B |
+| 1 page x 5,000 blocks | 1 | 4,001,707 | 10.62 ms / 8,468,902 B | 95.90 ms / 11,840,272 B | 28.25 ms / 12,383,997 B | 13.68 ms / 12,383,680 B |
 
-Generation encoding is the measured amplification source (about 4 MB encoded
-history per 50-block page); PostgreSQL `cluster_crdt_documents` hydration reads
-exactly the stored bytes with index scans and no WAL/database growth. Any
-future CRDT compaction/checkpoint design must beat this measured baseline and
-preserve authoritative replacement convergence.
+Yrs state encoding is ~0.8 KB per block (dominated by per-block Yrs operations
+plus structure JSON), not 4 MB per 50-block page; PostgreSQL
+`cluster_crdt_documents` hydration reads exactly the stored bytes with index
+scans and no WAL/database growth. Repeated authoritative replacements now
+append only changed content (spec 504), so generation history growth is bounded
+by actual edits; any future CRDT compaction/checkpoint design must beat this
+measured baseline and preserve authoritative replacement convergence.

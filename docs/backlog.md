@@ -3,7 +3,7 @@
 For current follow-ups see the
 [review ledger](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12).
 All fourteenth-review findings are fixed or measured with residual scope
-recorded in the ledger. Specs 485-502 cover legacy/mixed publication identity
+recorded in the ledger. Specs 485-504 cover legacy/mixed publication identity
 recovery (schema v9), coherent two-phase startup snapshots, same-lease
 expected-revision locking, post-lock lease/worker database time,
 deadline-bounded acquisition including row locks/connection creation, explicit
@@ -13,16 +13,16 @@ amplification benchmarks, bounded pending-aware identity retention with startup
 sweep (schema v10, ADR-026), collaboration snapshot hash caching (schema v11),
 modularized PostgreSQL adapters, dynamic rolling migration labels and
 publication/blocked-write rehearsal, extended skills and the fourteenth-review
-ledger. Remaining documented follow-ups are CRDT generation encoding size
-amplification (measured in spec 500), a broader optimization of full
-replacement when existing page/block JSON is parsed whole plus batch/COPY
-initial seeding (very_large release setup measured in spec 502), and Android
-physical-device/IME/accessibility checks. Production multi-node shared
-adapters, the two-container rehearsal and the rolling migration rehearsal
-(schema 6→11, 2026-12-22) are complete (specs 472-502; see the
-[multi-node guide](multi-node.md)). Proposed numbers from reviews are
-provisional. Check the [spec index](../spec/README.md) before allocating a
-number.
+ledger. Specs 503-504 close the PostgreSQL snapshot-staging and CRDT
+generation-delta follow-ups: bulk COPY staging with server-side row diff,
+borrowed block JSON projection, batched block upserts, corrected CRDT matrix
+fixture and delta-only generation replacement. The only remaining documented
+verification item is physical Android device/IME/accessibility testing (out
+of scope here). Production multi-node shared adapters, the two-container
+rehearsal and the rolling migration rehearsal (schema 6→11, 2026-12-22) are
+complete (specs 472-504; see the [multi-node guide](multi-node.md)). Proposed
+numbers from reviews are provisional. Check the
+[spec index](../spec/README.md) before allocating a number.
 
 This file records work that is **planned but not started**. Each item becomes a
 numbered spec in `spec/` before implementation; the spec owns the Given/When/Then

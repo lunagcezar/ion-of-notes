@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-21)
 
-- **Specs:** `spec-001` .. `spec-502` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-504` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -54,7 +54,7 @@ toolchain, release evidence and spec history stay here.
   persistent worker generations, database-clock bounded lease acquisition,
   concurrent initialization, explicit subscription resets, durable publication
   identities (schema v8), required integration gates, incremental row writes
-  and the distributed-correctness skill/ledger. Specs 485-502 address the
+  and the distributed-correctness skill/ledger. Specs 485-504 address the
   fourteenth review and its follow-ups: schema v9 legacy publication backfill and runtime
   discovery, schema v10 pending-aware bounded publication identity retention
   (ADR-026), two-phase coherent startup snapshots, same-lease expected-revision
@@ -68,7 +68,10 @@ toolchain, release evidence and spec history stay here.
   collaboration snapshot hashing (schema v11) and modularized PostgreSQL
   adapters, shared interleaving fixtures, CRDT encoding/hydration and full
   amplification measurements including the release `very_large` matrix, and a
-  rolling rehearsal with actively blocked old-schema writes.
+  rolling rehearsal with actively blocked old-schema writes. Specs 503-504 add
+  PostgreSQL COPY snapshot staging/server-side row diff, borrowed block JSON
+  projections, batched block upserts, a corrected CRDT benchmark fixture and
+  delta-only CRDT authoritative replacement.
   Specs 347-455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
@@ -142,7 +145,7 @@ toolchain, release evidence and spec history stay here.
   blocked old-schema write rollback during replacement) and the
   thirteenth/fourteenth-review fencing, snapshot, deadline, retention, history
   hash, modularization and scoped-write fixes with PostgreSQL
-  regression/benchmark tests (specs 475-502). See
+  regression/benchmark tests (specs 475-504). See
   [multi-node operations](multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
   ordered background catalog and workspace operations, delayed/stopped-worker
@@ -271,15 +274,17 @@ flowchart TD
 
 See the [specification index](../spec/README.md) for implementation status and
 the [fourteenth review](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12)
-for current residual risks. Specs 485-502 cover schema v9/v10/v11 publication
+for current residual risks. Specs 485-504 cover schema v9/v10/v11 publication
 identity recovery/retention and collaboration snapshot hashing, coherent
 startup, same-lease revision fencing, post-lock lease/worker time, full
 acquisition deadlines, deterministic remote/subscription tests, scoped
 page/block and copy-on-write structural persistence, amplification and CRDT
 encoding/hydration benchmarks, modularized PostgreSQL adapters, dynamic rolling
 migration labels/rehearsal with blocked-write rollback, extended skills and the
-fourteenth-review ledger. Specs 499-501 add copy-on-write structural page
+fourteenth-review ledger. Specs 499-504 add copy-on-write structural page
 persistence, collaboration snapshot hash caching (schema v11), modularized
 PostgreSQL adapters, measured CRDT generation/hydration and amplification
-matrices, and blocked-write rolling replacement; physical Android
-device lifecycle/accessibility checks remain documented follow-ups.
+matrices, blocked-write rolling replacement, PostgreSQL COPY snapshot
+staging and delta-only CRDT replacement. Physical Android device
+lifecycle/accessibility checks are the only remaining documented verification
+follow-up.

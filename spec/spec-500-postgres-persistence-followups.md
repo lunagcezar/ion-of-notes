@@ -107,6 +107,19 @@ blocks it measured 403,320,781 document bytes, encode 1.26 s / 847 MB, decode
 12.38 MB. This records the generation-size amplification as a measured
 residual follow-up rather than silently claiming optimization.
 
+**Correction (2026-12-22, spec 504):** the initial CRDT matrix fixture passed
+`pages * blocks_per_page` to `workspace_fixture`, which already interprets its
+second argument as blocks per page. The `crdt_100_pages` run therefore
+measured 100 pages x 5,000 blocks (500,000 blocks), not 100 x 50, inflating
+every reported value about 100x. The corrected matrix (100 pages x 50 blocks)
+measures 3,917,185 encoded bytes, encode 14.12 ms / 13.2 MB, decode 102.66 ms /
+11.2 MB, hydrate-all 13.60 ms / 14.7 MB, single hydrate 1.82 ms; the
+10 pages x 10 blocks case is 76,960 bytes. Spec 504 also makes authoritative
+generation replacement delta-only so repeated replacements no longer re-encode
+unchanged structure/text; the residual is now the single-generation state copy
+cost, not multi-hundred-MB benchmark amplification. See spec 504 for exact
+before/after tables.
+
 ## Tests
 
 - `tests/postgres_perf.rs::postgres_crdt_encoding_and_hydration_matrix` (opt-in)
@@ -131,7 +144,8 @@ Commit: `4ed49a8`.
 
 - `collab_versions` still stores full encoded page snapshots; hash caching
   removes read/parse amplification but not storage size.
-- CRDT generation encoding itself is measured at hundreds of MB for
-  100 pages x 50 blocks and remains a performance follow-up (do not run large
-  collaborative matrices in the default gate).
+- Corrected CRDT matrix measurement (spec 504) shows 3.9 MB total state for
+  5,000 blocks and ~0.9 s / 78 MB debug allocation to copy a 5,000-block
+  generation document once; repeated replacements now only append changed
+  content (do not run large collaborative matrices in the default gate).
 - Full freedesktop physical/mobile verification is outside this spec.

@@ -1002,8 +1002,8 @@ feeds `ClusterWriteScope::Pages` so structural page edits persist only changed
 and removed pages; schema v11 caches `collab_versions.snapshot_sha256` so
 history validation stops transferring and parsing every stored snapshot; the
 CRDT matrix separates Yrs generation encoding from PostgreSQL document
-hydration and records the encoding amplification as a residual follow-up
-(specs 499-500).
+hydration; spec 504 corrected its fixture dimensions and made authoritative
+replacement delta-only (specs 499-504).
 
 ### 17.9 A blocked writer must be killed before its lock releases
 
@@ -1021,6 +1021,32 @@ the old schema's NULL digest must fall back to SQL SHA-256 during rolling
 upgrade, and a same-key/same-metadata different-snapshot write must still
 conflict. Compare `write_collab` in `src/store/postgres/collaboration.rs` and
 `tests/common/history_contract.rs` (spec 500).
+
+### 17.11 Stage bulk snapshots server-side and keep JSON bytes stable
+
+Writing one SQL statement per block is slow for imports/seeds, while moving
+every existing JSON row to Rust to diff a snapshot amplifies allocation. Stage
+desired rows through COPY into transaction-local tables and let PostgreSQL
+compute unchanged/changed/removed rows. Keep the stored block projection
+byte-identical to model serialization (field order and `skip_serializing_if`
+attributes) so rolling nodes still compare equal rows and untouched timestamps
+stay stable. Also separate fixture construction from database timing in
+benchmarks: a quadratic fixture can masquerade as persistence cost. Compare
+`stage_desired_rows`, `StoredBlockJson`, `write_all_pages` tests in
+`tests/multi_node_postgres.rs` and `tests/postgres_perf.rs` (spec 503).
+
+### 17.12 Authoritative CRDT generations append deltas, not the whole page
+
+A generation document preserves old operations for stale-client convergence,
+but re-removing/reinserting unchanged title, text, structure, properties and
+rows on every REST edit makes every replacement re-encode the whole page and
+grows state on repeated edits. Diff maps and text against current entries and
+only append changed/removed content; keep the changed-content tests and assert
+the full-state length stays bounded. Always assert benchmark fixture dimensions
+(`pages * blocks_per_page`) explicitly so a parameter misunderstanding cannot
+look like an optimization target. Compare `replace_page_snapshot` in
+`src/server/crdt.rs`, `tests/crdt.rs` and the corrected matrix in
+`tests/postgres_perf.rs` (spec 504).
 
 ### Where to read and practice
 

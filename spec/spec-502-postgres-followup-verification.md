@@ -59,11 +59,15 @@ Debug-profile Windows/PostgreSQL 16 runs on 2026-12-21/22:
   `full_workspace_replace` 350.90 ms / 29,837,472 B, `load_cluster_snapshot`
   257.55 ms / 135,010,292 B (45-544 heap blocks; see spec 500 and
   `docs/performance-roadmap.md`).
-- CRDT generation/hydration matrix: 10 pages x 10 blocks encoded 778,070 bytes
-  (encode 1.89 ms / 2.64 MB, decode 19.47 ms / 2.22 MB, hydrate-all 5.71 ms /
-  2.82 MB, one 2.90 ms); 100 pages x 50 blocks encoded 403,320,781 bytes
-  (encode 1.26 s / 847 MB, decode 9.29 s / 1.18 GB, hydrate-all 1.18 s /
-  1.41 GB, one 11.97 ms / 12.38 MB) with zero WAL and index-only hydration.
+- CRDT generation/hydration matrix (corrected by spec 504; the original
+  fixture accidentally created `pages * blocks_per_page` blocks per page):
+  10 pages x 10 blocks encoded 76,960 bytes (encode 0.25 ms / 168,380 B,
+  decode 1.68 ms / 251,352 B, hydrate-all 2.45 ms / 237,824 B, one 1.37 ms);
+  100 pages x 50 blocks encoded 3,917,185 bytes (encode 14.12 ms /
+  13,216,690 B, decode 102.66 ms / 11,236,100 B, hydrate-all 13.60 ms /
+  14,742,112 B, one 1.82 ms / 163,293 B) with zero WAL and index-only
+  hydration. The original 778,070 / 403,320,781 figures are preserved in spec
+  500 with the correction note.
 - `very_large` release-profile run (5,000 pages / 250,000 blocks, run directly
   from the release test binary after `cargo test --locked --release
   --no-default-features --features postgres --test postgres_perf` timed out
@@ -78,12 +82,14 @@ Debug-profile Windows/PostgreSQL 16 runs on 2026-12-21/22:
 | load_cluster_snapshot | 2,198.81 ms | 1,458,526,141 | 25,299 | 0/0/0 |
 | structural_page_create | 21.26 ms | 334,979 | 31 | 4/2/0 |
 
-  The test passed in 687.02 s; the measured operations total ~4.1 s, with the
-  remaining time in the out-of-measurement fixture seed (`persist_snapshots`
-  writing 250,000 block rows through one statement per row). That row-by-row
-  seed/import amplification is recorded as a residual performance follow-up
-  alongside the full-replacement read/serialize cost, so the optimized scoped
-  and structural measurements are not overstated.
+  The test passed in 687.02 s; the measured operations total ~4.1 s. **Correction
+  (2026-12-22, spec 503):** the out-of-measurement time was a combination of a
+  quadratic benchmark fixture (`Workspace::add_page` rebuilt the full derived
+  index per page, so 5,000 pages rebuilt 250,000 block entries repeatedly) and
+  row-by-row block seeding through `persist_snapshots`. Spec 503 builds the
+  fixture directly, stages snapshot rows through PostgreSQL COPY, computes
+  diffs server-side and batches changed rows; the release `very_large` rerun is
+  recorded in spec 503/performance-roadmap section 14.
 
 ## Residual limitations
 

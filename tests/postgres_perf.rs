@@ -504,7 +504,16 @@ fn postgres_crdt_encoding_and_hydration_matrix() {
         reset
             .batch_execute("SET stats_fetch_consistency = 'none'")
             .unwrap();
-        let workspace = workspace_fixture(pages, pages * blocks_per_page);
+        let workspace = workspace_fixture(pages, blocks_per_page);
+        assert_eq!(
+            workspace
+                .pages
+                .iter()
+                .map(|page| page.blocks.len())
+                .sum::<usize>(),
+            pages * blocks_per_page,
+            "CRDT matrix fixture must contain exactly pages * blocks_per_page blocks"
+        );
         let workspace_id = workspace.settings.id.clone();
         let crdt = CrdtStore::new();
         for page in &workspace.pages {

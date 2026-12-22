@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 504. Make authoritative CRDT generation replacement delta-only across title, block text, structure, properties and rows; fix the CRDT matrix fixture block count (100 pages x 50 blocks, not x 5,000) and record corrected encoding/hydration and generation reconstruction results.
+
 - Spec 503. Stage PostgreSQL snapshot pages/blocks through COPY into transaction-local tables and diff/upsert/delete server-side without transferring existing JSON, add byte-compatible borrowed block JSON projection, batch block upserts, fix quadratic benchmark fixture construction, and add bulk snapshot regression coverage.
 
 - Spec 502. Reconcile schema v11, copy-on-write structural persistence, schema 6→11 blocked-write rolling rehearsal, PostgreSQL benchmark/CRDT matrices (including the passing release `very_large` run) and R14 follow-up ledger evidence across docs, module maps and spec index.

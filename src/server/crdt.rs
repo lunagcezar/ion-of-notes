@@ -362,7 +362,9 @@ fn build_generation_doc(
 }
 
 /// Apply a new page snapshot to a generation document using its own fresh
-/// client id: replace text contents and map entries with insert/delete ops.
+/// client id: replace changed text contents and map entries with insert/delete
+/// ops while leaving unchanged entries in place so repeated replacements do
+/// not re-encode the whole page history.
 fn replace_page_snapshot(doc: &Doc, page: &Page, workspace: &Workspace) -> Result<(), String> {
     let title = doc.get_or_insert_text("title");
     let texts = crate::crdt_text::collect_text_snapshots(doc, &page.blocks);
@@ -380,40 +382,52 @@ fn replace_page_snapshot(doc: &Doc, page: &Page, workspace: &Workspace) -> Resul
             .map(|(_, text, _)| (text.clone(), text.get_string(&txn)))
             .collect()
     };
-    let structure_keys: Vec<String> = {
+    let current_structure: BTreeMap<String, String> = {
         let txn = doc.transact();
-        let mut keys: Vec<String> = structure
+        structure
             .iter(&txn)
-            .map(|(key, _)| key.to_string())
-            .collect();
-        keys.sort();
-        keys
+            .map(|(key, value)| (key.to_string(), value.to_string(&txn)))
+            .collect()
     };
-    let property_keys: Vec<String> = {
+    let current_properties: BTreeMap<String, String> = {
         let txn = doc.transact();
-        let mut keys: Vec<String> = properties
+        properties
             .iter(&txn)
-            .map(|(key, _)| key.to_string())
-            .collect();
-        keys.sort();
-        keys
+            .map(|(key, value)| (key.to_string(), value.to_string(&txn)))
+            .collect()
     };
-    let row_keys: Vec<String> = {
+    let current_rows: BTreeMap<String, String> = {
         let txn = doc.transact();
-        let mut keys: Vec<String> = rows.iter(&txn).map(|(key, _)| key.to_string()).collect();
-        keys.sort();
-        keys
+        rows.iter(&txn)
+            .map(|(key, value)| (key.to_string(), value.to_string(&txn)))
+            .collect()
     };
-    let mut txn = doc.transact_mut();
-    if !current_title.is_empty() {
-        // Yrs documents use OffsetKind::Bytes by default: remove by UTF-8
-        // byte length, not character count (spec-444).
-        title.remove_range(&mut txn, 0, current_title.len() as u32);
+    let mut desired_structure = BTreeMap::new();
+    collect_structure_entries(&page.blocks, None, &mut desired_structure)?;
+    let mut desired_properties = BTreeMap::new();
+    for (key, property) in &page.properties {
+        desired_properties.insert(
+            key.clone(),
+            serde_json::to_string(property).map_err(|error| error.to_string())?,
+        );
     }
-    if !page.title.is_empty() {
-        title.insert(&mut txn, 0, &page.title);
+    let desired_rows = desired_row_entries(workspace, &page.id)?;
+
+    let mut txn = doc.transact_mut();
+    if current_title != page.title {
+        if !current_title.is_empty() {
+            // Yrs documents use OffsetKind::Bytes by default: remove by UTF-8
+            // byte length, not character count (spec-444).
+            title.remove_range(&mut txn, 0, current_title.len() as u32);
+        }
+        if !page.title.is_empty() {
+            title.insert(&mut txn, 0, &page.title);
+        }
     }
     for ((_, text, value), (_, current)) in texts.iter().zip(current_texts.iter()) {
+        if current == value {
+            continue;
+        }
         if !current.is_empty() {
             text.remove_range(&mut txn, 0, current.len() as u32);
         }
@@ -421,22 +435,83 @@ fn replace_page_snapshot(doc: &Doc, page: &Page, workspace: &Workspace) -> Resul
             text.insert(&mut txn, 0, value);
         }
     }
-    for key in structure_keys {
-        structure.remove(&mut txn, &key);
+    for key in current_structure.keys() {
+        if !desired_structure.contains_key(key) {
+            structure.remove(&mut txn, key);
+        }
     }
-    for key in property_keys {
-        properties.remove(&mut txn, &key);
+    for (key, value) in &desired_structure {
+        if current_structure.get(key) != Some(value) {
+            structure.insert(&mut txn, key.clone(), value.clone());
+        }
     }
-    for key in row_keys {
-        rows.remove(&mut txn, &key);
+    for key in current_properties.keys() {
+        if !desired_properties.contains_key(key) {
+            properties.remove(&mut txn, key);
+        }
     }
-    seed_structure(&structure, &mut txn, &page.blocks, None)?;
-    for (key, property) in &page.properties {
-        let json = serde_json::to_string(property).map_err(|error| error.to_string())?;
-        properties.insert(&mut txn, key.clone(), json);
+    for (key, value) in &desired_properties {
+        if current_properties.get(key) != Some(value) {
+            properties.insert(&mut txn, key.clone(), value.clone());
+        }
     }
-    seed_rows(workspace, &page.id, &rows, &mut txn)?;
+    for key in current_rows.keys() {
+        if !desired_rows.contains_key(key) {
+            rows.remove(&mut txn, key);
+        }
+    }
+    for (key, value) in &desired_rows {
+        if current_rows.get(key) != Some(value) {
+            rows.insert(&mut txn, key.clone(), value.clone());
+        }
+    }
+    drop(txn);
     Ok(())
+}
+
+fn collect_structure_entries(
+    blocks: &[Block],
+    parent_id: Option<&str>,
+    out: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    for (position, block) in blocks.iter().enumerate() {
+        let mut stored = block.clone();
+        stored.children.clear();
+        let entry = BlockStructure {
+            parent_id: parent_id.map(str::to_string),
+            position: position as u32,
+            block: stored,
+        };
+        let json = serde_json::to_string(&entry).map_err(|error| error.to_string())?;
+        out.insert(block.id.clone(), json);
+        collect_structure_entries(&block.children, Some(block.id.as_str()), out)?;
+    }
+    Ok(())
+}
+
+fn desired_row_entries(
+    workspace: &Workspace,
+    page_id: &str,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    for data_source in &workspace.data_sources {
+        let belongs = page_of_parent(workspace, &data_source.database_parent).as_deref()
+            == Some(page_id)
+            || page_of_parent(workspace, &data_source.parent).as_deref() == Some(page_id);
+        if !belongs {
+            continue;
+        }
+        for row in &data_source.rows {
+            let entry = RowRegister {
+                data_source_id: data_source.id.clone(),
+                page: row.clone(),
+                deleted: false,
+            };
+            let json = serde_json::to_string(&entry).map_err(|error| error.to_string())?;
+            out.insert(format!("{}/{}", data_source.id, row.id), json);
+        }
+    }
+    Ok(out)
 }
 
 /// Canonical digest of the old document state (state vector plus sorted root

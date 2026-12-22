@@ -1024,9 +1024,9 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 | `pwsh -File scripts/smoke-external.ps1` | Starts disposable PostgreSQL/Redis containers, runs adapter tests and external image `/ready` smoke |
 | `pwsh -File scripts/smoke-multi-node.ps1` | Two-node container rehearsal: startup validation, cross-node data/CRDT/media, backup/restore, outages and rolling replacement |
 | `pwsh -File scripts/smoke-rolling-migration.ps1` | Rolling migration: derives schema versions from source (currently 6→11), builds previous/current images, exercises mixed-version writes/media/CRDT, retained/late publication recovery, blocked old-schema write rollback during replacement and old-image schema guard |
-| `cargo test --all-targets --no-default-features` | Core integration tests (587, no desktop stack) |
+| `cargo test --all-targets --no-default-features` | Core integration tests (589, no desktop stack) |
 | `cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot` | Desktop UI tests (190) |
-| `cargo test --all-targets`               | All default-feature tests (828; the core-only seam test is skipped) |
+| `cargo test --all-targets`               | All default-feature tests (830; the core-only seam test is skipped) |
 | `ION_OF_NOTES_PERF=1 cargo test --no-default-features --test perf -- --nocapture` | Opt-in 1k/10k/50k block load/search/CRDT timings |
 | `ION_OF_NOTES_LOAD=1 cargo test --no-default-features --test load -- --nocapture` | Opt-in 8-thread read/write p50/p95 under the workspace lock |
 | `cargo clippy --all-targets -- -D warnings` | Lint gate                             |
@@ -1206,9 +1206,11 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
 - Bound publication identity storage with ADR-026's configurable 7-day default
   horizon while protecting pending publication rows and sweeping proactively at
   startup/maintenance; schema v11 caches collaboration snapshot hashes for
-  incremental validation. Document residual scope for full explicit workspace
-  replacements, row-by-row initial bulk seeding, CRDT generation encoding size
-  and physical Android checks (benchmark matrices in specs 495/500/502).
+  incremental validation; snapshot writes stage rows via COPY and diff
+  server-side with byte-compatible borrowed block projections; authoritative
+  CRDT generations append only changed content. Physical Android checks remain
+  the only pending verification item (benchmark matrices in specs
+  495/500/502/503/504).
 
 ### Desktop lifecycle review (ADR-018)
 

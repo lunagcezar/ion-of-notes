@@ -707,7 +707,7 @@ backfill and v10 retention timestamps), and
 in-process two-node harness and opt-in PostgreSQL adapter tests verify the
 contracts; `scripts/smoke-multi-node.ps1` verifies the deployed two-container
 scenario and `scripts/smoke-rolling-migration.ps1` verifies cross-version
-schema v6→v10 rolling migration, pending-publication recovery and content-size
+schema v6→v11 rolling migration, pending-publication recovery and content-size
 metadata. See
 [multi-node operations](../docs/multi-node.md) for configuration,
 backup/restore with shared media, failure handling and recorded readiness
@@ -726,6 +726,13 @@ shared generation so missing-origin replacement and subsequent edits converge.
 `src/cluster/mutations.rs` defines the operation identity and durable outcome
 shared by the request dispatcher and the document store. A retry can resolve
 its transaction without applying the document mutation a second time.
+
+PostgreSQL full-snapshot writes stage desired pages and blocks through COPY
+into transaction-local tables and let the database compute changed/removed
+rows, preserving unchanged row timestamps and avoiding client transfer of
+existing JSON (spec 503). Authoritative CRDT replacement generations append
+only changed title/text/structure/property/row operations while retaining old
+history for stale-client convergence (spec 504).
 `ClusterWriteContext` carries the active lease token and expected durable
 revisions into the accepting PostgreSQL transaction; stale or expired writers
 are fenced before any document, CRDT, outcome or publication commit. Workspace

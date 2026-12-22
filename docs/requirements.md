@@ -635,9 +635,12 @@ capabilities) is implemented; the rest are planned.
   scoped page/block and copy-on-write structural page-diff persistence,
   deterministic desktop/subscription tests, modularized PostgreSQL adapters and
   measured PostgreSQL/CRDT amplification benchmarks address the
-  fourteenth-review findings and follow-ups (specs 475-502); the rolling
+  fourteenth-review findings and follow-ups (specs 475-504); the rolling
   rehearsal also replaces a node while an old-schema write is blocked on a row
-  lock (spec 501).
+  lock (spec 501). Spec 503 stages snapshots into temp tables through COPY and
+  diffs rows server-side with byte-compatible borrowed block JSON plus batched
+  upserts; spec 504 records CRDT delta-only authoritative replacements and the
+  corrected generation/hydration benchmark fixture (specs 503-504).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server
