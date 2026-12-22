@@ -14,7 +14,7 @@ use ion_of_notes::cluster::{
     WorkerCoordinator,
 };
 use ion_of_notes::collab::CollabState;
-use ion_of_notes::model::{Page, PageDraft, Workspace, now_iso};
+use ion_of_notes::model::{Block, BlockKind, Page, PageDraft, Workspace, now_iso};
 use ion_of_notes::server::{
     ApiRequest, ApiResponse, Envelope, Method, RequestTransport, WorkspaceServer,
 };
@@ -1356,6 +1356,135 @@ fn postgres_incremental_persistence_only_updates_changed_rows() {
             .get(0);
         assert_eq!(&after, updated_at, "block edit rewrote block {id}");
     }
+}
+
+#[test]
+fn postgres_bulk_snapshot_copy_roundtrips_special_content_and_removals() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::seed("bulk-copy");
+    let mut special = Page::new("p-special", "Special", "");
+    special.blocks = vec![Block::new(
+        "b-special",
+        BlockKind::Paragraph,
+        "line1\nline2\ttab \\slash \"quote\"",
+    )];
+    workspace.add_page(special).expect("special page");
+    let collab = CollabState::new();
+    let store = PostgresStore::open(&url).unwrap();
+    store.persist_snapshots(&workspace, &collab).unwrap();
+    let loaded = store.load_workspace().unwrap().unwrap();
+    assert_eq!(
+        loaded.page("p-special").unwrap().blocks[0].text,
+        "line1\nline2\ttab \\slash \"quote\""
+    );
+
+    let mut reader = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut expected_block = workspace.page("p-special").unwrap().blocks[0].clone();
+    expected_block.children.clear();
+    let stored_block_json: String = reader
+        .query_one(
+            "SELECT json FROM workspace_blocks WHERE id = 'b-special'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        stored_block_json,
+        serde_json::to_string(&expected_block).unwrap(),
+        "stored block JSON must stay byte-compatible with model serialization"
+    );
+    let untouched_page_time: String = reader
+        .query_one(
+            "SELECT updated_at FROM workspace_pages WHERE id = 'p-start'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    let untouched_block_id = loaded.page("p-start").unwrap().blocks[0].id.clone();
+    let untouched_block_time: String = reader
+        .query_one(
+            "SELECT updated_at FROM workspace_blocks WHERE id = $1",
+            &[&untouched_block_id],
+        )
+        .unwrap()
+        .get(0);
+    let removed_id = workspace
+        .pages
+        .iter()
+        .find(|page| page.id != "p-home" && page.id != "p-start")
+        .unwrap()
+        .id
+        .clone();
+    std::thread::sleep(Duration::from_millis(2));
+
+    let mut candidate = workspace.clone();
+    candidate.bump_version();
+    candidate.page_mut("p-special").unwrap().blocks[0].text = "changed\n\t\\text".into();
+    candidate.remove_page(&removed_id).unwrap();
+    let mut large = Page::new("p-large", "Large", "");
+    large.blocks = (0..1_205)
+        .map(|index| {
+            Block::new(
+                format!("large-{index}"),
+                BlockKind::Paragraph,
+                format!("block {index}"),
+            )
+        })
+        .collect();
+    candidate.add_page(large).unwrap();
+    store.persist_snapshots(&candidate, &collab).unwrap();
+
+    let loaded = store.load_workspace().unwrap().unwrap();
+    assert_eq!(
+        loaded.page("p-special").unwrap().blocks[0].text,
+        "changed\n\t\\text"
+    );
+    assert!(loaded.page(&removed_id).is_none());
+    assert_eq!(loaded.page("p-large").unwrap().blocks.len(), 1_205);
+    let untouched_page_time_after: String = reader
+        .query_one(
+            "SELECT updated_at FROM workspace_pages WHERE id = 'p-start'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        untouched_page_time_after, untouched_page_time,
+        "bulk snapshot diff must not rewrite unchanged pages"
+    );
+    let untouched_block_time_after: String = reader
+        .query_one(
+            "SELECT updated_at FROM workspace_blocks WHERE id = $1",
+            &[&untouched_block_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        untouched_block_time_after, untouched_block_time,
+        "bulk snapshot diff must not rewrite unchanged blocks"
+    );
+    let removed_blocks: i64 = reader
+        .query_one(
+            "SELECT COUNT(*) FROM workspace_blocks WHERE page_id = $1",
+            &[&removed_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(removed_blocks, 0);
+
+    let mut page_edit = candidate.clone();
+    page_edit.bump_version();
+    page_edit.page_mut("p-large").unwrap().blocks[0].text = "batched page edit".into();
+    store.persist_page(&page_edit, &collab, "p-large").unwrap();
+    let reloaded = store.load_workspace().unwrap().unwrap();
+    assert_eq!(
+        reloaded.page("p-large").unwrap().blocks[0].text,
+        "batched page edit"
+    );
+    assert_eq!(reloaded.page("p-large").unwrap().blocks.len(), 1_205);
 }
 
 #[test]

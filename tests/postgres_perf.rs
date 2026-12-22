@@ -159,24 +159,27 @@ fn database_size(client: &mut postgres::Client) -> i64 {
 
 fn workspace_fixture(pages: usize, blocks_per_page: usize) -> Workspace {
     let mut workspace = Workspace::new("PostgreSQL amplification matrix");
-    for page in 0..pages {
-        let id = format!("page-{page}");
-        let mut model = Page::new(&id, format!("Page {page}"), "");
-        model.blocks = (0..blocks_per_page)
-            .map(|block| {
-                Block::new(
-                    format!("{id}-b{block}"),
-                    if block == 0 {
-                        BlockKind::Heading1
-                    } else {
-                        BlockKind::Paragraph
-                    },
-                    format!("page {page} block {block} searchable token{block}"),
-                )
-            })
-            .collect();
-        workspace.add_page(model).expect("fixture page");
-    }
+    workspace.pages = (0..pages)
+        .map(|page| {
+            let id = format!("page-{page}");
+            let mut model = Page::new(&id, format!("Page {page}"), "");
+            model.blocks = (0..blocks_per_page)
+                .map(|block| {
+                    Block::new(
+                        format!("{id}-b{block}"),
+                        if block == 0 {
+                            BlockKind::Heading1
+                        } else {
+                            BlockKind::Paragraph
+                        },
+                        format!("page {page} block {block} searchable token{block}"),
+                    )
+                })
+                .collect();
+            model
+        })
+        .collect();
+    workspace.blocks_changed();
     workspace
 }
 
@@ -236,16 +239,19 @@ fn measure(
 }
 
 fn run_scenario(url: &str, label: &str, pages: usize, blocks: usize, heavy: bool) {
+    drop(PostgresStore::open(url).expect("open schema before benchmark"));
     let mut reset = postgres::Client::connect(url, postgres::NoTls).unwrap();
     reset.batch_execute(TRUNCATE).unwrap();
     reset
         .batch_execute("SET stats_fetch_consistency = 'none'")
         .unwrap();
+    let setup_started = Instant::now();
     let workspace = workspace_fixture(pages, blocks / pages.max(1));
     let collab = collab_fixture(&workspace, heavy);
     let setup = PostgresStore::open(url).unwrap();
     setup.persist_snapshots(&workspace, &collab).unwrap();
     drop(setup);
+    let setup_ms = setup_started.elapsed().as_secs_f64() * 1000.0;
     let workspace_id = workspace.settings.id.clone();
     reset
         .execute(
@@ -397,7 +403,9 @@ fn run_scenario(url: &str, label: &str, pages: usize, blocks: usize, heavy: bool
         .unwrap();
     assert!(loaded.page("page-added").is_some());
 
-    println!("scenario={label} pages={pages} blocks={total_blocks} heavy_history={heavy}");
+    println!(
+        "scenario={label} pages={pages} blocks={total_blocks} heavy_history={heavy} fixture_seed={setup_ms:.2} ms"
+    );
     for measurement in [page_write, block_write, full_write, read, structural_write] {
         let stats = measurement.stats;
         println!(
@@ -478,6 +486,7 @@ fn postgres_crdt_encoding_and_hydration_matrix() {
                 .filter(|name| !name.is_empty())
                 .collect()
         });
+    drop(PostgresStore::open(&url).expect("open schema before benchmark"));
     let scenarios = [
         ("crdt_10_pages", 10usize, 10usize),
         ("crdt_100_pages", 100, 50),
