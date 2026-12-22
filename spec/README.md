@@ -558,6 +558,7 @@ reports so a build is not mistaken for a verified runtime):
 | [497](spec-497-distributed-skill-fourteenth-lessons.md) | Extend distributed-correctness and review skills with fourteenth lessons | implemented | Combined-guarantee, blocking-time, migration and deterministic-test guidance; skill checker passes |
 | [498](spec-498-fourteenth-review-ledger-and-docs.md) | Fourteenth-review ledger, documentation reconciliation and evidence labels | implemented | R14-01..R14-12 ledger with spec links, schema v10/benchmark/retention docs, automated docs checks |
 | [499](spec-499-structural-page-diff-persistence.md) | Structural page-diff persistence for PostgreSQL cluster writes | implemented | COW WorkspaceChanges, server durable baseline, Pages scope with removals; model, store, HTTP server and benchmark tests |
+| [500](spec-500-postgres-persistence-followups.md) | PostgreSQL persistence follow-ups: history hashing, identity sweep, interleaving fixtures and adapter modules | implemented | Schema v11 snapshot SHA-256 caching, proactive retention sweep, shared DB lock fixture, CRDT hydration benchmark, store/cluster module split |
 
 ## 3. Work status
 

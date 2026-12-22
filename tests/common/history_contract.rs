@@ -19,6 +19,22 @@ pub fn assert_history_contract<S: CollabStore>(open: impl Fn() -> S) {
     let mut duplicate = initial.clone();
     duplicate.versions.push(initial.versions[0].clone());
     assert!(store.persist(&duplicate).is_err());
+
+    // Same metadata/key but different snapshot content must also conflict.
+    let mut other = CollabState::new();
+    other.record_version(
+        &Page::new("contract-a", "Different snapshot", ""),
+        "m-owner",
+    );
+    let mut snapshot_revision = other.versions[0].clone();
+    snapshot_revision.page_id = initial.versions[0].page_id.clone();
+    snapshot_revision.version = initial.versions[0].version;
+    snapshot_revision.title = initial.versions[0].title.clone();
+    snapshot_revision.actor = initial.versions[0].actor.clone();
+    snapshot_revision.updated_at = initial.versions[0].updated_at.clone();
+    let mut snapshot_conflict = initial.clone();
+    snapshot_conflict.versions[0].snapshot = snapshot_revision.snapshot;
+    assert!(store.persist(&snapshot_conflict).is_err());
     drop(store);
 
     let store = open();

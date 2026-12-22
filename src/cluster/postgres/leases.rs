@@ -1,0 +1,300 @@
+//! Workspace revision leases and owner-token fencing.
+
+use super::PostgresSharedAdapters;
+use super::database_time::{db_now_ms, from_i64, to_i64};
+use crate::cluster::revision::{RevisionCoordinator, WorkspaceLease};
+use postgres::Client;
+use std::io;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+fn is_postgres_deadline_error(error: &postgres::Error) -> bool {
+    matches!(
+        error.code().map(|code| code.code()),
+        Some("55P03" | "57014")
+    )
+}
+
+fn map_acquire_db_error(error: postgres::Error) -> io::Error {
+    if is_postgres_deadline_error(&error) {
+        io::Error::new(
+            io::ErrorKind::TimedOut,
+            "workspace revision lease timed out",
+        )
+    } else {
+        io::Error::other(error)
+    }
+}
+
+/// Apply the caller's remaining monotonic acquisition budget to every lock
+/// wait and statement inside this transaction. PostgreSQL interprets bare
+/// integer `SET` values as milliseconds.
+fn apply_acquire_deadline(
+    transaction: &mut postgres::Transaction<'_>,
+    deadline: Instant,
+) -> io::Result<()> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "workspace revision lease timed out",
+        ));
+    }
+    let millis = remaining.as_millis().max(1).min(i64::MAX as u128) as i64;
+    transaction
+        .batch_execute(&format!(
+            "SET LOCAL lock_timeout = {millis}; SET LOCAL statement_timeout = {millis};"
+        ))
+        .map_err(map_acquire_db_error)
+}
+
+/// Best-effort bounded cleanup of an ownership row after a timed-out acquire.
+/// It never waits for pool capacity and caps its own database waits so a
+/// failed acquisition still respects its caller-facing deadline.
+fn cleanup_acquired_lease(client: &mut Client, workspace_id: &str, node_id: &str, token: &str) {
+    let Ok(mut transaction) = client.transaction() else {
+        return;
+    };
+    let _ =
+        transaction.batch_execute("SET LOCAL lock_timeout = 10; SET LOCAL statement_timeout = 25;");
+    let _ = transaction.execute(
+        "UPDATE cluster_workspace_leases
+         SET owner = '', token = '', expires_at_ms = 0
+         WHERE workspace_id = $1 AND owner = $2 AND token = $3",
+        &[&workspace_id, &node_id, &token],
+    );
+    let _ = transaction.commit();
+}
+
+impl PostgresSharedAdapters {
+    fn commit_with_token(
+        &self,
+        workspace_id: &str,
+        node_id: &str,
+        lease_token: Option<&str>,
+        revision: u64,
+    ) -> io::Result<u64> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        Self::advisory_lock(&mut transaction, workspace_id)?;
+        let row = transaction
+            .query_opt(
+                "SELECT owner, token, expires_at_ms, revision
+                 FROM cluster_workspace_leases WHERE workspace_id = $1 FOR UPDATE",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workspace revision commit requires the active node lease",
+                )
+            })?;
+        let owner: String = row.get(0);
+        let token: String = row.get(1);
+        let expires_at_ms = from_i64(row.get::<_, i64>(2));
+        let current = from_i64(row.get::<_, i64>(3));
+        let now = db_now_ms(&mut transaction)?;
+        if owner != node_id
+            || expires_at_ms <= now
+            || lease_token.is_some_and(|expected| expected != token)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "workspace revision commit requires the active lease token",
+            ));
+        }
+        if revision < current {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("stale workspace revision {revision}; authoritative revision is {current}"),
+            ));
+        }
+        let expires = to_i64(now.saturating_add(self.lease_ttl_ms));
+        transaction
+            .execute(
+                "UPDATE cluster_workspace_leases
+                 SET revision = $2, expires_at_ms = $3 WHERE workspace_id = $1",
+                &[&workspace_id, &to_i64(revision), &expires],
+            )
+            .map_err(io::Error::other)?;
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(revision)
+    }
+}
+
+impl RevisionCoordinator for PostgresSharedAdapters {
+    fn acquire(
+        &self,
+        workspace_id: &str,
+        node_id: &str,
+        timeout: Duration,
+    ) -> io::Result<WorkspaceLease> {
+        if node_id.trim().is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "node id must not be empty",
+            ));
+        }
+        let deadline = Instant::now() + timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "workspace revision lease timed out",
+                ));
+            }
+            let token = uuid::Uuid::new_v4().to_string();
+            let mut client = self.pool.checkout_before(deadline)?;
+            let mut transaction = client.transaction().map_err(map_acquire_db_error)?;
+            apply_acquire_deadline(&mut transaction, deadline)?;
+            if !Self::try_advisory_lock(&mut transaction, workspace_id)? {
+                drop(transaction);
+                drop(client);
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "workspace revision lease timed out",
+                    ));
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(10)));
+                continue;
+            }
+            // Reset the statement/lock timeout immediately before the blocking
+            // row lock so the full row wait cannot exceed the caller budget
+            // (spec 490).
+            apply_acquire_deadline(&mut transaction, deadline)?;
+            let ttl = self.lease_ttl_ms;
+            let existing = transaction
+                .query_opt(
+                    "SELECT owner, expires_at_ms, revision
+                     FROM cluster_workspace_leases WHERE workspace_id = $1 FOR UPDATE",
+                    &[&workspace_id],
+                )
+                .map_err(map_acquire_db_error)?;
+            // Evaluate the authoritative time after acquiring the lease-row
+            // lock: a row-lock wait may outlive a previously read timestamp
+            // and must not return an already-expired lease (spec 488).
+            let now = db_now_ms(&mut transaction)?;
+            let revision = match existing {
+                None => {
+                    transaction
+                        .execute(
+                            "INSERT INTO cluster_workspace_leases
+                             (workspace_id, owner, token, expires_at_ms, revision)
+                             VALUES ($1, $2, $3, $4, 0)",
+                            &[&workspace_id, &node_id, &token, &to_i64(now + ttl)],
+                        )
+                        .map_err(map_acquire_db_error)?;
+                    0
+                }
+                Some(row) => {
+                    let owner: String = row.get(0);
+                    let expires_at_ms = from_i64(row.get::<_, i64>(1));
+                    let revision = from_i64(row.get::<_, i64>(2));
+                    if owner == node_id && expires_at_ms > now {
+                        return Err(io::Error::new(
+                            io::ErrorKind::WouldBlock,
+                            "node already holds this workspace lease",
+                        ));
+                    }
+                    if owner.is_empty() || expires_at_ms <= now {
+                        transaction
+                            .execute(
+                                "UPDATE cluster_workspace_leases
+                                 SET owner = $2, token = $3, expires_at_ms = $4
+                                 WHERE workspace_id = $1",
+                                &[
+                                    &workspace_id,
+                                    &node_id,
+                                    &token,
+                                    &to_i64(now.saturating_add(ttl)),
+                                ],
+                            )
+                            .map_err(map_acquire_db_error)?;
+                        revision
+                    } else {
+                        drop(transaction);
+                        drop(client);
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            return Err(io::Error::new(
+                                io::ErrorKind::TimedOut,
+                                "workspace revision lease timed out",
+                            ));
+                        }
+                        std::thread::sleep(remaining.min(Duration::from_millis(25)));
+                        continue;
+                    }
+                }
+            };
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "workspace revision lease timed out",
+                ));
+            }
+            apply_acquire_deadline(&mut transaction, deadline)?;
+            if let Err(error) = transaction.commit() {
+                let error = map_acquire_db_error(error);
+                if error.kind() == io::ErrorKind::TimedOut {
+                    cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
+                }
+                return Err(error);
+            }
+            if Instant::now() >= deadline {
+                cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "workspace revision lease timed out",
+                ));
+            }
+            let pool = Arc::clone(&self.pool);
+            let workspace = workspace_id.to_string();
+            let owner = node_id.to_string();
+            let release_token = token.clone();
+            return Ok(WorkspaceLease::new(
+                workspace_id.to_string(),
+                node_id.to_string(),
+                token,
+                revision,
+                move || {
+                    if let Ok(mut client) = pool.checkout() {
+                        let _ = client.execute(
+                            "UPDATE cluster_workspace_leases
+                             SET owner = '', token = '', expires_at_ms = 0
+                             WHERE workspace_id = $1 AND owner = $2 AND token = $3",
+                            &[&workspace, &owner, &release_token],
+                        );
+                    }
+                },
+            ));
+        }
+    }
+
+    fn revision(&self, workspace_id: &str) -> io::Result<u64> {
+        let mut client = self.pool.checkout()?;
+        let row = client
+            .query_opt(
+                "SELECT revision FROM cluster_workspace_leases WHERE workspace_id = $1",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?;
+        Ok(row.map(|row| from_i64(row.get(0))).unwrap_or(0))
+    }
+
+    fn commit(&self, workspace_id: &str, node_id: &str, revision: u64) -> io::Result<u64> {
+        self.commit_with_token(workspace_id, node_id, None, revision)
+    }
+
+    fn commit_lease(&self, lease: &WorkspaceLease, revision: u64) -> io::Result<u64> {
+        self.commit_with_token(
+            lease.workspace_id(),
+            lease.node_id(),
+            Some(lease.token()),
+            revision,
+        )
+    }
+}

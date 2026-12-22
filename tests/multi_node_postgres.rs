@@ -658,7 +658,7 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
              DROP FUNCTION IF EXISTS cluster_content_size_bytes();
              ALTER TABLE cluster_content_objects DROP COLUMN IF EXISTS size_bytes;
              DROP TABLE IF EXISTS cluster_event_publications;
-             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10)",
+             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10, 11)",
         )
         .unwrap();
     client
@@ -675,7 +675,7 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 10);
+    assert_eq!(version, 11);
     let identities: i64 = client
         .query_one(
             "SELECT COUNT(*) FROM information_schema.tables
@@ -2048,7 +2048,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .unwrap();
     client
         .execute(
-            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10)",
+            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10, 11)",
             &[],
         )
         .unwrap();
@@ -2082,7 +2082,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 10);
+    assert_eq!(version, 11);
     let mapped: i64 = client
         .query_one(
             "SELECT seq FROM cluster_event_publications
@@ -2272,21 +2272,18 @@ fn postgres_lease_expiry_is_evaluated_after_row_lock_wait() {
         .unwrap();
     drop(initial);
 
-    let mut blocker = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-    let mut lock = blocker.transaction().unwrap();
-    lock.query_one(
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
         "SELECT 1 FROM cluster_workspace_leases
-         WHERE workspace_id = $1 FOR UPDATE",
-        &[&"ws-row-wait"],
-    )
-    .unwrap();
+         WHERE workspace_id = 'ws-row-wait' FOR UPDATE",
+    );
     let acquire_adapters = adapters.clone();
     let thread = std::thread::spawn(move || {
         acquire_adapters.acquire("ws-row-wait", "node-a", Duration::from_secs(2))
     });
     // Hold the row longer than the lease TTL.
     std::thread::sleep(Duration::from_millis(550));
-    lock.commit().unwrap();
+    lock.release();
     let lease = thread
         .join()
         .unwrap()
@@ -2493,6 +2490,26 @@ fn postgres_publication_identity_retention_is_bounded_and_protects_pending() {
         vec!["fresh2".to_string()],
         "acknowledged identities expire after the retention horizon"
     );
+    assert_eq!(
+        adapters
+            .publish_record("ws-retain", &record("manual-old"))
+            .unwrap(),
+        5
+    );
+    std::thread::sleep(Duration::from_millis(60));
+    let swept = adapters.prune_expired_publications("ws-retain").unwrap();
+    assert!(
+        swept >= 1,
+        "startup/maintenance sweep must prune dormant expired identities"
+    );
+    let remaining: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications WHERE workspace_id = $1",
+            &[&"ws-retain"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(remaining, 0);
     client.batch_execute(TRUNCATE).unwrap();
 }
 
@@ -2510,14 +2527,11 @@ fn postgres_lease_acquisition_bounds_row_lock_waits_to_deadline() {
         .unwrap();
     drop(seed);
 
-    let mut blocker = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-    let mut lock = blocker.transaction().unwrap();
-    lock.query_one(
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
         "SELECT 1 FROM cluster_workspace_leases
-         WHERE workspace_id = $1 FOR UPDATE",
-        &[&"ws-deadline-row"],
-    )
-    .unwrap();
+         WHERE workspace_id = 'ws-deadline-row' FOR UPDATE",
+    );
     let started = Instant::now();
     let error = adapters
         .acquire("ws-deadline-row", "node-a", Duration::from_millis(100))
@@ -2532,8 +2546,9 @@ fn postgres_lease_acquisition_bounds_row_lock_waits_to_deadline() {
         elapsed < Duration::from_millis(300),
         "row-lock contention exceeded the acquisition deadline: {elapsed:?}"
     );
-    lock.rollback().unwrap();
+    lock.release();
 
+    let mut blocker = postgres::Client::connect(&url, postgres::NoTls).unwrap();
     let owner: String = blocker
         .query_one(
             "SELECT owner FROM cluster_workspace_leases WHERE workspace_id = $1",

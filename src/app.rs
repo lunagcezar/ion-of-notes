@@ -348,6 +348,9 @@ fn build_server_postgres_store(url: &str) -> io::Result<(WorkspaceServer, store:
 fn build_server_for_postgres(postgres: &store::PostgresStore) -> io::Result<WorkspaceServer> {
     let workspace_path = store::data_path();
     let collab_path = store::collab_path();
+    if let Err(error) = postgres.shared_adapters().prune_expired_publications_all() {
+        tracing::warn!(%error, "expired publication identity startup sweep failed");
+    }
     let (workspace, collab) = postgres.initialize_or_load_snapshot(
         || store::load_or_seed(&workspace_path),
         || store::load_collab_or_seed(&collab_path),

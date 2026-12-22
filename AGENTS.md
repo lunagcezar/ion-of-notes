@@ -218,7 +218,13 @@ src/
     events.rs   sequenced ClusterEventBus with bounded resume and subscriptions
     failure.rs   typed cluster failure phases and underlying causes
     mutations.rs   retry identities and durable cluster mutation outcomes
-    postgres.rs   PostgreSQL-backed shared lease, worker, event and content adapters
+    postgres/
+      content.rs   workspace content object storage
+      database_time.rs   authoritative PostgreSQL clock helpers
+      events.rs   ordered event log, publication identities and subscriptions
+      leases.rs   workspace leases, expected-revision commits and deadlines
+      mod.rs   PostgresSharedAdapters facade and builders
+      workers.rs   generation-fenced worker leases
     publication.rs   ordered transient and durable publication delivery
     recovery.rs   pending history reset and successful completion
     mod.rs   ClusterWiring: shared coordination adapters attached to the server
@@ -332,7 +338,16 @@ src/
     sqlite/
       verification.rs   SQLite schema/integrity verification
     pool.rs   pooled connection helpers
-    postgres.rs   optional PostgreSQL workspace/collab/auth adapter
+    postgres/
+      authentication.rs   accounts, sessions and email tokens
+      cluster_documents.rs   fenced cluster documents, publications, outcomes and CRDT
+      collaboration.rs   collaboration metadata and hashed history persistence
+      fencing.rs   lease token and expected-revision transaction validation
+      initialization.rs   advisory-locked seed plus fresh repeatable-read read
+      migrations.rs   ordered schema migrations (v11)
+      mod.rs   PostgresStore facade, pool and port delegations
+      snapshots.rs   repeatable-read snapshots and snapshot-store persistence
+      workspace.rs   row-diff page/block persistence and coherent readers
     redis_store.rs   optional Redis shared rate-limit store
     sqlite.rs   SQLite workspace, collaboration and auth adapter
   ui/

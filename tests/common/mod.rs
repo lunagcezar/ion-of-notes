@@ -9,6 +9,8 @@
 #![allow(dead_code)]
 
 pub mod history_contract;
+#[cfg(feature = "postgres")]
+pub mod postgres_interleaving;
 
 use ion_of_notes::model::PageDraft;
 use ion_of_notes::server::{

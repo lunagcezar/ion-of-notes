@@ -1,0 +1,226 @@
+//! PostgreSQL-backed shared coordination adapters for multi-node operation
+//! (spec 472), organized by coordination port: leases, workers, events,
+//! content and authoritative database time.
+
+mod content;
+mod database_time;
+mod events;
+mod leases;
+mod workers;
+
+use super::events::{ClusterEventBus, ClusterSubscriptionEvent};
+use crate::store::PostgresStore;
+use postgres::Client;
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::broadcast;
+
+pub(crate) use database_time::db_now_ms;
+use database_time::to_i64;
+
+const DEFAULT_EVENT_CAPACITY: usize = 512;
+const DEFAULT_LEASE_TTL_MS: u64 = 60_000;
+const DEFAULT_PUBLICATION_RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+const SUBSCRIBE_POLL: Duration = Duration::from_millis(50);
+
+fn configured_lease_ttl_ms() -> u64 {
+    std::env::var("ION_OF_NOTES_CLUSTER_LEASE_TTL_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| (1_000..=300_000).contains(value))
+        .unwrap_or(DEFAULT_LEASE_TTL_MS)
+}
+
+fn configured_publication_retention_ms() -> u64 {
+    std::env::var("ION_OF_NOTES_CLUSTER_PUBLICATION_RETENTION_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(DEFAULT_PUBLICATION_RETENTION_MS)
+}
+
+/// Shared PostgreSQL adapter implementing every multi-node coordination port.
+#[derive(Clone)]
+pub struct PostgresSharedAdapters {
+    pool: Arc<crate::store::pool::Pool<Client>>,
+    lease_ttl_ms: u64,
+    event_capacity: usize,
+    subscribe_poll: Duration,
+    publication_retention_ms: u64,
+}
+
+impl PostgresSharedAdapters {
+    /// Build shared adapters on the pool of an opened `PostgresStore`.
+    pub fn from_store(store: &PostgresStore) -> Self {
+        Self {
+            pool: store.pool(),
+            lease_ttl_ms: configured_lease_ttl_ms(),
+            event_capacity: DEFAULT_EVENT_CAPACITY,
+            subscribe_poll: SUBSCRIBE_POLL,
+            publication_retention_ms: configured_publication_retention_ms(),
+        }
+    }
+
+    /// Override the workspace lease lifetime (tests and tuning).
+    pub fn with_lease_ttl(mut self, ttl: Duration) -> Self {
+        self.lease_ttl_ms = ttl.as_millis().clamp(1, u64::MAX as u128) as u64;
+        self
+    }
+
+    /// Override the retained event log length (tests and tuning).
+    pub fn with_event_capacity(mut self, capacity: usize) -> Self {
+        self.event_capacity = capacity.max(1);
+        self
+    }
+
+    /// Override how long durable publication identities remain retryable after
+    /// acknowledgement (unless a matching pending publication still exists).
+    pub fn with_publication_retention(mut self, retention: Duration) -> Self {
+        self.publication_retention_ms = retention.as_millis().min(u64::MAX as u128) as u64;
+        self
+    }
+
+    /// Override the event-subscription polling interval (tests and tuning).
+    pub fn with_subscribe_poll(mut self, poll: Duration) -> Self {
+        self.subscribe_poll = poll.max(Duration::from_millis(1));
+        self
+    }
+
+    /// Open a subscription from an explicit cursor. Used to model a paused
+    /// subscriber and to test retained-history reset semantics deterministically.
+    pub fn subscribe_from(
+        &self,
+        workspace_id: &str,
+        since: u64,
+    ) -> io::Result<broadcast::Receiver<ClusterSubscriptionEvent>> {
+        self.spawn_subscription(workspace_id, since)
+    }
+
+    /// Proactively prune expired publication identities for one workspace
+    /// (maintenance/startup sweep; pending publication identities are kept).
+    pub fn prune_expired_publications(&self, workspace_id: &str) -> io::Result<u64> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        Self::advisory_lock(&mut transaction, workspace_id)?;
+        let now_ms = db_now_ms(&mut transaction)?;
+        let cutoff = now_ms.saturating_sub(self.publication_retention_ms);
+        let deleted = transaction
+            .execute(
+                "DELETE FROM cluster_event_publications p
+                 WHERE p.workspace_id = $1
+                   AND p.recorded_at_ms < $2
+                   AND NOT EXISTS (
+                       SELECT 1 FROM cluster_publications c
+                       WHERE c.workspace_id = p.workspace_id
+                         AND c.publication_id = p.publication_id
+                   )",
+                &[&workspace_id, &to_i64(cutoff)],
+            )
+            .map_err(io::Error::other)?;
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(deleted as u64)
+    }
+
+    /// Proactively prune expired identities across all workspaces recorded in
+    /// the identity table. Called on startup so dormant workspaces do not keep
+    /// expired rows indefinitely.
+    pub fn prune_expired_publications_all(&self) -> io::Result<u64> {
+        let mut client = self.pool.checkout()?;
+        let workspaces: Vec<String> = client
+            .query(
+                "SELECT DISTINCT workspace_id FROM cluster_event_publications",
+                &[],
+            )
+            .map_err(io::Error::other)?
+            .into_iter()
+            .map(|row| row.get(0))
+            .collect();
+        drop(client);
+        let mut total = 0;
+        for workspace_id in workspaces {
+            total += self.prune_expired_publications(&workspace_id)?;
+        }
+        Ok(total)
+    }
+
+    fn spawn_subscription(
+        &self,
+        workspace_id: &str,
+        initial_seq: u64,
+    ) -> io::Result<broadcast::Receiver<ClusterSubscriptionEvent>> {
+        let (sender, receiver) = broadcast::channel(256);
+        let bus = self.clone();
+        let workspace = workspace_id.to_string();
+        let poll = bus.subscribe_poll;
+        std::thread::Builder::new()
+            .name("ion-cluster-subscribe".into())
+            .spawn(move || {
+                let mut last = initial_seq;
+                loop {
+                    if sender.receiver_count() == 0 {
+                        break;
+                    }
+                    std::thread::sleep(poll);
+                    if sender.receiver_count() == 0 {
+                        break;
+                    }
+                    match bus.resume(&workspace, last, 128) {
+                        Ok(page) => {
+                            if page.reset_required {
+                                last = page.latest_seq;
+                                if sender
+                                    .send(ClusterSubscriptionEvent::ResetRequired {
+                                        latest_seq: page.latest_seq,
+                                    })
+                                    .is_err()
+                                {
+                                    return;
+                                }
+                                continue;
+                            }
+                            for envelope in page.events {
+                                last = last.max(envelope.seq);
+                                if sender
+                                    .send(ClusterSubscriptionEvent::Event(envelope))
+                                    .is_err()
+                                {
+                                    return;
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, workspace = %workspace, "cluster event subscription poll failed");
+                        }
+                    }
+                }
+            })
+            .map_err(io::Error::other)?;
+        Ok(receiver)
+    }
+
+    fn advisory_lock(
+        transaction: &mut postgres::Transaction<'_>,
+        workspace_id: &str,
+    ) -> io::Result<()> {
+        transaction
+            .query_one(
+                "SELECT pg_advisory_xact_lock(0, hashtext($1))",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn try_advisory_lock(
+        transaction: &mut postgres::Transaction<'_>,
+        workspace_id: &str,
+    ) -> io::Result<bool> {
+        Ok(transaction
+            .query_one(
+                "SELECT pg_try_advisory_xact_lock(0, hashtext($1))",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?
+            .get(0))
+    }
+}

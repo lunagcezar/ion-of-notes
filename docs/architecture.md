@@ -154,7 +154,9 @@ src/
   store/
     sqlite.rs        SQLite adapter for metadata, pages, blocks, collaboration,
                      incremental collab_versions, auth and atomic snapshots
-    postgres.rs      optional PostgreSQL adapter (feature `postgres`, spec-137)
+    postgres/        optional PostgreSQL adapter split into migrations, snapshots,
+                     initialization, workspace/collaboration rows, fencing,
+                     cluster documents and auth modules (feature `postgres`)
     redis_store.rs   optional Redis rate-limit store (feature `redis`, spec-137)
   server.rs          facade: contract DTOs, transport traits, WorkspaceServer state,
                      constructors, persistence and top-level dispatch
@@ -695,8 +697,8 @@ The multi-node coordination foundation (ADR-023, specs 401-408) adds explicit
 deployment modes, timed workspace revision leases with shared-store reload,
 workspace-scoped content storage, a sequenced cluster event bus with resume and
 presence expiry, generation-fenced worker leases and cross-node session/access
-invalidation. Production shared adapters in `src/cluster/postgres.rs`
-(spec-472) implement all four coordination ports on PostgreSQL schema v10
+invalidation. Production shared adapters in `src/cluster/postgres/`
+(spec-472) implement all four coordination ports on PostgreSQL schema v11
 (shared leases/events/content, durable publication identities with v9 legacy
 backfill and v10 retention timestamps), and
 `app::serve` wires them with Redis shared limits for
@@ -739,7 +741,7 @@ page/block writes carry `ClusterWriteScope` to persist only affected rows
 and durable publications. `cluster/consumption` tracks the applied sequence
 and calls `cluster/recovery` to retain a pending reset. `server/cluster`
 connects these services to authoritative state, collaboration, CRDT and the
-local realtime hub (spec-430). `cluster/postgres.rs` supplies the shared
+local realtime hub (spec-430). `cluster/postgres/` supplies the shared
 PostgreSQL revision, worker, event and content adapters (spec-472).
 `cluster/failure` gives the consumer and transport adapters a typed failure
 with its cause. An invalid event initiates recovery through its sequence.

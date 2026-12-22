@@ -27,7 +27,11 @@ impl std::error::Error for SnapshotEncodingError {}
 
 /// A page revision whose persisted representation is a JSON string.
 #[derive(Debug)]
-pub struct PageSnapshot(SnapshotContent);
+pub struct PageSnapshot {
+    content: SnapshotContent,
+    #[cfg_attr(not(feature = "postgres"), allow(dead_code))]
+    sha256: OnceLock<String>,
+}
 
 #[derive(Debug)]
 enum SnapshotContent {
@@ -40,14 +44,45 @@ enum SnapshotContent {
 
 impl PageSnapshot {
     pub(super) fn record(page: &Page) -> Self {
-        Self(SnapshotContent::Page {
-            page: page.clone(),
-            json: OnceLock::new(),
-        })
+        Self {
+            content: SnapshotContent::Page {
+                page: page.clone(),
+                json: OnceLock::new(),
+            },
+            sha256: OnceLock::new(),
+        }
+    }
+
+    /// Restore a stored snapshot together with its already-computed SHA-256
+    /// digest so repeated history validation does not rehash large payloads.
+    #[cfg_attr(not(feature = "postgres"), allow(dead_code))]
+    pub(crate) fn from_encoded_with_sha256(json: Box<str>, sha256: String) -> Self {
+        Self {
+            content: SnapshotContent::Json(json),
+            sha256: OnceLock::from(sha256),
+        }
+    }
+
+    /// SHA-256 hex digest of the encoded snapshot, cached per snapshot.
+    #[cfg_attr(not(feature = "postgres"), allow(dead_code))]
+    pub(crate) fn sha256_hex(&self) -> Result<&str, SnapshotEncodingError> {
+        let encoded = self.encoded()?;
+        let hash = self.sha256.get_or_init(|| {
+            use sha2::{Digest, Sha256};
+            use std::fmt::Write as _;
+
+            let digest = Sha256::digest(encoded.as_bytes());
+            let mut hash = String::with_capacity(digest.len() * 2);
+            for byte in digest {
+                let _ = write!(&mut hash, "{byte:02x}");
+            }
+            hash
+        });
+        Ok(hash.as_str())
     }
 
     pub fn restore_page(&self) -> serde_json::Result<Page> {
-        match &self.0 {
+        match &self.content {
             SnapshotContent::Page { page, .. } => Ok(page.clone()),
             SnapshotContent::Json(json) => serde_json::from_str(json),
         }
@@ -58,7 +93,7 @@ impl PageSnapshot {
     /// A failure is returned explicitly; it is never replaced by an empty
     /// persisted snapshot while the in-memory page remains recoverable.
     pub fn encoded(&self) -> Result<&str, SnapshotEncodingError> {
-        match &self.0 {
+        match &self.content {
             SnapshotContent::Page { page, json } => {
                 let cached = json.get_or_init(|| {
                     serde_json::to_string(page)
@@ -93,6 +128,9 @@ impl Serialize for PageSnapshot {
 
 impl<'de> Deserialize<'de> for PageSnapshot {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Box::<str>::deserialize(deserializer).map(|json| Self(SnapshotContent::Json(json)))
+        Ok(Self {
+            content: SnapshotContent::Json(Box::<str>::deserialize(deserializer)?),
+            sha256: OnceLock::new(),
+        })
     }
 }

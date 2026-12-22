@@ -455,3 +455,129 @@ fn postgres_write_read_amplification_matrix() {
         run_scenario(&url, label, pages, blocks, heavy);
     }
 }
+
+#[test]
+fn postgres_crdt_encoding_and_hydration_matrix() {
+    use ion_of_notes::server::CrdtStore;
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, Transact, Update};
+
+    if std::env::var("ION_OF_NOTES_POSTGRES_PERF").ok().as_deref() != Some("1") {
+        eprintln!("SKIPPED: PostgreSQL CRDT benchmark requires ION_OF_NOTES_POSTGRES_PERF=1");
+        return;
+    }
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    let filter: Option<Vec<String>> = std::env::var("ION_OF_NOTES_POSTGRES_PERF_SCENARIOS")
+        .ok()
+        .map(|value| {
+            value
+                .split(',')
+                .map(|name| name.trim().to_ascii_lowercase())
+                .filter(|name| !name.is_empty())
+                .collect()
+        });
+    let scenarios = [
+        ("crdt_10_pages", 10usize, 10usize),
+        ("crdt_100_pages", 100, 50),
+        ("crdt_large_page", 1, 5_000),
+    ];
+    for (label, pages, blocks_per_page) in scenarios {
+        if filter
+            .as_ref()
+            .is_some_and(|selected| !selected.iter().any(|name| name == label))
+        {
+            continue;
+        }
+        let mut reset = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+        reset.batch_execute(TRUNCATE).unwrap();
+        reset
+            .batch_execute("SET stats_fetch_consistency = 'none'")
+            .unwrap();
+        let workspace = workspace_fixture(pages, pages * blocks_per_page);
+        let workspace_id = workspace.settings.id.clone();
+        let crdt = CrdtStore::new();
+        for page in &workspace.pages {
+            crdt.ensure_page(&workspace, &page.id).unwrap();
+        }
+
+        let encode_alloc = ALLOCATED_BYTES.load(Ordering::Relaxed);
+        let encode_started = Instant::now();
+        let mut documents = Vec::with_capacity(pages);
+        for page in &workspace.pages {
+            let (bytes, _) = crdt.sync(&workspace, &page.id, None).unwrap();
+            documents.push((page.id.clone(), bytes));
+        }
+        let encode_duration = encode_started.elapsed();
+        let encoded_alloc = ALLOCATED_BYTES.load(Ordering::Relaxed) - encode_alloc;
+        let total_document_bytes: usize = documents.iter().map(|(_, bytes)| bytes.len()).sum();
+
+        let decode_alloc = ALLOCATED_BYTES.load(Ordering::Relaxed);
+        let decode_started = Instant::now();
+        for (_, bytes) in &documents {
+            let update = Update::decode_v1(bytes).unwrap();
+            let doc = Doc::new();
+            let mut txn = doc.transact_mut();
+            txn.apply_update(update).unwrap();
+        }
+        let decode_duration = decode_started.elapsed();
+        let decoded_alloc = ALLOCATED_BYTES.load(Ordering::Relaxed) - decode_alloc;
+
+        let setup = PostgresStore::open(&url).unwrap();
+        for (page_id, bytes) in &documents {
+            setup
+                .persist_cluster_crdt_document(&workspace_id, page_id, bytes)
+                .unwrap();
+        }
+        drop(setup);
+        let hydrate_all = measure("hydrate_all_crdt_documents", &url, &mut reset, |store| {
+            let loaded = store.cluster_crdt_documents(&workspace_id)?;
+            assert_eq!(loaded.len(), pages);
+            assert_eq!(
+                loaded.iter().map(|(_, bytes)| bytes.len()).sum::<usize>(),
+                total_document_bytes
+            );
+            Ok(())
+        });
+        let hydrate_one = measure("hydrate_one_crdt_document", &url, &mut reset, |store| {
+            let loaded = store
+                .load_cluster_crdt_document(&workspace_id, "page-0")?
+                .expect("persisted CRDT document");
+            assert!(!loaded.is_empty());
+            Ok(())
+        });
+        println!(
+            "scenario={label} pages={pages} blocks_per_page={blocks_per_page} documents={} encoded_bytes={total_document_bytes}",
+            documents.len()
+        );
+        println!(
+            "  crdt_encode_all: {:.2} ms alloc={} B",
+            encode_duration.as_secs_f64() * 1000.0,
+            encoded_alloc
+        );
+        println!(
+            "  crdt_decode_all: {:.2} ms alloc={} B",
+            decode_duration.as_secs_f64() * 1000.0,
+            decoded_alloc
+        );
+        for measurement in [hydrate_all, hydrate_one] {
+            let stats = measurement.stats;
+            println!(
+                "  {}: {:.2} ms alloc={} B wal={} B db_delta={} B ins={} upd={} del={} seq_scan={} idx_scan={} heap_blocks={}",
+                measurement.label,
+                measurement.duration_ms,
+                measurement.allocated_bytes,
+                measurement.wal_bytes,
+                measurement.db_bytes_delta,
+                stats.inserts,
+                stats.updates,
+                stats.deletes,
+                stats.seq_scans,
+                stats.idx_scans,
+                stats.heap_blocks,
+            );
+        }
+        reset.batch_execute(TRUNCATE).unwrap();
+    }
+}
