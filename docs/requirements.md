@@ -627,13 +627,17 @@ capabilities) is implemented; the rest are planned.
   retained legacy publication identities and discovers post-migration
   previous-version publications at retry time, and v10 adds timestamp metadata
   for a pending-aware configurable identity retention horizon (ADR-026,
-  specs 481, 485, 494). Transaction-level lease fencing, expected-revision row
-  locking, coherent two-phase startup snapshots, post-lock database-time lease
-  and worker expiry, deadline-bounded acquisition including row locks and
-  connection creation, explicit subscription resets, scoped page/block
-  persistence, deterministic desktop/subscription tests and measured
-  amplification benchmarks address the fourteenth-review findings (specs
-  475-498).
+  specs 481, 485, 494). Schema v11 adds cached collaboration snapshot hashes
+  and startup/maintenance identity sweeps (spec 500). Transaction-level lease
+  fencing, expected-revision row locking, coherent two-phase startup snapshots,
+  post-lock database-time lease and worker expiry, deadline-bounded acquisition
+  including row locks and connection creation, explicit subscription resets,
+  scoped page/block and copy-on-write structural page-diff persistence,
+  deterministic desktop/subscription tests, modularized PostgreSQL adapters and
+  measured PostgreSQL/CRDT amplification benchmarks address the
+  fourteenth-review findings and follow-ups (specs 475-502); the rolling
+  rehearsal also replaces a node while an old-schema write is blocked on a row
+  lock (spec 501).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server

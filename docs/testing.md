@@ -54,7 +54,7 @@ flowchart TD
 | End-to-end | client + server + store work together | milliseconds |
 | Visual checks | headless layout/interaction matrix plus opt-in screenshot comparison | seconds, manual comparison |
 
-## 3. Test-crate map (595 default-feature tests, 405 core, 2026-12-16)
+## 3. Test-crate map (828 default-feature tests, 587 core, 2026-12-22)
 
 | File | Tests | Covers |
 | ---- | ----: | ------ |
@@ -103,8 +103,8 @@ flowchart TD
 | `tests/visual_matrix.rs` | 6 | headless layout, locale/scale, overlay resize, Escape focus, save failure and deep-tree regressions |
 | `tests/postgres_store.rs` | opt-in | PostgreSQL workspace/collab/auth round-trip |
 | `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit and health |
-| `tests/multi_node_postgres.rs` | opt-in (18) | PostgreSQL fencing, snapshots, worker generations, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, bounded identity retention, scoped page/block writes and schema v6→v10 compatibility |
-| `tests/postgres_perf.rs` | opt-in benchmark (1) | PostgreSQL amplification matrix (small/typical/large/very_large/collab_heavy): scoped page/block, full replace, snapshot read; WAL, DB growth, heap blocks, scans, row counts, allocator bytes, latency |
+| `tests/multi_node_postgres.rs` | opt-in (20) | PostgreSQL fencing, snapshots, worker generations, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, bounded identity retention with proactive sweep, scoped/structural page persistence, schema v6→v11 compatibility and collaboration history hashing |
+| `tests/postgres_perf.rs` | opt-in benchmark (2) | PostgreSQL amplification matrix (small/typical/large/very_large/collab_heavy): scoped page/block, structural page create, full replace, snapshot read; WAL, DB growth, heap blocks, scans, row counts, allocator bytes, latency; plus CRDT encode/decode and PostgreSQL hydration benchmark |
 | `tests/smoke.rs` | 2 | real listener: operational endpoints, authenticated v2 workspace and email worker |
 | `tests/screenshot.rs` | 3 | `ColorImage` → RGBA, PNG output |
 | `tests/integration.rs` | 1 | client → server → store end to end |
@@ -113,10 +113,10 @@ flowchart TD
 Run the two feature passes:
 
 ```sh
-# 405 core tests: no eframe/egui/wgpu, no binary and no UI test crates
+# 587 core tests: no eframe/egui/wgpu, no binary and no UI test crates
 cargo test --all-targets --no-default-features
 
-# 168 desktop UI tests: the four UI crates, with the default-on desktop feature
+# 190 desktop UI tests: the four UI crates, with the default-on desktop feature
 cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot
 
 cargo clippy --all-targets -- -D warnings
@@ -129,7 +129,7 @@ pwsh -File scripts/quality.ps1
 # PowerShell-free equivalent (docs checks are in tests/docs.rs):
 sh scripts/quality.sh
 
-# Full default-feature suite: 595 tests including visual_matrix and
+# Full default-feature suite: 828 tests including visual_matrix and
 # desktop-gated tests
 cargo test --all-targets
 
@@ -166,16 +166,17 @@ container rehearsal in `scripts/smoke-multi-node.ps1` passed with startup
 rejections, cross-node auth/pages/CRDT/media, two backups/restores, Redis and
 PostgreSQL outage recovery, malformed-event reset and rolling replacement
 (specs 472-473). The rolling migration rehearsal in
-`scripts/smoke-rolling-migration.ps1` passed (spec 496, schema 6→10, commit
-`161390a`) with two v6 nodes migrated one at a time, mixed-version
-writes/CRDT/media, retained and post-migration legacy publication recovery and
-the old-image schema guard. Physical Android device, IME and accessibility
+`scripts/smoke-rolling-migration.ps1` passed (specs 496/501, schema 6→11,
+commit `959b471`) with two v6 nodes migrated one at a time, mixed-version
+writes/CRDT/media, retained and post-migration legacy publication recovery,
+an old-schema write actively blocked on a row lock and rolled back while its
+node was replaced, and the old-image schema guard. Physical Android device, IME and accessibility
 checks remain pending.
 
-`cargo test --all-targets` runs all 595 default-feature tests with the
+`cargo test --all-targets` runs all 828 default-feature tests with the
 `desktop` feature, but it links the window into every test binary. Prefer the
 two passes above; they are the gate used by `scripts/check-tests.ps1`
-(spec-048), covering 405 core tests plus 168 tests in the four desktop UI
+(spec-048), covering 587 core tests plus 190 tests in the four desktop UI
 crates (with `tests/visual_matrix.rs` and the other desktop-gated tests run by
 the full pass).
 

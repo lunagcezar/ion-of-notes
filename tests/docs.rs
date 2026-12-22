@@ -292,7 +292,8 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
     assert!(testing.contains("tests/postgres_perf.rs"));
     assert!(testing.contains("explicit clock") || testing.contains("explicit clocks"));
     let guide = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
-    assert!(guide.contains("schema 6→10"));
+    assert!(guide.contains("schema 6→11"));
+    assert!(guide.contains("blocked-write-during-replacement"));
     assert!(guide.contains("legacy-pending-publication-recovery"));
 }
 

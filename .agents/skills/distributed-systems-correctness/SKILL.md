@@ -96,7 +96,25 @@ a test fails, print the pending operation reason and database state.
 Event retention must not silently bound publication deduplication. Store
 identity mappings separately, keep pending publications protected regardless
 of age, define and configure the retry horizon, prune expired identities
-lazily in a transaction, and bound in-memory maps by both time and count.
+lazily in a transaction plus proactively on startup/maintenance for dormant
+workspaces, and bound in-memory maps by both time and count.
+
+### H. Cache validation digests with an old-node fallback
+
+When a rolling schema adds a cached digest to avoid moving and parsing every
+stored payload, new code may compare metadata plus digest, but rows written by
+an older node carry NULL and must fall back to computing the digest in SQL.
+Keep a same-key/same-metadata/different-content conflict test so digest checks
+cannot silently accept a conflicting payload.
+
+### I. Kill a blocked old-schema writer during replacement
+
+A rolling rehearsal that replaces an idle old node misses in-flight mutations.
+Hold a row lock from an independent connection, observe a real old-node write
+blocked in `pg_stat_activity`, replace/kill that node, expire its stale lease,
+and assert the distinctive uncommitted value is absent while confirmed state
+survives. Rehearse schema-derived labels and old-image fail-closed guards
+together with retained/late publication recovery.
 
 ## Workflow
 
@@ -104,7 +122,8 @@ lazily in a transaction, and bound in-memory maps by both time and count.
   against the real adapter (PostgreSQL/Redis) and checks final stored state.
 - Combine adjacent guarantees in tests: publication identity + migration,
   consistent read + active writer, lease token + concurrent expected revision,
-  database clock + blocking row lock, retention + delayed retry.
+  database clock + blocking row lock, retention + delayed retry, blocked
+  old-schema write + node replacement.
 - Add transaction-level validation/token tests and deterministic lock/barrier
   or SQL-lock orchestration tests for concurrency paths.
 - Verify that rejected operations leave no workspace, collaboration, CRDT,

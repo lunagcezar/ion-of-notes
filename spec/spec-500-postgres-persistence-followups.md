@@ -121,9 +121,11 @@ residual follow-up rather than silently claiming optimization.
 
 ## Verification
 
-- `cargo test --locked --no-default-features --features postgres --test multi_node_postgres --test postgres_store -- --test-threads=1` passed (20 + 1).
+- `cargo test --locked --no-default-features --features postgres --test multi_node_postgres --test postgres_store -- --test-threads=1` passed (20 + 1) against disposable PostgreSQL 16.
 - `cargo test --locked --no-default-features --features postgres --test postgres_perf` (opt-in scenarios) verified.
 - Formatting and lint/test matrices rerun before final commit.
+
+Commit: `4ed49a8`.
 
 ## Remaining limitations
 

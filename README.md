@@ -560,11 +560,11 @@ Start with the project brief and select only the workflows that fit the target.
 
 ```sh
 cargo build
-# 405 core tests without eframe/egui/wgpu
+# 587 core tests without eframe/egui/wgpu
 cargo test --all-targets --no-default-features
-# 168 desktop UI tests with the default-on desktop feature
+# 190 desktop UI tests with the default-on desktop feature
 cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot
-# Full default-feature suite, including visual_matrix and desktop-gated tests (595)
+# Full default-feature suite, including visual_matrix and desktop-gated tests (828)
 cargo test --all-targets
 cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --no-default-features -- -D warnings
@@ -649,7 +649,8 @@ src/
                    RateLimitStore ports and JSON adapters
   store/sqlite.rs  SQLite adapter, JSON migration, normalized pages/blocks,
                    incremental collab_versions
-  store/postgres.rs optional PostgreSQL adapter (feature postgres)
+  store/postgres/  optional PostgreSQL adapter modules (feature postgres)
+  cluster/postgres/ shared PostgreSQL lease/worker/event/content adapters
   store/redis_store.rs optional Redis rate-limit store (feature redis)
   server.rs        facade: contract DTOs, WorkspaceApi, WorkspaceServer state
   server/          routes (v1/v2/capabilities), handlers, use cases, typed
@@ -683,8 +684,8 @@ src/
   screenshot.rs    PNG output (desktop feature)
   cli.rs           argument parsing
   i18n.rs          locale switching and plural/parameter helpers
-tests/             one integration-test crate per module (405 core tests;
-                   595 default-feature tests)
+tests/             one integration-test crate per module (587 core tests;
+                   828 default-feature tests)
 Dockerfile         multi-stage server-only image
 compose.yml        development/self-hosted server stack
 compose.prod.yml   production app + Caddy TLS + optional backup profile

@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-21)
 
-- **Specs:** `spec-001` .. `spec-498` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-502` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -54,8 +54,8 @@ toolchain, release evidence and spec history stay here.
   persistent worker generations, database-clock bounded lease acquisition,
   concurrent initialization, explicit subscription resets, durable publication
   identities (schema v8), required integration gates, incremental row writes
-  and the distributed-correctness skill/ledger. Specs 485-498 address the
-  fourteenth review: schema v9 legacy publication backfill and runtime
+  and the distributed-correctness skill/ledger. Specs 485-502 address the
+  fourteenth review and its follow-ups: schema v9 legacy publication backfill and runtime
   discovery, schema v10 pending-aware bounded publication identity retention
   (ADR-026), two-phase coherent startup snapshots, same-lease expected-revision
   row locking, post-lock lease/worker database time, deadline-bounded row-lock
@@ -64,6 +64,11 @@ toolchain, release evidence and spec history stay here.
   scoped page/block PostgreSQL persistence, an amplification benchmark matrix,
   dynamic rolling-migration labels with legacy/late publication recovery
   rehearsal, extended distributed skills and the fourteenth-review ledger.
+  Specs 499-502 add copy-on-write structural page-diff persistence,
+  collaboration snapshot hashing (schema v11) and modularized PostgreSQL
+  adapters, shared interleaving fixtures, CRDT encoding/hydration and full
+  amplification measurements including the release `very_large` matrix, and a
+  rolling rehearsal with actively blocked old-schema writes.
   Specs 347-455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
@@ -133,10 +138,12 @@ toolchain, release evidence and spec history stay here.
   **Runtime verified** and **Operationally verified** by the independent
   two-container rehearsal in `scripts/smoke-multi-node.ps1` (spec 473), the
   rolling migration rehearsal in `scripts/smoke-rolling-migration.ps1`
-  (specs 474, 496; schema 6→10 with legacy/late publication recovery) and the
-  thirteenth/fourteenth-review fencing, snapshot, deadline, retention and
-  scoped-write fixes with PostgreSQL regression/benchmark tests
-  (specs 475-498). See [multi-node operations](multi-node.md).
+  (specs 474, 496, 501; schema 6→11 with legacy/late publication recovery,
+  blocked old-schema write rollback during replacement) and the
+  thirteenth/fourteenth-review fencing, snapshot, deadline, retention, history
+  hash, modularization and scoped-write fixes with PostgreSQL
+  regression/benchmark tests (specs 475-502). See
+  [multi-node operations](multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
   ordered background catalog and workspace operations, delayed/stopped-worker
   recovery views, explicit session ownership and the separated `ui/transition`
@@ -264,10 +271,15 @@ flowchart TD
 
 See the [specification index](../spec/README.md) for implementation status and
 the [fourteenth review](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12)
-for current residual risks. Specs 485-498 cover schema v9/v10 publication
-identity recovery/retention, coherent startup, same-lease revision fencing,
-post-lock lease/worker time, full acquisition deadlines, deterministic
-remote/subscription tests, scoped page/block persistence, amplification
-benchmarks, dynamic rolling migration labels/rehearsal, extended skills and the
-fourteenth-review ledger. Structural full-workspace writes and physical Android
+for current residual risks. Specs 485-502 cover schema v9/v10/v11 publication
+identity recovery/retention and collaboration snapshot hashing, coherent
+startup, same-lease revision fencing, post-lock lease/worker time, full
+acquisition deadlines, deterministic remote/subscription tests, scoped
+page/block and copy-on-write structural persistence, amplification and CRDT
+encoding/hydration benchmarks, modularized PostgreSQL adapters, dynamic rolling
+migration labels/rehearsal with blocked-write rollback, extended skills and the
+fourteenth-review ledger. Specs 499-501 add copy-on-write structural page
+persistence, collaboration snapshot hash caching (schema v11), modularized
+PostgreSQL adapters, measured CRDT generation/hydration and amplification
+matrices, and blocked-write rolling replacement; physical Android
 device lifecycle/accessibility checks remain documented follow-ups.

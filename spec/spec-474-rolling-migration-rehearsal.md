@@ -114,12 +114,13 @@ The exact ids, digests and scenario log excerpts are recorded in
       independent container rehearsal.
 - [x] Update docs, spec index, changelog, review ledger and readiness evidence.
 
-Status note (2026-12-21, specs 475-498): the earlier v6→v7 rehearsal
+Status note (2026-12-21/22, specs 475-502): the earlier v6→v7 rehearsal
 evidence above remains preserved. Later schema migrations v8 (durable
-publication identities), v9 (legacy backfill/runtime discovery) and v10
-(pending-aware identity retention timestamps) are covered by the dynamic
-rolling rehearsal in spec 496, which passed schema 6→10 on commit `161390a`
-with both retained and post-migration previous-schema publication recovery
-(see `target/rolling-migration/summary.json`, ignored build artifact). The
-rehearsal derives current labels from source rather than hard-coding schema
-versions.
+publication identities), v9 (legacy backfill/runtime discovery), v10
+(pending-aware identity retention timestamps) and v11 (collaboration snapshot
+hashes) are covered by the dynamic rolling rehearsal in specs 496/501, which
+passed schema 6→11 on clean commit `959b471` with retained and post-migration
+previous-schema publication recovery plus an actively blocked old-schema write
+rolled back during node replacement (see `target/rolling-migration/summary.json`,
+ignored build artifact). The rehearsal derives current labels from source
+rather than hard-coding schema versions.

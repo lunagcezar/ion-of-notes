@@ -867,7 +867,7 @@ acquiring a lease and the durable transaction accepting a mutation. Both matter.
 An expired node can continue executing after another node takes over, so the
 accepting transaction must validate the active lease token (fencing) and the
 expected durable revisions before commit. Coordinator-level assertions are not
-enough. See `src/store/postgres.rs::validate_cluster_write_start` and
+enough. See `src/store/postgres/fencing.rs::validate_cluster_write_start` and
 `validate_cluster_write_commit`, and the lock-delayed server regression in
 `tests/multi_node_postgres.rs`.
 
@@ -911,8 +911,8 @@ documented replacement order.
 
 ### Where to read and practice
 
-- [`src/cluster/postgres.rs`](../src/cluster/postgres.rs),
-  [`src/store/postgres.rs`](../src/store/postgres.rs),
+- [`src/cluster/postgres/`](../src/cluster/postgres/mod.rs),
+  [`src/store/postgres/`](../src/store/postgres/mod.rs),
   [`src/server/persistence.rs`](../src/server/persistence.rs),
   [`src/server/cluster.rs`](../src/server/cluster.rs).
 - [`tests/multi_node_postgres.rs`](../tests/multi_node_postgres.rs) — stale
@@ -931,10 +931,11 @@ A schema migration is not complete just because new tables exist. Initialize
 the previous schema with outstanding work (a retained event plus an
 unacknowledged publication row) and verify the new version resumes it without
 duplicating events or consuming a sequence; also simulate a previous-version
-node publishing *after* the new schema is installed. Compare
-`src/store/postgres.rs` schema v9/v10 migrations,
+node publishing *after* the new schema is installed, and replace a node while
+its old-schema write is blocked on a row lock so the killed writer rolls back.
+Compare `src/store/postgres/migrations.rs` schema v9/v10/v11 migrations,
 `PostgresSharedAdapters::publish_envelope` retained-event discovery, and the
-HTTP rehearsal in `scripts/smoke-rolling-migration.ps1` (specs 485, 496).
+HTTP rehearsal in `scripts/smoke-rolling-migration.ps1` (specs 485, 496, 501).
 
 ### 17.2 Two isolation boundaries are not one
 
@@ -996,11 +997,35 @@ opt-in PostgreSQL matrix measures WAL, database growth, heap blocks, scans, row
 changes, allocation and latency across small through very-large fixtures so any
 future `WorkspaceChanges` contract has a baseline. Compare
 `tests/postgres_perf.rs` and `docs/performance-roadmap.md` (specs 493, 495).
+Later measurements and contracts: copy-on-write `Workspace::changes_since`
+feeds `ClusterWriteScope::Pages` so structural page edits persist only changed
+and removed pages; schema v11 caches `collab_versions.snapshot_sha256` so
+history validation stops transferring and parsing every stored snapshot; the
+CRDT matrix separates Yrs generation encoding from PostgreSQL document
+hydration and records the encoding amplification as a residual follow-up
+(specs 499-500).
+
+### 17.9 A blocked writer must be killed before its lock releases
+
+A migration rehearsal that only tests idle old nodes misses in-flight
+mutations. Hold a row lock from an independent connection, observe a real
+old-node PATCH waiting on `pg_stat_activity` (`wait_event_type = 'Lock'`),
+replace/kill that node, expire its stale lease, then prove the distinctive
+blocked value never committed and the confirmed value survives (spec 501).
+
+### 17.10 Validate history by identity, but keep old-node fallback
+
+Caching a snapshot digest in a new nullable column makes ordinary history
+writes check metadata + hash instead of moving every retained snapshot, but
+the old schema's NULL digest must fall back to SQL SHA-256 during rolling
+upgrade, and a same-key/same-metadata different-snapshot write must still
+conflict. Compare `write_collab` in `src/store/postgres/collaboration.rs` and
+`tests/common/history_contract.rs` (spec 500).
 
 ### Where to read and practice
 
-- [`src/store/postgres.rs`](../src/store/postgres.rs) (`initialize_or_load_snapshot`,
-  schema migrations, scoped writers), [`src/cluster/postgres.rs`](../src/cluster/postgres.rs)
+- [`src/store/postgres/`](../src/store/postgres/mod.rs) (`initialize_or_load_snapshot`,
+  schema migrations, scoped writers, collaboration history), [`src/cluster/postgres/`](../src/cluster/postgres/mod.rs)
   (publish discovery/retention, post-lock time, deadlines), [`src/cluster/mod.rs`](../src/cluster/mod.rs)
   (`ClusterWriteScope`), [`src/store.rs`](../src/store.rs) (scoped store port).
 - [`tests/multi_node_postgres.rs`](../tests/multi_node_postgres.rs) — legacy

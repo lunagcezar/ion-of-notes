@@ -579,8 +579,66 @@ Debug-profile Windows run on 2026-12-21 against PostgreSQL 16 (spec 495):
 
 Scoped page/block writes stay flat (~20 ms, ~37-323 KB allocation, <=27 heap
 blocks) from 100 to 50,000 blocks while full replace and snapshot read scale
-linearly to ~3 s, ~285 MB and ~5,000 heap blocks at 50,000 blocks. The
-`very_large` (5,000 pages/250,000 blocks) and `collab_heavy` (extra history)
-scenarios remain in the harness for release/CI runs. Structural
-create/delete/move/import/replace writes still use the full workspace path; a
-broader changed-set contract is the next optimization if those dominate.
+linearly to ~3 s, ~285 MB and ~5,000 heap blocks at 50,000 blocks.
+
+Specs 499/500 extend the matrix with `structural_page_create` and optimize
+structural page/block writes plus collaboration history validation. Before
+spec 500, `collab_heavy` (100 pages/5,000 blocks + 800 history revisions) moved
+~105 MB and ~160 ms on every scalar edit because all retained snapshots were
+transferred/parsed; schema v11 stores a per-version SHA-256 digest and writes
+compare metadata + digest (SQL fallback for NULL hashes written by old nodes).
+Debug-profile Windows run on 2026-12-21/22 against PostgreSQL 16 after specs 499/500:
+
+| `collab_heavy` operation | Duration | Alloc bytes | Heap blocks |
+| --- | ---: | ---: | ---: |
+| scoped_page_title | 24.82 ms | 1,360,640 | 45 |
+| scoped_block_edit | 25.15 ms | 1,091,572 | 45 |
+| structural_page_create | 29.85 ms | 1,389,526 | 50 |
+| full_workspace_replace | 350.90 ms | 29,837,472 | 544 |
+| load_cluster_snapshot | 257.55 ms | 135,010,292 | 528 |
+
+Structural page creation/removal/restore uses copy-on-write page handles
+(`Workspace::changes_since`, `ClusterWriteScope::Pages`) so unchanged pages stay
+shared and only changed/removed page rows are persisted. Explicit full
+workspace replacement still serializes/parses all pages and remains the
+dominant residual write path.
+
+Release-profile `very_large` run (5,000 pages / 250,000 blocks, spec 502,
+Windows x86_64 PostgreSQL 16, 2026-12-22):
+
+| `very_large` operation | Duration | Alloc bytes | Heap blocks | Rows ins/upd/del |
+| --- | ---: | ---: | ---: | ---: |
+| scoped_page_title | 19.67 ms | 322,626 | 27 | 1/3/0 |
+| scoped_block_edit | 21.68 ms | 37,084 | 27 | 1/3/0 |
+| full_workspace_replace | 1,873.09 ms | 1,405,247,002 | 25,315 | 1/3/0 |
+| load_cluster_snapshot | 2,198.81 ms | 1,458,526,141 | 25,299 | 0/0/0 |
+| structural_page_create | 21.26 ms | 334,979 | 31 | 4/2/0 |
+
+The run took 687 s total; measured operations were ~4.1 s and the remaining
+~680 s was the out-of-measurement fixture seed (`persist_snapshots` inserts
+250,000 block rows one statement at a time). That initial/bulk seed path is a
+measured residual optimization target: batch/COPY inserts for imports and
+first snapshots should be evaluated separately from incremental mutations. The
+full replacement and snapshot read also still materialize ~1.4 GB of transient
+allocation because existing page/block JSON is loaded, serialized and reparsed
+whole; scoped and structural writes stay flat at 19-22 ms and 37-335 KB.
+
+## 15. CRDT generation encoding and hydration matrix (spec 500)
+
+`ION_OF_NOTES_POSTGRES_PERF=1 ION_OF_NOTES_POSTGRES_TEST_URL=...
+ION_OF_NOTES_POSTGRES_PERF_SCENARIOS=crdt_10_pages,crdt_100_pages,crdt_large_page
+cargo test --locked --no-default-features --features postgres --test
+postgres_perf postgres_crdt_encoding_and_hydration_matrix -- --nocapture
+--test-threads=1` separates Yrs generation encoding/decoding from PostgreSQL
+document hydration. Debug-profile Windows run on 2026-12-21:
+
+| Scenario | Documents | Encoded bytes | Encode all | Decode all | Hydrate all | Hydrate one |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 pages x 10 blocks | 10 | 778,070 | 1.89 ms / 2.64 MB | 19.47 ms / 2.22 MB | 5.71 ms / 2.82 MB | 2.90 ms / 0.33 MB |
+| 100 pages x 50 blocks | 100 | 403,320,781 | 1,258.76 ms / 846.89 MB | 9,291.32 ms / 1,184.52 MB | 1,178.52 ms / 1,408.76 MB | 11.97 ms / 12.38 MB |
+
+Generation encoding is the measured amplification source (about 4 MB encoded
+history per 50-block page); PostgreSQL `cluster_crdt_documents` hydration reads
+exactly the stored bytes with index scans and no WAL/database growth. Any
+future CRDT compaction/checkpoint design must beat this measured baseline and
+preserve authoritative replacement convergence.

@@ -46,10 +46,17 @@ string.
 ## Verification
 
 - `cargo test --locked --no-default-features --test deployment rolling_migration_rehearsal_script_covers_mixed_versions`
-  must pass.
-- Full Docker rehearsal `pwsh -File scripts/smoke-rolling-migration.ps1` passed
-  on clean commit after this change; verified result/commit/artifact is recorded
-  in the final docs update and `target/rolling-migration/summary.json`.
+  passed.
+- `pwsh -NoProfile -File scripts/smoke-rolling-migration.ps1 -TimeoutSec 180`
+  passed on clean commit `959b471` on 2026-12-22 with PostgreSQL 16.16 and Redis
+  7.4.12 (`working_tree_dirty=false`, schema 6→11): retained legacy publication
+  recovered at sequence 4, late previous-schema publication at sequence 5,
+  `blocked-write-during-replacement` rolled back the blocked old write and
+  preserved the confirmed title, mixed media/CRDT scenarios passed, and old v6
+  image rejected schema 11. Artifact: `target/rolling-migration/summary.json`
+  plus node/guard logs (ignored build output).
+
+Commit: `959b471`.
 
 ## Remaining limitations
 

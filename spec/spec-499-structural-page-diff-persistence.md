@@ -112,6 +112,8 @@ number of changed pages.
 - `ION_OF_NOTES_POSTGRES_PERF=1 ... ION_OF_NOTES_POSTGRES_PERF_SCENARIOS=small cargo test --locked --no-default-features --features postgres --test postgres_perf -- --nocapture --test-threads=1`
   passed.
 
+Commit: `a228859`.
+
 ## Remaining limitations
 
 - Workspace metadata (`workspace_meta` JSON) and collaboration history are still

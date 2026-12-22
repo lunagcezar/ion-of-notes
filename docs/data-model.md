@@ -461,15 +461,20 @@ rows written by older nodes; pending legacy rows whose event was evicted are
 republished once under the same publication ID (spec 485). Migration v10 adds
 `recorded_at_ms`; identities are pruned lazily beyond the configurable retry
 horizon (default 7 days) while identities referenced by `cluster_publications`
-are always protected (spec 494, ADR-026). `cluster_workspace_leases` stores the
-fencing token used by the clustered write transaction; expected workspace and
-collaboration revision rows are locked before validation, and expiry/revision
-decisions use post-lock PostgreSQL clock time. `cluster_worker_leases` retain
-released rows with empty ownership so generations are never reused and
-claim/renew read database time after locking the row (specs 475-478, 485-490,
-494). Ordinary clustered page/block edits carry `ClusterWriteScope` so only
-affected rows are read/written; full structural changes use the full snapshot
-path (spec 493).
+are always protected (spec 494, ADR-026). Migration v11 adds `snapshot_sha256` to `collab_versions` (backfilled for
+existing rows) so PostgreSQL validates retained collaboration history by
+metadata + digest instead of transferring/parsing every stored snapshot
+(spec 500). `cluster_workspace_leases` stores the fencing token used by the
+clustered write transaction; expected workspace and collaboration revision
+rows are locked before validation, and expiry/revision decisions use post-lock
+PostgreSQL clock time. `cluster_worker_leases` retain released rows with empty
+ownership so generations are never reused and claim/renew read database time
+after locking the row (specs 475-478, 485-490, 494). Ordinary clustered
+page/block edits carry `ClusterWriteScope` so only affected rows are
+read/written, structural edits use copy-on-write page diffs
+(`WorkspaceChanges`) for changed/removed page IDs, and full explicit
+replacements keep the full snapshot path (specs 493, 499). Publication
+identity pruning also runs as a proactive startup sweep (spec 500).
 
 `CollabState.membership_recoveries` stores durable cross-store reconciliation
 records for membership removal, orphan account reassignment and old-session
