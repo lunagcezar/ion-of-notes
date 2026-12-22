@@ -50,11 +50,18 @@ function Get-SourceSchemaVersion([string]$source) {
     }
     Fail "could not derive PostgreSQL schema version from source migration runner"
 }
-$previousSource = ((& git show "${PreviousRef}:src/store/postgres.rs") -join "`n")
-if ($LASTEXITCODE -ne 0) { Fail "could not read previous source schema at $PreviousRef" }
+$previousSource = ((& git show "${PreviousRef}:src/store/postgres/migrations.rs" 2>$null) -join "`n")
+if ($LASTEXITCODE -ne 0 -or -not $previousSource) {
+    $previousSource = ((& git show "${PreviousRef}:src/store/postgres.rs" 2>$null) -join "`n")
+    if ($LASTEXITCODE -ne 0) { Fail "could not read previous source schema at $PreviousRef" }
+}
 $previousSchemaVersion = Get-SourceSchemaVersion $previousSource
+$currentMigrations = Join-Path $root "src/store/postgres/migrations.rs"
+if (-not (Test-Path $currentMigrations)) {
+    $currentMigrations = Join-Path $root "src/store/postgres.rs"
+}
 $currentSchemaVersion = Get-SourceSchemaVersion (
-    Get-Content (Join-Path $root "src/store/postgres.rs") -Raw
+    Get-Content $currentMigrations -Raw
 )
 if ($currentSchemaVersion -le $previousSchemaVersion) {
     Fail "current schema $currentSchemaVersion must be newer than previous schema $previousSchemaVersion"
@@ -455,12 +462,64 @@ try {
     }
     Note "mixed-version-crdt" "current-schema REST replacement converged with old-schema node's CRDT projection"
 
-    # Stage 2: replace old node A with the current-schema image.
+    # Stage 2: replace old node A with the current-schema image while an
+    # in-flight old-schema write is blocked on a row lock. The killed writer's
+    # transaction must roll back and the new node must preserve the last
+    # confirmed title.
+    $blockedTitle = "Blocked old-schema write must not commit"
+    $blockedRead = Invoke-Json -method "Get" -url "$baseA/api/pages/$pageId" -token $token
+    if ($blockedRead.Status -ne 200) { Fail "blocked-write page read failed on $baseA" }
+    $blockedPage = $blockedRead.Json.data
+    $blockedPage.title = $blockedTitle
+    $blockedBody = $blockedPage | ConvertTo-Json -Depth 50 -Compress
+    $lockJob = Start-Job -ArgumentList $pg, $database -ScriptBlock {
+        param($container, $db)
+        & docker exec $container psql -U postgres -d $db -v ON_ERROR_STOP=1 `
+            -c "BEGIN; SELECT 1 FROM workspace_meta WHERE id = 1 FOR UPDATE; SELECT pg_sleep(5); COMMIT;" 2>&1
+    }
+    $deadline = (Get-Date).AddSeconds(10)
+    $lockReady = $false
+    while ((Get-Date) -lt $deadline) {
+        if ([int](Get-DbScalar "SELECT COUNT(*) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(5)%'") -gt 0) {
+            $lockReady = $true
+            break
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    if (-not $lockReady) { Fail "blocked-write row lock was not established" }
+    $writeJob = Start-Job -ArgumentList $baseA, $token, $pageId, $blockedBody -ScriptBlock {
+        param($base, $token, $pageId, $body)
+        try {
+            Invoke-WebRequest -Method Patch -Uri "$base/api/pages/$pageId" `
+                -Headers @{ Authorization = "Bearer $token" } `
+                -ContentType "application/json" -Body $body -SkipHttpErrorCheck -TimeoutSec 20 | Out-Null
+        } catch {
+        }
+    }
+    $deadline = (Get-Date).AddSeconds(10)
+    $writeBlocked = $false
+    while ((Get-Date) -lt $deadline) {
+        if ([int](Get-DbScalar "SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%workspace_meta%'") -gt 0) {
+            $writeBlocked = $true
+            break
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    if (-not $writeBlocked) { Fail "old-schema write never blocked on workspace_meta row lock" }
     Replace-Node $nodeA "node-a" $portA $NextImage
+    # Old node was stopped while holding its lease; simulate expiry recovery.
+    Get-DbScalar "UPDATE cluster_workspace_leases SET owner = '', token = '', expires_at_ms = 0" | Out-Null
+    Wait-Job $lockJob -Timeout 15 | Out-Null
+    Receive-Job $lockJob -ErrorAction SilentlyContinue | Out-Null
+    Remove-Job $lockJob -Force | Out-Null
+    Wait-Job $writeJob -Timeout 15 | Out-Null
+    Receive-Job $writeJob -ErrorAction SilentlyContinue | Out-Null
+    Remove-Job $writeJob -Force | Out-Null
     Wait-HttpOk "$baseA/ready" $TimeoutSec | Out-Null
     Assert-SchemaVersion $currentSchemaVersion
     Assert-PageTitle $baseA $token $pageId "Written by current-schema node during mixed"
     Assert-PageTitle $baseB $token $pageId "Written by current-schema node during mixed"
+    Note "blocked-write-during-replacement" "old-schema write blocked on workspace_meta row lock was rolled back when node A was replaced; confirmed title preserved"
     Assert-Video $baseA $token $oldMediaId $oldVideo "upgraded A legacy media"
     Assert-Video $baseA $token $newMediaId $newVideo "upgraded A current-schema media"
     Assert-Video $baseA $token $oldAfterMediaId $oldAfterVideo "upgraded A old-after-migration media"
@@ -535,6 +594,8 @@ try {
     $summary | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $summaryFile
     Write-Host "ROLLING MIGRATION SMOKE PASSED" -ForegroundColor Green
 } finally {
+    Get-Job -ErrorAction SilentlyContinue | Stop-Job -ErrorAction SilentlyContinue
+    Get-Job -ErrorAction SilentlyContinue | Remove-Job -Force -ErrorAction SilentlyContinue
     foreach ($name in $createdContainers) {
         & docker rm -f $name 2>$null | Out-Null
     }

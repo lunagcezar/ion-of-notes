@@ -559,6 +559,7 @@ reports so a build is not mistaken for a verified runtime):
 | [498](spec-498-fourteenth-review-ledger-and-docs.md) | Fourteenth-review ledger, documentation reconciliation and evidence labels | implemented | R14-01..R14-12 ledger with spec links, schema v10/benchmark/retention docs, automated docs checks |
 | [499](spec-499-structural-page-diff-persistence.md) | Structural page-diff persistence for PostgreSQL cluster writes | implemented | COW WorkspaceChanges, server durable baseline, Pages scope with removals; model, store, HTTP server and benchmark tests |
 | [500](spec-500-postgres-persistence-followups.md) | PostgreSQL persistence follow-ups: history hashing, identity sweep, interleaving fixtures and adapter modules | implemented | Schema v11 snapshot SHA-256 caching, proactive retention sweep, shared DB lock fixture, CRDT hydration benchmark, store/cluster module split |
+| [501](spec-501-blocked-write-rolling-rehearsal.md) | Rolling replacement with an actively blocked old-schema write | implemented | Backed row-lock blocker + concurrent PATCH job, replace node, rollback/title assertion, deployment guard |
 
 ## 3. Work status
 

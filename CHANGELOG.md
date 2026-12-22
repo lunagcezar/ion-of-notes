@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 501. Extend the rolling migration rehearsal to replace a node while an old-schema write is actively blocked on a database row lock, verify rollback/preservation of confirmed state, expire the killed node's lease and guard the scenario in deployment tests.
+
 - Spec 500. Add schema v11 cached collaboration snapshot hashes and incremental history validation, proactive publication-identity startup sweep, shared PostgreSQL interleaving fixtures, CRDT encoding/hydration benchmark, and modularize PostgreSQL store/cluster adapters into responsibility-focused modules.
 
 - Spec 499. Add copy-on-write page-diff persistence for clustered structural edits: compute changed/removed pages against the last durable snapshot, avoid cloning untouched pages in subpage/trash helpers, delete removed page/block/CRDT rows, and benchmark structural page creation.

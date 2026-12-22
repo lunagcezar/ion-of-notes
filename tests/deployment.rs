@@ -178,6 +178,7 @@ fn rolling_migration_rehearsal_script_covers_mixed_versions() {
         "late-legacy-publication-recovery",
         "stage-b-schema-$currentSchemaVersion-upgrade",
         "stage-a-schema-$currentSchemaVersion-upgrade",
+        "blocked-write-during-replacement",
         "old-image-rejects-schema-$currentSchemaVersion",
         "database schema version $currentSchemaVersion is newer than supported version $previousSchemaVersion",
         "cluster_event_publications",
