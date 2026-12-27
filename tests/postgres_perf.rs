@@ -18,9 +18,13 @@
 
 mod common;
 
-use ion_of_notes::cluster::{ClusterPublication, ClusterWriteContext, ClusterWriteScope};
+use ion_of_notes::auth::NoAuthStore;
+use ion_of_notes::cluster::{
+    ClusterPublication, ClusterWiring, ClusterWriteContext, ClusterWriteScope,
+};
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
+use ion_of_notes::server::{ApiRequest, Method, OWNER_TOKEN, RequestTransport, WorkspaceServer};
 use ion_of_notes::store::{ClusterCrdtChanges, ClusterDocumentStore, PostgresStore, SnapshotStore};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -598,4 +602,203 @@ fn postgres_crdt_encoding_and_hydration_matrix() {
         }
         reset.batch_execute(TRUNCATE).unwrap();
     }
+}
+
+fn clustered_node(
+    store: &PostgresStore,
+    workspace: &Workspace,
+    collab: &CollabState,
+    node_id: &str,
+) -> WorkspaceServer {
+    let shared = std::sync::Arc::new(
+        store
+            .shared_adapters()
+            .with_lease_ttl(std::time::Duration::from_secs(30)),
+    );
+    let mut server = WorkspaceServer::with_stores_and_auth(
+        workspace.clone(),
+        collab.clone(),
+        store.clone(),
+        store.clone(),
+        NoAuthStore,
+    );
+    server.use_cluster_document_store(store.clone());
+    server.configure_rate_limits(1_000_000, 1_000_000, std::time::Duration::from_secs(60));
+    server.attach_cluster(ClusterWiring::new(
+        node_id,
+        shared.clone(),
+        shared.clone(),
+        shared.clone(),
+        shared,
+    ));
+    server
+}
+
+fn request_page_patch(
+    server: &mut WorkspaceServer,
+    page_id: &str,
+    title: &str,
+) -> (f64, usize, u16) {
+    let mut page = server
+        .workspace
+        .page(page_id)
+        .expect("page for clustered request")
+        .clone();
+    page.title = title.to_string();
+    let body = serde_json::to_string(&page).unwrap();
+    let request = ApiRequest::new(Method::Patch, format!("/api/pages/{page_id}"), Some(body))
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}"));
+    let before = ALLOCATED_BYTES.load(Ordering::Relaxed);
+    let started = Instant::now();
+    let response = server.handle(&request);
+    let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+    let allocated = ALLOCATED_BYTES.load(Ordering::Relaxed) - before;
+    (elapsed, allocated, response.status)
+}
+
+fn request_page_get(server: &mut WorkspaceServer, page_id: &str) -> (f64, usize, u16) {
+    let request = ApiRequest::new(Method::Get, format!("/api/pages/{page_id}"), None)
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}"));
+    let before = ALLOCATED_BYTES.load(Ordering::Relaxed);
+    let started = Instant::now();
+    let response = server.handle(&request);
+    let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+    let allocated = ALLOCATED_BYTES.load(Ordering::Relaxed) - before;
+    (elapsed, allocated, response.status)
+}
+
+fn percentile(samples: &mut [f64], percent: usize) -> f64 {
+    samples.sort_by(|a, b| a.total_cmp(b));
+    let index = ((samples.len() * percent) / 100).min(samples.len().saturating_sub(1));
+    samples[index]
+}
+
+#[test]
+fn postgres_clustered_request_path_matrix() {
+    if std::env::var("ION_OF_NOTES_POSTGRES_PERF").ok().as_deref() != Some("1") {
+        eprintln!("SKIPPED: clustered request benchmark requires ION_OF_NOTES_POSTGRES_PERF=1");
+        return;
+    }
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    let filter: Option<Vec<String>> = std::env::var("ION_OF_NOTES_POSTGRES_PERF_SCENARIOS")
+        .ok()
+        .map(|value| {
+            value
+                .split(',')
+                .map(|name| name.trim().to_ascii_lowercase())
+                .filter(|name| !name.is_empty())
+                .collect()
+        });
+    let scenarios = [
+        ("clustered_small", 10usize, 100usize),
+        ("clustered_typical", 100, 5_000),
+        ("clustered_large", 1_000, 50_000),
+    ];
+    for (label, pages, blocks) in scenarios {
+        if filter
+            .as_ref()
+            .is_some_and(|selected| !selected.iter().any(|name| name == label))
+        {
+            continue;
+        }
+        drop(PostgresStore::open(&url).expect("open schema before benchmark"));
+        let mut reset = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+        reset.batch_execute(TRUNCATE).unwrap();
+        reset
+            .batch_execute("SET stats_fetch_consistency = 'none'")
+            .unwrap();
+        let workspace = workspace_fixture(pages, blocks / pages.max(1));
+        let collab = CollabState::new();
+        let setup = PostgresStore::open(&url).unwrap();
+        setup.persist_snapshots(&workspace, &collab).unwrap();
+        drop(setup);
+        let mut node_a = clustered_node(&setup_store(&url), &workspace, &collab, "node-a");
+        let mut node_b = clustered_node(&setup_store(&url), &workspace, &collab, "node-b");
+        // Warm both projections.
+        assert_eq!(request_page_get(&mut node_a, "page-0").2, 200);
+        assert_eq!(request_page_get(&mut node_b, "page-0").2, 200);
+
+        let mut sequential = Vec::new();
+        let mut sequential_alloc = Vec::new();
+        for index in 0..10 {
+            let (ms, bytes, status) =
+                request_page_patch(&mut node_a, "page-0", &format!("Sequential edit {index}"));
+            assert_eq!(status, 200);
+            sequential.push(ms);
+            sequential_alloc.push(bytes as f64);
+        }
+        let mut alternating = Vec::new();
+        let mut alternating_alloc = Vec::new();
+        for index in 0..6 {
+            let (ms, bytes, status) =
+                request_page_patch(&mut node_a, "page-0", &format!("Node A edit {index}"));
+            assert_eq!(status, 200);
+            alternating.push(ms);
+            alternating_alloc.push(bytes as f64);
+            let (ms, bytes, status) =
+                request_page_patch(&mut node_b, "page-0", &format!("Node B edit {index}"));
+            assert_eq!(status, 200);
+            alternating.push(ms);
+            alternating_alloc.push(bytes as f64);
+        }
+        let mut reads = Vec::new();
+        let mut read_alloc = Vec::new();
+        for _ in 0..10 {
+            let (ms, bytes, status) = request_page_get(&mut node_a, "page-0");
+            assert_eq!(status, 200);
+            reads.push(ms);
+            read_alloc.push(bytes as f64);
+        }
+        // Complete clustered CRDT update path on the same warm projection.
+        use yrs::updates::decoder::Decode;
+        use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+        let client_doc = Doc::new();
+        let (initial, _) = node_a
+            .cluster_crdt_sync("page-0", None)
+            .expect("initial clustered crdt sync");
+        let update = Update::decode_v1(&initial).unwrap();
+        client_doc.transact_mut().apply_update(update).unwrap();
+        let block_id = workspace.page("page-0").unwrap().blocks[0].id.clone();
+        let text_name = format!("block:{block_id}");
+        let text_ref = client_doc.get_or_insert_text(text_name);
+        let mut crdt_samples = Vec::new();
+        let mut crdt_alloc = Vec::new();
+        for index in 0..6 {
+            let length = text_ref.get_string(&client_doc.transact()).len() as u32;
+            let update = {
+                let mut txn = client_doc.transact_mut();
+                text_ref.insert(&mut txn, length, &format!("{index}"));
+                txn.encode_diff_v1(&StateVector::default())
+            };
+            let before = ALLOCATED_BYTES.load(Ordering::Relaxed);
+            let started = Instant::now();
+            node_a
+                .cluster_apply_crdt_update("page-0", &update, "m-owner")
+                .expect("clustered crdt update");
+            crdt_samples.push(started.elapsed().as_secs_f64() * 1000.0);
+            crdt_alloc.push((ALLOCATED_BYTES.load(Ordering::Relaxed) - before) as f64);
+        }
+        println!(
+            "scenario={label} pages={pages} blocks={blocks} sequential_p50={:.2}ms sequential_p95={:.2}ms sequential_alloc={} alternating_p50={:.2}ms alternating_p95={:.2}ms alternating_alloc={} read_p50={:.2}ms read_p95={:.2}ms read_alloc={} crdt_p50={:.2}ms crdt_p95={:.2}ms crdt_alloc={}",
+            percentile(&mut sequential, 50),
+            percentile(&mut sequential, 95),
+            sequential_alloc.iter().sum::<f64>() as usize / sequential_alloc.len().max(1),
+            percentile(&mut alternating, 50),
+            percentile(&mut alternating, 95),
+            alternating_alloc.iter().sum::<f64>() as usize / alternating_alloc.len().max(1),
+            percentile(&mut reads, 50),
+            percentile(&mut reads, 95),
+            read_alloc.iter().sum::<f64>() as usize / read_alloc.len().max(1),
+            percentile(&mut crdt_samples, 50),
+            percentile(&mut crdt_samples, 95),
+            crdt_alloc.iter().sum::<f64>() as usize / crdt_alloc.len().max(1),
+        );
+        reset.batch_execute(TRUNCATE).unwrap();
+    }
+}
+
+fn setup_store(url: &str) -> PostgresStore {
+    PostgresStore::open(url).expect("open benchmark store")
 }

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 510. Add opt-in complete clustered request-path benchmark matrix covering sequential/alternating REST edits, reads and CRDT updates with baseline latency/allocation evidence.
+
 - Spec 509. Require explicit reset for event cursors ahead of authoritative history in PostgreSQL/in-memory buses and subscriptions, and add ahead progress classification.
 
 - Spec 508. Add schema v13 cluster_events trigger registering legacy publication identities so mixed-version event eviction preserves pending sequences, with migration fixture updates and regression.
