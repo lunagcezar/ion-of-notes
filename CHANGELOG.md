@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 555. Move webhook, digest and browser-push worker lease claim/renew/release outside the shared server mutex via cloned ClusterWiring helpers; add gated-coordinator regression and update the worker_lock benchmark.
+
 - Spec 554. Add the seventeenth-review ledger/current-open-findings rows, consolidated ledger row 17, study-guide chapter 20, docs completeness test, and current schema v15 / 47-scenario reconciliation across docs and AGENTS.
 
 - Spec 553. Extend the distributed-systems-correctness and deep-code-review skills and references with renewal operation identity, bounded/deferred compensation, paged/budgeted maintenance, split deadline diagnostics, retained gate logs and committed-range whitespace checks.

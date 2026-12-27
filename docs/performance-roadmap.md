@@ -352,13 +352,28 @@ Windows host against PostgreSQL 16.16.
 | Release cleanup with locked lease row | 13.27 ms |
 
 These are diagnostic single-run values, not budgets or functional-gate
-assertions. They show that worker coordination currently runs under the shared
-server mutex: healthy cycles cost tens of milliseconds of mutual exclusion, and
-a blocked claim/renew can hold the mutex for the worker operation timeout (up
-to 5 s) before bounded cleanup applies. Moving worker ownership checks outside
-the shared server lock, or shortening the coordination deadline, is the
-follow-up optimization if request latency under database contention becomes a
-target.
+assertions. The original run showed that worker coordination ran under the
+shared server mutex: healthy cycles cost tens of milliseconds of mutual
+exclusion, and a blocked claim/renew could hold the mutex for the worker
+operation timeout (up to 5 s) before bounded cleanup applied.
+
+Spec 555 moved worker lease claim, renewal and release outside the shared
+server mutex for the webhook, digest and browser-push workers by cloning the
+`ClusterWiring` handles and calling the worker coordinator directly. The same
+benchmark re-run after that change (unoptimized test profile, Windows host,
+PostgreSQL 16.16) reported:
+
+| Operation | Original run | After spec 555 |
+| --- | ---: | ---: |
+| Healthy claim+renew+release cycle p95 | 31.56 ms | 21.44 ms |
+| Contended renewal duration (lease row locked) | 154.85 ms | 76.10 ms |
+| Concurrent request waiter blocked on server mutex | 112.23 ms | 0.00 ms |
+| Contended release cleanup | 13.27 ms | 13.57 ms |
+
+The waiter now acquires the shared server mutex while worker renewal is still
+blocked on the database row lock, so unrelated requests are no longer delayed
+by worker lease coordination. Workspace mutations performed by workers still
+use the existing workspace lease/guard path.
 
 ```powershell
 $env:ION_OF_NOTES_POSTGRES_PERF = '1'

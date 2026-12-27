@@ -531,6 +531,120 @@ impl ClusterFixture {
 }
 
 #[derive(Default)]
+struct GateState {
+    claim_entered: bool,
+    release_claim: bool,
+}
+
+struct GatedWorkerCoordinator {
+    inner: InMemoryWorkerCoordinator,
+    gate: Arc<(Mutex<GateState>, std::sync::Condvar)>,
+}
+
+impl GatedWorkerCoordinator {
+    fn new(gate: Arc<(Mutex<GateState>, std::sync::Condvar)>) -> Self {
+        Self {
+            inner: InMemoryWorkerCoordinator::new(),
+            gate,
+        }
+    }
+}
+
+impl WorkerCoordinator for GatedWorkerCoordinator {
+    fn claim(
+        &self,
+        job_id: &str,
+        owner: &str,
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> io::Result<Option<ion_of_notes::cluster::JobLease>> {
+        let (lock, condvar) = &*self.gate;
+        let mut state = lock.lock().unwrap();
+        state.claim_entered = true;
+        condvar.notify_all();
+        while !state.release_claim {
+            state = condvar.wait(state).unwrap();
+        }
+        drop(state);
+        self.inner.claim(job_id, owner, now_ms, ttl_ms)
+    }
+
+    fn renew(
+        &self,
+        lease: &ion_of_notes::cluster::JobLease,
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> io::Result<Option<ion_of_notes::cluster::JobLease>> {
+        self.inner.renew(lease, now_ms, ttl_ms)
+    }
+
+    fn release(&self, lease: &ion_of_notes::cluster::JobLease) -> io::Result<()> {
+        self.inner.release(lease)
+    }
+
+    fn owner(&self, job_id: &str, now_ms: u64) -> io::Result<Option<String>> {
+        self.inner.owner(job_id, now_ms)
+    }
+}
+
+#[test]
+fn worker_lease_coordination_does_not_hold_server_mutex() {
+    let fixture = ClusterFixture::new();
+    let gate = Arc::new((Mutex::new(GateState::default()), std::sync::Condvar::new()));
+    let workers: Arc<dyn WorkerCoordinator> = Arc::new(GatedWorkerCoordinator::new(gate.clone()));
+    let mut server = WorkspaceServer::with_stores_and_auth(
+        fixture.workspace.clone(),
+        fixture.collab.clone(),
+        fixture.store.clone(),
+        fixture.store.clone(),
+        fixture.auth.clone(),
+    );
+    server.use_cluster_document_store(fixture.store.clone());
+    server.configure_rate_limits(1_000_000, 1_000_000, Duration::from_secs(60));
+    server.attach_cluster(ClusterWiring::new(
+        "node-a",
+        fixture.revision.clone(),
+        fixture.content.clone(),
+        fixture.events.clone(),
+        workers,
+    ));
+    let shared = Arc::new(Mutex::new(server));
+    let wiring = {
+        let guard = shared.lock().unwrap();
+        guard.cluster_wiring().expect("cluster wiring")
+    };
+    let claim_thread = std::thread::spawn(move || wiring.claim_worker("webhooks:ws", 100, 500));
+    {
+        let (lock, condvar) = &*gate;
+        let mut state = lock.lock().unwrap();
+        while !state.claim_entered {
+            state = condvar.wait(state).unwrap();
+        }
+    }
+    // Worker lease coordination is blocked, yet the shared server mutex stays
+    // available to unrelated requests.
+    let guard = shared
+        .try_lock()
+        .expect("server mutex must remain available during worker lease claim");
+    assert_eq!(guard.workspace.settings.id, fixture.workspace.settings.id);
+    drop(guard);
+    {
+        let (lock, condvar) = &*gate;
+        let mut state = lock.lock().unwrap();
+        state.release_claim = true;
+        condvar.notify_all();
+    }
+    let lease = claim_thread.join().unwrap().unwrap().expect("worker lease");
+    assert_eq!(lease.owner, "node-a");
+    let wiring = {
+        let guard = shared.lock().unwrap();
+        guard.cluster_wiring().expect("cluster wiring")
+    };
+    wiring.release_worker(&lease).unwrap();
+    assert!(wiring.renew_worker(&lease, 200, 500).unwrap().is_none());
+}
+
+#[derive(Default)]
 struct ToggleRevisionCoordinator {
     inner: InMemoryRevisionCoordinator,
     fail_acquire: AtomicBool,
@@ -1613,10 +1727,22 @@ fn clustered_digest_worker_claim_preserves_concurrent_roster_and_share_changes()
     assert_eq!(removed.status, 200, "{}", removed.body);
 
     // Node B's in-memory collaboration state is still the stale pre-change
-    // snapshot. A clustered worker operation must reload first, preserve the
-    // newer membership/share state and fence the digest attempt.
+    // snapshot. The production worker claims the digest lease through a
+    // cloned wiring outside the server lock, then the guarded claim reloads
+    // first, preserves newer membership/share state and fences the attempt.
+    let due_ms = due.as_millisecond() as u64;
+    let candidates = node_b.digest_lease_candidates(due);
+    let (page_updates, candidate_job) = candidates
+        .into_iter()
+        .find(|(page_updates, _)| !*page_updates)
+        .expect("weekly digest lease candidate");
+    let wiring = node_b.cluster_wiring().expect("cluster wiring");
+    let lease = wiring
+        .claim_worker(&candidate_job, due_ms, 5 * 60 * 1000)
+        .unwrap()
+        .expect("outside-lock digest worker lease");
     let delivery = node_b
-        .claim_weekly_digest(due)
+        .claim_digest_with_lease(due, page_updates, &lease)
         .expect("clustered digest claim")
         .expect("guest digest is due");
     assert_eq!(delivery.recipient, "alex@workspace.local");
@@ -1630,6 +1756,7 @@ fn clustered_digest_worker_claim_preserves_concurrent_roster_and_share_changes()
         due.as_second() - 6 * 24 * 60 * 60,
         due.as_second()
     );
+    assert_eq!(candidate_job, job);
     assert_eq!(
         fixture
             .workers

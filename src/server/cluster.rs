@@ -107,6 +107,13 @@ impl WorkspaceServer {
         self.cluster.as_ref()
     }
 
+    /// Clone the lightweight cluster wiring handles so worker lease
+    /// coordination can run after the shared server lock is released (spec
+    /// 555). The wiring contains only shared Arc adapter handles and node id.
+    pub fn cluster_wiring(&self) -> Option<crate::cluster::ClusterWiring> {
+        self.cluster.clone()
+    }
+
     pub fn has_cluster(&self) -> bool {
         self.cluster.is_some()
     }
@@ -718,12 +725,10 @@ impl WorkspaceServer {
         now_ms: u64,
         ttl_ms: u64,
     ) -> std::io::Result<Option<crate::cluster::JobLease>> {
-        let Some(cluster) = &self.cluster else {
+        let Some(cluster) = self.cluster.clone() else {
             return Ok(None);
         };
-        cluster
-            .workers()
-            .claim(job_id, cluster.node_id(), now_ms, ttl_ms)
+        cluster.claim_worker(job_id, now_ms, ttl_ms)
     }
 
     pub fn renew_worker_job(
@@ -732,17 +737,17 @@ impl WorkspaceServer {
         now_ms: u64,
         ttl_ms: u64,
     ) -> std::io::Result<Option<crate::cluster::JobLease>> {
-        let Some(cluster) = &self.cluster else {
+        let Some(cluster) = self.cluster.clone() else {
             return Ok(None);
         };
-        cluster.workers().renew(lease, now_ms, ttl_ms)
+        cluster.renew_worker(lease, now_ms, ttl_ms)
     }
 
     pub fn release_worker_job(&self, lease: &crate::cluster::JobLease) -> std::io::Result<()> {
-        let Some(cluster) = &self.cluster else {
+        let Some(cluster) = self.cluster.clone() else {
             return Ok(());
         };
-        cluster.workers().release(lease)
+        cluster.release_worker(lease)
     }
 
     /// Websocket CRDT sync authorized after the shared-state reload under the

@@ -197,7 +197,18 @@ fn spawn_cluster_bridge(server: Arc<Mutex<WorkspaceServer>>) {
     });
 }
 
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// Periodically flush aggregated webhooks and retry failed deliveries.
+///
+/// Worker lease claim, renewal and release run through a cloned
+/// `ClusterWiring` after releasing the shared server mutex, so database
+/// coordination cannot block unrelated HTTP requests (spec 555).
 fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
     let interval = std::env::var("ION_OF_NOTES_WEBHOOK_INTERVAL_SECS")
         .ok()
@@ -212,18 +223,18 @@ fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
             ticker.tick().await;
             let shared = Arc::clone(&server);
             let prepared = tokio::task::spawn_blocking(move || {
-                let now_ms = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|duration| duration.as_millis() as u64)
-                    .unwrap_or(0);
-                let mut server = shared.lock_or_log();
-                if let Err(error) = server.require_current_cluster_events() {
-                    tracing::warn!(%error, "webhook worker cluster event pull failed");
-                    return None;
-                }
-                let lease = if server.has_cluster() {
-                    let job = format!("webhooks:{}", server.workspace.settings.id);
-                    match server.claim_worker_job(&job, now_ms, ttl_ms) {
+                let now = now_ms();
+                let (cluster, workspace_id) = {
+                    let mut guard = shared.lock_or_log();
+                    if let Err(error) = guard.require_current_cluster_events() {
+                        tracing::warn!(%error, "webhook worker cluster event pull failed");
+                        return None;
+                    }
+                    (guard.cluster_wiring(), guard.workspace.settings.id.clone())
+                };
+                let lease = if let Some(cluster) = &cluster {
+                    let job = format!("webhooks:{workspace_id}");
+                    match cluster.claim_worker(&job, now, ttl_ms) {
                         Ok(Some(lease)) => Some(lease),
                         Ok(None) => return None,
                         Err(error) => {
@@ -234,13 +245,30 @@ fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
                 } else {
                     None
                 };
-                server.flush_webhooks();
-                let sender = server.webhook_sender();
-                let jobs = server.prepare_webhook_deliveries();
-                Some((sender, jobs, lease))
+                let prepared = {
+                    let mut guard = shared.lock_or_log();
+                    if let Err(error) = guard.require_current_cluster_events() {
+                        tracing::warn!(%error, "webhook worker cluster event pull failed");
+                        None
+                    } else {
+                        guard.flush_webhooks();
+                        let sender = guard.webhook_sender();
+                        let jobs = guard.prepare_webhook_deliveries();
+                        Some((sender, jobs))
+                    }
+                };
+                let Some((sender, jobs)) = prepared else {
+                    if let (Some(cluster), Some(lease)) = (&cluster, &lease)
+                        && let Err(error) = cluster.release_worker(lease)
+                    {
+                        tracing::warn!(%error, "webhook worker lease release failed");
+                    }
+                    return None;
+                };
+                Some((sender, jobs, cluster, lease))
             })
             .await;
-            let Ok(Some((sender, jobs, lease))) = prepared else {
+            let Ok(Some((sender, jobs, cluster, lease))) = prepared else {
                 continue;
             };
             // Sending happens outside the workspace lock and on the blocking
@@ -256,15 +284,10 @@ fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
             .unwrap_or_default();
             let shared = Arc::clone(&server);
             let _ = tokio::task::spawn_blocking(move || {
-                let mut guard = shared.lock_or_log();
-                let active = match lease {
-                    Some(lease) => {
-                        let now_ms = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|duration| duration.as_millis() as u64)
-                            .unwrap_or(0);
-                        match guard.renew_worker_job(&lease, now_ms, ttl_ms) {
-                            Ok(Some(renewed)) => Some(renewed),
+                let active = match (cluster, lease) {
+                    (Some(cluster), Some(lease)) => {
+                        match cluster.renew_worker(&lease, now_ms(), ttl_ms) {
+                            Ok(Some(renewed)) => Some((cluster, renewed)),
                             Ok(None) => {
                                 tracing::warn!(
                                     "webhook worker lost its lease; discarding stale results"
@@ -277,11 +300,18 @@ fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
                             }
                         }
                     }
-                    None => None,
+                    (None, None) => None,
+                    _ => {
+                        tracing::warn!("webhook worker lease state incomplete; discarding results");
+                        return;
+                    }
                 };
-                guard.apply_webhook_delivery_results(results);
-                if let Some(lease) = active
-                    && let Err(error) = guard.release_worker_job(&lease)
+                {
+                    let mut guard = shared.lock_or_log();
+                    guard.apply_webhook_delivery_results(results);
+                }
+                if let Some((cluster, lease)) = active
+                    && let Err(error) = cluster.release_worker(&lease)
                 {
                     tracing::warn!(%error, "webhook worker lease release failed");
                 }

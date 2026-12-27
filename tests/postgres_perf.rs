@@ -1388,55 +1388,55 @@ fn postgres_server_lock_hold_during_worker_coordination() {
         &store, &workspace, &collab, "node-a",
     )));
 
+    let wiring = {
+        let guard = server.lock().expect("server lock");
+        guard.cluster_wiring().expect("cluster wiring")
+    };
     const HEALTHY_SAMPLES: usize = 20;
     let mut claim = Vec::new();
     let mut renew = Vec::new();
     let mut release = Vec::new();
     let mut cycle = Vec::new();
     for index in 0..HEALTHY_SAMPLES {
-        let guard = server.lock().expect("server lock");
         let now = now_ms();
         let job = format!("bench-lock-{index}");
         let cycle_started = Instant::now();
         let claim_started = Instant::now();
-        let lease = guard
-            .claim_worker_job(&job, now, 60_000)
+        let lease = wiring
+            .claim_worker(&job, now, 60_000)
             .unwrap()
             .expect("claim");
         claim.push(claim_started.elapsed().as_secs_f64() * 1000.0);
         let renew_started = Instant::now();
-        let renewed = guard
-            .renew_worker_job(&lease, now, 60_000)
+        let renewed = wiring
+            .renew_worker(&lease, now, 60_000)
             .unwrap()
             .expect("renew");
         renew.push(renew_started.elapsed().as_secs_f64() * 1000.0);
         let release_started = Instant::now();
-        guard.release_worker_job(&renewed).unwrap();
+        wiring.release_worker(&renewed).unwrap();
         release.push(release_started.elapsed().as_secs_f64() * 1000.0);
         cycle.push(cycle_started.elapsed().as_secs_f64() * 1000.0);
     }
 
-    // A competing HTTP-style request cannot acquire the shared server mutex
-    // while worker renewal waits on a locked lease row.
-    let contended_lease = {
-        let guard = server.lock().expect("server lock");
-        guard
-            .claim_worker_job("bench-lock-contended", now_ms(), 60_000)
-            .unwrap()
-            .expect("contended claim")
-    };
+    // Worker coordination now uses cloned wiring outside the shared server
+    // mutex. A competing request-style waiter acquires the mutex while the
+    // contended renewal is still blocked on the locked lease row.
+    let contended_lease = wiring
+        .claim_worker("bench-lock-contended", now_ms(), 60_000)
+        .unwrap()
+        .expect("contended claim");
     let lock = common::postgres_interleaving::DatabaseRowLock::hold(
         &url,
         "SELECT 1 FROM cluster_worker_leases
          WHERE job_id = 'bench-lock-contended' FOR UPDATE",
     );
-    let worker_server = Arc::clone(&server);
+    let worker_wiring = wiring.clone();
     let worker_lease = contended_lease.clone();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
-        let guard = worker_server.lock().expect("worker server lock");
         let started = Instant::now();
-        let result = guard.renew_worker_job(&worker_lease, now_ms(), 60_000);
+        let result = worker_wiring.renew_worker(&worker_lease, now_ms(), 60_000);
         let elapsed = started.elapsed().as_secs_f64() * 1000.0;
         done_tx.send(elapsed).expect("report worker hold");
         result
@@ -1456,7 +1456,10 @@ fn postgres_server_lock_hold_during_worker_coordination() {
             .send(started.elapsed().as_secs_f64() * 1000.0)
             .expect("report waiter block");
     });
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    let waiter_blocked_ms = waiter_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("waiter acquired server lock while coordination was blocked");
+    waiter.join().expect("waiter thread");
     lock.release();
     let contended_renew_hold_ms = done_rx
         .recv_timeout(std::time::Duration::from_secs(5))
@@ -1466,33 +1469,20 @@ fn postgres_server_lock_hold_during_worker_coordination() {
         .expect("renew worker")
         .expect("renew result")
         .expect("renewed lease");
-    let waiter_blocked_ms = waiter_rx
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .expect("waiter acquired server lock");
-    waiter.join().expect("waiter thread");
-    assert!(
-        waiter_blocked_ms > 0.0,
-        "waiter should observe the held server lock"
-    );
 
-    // Contended release uses bounded cleanup while the server lock is held.
-    let release_lease = {
-        let guard = server.lock().expect("server lock");
-        guard
-            .claim_worker_job("bench-lock-release", now_ms(), 60_000)
-            .unwrap()
-            .expect("release claim")
-    };
+    // Contended release uses bounded cleanup outside the server lock.
+    let release_lease = wiring
+        .claim_worker("bench-lock-release", now_ms(), 60_000)
+        .unwrap()
+        .expect("release claim");
     let release_lock = common::postgres_interleaving::DatabaseRowLock::hold(
         &url,
         "SELECT 1 FROM cluster_worker_leases
          WHERE job_id = 'bench-lock-release' FOR UPDATE",
     );
-    let guard = server.lock().expect("server lock");
     let started = Instant::now();
-    guard.release_worker_job(&release_lease).unwrap();
+    wiring.release_worker(&release_lease).unwrap();
     let contended_release_hold_ms = started.elapsed().as_secs_f64() * 1000.0;
-    drop(guard);
     release_lock.release();
 
     reset.batch_execute(TRUNCATE).unwrap();

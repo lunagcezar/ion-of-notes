@@ -37,6 +37,7 @@ pub use recovery::{RecoveryMetrics, ReseedOutcome};
 pub use revision::{InMemoryRevisionCoordinator, RevisionCoordinator, WorkspaceLease};
 pub use workers::{InMemoryWorkerCoordinator, JobLease, WorkerCoordinator};
 
+use std::io;
 use std::sync::Arc;
 
 /// Durable fencing and expected-revision context for a clustered write.
@@ -116,5 +117,32 @@ impl ClusterWiring {
 
     pub fn workers(&self) -> &Arc<dyn WorkerCoordinator> {
         &self.workers
+    }
+
+    /// Claim worker ownership using this wiring's node id. Callers that hold a
+    /// shared server lock should clone the wiring, release the lock and call
+    /// this method outside it (spec 555).
+    pub fn claim_worker(
+        &self,
+        job_id: &str,
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> io::Result<Option<crate::cluster::JobLease>> {
+        self.workers.claim(job_id, &self.node_id, now_ms, ttl_ms)
+    }
+
+    /// Renew worker ownership outside any shared server lock (spec 555).
+    pub fn renew_worker(
+        &self,
+        lease: &crate::cluster::JobLease,
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> io::Result<Option<crate::cluster::JobLease>> {
+        self.workers.renew(lease, now_ms, ttl_ms)
+    }
+
+    /// Release worker ownership outside any shared server lock (spec 555).
+    pub fn release_worker(&self, lease: &crate::cluster::JobLease) -> io::Result<()> {
+        self.workers.release(lease)
     }
 }

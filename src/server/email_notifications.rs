@@ -306,14 +306,71 @@ pub(in crate::server) fn configure_email(server: &Arc<Mutex<WorkspaceServer>>) {
                 break;
             };
             if std::time::Instant::now() >= check_at {
-                let delivery = {
-                    let mut server = server.lock_or_log();
-                    let now = jiff::Timestamp::now();
-                    match server.claim_weekly_digest(now) {
-                        Ok(None) => server.claim_page_update_digest(now),
+                use super::weekly_digest::{
+                    DIGEST_LEASE_TTL_MS, digest_delivery_worker_lease,
+                    release_digest_delivery_outside, renew_digest_delivery_outside,
+                };
+                let now = jiff::Timestamp::now();
+                // Claim worker ownership through cloned wiring outside the
+                // shared server mutex (spec 555).
+                let (candidates, cluster) = {
+                    let server = server.lock_or_log();
+                    (
+                        server.digest_lease_candidates(now),
+                        server.cluster_wiring(),
+                    )
+                };
+                let preclaimed = if let Some(cluster) = &cluster {
+                    let now_ms = now.as_millisecond().max(0) as u64;
+                    let mut claimed = None;
+                    for (page_updates, job) in candidates {
+                        match cluster.claim_worker(&job, now_ms, DIGEST_LEASE_TTL_MS) {
+                            Ok(Some(lease)) => {
+                                claimed = Some((page_updates, lease));
+                                break;
+                            }
+                            Ok(None) => continue,
+                            Err(error) => {
+                                tracing::warn!(%error, "weekly digest worker lease claim failed");
+                                break;
+                            }
+                        }
+                    }
+                    claimed
+                } else {
+                    None
+                };
+                let delivery = if let Some((page_updates, lease)) = &preclaimed {
+                    server
+                        .lock_or_log()
+                        .claim_digest_with_lease(now, *page_updates, lease)
+                } else if cluster.is_some() {
+                    Ok(None)
+                } else {
+                    let mut guard = server.lock_or_log();
+                    match guard.claim_weekly_digest(now) {
+                        Ok(None) => guard.claim_page_update_digest(now),
                         delivery => delivery,
                     }
                 };
+                if let Some((_, lease)) = &preclaimed {
+                    let consumed = matches!(
+                        &delivery,
+                        Ok(Some(delivery))
+                            if digest_delivery_worker_lease(delivery).is_some_and(|used| {
+                                used.job_id == lease.job_id
+                                    && used.owner == lease.owner
+                                    && used.generation == lease.generation
+                                    && used.renewal_revision == lease.renewal_revision
+                            })
+                    );
+                    if !consumed
+                        && let Some(cluster) = &cluster
+                        && let Err(error) = cluster.release_worker(lease)
+                    {
+                        tracing::warn!(%error, "stale weekly digest lease release failed");
+                    }
+                }
                 match delivery {
                     Ok(Some(mut delivery)) => {
                         let count = delivery.updated_pages;
@@ -340,10 +397,11 @@ pub(in crate::server) fn configure_email(server: &Arc<Mutex<WorkspaceServer>>) {
                             .duration_since(std::time::UNIX_EPOCH)
                             .map(|duration| duration.as_millis() as u64)
                             .unwrap_or(0);
-                        let current = match server
-                            .lock_or_log()
-                            .renew_digest_delivery(&mut delivery, now_ms)
-                        {
+                        let current = match renew_digest_delivery_outside(
+                            cluster.as_ref(),
+                            &mut delivery,
+                            now_ms,
+                        ) {
                             Ok(current) => current,
                             Err(error) => {
                                 tracing::warn!(%error, "weekly digest worker lease renewal failed");
@@ -354,13 +412,28 @@ pub(in crate::server) fn configure_email(server: &Arc<Mutex<WorkspaceServer>>) {
                             tracing::warn!(
                                 "weekly digest worker lost its lease; discarding stale result"
                             );
-                            let _ = server.lock_or_log().release_digest_delivery(&delivery);
+                            let _ = release_digest_delivery_outside(
+                                cluster.as_ref(),
+                                &delivery,
+                            );
                         } else if result != DeliveryOutcome::Retry {
-                            if server.lock_or_log().complete_weekly_digest(&delivery).is_err() {
+                            let completed = server
+                                .lock_or_log()
+                                .complete_weekly_digest_state(&delivery);
+                            if completed.is_err() {
                                 tracing::warn!("weekly digest completion could not be saved");
                             }
+                            if let Err(error) =
+                                release_digest_delivery_outside(cluster.as_ref(), &delivery)
+                            {
+                                tracing::warn!(%error, "weekly digest worker lease release failed");
+                            }
                         } else {
-                            let _ = server.lock_or_log().release_digest_delivery(&delivery);
+                            if let Err(error) =
+                                release_digest_delivery_outside(cluster.as_ref(), &delivery)
+                            {
+                                tracing::warn!(%error, "weekly digest worker lease release failed");
+                            }
                         }
                         // Keep draining due digests while giving immediate mail a turn.
                         check_at = std::time::Instant::now() + Duration::from_secs(1);

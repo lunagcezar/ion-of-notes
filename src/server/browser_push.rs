@@ -143,27 +143,10 @@ impl WorkspaceServer {
             if server.collab.browser_subscriptions.get(&id) != Some(&saved) {
                 return Ok(());
             }
-            let lease = if server.has_cluster() {
-                let now_ms = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|duration| duration.as_millis() as u64)
-                    .unwrap_or(0);
-                let job = format!("browser-push:{}:{id}", server.workspace.settings.id);
-                match server.claim_worker_job(&job, now_ms, 60_000)? {
-                    Some(lease) => Some(lease),
-                    None => return Ok(()),
-                }
-            } else {
-                None
-            };
             let mut collab = server.collab.clone();
             collab.browser_subscriptions.remove(&id);
             let event = server.access_changed_event("browser push subscription removed");
-            let result = server.commit_collab_candidate(collab, event);
-            if let Some(lease) = lease {
-                let _ = server.release_worker_job(&lease);
-            }
-            result
+            server.commit_collab_candidate(collab, event)
         })
     }
 
@@ -277,9 +260,38 @@ pub(super) fn configure(server: &Arc<Mutex<WorkspaceServer>>) {
                     .map(|response| response.status().as_u16());
                 match status {
                     Some(404 | 410) => {
+                        let (cluster, workspace_id) = {
+                            let guard = server.lock_or_log();
+                            (
+                                guard.cluster_wiring(),
+                                guard.workspace.settings.id.clone(),
+                            )
+                        };
+                        let lease = if let Some(cluster) = &cluster {
+                            let now_ms = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|duration| duration.as_millis() as u64)
+                                .unwrap_or(0);
+                            let job = format!("browser-push:{workspace_id}:{id}");
+                            match cluster.claim_worker(&job, now_ms, 60_000) {
+                                Ok(Some(lease)) => Some(lease),
+                                Ok(None) => continue,
+                                Err(error) => {
+                                    tracing::warn!(%error, subscription = %id, "browser push worker lease claim failed");
+                                    continue;
+                                }
+                            }
+                        } else {
+                            None
+                        };
                         let result = server
                             .lock_or_log()
                             .remove_expired_browser_subscription(&id, &saved);
+                        if let (Some(cluster), Some(lease)) = (&cluster, &lease)
+                            && let Err(error) = cluster.release_worker(lease)
+                        {
+                            tracing::warn!(%error, subscription = %id, "browser push worker lease release failed");
+                        }
                         match result {
                             Ok(()) => {
                                 tracing::debug!(subscription = %id, "expired browser push removed");
