@@ -50,6 +50,8 @@ struct SharedStore {
     outcomes: Arc<Mutex<Vec<(String, ClusterMutationOutcome)>>>,
     crdt: Arc<Mutex<StoredCrdtDocuments>>,
     snapshot_loads: Arc<std::sync::atomic::AtomicUsize>,
+    delta_loads: Arc<std::sync::atomic::AtomicUsize>,
+    markers_enabled: bool,
     revision_epoch: Arc<std::sync::atomic::AtomicU64>,
     #[allow(clippy::type_complexity)]
     after_snapshot_hook: Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>,
@@ -68,8 +70,30 @@ impl SharedStore {
         Self {
             workspace: Arc::new(Mutex::new(Some(workspace))),
             collab: Arc::new(Mutex::new(Some(collab))),
+            markers_enabled: true,
             ..Self::default()
         }
+    }
+
+    fn page_markers(workspace: &Workspace) -> Vec<ion_of_notes::store::ClusterPageMarker> {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        workspace
+            .pages
+            .iter()
+            .enumerate()
+            .map(|(position, page)| {
+                let mut hasher = DefaultHasher::new();
+                page.id.hash(&mut hasher);
+                position.hash(&mut hasher);
+                let json = serde_json::to_string(page).unwrap_or_default();
+                json.hash(&mut hasher);
+                ion_of_notes::store::ClusterPageMarker {
+                    page_id: page.id.clone(),
+                    marker: format!("{:x}", hasher.finish()),
+                }
+            })
+            .collect()
     }
 }
 
@@ -192,25 +216,114 @@ impl ClusterDocumentStore for SharedStore {
                 Some(collaboration),
                 Some(workspace_revision),
                 Some(collaboration_revision),
-            ) => Some(ion_of_notes::store::ClusterProjectionSnapshot {
-                snapshot: ClusterSnapshot {
-                    workspace,
-                    collaboration,
-                },
-                revisions: ClusterRevisions {
-                    workspace: workspace_revision,
-                    collaboration: collaboration_revision,
-                    workspace_marker: format!("shared:{epoch}"),
-                    collaboration_marker: format!("shared:{epoch}"),
-                },
-                page_markers: Vec::new(),
-            }),
+            ) => {
+                let page_markers = if self.markers_enabled {
+                    Self::page_markers(&workspace)
+                } else {
+                    Vec::new()
+                };
+                Some(ion_of_notes::store::ClusterProjectionSnapshot {
+                    snapshot: ClusterSnapshot {
+                        workspace,
+                        collaboration,
+                    },
+                    revisions: ClusterRevisions {
+                        workspace: workspace_revision,
+                        collaboration: collaboration_revision,
+                        workspace_marker: format!("shared:{epoch}"),
+                        collaboration_marker: format!("shared:{epoch}"),
+                    },
+                    page_markers,
+                })
+            }
             _ => None,
         };
         // A concurrent commit occurring after this snapshot+marker read is
         // visible to the next revision check and forces a fresh coherent load.
         self.run_snapshot_hook();
         Ok(projection)
+    }
+
+    fn load_cluster_projection_delta(
+        &self,
+        previous: &ClusterRevisions,
+        known_page_markers: &[ion_of_notes::store::ClusterPageMarker],
+    ) -> io::Result<Option<ion_of_notes::store::ClusterProjectionDelta>> {
+        if !self.markers_enabled {
+            return Ok(None);
+        }
+        let workspace = self
+            .workspace
+            .lock()
+            .map_err(|_| io::Error::other("shared workspace poisoned"))?
+            .clone();
+        let collaboration = self
+            .collab
+            .lock()
+            .map_err(|_| io::Error::other("shared collab poisoned"))?
+            .clone();
+        let revisions = {
+            let epoch = self.revision_epoch.load(Ordering::SeqCst);
+            workspace
+                .as_ref()
+                .zip(collaboration.as_ref())
+                .map(|(workspace, collaboration)| ClusterRevisions {
+                    workspace: workspace.version,
+                    collaboration: collaboration.version,
+                    workspace_marker: format!("shared:{epoch}"),
+                    collaboration_marker: format!("shared:{epoch}"),
+                })
+        };
+        let (Some(workspace), Some(collaboration), Some(revisions)) =
+            (workspace, collaboration, revisions)
+        else {
+            return Ok(None);
+        };
+        let current = Self::page_markers(&workspace);
+        let current_map: BTreeMap<&str, &str> = current
+            .iter()
+            .map(|marker| (marker.page_id.as_str(), marker.marker.as_str()))
+            .collect();
+        let known: BTreeMap<&str, &str> = known_page_markers
+            .iter()
+            .map(|marker| (marker.page_id.as_str(), marker.marker.as_str()))
+            .collect();
+        let mut changed_pages = Vec::new();
+        let page_order: Vec<String> = workspace.pages.iter().map(|page| page.id.clone()).collect();
+        for (position, page) in workspace.pages.iter().enumerate() {
+            let marker = current
+                .get(position)
+                .map(|marker| marker.marker.clone())
+                .unwrap_or_default();
+            let changed = known
+                .get(page.id.as_str())
+                .is_none_or(|seen| *seen != marker.as_str());
+            if changed {
+                changed_pages.push(ion_of_notes::store::ClusterPageSnapshot {
+                    page: page.clone(),
+                    marker,
+                });
+            }
+        }
+        let mut removed_pages: Vec<String> = known
+            .keys()
+            .filter(|id| !current_map.contains_key(**id))
+            .map(|id| (*id).to_string())
+            .collect();
+        removed_pages.sort();
+        let mut head = workspace.clone();
+        head.pages.clear();
+        self.delta_loads.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(ion_of_notes::store::ClusterProjectionDelta {
+            workspace_head: head,
+            page_order,
+            changed_pages,
+            removed_pages,
+            collaboration: (revisions.collaboration != previous.collaboration
+                || revisions.collaboration_marker != previous.collaboration_marker)
+                .then_some(collaboration),
+            revisions,
+        }))
     }
 
     fn persist_cluster_documents_fenced_scoped_revisions(
@@ -852,6 +965,7 @@ fn clustered_requests_reuse_coherent_projection_until_revisions_change() {
     ));
     assert_eq!(patch.status, 200, "{}", patch.body);
     let before_a_reconcile = fixture.store.snapshot_loads.load(Ordering::SeqCst);
+    let before_a_delta = fixture.store.delta_loads.load(Ordering::SeqCst);
     let read_a = node_a.handle(&v1(
         &token,
         Method::Get,
@@ -863,8 +977,12 @@ fn clustered_requests_reuse_coherent_projection_until_revisions_change() {
     assert_eq!(page_a.title, "Changed on node B");
     assert_eq!(
         fixture.store.snapshot_loads.load(Ordering::SeqCst),
-        before_a_reconcile + 1,
-        "revision change must reload the full snapshot once"
+        before_a_reconcile,
+        "revision change must load only the changed page delta"
+    );
+    assert_eq!(
+        fixture.store.delta_loads.load(Ordering::SeqCst),
+        before_a_delta + 1
     );
     let read_a_again = node_a.handle(&v1(
         &token,
@@ -878,9 +996,66 @@ fn clustered_requests_reuse_coherent_projection_until_revisions_change() {
     );
     assert_eq!(
         fixture.store.snapshot_loads.load(Ordering::SeqCst),
-        before_a_reconcile + 1,
+        before_a_reconcile,
         "reconciled projection must be reused"
     );
+    assert_eq!(
+        fixture.store.delta_loads.load(Ordering::SeqCst),
+        before_a_delta + 1
+    );
+}
+
+#[test]
+fn markerless_adapter_falls_back_to_whole_snapshot() {
+    let mut fixture = ClusterFixture::new();
+    fixture.store.markers_enabled = false;
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let token = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    assert_eq!(
+        node_b
+            .handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+    let page_id = "p-start";
+    let read = node_b.handle(&v1(
+        &token,
+        Method::Get,
+        &format!("/api/pages/{page_id}"),
+        None,
+    ));
+    let mut page: Page = response_data(&read);
+    page.title = "Markerless peer change".into();
+    assert_eq!(
+        node_b
+            .handle(&v1(
+                &token,
+                Method::Patch,
+                &format!("/api/pages/{page_id}"),
+                Some(serde_json::to_string(&page).unwrap()),
+            ))
+            .status,
+        200
+    );
+    let before = fixture.store.snapshot_loads.load(Ordering::SeqCst);
+    let read_a = node_a.handle(&v1(
+        &token,
+        Method::Get,
+        &format!("/api/pages/{page_id}"),
+        None,
+    ));
+    assert_eq!(read_a.status, 200);
+    assert_eq!(
+        response_data::<Page>(&read_a).title,
+        "Markerless peer change"
+    );
+    assert_eq!(
+        fixture.store.snapshot_loads.load(Ordering::SeqCst),
+        before + 1,
+        "adapter opting out of markers must use coherent snapshot fallback"
+    );
+    assert_eq!(fixture.store.delta_loads.load(Ordering::SeqCst), 0);
 }
 
 #[test]

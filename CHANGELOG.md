@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 565. Add page-marker delta projection support to the deterministic cluster harness and cover marker-opt-out coherent fallback explicitly.
+
 - Spec 564. Reuse stored block JSON for unchanged blocks in PostgreSQL scoped page/block writes and SQLite page/block/full writes; only genuinely new or changed blocks serialize once.
 
 - Spec 563. Add compact CRDT checkpoints with generation tracking, explicit stale-client reset broadcasts, generation-aware sync/update transport and stale-update rejection across local, HTTP, WebSocket and cluster paths.
