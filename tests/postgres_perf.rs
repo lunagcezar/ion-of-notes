@@ -1095,25 +1095,57 @@ fn postgres_clustered_request_path_matrix() {
         let block_id = workspace.page("page-0").unwrap().blocks[0].id.clone();
         let text_name = format!("block:{block_id}");
         let text_ref = client_doc.get_or_insert_text(text_name);
-        let mut crdt_samples = Vec::new();
-        let mut crdt_alloc = Vec::new();
+        // Incremental updates carry only the edit made since the client's
+        // previous state vector (the normal collaborative path).
+        let mut crdt_incremental = Vec::new();
+        let mut crdt_incremental_alloc = Vec::new();
+        let mut crdt_incremental_bytes = Vec::new();
         for index in 0..6 {
             let length = text_ref.get_string(&client_doc.transact()).len() as u32;
             let update = {
+                let previous_state = client_doc.transact().state_vector();
                 let mut txn = client_doc.transact_mut();
-                text_ref.insert(&mut txn, length, &format!("{index}"));
-                txn.encode_diff_v1(&StateVector::default())
+                text_ref.insert(&mut txn, length, &format!("inc{index}"));
+                txn.encode_diff_v1(&previous_state)
             };
+            crdt_incremental_bytes.push(update.len() as f64);
             let before = ALLOCATED_BYTES.load(Ordering::Relaxed);
             let started = Instant::now();
             node_a
                 .cluster_apply_crdt_update("page-0", &update, "m-owner")
-                .expect("clustered crdt update");
-            crdt_samples.push(started.elapsed().as_secs_f64() * 1000.0);
-            crdt_alloc.push((ALLOCATED_BYTES.load(Ordering::Relaxed) - before) as f64);
+                .expect("clustered incremental crdt update");
+            crdt_incremental.push(started.elapsed().as_secs_f64() * 1000.0);
+            crdt_incremental_alloc.push((ALLOCATED_BYTES.load(Ordering::Relaxed) - before) as f64);
         }
+        // Full-state updates encode the complete document from an empty state
+        // vector; kept as a separate workload instead of mislabeling it as a
+        // normal incremental edit.
+        let mut crdt_full_state = Vec::new();
+        let mut crdt_full_state_alloc = Vec::new();
+        let mut crdt_full_state_bytes = Vec::new();
+        for index in 0..6 {
+            let length = text_ref.get_string(&client_doc.transact()).len() as u32;
+            let update = {
+                let mut txn = client_doc.transact_mut();
+                text_ref.insert(&mut txn, length, &format!("full{index}"));
+                txn.encode_diff_v1(&StateVector::default())
+            };
+            crdt_full_state_bytes.push(update.len() as f64);
+            let before = ALLOCATED_BYTES.load(Ordering::Relaxed);
+            let started = Instant::now();
+            node_a
+                .cluster_apply_crdt_update("page-0", &update, "m-owner")
+                .expect("clustered full-state crdt update");
+            crdt_full_state.push(started.elapsed().as_secs_f64() * 1000.0);
+            crdt_full_state_alloc.push((ALLOCATED_BYTES.load(Ordering::Relaxed) - before) as f64);
+        }
+        let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len().max(1) as f64;
+        assert!(
+            mean(&crdt_incremental_bytes) < mean(&crdt_full_state_bytes),
+            "incremental CRDT updates must be smaller than full-state updates"
+        );
         println!(
-            "scenario={label} pages={pages} blocks={blocks} sequential_p50={:.2}ms sequential_p95={:.2}ms sequential_alloc={} alternating_p50={:.2}ms alternating_p95={:.2}ms alternating_alloc={} warm_read_p50={:.2}ms warm_read_p95={:.2}ms warm_read_alloc={} warm_read_loads={} cold_read_p50={:.2}ms cold_read_p95={:.2}ms cold_read_alloc={} cold_read_loads={} peer_invalidated_read_p50={:.2}ms peer_invalidated_read_p95={:.2}ms peer_invalidated_read_alloc={} peer_invalidated_read_loads={} recovery_p50={:.2}ms recovery_p95={:.2}ms recovery_alloc={} recovery_loads={} crdt_p50={:.2}ms crdt_p95={:.2}ms crdt_alloc={}",
+            "scenario={label} pages={pages} blocks={blocks} sequential_p50={:.2}ms sequential_p95={:.2}ms sequential_alloc={} alternating_p50={:.2}ms alternating_p95={:.2}ms alternating_alloc={} warm_read_p50={:.2}ms warm_read_p95={:.2}ms warm_read_alloc={} warm_read_loads={} cold_read_p50={:.2}ms cold_read_p95={:.2}ms cold_read_alloc={} cold_read_loads={} peer_invalidated_read_p50={:.2}ms peer_invalidated_read_p95={:.2}ms peer_invalidated_read_alloc={} peer_invalidated_read_loads={} recovery_p50={:.2}ms recovery_p95={:.2}ms recovery_alloc={} recovery_loads={} crdt_incremental_p50={:.2}ms crdt_incremental_p95={:.2}ms crdt_incremental_alloc={} crdt_incremental_update_bytes={:.0} crdt_full_state_p50={:.2}ms crdt_full_state_p95={:.2}ms crdt_full_state_alloc={} crdt_full_state_update_bytes={:.0}",
             percentile(&mut sequential, 50),
             percentile(&mut sequential, 95),
             sequential_alloc.iter().sum::<f64>() as usize / sequential_alloc.len().max(1),
@@ -1137,9 +1169,15 @@ fn postgres_clustered_request_path_matrix() {
             percentile(&mut recovery, 95),
             recovery_alloc.iter().sum::<f64>() as usize / recovery_alloc.len().max(1),
             recovery_loads,
-            percentile(&mut crdt_samples, 50),
-            percentile(&mut crdt_samples, 95),
-            crdt_alloc.iter().sum::<f64>() as usize / crdt_alloc.len().max(1),
+            percentile(&mut crdt_incremental, 50),
+            percentile(&mut crdt_incremental, 95),
+            crdt_incremental_alloc.iter().sum::<f64>() as usize
+                / crdt_incremental_alloc.len().max(1),
+            mean(&crdt_incremental_bytes),
+            percentile(&mut crdt_full_state, 50),
+            percentile(&mut crdt_full_state, 95),
+            crdt_full_state_alloc.iter().sum::<f64>() as usize / crdt_full_state_alloc.len().max(1),
+            mean(&crdt_full_state_bytes),
         );
         reset.batch_execute(TRUNCATE).unwrap();
     }

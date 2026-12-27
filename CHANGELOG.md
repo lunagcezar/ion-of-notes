@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 533. Separate clustered CRDT incremental-edit and full-state update workloads, reporting update payload bytes and asserting incremental updates are smaller.
+
 - Spec 532. Separate clustered benchmark workloads for warm reads, cold reads, peer-invalidated reads and failed-write recovery with a counting/fault-injecting store wrapper.
 
 - Spec 531. Bound post-commit workspace and worker ownership validation clock reads inside the caller deadline with transaction-local timeouts and cleanup on timeout/expiry, plus deterministic delayed-response regressions.
