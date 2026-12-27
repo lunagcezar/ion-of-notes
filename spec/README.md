@@ -600,6 +600,7 @@ reports so a build is not mistaken for a verified runtime):
 | [539](spec-539-worker-renewal-operation-identity.md) | Worker renewal operation identity | implemented | JobLease renewal_revision, schema v15 column, renewal increment/return, cleanup/release exact identity, digest renewal retention and PostgreSQL regression |
 | [540](spec-540-conditional-worker-cleanup.md) | Conditional worker cleanup preserving newer renewals | implemented | Full-identity cleanup predicate; delayed revision-1 timeout preserves committed revision-2 renewal regression |
 | [541](spec-541-overlapping-renewal-and-release-matrix.md) | Overlapping renewal, delayed release and reassignment matrix | implemented | In-memory and PostgreSQL matrix for successive renewals, equal expiration timestamps, stale release and post-reassignment delayed cleanup |
+| [542](spec-542-shared-bounded-ownership-cleanup.md) | Shared bounded ownership cleanup contract | implemented | CleanupOutcome/metrics, 50ms pool/10ms lock/25ms statement budget, bounded workspace/worker cleanup/release, row-lock contention regression |
 
 ## 3. Work status
 

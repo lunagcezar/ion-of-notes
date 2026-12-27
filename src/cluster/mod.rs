@@ -26,7 +26,10 @@ pub use events::{
 pub use failure::{ClusterDocument, ClusterFailure};
 pub use mutations::{ClusterMutationIdentity, ClusterMutationOutcome};
 #[cfg(feature = "postgres")]
-pub use postgres::PostgresSharedAdapters;
+pub use postgres::{
+    CleanupOutcome, OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS, OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS,
+    OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS, OwnershipCleanupMetrics, PostgresSharedAdapters,
+};
 pub use recovery::{RecoveryMetrics, ReseedOutcome};
 pub use revision::{InMemoryRevisionCoordinator, RevisionCoordinator, WorkspaceLease};
 pub use workers::{InMemoryWorkerCoordinator, JobLease, WorkerCoordinator};

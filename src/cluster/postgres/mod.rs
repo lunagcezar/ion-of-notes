@@ -9,6 +9,12 @@ mod leases;
 mod ownership;
 mod workers;
 
+use ownership::CleanupMetricCounters;
+pub use ownership::{
+    CleanupOutcome, OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS, OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS,
+    OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS, OwnershipCleanupMetrics,
+};
+
 use super::events::{ClusterEventBus, ClusterSubscriptionEvent};
 use crate::store::PostgresStore;
 use postgres::Client;
@@ -88,6 +94,7 @@ pub struct PostgresSharedAdapters {
     /// One-shot simulated post-commit validation response delay for deadline
     /// regressions and diagnostics (spec 531); zero in normal operation.
     post_commit_validation_delay_ms: Arc<AtomicU64>,
+    cleanup_metrics: Arc<CleanupMetricCounters>,
 }
 
 impl PostgresSharedAdapters {
@@ -100,7 +107,18 @@ impl PostgresSharedAdapters {
             subscribe_poll: SUBSCRIBE_POLL,
             publication_retention_ms: configured_publication_retention_ms(),
             post_commit_validation_delay_ms: Arc::new(AtomicU64::new(0)),
+            cleanup_metrics: Arc::new(CleanupMetricCounters::default()),
         }
+    }
+
+    /// Current cumulative ownership-cleanup outcomes for this adapter
+    /// instance (spec 542/543).
+    pub fn ownership_cleanup_metrics(&self) -> OwnershipCleanupMetrics {
+        self.cleanup_metrics.snapshot()
+    }
+
+    pub(super) fn record_cleanup_outcome(&self, outcome: CleanupOutcome) {
+        self.cleanup_metrics.record(outcome);
     }
 
     /// Diagnostic/test hook: delay the next post-commit ownership validation

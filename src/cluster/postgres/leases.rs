@@ -5,7 +5,10 @@ use super::database_time::{
     apply_transaction_deadline, db_now_ms, db_now_ms_bounded, deadline_error, from_i64,
     map_deadline_error, to_i64,
 };
-use super::ownership::validate_returned_ownership;
+use super::ownership::{
+    CleanupOutcome, OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS, cleanup_workspace_token,
+    log_cleanup_failure, validate_returned_ownership,
+};
 use crate::cluster::revision::{RevisionCoordinator, WorkspaceLease};
 use postgres::Client;
 use std::io;
@@ -28,25 +31,20 @@ fn apply_acquire_deadline(
     apply_transaction_deadline(transaction, deadline, OPERATION)
 }
 
-/// Best-effort bounded cleanup of an ownership row after a timed-out acquire.
-/// It never waits for pool capacity and caps its own database waits so a
-/// failed acquisition still respects its caller-facing deadline.
-fn cleanup_acquired_lease(client: &mut Client, workspace_id: &str, node_id: &str, token: &str) {
-    let Ok(mut transaction) = client.transaction() else {
-        return;
-    };
-    let _ =
-        transaction.batch_execute("SET LOCAL lock_timeout = 10; SET LOCAL statement_timeout = 25;");
-    let _ = transaction.execute(
-        "UPDATE cluster_workspace_leases
-         SET owner = '', token = '', expires_at_ms = 0
-         WHERE workspace_id = $1 AND owner = $2 AND token = $3",
-        &[&workspace_id, &node_id, &token],
-    );
-    let _ = transaction.commit();
-}
-
 impl PostgresSharedAdapters {
+    fn cleanup_workspace_ownership(
+        &self,
+        client: &mut Client,
+        workspace_id: &str,
+        node_id: &str,
+        token: &str,
+    ) -> CleanupOutcome {
+        let outcome = cleanup_workspace_token(client, workspace_id, node_id, token);
+        self.record_cleanup_outcome(outcome);
+        log_cleanup_failure(outcome, workspace_id);
+        outcome
+    }
+
     fn commit_with_token(
         &self,
         workspace_id: &str,
@@ -226,12 +224,12 @@ impl RevisionCoordinator for PostgresSharedAdapters {
             if let Err(error) = transaction.commit() {
                 let error = map_acquire_db_error(error);
                 if error.kind() == io::ErrorKind::TimedOut {
-                    cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
+                    self.cleanup_workspace_ownership(&mut client, workspace_id, node_id, &token);
                 }
                 return Err(error);
             }
             if Instant::now() >= deadline {
-                cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
+                self.cleanup_workspace_ownership(&mut client, workspace_id, node_id, &token);
                 return Err(deadline_error(OPERATION));
             }
             // A commit/connection wait can still consume the lease lifetime.
@@ -242,22 +240,23 @@ impl RevisionCoordinator for PostgresSharedAdapters {
             let after_commit_ms = match db_now_ms_bounded(&mut client, deadline, OPERATION, delay) {
                 Ok(now) => now,
                 Err(error) => {
-                    cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
+                    self.cleanup_workspace_ownership(&mut client, workspace_id, node_id, &token);
                     return Err(error);
                 }
             };
             if Instant::now() >= deadline {
-                cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
+                self.cleanup_workspace_ownership(&mut client, workspace_id, node_id, &token);
                 return Err(deadline_error(OPERATION));
             }
             if !validate_returned_ownership(expires_at_ms, after_commit_ms) {
-                cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
+                self.cleanup_workspace_ownership(&mut client, workspace_id, node_id, &token);
                 if Instant::now() >= deadline {
                     return Err(deadline_error(OPERATION));
                 }
                 continue;
             }
             let pool = Arc::clone(&self.pool);
+            let cleanup_metrics = Arc::clone(&self.cleanup_metrics);
             let workspace = workspace_id.to_string();
             let owner = node_id.to_string();
             let release_token = token.clone();
@@ -267,13 +266,29 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                 token,
                 revision,
                 move || {
-                    if let Ok(mut client) = pool.checkout() {
-                        let _ = client.execute(
-                            "UPDATE cluster_workspace_leases
-                             SET owner = '', token = '', expires_at_ms = 0
-                             WHERE workspace_id = $1 AND owner = $2 AND token = $3",
-                            &[&workspace, &owner, &release_token],
-                        );
+                    let deadline =
+                        Instant::now() + Duration::from_millis(OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS);
+                    match pool.checkout_before(deadline) {
+                        Ok(mut client) => {
+                            let outcome = cleanup_workspace_token(
+                                &mut client,
+                                &workspace,
+                                &owner,
+                                &release_token,
+                            );
+                            cleanup_metrics.record(outcome);
+                            log_cleanup_failure(outcome, &workspace);
+                        }
+                        Err(error) => {
+                            let outcome = CleanupOutcome::Deferred;
+                            cleanup_metrics.record(outcome);
+                            log_cleanup_failure(outcome, &workspace);
+                            tracing::warn!(
+                                %error,
+                                workspace = %workspace,
+                                "workspace lease release could not acquire a connection within the cleanup budget"
+                            );
+                        }
                     }
                 },
             ));

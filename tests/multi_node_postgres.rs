@@ -4509,6 +4509,92 @@ fn postgres_overlapping_renewals_equal_expiry_and_reassignment_preserve_ownershi
 }
 
 #[test]
+fn postgres_worker_cleanup_is_bounded_under_row_contention() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let normal = PostgresSharedAdapters::from_store(&store);
+    let delayed = PostgresSharedAdapters::from_store(&store)
+        .with_post_commit_validation_delay(Duration::from_millis(800));
+    let claimed = normal
+        .claim("job-cleanup-lock", "worker-a", 0, 5_000)
+        .unwrap()
+        .expect("claim");
+
+    let started = Instant::now();
+    let delayed_thread = delayed.clone();
+    let renewal = std::thread::spawn(move || {
+        delayed_thread.renew_with_timeout(&claimed, 0, 5_000, Duration::from_millis(120))
+    });
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let revision: i64 = monitor
+            .query_one(
+                "SELECT renewal_revision FROM cluster_worker_leases WHERE job_id = $1",
+                &[&"job-cleanup-lock"],
+            )
+            .unwrap()
+            .get(0);
+        if revision == 1 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "renewal did not commit");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Hold the row lock while the delayed renewal reaches its deadline and
+    // attempts cleanup. Cleanup must finish within its own bounded budget.
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "SELECT 1 FROM cluster_worker_leases
+         WHERE job_id = 'job-cleanup-lock' FOR UPDATE",
+    );
+    let result = renewal.join().unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(
+        result.unwrap_err().kind(),
+        io::ErrorKind::TimedOut,
+        "delayed renewal must report its deadline"
+    );
+    assert!(
+        elapsed < Duration::from_millis(1_500),
+        "bounded cleanup blocked beyond its budget: {elapsed:?}"
+    );
+    let metrics = delayed.ownership_cleanup_metrics();
+    assert!(
+        metrics.deferred >= 1 && metrics.failed >= 1,
+        "deferred cleanup must be observable: {metrics:?}"
+    );
+    let (owner, revision): (String, i64) = monitor
+        .query_one(
+            "SELECT owner, renewal_revision FROM cluster_worker_leases
+             WHERE job_id = 'job-cleanup-lock'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert_eq!(owner, "worker-a", "lock prevented immediate cleanup");
+    assert_eq!(revision, 1);
+    lock.release();
+
+    // A successful exact cleanup increments the cleared counter.
+    let cleared_before = normal.ownership_cleanup_metrics().cleared;
+    let second = normal
+        .claim("job-cleanup-clear", "worker-a", 0, 5_000)
+        .unwrap()
+        .expect("claim");
+    normal.release(&second).unwrap();
+    assert_eq!(
+        normal.ownership_cleanup_metrics().cleared,
+        cleared_before + 1
+    );
+    assert!(normal.owner("job-cleanup-clear", 0).unwrap().is_none());
+    monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_older_renewal_timeout_cannot_clear_newer_successful_renewal() {
     let Some(url) = common::postgres_test_url() else {
         return;

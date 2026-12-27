@@ -5,7 +5,10 @@ use super::database_time::{
     apply_transaction_deadline, db_now_ms, db_now_ms_bounded, deadline_error, from_i64,
     map_deadline_error, to_i64,
 };
-use super::ownership::validate_returned_ownership;
+use super::ownership::{
+    CleanupOutcome, OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS, cleanup_worker_lease, log_cleanup_failure,
+    validate_returned_ownership,
+};
 use crate::cluster::workers::{JobLease, WorkerCoordinator};
 use postgres::Client;
 use std::io;
@@ -15,25 +18,13 @@ const WORKER_OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 const CLAIM_OPERATION: &str = "worker claim";
 const RENEW_OPERATION: &str = "worker renewal";
 
-fn clear_delayed_claim(client: &mut Client, lease: &JobLease) -> io::Result<()> {
-    client
-        .execute(
-            "UPDATE cluster_worker_leases
-             SET owner = '', expires_at_ms = 0
-             WHERE job_id = $1 AND owner = $2 AND generation = $3
-               AND renewal_revision = $4",
-            &[
-                &lease.job_id,
-                &lease.owner,
-                &to_i64(lease.generation),
-                &to_i64(lease.renewal_revision),
-            ],
-        )
-        .map_err(io::Error::other)?;
-    Ok(())
-}
-
 impl PostgresSharedAdapters {
+    fn cleanup_worker_ownership(&self, client: &mut Client, lease: &JobLease) -> CleanupOutcome {
+        let outcome = cleanup_worker_lease(client, lease);
+        self.record_cleanup_outcome(outcome);
+        log_cleanup_failure(outcome, &lease.job_id);
+        outcome
+    }
     fn claim_inner(
         &self,
         job_id: &str,
@@ -132,7 +123,7 @@ impl PostgresSharedAdapters {
             .map_err(|error| map_deadline_error(error, CLAIM_OPERATION))?;
         if Instant::now() >= deadline {
             if let Some(lease) = &lease {
-                let _ = clear_delayed_claim(&mut client, lease);
+                self.cleanup_worker_ownership(&mut client, lease);
             }
             return Err(deadline_error(CLAIM_OPERATION));
         }
@@ -142,16 +133,16 @@ impl PostgresSharedAdapters {
                 match db_now_ms_bounded(&mut client, deadline, CLAIM_OPERATION, delay) {
                     Ok(now) => now,
                     Err(error) => {
-                        let _ = clear_delayed_claim(&mut client, lease);
+                        self.cleanup_worker_ownership(&mut client, lease);
                         return Err(error);
                     }
                 };
             if Instant::now() >= deadline {
-                let _ = clear_delayed_claim(&mut client, lease);
+                self.cleanup_worker_ownership(&mut client, lease);
                 return Err(deadline_error(CLAIM_OPERATION));
             }
             if !validate_returned_ownership(lease.expires_at_ms, after_commit_ms) {
-                clear_delayed_claim(&mut client, lease)?;
+                self.cleanup_worker_ownership(&mut client, lease);
                 return Ok(None);
             }
         }
@@ -239,7 +230,7 @@ impl PostgresSharedAdapters {
             .map_err(|error| map_deadline_error(error, RENEW_OPERATION))?;
         if Instant::now() >= deadline {
             if let Some(renewed) = &renewed {
-                let _ = clear_delayed_claim(&mut client, renewed);
+                self.cleanup_worker_ownership(&mut client, renewed);
             }
             return Err(deadline_error(RENEW_OPERATION));
         }
@@ -249,16 +240,16 @@ impl PostgresSharedAdapters {
                 match db_now_ms_bounded(&mut client, deadline, RENEW_OPERATION, delay) {
                     Ok(now) => now,
                     Err(error) => {
-                        let _ = clear_delayed_claim(&mut client, renewed);
+                        self.cleanup_worker_ownership(&mut client, renewed);
                         return Err(error);
                     }
                 };
             if Instant::now() >= deadline {
-                let _ = clear_delayed_claim(&mut client, renewed);
+                self.cleanup_worker_ownership(&mut client, renewed);
                 return Err(deadline_error(RENEW_OPERATION));
             }
             if !validate_returned_ownership(renewed.expires_at_ms, after_commit_ms) {
-                clear_delayed_claim(&mut client, renewed)?;
+                self.cleanup_worker_ownership(&mut client, renewed);
                 return Ok(None);
             }
         }
@@ -303,21 +294,20 @@ impl WorkerCoordinator for PostgresSharedAdapters {
     }
 
     fn release(&self, lease: &JobLease) -> io::Result<()> {
-        let mut client = self.pool.checkout()?;
-        client
-            .execute(
-                "UPDATE cluster_worker_leases
-                 SET owner = '', expires_at_ms = 0
-                 WHERE job_id = $1 AND owner = $2 AND generation = $3
-                   AND renewal_revision = $4",
-                &[
-                    &lease.job_id,
-                    &lease.owner,
-                    &to_i64(lease.generation),
-                    &to_i64(lease.renewal_revision),
-                ],
-            )
-            .map_err(io::Error::other)?;
+        let deadline = Instant::now() + Duration::from_millis(OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS);
+        match self.pool.checkout_before(deadline) {
+            Ok(mut client) => {
+                self.cleanup_worker_ownership(&mut client, lease);
+            }
+            Err(error) => {
+                self.record_cleanup_outcome(CleanupOutcome::Deferred);
+                tracing::warn!(
+                    %error,
+                    job = %lease.job_id,
+                    "worker ownership release could not acquire a connection within the cleanup budget"
+                );
+            }
+        }
         Ok(())
     }
 
