@@ -25,6 +25,38 @@ const DEFAULT_LEASE_TTL_MS: u64 = 60_000;
 const DEFAULT_PUBLICATION_RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 const SUBSCRIBE_POLL: Duration = Duration::from_millis(50);
 const PUBLICATION_PRUNE_BATCH: i64 = 1_000;
+/// Ordinary publication cleanup is deliberately bounded so a busy publish
+/// path never deletes an unbounded identity backlog in one statement.
+pub(super) const PUBLICATION_PRUNE_ON_PUBLISH_BATCH: i64 = 64;
+
+/// Delete at most `limit` expired, non-pending publication identities from the
+/// caller's transaction (spec 529/530).
+pub(super) fn delete_expired_publication_identities(
+    transaction: &mut postgres::Transaction<'_>,
+    workspace_id: &str,
+    cutoff_ms: i64,
+    limit: i64,
+) -> io::Result<u64> {
+    let deleted = transaction
+        .execute(
+            "DELETE FROM cluster_event_publications p
+             WHERE p.ctid IN (
+                 SELECT p2.ctid FROM cluster_event_publications p2
+                 WHERE p2.workspace_id = $1
+                   AND p2.recorded_at_ms < $2
+                   AND NOT EXISTS (
+                       SELECT 1 FROM cluster_publications c
+                       WHERE c.workspace_id = p2.workspace_id
+                         AND c.publication_id = p2.publication_id
+                   )
+                 ORDER BY p2.recorded_at_ms, p2.publication_id
+                 LIMIT $3
+             )",
+            &[&workspace_id, &cutoff_ms, &limit],
+        )
+        .map_err(io::Error::other)?;
+    Ok(deleted)
+}
 
 fn configured_lease_ttl_ms() -> u64 {
     std::env::var("ION_OF_NOTES_CLUSTER_LEASE_TTL_MS")

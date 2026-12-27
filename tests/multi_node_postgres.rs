@@ -3644,6 +3644,111 @@ fn postgres_cursor_ahead_of_latest_sequence_requires_reset() {
 }
 
 #[test]
+fn postgres_publish_prunes_only_bounded_expired_identity_batch_and_preserves_pending() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_publication_retention(Duration::from_millis(10));
+    let workspace_id = "ws-bounded-publish";
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             SELECT $1, 'expired-' || lpad(series::text, 5, '0'), series, 1
+             FROM generate_series(1, 3500) AS series",
+            &[&workspace_id],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             VALUES ($1, 'pending-bounded', 4000, 1)",
+            &[&workspace_id],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[
+                &workspace_id,
+                &"pending-bounded",
+                &serde_json::to_string(&access_event("node-a", "pending")).unwrap(),
+            ],
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(25));
+    assert_eq!(
+        adapters
+            .publish(workspace_id, access_event("node-a", "ordinary publish"))
+            .unwrap(),
+        1
+    );
+    let remaining_first: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id LIKE 'expired-%'",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    let deleted_first = 3_500 - remaining_first;
+    assert!(
+        deleted_first > 0,
+        "ordinary publication should prune some expired identities"
+    );
+    assert!(
+        deleted_first <= 128,
+        "ordinary publication deleted an unbounded backlog in one statement: {deleted_first}"
+    );
+    let pending: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = 'pending-bounded'",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(pending, 1, "pending publication identity must be protected");
+
+    assert_eq!(
+        adapters
+            .publish(workspace_id, access_event("node-a", "second publish"))
+            .unwrap(),
+        2
+    );
+    let remaining_second: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id LIKE 'expired-%'",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    let deleted_second = remaining_first - remaining_second;
+    assert!(deleted_second > 0);
+    assert!(
+        deleted_second <= 128,
+        "second publish must also stay bounded: {deleted_second}"
+    );
+    let pending: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = 'pending-bounded'",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(pending, 1);
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_publication_identity_retention_is_bounded_and_protects_pending() {
     let Some(url) = common::postgres_test_url() else {
         return;

@@ -2,6 +2,7 @@
 
 use super::PostgresSharedAdapters;
 use super::database_time::{db_now_ms, from_i64, to_i64};
+use super::{PUBLICATION_PRUNE_ON_PUBLISH_BATCH, delete_expired_publication_identities};
 use crate::cluster::events::{
     ClusterEvent, ClusterEventBus, ClusterPublication, ClusterSubscriptionEvent, EventEnvelope,
     EventPage,
@@ -102,19 +103,12 @@ impl PostgresSharedAdapters {
             .map_err(io::Error::other)?;
         let now_ms = db_now_ms(&mut transaction)?;
         let retention_cutoff = now_ms.saturating_sub(self.publication_retention_ms);
-        transaction
-            .execute(
-                "DELETE FROM cluster_event_publications p
-                 WHERE p.workspace_id = $1
-                   AND p.recorded_at_ms < $2
-                   AND NOT EXISTS (
-                       SELECT 1 FROM cluster_publications c
-                       WHERE c.workspace_id = p.workspace_id
-                         AND c.publication_id = p.publication_id
-                   )",
-                &[&workspace_id, &to_i64(retention_cutoff)],
-            )
-            .map_err(io::Error::other)?;
+        delete_expired_publication_identities(
+            &mut transaction,
+            workspace_id,
+            to_i64(retention_cutoff),
+            PUBLICATION_PRUNE_ON_PUBLISH_BATCH,
+        )?;
         transaction.commit().map_err(io::Error::other)?;
         Ok(seq)
     }

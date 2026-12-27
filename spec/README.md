@@ -587,6 +587,7 @@ reports so a build is not mistaken for a verified runtime):
 | [526](spec-526-candidate-collaboration-persistence.md) | Candidate collaboration persistence and rejected-mutation isolation | implemented | Sharing/invitation/auth/webhook/outbox candidates commit only after durable success; failed mutation isolation regression |
 | [527](spec-527-mandatory-projection-recovery.md) | Projection invalidation and mandatory recovery | implemented | Failed/uncertain persistence clears cache and requires coherent reload or fails closed; unavailable-recovery and uncertain-commit regressions |
 | [528](spec-528-cross-path-recovery-regression-matrix.md) | Cross-path failure, unrelated-write and restart regression matrix | implemented | Membership/sharing/account/comment/workspace/CRDT rejected-mutation matrix and real PostgreSQL cross-node/restart matrix |
+| [529](spec-529-bounded-on-publish-identity-cleanup.md) | Bounded on-publish publication identity cleanup | implemented | Shared pending-aware LIMIT delete helper; ordinary publish deletes at most 64 expired identities; 3,500-row backlog regression |
 
 ## 3. Work status
 

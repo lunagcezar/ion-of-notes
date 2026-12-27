@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 529. Bound ordinary publication-identity cleanup to a small pending-aware batch per publish transaction, preventing unbounded tail latency from large expired identity backlogs.
+
 - Spec 528. Add cross-path regression matrices covering rejected membership, sharing, account, comment, workspace and CRDT mutations through recovery read, unrelated write and fresh-node restart, plus real PostgreSQL cross-node convergence and restart state.
 
 - Spec 527. Invalidate cached cluster projections on failed or uncertain persistence and require a fresh coherent reload before serving or reusing state; fail closed with 503 while authoritative recovery is unavailable.
