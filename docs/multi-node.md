@@ -231,7 +231,7 @@ are operationally verified for two nodes by `scripts/smoke-multi-node.ps1`
 | --- | --- | --- |
 | Designed | Complete | ADR-023, specs 401-408 |
 | Implemented | Complete | `src/cluster/*`, `src/cluster/postgres/`, server wiring/bridge/worker fencing, startup composition |
-| Integration verified | Complete for schema v14 behavior | `tests/cluster.rs` deterministic two-node harness (52 tests); `tests/multi_node_postgres.rs` real PostgreSQL adapters, delayed ownership, trigger/retention, contention, cursor, recovery/generation matrix and two-node server flow (37 tests); schema v12-14 migration shapes |
+| Integration verified | Complete for schema v14 behavior | `tests/cluster.rs` deterministic two-node harness (52 tests); `tests/multi_node_postgres/` real PostgreSQL adapters, delayed ownership, trigger/retention, contention, cursor, recovery/generation matrix and two-node server flow (37 tests); schema v12-14 migration shapes |
 | Runtime verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21, recorded image): independent containers, PostgreSQL 16.16, Redis 7.4.12, shared content volume, cross-node auth/pages/CRDT/media |
 | Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; rolling migration rehearsal `scripts/smoke-rolling-migration.ps1` (2026-12-27, commit `df73755`, specs 474/496/501/538): recorded schema 6→14 on PostgreSQL 16.16 and Redis 7.4.12 (`target/review16-77547382/summary.json`), mixed-version writes/media/CRDT, retained legacy and post-migration pending publication recovery, blocked-write-during-replacement rollback and old-image guard |
 

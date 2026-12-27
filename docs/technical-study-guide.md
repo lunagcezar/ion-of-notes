@@ -869,7 +869,7 @@ accepting transaction must validate the active lease token (fencing) and the
 expected durable revisions before commit. Coordinator-level assertions are not
 enough. See `src/store/postgres/fencing.rs::validate_cluster_write_start` and
 `validate_cluster_write_commit`, and the lock-delayed server regression in
-`tests/multi_node_postgres.rs`.
+`tests/multi_node_postgres/`.
 
 ### 16.2 Snapshots are a transaction property
 
@@ -878,7 +878,7 @@ metadata, pages, blocks and collaboration history in separate statements under
 READ COMMITTED can combine two commits. A repeatable-read transaction (or one
 combined snapshot method) fixes the read side, while the writer transaction
 enforces the ownership side. Compare `read_workspace`/`read_collab` and the
-blocked-reader test in `tests/multi_node_postgres.rs`.
+blocked-reader test in `tests/multi_node_postgres/`.
 
 ### 16.3 Ownership generations are lifetimes
 
@@ -915,7 +915,7 @@ documented replacement order.
   [`src/store/postgres/`](../src/store/postgres/mod.rs),
   [`src/server/persistence.rs`](../src/server/persistence.rs),
   [`src/server/cluster.rs`](../src/server/cluster.rs).
-- [`tests/multi_node_postgres.rs`](../tests/multi_node_postgres.rs) — stale
+- [`tests/multi_node_postgres/`](../tests/multi_node_postgres/main.rs) — stale
   writer, torn snapshot, worker generation, deadline, concurrent init,
   subscription reset, publication retention and incremental-write tests.
 - [distributed-systems-correctness skill](../.agents/skills/distributed-systems-correctness/SKILL.md)
@@ -1033,7 +1033,7 @@ attributes) so rolling nodes still compare equal rows and untouched timestamps
 stay stable. Also separate fixture construction from database timing in
 benchmarks: a quadratic fixture can masquerade as persistence cost. Compare
 `stage_desired_rows`, `StoredBlockJson`, `write_all_pages` tests in
-`tests/multi_node_postgres.rs` and `tests/postgres_perf.rs` (spec 503).
+`tests/multi_node_postgres/` and `tests/postgres_perf.rs` (spec 503).
 
 ### 17.12 Authoritative CRDT generations append deltas, not the whole page
 
@@ -1054,7 +1054,7 @@ look like an optimization target. Compare `replace_page_snapshot` in
   schema migrations, scoped writers, collaboration history), [`src/cluster/postgres/`](../src/cluster/postgres/mod.rs)
   (publish discovery/retention, post-lock time, deadlines), [`src/cluster/mod.rs`](../src/cluster/mod.rs)
   (`ClusterWriteScope`), [`src/store.rs`](../src/store.rs) (scoped store port).
-- [`tests/multi_node_postgres.rs`](../tests/multi_node_postgres.rs) — legacy
+- [`tests/multi_node_postgres/`](../tests/multi_node_postgres/main.rs) — legacy
   publication recovery, active-writer initialization, same-lease races,
   post-lock lease/worker time, row-lock timeout, deterministic subscription
   reset, retention pruning and scoped writes.
@@ -1079,7 +1079,7 @@ acquired; sampling time before that wait returns expired ownership. Test
 delayed INSERT, delayed UPDATE, expired caller deadlines and immediate fenced
 use of the returned lease. Compare `src/cluster/postgres/ownership.rs`,
 `leases.rs`, `workers.rs` and the delayed-write tests in
-`tests/multi_node_postgres.rs` (specs 505-506, 516, 519).
+`tests/multi_node_postgres/` (specs 505-506, 516, 519).
 
 ### 18.2 Previous writers must be tested against database defaults and triggers
 
@@ -1209,7 +1209,7 @@ titles and exact final stored/projected CRDT text. Compare `BenchmarkStore`,
   bounded retention cleanup.
 - [`tests/cluster.rs`](../tests/cluster.rs) - coherent projection race,
   rejected mutation isolation/matrix, mandatory recovery and webhook outbox
-  failures; [`tests/multi_node_postgres.rs`](../tests/multi_node_postgres.rs) -
+  failures; [`tests/multi_node_postgres/`](../tests/multi_node_postgres/main.rs) -
   same-version collaboration rejection, cross-node matrix, bounded cleanup,
   budgeted independently committed batches and delayed post-commit ownership
   cleanup.

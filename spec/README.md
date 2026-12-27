@@ -608,6 +608,7 @@ reports so a build is not mistaken for a verified runtime):
 | [547](spec-547-maintenance-fairness-and-restartable-progress.md) | Maintenance fairness, restartable progress and startup contention | implemented | Cursor-resumable budgeted maintenance, discovery deadline transaction, fresh/pending/backlog/startup-contention regression |
 | [548](spec-548-separate-deadline-cleanup-tests.md) | Separate deadline rejection, completion and cleanup tests | implemented | Dedicated late-rejection/cleanup/contention observability regression and computed delay+cleanup elapsed bounds |
 | [549](spec-549-failed-gate-diagnostics-and-committed-whitespace.md) | Retain failed-gate diagnostics and check committed whitespace | implemented | Per-pass gate logs, failure diagnostics, committed-range `git diff --check`, CI/quality wiring and docs tests |
+| [550](spec-550-modularize-postgres-integration-tests.md) | Modularize the PostgreSQL integration test suite | implemented | `tests/multi_node_postgres/` directory target split into support/coordination/persistence/migrations/retention/ownership modules with all 47 tests preserved |
 
 ## 3. Work status
 

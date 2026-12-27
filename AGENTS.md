@@ -557,7 +557,7 @@ tests/
   deployment.rs    Docker/Compose/Caddy/build-profile drift tests
   postgres_store.rs opt-in PostgreSQL workspace/collab/auth and cluster tables
   redis_limits.rs  opt-in Redis shared rate limit and health
-  multi_node_postgres.rs opt-in PostgreSQL shared adapters and two-node server flow
+  multi_node_postgres/ opt-in PostgreSQL scenarios grouped by responsibility (spec 550)
   smoke.rs         real-listener HTTP smoke test
   workspace_import.rs  document import parsing and hierarchy tests
   visual_matrix.rs headless desktop layout and interaction regressions

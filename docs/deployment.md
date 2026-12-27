@@ -494,7 +494,7 @@ best effort. [Web Push on iOS and iPadOS](https://webkit.org/blog/13878/web-push
 
 ## PostgreSQL and Redis connection pools
 
-The optional PostgreSQL and Redis adapters use a bounded lazy pool (src/store/pool.rs) instead of a single mutex-wrapped connection. Configure ION_OF_NOTES_POSTGRES_POOL_SIZE or ION_OF_NOTES_REDIS_POOL_SIZE (1-64, default 8); acquisition waits at most 5 seconds and returns a typed timeout error. PostgreSQL connections use bounded connect/TCP-user timeouts and Redis connections bounded read/write timeouts; closed pooled connections are discarded after an outage. Docker is available locally for opt-in integration tests (`tests/postgres_store.rs`, `tests/redis_limits.rs`, `tests/multi_node_postgres.rs`) and benchmarks (`tests/postgres_perf.rs`).
+The optional PostgreSQL and Redis adapters use a bounded lazy pool (src/store/pool.rs) instead of a single mutex-wrapped connection. Configure ION_OF_NOTES_POSTGRES_POOL_SIZE or ION_OF_NOTES_REDIS_POOL_SIZE (1-64, default 8); acquisition waits at most 5 seconds and returns a typed timeout error. PostgreSQL connections use bounded connect/TCP-user timeouts and Redis connections bounded read/write timeouts; closed pooled connections are discarded after an outage. Docker is available locally for opt-in integration tests (`tests/postgres_store.rs`, `tests/redis_limits.rs`, `tests/multi_node_postgres/`) and benchmarks (`tests/postgres_perf.rs`).
 
 
 ## Release preflight and backup/restore rehearsal (spec-367)

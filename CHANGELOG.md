@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 550. Split the 6,345-line PostgreSQL integration suite into focused modules under `tests/multi_node_postgres/` while preserving all 47 opt-in scenarios and the test target name.
+
 - Spec 549. Retain complete failed test-gate logs under `target/gate-logs/`, surface them on failure, and enforce committed-range whitespace checks from the merge base in local gates, CI and docs tests.
 
 - Spec 548. Separate and tighten post-commit deadline rejection, cleanup correctness and contention tests around explicit delay and cleanup budgets.
