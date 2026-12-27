@@ -178,6 +178,39 @@ impl Block {
     pub fn shares_payload(&self, other: &Block) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
+
+    /// Whether two blocks serialize to the same stored block row. Children
+    /// live in their own rows and are intentionally excluded, so reparsed or
+    /// freshly imported blocks with equal content can still reuse existing JSON
+    /// (spec 562).
+    pub fn same_stored_payload(&self, other: &Block) -> bool {
+        if self.shares_payload(other) {
+            return true;
+        }
+        let (left, right) = (&**self, &**other);
+        left.object == right.object
+            && left.id == right.id
+            && left.kind == right.kind
+            && left.text == right.text
+            && left.rich_text == right.rich_text
+            && left.checked == right.checked
+            && left.collapsed == right.collapsed
+            && left.parent_block == right.parent_block
+            && left.created_time == right.created_time
+            && left.created_by == right.created_by
+            && left.last_edited_time == right.last_edited_time
+            && left.last_edited_by == right.last_edited_by
+            && left.in_trash == right.in_trash
+            && left.unsupported_type == right.unsupported_type
+            && left.table_width == right.table_width
+            && left.has_column_header == right.has_column_header
+            && left.has_row_header == right.has_row_header
+            && left.cells == right.cells
+            && left.child_page_title == right.child_page_title
+            && left.image == right.image
+            && left.colors == right.colors
+            && left.reactions == right.reactions
+    }
 }
 
 impl Deref for Block {

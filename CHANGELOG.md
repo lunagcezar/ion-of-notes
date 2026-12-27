@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 562. Match reparsed blocks by stored content against the full-snapshot baseline so unchanged block JSON is reused instead of serialized again.
+
 - Spec 561. Add SQLite page-marker projection deltas so the shipped SQLite adapter loads only changed/removed pages instead of always falling back to a coherent snapshot reload.
 
 - Spec 560. Rerun larger opt-in clustered/amplification/CRDT generation benchmarks, record the results, close the performance-residual ledger, docs, study guide and completeness checks, and clear stale PID-reused temporary directories in shared test helpers.

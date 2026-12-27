@@ -261,7 +261,7 @@ fn copy_desired_blocks_tree<W: std::io::Write>(
         buffer.push(b'\t');
         let unchanged = baseline
             .get(block.id.as_str())
-            .is_some_and(|previous| block.shares_payload(previous));
+            .is_some_and(|previous| block.same_stored_payload(previous));
         if unchanged {
             // The server keeps the existing row JSON for NULL staged values.
             buffer.extend_from_slice(b"\\N");
