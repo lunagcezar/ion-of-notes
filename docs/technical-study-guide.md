@@ -1122,6 +1122,108 @@ keep public operation time and allocation both visible. Compare specs 503, 504,
 510, 513 and 514; the skill references cover fixture validation and measurement
 levels.
 
+## 19. Sixteenth-review lessons: projection provenance, rejected operations and equivalent measurements
+
+### 19.1 A snapshot is not current because a later marker read says so
+
+A projection cache is safe only when its snapshot and authoritative revision
+markers come from the same read unit. PostgreSQL returns workspace,
+collaboration and markers from one repeatable-read transaction, and successful
+fenced writes return the exact revisions committed by that write transaction.
+A legacy fallback that loads a snapshot separately must not cache markers
+afterward. Compare `ClusterDocumentStore::load_cluster_projection`,
+`PostgresStore::load_cluster_projection`, `src/server/cluster.rs` and spec 524.
+
+### 19.2 Same logical version does not mean same state
+
+Sharing, invitation, account, browser-push and outbox edits can change
+collaboration metadata without changing domain counters. Every persistent
+collaboration mutation must advance the authoritative collaboration generation;
+the PostgreSQL fence rejects divergent metadata that reuses the stored
+version, while identical retries and workspace-only writes with unchanged
+collaboration metadata remain valid. Compare
+`WorkspaceServer::advance_collab_generation`, `write_collab` in
+`src/store/postgres/collaboration.rs` and spec 525.
+
+### 19.3 Rejected mutations must not survive in memory
+
+Mutating live server state before persistence lets a failed operation survive
+in memory and become durable on the next unrelated write. Build a cloned
+candidate, persist it, and install it only after durable success; webhook
+outbox transitions follow the same rule. Test the full failure -> read ->
+unrelated successful write -> fresh-node restart sequence across membership,
+sharing, account, comment, workspace and CRDT paths. Compare
+`commit_collab_candidate`, `tests/cluster.rs` and specs 526/528.
+
+### 19.4 Failed or uncertain persistence requires recovery, not cache reuse
+
+Invalidate the cached projection and require a coherent authoritative reload
+after any failed or uncertain clustered persistence attempt. While recovery
+is unavailable, fail closed with 503 instead of serving cached or mutated
+local state; a successful coherent load clears the requirement. Compare
+`require_cluster_recovery`, `finish_cluster_recovery`, `reload_after_failure`
+and spec 527.
+
+### 19.5 Bound ordinary cleanup; commit maintenance batches separately
+
+An ordinary publish transaction must not delete an unbounded expired-identity
+backlog; use a small pending-aware `LIMIT` batch. Maintenance sweeps loop in
+independently committed batches with per-workspace and all-workspace admin
+budgets, proving with a row lock that earlier batches committed while a later
+batch waits. Compare `delete_expired_publication_identities`,
+`prune_expired_publications_with_budget` and specs 529/530.
+
+### 19.6 The post-commit clock read still consumes the deadline
+
+Deadline-aware ownership validation must include the post-commit authoritative
+time read: run it in a transaction with the remaining budget as lock/
+statement timeouts, recheck elapsed time after the read and commit, and clean
+up the ownership row on timeout, expiry or error before returning. Worker
+claim/renew expose explicit timeout variants and follow the same rule. Use a
+deterministic delayed-validation hook to prove elapsed time and durable
+cleanup. Compare `db_now_ms_bounded`, `leases.rs`, `workers.rs` and spec 531.
+
+### 19.7 Optimizations need equivalent, asserted workloads
+
+Separate warm reads, cold reads, peer-invalidated reads and failed-write
+recovery; assert their projection-load counts (zero for warm, exactly one per
+cold/peer/recovery). Separate incremental CRDT edits (encoded against the
+previous state vector) from full-state updates and print payload bytes.
+Require at least 20 samples per workload with nearest-rank percentiles so p95
+is not the maximum of a tiny sample, and assert fixture cardinality, applied
+titles and exact final stored/projected CRDT text. Compare `BenchmarkStore`,
+`percentile`, the clustered matrix in `tests/postgres_perf.rs` and specs
+532-535.
+
+### Where to read and practice
+
+- [`src/store.rs`](../src/store.rs) (`ClusterProjectionSnapshot`,
+  `persist_cluster_documents_fenced_scoped_revisions`),
+  [`src/store/postgres/snapshots.rs`](../src/store/postgres/snapshots.rs),
+  [`src/store/postgres/cluster_documents.rs`](../src/store/postgres/cluster_documents.rs)
+  and [`src/server/persistence.rs`](../src/server/persistence.rs).
+- [`src/cluster/postgres/database_time.rs`](../src/cluster/postgres/database_time.rs),
+  [`leases.rs`](../src/cluster/postgres/leases.rs),
+  [`workers.rs`](../src/cluster/postgres/workers.rs) and
+  [`mod.rs`](../src/cluster/postgres/mod.rs) for post-commit deadlines and
+  bounded retention cleanup.
+- [`tests/cluster.rs`](../tests/cluster.rs) - coherent projection race,
+  rejected mutation isolation/matrix, mandatory recovery and webhook outbox
+  failures; [`tests/multi_node_postgres.rs`](../tests/multi_node_postgres.rs) -
+  same-version collaboration rejection, cross-node matrix, bounded cleanup,
+  budgeted independently committed batches and delayed post-commit ownership
+  cleanup.
+- [`tests/postgres_perf.rs`](../tests/postgres_perf.rs) - workload separation,
+  incremental vs full-state CRDT, fixture/final-content/load-count assertions
+  and nearest-rank percentile regression.
+- [distributed-systems-correctness skill](../.agents/skills/distributed-systems-correctness/SKILL.md),
+  [performance-engineering skill](../.agents/skills/performance-engineering/SKILL.md)
+  and [review ledger](review-response.md#current-open-findings).
+- Exercise: commit a peer membership change while another node loads its
+  projection, issue an unrelated write from the stale node, then repeat the
+  same node after an injected post-commit validation delay and verify the
+  ownership row is cleared within the caller budget.
+
 ## 15. Quick file map
 
 | Question | Start here |

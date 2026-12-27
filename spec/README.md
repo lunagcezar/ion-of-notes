@@ -595,6 +595,7 @@ reports so a build is not mistaken for a verified runtime):
 | [534](spec-534-clustered-benchmark-correctness-assertions.md) | Fixture, mutation, final-content and snapshot-count benchmark assertions | implemented | Exact page/block cardinality, committed title/final CRDT text assertions, warm/cold/peer/recovery projection-load count checks |
 | [535](spec-535-meaningful-benchmark-samples-and-p95.md) | Meaningful clustered benchmark samples and nearest-rank p95 | implemented | >=20 samples per workload, nearest-rank percentile helper and regression, sample-count enforcement in printed metrics |
 | [536](spec-536-skills-projection-failure-benchmark-lessons.md) | Sixteenth-review lessons in reusable skills | implemented | Distributed/performance/deep-review skills updated for projection provenance, failed-operation isolation, deadline checks and benchmark-equivalence rules |
+| [537](spec-537-study-guide-sixteenth-review.md) | Sixteenth-review study guide chapter | implemented | Chapter 19 lessons and file-map pointers for coherent projections, recovery isolation, bounded cleanup, deadlines and equivalent benchmarks |
 
 ## 3. Work status
 

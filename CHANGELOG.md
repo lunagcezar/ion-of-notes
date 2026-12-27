@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 537. Add technical study guide chapter 19 covering sixteenth-review projection provenance, failed-operation isolation, mandatory recovery, bounded cleanup, post-commit deadlines and equivalent benchmark workloads.
+
 - Spec 536. Extend distributed-correctness, performance-engineering and deep-code-review skills with sixteenth-review lessons on projection provenance, failed-operation isolation, deadline-bounded post-commit validation and equivalent benchmark workloads.
 
 - Spec 535. Standardize clustered benchmark workloads at 20+ samples and use nearest-rank p95 with a regression test and sample-population enforcement.
