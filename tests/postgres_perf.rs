@@ -978,13 +978,36 @@ fn postgres_clustered_request_path_matrix() {
         const COLD_READ_SAMPLES: usize = 6;
         const PEER_INVALIDATED_SAMPLES: usize = 6;
         const RECOVERY_SAMPLES: usize = 6;
-        let workspace = workspace_fixture(pages, blocks / pages.max(1));
+        let blocks_per_page = blocks / pages.max(1);
+        let workspace = workspace_fixture(pages, blocks_per_page);
+        assert_eq!(
+            workspace.pages.len(),
+            pages,
+            "fixture page cardinality must match the scenario"
+        );
+        let fixture_blocks: usize = workspace.pages.iter().map(|page| page.blocks.len()).sum();
+        assert_eq!(
+            fixture_blocks, blocks,
+            "fixture block cardinality must match the scenario (pages x blocks_per_page)"
+        );
         let collab = CollabState::new();
         let setup = PostgresStore::open(&url).unwrap();
         setup.persist_snapshots(&workspace, &collab).unwrap();
         drop(setup);
         let store_a = BenchmarkStore::new(setup_store(&url));
         let store_b = BenchmarkStore::new(setup_store(&url));
+        let persisted = WorkspaceStore::load(&store_a)
+            .unwrap()
+            .expect("seeded workspace");
+        assert_eq!(persisted.pages.len(), pages);
+        assert_eq!(
+            persisted
+                .pages
+                .iter()
+                .map(|page| page.blocks.len())
+                .sum::<usize>(),
+            blocks
+        );
         let mut node_a = clustered_node(&store_a, &workspace, &collab, "node-a");
         let mut node_b = clustered_node(&store_b, &workspace, &collab, "node-b");
         // Warm both projections.
@@ -1019,6 +1042,7 @@ fn postgres_clustered_request_path_matrix() {
 
         let mut sequential = Vec::new();
         let mut sequential_alloc = Vec::new();
+        let sequential_loads_before = store_a.loads();
         for index in 0..SEQUENTIAL_SAMPLES {
             let (ms, bytes, status) =
                 request_page_patch(&mut node_a, "page-0", &format!("Sequential edit {index}"));
@@ -1026,6 +1050,13 @@ fn postgres_clustered_request_path_matrix() {
             sequential.push(ms);
             sequential_alloc.push(bytes as f64);
         }
+        let sequential_loads = store_a.loads() - sequential_loads_before;
+        let last_sequential = format!("Sequential edit {}", SEQUENTIAL_SAMPLES - 1);
+        assert_eq!(
+            node_a.workspace.page("page-0").unwrap().title,
+            last_sequential,
+            "sequential mutations must be reflected in the final projection"
+        );
         let mut alternating = Vec::new();
         let mut alternating_alloc = Vec::new();
         for index in 0..ALTERNATING_PAIRS {
@@ -1040,6 +1071,11 @@ fn postgres_clustered_request_path_matrix() {
             alternating.push(ms);
             alternating_alloc.push(bytes as f64);
         }
+        let last_alternating = format!("Node B edit {}", ALTERNATING_PAIRS - 1);
+        assert_eq!(
+            node_b.workspace.page("page-0").unwrap().title,
+            last_alternating
+        );
 
         // Peer-invalidated reads: a peer changes the page, then this node's
         // previously warm projection must reload before serving the read.
@@ -1047,16 +1083,22 @@ fn postgres_clustered_request_path_matrix() {
         let mut peer_invalidated_read_alloc = Vec::new();
         let mut peer_invalidated_read_loads = 0usize;
         for index in 0..PEER_INVALIDATED_SAMPLES {
-            let (_, _, status) =
-                request_page_patch(&mut node_b, "page-0", &format!("Peer edit {index}"));
+            let title = format!("Peer edit {index}");
+            let (_, _, status) = request_page_patch(&mut node_b, "page-0", &title);
             assert_eq!(status, 200);
             let loads_before = store_a.loads();
             let (ms, bytes, status) = request_page_get(&mut node_a, "page-0");
             assert_eq!(status, 200);
             peer_invalidated_read_loads += store_a.loads() - loads_before;
+            assert_eq!(
+                node_a.workspace.page("page-0").unwrap().title,
+                title,
+                "peer-invalidated read must return the committed peer title"
+            );
             peer_invalidated_reads.push(ms);
             peer_invalidated_read_alloc.push(bytes as f64);
         }
+        let last_peer_edit = format!("Peer edit {}", PEER_INVALIDATED_SAMPLES - 1);
 
         // Recovery: a failed clustered write requires the next request to
         // perform a full authoritative reload before serving.
@@ -1064,13 +1106,10 @@ fn postgres_clustered_request_path_matrix() {
         let mut recovery_alloc = Vec::new();
         let mut recovery_loads = 0usize;
         for index in 0..RECOVERY_SAMPLES {
+            let rejected_title = format!("Rejected recovery edit {index}");
             store_a.set_fail_loads(true);
             store_a.fail_next_write();
-            let (_, _, status) = request_page_patch(
-                &mut node_a,
-                "page-0",
-                &format!("Rejected recovery edit {index}"),
-            );
+            let (_, _, status) = request_page_patch(&mut node_a, "page-0", &rejected_title);
             assert!(
                 !(200..300).contains(&status),
                 "failed write returned {status}"
@@ -1080,9 +1119,40 @@ fn postgres_clustered_request_path_matrix() {
             let (ms, bytes, status) = request_page_get(&mut node_a, "page-0");
             assert_eq!(status, 200);
             recovery_loads += store_a.loads() - loads_before;
+            assert_eq!(
+                node_a.workspace.page("page-0").unwrap().title,
+                last_peer_edit,
+                "recovery must restore the authoritative title, not the rejected write"
+            );
             recovery.push(ms);
             recovery_alloc.push(bytes as f64);
         }
+        let persisted_after_recovery = WorkspaceStore::load(&store_a).unwrap().unwrap();
+        assert_eq!(
+            persisted_after_recovery.page("page-0").unwrap().title,
+            last_peer_edit,
+            "rejected recovery writes must never reach durable state"
+        );
+        assert_eq!(
+            warm_read_loads, 0,
+            "warm reads must reuse the current projection"
+        );
+        assert_eq!(
+            cold_read_loads, COLD_READ_SAMPLES,
+            "each cold node must perform exactly one projection load"
+        );
+        assert_eq!(
+            peer_invalidated_read_loads, PEER_INVALIDATED_SAMPLES,
+            "each peer-invalidated read must reload exactly once"
+        );
+        assert_eq!(
+            recovery_loads, RECOVERY_SAMPLES,
+            "each required recovery read must reload exactly once"
+        );
+        assert_eq!(
+            sequential_loads, 0,
+            "sequential same-node writes must reuse the projection"
+        );
         // Complete clustered CRDT update path on the same warm projection.
         use yrs::updates::decoder::Decode;
         use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
@@ -1093,6 +1163,7 @@ fn postgres_clustered_request_path_matrix() {
         let update = Update::decode_v1(&initial).unwrap();
         client_doc.transact_mut().apply_update(update).unwrap();
         let block_id = workspace.page("page-0").unwrap().blocks[0].id.clone();
+        let initial_text = workspace.page("page-0").unwrap().blocks[0].text.clone();
         let text_name = format!("block:{block_id}");
         let text_ref = client_doc.get_or_insert_text(text_name);
         // Incremental updates carry only the edit made since the client's
@@ -1143,6 +1214,47 @@ fn postgres_clustered_request_path_matrix() {
         assert!(
             mean(&crdt_incremental_bytes) < mean(&crdt_full_state_bytes),
             "incremental CRDT updates must be smaller than full-state updates"
+        );
+        let mut expected_text = initial_text;
+        for index in 0..6 {
+            expected_text.push_str(&format!("inc{index}"));
+        }
+        for index in 0..6 {
+            expected_text.push_str(&format!("full{index}"));
+        }
+        let stored_crdt = ClusterDocumentStore::load_cluster_crdt_document(
+            &store_a,
+            &workspace.settings.id,
+            "page-0",
+        )
+        .unwrap()
+        .expect("authoritative CRDT document");
+        let verification_doc = Doc::new();
+        verification_doc
+            .transact_mut()
+            .apply_update(Update::decode_v1(&stored_crdt).unwrap())
+            .unwrap();
+        let stored_text = verification_doc
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&verification_doc.transact());
+        assert_eq!(
+            stored_text, expected_text,
+            "stored authoritative CRDT text must match the exact mutation sequence"
+        );
+        assert_eq!(
+            node_a.workspace.page("page-0").unwrap().blocks[0].text,
+            expected_text,
+            "projected workspace text must match the authoritative CRDT content"
+        );
+        assert_eq!(
+            WorkspaceStore::load(&store_a)
+                .unwrap()
+                .unwrap()
+                .page("page-0")
+                .unwrap()
+                .title,
+            last_peer_edit,
+            "CRDT updates must not alter the unrelated page title"
         );
         println!(
             "scenario={label} pages={pages} blocks={blocks} sequential_p50={:.2}ms sequential_p95={:.2}ms sequential_alloc={} alternating_p50={:.2}ms alternating_p95={:.2}ms alternating_alloc={} warm_read_p50={:.2}ms warm_read_p95={:.2}ms warm_read_alloc={} warm_read_loads={} cold_read_p50={:.2}ms cold_read_p95={:.2}ms cold_read_alloc={} cold_read_loads={} peer_invalidated_read_p50={:.2}ms peer_invalidated_read_p95={:.2}ms peer_invalidated_read_alloc={} peer_invalidated_read_loads={} recovery_p50={:.2}ms recovery_p95={:.2}ms recovery_alloc={} recovery_loads={} crdt_incremental_p50={:.2}ms crdt_incremental_p95={:.2}ms crdt_incremental_alloc={} crdt_incremental_update_bytes={:.0} crdt_full_state_p50={:.2}ms crdt_full_state_p95={:.2}ms crdt_full_state_alloc={} crdt_full_state_update_bytes={:.0}",
