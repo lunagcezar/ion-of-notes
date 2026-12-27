@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 553. Extend the distributed-systems-correctness and deep-code-review skills and references with renewal operation identity, bounded/deferred compensation, paged/budgeted maintenance, split deadline diagnostics, retained gate logs and committed-range whitespace checks.
+
 - Spec 552. Document schema v15 worker renewal operation identity, bounded cleanup outcomes/metrics, deferred workspace-cleanup recovery, maintenance discovery budgets and honest v15 verification boundaries across data model, architecture, requirements, multi-node, deployment and glossary docs.
 
 - Spec 551. Add the opt-in PostgreSQL `worker_lock` benchmark measuring shared server-lock hold and waiter blocking during worker claim/renew/release, including row-lock contention, and record the diagnostic results in the performance roadmap.

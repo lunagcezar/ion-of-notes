@@ -61,6 +61,14 @@ clock + blocking lock, worker generation + renewal crossing expiry, event reset
 network delay). For intermittent tests, check whether test time advances with
 frame count or depends on thread scheduling; require explicit clocks, barriers,
 database locks and diagnostic failure reasons before accepting a reproof.
+Check compensation identity within one ownership generation (successive
+renewals), bounded/classified cleanup with deferred recovery, and maintenance
+discovery budget/termination rather than only the happy path. For gate evidence,
+retain complete failed-suite logs and run `git diff --check` against the merge
+base (the working tree alone misses whitespace already committed in the range).
+When timing tests use blanket upper bounds far larger than the configured
+deadline, separate rejection, completion and cleanup assertions around explicit
+delay and budget values.
 
 ## Establish the review baseline
 

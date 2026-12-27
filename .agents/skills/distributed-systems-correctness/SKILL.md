@@ -194,6 +194,42 @@ deterministically and assert both elapsed time and cleaned durable ownership.
 Reference:
 [references/lease-interleavings.md](references/lease-interleavings.md).
 
+### Q. Compensation must identify the exact operation, not just the generation
+
+A generation identifies an ownership period; multiple renewals can occur inside
+it. Carry a monotonic per-generation operation identity (for example
+`renewal_revision` incremented by each successful renewal) and match job,
+owner, generation and revision in every cleanup/release predicate. Test
+successive renewals where an older delayed timeout/release is inert and a newer
+successful renewal survives. The schema column for a new identity must be
+additive with a default so an older writer remains compatible during rolling
+replacement.
+
+### R. Bound compensation, classify uncertainty and rear deferred cleanup
+
+A cleanup triggered after a primary failure or timeout must not consume the
+primary error or hang the caller. Give cleanup its own short pool/lock/statement
+budget, classify the outcome (`Cleared`, `AlreadySuperseded`, `AlreadyExpired`,
+`Deferred`, `Uncertain`), expose counters and keep the original operation error.
+If immediate cleanup cannot clear exact durable ownership, retain the exact
+token/identity in a bounded deduplicated deferred queue, retry it explicitly and
+at maintenance entry points, expose pending/recovered metrics, and treat the
+ownership TTL as the final safeguard. Test a held row lock during workspace
+acquisition followed by observable recovery and eventual cleared ownership.
+Reference: [references/lease-interleavings.md](references/lease-interleavings.md).
+
+### S. Maintenance sweeps need paged discovery and independent budgets
+
+Do not materialize every workspace (`SELECT DISTINCT workspace_id`) before
+applying a deletion budget. Discover only eligible workspaces through a
+deterministic keyset page with a lookahead for `has_more`, return a resumable
+cursor and track progress, and enforce independent limits on deleted rows,
+scanned workspaces, committed batches and elapsed time. Stop cleanly on a
+deadline timeout without losing independently committed batches; keep the
+cursor before a workspace whose row budget was not exhausted so progress never
+skips work. Exercise thousands of fresh or protected rows, a heavy backlog with
+small workspaces, and startup maintenance under table contention.
+
 ## Workflow
 
 - Write a regression that reproduces the interleaving or durable inconsistency
@@ -210,8 +246,18 @@ Reference:
 - Verify that rejected operations leave no workspace, collaboration, CRDT,
   outcome or publication changes.
 - Keep ordinary cleanup bounded (`LIMIT` per publish) and maintenance cleanup
-  batches in independent transactions with an explicit row budget and pending
-  protection.
+  batches in independent transactions with explicit row, workspace, batch and
+  time budgets, resumable discovery cursor and pending protection. Give failure
+  compensation its own bounded budget and deferred-recovery path.
+- Split timing tests by property: late rejection, bounded completion and
+  cleanup under contention each get their own assertion around the diagnostic
+  delay plus cleanup budget. Retain complete failed-gate logs and check
+  committed-range whitespace (`git diff --check <merge-base>`), not only the
+  working tree.
+- Keep large opt-in integration suites split by responsibility (support,
+  coordination, persistence, migrations, retention, ownership) and measure
+  shared-lock hold during coordination with an opt-in benchmark before treating
+  request-path contention as a target.
 - Run required external gates with their REQUIRE environment variables and
   record exact commands, versions and artifact paths.
 - Keep the failure mode and residual limitation in the review ledger and study

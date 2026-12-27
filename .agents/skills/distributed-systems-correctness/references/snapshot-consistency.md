@@ -20,8 +20,10 @@
   unavailable. Test failure -> read -> unrelated write -> fresh node restart
   for membership, sharing, account, comment, workspace and CRDT paths.
 - Bound on-publish retention cleanup to a small batch; run maintenance cleanup
-  in independently committed batches with an explicit admin budget and protect
-  pending identities.
+  in independently committed batches with explicit row, workspace, batch and
+  elapsed-time budgets, deterministic paged eligible-workspace discovery and a
+  resumable cursor, and protect pending identities. Never materialize every
+  workspace before applying the budget.
 - Any mismatch reloads one complete coherent snapshot; explicit resets force
   reload. Test repeated same-node reads/writes add zero snapshot loads and a
   second node reloads once then reuses, including share revocation freshness.
