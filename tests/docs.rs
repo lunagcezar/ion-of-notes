@@ -340,6 +340,58 @@ fn sixteenth_review_ledger_and_spec_index_are_complete() {
 }
 
 #[test]
+fn gate_scripts_retain_failed_diagnostics_and_check_committed_whitespace() {
+    let check_tests = fs::read_to_string(root().join("scripts/check-tests.ps1")).unwrap();
+    assert!(check_tests.contains("target/gate-logs"));
+    assert!(check_tests.contains("Set-Content"));
+    assert!(check_tests.contains("failed with exit code"));
+    assert!(check_tests.contains("ErrorActionPreference = \"Continue\""));
+    let whitespace = fs::read_to_string(root().join("scripts/check-whitespace.ps1")).unwrap();
+    assert!(whitespace.contains("git diff --check"));
+    assert!(whitespace.contains("ION_OF_NOTES_WHITESPACE_BASE"));
+    assert!(whitespace.contains("merge-base"));
+    let quality_ps = fs::read_to_string(root().join("scripts/quality.ps1")).unwrap();
+    assert!(quality_ps.contains("check-whitespace.ps1"));
+    let quality_sh = fs::read_to_string(root().join("scripts/quality.sh")).unwrap();
+    assert!(quality_sh.contains("git diff --check"));
+    let ci = fs::read_to_string(root().join(".github/workflows/ci.yml")).unwrap();
+    assert!(ci.contains("check-whitespace.ps1"));
+    let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
+    assert!(testing.contains("target/gate-logs"));
+    assert!(testing.contains("check-whitespace.ps1"));
+}
+
+#[test]
+fn committed_changes_have_no_whitespace_errors() {
+    if std::env::var_os("ION_OF_NOTES_SKIP_COMMITTED_WHITESPACE").is_some() {
+        return;
+    }
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(root())
+            .output()
+    };
+    let Ok(base) = git(&["merge-base", "HEAD", "origin/main"]) else {
+        return;
+    };
+    if !base.status.success() {
+        return;
+    }
+    let base = String::from_utf8_lossy(&base.stdout).trim().to_string();
+    if base.is_empty() {
+        return;
+    }
+    let check = git(&["diff", "--check", &base]).expect("git diff --check");
+    assert!(
+        check.status.success(),
+        "committed range has whitespace errors:\n{}{}",
+        String::from_utf8_lossy(&check.stdout),
+        String::from_utf8_lossy(&check.stderr)
+    );
+}
+
+#[test]
 fn agents_module_tree_matches_the_source_filesystem() {
     let agents = fs::read_to_string(root().join("AGENTS.md")).unwrap();
     let agents = agents.replace("\r\n", "\n");

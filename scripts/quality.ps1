@@ -10,6 +10,10 @@ try {
     & cargo fmt --check
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+    Write-Host "== whitespace (committed range) =="
+    & (Join-Path $PSScriptRoot "check-whitespace.ps1") -Root $Root
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     Write-Host "== cargo clippy --all-targets -- -D warnings =="
     & cargo clippy --all-targets -- -D warnings
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -253,9 +253,10 @@ Normal runs never set these variables.
 
 - [ ] Spec written and linked from `spec/README.md`.
 - [ ] Tests written first and observed red (or compile-red for refactors).
-- [ ] Core and desktop test passes green (`scripts/check-tests.ps1`).
+- [ ] Core and desktop test passes green (`scripts/check-tests.ps1`; logs in `target/gate-logs/` if it fails).
 - [ ] `cargo clippy --all-targets -- -D warnings` clean.
 - [ ] `cargo fmt --check` clean.
+- [ ] `scripts/check-whitespace.ps1` clean over the committed range.
 - [ ] `--screenshot` checked if the UI changed.
 - [ ] Requirements/data model/ADR/docs/changelog updated.
 - [ ] Commit message names the spec.

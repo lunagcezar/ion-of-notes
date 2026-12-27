@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 549. Retain complete failed test-gate logs under `target/gate-logs/`, surface them on failure, and enforce committed-range whitespace checks from the merge base in local gates, CI and docs tests.
+
 - Spec 548. Separate and tighten post-commit deadline rejection, cleanup correctness and contention tests around explicit delay and cleanup budgets.
 
 - Spec 547. Make publication maintenance cursor-resumable with deadline-bounded discovery, bound startup maintenance under contention, and add fairness/progress tests for fresh, pending and backlogged workspaces.

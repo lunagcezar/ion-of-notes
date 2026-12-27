@@ -34,6 +34,9 @@ jobs:
       - name: Formatting
         run: cargo fmt --check
 
+      - name: Whitespace
+        run: pwsh -File scripts/check-whitespace.ps1
+
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
 

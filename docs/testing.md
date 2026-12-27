@@ -123,11 +123,16 @@ cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --no-default-features -- -D warnings
 cargo fmt --check
 
-# Or run the full gate, including the Markdown checks:
+# Or run the full gate, including the Markdown and committed-range whitespace checks:
 pwsh -File scripts/quality.ps1
+pwsh -File scripts/check-whitespace.ps1
 
 # PowerShell-free equivalent (docs checks are in tests/docs.rs):
 sh scripts/quality.sh
+
+# Failed test-gate output is always retained:
+Get-Content target/gate-logs/test-core.log
+Get-Content target/gate-logs/test-desktop.log
 
 # Full default-feature suite: 832 tests including visual_matrix and
 # desktop-gated tests
@@ -179,12 +184,16 @@ are also integration verified. Physical Android device, IME and accessibility
 checks remain pending; residual scope is in
 [current open findings](review-response.md#current-open-findings).
 
-`cargo test --all-targets` runs all 832 default-feature tests with the
+`cargo test --all-targets` runs the full default-feature suite with the
 `desktop` feature, but it links the window into every test binary. Prefer the
 two passes above; they are the gate used by `scripts/check-tests.ps1`
-(spec-048), covering 591 core tests plus 190 tests in the four desktop UI
-crates (with `tests/visual_matrix.rs` and the other desktop-gated tests run by
-the full pass).
+(spec-048), covering the core tests without the desktop stack plus the four
+desktop UI crates (with `tests/visual_matrix.rs` and the other desktop-gated
+tests run by the full pass). `check-tests.ps1` keeps complete per-pass output
+under `target/gate-logs/`, prints it on failure, and `scripts/quality.ps1` /
+`scripts/quality.sh` and CI run `scripts/check-whitespace.ps1` (or the
+equivalent shell check) over the committed range from the merge base so
+trailing whitespace cannot hide in an already-committed change (spec 549).
 
 The Rust and PowerShell Markdown checks skip the project-local `.cargo`
 directory used by GitLab to cache downloaded dependencies.

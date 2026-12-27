@@ -9,8 +9,9 @@ from the repository root and do not modify files.
 | `check-mermaid.ps1` | Every Mermaid fence is closed and starts with a recognized diagram type. |
 | `check-tables.ps1` | Every Markdown table has a consistent number of columns. |
 | `check-docs.ps1` | Runs the three documentation checks above. |
-| `check-tests.ps1` | Runs the core tests without the desktop stack, then the desktop UI tests, and prints the combined total. |
-| `quality.ps1` | Full gate: `cargo fmt --check`, clippy, core + desktop tests and documentation checks. |
+| `check-tests.ps1` | Runs the core tests without the desktop stack, then the desktop UI tests, retains full logs under `target/gate-logs/` and prints the combined total. |
+| `check-whitespace.ps1` | Fails on trailing whitespace or leftover conflict markers in changes since the merge base (or `ION_OF_NOTES_WHITESPACE_BASE`). |
+| `quality.ps1` | Full gate: `cargo fmt --check`, committed-range whitespace, clippy, core + desktop tests with retained logs and documentation checks. |
 | `smoke-server.ps1` | Builds/runs the headless server with a temporary SQLite database and authenticates, checks health and the API, and reads the page after restarting with the same database. |
 | `smoke-docker.ps1` | Opt-in Compose smoke: build, health, page write/read and volume persistence across recreate. |
 | `smoke-backup-restore.ps1` / `.sh` | Opt-in Docker backup/restore rehearsal: server data, consistent backup, fresh-volume restore, history/credential/edit persistence and corrupt-backup rejection. |
@@ -37,9 +38,16 @@ a pre-commit hook.
 
 - The Markdown checks ignore `target/`, `.git/` and `node_modules/`.
 - `check-tests.ps1` runs `cargo test --all-targets --no-default-features`
-  (251 core tests) and then the four UI test crates with `--features desktop`
-  (35 tests). It prints only the summary by default; use `-VerboseOutput` to
-  see the full `cargo test` output.
+  and then the four UI test crates with `--features desktop`. It prints only
+  the summary by default; use `-VerboseOutput` to see the full `cargo test`
+  output. Every pass writes its complete output to
+  `target/gate-logs/test-core.log` or `target/gate-logs/test-desktop.log`, and
+  failures print the log path and the complete captured output (spec 549).
+- `check-whitespace.ps1` resolves the committed base from
+  `ION_OF_NOTES_WHITESPACE_BASE`, then `origin/main`, `origin/master`,
+  `upstream/main`, then `HEAD^`, and runs `git diff --check` against it so
+  committed trailing whitespace is caught as well as working-tree edits.
+  `quality.sh` performs the same check.
 - `smoke-server.ps1` runs once in the Windows release assurance job. Use
   `-SkipBuild` locally to check an already built release binary.
 - `smoke-docker.ps1` is opt-in and uses an isolated smoke volume.

@@ -4041,7 +4041,7 @@ fn postgres_maintenance_prune_commits_independent_batches_and_honors_budget() {
     let remaining: i64 = client
         .query_one(
             "SELECT COUNT(*) FROM cluster_event_publications
-             WHERE workspace_id = $1 AND publication_id LIKE 'budget-%' 
+             WHERE workspace_id = $1 AND publication_id LIKE 'budget-%'
                AND publication_id <> 'budget-pending'",
             &[&budget_workspace],
         )
