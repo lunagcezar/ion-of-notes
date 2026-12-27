@@ -43,6 +43,19 @@ pub const PUBLICATION_PRUNE_MAINTENANCE_BUDGET: u64 = 10_000;
 /// Ordinary publication cleanup is deliberately bounded so a busy publish
 /// path never deletes an unbounded identity backlog in one statement.
 pub(super) const PUBLICATION_PRUNE_ON_PUBLISH_BATCH: i64 = 64;
+/// Deterministic keyset page size for maintenance workspace discovery.
+pub(super) const MAINTENANCE_WORKSPACE_PAGE_SIZE: usize = 128;
+
+/// Resumable progress from one paginated maintenance workspace discovery page
+/// (spec 545/547). `next_cursor` is the last processed workspace and is passed
+/// back as `after_workspace` to continue deterministically.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicationMaintenanceProgress {
+    pub deleted_rows: u64,
+    pub scanned_workspaces: usize,
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+}
 
 /// Delete at most `limit` expired, non-pending publication identities from the
 /// caller's transaction (spec 529/530).
@@ -289,33 +302,137 @@ impl PostgresSharedAdapters {
 
     /// Prune at most `max_rows` expired identities across all workspaces,
     /// sharing the caller's admin budget between independently committed
-    /// batches.
+    /// batches. Workspace discovery is paged deterministically by workspace id
+    /// (spec 545).
     pub fn prune_expired_publications_all_with_budget(&self, max_rows: u64) -> io::Result<u64> {
         if max_rows == 0 {
             return Ok(0);
         }
-        let mut client = self.pool.checkout()?;
-        let workspaces: Vec<String> = client
-            .query(
-                "SELECT DISTINCT workspace_id FROM cluster_event_publications",
-                &[],
-            )
-            .map_err(io::Error::other)?
-            .into_iter()
-            .map(|row| row.get(0))
-            .collect();
-        drop(client);
         let mut total = 0u64;
-        for workspace_id in workspaces {
+        let mut cursor: Option<String> = None;
+        loop {
             let remaining = max_rows.saturating_sub(total);
             if remaining == 0 {
                 break;
             }
-            total = total.saturating_add(
-                self.prune_expired_publications_with_budget(&workspace_id, remaining)?,
-            );
+            let progress = self.prune_expired_publications_page(
+                cursor.as_deref(),
+                MAINTENANCE_WORKSPACE_PAGE_SIZE,
+                remaining,
+            )?;
+            total = total.saturating_add(progress.deleted_rows);
+            if !progress.has_more {
+                break;
+            }
+            match progress.next_cursor {
+                Some(next) if Some(&next) != cursor.as_ref() => cursor = Some(next),
+                _ => break,
+            }
         }
         Ok(total)
+    }
+
+    fn fetch_publication_workspace_page(
+        &self,
+        client: &mut postgres::Client,
+        after_workspace: &str,
+        limit: usize,
+    ) -> io::Result<Vec<String>> {
+        let limit = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
+        let retention_ms = to_i64(self.publication_retention_ms);
+        let rows = client
+            .query(
+                "SELECT DISTINCT p.workspace_id
+                 FROM cluster_event_publications p
+                 WHERE p.workspace_id > $1
+                   AND p.recorded_at_ms
+                       < (extract(epoch FROM clock_timestamp()) * 1000)::bigint - $3
+                   AND NOT EXISTS (
+                       SELECT 1 FROM cluster_publications c
+                       WHERE c.workspace_id = p.workspace_id
+                         AND c.publication_id = p.publication_id
+                   )
+                 ORDER BY p.workspace_id
+                 LIMIT $2",
+                &[&after_workspace, &limit, &retention_ms],
+            )
+            .map_err(io::Error::other)?;
+        Ok(rows.into_iter().map(|row| row.get(0)).collect())
+    }
+
+    /// Process one deterministic page of workspaces for publication-identity
+    /// maintenance. The page requests at most `max_workspaces + 1` ordered
+    /// identifiers so `has_more` and `next_cursor` allow resumable progress
+    /// without loading the complete workspace set (spec 545).
+    pub fn prune_expired_publications_page(
+        &self,
+        after_workspace: Option<&str>,
+        max_workspaces: usize,
+        max_rows: u64,
+    ) -> io::Result<PublicationMaintenanceProgress> {
+        let after = after_workspace.unwrap_or("");
+        if max_rows == 0 {
+            let page = {
+                let mut client = self.pool.checkout()?;
+                self.fetch_publication_workspace_page(&mut client, after, 1)?
+            };
+            return Ok(PublicationMaintenanceProgress {
+                deleted_rows: 0,
+                scanned_workspaces: 0,
+                next_cursor: after_workspace.map(str::to_string),
+                has_more: !page.is_empty(),
+            });
+        }
+        if max_workspaces == 0 {
+            return Ok(PublicationMaintenanceProgress {
+                deleted_rows: 0,
+                scanned_workspaces: 0,
+                next_cursor: after_workspace.map(str::to_string),
+                has_more: false,
+            });
+        }
+        let page = {
+            let mut client = self.pool.checkout()?;
+            self.fetch_publication_workspace_page(
+                &mut client,
+                after,
+                max_workspaces.saturating_add(1),
+            )?
+        };
+        let has_more_after_page = page.len() > max_workspaces;
+        let page: Vec<String> = page.into_iter().take(max_workspaces).collect();
+        let mut deleted_rows = 0u64;
+        let mut scanned_workspaces = 0usize;
+        let mut next_cursor = after_workspace.map(str::to_string);
+        let mut stopped_for_row_budget = false;
+        for workspace_id in page {
+            let remaining = max_rows.saturating_sub(deleted_rows);
+            if remaining == 0 {
+                stopped_for_row_budget = true;
+                break;
+            }
+            let deleted = self.prune_expired_publications_with_budget(&workspace_id, remaining)?;
+            deleted_rows = deleted_rows.saturating_add(deleted);
+            scanned_workspaces += 1;
+            if deleted < remaining {
+                // The workspace was exhausted; advancing the cursor past it
+                // preserves deterministic, resumable progress.
+                next_cursor = Some(workspace_id);
+            } else {
+                // The row budget may not have exhausted this workspace; keep
+                // the cursor before it so the next invocation retries it.
+                stopped_for_row_budget = true;
+                break;
+            }
+        }
+        let has_more = has_more_after_page || stopped_for_row_budget;
+        let next_cursor = if has_more { next_cursor } else { None };
+        Ok(PublicationMaintenanceProgress {
+            deleted_rows,
+            scanned_workspaces,
+            next_cursor,
+            has_more,
+        })
     }
 
     fn spawn_subscription(

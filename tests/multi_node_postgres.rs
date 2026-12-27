@@ -4096,6 +4096,142 @@ fn postgres_maintenance_prune_commits_independent_batches_and_honors_budget() {
 }
 
 #[test]
+fn postgres_publication_maintenance_discovers_eligible_workspaces_in_resumable_pages() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_publication_retention(Duration::from_secs(10));
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    for (workspace, count) in [("ws-c", 2), ("ws-a", 1), ("ws-b", 1)] {
+        client
+            .execute(
+                "INSERT INTO cluster_event_publications
+                    (workspace_id, publication_id, seq, recorded_at_ms)
+                 SELECT $1, 'expired-' || series, series, 1
+                 FROM generate_series(1, $2) AS series",
+                &[&workspace, &(count as i32)],
+            )
+            .unwrap();
+    }
+    // A fresh identity is not eligible; a pending expired identity is
+    // protected and its workspace is not selected for cleanup.
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             VALUES ($1, 'fresh', 1,
+                (extract(epoch FROM clock_timestamp()) * 1000)::bigint)",
+            &[&"ws-fresh"],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             VALUES ($1, 'pending', 1, 1)",
+            &[&"ws-pending"],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[
+                &"ws-pending",
+                &"pending",
+                &serde_json::to_string(&access_event("node-a", "pending")).unwrap(),
+            ],
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(25));
+
+    let first = adapters
+        .prune_expired_publications_page(None, 1, 100)
+        .unwrap();
+    assert_eq!(first.scanned_workspaces, 1);
+    assert_eq!(first.deleted_rows, 1);
+    assert_eq!(first.next_cursor.as_deref(), Some("ws-a"));
+    assert!(first.has_more);
+    let second = adapters
+        .prune_expired_publications_page(first.next_cursor.as_deref(), 1, 100)
+        .unwrap();
+    assert_eq!(second.scanned_workspaces, 1);
+    assert_eq!(second.deleted_rows, 1);
+    assert_eq!(second.next_cursor.as_deref(), Some("ws-b"));
+    assert!(second.has_more);
+    let third = adapters
+        .prune_expired_publications_page(second.next_cursor.as_deref(), 1, 100)
+        .unwrap();
+    assert_eq!(third.scanned_workspaces, 1);
+    assert_eq!(third.deleted_rows, 2);
+    assert_eq!(third.next_cursor, None);
+    assert!(!third.has_more);
+    let none = adapters
+        .prune_expired_publications_page(None, 10, 100)
+        .unwrap();
+    assert_eq!(none.scanned_workspaces, 0);
+    assert_eq!(none.deleted_rows, 0);
+    assert!(!none.has_more);
+    for workspace in ["ws-a", "ws-b", "ws-c"] {
+        let remaining: i64 = client
+            .query_one(
+                "SELECT COUNT(*) FROM cluster_event_publications WHERE workspace_id = $1",
+                &[&workspace],
+            )
+            .unwrap()
+            .get(0);
+        assert_eq!(remaining, 0, "{workspace} should be fully pruned");
+    }
+    for workspace in ["ws-fresh", "ws-pending"] {
+        let remaining: i64 = client
+            .query_one(
+                "SELECT COUNT(*) FROM cluster_event_publications WHERE workspace_id = $1",
+                &[&workspace],
+            )
+            .unwrap()
+            .get(0);
+        assert_eq!(remaining, 1, "{workspace} must not be eligible");
+    }
+
+    // A workspace backlog larger than the row budget stays resumable without
+    // advancing the cursor past unfinished work.
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             SELECT $1, 'backlog-' || series, series, 1
+             FROM generate_series(1, 3) AS series",
+            &[&"ws-backlog"],
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(25));
+    let partial = adapters
+        .prune_expired_publications_page(None, 10, 2)
+        .unwrap();
+    assert_eq!(partial.deleted_rows, 2);
+    assert_eq!(partial.scanned_workspaces, 1);
+    assert!(partial.has_more);
+    assert_eq!(partial.next_cursor, None);
+    let rest: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications WHERE workspace_id = 'ws-backlog'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(rest, 1);
+    let resumed = adapters
+        .prune_expired_publications_page(partial.next_cursor.as_deref(), 10, 2)
+        .unwrap();
+    assert_eq!(resumed.deleted_rows, 1);
+    assert!(!resumed.has_more);
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_publication_retention_index_and_batched_prune_preserve_pending() {
     let Some(url) = common::postgres_test_url() else {
         return;

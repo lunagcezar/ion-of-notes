@@ -29,6 +29,7 @@ pub use mutations::{ClusterMutationIdentity, ClusterMutationOutcome};
 pub use postgres::{
     CleanupOutcome, OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS, OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS,
     OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS, OwnershipCleanupMetrics, PostgresSharedAdapters,
+    PublicationMaintenanceProgress,
 };
 pub use recovery::{RecoveryMetrics, ReseedOutcome};
 pub use revision::{InMemoryRevisionCoordinator, RevisionCoordinator, WorkspaceLease};

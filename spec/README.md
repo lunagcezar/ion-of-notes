@@ -603,6 +603,7 @@ reports so a build is not mistaken for a verified runtime):
 | [542](spec-542-shared-bounded-ownership-cleanup.md) | Shared bounded ownership cleanup contract | implemented | CleanupOutcome/metrics, 50ms pool/10ms lock/25ms statement budget, bounded workspace/worker cleanup/release, row-lock contention regression |
 | [543](spec-543-workspace-cleanup-uncertainty-recovery.md) | Workspace cleanup uncertainty and deferred recovery | implemented | Bounded token-specific deferred cleanup queue, public retry method, cleanup metrics pending/recovered, lock-held acquisition uncertainty regression |
 | [544](spec-544-post-commit-contention-matrix.md) | Real PostgreSQL post-commit contention matrix | implemented | Delayed validation + row-lock matrix for bounded worker cleanup, deferred metrics and natural TTL takeover |
+| [545](spec-545-paginated-maintenance-discovery.md) | Paginated publication-maintenance workspace discovery | implemented | Eligible-workspace keyset pagination, progress cursor/has_more, bounded page lookahead, fresh/pending exclusion and resumable-budget regression |
 
 ## 3. Work status
 

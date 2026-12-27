@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 545. Replace full workspace-id materialization in publication maintenance with deterministic keyset-paginated eligible-workspace discovery and resumable progress.
+
 - Spec 544. Add real PostgreSQL post-commit contention matrix verifying bounded cleanup under row lock, deferred metrics and expired ownership takeover through TTL fallback.
 
 - Spec 543. Add observable bounded deferred recovery for uncertain workspace ownership cleanup, with token-specific queueing, recovery counter/pending metrics, lease release handling and row-lock uncertainty regression.
