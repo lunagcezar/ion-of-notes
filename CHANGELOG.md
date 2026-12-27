@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 531. Bound post-commit workspace and worker ownership validation clock reads inside the caller deadline with transaction-local timeouts and cleanup on timeout/expiry, plus deterministic delayed-response regressions.
+
 - Spec 530. Commit maintenance publication-identity prune batches in independent transactions with per-workspace and all-workspace admin budgets while protecting pending publications, with a row-lock independent-commit regression.
 
 - Spec 529. Bound ordinary publication-identity cleanup to a small pending-aware batch per publish transaction, preventing unbounded tail latency from large expired identity backlogs.

@@ -14,6 +14,7 @@ use crate::store::PostgresStore;
 use postgres::Client;
 use std::io;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
@@ -84,6 +85,9 @@ pub struct PostgresSharedAdapters {
     event_capacity: usize,
     subscribe_poll: Duration,
     publication_retention_ms: u64,
+    /// One-shot simulated post-commit validation response delay for deadline
+    /// regressions and diagnostics (spec 531); zero in normal operation.
+    post_commit_validation_delay_ms: Arc<AtomicU64>,
 }
 
 impl PostgresSharedAdapters {
@@ -95,7 +99,26 @@ impl PostgresSharedAdapters {
             event_capacity: DEFAULT_EVENT_CAPACITY,
             subscribe_poll: SUBSCRIBE_POLL,
             publication_retention_ms: configured_publication_retention_ms(),
+            post_commit_validation_delay_ms: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Diagnostic/test hook: delay the next post-commit ownership validation
+    /// response so deadline and cleanup behavior can be exercised
+    /// deterministically. The delay is consumed once.
+    #[doc(hidden)]
+    pub fn with_post_commit_validation_delay(mut self, delay: Duration) -> Self {
+        self.post_commit_validation_delay_ms = Arc::new(AtomicU64::new(
+            delay.as_millis().min(u64::MAX as u128) as u64,
+        ));
+        self
+    }
+
+    pub(super) fn take_post_commit_validation_delay(&self) -> Duration {
+        let millis = self
+            .post_commit_validation_delay_ms
+            .swap(0, Ordering::SeqCst);
+        Duration::from_millis(millis)
     }
 
     /// Override the workspace lease lifetime (tests and tuning).

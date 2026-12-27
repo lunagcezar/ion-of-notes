@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobLease {
@@ -31,6 +32,32 @@ pub trait WorkerCoordinator: Send + Sync {
     fn renew(&self, lease: &JobLease, now_ms: u64, ttl_ms: u64) -> io::Result<Option<JobLease>>;
     fn release(&self, lease: &JobLease) -> io::Result<()>;
     fn owner(&self, job_id: &str, now_ms: u64) -> io::Result<Option<String>>;
+
+    /// Claim with an explicit operation deadline (spec 531). Adapters that do
+    /// not support deadline-bounded validation delegate to `claim`.
+    fn claim_with_timeout(
+        &self,
+        job_id: &str,
+        owner: &str,
+        now_ms: u64,
+        ttl_ms: u64,
+        timeout: Duration,
+    ) -> io::Result<Option<JobLease>> {
+        let _ = timeout;
+        self.claim(job_id, owner, now_ms, ttl_ms)
+    }
+
+    /// Renew with an explicit operation deadline (spec 531).
+    fn renew_with_timeout(
+        &self,
+        lease: &JobLease,
+        now_ms: u64,
+        ttl_ms: u64,
+        timeout: Duration,
+    ) -> io::Result<Option<JobLease>> {
+        let _ = timeout;
+        self.renew(lease, now_ms, ttl_ms)
+    }
 }
 
 #[derive(Clone, Default)]

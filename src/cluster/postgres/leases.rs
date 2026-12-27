@@ -1,7 +1,10 @@
 //! Workspace revision leases and owner-token fencing.
 
 use super::PostgresSharedAdapters;
-use super::database_time::{db_now_ms, from_i64, to_i64};
+use super::database_time::{
+    apply_transaction_deadline, db_now_ms, db_now_ms_bounded, deadline_error, from_i64,
+    map_deadline_error, to_i64,
+};
 use super::ownership::validate_returned_ownership;
 use crate::cluster::revision::{RevisionCoordinator, WorkspaceLease};
 use postgres::Client;
@@ -9,22 +12,10 @@ use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-fn is_postgres_deadline_error(error: &postgres::Error) -> bool {
-    matches!(
-        error.code().map(|code| code.code()),
-        Some("55P03" | "57014")
-    )
-}
+const OPERATION: &str = "workspace revision lease";
 
 fn map_acquire_db_error(error: postgres::Error) -> io::Error {
-    if is_postgres_deadline_error(&error) {
-        io::Error::new(
-            io::ErrorKind::TimedOut,
-            "workspace revision lease timed out",
-        )
-    } else {
-        io::Error::other(error)
-    }
+    map_deadline_error(error, OPERATION)
 }
 
 /// Apply the caller's remaining monotonic acquisition budget to every lock
@@ -34,19 +25,7 @@ fn apply_acquire_deadline(
     transaction: &mut postgres::Transaction<'_>,
     deadline: Instant,
 ) -> io::Result<()> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "workspace revision lease timed out",
-        ));
-    }
-    let millis = remaining.as_millis().max(1).min(i64::MAX as u128) as i64;
-    transaction
-        .batch_execute(&format!(
-            "SET LOCAL lock_timeout = {millis}; SET LOCAL statement_timeout = {millis};"
-        ))
-        .map_err(map_acquire_db_error)
+    apply_transaction_deadline(transaction, deadline, OPERATION)
 }
 
 /// Best-effort bounded cleanup of an ownership row after a timed-out acquire.
@@ -253,21 +232,28 @@ impl RevisionCoordinator for PostgresSharedAdapters {
             }
             if Instant::now() >= deadline {
                 cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "workspace revision lease timed out",
-                ));
+                return Err(deadline_error(OPERATION));
             }
             // A commit/connection wait can still consume the lease lifetime.
-            // Never return ownership PostgreSQL would already consider expired.
-            let after_commit_ms = db_now_ms(&mut *client)?;
+            // Never return ownership PostgreSQL would already consider expired,
+            // and keep the post-commit clock read inside the same budget
+            // (spec 531).
+            let delay = self.take_post_commit_validation_delay();
+            let after_commit_ms = match db_now_ms_bounded(&mut client, deadline, OPERATION, delay) {
+                Ok(now) => now,
+                Err(error) => {
+                    cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
+                    return Err(error);
+                }
+            };
+            if Instant::now() >= deadline {
+                cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
+                return Err(deadline_error(OPERATION));
+            }
             if !validate_returned_ownership(expires_at_ms, after_commit_ms) {
                 cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
                 if Instant::now() >= deadline {
-                    return Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        "workspace revision lease timed out",
-                    ));
+                    return Err(deadline_error(OPERATION));
                 }
                 continue;
             }

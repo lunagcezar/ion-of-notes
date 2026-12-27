@@ -4397,6 +4397,180 @@ fn postgres_lease_acquisition_bounds_row_lock_waits_to_deadline() {
 }
 
 #[test]
+fn postgres_post_commit_ownership_validation_is_deadline_bounded_and_cleans_up() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters =
+        PostgresSharedAdapters::from_store(&store).with_lease_ttl(Duration::from_secs(5));
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+
+    // A delayed post-commit validation response consumes the caller budget;
+    // acquisition must return TimedOut and clear the ownership row.
+    let delayed = adapters
+        .clone()
+        .with_post_commit_validation_delay(Duration::from_millis(250));
+    let started = Instant::now();
+    let error = delayed
+        .acquire(
+            "ws-post-commit-timeout",
+            "node-a",
+            Duration::from_millis(120),
+        )
+        .unwrap_err();
+    let elapsed = started.elapsed();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(
+        elapsed >= Duration::from_millis(200),
+        "post-commit delay must count against the acquisition deadline: {elapsed:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(900),
+        "post-commit validation exceeded the caller deadline: {elapsed:?}"
+    );
+    let (owner, expires): (String, i64) = monitor
+        .query_one(
+            "SELECT owner, expires_at_ms FROM cluster_workspace_leases
+             WHERE workspace_id = 'ws-post-commit-timeout'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert!(
+        owner.is_empty(),
+        "timed-out acquisition left owner {owner:?}"
+    );
+    assert_eq!(expires, 0, "timed-out acquisition left a lease expiry");
+
+    // The one-shot delay was consumed; a subsequent acquisition succeeds.
+    let lease = delayed
+        .acquire("ws-post-commit-timeout", "node-a", Duration::from_secs(1))
+        .unwrap();
+    adapters.commit_lease(&lease, 0).unwrap();
+    drop(lease);
+
+    // A delayed validation that observes an already-expired lease retries and
+    // returns the fresh authoritative ownership instead of the expired one.
+    let short = PostgresSharedAdapters::from_store(&store)
+        .with_lease_ttl(Duration::from_millis(500))
+        .with_post_commit_validation_delay(Duration::from_millis(650));
+    let lease = short
+        .acquire("ws-post-commit-ttl", "node-a", Duration::from_secs(3))
+        .unwrap();
+    let db_now: i64 = monitor
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    let expires: i64 = monitor
+        .query_one(
+            "SELECT expires_at_ms FROM cluster_workspace_leases
+             WHERE workspace_id = 'ws-post-commit-ttl'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        expires > db_now,
+        "retried workspace lease must be fresh: expires {expires}, db now {db_now}"
+    );
+    short.commit_lease(&lease, 0).unwrap();
+    drop(lease);
+
+    // Worker claim validates expiry after commit inside its caller deadline
+    // and clears ownership on failure.
+    let delayed_worker = PostgresSharedAdapters::from_store(&store)
+        .with_post_commit_validation_delay(Duration::from_millis(250));
+    let started = Instant::now();
+    let error = delayed_worker
+        .claim_with_timeout(
+            "job-post-commit",
+            "worker-a",
+            0,
+            5_000,
+            Duration::from_millis(120),
+        )
+        .unwrap_err();
+    let elapsed = started.elapsed();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(elapsed >= Duration::from_millis(200), "{elapsed:?}");
+    assert!(elapsed < Duration::from_millis(900), "{elapsed:?}");
+    let (owner, expires): (String, i64) = monitor
+        .query_one(
+            "SELECT owner, expires_at_ms FROM cluster_worker_leases
+             WHERE job_id = 'job-post-commit'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert!(owner.is_empty());
+    assert_eq!(expires, 0);
+    assert!(adapters.owner("job-post-commit", 0).unwrap().is_none());
+
+    // Delayed renewal validation also respects its deadline and clears the
+    // renewed ownership row instead of returning an unvalidated lease.
+    let worker_lease = adapters
+        .claim("job-renew-post-commit", "worker-a", 0, 5_000)
+        .unwrap()
+        .expect("claim before delayed renew");
+    let delayed_renew = PostgresSharedAdapters::from_store(&store)
+        .with_post_commit_validation_delay(Duration::from_millis(250));
+    let error = delayed_renew
+        .renew_with_timeout(&worker_lease, 0, 5_000, Duration::from_millis(120))
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    let (owner, expires): (String, i64) = monitor
+        .query_one(
+            "SELECT owner, expires_at_ms FROM cluster_worker_leases
+             WHERE job_id = 'job-renew-post-commit'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert!(owner.is_empty());
+    assert_eq!(expires, 0);
+    assert!(
+        adapters
+            .owner("job-renew-post-commit", 0)
+            .unwrap()
+            .is_none()
+    );
+
+    // A delayed claim whose committed ownership has already expired returns
+    // no lease and clears the row.
+    let delayed_expire = PostgresSharedAdapters::from_store(&store)
+        .with_post_commit_validation_delay(Duration::from_millis(350));
+    let claim = delayed_expire
+        .claim_with_timeout(
+            "job-expire-post-commit",
+            "worker-b",
+            0,
+            200,
+            Duration::from_secs(3),
+        )
+        .unwrap();
+    assert!(
+        claim.is_none(),
+        "delayed post-commit validation must reject an expired claim"
+    );
+    let (owner, expires): (String, i64) = monitor
+        .query_one(
+            "SELECT owner, expires_at_ms FROM cluster_worker_leases
+             WHERE job_id = 'job-expire-post-commit'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert!(owner.is_empty());
+    assert_eq!(expires, 0);
+    monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_worker_ownership_times_are_evaluated_after_row_lock_waits() {
     let Some(url) = common::postgres_test_url() else {
         return;
