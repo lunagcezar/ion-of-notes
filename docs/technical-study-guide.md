@@ -1068,6 +1068,60 @@ look like an optimization target. Compare `replace_page_snapshot` in
   schema, then verify an ordinary HTTP request acknowledges it without
   changing `last_seq`; repeat with a row-lock wait longer than a lease TTL.
 
+## 18. Fifteenth-review lessons: ownership timing, schema defaults and end-to-end measurement
+
+### 18.1 An ownership time read after a row lock is not the last timing point
+
+Workspace and worker leases now compute expiry inside the SQL ownership write
+using execution-time `clock_timestamp()` and revalidate authoritative time
+after commit. A table lock can delay the INSERT/UPDATE after the row lock was
+acquired; sampling time before that wait returns expired ownership. Test
+delayed INSERT, delayed UPDATE, expired caller deadlines and immediate fenced
+use of the returned lease. Compare `src/cluster/postgres/ownership.rs`,
+`leases.rs`, `workers.rs` and the delayed-write tests in
+`tests/multi_node_postgres.rs` (specs 505-506, 516, 519).
+
+### 18.2 Previous writers must be tested against database defaults and triggers
+
+An additive migration is only rolling-compatible if the previous writer's
+original statement shape gets valid semantic values. Schema v12 defaults and
+repairs `recorded_at_ms`; schema v13 registers publication identities from
+`cluster_events` INSERTs so eviction cannot lose a pending sequence even when an
+old node never touches the identity table. Compare
+`src/store/postgres/migrations.rs` v12-v14, ADR-026 and the old-writer/eviction/
+interrupted-publication tests (specs 507-508, 518, 523). Remember: an old
+binary still fails closed when restarted against a newer schema.
+
+### 18.3 Discontinuities have two directions
+
+Cursor before retained history and cursor ahead of the latest authoritative
+sequence both require an explicit reset; returning "current" for an ahead
+cursor hides restored history. PostgreSQL and in-memory `resume`, subscription
+reset/resume and `ClusterEventProgress::Ahead` cover both directions, and
+subscription initialization propagates sequence-lookup failures instead of
+silently using zero. Compare `src/cluster/postgres/events.rs`,
+`src/cluster/consumption.rs` and specs 509, 515.
+
+### 18.4 Effective optimization needs the complete operation in view
+
+An 18.9 ms adapter edit does not make an 18.9 ms clustered request. Measure
+complete `WorkspaceServer::handle` paths (sequential/alternating/read/CRDT) and
+reuse coherent projections only when lightweight authoritative
+version+marker checks match; a marker is needed because share/member edits may
+not bump a document version. Alternating nodes still reload the complete
+snapshot when revisions differ. Compare `tests/postgres_perf.rs`,
+`src/store.rs::ClusterRevisions`, `src/server/cluster.rs` and specs 510-511.
+
+### 18.5 Allocation wins and latency trade-offs need phase breakdowns
+
+Spec 503 cut full-snapshot allocation 7.4x but increased isolated COPY
+replacement duration. Instrumenting phases showed block serialization+COPY is
+~94% of the write, while DDL/upsert/delete are small. Always assert benchmark
+fixture cardinality (a CRDT fixture bug inflated 5,000 blocks to 500,000) and
+keep public operation time and allocation both visible. Compare specs 503, 504,
+510, 513 and 514; the skill references cover fixture validation and measurement
+levels.
+
 ## 15. Quick file map
 
 | Question | Start here |
@@ -1075,7 +1129,7 @@ look like an optimization target. Compare `replace_page_snapshot` in
 | How are client calls abstracted? | [`src/client/mod.rs`](../src/client/mod.rs), [`src/server.rs`](../src/server.rs) |
 | How do I recover uploads as well as SQLite data? | [Bundle publication](../src/ops/workspace_bundle.rs), [restore tests](../tests/release.rs), [operator commands](deployment.md) |
 | How does a desktop session remember its token? | [Session metadata](../src/remote/session.rs), [native and fallback stores](../src/credential_store.rs) |
-| Where are active risks recorded? | [Review ledger](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12), [multi-node readiness](multi-node.md) |
+| Where are active risks recorded? | [Current open findings](review-response.md#current-open-findings), [multi-node readiness](multi-node.md) |
 | How is persistence injected? | [`src/app.rs`](../src/app.rs), [`src/store.rs`](../src/store.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs) |
 | How does the server handle HTTP? | [`src/server/web/`](../src/server/web/mod.rs), [`src/server/routes/`](../src/server/routes.rs) |
 | How does CRDT sync work? | [`src/server/crdt.rs`](../src/server/crdt.rs), [`src/ui/crdt.rs`](../src/ui/crdt.rs), [`tests/crdt.rs`](../tests/crdt.rs) |
