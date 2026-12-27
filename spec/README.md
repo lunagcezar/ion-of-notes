@@ -605,6 +605,7 @@ reports so a build is not mistaken for a verified runtime):
 | [544](spec-544-post-commit-contention-matrix.md) | Real PostgreSQL post-commit contention matrix | implemented | Delayed validation + row-lock matrix for bounded worker cleanup, deferred metrics and natural TTL takeover |
 | [545](spec-545-paginated-maintenance-discovery.md) | Paginated publication-maintenance workspace discovery | implemented | Eligible-workspace keyset pagination, progress cursor/has_more, bounded page lookahead, fresh/pending exclusion and resumable-budget regression |
 | [546](spec-546-independent-maintenance-budgets.md) | Independent maintenance workspace, row, batch and time budgets | implemented | PublicationMaintenanceBudget limits/deadline, budgeted all-workspace and per-workspace maintenance, deadline transaction timeouts and independent-budget regression |
+| [547](spec-547-maintenance-fairness-and-restartable-progress.md) | Maintenance fairness, restartable progress and startup contention | implemented | Cursor-resumable budgeted maintenance, discovery deadline transaction, fresh/pending/backlog/startup-contention regression |
 
 ## 3. Work status
 

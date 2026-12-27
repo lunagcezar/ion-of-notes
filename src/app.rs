@@ -348,8 +348,25 @@ fn build_server_postgres_store(url: &str) -> io::Result<(WorkspaceServer, store:
 fn build_server_for_postgres(postgres: &store::PostgresStore) -> io::Result<WorkspaceServer> {
     let workspace_path = store::data_path();
     let collab_path = store::collab_path();
-    if let Err(error) = postgres.shared_adapters().prune_expired_publications_all() {
-        tracing::warn!(%error, "expired publication identity startup sweep failed");
+    let startup_budget = crate::cluster::PublicationMaintenanceBudget::new(
+        crate::cluster::postgres::PUBLICATION_PRUNE_MAINTENANCE_BUDGET,
+    )
+    .with_time_budget(std::time::Duration::from_secs(1));
+    match postgres
+        .shared_adapters()
+        .prune_expired_publications_all_budgeted(startup_budget)
+    {
+        Ok(progress) if progress.has_more => {
+            tracing::warn!(
+                deleted = progress.deleted_rows,
+                scanned = progress.scanned_workspaces,
+                "publication identity startup sweep budget reached before completion"
+            );
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::warn!(%error, "expired publication identity startup sweep failed");
+        }
     }
     let (workspace, collab) = postgres.initialize_or_load_snapshot(
         || store::load_or_seed(&workspace_path),

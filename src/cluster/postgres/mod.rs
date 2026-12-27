@@ -446,10 +446,20 @@ impl PostgresSharedAdapters {
         &self,
         budget: PublicationMaintenanceBudget,
     ) -> io::Result<PublicationMaintenanceProgress> {
+        self.prune_expired_publications_all_budgeted_from(None, budget)
+    }
+
+    /// Start or resume all-workspace publication maintenance from a
+    /// deterministic workspace cursor under independent budgets (spec 547).
+    pub fn prune_expired_publications_all_budgeted_from(
+        &self,
+        after_workspace: Option<&str>,
+        budget: PublicationMaintenanceBudget,
+    ) -> io::Result<PublicationMaintenanceProgress> {
         let mut progress = PublicationMaintenanceProgress {
             deleted_rows: 0,
             scanned_workspaces: 0,
-            next_cursor: None,
+            next_cursor: after_workspace.map(str::to_string),
             has_more: false,
         };
         if budget.max_deleted_rows == 0
@@ -467,7 +477,7 @@ impl PostgresSharedAdapters {
             }
             Err(error) => return Err(error),
         };
-        let mut cursor: Option<String> = None;
+        let mut cursor: Option<String> = after_workspace.map(str::to_string);
         let mut scanned = 0usize;
         let mut batches = budget.max_batches;
         loop {
@@ -482,11 +492,20 @@ impl PostgresSharedAdapters {
             }
             let remaining_workspaces = budget.max_workspaces - scanned;
             let limit = remaining_workspaces.min(MAINTENANCE_WORKSPACE_PAGE_SIZE);
-            let page = self.fetch_publication_workspace_page(
+            let page = match self.fetch_publication_workspace_page_within(
                 &mut client,
                 cursor.as_deref().unwrap_or(""),
                 limit.saturating_add(1),
-            )?;
+                budget.deadline,
+            ) {
+                Ok(page) => page,
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+                    progress.has_more = true;
+                    progress.next_cursor = cursor;
+                    break;
+                }
+                Err(error) => return Err(error),
+            };
             if page.is_empty() {
                 progress.has_more = false;
                 progress.next_cursor = None;
@@ -542,9 +561,9 @@ impl PostgresSharedAdapters {
         Ok(progress)
     }
 
-    fn fetch_publication_workspace_page(
+    fn query_publication_workspace_page<C: postgres::GenericClient>(
         &self,
-        client: &mut postgres::Client,
+        client: &mut C,
         after_workspace: &str,
         limit: usize,
     ) -> io::Result<Vec<String>> {
@@ -566,8 +585,36 @@ impl PostgresSharedAdapters {
                  LIMIT $2",
                 &[&after_workspace, &limit, &retention_ms],
             )
-            .map_err(io::Error::other)?;
+            .map_err(|error| map_deadline_error(error, "publication maintenance discovery"))?;
         Ok(rows.into_iter().map(|row| row.get(0)).collect())
+    }
+
+    fn fetch_publication_workspace_page(
+        &self,
+        client: &mut postgres::Client,
+        after_workspace: &str,
+        limit: usize,
+    ) -> io::Result<Vec<String>> {
+        self.query_publication_workspace_page(client, after_workspace, limit)
+    }
+
+    fn fetch_publication_workspace_page_within(
+        &self,
+        client: &mut postgres::Client,
+        after_workspace: &str,
+        limit: usize,
+        deadline: Instant,
+    ) -> io::Result<Vec<String>> {
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        apply_transaction_deadline(
+            &mut transaction,
+            deadline,
+            "publication maintenance discovery",
+        )?;
+        let page =
+            self.query_publication_workspace_page(&mut transaction, after_workspace, limit)?;
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(page)
     }
 
     /// Process one deterministic page of workspaces for publication-identity

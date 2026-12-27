@@ -4096,6 +4096,173 @@ fn postgres_maintenance_prune_commits_independent_batches_and_honors_budget() {
 }
 
 #[test]
+fn postgres_maintenance_fairness_restartable_progress_and_startup_contention() {
+    use ion_of_notes::cluster::PublicationMaintenanceBudget;
+
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_publication_retention(Duration::from_secs(10));
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+
+    // Thousands of workspaces without eligible expired identities are never
+    // loaded or scanned.
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             SELECT 'fresh-' || lpad(series::text, 5, '0'), 'id', 1,
+                    (extract(epoch FROM clock_timestamp()) * 1000)::bigint
+             FROM generate_series(1, 2000) AS series",
+            &[],
+        )
+        .unwrap();
+    let empty = adapters
+        .prune_expired_publications_all_budgeted(
+            PublicationMaintenanceBudget::new(100).with_max_workspaces(10),
+        )
+        .unwrap();
+    assert_eq!(empty.scanned_workspaces, 0);
+    assert_eq!(empty.deleted_rows, 0);
+    assert!(!empty.has_more);
+
+    // A large protected pending population is excluded by discovery.
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             SELECT 'protected-' || lpad(series::text, 5, '0'), 'pending', 1, 1
+             FROM generate_series(1, 1000) AS series",
+            &[],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             SELECT 'protected-' || lpad(series::text, 5, '0'), 'pending', '{}'
+             FROM generate_series(1, 1000) AS series",
+            &[],
+        )
+        .unwrap();
+    let protected = adapters
+        .prune_expired_publications_all_budgeted(
+            PublicationMaintenanceBudget::new(100).with_max_workspaces(10),
+        )
+        .unwrap();
+    assert_eq!(protected.scanned_workspaces, 0);
+    assert_eq!(protected.deleted_rows, 0);
+    let protected_rows: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id LIKE 'protected-%'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(protected_rows, 1_000);
+
+    // A heavily backlogged workspace plus small workspaces makes eventual
+    // progress across resumable invocations.
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             SELECT $1, 'expired-' || series, series, 1
+             FROM generate_series(1, 7) AS series",
+            &[&"ws-backlog"],
+        )
+        .unwrap();
+    for workspace in ["ws-s1", "ws-s2"] {
+        client
+            .execute(
+                "INSERT INTO cluster_event_publications
+                    (workspace_id, publication_id, seq, recorded_at_ms)
+                 SELECT $1, 'expired-' || series, series, 1
+                 FROM generate_series(1, 2) AS series",
+                &[&workspace],
+            )
+            .unwrap();
+    }
+    let budget = || PublicationMaintenanceBudget::new(3).with_max_workspaces(10);
+    let first = adapters
+        .prune_expired_publications_all_budgeted_from(None, budget())
+        .unwrap();
+    assert_eq!(first.deleted_rows, 3);
+    assert_eq!(first.scanned_workspaces, 1);
+    assert!(first.has_more);
+    assert_eq!(first.next_cursor, None);
+    let second = adapters
+        .prune_expired_publications_all_budgeted_from(first.next_cursor.as_deref(), budget())
+        .unwrap();
+    assert_eq!(second.deleted_rows, 3);
+    assert!(second.has_more);
+    let third = adapters
+        .prune_expired_publications_all_budgeted_from(second.next_cursor.as_deref(), budget())
+        .unwrap();
+    assert_eq!(third.deleted_rows, 3);
+    assert_eq!(third.scanned_workspaces, 2);
+    assert!(third.has_more);
+    assert_eq!(third.next_cursor.as_deref(), Some("ws-backlog"));
+    let fourth = adapters
+        .prune_expired_publications_all_budgeted_from(third.next_cursor.as_deref(), budget())
+        .unwrap();
+    assert_eq!(fourth.deleted_rows, 2);
+    assert!(!fourth.has_more);
+    assert_eq!(fourth.next_cursor, None);
+    let expired_remaining: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id LIKE 'ws-%' AND publication_id LIKE 'expired-%'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(expired_remaining, 0);
+
+    // Startup-style maintenance under table contention is bounded by its
+    // deadline and resumes once contention clears.
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             SELECT $1, 'expired-' || series, series, 1
+             FROM generate_series(1, 2) AS series",
+            &[&"ws-contention"],
+        )
+        .unwrap();
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "LOCK TABLE cluster_event_publications IN ACCESS EXCLUSIVE MODE",
+    );
+    let started = Instant::now();
+    let contended = adapters
+        .prune_expired_publications_all_budgeted(
+            PublicationMaintenanceBudget::new(100)
+                .with_max_workspaces(10)
+                .with_time_budget(Duration::from_millis(150)),
+        )
+        .unwrap();
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(900),
+        "bounded maintenance exceeded deadline under contention: {elapsed:?}"
+    );
+    assert_eq!(contended.deleted_rows, 0);
+    assert!(contended.has_more);
+    lock.release();
+    let resumed = adapters
+        .prune_expired_publications_all_budgeted(
+            PublicationMaintenanceBudget::new(100).with_max_workspaces(10),
+        )
+        .unwrap();
+    assert_eq!(resumed.deleted_rows, 2);
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_publication_maintenance_honors_independent_workspace_batch_and_time_budgets() {
     use ion_of_notes::cluster::PublicationMaintenanceBudget;
 
