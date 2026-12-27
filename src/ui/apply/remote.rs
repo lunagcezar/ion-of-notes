@@ -283,19 +283,20 @@ impl IonOfNotesApp {
                         if outcome.reset_required
                             || outcome.generation != self.collaboration.crdt.generation()
                         {
-                            self.collaboration.crdt.open_empty(&page_id);
-                        }
-                        self.collaboration.crdt.set_generation(outcome.generation);
-                        if self
-                            .collaboration
-                            .crdt
-                            .apply_update(&outcome.update)
-                            .is_ok()
-                        {
-                            if let Some(page) = self.workspace.page(&page_id).cloned() {
-                                self.collaboration.crdt.baseline_page(&page);
+                            self.recover_crdt_reset(&page_id, &outcome.update, outcome.generation);
+                        } else {
+                            self.collaboration.crdt.set_generation(outcome.generation);
+                            if self
+                                .collaboration
+                                .crdt
+                                .apply_update(&outcome.update)
+                                .is_ok()
+                            {
+                                if let Some(page) = self.workspace.page(&page_id).cloned() {
+                                    self.collaboration.crdt.baseline_page(&page);
+                                }
+                                self.project_crdt_page();
                             }
-                            self.project_crdt_page();
                         }
                     }
                     Err(_) => {
@@ -317,25 +318,12 @@ impl IonOfNotesApp {
                     self.remote.crdt_updates_in_flight.saturating_sub(1);
                 match result {
                     Ok(outcome) => {
-                        if let Some(page) = self.last_committed.page_mut(&page_id) {
-                            set_block_text(&mut page.blocks, &block_id, &text);
-                        }
                         if outcome.reset_required
                             || outcome.generation != self.collaboration.crdt.generation()
                         {
-                            self.collaboration.crdt.open_empty(&page_id);
-                            self.collaboration.crdt.set_generation(outcome.generation);
-                            if self
-                                .collaboration
-                                .crdt
-                                .apply_update(&outcome.update)
-                                .is_ok()
-                            {
-                                if let Some(page) = self.workspace.page(&page_id).cloned() {
-                                    self.collaboration.crdt.baseline_page(&page);
-                                }
-                                self.project_crdt_page();
-                            }
+                            self.recover_crdt_reset(&page_id, &outcome.update, outcome.generation);
+                        } else if let Some(page) = self.last_committed.page_mut(&page_id) {
+                            set_block_text(&mut page.blocks, &block_id, &text);
                         }
                     }
                     Err(error) => {

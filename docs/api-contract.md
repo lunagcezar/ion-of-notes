@@ -531,7 +531,9 @@ v1 routes stay stable.
   `crdt_reset {page_id, update, generation}` broadcasts a compact checkpoint
   full snapshot that clients must apply after clearing their local document.
   A supplied generation that differs from the authoritative checkpoint
-  generation is rejected with `crdt_error`/`400 validation_error`.
+  generation is rejected with `crdt_error`/`400 validation_error`; the desktop
+  client treats that as a reset trigger, fetches a detailed sync snapshot and
+  rebases local block text edits onto the new generation before retrying.
 - Yrs merges the page title and `block:<id>` text, plus the `structure`,
   `properties` and `rows` maps:
   - `structure`: block id → `{ parent_id, position, block }`;

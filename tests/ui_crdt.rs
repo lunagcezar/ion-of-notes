@@ -303,3 +303,83 @@ fn tracked_edit_reports_the_character_delta_for_anchor_rebasing() {
     session.project_page(&mut merged).expect("project");
     assert!(merged.blocks[0].text.starts_with('X'));
 }
+
+#[test]
+fn stale_generation_client_rebases_offline_edit_after_checkpoint_reset() {
+    use ion_of_notes::server::{ApiRequest, Method, OWNER_TOKEN, RequestTransport};
+
+    let workspace = Workspace::seed("ui-crdt-reset-rebase");
+    let page = workspace.page("p-home").expect("page").clone();
+    let block_id = page.blocks[0].id.clone();
+    let mut server = WorkspaceServer::new(workspace.clone());
+    let initial = server
+        .crdt_sync_with_generation("p-home", None, None)
+        .expect("initial sync");
+    let mut session = CrdtSession::new();
+    session.open_empty("p-home");
+    session.set_generation(initial.generation);
+    session.apply_update(&initial.update).expect("seed");
+    session.baseline_page(&page);
+
+    let local_update = session
+        .local_text(&block_id, "offline local edit")
+        .expect("local edit")
+        .expect("changed");
+    assert!(!local_update.is_empty());
+    let mut local_page = page.clone();
+    local_page.blocks[0].apply_plain_text("offline local edit");
+
+    server.set_crdt_checkpoint_history_ops(0);
+    let mut changed = page.clone();
+    changed.title = "Remote checkpoint title".into();
+    changed.blocks[1].apply_plain_text("remote second body");
+    let response = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            "/api/pages/p-home",
+            Some(serde_json::to_string(&changed).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+
+    let stale = server
+        .crdt_sync_with_generation(
+            "p-home",
+            Some(&session.state_vector()),
+            Some(initial.generation),
+        )
+        .expect("stale sync");
+    assert!(stale.reset_required);
+    let rebase = session
+        .rebase_after_reset(&stale.update, stale.generation, &page, &local_page)
+        .expect("rebased reset");
+    assert_eq!(rebase.server_page.title, "Remote checkpoint title");
+    assert_eq!(rebase.server_page.blocks[0].text, page.blocks[0].text);
+    assert_eq!(rebase.server_page.blocks[1].text, "remote second body");
+    assert_eq!(rebase.page.title, "Remote checkpoint title");
+    assert_eq!(rebase.page.blocks[0].text, "offline local edit");
+    assert_eq!(rebase.page.blocks[1].text, "remote second body");
+    assert_eq!(rebase.edits.len(), 1);
+    assert_eq!(rebase.edits[0].block_id, block_id);
+
+    server.set_crdt_checkpoint_history_ops(usize::MAX);
+    for edit in &rebase.edits {
+        server
+            .apply_crdt_update_with_generation(
+                "p-home",
+                &edit.update,
+                "m-owner",
+                Some(stale.generation),
+            )
+            .expect("apply rebased edit");
+    }
+    let final_sync = server
+        .crdt_sync_with_generation("p-home", None, None)
+        .expect("final sync");
+    assert_eq!(final_sync.generation, stale.generation);
+    let projected = server.workspace.page("p-home").expect("page");
+    assert_eq!(projected.title, "Remote checkpoint title");
+    assert_eq!(projected.blocks[0].text, "offline local edit");
+    assert_eq!(projected.blocks[1].text, "remote second body");
+}

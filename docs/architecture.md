@@ -739,7 +739,10 @@ existing JSON (spec 503); baseline-aware full writes stage shared
 copy-on-write block payloads as `NULL` JSON so PostgreSQL reuses their existing
 block rows instead of re-serializing every unchanged block (spec 559);
 reparsed blocks with equal stored content also reuse the baseline row while
-children remain separate row entries (spec 562).
+children remain separate row entries (spec 562); scoped page/block writes and
+SQLite page/full writes reuse stored row JSON for unchanged blocks through
+content comparison and update only location columns for moved blocks, while
+genuinely changed/new blocks serialize once (spec 564).
 Authoritative CRDT replacement generations append only changed
 title/text/structure/property/row operations while retaining old history for
 stale-client convergence (spec 504); existing generation documents apply those
@@ -748,7 +751,9 @@ seed transitions once to a fresh generation client id (spec 559). When retained
 history exceeds the operation budget, a deterministic compact checkpoint
 increments the document generation metadata, updates captured page state, and
 stale clients receive a `CrdtReset`/detailed-sync full snapshot while stale
-generation updates are rejected (spec 563). Ownership
+generation updates are rejected (spec 563); the desktop reset recovery rebases
+offline local block text edits onto the reset snapshot and dispatches them with
+the new generation (spec 566). Ownership
 expiry is calculated in the SQL ownership write and
 validated against post-commit database time; shared `LeaseWindow` helpers keep
 workspace and worker validity semantics aligned (specs 505-506, 516). Coherent

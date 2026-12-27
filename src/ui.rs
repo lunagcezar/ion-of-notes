@@ -85,7 +85,7 @@ pub use comments::{
     toggle_user_reaction,
 };
 pub use cover::{cover_crop, drag_cover_focus};
-pub use crdt::CrdtSession;
+pub use crdt::{CrdtRebasedEdit, CrdtResetRebase, CrdtSession};
 pub use dialogs::search_window::page_matches as search_page_matches;
 pub use edit_queue::{
     CommitFailure, CommitOutcome, CommitPlan, MAX_PENDING_HOLD_SECS, PendingEdits,

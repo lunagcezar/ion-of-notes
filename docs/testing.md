@@ -54,7 +54,7 @@ flowchart TD
 | End-to-end | client + server + store work together | milliseconds |
 | Visual checks | headless layout/interaction matrix plus opt-in screenshot comparison | seconds, manual comparison |
 
-## 3. Test-crate map (851 default-feature tests, 610 core, 2026-12-27)
+## 3. Test-crate map (854 default-feature tests, 612 core, 2026-12-27)
 
 | File | Tests | Covers |
 | ---- | ----: | ------ |
@@ -78,10 +78,10 @@ flowchart TD
 | `tests/web.rs` | 19 | Axum adapter, request IDs, Retry-After, body limits, query strings, webhooks, projections, `/ready`, `/metrics` |
 | `tests/realtime.rs` | 10 | WebSocket auth, ready/backlog/resync, live change, presence, awareness, ping, message budget |
 | `tests/crdt.rs` | 17 | Yrs convergence, structure/property/row registers, server projection, WebSocket CRDT sync, delta authoritative replacement and convergence, checkpoint generation resets and stale-update rejection |
-| `tests/ui_crdt.rs` | 8 | client Yrs diff, structure/property/row planning, empty-sync baseline, projection, convergence |
+| `tests/ui_crdt.rs` | 10 | client Yrs diff, structure/property/row planning, empty-sync baseline, projection, convergence, checkpoint reset offline edit rebasing |
 | `tests/remote.rs` | 32 | login, remote REST/CRUD/CRDT and WebSocket change/awareness, pending awareness, remembered session privacy, platform ACL/permission, held writes and reconnects, explicit departure clock near/past deadline, repeated close/disconnect, pending reason diagnostics |
 | `tests/auth.rs` | 15 | Argon2id, login, logout, demo token, sessions, SQLite restart, password-file secret, invitations, password change/reset |
-| `tests/sqlite_store.rs` | 16 | workspace/collab round-trip, page/block writes, block migration, incremental history versions and legacy migration, accounts/sessions, JSON migration, SQLite page-marker projection deltas |
+| `tests/sqlite_store.rs` | 17 | workspace/collab round-trip, page/block writes, block migration, incremental history versions and legacy migration, accounts/sessions, JSON migration, SQLite page-marker projection deltas |
 | `tests/limits.rs` | 14 | rate/workspace budgets, size/block boundaries, block limit, 409/503/529, Retry-After |
 | `tests/shortcuts.rs` | 9 | shortcut table, exactness, focus/modifier guard |
 | `tests/ollama.rs` | 14 | endpoint parsing, shared provider transport, request/response decoding, chunked bodies, status |
@@ -103,7 +103,7 @@ flowchart TD
 | `tests/visual_matrix.rs` | 6 | headless layout, locale/scale, overlay resize, Escape focus, save failure and deep-tree regressions |
 | `tests/postgres_store.rs` | opt-in | PostgreSQL workspace/collab/auth round-trip |
 | `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit and health |
-| `tests/multi_node_postgres/` | opt-in (52) | PostgreSQL fencing, snapshots, worker generations and schema v15 renewal operation identity, delayed/conditional cleanup and overlapping renewals, bounded compensation and durable schema v16 deferred workspace-cleanup recovery across restart, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, old-writer timestamp/trigger identity retention, proactive sweep, retention index/batched cleanup and paged/budgeted resumable maintenance slices, page-marker projection deltas, baseline shared-block and reparsed-block COPY reuse, scoped/structural page persistence, COPY bulk snapshot staging/server-side diff, delayed ownership write lifetime, schema v6→v16 compatibility, collaboration history hashing, serialization equivalence and mixed-version rehearsal |
+| `tests/multi_node_postgres/` | opt-in (53) | PostgreSQL fencing, snapshots, worker generations and schema v15 renewal operation identity, delayed/conditional cleanup and overlapping renewals, bounded compensation and durable schema v16 deferred workspace-cleanup recovery across restart, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, old-writer timestamp/trigger identity retention, proactive sweep, retention index/batched cleanup and paged/budgeted resumable maintenance slices, page-marker projection deltas, baseline shared/reparsed/scoped block COPY reuse, scoped/structural page persistence, COPY bulk snapshot staging/server-side diff, delayed ownership write lifetime, schema v6→v16 compatibility, collaboration history hashing, serialization equivalence and mixed-version rehearsal |
 | `tests/postgres_perf.rs` | opt-in benchmark (3) | PostgreSQL amplification matrix (small/typical/large/very_large/collab_heavy): scoped page/block, structural page create, full replace, snapshot read; WAL, DB growth, heap blocks, scans, row counts, allocator bytes, latency, fixture seed timing; corrected CRDT encode/decode and hydration matrix; complete clustered REST/read/CRDT request-path matrix |
 | `tests/smoke.rs` | 2 | real listener: operational endpoints, authenticated v2 workspace and email worker |
 | `tests/screenshot.rs` | 3 | `ColorImage` → RGBA, PNG output |
@@ -187,9 +187,10 @@ matrix, projection provenance/recovery, post-commit ownership deadline and
 durable deferred-cleanup restart regressions are also integration verified.
 Current schema v16 adds durable deferred ownership cleanup and periodic
 resumable background maintenance; PostgreSQL and SQLite page-marker projection
-deltas, content-aware baseline COPY block reuse and CRDT checkpoint generation
-resets are integration/benchmark verified. It is verified by the required
-PostgreSQL suite (52 scenarios), the `web` scheduler regression and the opt-in
+deltas, content-aware baseline block reuse across full/scoped writes, CRDT
+checkpoint generation resets and offline stale-client edit rebasing are
+integration/benchmark verified. It is verified by the required
+PostgreSQL suite (53 scenarios), the `web` scheduler regression and the opt-in
 `worker_lock`/larger clustered/amplification benchmarks. The
 recorded Docker rolling rehearsal passed schema 6→16 on
 2026-12-27 at commit `850af42` (PostgreSQL 16.16, Redis 7.4.12, artifact

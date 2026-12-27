@@ -1421,9 +1421,13 @@ JSON for blocks whose stored content matches the baseline block
 children stored in separate rows) and joins the existing `workspace_blocks`
 row to reuse its bytes while still updating moved parent/page/position columns.
 Changed or genuinely new blocks serialize normally; a reparsed workspace with
-new `Arc` payloads still reuses equal stored rows. Compare
-`write_all_pages_with_baseline`, `persist_cluster_documents_fenced_scoped_baseline`
-and the large amplification rerun (specs 559, 562).
+new `Arc` payloads still reuses equal stored rows. Scoped page/block writes
+receive the same baseline and reuse unchanged row JSON without serialization;
+SQLite page/block and full writes diff against existing stored blocks and
+update only location columns for moved rows, so only genuinely new or changed
+blocks serialize once. Compare `write_all_pages_with_baseline`,
+`write_page_scoped`, SQLite `write_page_blocks_tree` and the large
+amplification rerun (specs 559, 562, 564).
 
 ### 22.3 In-place CRDT generation updates and checkpoint reset protocol
 
@@ -1440,10 +1444,13 @@ the last checkpoint exceed the configured budget (default 4,096), a fresh
 compact checkpoint is built deterministically with an incremented metadata
 generation and baseline; detailed sync/update outcomes carry
 `generation`/`reset_required`, stale-generation updates are rejected, and
-`CrdtReset` broadcasts make connected/peer clients discard retired documents
-before applying the full snapshot. Compare `CrdtStore`,
-`build_checkpoint_doc`, the CRDT convergence/checkpoint suite and cluster
-propagation regression (specs 559, 563).
+`CrdtReset` broadcasts make connected/peer clients rebuild from the reset
+snapshot; the desktop recovery path calls `CrdtSession::rebase_after_reset` to
+reapply offline local block text edits onto the reset page (local text wins
+same-block conflicts) and dispatches those edits with the new generation
+(spec 566). Compare `CrdtStore`, `build_checkpoint_doc`, the CRDT
+convergence/checkpoint suite and cluster propagation regression (specs 559,
+563, 566).
 
 ### 22.4 Larger benchmark evidence and remaining boundaries
 
@@ -1453,11 +1460,13 @@ writes and incremental/full-state CRDT updates, asserting zero delta/full-load
 mismatches. The amplification matrix demonstrates the large full replacement
 with baseline reuse, while CRDT generation timing shows the in-place path.
 Exact diagnostic runs are recorded in `docs/performance-roadmap.md` section 21.
-PostgreSQL and SQLite implement page-marker deltas (specs 559, 561); custom
-adapters that opt out keep coherent-snapshot fallback. Changed/new blocks still
-serialize once (spec 562), and stale-generation clients must reload the page
-snapshot rather than merging offline edits made against a retired generation
-(spec 563). Compare specs 559-563.
+PostgreSQL, SQLite and the deterministic cluster harness implement
+page-marker deltas (specs 559, 561, 565); external custom adapters that opt out
+retain a tested coherent-snapshot fallback. Genuinely changed/new blocks still
+serialize once (specs 562, 564); stale-generation clients rebase offline block
+text edits onto the checkpoint snapshot (specs 563, 566), while offline
+non-text structural/property/row edits resolve to the authoritative checkpoint.
+Compare specs 559-566.
 
 ### Where to read and practice
 

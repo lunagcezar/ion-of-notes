@@ -387,7 +387,7 @@ fn seventeenth_review_ledger_and_spec_index_are_complete() {
         "Seventeenth-review lessons: compensation identity, bounded cleanup and maintenance budgets"
     ));
     let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
-    assert!(testing.contains("`tests/multi_node_postgres/` | opt-in (52)"));
+    assert!(testing.contains("`tests/multi_node_postgres/` | opt-in (53)"));
     assert!(testing.contains("worker_lock"));
     let multi_node = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
     assert!(multi_node.contains("current v6→v16"));
@@ -438,7 +438,7 @@ fn residual_closure_and_schema_16_reconciliation_are_complete() {
     assert!(multi_node.contains("`850af42`"));
     assert!(deployment.contains("schema 6→16"));
     assert!(deployment.contains("current schema v16"));
-    assert!(testing.contains("opt-in (52)"));
+    assert!(testing.contains("opt-in (53)"));
     assert!(testing.contains("schema 6→16"));
     assert!(data_model.contains("cluster_deferred_ownership_cleanups"));
     assert!(requirements.contains("schema 6→16"));
@@ -476,14 +476,18 @@ fn performance_and_fallback_closure_are_documented() {
         );
     }
     assert!(review.contains("R15/R16 live performance residuals"));
-    assert!(review.contains("PostgreSQL and SQLite page-marker deltas"));
+    assert!(review.contains("cluster-harness page-marker deltas"));
     assert!(review.contains("checkpoint generation/reset protocol"));
+    assert!(review.contains("stale-client offline text rebasing"));
+    assert!(review.contains("External custom adapters"));
     assert!(docs_index.contains("page-marker deltas"));
     assert!(docs_index.contains("baseline-aware"));
     assert!(docs_index.contains("CRDT checkpoint generations"));
-    assert!(testing.contains("opt-in (52)"));
+    assert!(docs_index.contains("offline stale-client edit rebasing"));
+    assert!(testing.contains("opt-in (53)"));
     assert!(testing.contains("page-marker projection deltas"));
     assert!(testing.contains("SQLite page-marker projection deltas"));
+    assert!(testing.contains("checkpoint reset offline edit rebasing"));
     assert!(roadmap.contains("After page-marker deltas (spec 559)"));
     assert!(roadmap.contains("peer-invalidated reads used 20 page deltas"));
     assert!(roadmap.contains("zero full snapshot loads"));
@@ -494,6 +498,7 @@ fn performance_and_fallback_closure_are_documented() {
         "Closing the live performance residuals: page deltas, baseline COPY reuse and in-place CRDT updates"
     ));
     assert!(study.contains("checkpoint reset protocol"));
+    assert!(study.contains("CrdtSession::rebase_after_reset"));
 }
 
 #[test]

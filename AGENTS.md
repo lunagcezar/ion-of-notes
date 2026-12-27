@@ -1229,15 +1229,16 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
   the shared server mutex and periodic resumable maintenance slices run without
   that lock. Document residual scope in [current open
   findings](docs/review-response.md#current-open-findings): physical Android
-  checks and documented boundaries (custom adapters that opt out of page
-  markers use coherent snapshot fallback; genuinely changed/new blocks
-  serialize once; stale-generation clients reset before applying a checkpoint
-  snapshot). Specs 559-563 close alternating-node reloads with PostgreSQL and
-  SQLite page-marker deltas, content-aware baseline COPY reuse of unchanged and
-  reparsed block JSON, in-place CRDT generation updates with compact checkpoint
-  generations and reset protocol, and larger benchmark reruns (matrices in
-  specs 495/500/502/503/504/510/511/532-535/551/559-560). The last recorded
-  Docker rolling rehearsal passed schema 6→16 on 2026-12-27 at `850af42`
+  checks and documented boundaries (external custom adapters that opt out of
+  page markers use coherent snapshot fallback; genuinely changed/new blocks
+  serialize once; stale clients rebase offline block text edits while offline
+  non-text edits resolve to the checkpoint snapshot). Specs 559-566 close
+  alternating-node reloads with PostgreSQL, SQLite and harness page-marker
+  deltas, content-aware baseline reuse of unchanged/reparsed/scoped block JSON,
+  in-place CRDT generation updates with compact checkpoints, reset protocol and
+  offline text rebasing, and larger benchmark reruns (matrices in specs
+  495/500/502/503/504/510/511/532-535/551/559-560). The last recorded Docker
+  rolling rehearsal passed schema 6→16 on 2026-12-27 at `850af42`
   (`target/rolling-migration/summary.json`).
 
 ### Desktop lifecycle review (ADR-018)

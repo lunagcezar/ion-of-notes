@@ -786,15 +786,16 @@ impl IonOfNotesApp {
                     reset_required,
                     ..
                 } => {
-                    if page_id == self.collaboration.page {
-                        if reset_required {
-                            self.collaboration.crdt.open_empty(&page_id);
-                        }
-                        self.collaboration.crdt.set_generation(generation);
-                        if let Ok(bytes) = BASE64.decode(update)
-                            && self.collaboration.crdt.apply_update(&bytes).is_ok()
-                        {
-                            self.project_crdt_page();
+                    if page_id == self.collaboration.page
+                        && let Ok(bytes) = BASE64.decode(update)
+                    {
+                        if reset_required || generation != self.collaboration.crdt.generation() {
+                            self.recover_crdt_reset(&page_id, &bytes, generation);
+                        } else {
+                            self.collaboration.crdt.set_generation(generation);
+                            if self.collaboration.crdt.apply_update(&bytes).is_ok() {
+                                self.project_crdt_page();
+                            }
                         }
                     }
                 }
@@ -806,14 +807,7 @@ impl IonOfNotesApp {
                     if page_id == self.collaboration.page
                         && let Ok(bytes) = BASE64.decode(update)
                     {
-                        self.collaboration.crdt.open_empty(&page_id);
-                        self.collaboration.crdt.set_generation(generation);
-                        if self.collaboration.crdt.apply_update(&bytes).is_ok() {
-                            if let Some(page) = self.workspace.page(&page_id).cloned() {
-                                self.collaboration.crdt.baseline_page(&page);
-                            }
-                            self.project_crdt_page();
-                        }
+                        self.recover_crdt_reset(&page_id, &bytes, generation);
                     }
                 }
                 ServerMessage::Awareness { members } => {
@@ -878,6 +872,70 @@ impl IonOfNotesApp {
             tracing::warn!(%error, "could not save desktop edits");
         }
         self.saves.request_error = Some(message);
+    }
+
+    /// Apply a checkpoint reset while preserving local block text edits made
+    /// against the retired generation; rebased edits are dispatched with the
+    /// new generation (spec 566).
+    fn recover_crdt_reset(&mut self, page_id: &str, server_update: &[u8], generation: u64) -> bool {
+        let Some(local_page) = self.workspace.page(page_id).cloned() else {
+            self.collaboration.crdt.open_empty(page_id);
+            self.collaboration.crdt.set_generation(generation);
+            return self.collaboration.crdt.apply_update(server_update).is_ok();
+        };
+        let base_page = self
+            .last_committed
+            .page(page_id)
+            .cloned()
+            .unwrap_or_else(|| local_page.clone());
+        let Ok(rebase) = self.collaboration.crdt.rebase_after_reset(
+            server_update,
+            generation,
+            &base_page,
+            &local_page,
+        ) else {
+            self.collaboration.crdt.open_empty(page_id);
+            self.collaboration.crdt.set_generation(generation);
+            if self.collaboration.crdt.apply_update(server_update).is_ok() {
+                if let Some(page) = self.workspace.page(page_id).cloned() {
+                    self.collaboration.crdt.baseline_page(&page);
+                }
+                self.project_crdt_page();
+                return true;
+            }
+            return false;
+        };
+        if let Some(slot) = self.workspace.page_mut(page_id) {
+            *slot = rebase.page.clone();
+        }
+        if let Some(slot) = self.last_committed.page_mut(page_id) {
+            *slot = rebase.server_page.clone();
+        }
+        crate::model::rebase_comments_between_pages(
+            &mut self.workspace.comments,
+            &local_page,
+            &rebase.page,
+        );
+        self.last_committed.comments = self.workspace.comments.clone();
+        if self
+            .collaboration
+            .crdt
+            .project_rows(&mut self.workspace)
+            .is_ok()
+        {
+            self.last_committed.data_sources = self.workspace.data_sources.clone();
+        }
+        self.comments.borrow_mut().invalidate();
+        for edit in rebase.edits {
+            self.dispatch_crdt_update(
+                page_id.to_string(),
+                edit.block_id,
+                edit.text,
+                edit.update,
+                generation,
+            );
+        }
+        true
     }
 
     fn project_crdt_page(&mut self) {

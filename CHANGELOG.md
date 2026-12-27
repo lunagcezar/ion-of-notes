@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 566. Rebase offline local block text edits onto checkpoint reset snapshots and dispatch them with the new generation across desktop reset and stale-update recovery paths.
+
 - Spec 565. Add page-marker delta projection support to the deterministic cluster harness and cover marker-opt-out coherent fallback explicitly.
 
 - Spec 564. Reuse stored block JSON for unchanged blocks in PostgreSQL scoped page/block writes and SQLite page/block/full writes; only genuinely new or changed blocks serialize once.

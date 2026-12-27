@@ -678,19 +678,22 @@ capabilities) is implemented; the rest are planned.
   slices; deferred cleanup entries are durable in schema v16; and the recorded
   Docker rolling migration rehearsal passed schema 6→16 on 2026-12-27 at
   commit `850af42` (PostgreSQL 16.16, Redis 7.4.12, artifact
-  `target/rolling-migration/summary.json`). Specs 559-563 close the remaining
+  `target/rolling-migration/summary.json`). Specs 559-566 close the remaining
   tracked live and fallback residuals: PostgreSQL page-marker deltas (spec
-  559) and SQLite page-marker deltas (spec 561) load only changed/removed pages
-  and changed collaboration during alternating node switches; baseline-aware
-  full-scope COPY staging reuses existing block JSON for unchanged copy-on-write
-  and reparsed equal blocks (specs 559, 562); CRDT generation documents update
-  in place without copying complete history, while compact checkpoints bound
-  retained history and reset stale clients through generation-aware sync/update
-  and `CrdtReset` broadcasts (specs 559, 563); and larger opt-in
+  559), SQLite page-marker deltas (spec 561) and marker parity for the
+  deterministic cluster harness (spec 565) load only changed/removed pages and
+  changed collaboration during alternating node switches; baseline-aware COPY
+  and scoped/page/block writes reuse stored block JSON for unchanged
+  copy-on-write, reparsed equal and scoped-sibling blocks while genuinely
+  changed/new blocks serialize once (specs 559, 562, 564); CRDT generation
+  documents update in place without copying complete history, compact
+  checkpoints bound retained history, stale-generation updates are rejected,
+  and stale clients rebase offline block text edits onto reset snapshots with
+  the new generation through generation-aware sync/update and `CrdtReset`
+  broadcasts (specs 559, 563, 566); and larger opt-in
   clustered/amplification/generation benchmark matrices are rerun and recorded
-  (spec 560). All shipped document-store adapters implement page markers;
-  opt-out/custom adapters retain coherent snapshot fallback, genuinely changed
-  or new blocks serialize once, and physical Android checks remain the
+  (spec 560). External custom adapters that opt out of page markers retain a
+  tested coherent snapshot fallback, and physical Android checks remain the
   hardware-dependent residual.
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).

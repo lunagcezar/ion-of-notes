@@ -127,8 +127,9 @@ harness.
   client still move once to a fresh generation id (spec 559). Compact CRDT
   checkpoints carry a metadata generation/baseline; exceeding the retained
   history budget produces a deterministic fresh document, replicates a reset
-  reseed to peers and publishes `CrdtReset` so stale clients discard their
-  local state before applying the full snapshot (spec 563). The local realtime
+  reseed to peers and publishes `CrdtReset` so stale clients rebase offline
+  block text edits and apply the full snapshot with the new generation (specs
+  563, 566). The local realtime
   hub is fed from the bus by the
   bridge. PostgreSQL stores sequences in `cluster_event_sequences`, retained
   envelopes in `cluster_events`, and durable publication identities in
@@ -208,9 +209,9 @@ let PostgreSQL load only changed/removed pages and changed collaboration,
 falling back to one coherent snapshot for adapters that opt out of markers or
 return inconsistent deltas (specs 559, 561). Full-scope writes pass their
 persisted baseline so unchanged copy-on-write or reparsed equal block JSON is
-reused server-side during COPY staging while changed/new blocks serialize once
-(specs 559, 562). The schema version guard rejects databases newer than the
-supported version (v16).
+reused server-side during COPY staging while changed/new blocks serialize once; scoped page/block writes
+reuse unchanged block rows without serialization (specs 559, 562, 564). The
+schema version guard rejects databases newer than the supported version (v16).
 
 ## 3. Session, authorization and realtime consistency
 
@@ -281,7 +282,7 @@ are operationally verified for two nodes by `scripts/smoke-multi-node.ps1`
 | --- | --- | --- |
 | Designed | Complete | ADR-023, specs 401-408 |
 | Implemented | Complete | `src/cluster/*`, `src/cluster/postgres/`, server wiring/bridge/worker fencing, startup composition |
-| Integration verified | Complete for schema v16 behavior | `tests/cluster.rs` deterministic two-node harness including clustered CRDT checkpoint reset propagation; `tests/multi_node_postgres/` real PostgreSQL adapters, delayed ownership, renewal/cleanup identity, durable deferred recovery, periodic maintenance, page-delta projection, baseline shared-block/reparsed JSON COPY reuse, trigger/retention, maintenance budgets/fairness, contention, cursor, recovery/generation matrix and two-node server flow (52 tests); schema v12-16 migration shapes; opt-in `worker_lock` and larger clustered/amplification benchmark reruns |
+| Integration verified | Complete for schema v16 behavior | `tests/cluster.rs` deterministic two-node harness including clustered CRDT checkpoint reset propagation; `tests/multi_node_postgres/` real PostgreSQL adapters, delayed ownership, renewal/cleanup identity, durable deferred recovery, periodic maintenance, page-delta projection, baseline shared-block/reparsed/scoped JSON reuse, trigger/retention, maintenance budgets/fairness, contention, cursor, recovery/generation matrix and two-node server flow (53 tests); schema v12-16 migration shapes; opt-in `worker_lock` and larger clustered/amplification benchmark reruns |
 | Runtime verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21, recorded image): independent containers, PostgreSQL 16.16, Redis 7.4.12, shared content volume, cross-node auth/pages/CRDT/media |
 | Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; rolling migration rehearsal `scripts/smoke-rolling-migration.ps1` (2026-12-27, commit `850af42`, specs 474/496/501/538/556/557): recorded schema 6→16 on PostgreSQL 16.16 and Redis 7.4.12 (`target/rolling-migration/summary.json`), mixed-version writes/media/CRDT, retained legacy and post-migration pending publication recovery, blocked-write-during-replacement rollback and old-image guard |
 

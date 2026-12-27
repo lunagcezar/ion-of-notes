@@ -23,6 +23,22 @@ pub(super) fn new_session_uuid(session: &str) -> uuid::Uuid {
     })
 }
 
+/// One local text edit rebased onto a checkpoint generation reset.
+#[derive(Debug, Clone)]
+pub struct CrdtRebasedEdit {
+    pub block_id: String,
+    pub text: String,
+    pub update: Vec<u8>,
+}
+
+/// Result of rebasing local offline text edits across a generation reset.
+#[derive(Debug, Clone)]
+pub struct CrdtResetRebase {
+    pub server_page: Page,
+    pub page: Page,
+    pub edits: Vec<CrdtRebasedEdit>,
+}
+
 #[derive(Default)]
 pub struct CrdtSession {
     doc: Doc,
@@ -210,6 +226,85 @@ impl CrdtSession {
         Ok(txn.encode_update_v1())
     }
 
+    /// Rebuild from a checkpoint reset while preserving local block text edits
+    /// made against the retired generation. Conflicts on the same block use
+    /// the local text so an offline edit is not silently lost (spec 566).
+    pub fn rebase_after_reset(
+        &mut self,
+        server_update: &[u8],
+        generation: u64,
+        base_page: &Page,
+        local_page: &Page,
+    ) -> Result<CrdtResetRebase, String> {
+        let new_doc = Doc::new();
+        {
+            let decoded = Update::decode_v1(server_update).map_err(|error| error.to_string())?;
+            let mut txn = new_doc.transact_mut();
+            txn.apply_update(decoded)
+                .map_err(|error| error.to_string())?;
+        }
+        self.doc = new_doc;
+        self.page_id = Some(local_page.id.clone());
+        self.generation = generation;
+        self.last_text.clear();
+        self.last_chars.clear();
+        self.structure_ids.clear();
+
+        let mut server_page = local_page.clone();
+        self.project_page(&mut server_page)?;
+        self.baseline_page(&server_page);
+        let server_texts = flatten_block_texts(&server_page.blocks);
+        let base_texts = flatten_block_texts(&base_page.blocks);
+        let local_texts = flatten_block_texts(&local_page.blocks);
+        let mut merged_page = server_page.clone();
+        let mut edits = Vec::new();
+        for (block_id, remote_text) in &server_texts {
+            let Some(base_text) = base_texts.get(block_id) else {
+                continue;
+            };
+            let Some(local_text) = local_texts.get(block_id) else {
+                continue;
+            };
+            if local_text == base_text {
+                continue;
+            }
+            // Local changed the block relative to the acknowledged baseline;
+            // preserve the offline text over the reset snapshot (local wins
+            // for same-block conflicts, remote unchanged blocks keep remote).
+            let merged = local_text.clone();
+            if &merged == remote_text {
+                continue;
+            }
+            let before = self.doc.transact().state_vector();
+            let text_ref = self.doc.get_or_insert_text(format!("block:{block_id}"));
+            let current = text_ref.get_string(&self.doc.transact());
+            if current != merged {
+                let mut txn = self.doc.transact_mut();
+                if !current.is_empty() {
+                    text_ref.remove_range(&mut txn, 0, current.len() as u32);
+                }
+                if !merged.is_empty() {
+                    text_ref.insert(&mut txn, 0, &merged);
+                }
+            }
+            let update = self.doc.transact().encode_diff_v1(&before);
+            set_block_text_recursive(&mut merged_page.blocks, block_id, &merged);
+            self.last_text.insert(block_id.clone(), merged.clone());
+            self.last_chars
+                .insert(block_id.clone(), merged.chars().count());
+            edits.push(CrdtRebasedEdit {
+                block_id: block_id.clone(),
+                text: merged,
+                update,
+            });
+        }
+        Ok(CrdtResetRebase {
+            server_page,
+            page: merged_page,
+            edits,
+        })
+    }
+
     /// Write the merged title/structure/properties/block text back into a page.
     pub fn project_page(&self, page: &mut Page) -> Result<(), String> {
         crate::server::crdt::project_page_objects(&self.doc, page)?;
@@ -260,6 +355,31 @@ impl CrdtSession {
             self.last_text.insert(key, value);
         }
     }
+}
+
+fn flatten_block_texts(blocks: &[Block]) -> BTreeMap<String, String> {
+    let mut texts = BTreeMap::new();
+    fn visit(blocks: &[Block], out: &mut BTreeMap<String, String>) {
+        for block in blocks {
+            out.insert(block.id.clone(), block.text.clone());
+            visit(&block.children, out);
+        }
+    }
+    visit(blocks, &mut texts);
+    texts
+}
+
+fn set_block_text_recursive(blocks: &mut [Block], block_id: &str, text: &str) -> bool {
+    for block in blocks {
+        if block.id == block_id {
+            block.apply_plain_text(text);
+            return true;
+        }
+        if set_block_text_recursive(&mut block.children, block_id, text) {
+            return true;
+        }
+    }
+    false
 }
 
 fn byte_index_for_char(text: &str, char_index: usize) -> usize {
