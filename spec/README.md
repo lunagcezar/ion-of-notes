@@ -563,6 +563,7 @@ reports so a build is not mistaken for a verified runtime):
 | [502](spec-502-postgres-followup-verification.md) | PostgreSQL follow-up verification, benchmark closure and documentation reconciliation | implemented | Final benchmark/rehearsal evidence, schema v11/module-map/ledger reconciliation, docs guards |
 | [503](spec-503-postgres-bulk-snapshot-staging.md) | PostgreSQL bulk snapshot staging and byte-compatible block projections | implemented | COPY staging + server-side row diff, borrowed block JSON projection, batched block upserts, benchmark fixture construction fix |
 | [504](spec-504-crdt-delta-replacement.md) | CRDT authoritative replacement delta encoding and corrected benchmark fixture | implemented | Delta-only title/text/structure/property/row replacement, bounded state growth regression, corrected CRDT matrix dimensions/numbers |
+| [505](spec-505-usable-workspace-lease-lifetime.md) | Usable workspace lease lifetime after delayed ownership writes | implemented | Expiry computed in INSERT/UPDATE, post-commit lifetime validation with cleanup/retry, delayed insert/update/deadline/token tests |
 
 ## 3. Work status
 

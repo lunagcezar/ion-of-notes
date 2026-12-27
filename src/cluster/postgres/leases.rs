@@ -178,17 +178,22 @@ impl RevisionCoordinator for PostgresSharedAdapters {
             // lock: a row-lock wait may outlive a previously read timestamp
             // and must not return an already-expired lease (spec 488).
             let now = db_now_ms(&mut transaction)?;
-            let revision = match existing {
+            let (revision, expires_at_ms) = match existing {
                 None => {
-                    transaction
-                        .execute(
+                    // Calculate expiry inside the ownership write so a lock
+                    // wait on INSERT cannot return ownership based on a stale
+                    // pre-wait timestamp (spec 505 / R15-01).
+                    let inserted = transaction
+                        .query_one(
                             "INSERT INTO cluster_workspace_leases
                              (workspace_id, owner, token, expires_at_ms, revision)
-                             VALUES ($1, $2, $3, $4, 0)",
-                            &[&workspace_id, &node_id, &token, &to_i64(now + ttl)],
+                             VALUES ($1, $2, $3,
+                                (extract(epoch FROM clock_timestamp()) * 1000)::bigint + $4, 0)
+                             RETURNING expires_at_ms",
+                            &[&workspace_id, &node_id, &token, &to_i64(ttl)],
                         )
                         .map_err(map_acquire_db_error)?;
-                    0
+                    (0, from_i64(inserted.get(0)))
                 }
                 Some(row) => {
                     let owner: String = row.get(0);
@@ -201,20 +206,20 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                         ));
                     }
                     if owner.is_empty() || expires_at_ms <= now {
-                        transaction
-                            .execute(
+                        // A blocked UPDATE must also compute its lifetime at
+                        // execution time, not from the pre-write timestamp.
+                        let updated = transaction
+                            .query_one(
                                 "UPDATE cluster_workspace_leases
-                                 SET owner = $2, token = $3, expires_at_ms = $4
-                                 WHERE workspace_id = $1",
-                                &[
-                                    &workspace_id,
-                                    &node_id,
-                                    &token,
-                                    &to_i64(now.saturating_add(ttl)),
-                                ],
+                                 SET owner = $2, token = $3,
+                                     expires_at_ms =
+                                        (extract(epoch FROM clock_timestamp()) * 1000)::bigint + $4
+                                 WHERE workspace_id = $1
+                                 RETURNING expires_at_ms",
+                                &[&workspace_id, &node_id, &token, &to_i64(ttl)],
                             )
                             .map_err(map_acquire_db_error)?;
-                        revision
+                        (revision, from_i64(updated.get(0)))
                     } else {
                         drop(transaction);
                         drop(client);
@@ -250,6 +255,19 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                     io::ErrorKind::TimedOut,
                     "workspace revision lease timed out",
                 ));
+            }
+            // A commit/connection wait can still consume the lease lifetime.
+            // Never return ownership PostgreSQL would already consider expired.
+            let after_commit_ms = db_now_ms(&mut *client)?;
+            if after_commit_ms >= expires_at_ms {
+                cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
+                if Instant::now() >= deadline {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "workspace revision lease timed out",
+                    ));
+                }
+                continue;
             }
             let pool = Arc::clone(&self.pool);
             let workspace = workspace_id.to_string();

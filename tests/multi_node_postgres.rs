@@ -2448,6 +2448,180 @@ fn postgres_lease_expiry_is_evaluated_after_row_lock_wait() {
 }
 
 #[test]
+fn postgres_workspace_lease_survives_delayed_ownership_writes_and_deadline() {
+    use ion_of_notes::cluster::ClusterWriteContext;
+    use ion_of_notes::store::ClusterCrdtChanges;
+
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::seed("lease delayed writes");
+    workspace.version = 3;
+    let mut collab = CollabState::new();
+    collab.version = 2;
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters =
+        PostgresSharedAdapters::from_store(&store).with_lease_ttl(Duration::from_millis(300));
+    let workspace_id = workspace.settings.id.clone();
+
+    // Delayed INSERT: table lock allows the ownership SELECT but blocks the
+    // INSERT longer than the lease lifetime while staying inside deadline.
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "LOCK TABLE cluster_workspace_leases IN SHARE MODE",
+    );
+    let acquire_adapters = adapters.clone();
+    let acquire_workspace = workspace_id.clone();
+    let thread = std::thread::spawn(move || {
+        acquire_adapters.acquire(&acquire_workspace, "node-a", Duration::from_secs(3))
+    });
+    common::postgres_interleaving::wait_for_blocked_sessions(
+        &url,
+        1,
+        "INSERT INTO cluster_workspace_leases",
+        Duration::from_secs(2),
+    );
+    std::thread::sleep(Duration::from_millis(400));
+    lock.release();
+    let lease = thread.join().unwrap().expect("delayed insert acquire");
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let db_now: i64 = monitor
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    let expires: i64 = monitor
+        .query_one(
+            "SELECT expires_at_ms FROM cluster_workspace_leases WHERE workspace_id = $1",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        expires > db_now,
+        "delayed insert returned expired lease: expires {expires}, db now {db_now}"
+    );
+    // The just-returned lease must authorize an actual fenced mutation.
+    let context = ClusterWriteContext {
+        workspace_id: workspace_id.clone(),
+        node_id: "node-a".into(),
+        lease_token: lease.token().to_string(),
+        expected_workspace_revision: workspace.version,
+        expected_collaboration_revision: collab.version,
+    };
+    store
+        .persist_cluster_documents_fenced_scoped(
+            &context,
+            &workspace_id,
+            Some(&workspace),
+            &collab,
+            &ClusterPublication {
+                id: "lease-delayed-insert".into(),
+                event: access_event("node-a", "lease delayed insert"),
+            },
+            None,
+            &ClusterCrdtChanges::default(),
+            &ClusterWriteScope::MetadataOnly,
+        )
+        .expect("successful acquisition must authorize an immediate mutation");
+    adapters
+        .commit_lease(&lease, workspace.version)
+        .expect("delayed-insert lease must be usable for revision commit");
+    drop(lease);
+
+    // Delayed UPDATE of an existing released row.
+    let seed = adapters
+        .acquire("ws-delayed-update", "node-seed", Duration::from_secs(1))
+        .unwrap();
+    drop(seed);
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "LOCK TABLE cluster_workspace_leases IN SHARE MODE",
+    );
+    let acquire_adapters = adapters.clone();
+    let thread = std::thread::spawn(move || {
+        acquire_adapters.acquire("ws-delayed-update", "node-b", Duration::from_secs(3))
+    });
+    common::postgres_interleaving::wait_for_blocked_sessions(
+        &url,
+        1,
+        "UPDATE cluster_workspace_leases",
+        Duration::from_secs(2),
+    );
+    std::thread::sleep(Duration::from_millis(400));
+    lock.release();
+    let updated = thread.join().unwrap().expect("delayed update acquire");
+    let db_now: i64 = monitor
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    let expires: i64 = monitor
+        .query_one(
+            "SELECT expires_at_ms FROM cluster_workspace_leases WHERE workspace_id = $1",
+            &[&"ws-delayed-update"],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        expires > db_now,
+        "delayed update returned expired lease: expires {expires}, db now {db_now}"
+    );
+    adapters
+        .commit_lease(&updated, 0)
+        .expect("delayed-update lease must be usable for commit");
+    drop(updated);
+
+    // Reacquisition by the same node after release gets a distinct token.
+    let first = adapters
+        .acquire("ws-reacquire", "node-c", Duration::from_secs(1))
+        .unwrap();
+    let first_token = first.token().to_string();
+    drop(first);
+    let second = adapters
+        .acquire("ws-reacquire", "node-c", Duration::from_secs(1))
+        .unwrap();
+    assert_ne!(second.token(), first_token);
+    adapters.commit_lease(&second, 0).unwrap();
+    drop(second);
+
+    // A blocked ownership write whose budget expires must time out, leave no
+    // ownership behind, and return within the caller budget.
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "LOCK TABLE cluster_workspace_leases IN SHARE MODE",
+    );
+    let started = Instant::now();
+    let error = adapters
+        .acquire("ws-delayed-timeout", "node-d", Duration::from_millis(150))
+        .unwrap_err();
+    let elapsed = started.elapsed();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(
+        elapsed < Duration::from_millis(700),
+        "blocked ownership write exceeded deadline: {elapsed:?}"
+    );
+    lock.release();
+    let owner_rows: i64 = monitor
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_workspace_leases WHERE workspace_id = $1",
+            &[&"ws-delayed-timeout"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(owner_rows, 0, "timed-out insert must not leave ownership");
+
+    monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_subscription_reset_requires_gap_and_delivers_current_cursor_events() {
     let Some(url) = common::postgres_test_url() else {
         return;

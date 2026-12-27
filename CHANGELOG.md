@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 505. Calculate PostgreSQL workspace lease expiry inside the ownership write, validate post-commit authoritative lifetime and retry/cleanup expired results, with delayed INSERT/UPDATE and blocked-deadline regressions.
+
 - Spec 504. Make authoritative CRDT generation replacement delta-only across title, block text, structure, properties and rows; fix the CRDT matrix fixture block count (100 pages x 50 blocks, not x 5,000) and record corrected encoding/hydration and generation reconstruction results.
 
 - Spec 503. Stage PostgreSQL snapshot pages/blocks through COPY into transaction-local tables and diff/upsert/delete server-side without transferring existing JSON, add byte-compatible borrowed block JSON projection, batch block upserts, fix quadratic benchmark fixture construction, and add bulk snapshot regression coverage.
