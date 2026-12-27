@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 541. Add in-memory and PostgreSQL regression matrices for overlapping renewals, equal expiration timestamps, delayed older releases and delayed cleanup after ownership reassignment.
+
 - Spec 540. Verify full-identity conditional worker cleanup: a timed-out older renewal cannot revoke a newer successful renewal in the same generation.
 
 - Spec 539. Add a monotonic worker renewal operation identity (`renewal_revision`) with schema v15 support, exact cleanup/release matching and delivery-lease retention, preventing older lease representations from affecting newer renewals.

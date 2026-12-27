@@ -4409,6 +4409,106 @@ fn postgres_lease_acquisition_bounds_row_lock_waits_to_deadline() {
 }
 
 #[test]
+fn postgres_overlapping_renewals_equal_expiry_and_reassignment_preserve_ownership() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store);
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+
+    // Three successive renewals: only the exact newest representation may
+    // release ownership, even when expiration timestamps are equal.
+    let claimed = adapters
+        .claim("job-three-renewals", "worker-a", 0, 5_000)
+        .unwrap()
+        .expect("claim");
+    let first = adapters.renew(&claimed, 0, 5_000).unwrap().expect("first");
+    let second = adapters.renew(&first, 0, 5_000).unwrap().expect("second");
+    let third = adapters.renew(&second, 0, 5_000).unwrap().expect("third");
+    assert_eq!(
+        (
+            first.renewal_revision,
+            second.renewal_revision,
+            third.renewal_revision
+        ),
+        (1, 2, 3)
+    );
+    monitor
+        .execute(
+            "UPDATE cluster_worker_leases SET expires_at_ms = $2 WHERE job_id = $1",
+            &[&"job-three-renewals", &(first.expires_at_ms as i64)],
+        )
+        .unwrap();
+    for old in [&claimed, &first, &second] {
+        adapters.release(old).unwrap();
+        assert_eq!(
+            adapters.owner("job-three-renewals", 0).unwrap().as_deref(),
+            Some("worker-a"),
+            "stale release must not clear the newest renewal"
+        );
+    }
+    adapters.release(&third).unwrap();
+    assert!(adapters.owner("job-three-renewals", 0).unwrap().is_none());
+
+    // A renewal whose validation completes after ownership was reassigned
+    // must not clear the new generation.
+    let expiring = PostgresSharedAdapters::from_store(&store)
+        .with_post_commit_validation_delay(Duration::from_millis(800));
+    let short = adapters
+        .claim("job-reassigned", "worker-a", 0, 250)
+        .unwrap()
+        .expect("short claim");
+    let expiring_clone = expiring.clone();
+    let renewal = std::thread::spawn(move || {
+        expiring_clone.renew_with_timeout(&short, 0, 250, Duration::from_secs(3))
+    });
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let (expires, revision): (i64, i64) = monitor
+            .query_one(
+                "SELECT expires_at_ms, renewal_revision
+                 FROM cluster_worker_leases WHERE job_id = $1",
+                &[&"job-reassigned"],
+            )
+            .map(|row| (row.get(0), row.get(1)))
+            .unwrap();
+        let now: i64 = monitor
+            .query_one(
+                "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+                &[],
+            )
+            .unwrap()
+            .get(0);
+        if revision == 1 && now >= expires {
+            break;
+        }
+        assert!(Instant::now() < deadline, "renewal did not expire");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let replacement = adapters
+        .claim("job-reassigned", "worker-b", 0, 5_000)
+        .unwrap()
+        .expect("replacement claim");
+    assert!(replacement.generation > claimed.generation);
+    let renewal_result = renewal.join().unwrap();
+    assert!(
+        renewal_result.is_ok(),
+        "delayed expired validation should return None/Ok: {renewal_result:?}"
+    );
+    assert!(renewal_result.unwrap().is_none());
+    assert_eq!(
+        adapters.owner("job-reassigned", 0).unwrap().as_deref(),
+        Some("worker-b"),
+        "old renewal cleanup must preserve the new owner generation"
+    );
+    adapters.release(&replacement).unwrap();
+    assert!(adapters.owner("job-reassigned", 0).unwrap().is_none());
+    monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_older_renewal_timeout_cannot_clear_newer_successful_renewal() {
     let Some(url) = common::postgres_test_url() else {
         return;

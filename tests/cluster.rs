@@ -2445,6 +2445,65 @@ fn event_log_reset_loads_the_shared_authoritative_generation() {
 }
 
 #[test]
+fn in_memory_worker_renewal_identity_preserves_newer_operations_with_equal_expiry() {
+    let workers = InMemoryWorkerCoordinator::new();
+    let claimed = workers
+        .claim("webhooks:ws", "node-a", 1_000, 500)
+        .unwrap()
+        .expect("claim");
+    assert_eq!(claimed.renewal_revision, 0);
+    let first = workers
+        .renew(&claimed, 1_300, 200)
+        .unwrap()
+        .expect("first renewal");
+    let second = workers
+        .renew(&claimed, 1_400, 100)
+        .unwrap()
+        .expect("second renewal");
+    let third = workers.renew(&claimed, 1_500, 0).err();
+    assert!(third.is_some(), "zero ttl must still be rejected");
+    assert_eq!(first.expires_at_ms, 1_500);
+    assert_eq!(second.expires_at_ms, 1_500);
+    assert_eq!(first.renewal_revision, 1);
+    assert_eq!(second.renewal_revision, 2);
+
+    // Older representations, including equal-expiration renewals, cannot
+    // release the newest operation.
+    workers.release(&claimed).unwrap();
+    assert_eq!(
+        workers.owner("webhooks:ws", 1_400).unwrap().as_deref(),
+        Some("node-a")
+    );
+    workers.release(&first).unwrap();
+    assert_eq!(
+        workers.owner("webhooks:ws", 1_400).unwrap().as_deref(),
+        Some("node-a")
+    );
+    workers.release(&second).unwrap();
+    assert!(workers.owner("webhooks:ws", 1_400).unwrap().is_none());
+
+    // Reassignment after expiry advances generation and resets operation
+    // identity; delayed release from the old period stays inert.
+    let old = workers
+        .claim("webhooks:ws", "node-a", 2_000, 100)
+        .unwrap()
+        .expect("old ownership");
+    let replacement = workers
+        .claim("webhooks:ws", "node-b", 2_200, 500)
+        .unwrap()
+        .expect("replacement ownership");
+    assert!(replacement.generation > old.generation);
+    assert_eq!(replacement.renewal_revision, 0);
+    workers.release(&old).unwrap();
+    assert_eq!(
+        workers.owner("webhooks:ws", 2_300).unwrap().as_deref(),
+        Some("node-b")
+    );
+    workers.release(&replacement).unwrap();
+    assert!(workers.owner("webhooks:ws", 2_300).unwrap().is_none());
+}
+
+#[test]
 fn worker_leases_prevent_duplicate_work_and_recover_after_expiry() {
     let workers = InMemoryWorkerCoordinator::new();
     let lease_a = workers
