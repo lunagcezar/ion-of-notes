@@ -33,6 +33,14 @@ the final durable application result under an interrupted operation. A
 coordinator-level assertion alone is not sufficient evidence; use
 `$distributed-systems-correctness` for the design and testing checklist.
 
+For batches dominated by optimizations, verify that the optimized component
+remains the dominant contributor to the complete operation. Identify work
+immediately before and after the measured component (coordination, snapshot
+reconstruction, authorization, serialization, background processing), require
+fixture-cardinality assertions, and do not accept a scenario name as proof of
+its intended workload. Review phase breakdowns when allocation and latency move
+in opposite directions.
+
 Also review **combinations of guarantees** (migration + pending publication,
 snapshot + active writer, lease fencing + shared expected revision, database
 clock + blocking lock, worker generation + renewal crossing expiry, event reset

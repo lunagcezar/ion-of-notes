@@ -116,14 +116,55 @@ and assert the distinctive uncommitted value is absent while confirmed state
 survives. Rehearse schema-derived labels and old-image fail-closed guards
 together with retained/late publication recovery.
 
+
+### J. Ownership validity must survive the final blocking operation
+
+Sampling authoritative time after a row lock is not enough if the ownership
+INSERT or UPDATE can itself block (for example behind a table lock). Calculate
+expiry inside the SQL write at execution time, return the resulting expires
+value, and re-validate authoritative time after commit before reporting
+success. Test delayed inserts, delayed updates, expired caller budgets and
+immediate fenced use of the returned ownership. Distinguish acquisition
+deadline, usable lifetime and durable mutation fencing.
+
+### K. Test previous writers against new defaults and triggers
+
+For every additive column, execute the previous writer's original INSERT and
+UPDATE statement shape after the new migration and inspect the semantic value
+written by the database default. Test repair migrations for zero/NULL legacy
+rows. When an older writer can insert rows that a newer reader depends on,
+capture identity in a database trigger instead of relying on the newer writer
+discovering the row before eviction. Keep pending rows protected during
+cleanup. Reference:
+[references/migration-compatibility.md](references/migration-compatibility.md).
+
+### L. Combine mixed-version operation with retention and interruption
+
+Exercise old-writer publication, pending acknowledgement failure, newer
+publication causing event eviction, retry through the current adapter and a
+fresh adapter restart in one scenario. A separate unit check for each step is
+insufficient when the guarantee lives in their interaction. Reference:
+[references/migration-compatibility.md](references/migration-compatibility.md).
+
+### M. Test both directions of discontinuity and state verification level honestly
+
+Event cursors older than retained history and cursors ahead of the authoritative
+sequence both require explicit reset/recovery. Never silently return current
+with no events for an ahead cursor. Report whether a change is implemented,
+integration verified, contention verified, operationally rehearsed or still a
+residual limitation; name the exact schema version last exercised in container
+rehearsals. Reference:
+[references/snapshot-consistency.md](references/snapshot-consistency.md).
+
 ## Workflow
 
 - Write a regression that reproduces the interleaving or durable inconsistency
   against the real adapter (PostgreSQL/Redis) and checks final stored state.
 - Combine adjacent guarantees in tests: publication identity + migration,
   consistent read + active writer, lease token + concurrent expected revision,
-  database clock + blocking row lock, retention + delayed retry, blocked
-  old-schema write + node replacement.
+  database clock + blocking row lock, ownership write + post-commit lifetime,
+  retention + delayed retry, old writer + trigger/default, blocked old-schema
+  write + node replacement, cursor ahead + subscription reset.
 - Add transaction-level validation/token tests and deterministic lock/barrier
   or SQL-lock orchestration tests for concurrency paths.
 - Verify that rejected operations leave no workspace, collaboration, CRDT,
