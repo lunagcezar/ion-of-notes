@@ -327,6 +327,46 @@ was slower in this pair of runs, so the measurements do not establish a
 small-history speedup. The warm path still scans history in memory and
 retains one shared baseline per writer connection.
 
+### 4.11 Server lock hold during PostgreSQL worker coordination (spec-551)
+
+`postgres_server_lock_hold_during_worker_coordination` wraps a PostgreSQL
+cluster-attached `WorkspaceServer` in the same `Arc<Mutex<_>>` used by the web
+adapter and measures how long the shared server lock is held while worker
+coordination runs. Twenty healthy claim, renew and release cycles were sampled,
+followed by one contended renewal (an independent connection held the lease row
+lock) with a concurrent request-style waiter thread, and one contended release
+under the same row lock. The run was the unoptimized test profile on the
+Windows host against PostgreSQL 16.16.
+
+| Operation (server lock held) | p50 | p95 |
+| --- | ---: | ---: |
+| Healthy claim | 8.31 ms | 16.22 ms |
+| Healthy renew | 7.42 ms | 13.63 ms |
+| Healthy release | 3.88 ms | 6.42 ms |
+| Healthy claim+renew+release cycle | 20.13 ms | 31.56 ms |
+
+| Contended operation | Measured server-lock hold / waiter block |
+| --- | ---: |
+| Renew waiting on locked lease row (lock released after ~100 ms) | 154.85 ms |
+| Concurrent request waiting for the server mutex | 112.23 ms |
+| Release cleanup with locked lease row | 13.27 ms |
+
+These are diagnostic single-run values, not budgets or functional-gate
+assertions. They show that worker coordination currently runs under the shared
+server mutex: healthy cycles cost tens of milliseconds of mutual exclusion, and
+a blocked claim/renew can hold the mutex for the worker operation timeout (up
+to 5 s) before bounded cleanup applies. Moving worker ownership checks outside
+the shared server lock, or shortening the coordination deadline, is the
+follow-up optimization if request latency under database contention becomes a
+target.
+
+```powershell
+$env:ION_OF_NOTES_POSTGRES_PERF = '1'
+$env:ION_OF_NOTES_POSTGRES_PERF_SCENARIOS = 'worker_lock'
+$env:ION_OF_NOTES_POSTGRES_TEST_URL = 'postgres://postgres:postgres@127.0.0.1:5432/postgres'
+cargo test --locked --no-default-features --features postgres --test postgres_perf postgres_server_lock_hold_during_worker_coordination -- --nocapture --test-threads=1
+```
+
 ## 5. Historical results
 
 ### 5.1 Baseline (spec-097, debug build, Windows)

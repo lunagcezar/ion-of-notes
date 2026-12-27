@@ -156,6 +156,10 @@ ION_OF_NOTES_REQUIRE_POSTGRES_TESTS=1 \
 ION_OF_NOTES_POSTGRES_PERF_SCENARIOS=small,typical,large \
   cargo test --locked --no-default-features --features postgres \
   --test postgres_perf -- --nocapture --test-threads=1
+# Opt-in server-lock hold during worker coordination (worker_lock scenario):
+$env:ION_OF_NOTES_POSTGRES_PERF = '1'
+$env:ION_OF_NOTES_POSTGRES_PERF_SCENARIOS = 'worker_lock'
+cargo test --locked --no-default-features --features postgres --test postgres_perf postgres_server_lock_hold_during_worker_coordination -- --nocapture --test-threads=1
 # Independent two-node container rehearsal: PostgreSQL + Redis + shared content
 # volume, auth/pages/CRDT/media, backup/restore, outages, rolling replacement:
 pwsh -File scripts/smoke-multi-node.ps1

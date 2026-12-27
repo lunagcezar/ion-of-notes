@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 551. Add the opt-in PostgreSQL `worker_lock` benchmark measuring shared server-lock hold and waiter blocking during worker claim/renew/release, including row-lock contention, and record the diagnostic results in the performance roadmap.
+
 - Spec 550. Split the 6,345-line PostgreSQL integration suite into focused modules under `tests/multi_node_postgres/` while preserving all 47 opt-in scenarios and the test target name.
 
 - Spec 549. Retain complete failed test-gate logs under `target/gate-logs/`, surface them on failure, and enforce committed-range whitespace checks from the merge base in local gates, CI and docs tests.

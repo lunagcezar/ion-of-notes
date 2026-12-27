@@ -1341,3 +1341,173 @@ fn postgres_clustered_request_path_matrix() {
 fn setup_store(url: &str) -> PostgresStore {
     PostgresStore::open(url).expect("open benchmark store")
 }
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[test]
+fn postgres_server_lock_hold_during_worker_coordination() {
+    if std::env::var("ION_OF_NOTES_POSTGRES_PERF").ok().as_deref() != Some("1") {
+        eprintln!(
+            "SKIPPED: PostgreSQL worker lock benchmark requires ION_OF_NOTES_POSTGRES_PERF=1"
+        );
+        return;
+    }
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    let filter: Option<Vec<String>> = std::env::var("ION_OF_NOTES_POSTGRES_PERF_SCENARIOS")
+        .ok()
+        .map(|value| {
+            value
+                .split(',')
+                .map(|name| name.trim().to_ascii_lowercase())
+                .filter(|name| !name.is_empty())
+                .collect()
+        });
+    if filter
+        .as_ref()
+        .is_some_and(|selected| !selected.iter().any(|name| name == "worker_lock"))
+    {
+        return;
+    }
+    let mut reset = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    drop(PostgresStore::open(&url).expect("open schema before benchmark"));
+    reset.batch_execute(TRUNCATE).unwrap();
+    let workspace = workspace_fixture(1, 1);
+    let collab = CollabState::new();
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    drop(setup);
+    let store = BenchmarkStore::new(setup_store(&url));
+    let server = Arc::new(std::sync::Mutex::new(clustered_node(
+        &store, &workspace, &collab, "node-a",
+    )));
+
+    const HEALTHY_SAMPLES: usize = 20;
+    let mut claim = Vec::new();
+    let mut renew = Vec::new();
+    let mut release = Vec::new();
+    let mut cycle = Vec::new();
+    for index in 0..HEALTHY_SAMPLES {
+        let guard = server.lock().expect("server lock");
+        let now = now_ms();
+        let job = format!("bench-lock-{index}");
+        let cycle_started = Instant::now();
+        let claim_started = Instant::now();
+        let lease = guard
+            .claim_worker_job(&job, now, 60_000)
+            .unwrap()
+            .expect("claim");
+        claim.push(claim_started.elapsed().as_secs_f64() * 1000.0);
+        let renew_started = Instant::now();
+        let renewed = guard
+            .renew_worker_job(&lease, now, 60_000)
+            .unwrap()
+            .expect("renew");
+        renew.push(renew_started.elapsed().as_secs_f64() * 1000.0);
+        let release_started = Instant::now();
+        guard.release_worker_job(&renewed).unwrap();
+        release.push(release_started.elapsed().as_secs_f64() * 1000.0);
+        cycle.push(cycle_started.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    // A competing HTTP-style request cannot acquire the shared server mutex
+    // while worker renewal waits on a locked lease row.
+    let contended_lease = {
+        let guard = server.lock().expect("server lock");
+        guard
+            .claim_worker_job("bench-lock-contended", now_ms(), 60_000)
+            .unwrap()
+            .expect("contended claim")
+    };
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "SELECT 1 FROM cluster_worker_leases
+         WHERE job_id = 'bench-lock-contended' FOR UPDATE",
+    );
+    let worker_server = Arc::clone(&server);
+    let worker_lease = contended_lease.clone();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let guard = worker_server.lock().expect("worker server lock");
+        let started = Instant::now();
+        let result = guard.renew_worker_job(&worker_lease, now_ms(), 60_000);
+        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+        done_tx.send(elapsed).expect("report worker hold");
+        result
+    });
+    common::postgres_interleaving::wait_for_blocked_sessions(
+        &url,
+        1,
+        "cluster_worker_leases",
+        std::time::Duration::from_secs(5),
+    );
+    let waiter_server = Arc::clone(&server);
+    let (waiter_tx, waiter_rx) = std::sync::mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        let started = Instant::now();
+        let _guard = waiter_server.lock().expect("waiter server lock");
+        waiter_tx
+            .send(started.elapsed().as_secs_f64() * 1000.0)
+            .expect("report waiter block");
+    });
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    lock.release();
+    let contended_renew_hold_ms = done_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("contended renewal completed");
+    let _renewed = worker
+        .join()
+        .expect("renew worker")
+        .expect("renew result")
+        .expect("renewed lease");
+    let waiter_blocked_ms = waiter_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("waiter acquired server lock");
+    waiter.join().expect("waiter thread");
+    assert!(
+        waiter_blocked_ms > 0.0,
+        "waiter should observe the held server lock"
+    );
+
+    // Contended release uses bounded cleanup while the server lock is held.
+    let release_lease = {
+        let guard = server.lock().expect("server lock");
+        guard
+            .claim_worker_job("bench-lock-release", now_ms(), 60_000)
+            .unwrap()
+            .expect("release claim")
+    };
+    let release_lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "SELECT 1 FROM cluster_worker_leases
+         WHERE job_id = 'bench-lock-release' FOR UPDATE",
+    );
+    let guard = server.lock().expect("server lock");
+    let started = Instant::now();
+    guard.release_worker_job(&release_lease).unwrap();
+    let contended_release_hold_ms = started.elapsed().as_secs_f64() * 1000.0;
+    drop(guard);
+    release_lock.release();
+
+    reset.batch_execute(TRUNCATE).unwrap();
+    println!(
+        "scenario=worker_lock samples={HEALTHY_SAMPLES} claim_p50={:.2}ms claim_p95={:.2}ms renew_p50={:.2}ms renew_p95={:.2}ms release_p50={:.2}ms release_p95={:.2}ms cycle_p50={:.2}ms cycle_p95={:.2}ms contended_renew_hold_ms={:.2} waiter_blocked_ms={:.2} contended_release_hold_ms={:.2}",
+        percentile(&mut claim, 50),
+        percentile(&mut claim, 95),
+        percentile(&mut renew, 50),
+        percentile(&mut renew, 95),
+        percentile(&mut release, 50),
+        percentile(&mut release, 95),
+        percentile(&mut cycle, 50),
+        percentile(&mut cycle, 95),
+        contended_renew_hold_ms,
+        waiter_blocked_ms,
+        contended_release_hold_ms,
+    );
+}
