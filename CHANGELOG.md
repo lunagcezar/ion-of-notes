@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 507. Add schema v12 publication identity timestamp default/repair with old-writer-shaped insert and retention/pending regressions.
+
 - Spec 506. Calculate worker claim expiry inside INSERT/UPDATE, re-check ownership expiry at renewal execution time and validate post-commit lifetime, with delayed claim/takeover/renewal regressions.
 
 - Spec 505. Calculate PostgreSQL workspace lease expiry inside the ownership write, validate post-commit authoritative lifetime and retry/cleanup expired results, with delayed INSERT/UPDATE and blocked-deadline regressions.

@@ -658,7 +658,7 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
              DROP FUNCTION IF EXISTS cluster_content_size_bytes();
              ALTER TABLE cluster_content_objects DROP COLUMN IF EXISTS size_bytes;
              DROP TABLE IF EXISTS cluster_event_publications;
-             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10, 11)",
+             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10, 11, 12)",
         )
         .unwrap();
     client
@@ -675,7 +675,7 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 11);
+    assert_eq!(version, 12);
     let identities: i64 = client
         .query_one(
             "SELECT COUNT(*) FROM information_schema.tables
@@ -2177,7 +2177,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .unwrap();
     client
         .execute(
-            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10, 11)",
+            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10, 11, 12)",
             &[],
         )
         .unwrap();
@@ -2211,7 +2211,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 11);
+    assert_eq!(version, 12);
     let mapped: i64 = client
         .query_one(
             "SELECT seq FROM cluster_event_publications
@@ -2702,6 +2702,140 @@ fn postgres_subscription_reset_requires_gap_and_delivers_current_cursor_events()
         vec![7]
     );
     let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
+fn postgres_old_writer_publication_identity_receives_retention_timestamp_and_repair() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_event_capacity(1)
+        .with_publication_retention(Duration::from_millis(300));
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let workspace_id = "ws-old-identity";
+    let old_event = access_event("node-v8", "old writer publication");
+    let old_json = serde_json::to_string(&old_event).unwrap();
+    // Simulate a still-running schema-v8 writer: insert the identity with only
+    // the columns that writer knew, and publish its retained event row.
+    client
+        .execute(
+            "INSERT INTO cluster_event_sequences (workspace_id, last_seq)
+             VALUES ($1, 1)",
+            &[&workspace_id],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications (workspace_id, publication_id, seq)
+             VALUES ($1, $2, 1)",
+            &[&workspace_id, &"old-writer"],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_events (workspace_id, seq, publication_id, event_json)
+             VALUES ($1, 1, $2, $3)",
+            &[&workspace_id, &"old-writer", &old_json],
+        )
+        .unwrap();
+    let recorded: i64 = client
+        .query_one(
+            "SELECT recorded_at_ms FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"old-writer"],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        recorded > 0,
+        "database default must give a positive retention timestamp, got {recorded}"
+    );
+
+    // A newer publication evicts the old event (capacity 1) and runs cleanup.
+    // The old identity is well within the retention horizon and must survive.
+    let newer = ClusterPublication {
+        id: "newer".into(),
+        event: access_event("node-new", "newer publication"),
+    };
+    assert_eq!(adapters.publish_record(workspace_id, &newer).unwrap(), 2);
+    let old_event_still_retained: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_events
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"old-writer"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(old_event_still_retained, 0);
+    let retried = adapters
+        .publish_record(
+            workspace_id,
+            &ClusterPublication {
+                id: "old-writer".into(),
+                event: old_event,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        retried, 1,
+        "retry within the retention horizon must return the original sequence"
+    );
+
+    // Repair explicitly zeroed timestamps on upgrade. Re-run migration 12.
+    client
+        .execute(
+            "UPDATE cluster_event_publications SET recorded_at_ms = 0
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"old-writer"],
+        )
+        .unwrap();
+    client
+        .execute("DELETE FROM schema_migrations WHERE version = 12", &[])
+        .unwrap();
+    drop(store);
+    let repaired_store = PostgresStore::open(&url).unwrap();
+    let repaired: i64 = client
+        .query_one(
+            "SELECT recorded_at_ms FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"old-writer"],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        repaired > 0,
+        "migration must repair zero publication timestamps, got {repaired}"
+    );
+    // The repaired identity remains protected while pending.
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[
+                &workspace_id,
+                &"old-writer",
+                &serde_json::to_string(&access_event("node-v8", "pending")).unwrap(),
+            ],
+        )
+        .unwrap();
+    let post_repair = PostgresSharedAdapters::from_store(&repaired_store)
+        .with_publication_retention(Duration::from_millis(1));
+    std::thread::sleep(Duration::from_millis(10));
+    let _ = post_repair.publish("ws-other", access_event("node-new", "other"));
+    let pending_identity: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"old-writer"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(pending_identity, 1, "pending identity must not be pruned");
+
     client.batch_execute(TRUNCATE).unwrap();
 }
 

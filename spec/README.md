@@ -565,6 +565,7 @@ reports so a build is not mistaken for a verified runtime):
 | [504](spec-504-crdt-delta-replacement.md) | CRDT authoritative replacement delta encoding and corrected benchmark fixture | implemented | Delta-only title/text/structure/property/row replacement, bounded state growth regression, corrected CRDT matrix dimensions/numbers |
 | [505](spec-505-usable-workspace-lease-lifetime.md) | Usable workspace lease lifetime after delayed ownership writes | implemented | Expiry computed in INSERT/UPDATE, post-commit lifetime validation with cleanup/retry, delayed insert/update/deadline/token tests |
 | [506](spec-506-usable-worker-ownership.md) | Usable worker ownership after delayed claim or renewal writes | implemented | Execution-time expiry in claim INSERT/UPDATE, renewal expiry guard, post-commit validation, delayed claim/takeover/renewal tests |
+| [507](spec-507-publication-identity-timestamps.md) | Compatible publication identity timestamps and zero repair | implemented | Schema v12 execution-time default/zero repair, old-writer insert retention regression, pending protection |
 
 ## 3. Work status
 

@@ -94,7 +94,7 @@ pub(super) fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 11i32;
+    let latest = 12i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -353,6 +353,29 @@ pub(super) fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
                 &[
                     &11i32,
                     &"collaboration revision snapshot hashes",
+                    &now_iso(),
+                ],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 12 {
+        transaction
+            .batch_execute(
+                "ALTER TABLE cluster_event_publications
+                    ALTER COLUMN recorded_at_ms
+                    SET DEFAULT (extract(epoch FROM clock_timestamp()) * 1000)::bigint;
+                 UPDATE cluster_event_publications
+                 SET recorded_at_ms = (extract(epoch FROM clock_timestamp()) * 1000)::bigint
+                 WHERE recorded_at_ms = 0",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[
+                    &12i32,
+                    &"publication identity timestamp default and repair",
                     &now_iso(),
                 ],
             )
