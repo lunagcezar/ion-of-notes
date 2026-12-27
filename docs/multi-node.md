@@ -150,27 +150,35 @@ harness.
   survive event retention eviction, and startup/maintenance sweeps prune
   expired identities while preserving pending rows.
 
-Schema migrations through v11 in `src/store/postgres/migrations.rs` create
+Schema migrations through v14 in `src/store/postgres/migrations.rs` create
 shared lease, event and content tables, content-size metadata (v7), durable
 publication identities (v8), legacy identity backfill (v9), identity timestamp
-metadata (v10) and collaboration snapshot hashes (v11). Lease/worker expiry
-uses PostgreSQL clock time; acquisition deadlines cover pool checkout,
-connection creation, advisory tries, row locks, statements, commit and cleanup;
-worker generations persist across release; publication identities are retained
-for the configured retry horizon while pending rows stay protected. Ordinary
-and structural server edits carry `ClusterWriteScope` page/block/diff scopes so
-only affected rows are written. The schema version guard rejects databases
-newer than the supported version.
+metadata (v10), collaboration snapshot hashes (v11), execution-time timestamp
+default and zero repair (v12), an event-insert identity trigger for
+previous-version writers (v13) and the retention index (v14). Lease/worker
+expiry uses execution-time PostgreSQL clock inside ownership writes plus
+post-commit authoritative validation; acquisition deadlines cover pool
+checkout, connection creation, advisory tries, row locks, statements, commit
+and cleanup; worker generations persist across release; publication identities
+are retained for the configured retry horizon while pending rows stay protected
+and are pruned in bounded batches. Ordinary and structural server edits carry
+`ClusterWriteScope` page/block/diff scopes so only affected rows are written.
+Coherent projections are reused when lightweight workspace/collaboration
+revision+marker checks match the locally loaded state and reloaded from one
+coherent snapshot otherwise. The schema version guard rejects databases newer
+than the supported version.
 
 ## 3. Session, authorization and realtime consistency
 
 Sessions live in the shared `AuthStore`. Logout, password reset, account
 deletion and member-session revocation publish `AuthChanged`; each node clears
-its local session/ticket caches and re-resolves in the shared store. Every
-clustered request reloads shared workspace/collaboration state, so share and
-role changes on node A apply to node B (removed page access returns 403).
-WebSocket login pulls pending events and reloads state before accepting a
-connection.
+its local session/ticket caches and re-resolves in the shared store. Each
+clustered request checks lightweight authoritative document revisions/markers:
+unchanged nodes reuse their coherent projection, while share/role/document
+changes force a coherent snapshot reload (removed page access returns 403).
+WebSocket login pulls pending events and ensures a current projection before
+accepting a connection; event cursor discontinuities in either direction force
+reset.
 
 Browser realtime tickets are currently node-local; use sticky routing or
 Authorization-header clients/reconnects until a shared ticket adapter is added.
@@ -223,16 +231,19 @@ are operationally verified for two nodes by `scripts/smoke-multi-node.ps1`
 | --- | --- | --- |
 | Designed | Complete | ADR-023, specs 401-408 |
 | Implemented | Complete | `src/cluster/*`, `src/cluster/postgres/`, server wiring/bridge/worker fencing, startup composition |
-| Integration verified | Complete | `tests/cluster.rs` deterministic two-node harness; `tests/multi_node_postgres.rs` real PostgreSQL adapters and two-node server flow |
-| Runtime verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): independent containers, PostgreSQL 16.16, Redis 7.4.12, shared content volume, cross-node auth/pages/CRDT/media |
-| Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore with second backup, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; rolling migration rehearsal `scripts/smoke-rolling-migration.ps1` (2026-12-22, specs 474/496/501): schema 6→11, mixed-version writes/media/CRDT, retained legacy and post-migration pending publication recovery, blocked-write-during-replacement rollback, old-image guard |
+| Integration verified | Complete for schema v14 behavior | `tests/cluster.rs` deterministic two-node harness (47 tests); `tests/multi_node_postgres.rs` real PostgreSQL adapters, delayed ownership, trigger/retention, contention, cursor and two-node server flow (31 tests); schema v12-14 migration shapes |
+| Runtime verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21, recorded image): independent containers, PostgreSQL 16.16, Redis 7.4.12, shared content volume, cross-node auth/pages/CRDT/media |
+| Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; rolling migration rehearsal `scripts/smoke-rolling-migration.ps1` (2026-12-22, specs 474/496/501): recorded schema 6→11, mixed-version writes/media/CRDT, retained legacy and post-migration pending publication recovery, blocked-write-during-replacement rollback, old-image guard. Schema 12-14 migration shapes are integration verified; a fresh full Docker rolling rehearsal through v14 is not yet recorded |
 
 Residual verification limitations: Android physical-device, IME and
-accessibility checks remain pending separately. The cross-version rehearsal
-verified the PostgreSQL schema v6→v11 migration and mixed-version writes; the
-older v6 image refuses to restart after the current schema is applied, so the
-documented migration order (section 8) replaces old nodes without restarting
-the previous image against the migrated database.
+accessibility checks remain pending separately. The last recorded
+cross-version Docker rehearsal verified schema 6→11; schema 12-14 were added
+after that run and are covered by migration-shape/integration tests, not yet a
+new full Docker rehearsal. The older v6 image refuses to restart after a newer
+schema is applied, so the documented migration order (section 8) replaces old
+nodes without restarting the previous image against the migrated database.
+Current open residual scope is listed in
+[current open findings](review-response.md#current-open-findings).
 
 ## 7. Independent multi-node operational verification plan (spec 470)
 
@@ -323,7 +334,7 @@ content SHA-256 are recorded in `target/multi-node/summary.json` (a build
 artifact; the command and results are documented here). The rehearsal cleans
 up its containers, network and volumes.
 
-## 8. Cross-version rolling migration (v6→v11, specs 474, 481, 494, 496, 500 and 501)
+## 8. Cross-version rolling migration (current v6→v14; last recorded Docker rehearsal v6→v11, specs 474, 481, 494, 496, 500, 501, 507-508, 512 and 520)
 
 PostgreSQL schema v7 adds nullable `cluster_content_objects.size_bytes`
 metadata with a `cluster_content_size_bytes` trigger that maintains the value
@@ -334,10 +345,15 @@ or update only original columns keep the trigger-maintained value
 automatically. Schema v8 adds `cluster_event_publications`; v9 backfills
 identities for retained legacy events; v10 adds `recorded_at_ms` for the
 bounded identity retention policy (ADR-026); v11 adds `snapshot_sha256` to
-`collab_versions` for incremental history validation (spec 500). Legacy
-pending publications whose event row survives migration are acknowledged
-without a new sequence, and events written by an older node after migration
-are discovered and registered at retry time.
+`collab_versions` for incremental history validation (spec 500); v12 defaults
+and repairs `recorded_at_ms` for previous-version writers (spec 507); v13 adds
+the `cluster_events` insert trigger that registers publication identities
+before an older event can be evicted (spec 508); v14 adds the composite
+retention index used by batched cleanup (spec 512). Legacy pending
+publications whose event row survives migration are acknowledged without a new
+sequence, events written by an older node after migration are registered by
+the trigger/retry path, and identities older than the horizon are pruned only
+when not pending.
 
 `pwsh -File scripts/smoke-rolling-migration.ps1` derives the previous/current
 schema versions from the source migration runner and runs the independent
@@ -366,10 +382,11 @@ rolling rehearsal:
    SHA-256 and bounded range reads from both nodes, and performs a final
    post-upgrade write.
 6. Starts the old v6 image against the migrated database and confirms it fails
-   closed with `database schema version 11 is newer than supported version 6`.
-   Restarting an old image after a newer schema is applied is therefore not
-   supported; replace old nodes with the new image instead of restarting them
-   on the migrated database.
+   closed with a `database schema version <current> is newer than supported
+   version 6` error (the recorded 2026-12-22 run saw version 11; the script now
+   derives the current schema 14). Restarting an old image after a newer schema
+   is applied is therefore not supported; replace old nodes with the new image
+   instead of restarting them on the migrated database.
 
 The rehearsal writes `target/rolling-migration/summary.json` with derived
 schema labels, publication sequences and node/guard logs, removes its
@@ -380,4 +397,7 @@ clean working tree): **passed** (schema 6→11; scenarios
 `legacy-pending-publication-recovery` at sequence 4,
 `late-legacy-publication-recovery` at sequence 5 and
 `blocked-write-during-replacement`; artifact ignored under
-`target/rolling-migration/`).
+`target/rolling-migration/`). The recorded Docker result remains schema 6→11
+on commit `959b471`; schema 12-14 are integration verified by migration-shape
+and mixed-version publication tests (specs 507-508, 512, 518) and await a
+fresh Docker rehearsal for the same operational evidence.

@@ -698,7 +698,7 @@ deployment modes, timed workspace revision leases with shared-store reload,
 workspace-scoped content storage, a sequenced cluster event bus with resume and
 presence expiry, generation-fenced worker leases and cross-node session/access
 invalidation. Production shared adapters in `src/cluster/postgres/`
-(spec-472) implement all four coordination ports on PostgreSQL schema v11
+(spec-472) implement all four coordination ports on PostgreSQL schema v14
 (shared leases/events/content, durable publication identities with v9 legacy
 backfill and v10 retention timestamps), and
 `app::serve` wires them with Redis shared limits for
@@ -707,8 +707,10 @@ backfill and v10 retention timestamps), and
 in-process two-node harness and opt-in PostgreSQL adapter tests verify the
 contracts; `scripts/smoke-multi-node.ps1` verifies the deployed two-container
 scenario and `scripts/smoke-rolling-migration.ps1` verifies cross-version
-schema v6→v11 rolling migration, pending-publication recovery and content-size
-metadata. See
+schema v6→v11 recorded Docker rolling migration (current schema v14 adds
+timestamp defaults/repair, identity trigger and retention index verified by
+migration-shape integration tests), pending-publication recovery and
+content-size metadata. See
 [multi-node operations](../docs/multi-node.md) for configuration,
 backup/restore with shared media, failure handling and recorded readiness
 gates. The [mixed-edit example](technical-study-guide.md#8-crdt-in-depth-yrsyjs)
@@ -732,7 +734,12 @@ into transaction-local tables and let the database compute changed/removed
 rows, preserving unchanged row timestamps and avoiding client transfer of
 existing JSON (spec 503). Authoritative CRDT replacement generations append
 only changed title/text/structure/property/row operations while retaining old
-history for stale-client convergence (spec 504).
+history for stale-client convergence (spec 504). Ownership expiry is calculated in the SQL ownership write and
+validated against post-commit database time; shared `LeaseWindow` helpers keep
+workspace and worker validity semantics aligned (specs 505-506, 516). Coherent
+cluster projections are reused through lightweight authoritative
+revision/marker checks and reloaded as one complete committed snapshot on any
+change or unknown adapter (spec 511).
 `ClusterWriteContext` carries the active lease token and expected durable
 revisions into the accepting PostgreSQL transaction; stale or expired writers
 are fenced before any document, CRDT, outcome or publication commit. Workspace

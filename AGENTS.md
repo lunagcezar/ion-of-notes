@@ -65,7 +65,7 @@ optional Resend or authenticated SMTP delivery and account links (specs 347–34
 
 - Use [the deployment guide](docs/deployment.md) for single-node operation.
   The cluster harness exercises ADR-023, ADR-024 and ADR-025 with shared adapters.
-  Read [the open findings](docs/review-response.md#twelfth-review) before
+  Read the [current open findings](docs/review-response.md#current-open-findings) before
   changing replay, membership or webhook retry behavior.
 - For collaborative changes, vary which node has initialized the document,
   check immediate and delayed replay, then edit from the peer and reload
@@ -345,7 +345,7 @@ src/
       collaboration.rs   collaboration metadata and hashed history persistence
       fencing.rs   lease token and expected-revision transaction validation
       initialization.rs   advisory-locked seed plus fresh repeatable-read read
-      migrations.rs   ordered schema migrations (v11)
+      migrations.rs   ordered schema migrations (v14)
       mod.rs   PostgresStore facade, pool and port delegations
       snapshots.rs   repeatable-read snapshots and snapshot-store persistence
       workspace.rs   row-diff page/block persistence and coherent readers
@@ -1024,10 +1024,10 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 | `ION_OF_NOTES_POSTGRES_PERF=1 ION_OF_NOTES_POSTGRES_TEST_URL=... cargo test --no-default-features --features postgres --test postgres_perf -- --nocapture --test-threads=1` | Opt-in PostgreSQL write/read/allocation amplification matrix (optional `ION_OF_NOTES_POSTGRES_PERF_SCENARIOS=small,typical,large`) |
 | `pwsh -File scripts/smoke-external.ps1` | Starts disposable PostgreSQL/Redis containers, runs adapter tests and external image `/ready` smoke |
 | `pwsh -File scripts/smoke-multi-node.ps1` | Two-node container rehearsal: startup validation, cross-node data/CRDT/media, backup/restore, outages and rolling replacement |
-| `pwsh -File scripts/smoke-rolling-migration.ps1` | Rolling migration: derives schema versions from source (currently 6→11), builds previous/current images, exercises mixed-version writes/media/CRDT, retained/late publication recovery, blocked old-schema write rollback during replacement and old-image schema guard |
-| `cargo test --all-targets --no-default-features` | Core integration tests (589, no desktop stack) |
+| `pwsh -File scripts/smoke-rolling-migration.ps1` | Rolling migration: derives schema versions from source (currently 6→14), builds previous/current images, exercises mixed-version writes/media/CRDT, retained/late publication recovery, blocked old-schema write rollback during replacement and old-image schema guard (last recorded Docker rehearsal 6→11, spec 501; schema 12–14 migration shapes exercised by integration tests) |
+| `cargo test --all-targets --no-default-features` | Core integration tests (591, no desktop stack) |
 | `cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot` | Desktop UI tests (190) |
-| `cargo test --all-targets`               | All default-feature tests (830; the core-only seam test is skipped) |
+| `cargo test --all-targets`               | All default-feature tests (832; the core-only seam test is skipped) |
 | `ION_OF_NOTES_PERF=1 cargo test --no-default-features --test perf -- --nocapture` | Opt-in 1k/10k/50k block load/search/CRDT timings |
 | `ION_OF_NOTES_LOAD=1 cargo test --no-default-features --test load -- --nocapture` | Opt-in 8-thread read/write p50/p95 under the workspace lock |
 | `cargo clippy --all-targets -- -D warnings` | Lint gate                             |
@@ -1206,12 +1206,18 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
   pending-departure reason for failure diagnostics.
 - Bound publication identity storage with ADR-026's configurable 7-day default
   horizon while protecting pending publication rows and sweeping proactively at
-  startup/maintenance; schema v11 caches collaboration snapshot hashes for
-  incremental validation; snapshot writes stage rows via COPY and diff
-  server-side with byte-compatible borrowed block projections; authoritative
-  CRDT generations append only changed content. Physical Android checks remain
-  the only pending verification item (benchmark matrices in specs
-  495/500/502/503/504).
+  startup/maintenance (schema v14 adds a retention index, schema v12 default/
+  repair for old writers and schema v13 event-insert identity trigger); schema
+  v11 caches collaboration snapshot hashes; snapshot writes stage rows via COPY
+  and diff server-side with byte-compatible borrowed block projections;
+  authoritative CRDT generations append only changed content; ownership expiry
+  is computed at SQL execution time and validated post-commit; coherent
+  projections are reused via lightweight revision/marker checks. Document
+  residual scope in [current open findings](docs/review-response.md#current-open-findings):
+  alternating-node affected-document loading, full-scope COPY serialization,
+  single-generation CRDT copy/history compaction, explicit schema 12-14 Docker
+  rolling rehearsal not yet recorded, and physical Android checks (benchmark
+  matrices in specs 495/500/502/503/504/510/511).
 
 ### Desktop lifecycle review (ADR-018)
 

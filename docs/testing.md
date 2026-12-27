@@ -54,7 +54,7 @@ flowchart TD
 | End-to-end | client + server + store work together | milliseconds |
 | Visual checks | headless layout/interaction matrix plus opt-in screenshot comparison | seconds, manual comparison |
 
-## 3. Test-crate map (830 default-feature tests, 589 core, 2026-12-22)
+## 3. Test-crate map (832 default-feature tests, 591 core, 2026-12-27)
 
 | File | Tests | Covers |
 | ---- | ----: | ------ |
@@ -77,7 +77,7 @@ flowchart TD
 | `tests/shared_limits.rs` | 3 | SQLite shared workspace budget, window reset and four-connection contention |
 | `tests/web.rs` | 19 | Axum adapter, request IDs, Retry-After, body limits, query strings, webhooks, projections, `/ready`, `/metrics` |
 | `tests/realtime.rs` | 10 | WebSocket auth, ready/backlog/resync, live change, presence, awareness, ping, message budget |
-| `tests/crdt.rs` | 6 | Yrs convergence, structure/property/row registers, server projection, WebSocket CRDT sync |
+| `tests/crdt.rs` | 14 | Yrs convergence, structure/property/row registers, server projection, WebSocket CRDT sync, delta authoritative replacement and convergence |
 | `tests/ui_crdt.rs` | 8 | client Yrs diff, structure/property/row planning, empty-sync baseline, projection, convergence |
 | `tests/remote.rs` | 32 | login, remote REST/CRUD/CRDT and WebSocket change/awareness, pending awareness, remembered session privacy, platform ACL/permission, held writes and reconnects, explicit departure clock near/past deadline, repeated close/disconnect, pending reason diagnostics |
 | `tests/auth.rs` | 15 | Argon2id, login, logout, demo token, sessions, SQLite restart, password-file secret, invitations, password change/reset |
@@ -94,7 +94,7 @@ flowchart TD
 | `tests/app.rs` | 14 | composition root wiring, replace-workspace, catalog publication/retry, session ownership, restart/recovery, core-without-desktop feature seam |
 | `tests/i18n.rs` | 5 | key completeness across locales, fallback, desktop literal coverage, dynamic plural/parameter messages |
 | `tests/deployment.rs` | 15 | Dockerfile, Compose hardening, Caddy TLS, build profiles, toolchain pins, release workflow matrix, multi-node/rolling rehearsal script and required external gate wiring |
-| `tests/perf.rs` | 3 | opt-in load/serialize/search/CRDT, snapshot/retention and real save-path history benchmarks |
+| `tests/perf.rs` | 4 | opt-in load/serialize/search/CRDT, snapshot/retention, real save-path history, long-lived CRDT workload matrix |
 | `tests/load.rs` | 1 | opt-in 8-thread read/write p50/p95 under the workspace lock |
 | `tests/docs.rs` | 1 | relative links, table columns and Mermaid fences |
 | `tests/spelling.rs` | 4 | Spellbook/Hunspell dictionary parsing and suggestions (desktop) |
@@ -103,8 +103,8 @@ flowchart TD
 | `tests/visual_matrix.rs` | 6 | headless layout, locale/scale, overlay resize, Escape focus, save failure and deep-tree regressions |
 | `tests/postgres_store.rs` | opt-in | PostgreSQL workspace/collab/auth round-trip |
 | `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit and health |
-| `tests/multi_node_postgres.rs` | opt-in (21) | PostgreSQL fencing, snapshots, worker generations, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, bounded identity retention with proactive sweep, scoped/structural page persistence, COPY bulk snapshot staging/server-side diff and schema v6→v11 compatibility and collaboration history hashing |
-| `tests/postgres_perf.rs` | opt-in benchmark (2) | PostgreSQL amplification matrix (small/typical/large/very_large/collab_heavy): scoped page/block, structural page create, full replace, snapshot read; WAL, DB growth, heap blocks, scans, row counts, allocator bytes, latency, fixture seed timing; plus corrected CRDT encode/decode and PostgreSQL hydration benchmark with exact block-count assertion |
+| `tests/multi_node_postgres.rs` | opt-in (31) | PostgreSQL fencing, snapshots, worker generations, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, old-writer timestamp/trigger identity retention, proactive sweep and retention index/batched cleanup, scoped/structural page persistence, COPY bulk snapshot staging/server-side diff, delayed ownership write lifetime, schema v6→v14 compatibility, collaboration history hashing, serialization equivalence and mixed-version rehearsal |
+| `tests/postgres_perf.rs` | opt-in benchmark (3) | PostgreSQL amplification matrix (small/typical/large/very_large/collab_heavy): scoped page/block, structural page create, full replace, snapshot read; WAL, DB growth, heap blocks, scans, row counts, allocator bytes, latency, fixture seed timing; corrected CRDT encode/decode and hydration matrix; complete clustered REST/read/CRDT request-path matrix |
 | `tests/smoke.rs` | 2 | real listener: operational endpoints, authenticated v2 workspace and email worker |
 | `tests/screenshot.rs` | 3 | `ColorImage` → RGBA, PNG output |
 | `tests/integration.rs` | 1 | client → server → store end to end |
@@ -113,7 +113,7 @@ flowchart TD
 Run the two feature passes:
 
 ```sh
-# 589 core tests: no eframe/egui/wgpu, no binary and no UI test crates
+# 591 core tests: no eframe/egui/wgpu, no binary and no UI test crates
 cargo test --all-targets --no-default-features
 
 # 190 desktop UI tests: the four UI crates, with the default-on desktop feature
@@ -129,7 +129,7 @@ pwsh -File scripts/quality.ps1
 # PowerShell-free equivalent (docs checks are in tests/docs.rs):
 sh scripts/quality.sh
 
-# Full default-feature suite: 830 tests including visual_matrix and
+# Full default-feature suite: 832 tests including visual_matrix and
 # desktop-gated tests
 cargo test --all-targets
 
@@ -166,17 +166,21 @@ container rehearsal in `scripts/smoke-multi-node.ps1` passed with startup
 rejections, cross-node auth/pages/CRDT/media, two backups/restores, Redis and
 PostgreSQL outage recovery, malformed-event reset and rolling replacement
 (specs 472-473). The rolling migration rehearsal in
-`scripts/smoke-rolling-migration.ps1` passed (specs 496/501, schema 6→11,
+`scripts/smoke-rolling-migration.ps1` last recorded passed (specs 496/501, schema 6→11,
 commit `959b471`) with two v6 nodes migrated one at a time, mixed-version
 writes/CRDT/media, retained and post-migration legacy publication recovery,
 an old-schema write actively blocked on a row lock and rolled back while its
-node was replaced, and the old-image schema guard. Physical Android device, IME and accessibility
-checks remain pending.
+node was replaced, and the old-image schema guard. The script currently derives
+schema 6→14; schema 12-14 migration shapes/triggers/indexes and contention
+matrix are integration verified, while a fresh full Docker rolling rehearsal
+through v14 remains to be recorded. Physical Android device, IME and
+accessibility checks remain pending; residual scope is in
+[current open findings](review-response.md#current-open-findings).
 
-`cargo test --all-targets` runs all 830 default-feature tests with the
+`cargo test --all-targets` runs all 832 default-feature tests with the
 `desktop` feature, but it links the window into every test binary. Prefer the
 two passes above; they are the gate used by `scripts/check-tests.ps1`
-(spec-048), covering 589 core tests plus 190 tests in the four desktop UI
+(spec-048), covering 591 core tests plus 190 tests in the four desktop UI
 crates (with `tests/visual_matrix.rs` and the other desktop-gated tests run by
 the full pass).
 

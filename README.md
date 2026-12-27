@@ -560,11 +560,11 @@ Start with the project brief and select only the workflows that fit the target.
 
 ```sh
 cargo build
-# 589 core tests without eframe/egui/wgpu
+# 591 core tests without eframe/egui/wgpu
 cargo test --all-targets --no-default-features
 # 190 desktop UI tests with the default-on desktop feature
 cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot
-# Full default-feature suite, including visual_matrix and desktop-gated tests (830)
+# Full default-feature suite, including visual_matrix and desktop-gated tests (832)
 cargo test --all-targets
 cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --no-default-features -- -D warnings
@@ -684,8 +684,8 @@ src/
   screenshot.rs    PNG output (desktop feature)
   cli.rs           argument parsing
   i18n.rs          locale switching and plural/parameter helpers
-tests/             one integration-test crate per module (589 core tests;
-                   830 default-feature tests)
+tests/             one integration-test crate per module (591 core tests;
+                   832 default-feature tests)
 Dockerfile         multi-stage server-only image
 compose.yml        development/self-hosted server stack
 compose.prod.yml   production app + Caddy TLS + optional backup profile
@@ -736,7 +736,7 @@ eframe, JSON files or sockets.
 ## Current limitations
 
 - Use **single-node** deployment for hosted workspaces. The multi-node
-  harness has a [known editing defect](docs/review-response.md#twelfth-review).
+  harness has a [known editing defect](docs/review-response.md#current-open-findings).
   Combining a REST replacement and a collaborative edit can duplicate text
   that a peer later saves. PostgreSQL and Redis alone do not enable clustering.
 - For SQLite disaster recovery, [back up the full workspace](docs/deployment.md)

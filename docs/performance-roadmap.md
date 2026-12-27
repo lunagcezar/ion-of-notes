@@ -674,3 +674,68 @@ scans and no WAL/database growth. Repeated authoritative replacements now
 append only changed content (spec 504), so generation history growth is bounded
 by actual edits; any future CRDT compaction/checkpoint design must beat this
 measured baseline and preserve authoritative replacement convergence.
+
+
+## 16. Complete clustered request path (specs 510-511)
+
+`ION_OF_NOTES_POSTGRES_PERF=1 ION_OF_NOTES_POSTGRES_TEST_URL=...
+ION_OF_NOTES_REQUIRE_POSTGRES_TESTS=1
+ION_OF_NOTES_POSTGRES_PERF_SCENARIOS=clustered_small,clustered_typical
+cargo test --locked --no-default-features --features postgres --test
+postgres_perf postgres_clustered_request_path_matrix -- --exact --nocapture
+--test-threads=1` measures complete `WorkspaceServer::handle` requests with
+real PostgreSQL coordination adapters (sequential PATCH, alternating A/B PATCH,
+page GET and clustered CRDT update) on top of the scoped persistence work.
+
+Debug-profile Windows/PostgreSQL 16, 2026-12-27, clustered_typical
+(100 pages/5,000 blocks):
+
+| Operation | Before (spec 510) | After revision-aware reuse (spec 511) |
+| --- | ---: | ---: |
+| Sequential PATCH p50 / avg alloc | 357.04 ms / 30,244,355 B | 57.79 ms / 819,264 B |
+| Alternating A/B PATCH p50 / p95 / avg alloc | 614.81 ms / 2,955.00 ms / 85,383,747 B | 336.10 ms / 439.70 ms / 29,244,026 B |
+| Page GET p50 / p95 / avg alloc | 339.40 ms / 429.08 ms / 35,106,345 B | 15.46 ms / 374.31 ms / 3,331,313 B |
+| CRDT update p50 / p95 / avg alloc | 418.08 ms / 558.32 ms / 34,460,310 B | 65.57 ms / 116.21 ms / 2,675,256 B |
+
+The remaining GET p95 is the first read after the alternating phase, which
+reconciles a changed revision with one full coherent snapshot load. Alternating
+nodes still reload the complete snapshot once per side switch because
+revisions differ; loading only affected documents and a committed
+clustered_typical floor for state mutations remain future work.
+
+## 17. Publication identity retention cleanup (spec 512)
+
+Schema v14 adds `cluster_event_publications_retention (workspace_id,
+recorded_at_ms)`. Regression inserts 1,500 expired identities plus a pending
+identity, verifies the cleanup predicate can use the index (EXPLAIN with
+`enable_seqscan = off`), and prunes 1,500 expired rows in 1,000-row batches
+while protecting the pending identity. This is an integration/plan check, not a
+production volume throughput benchmark.
+
+## 18. COPY staging phase breakdown (spec 513)
+
+Debug large (1,000p/50,000b) temporary instrumentation (removed after the run):
+
+| Phase | Fixture seed | Full replacement |
+| --- | ---: | ---: |
+| Temporary table DDL | 4.1 ms | 4.5 ms |
+| Pages COPY | 30.5 ms | 43.2 ms |
+| Blocks serialize + COPY | 3,488.0 ms | 3,323.8 ms |
+| Upsert pages | 18.6 ms | 4.4 ms |
+| Upsert blocks | 958.0 ms | 122.5 ms |
+| Delete pages / blocks | 29.3 ms | 29.3 ms |
+| Total in `write_all_pages` | 4,528.5 ms | 3,523.0 ms |
+
+Block serialization + COPY is ~94% of full-scope replacement; allocation win
+is kept. Cached/binary serialization is the future optimization path.
+
+## 19. CRDT long-lived workload matrix (spec 514)
+
+`ION_OF_NOTES_PERF=1 cargo test --locked --no-default-features --test perf
+perf_crdt_long_lived_workload_matrix -- --exact --nocapture` (debug Windows
+x86_64, 2026-12-27) records: 16 alternating edits/replacements on a 20-block page
+state 15,486 -> 17,418 B, replacement p50 4.41 ms/p95 5.25 ms, allocation
+316,891 -> 420,861 B; returning client 3,357 B diff/1.0 ms; four simultaneous
+clients 1.1 ms/344,733 B; nested 32x2 blocks + 48 properties state 80,689 B
+(sync 16.7 ms, reseed 20.4 ms); deleted block history 17,418 -> 6,946 B.
+Compaction remains a separate protocol decision.

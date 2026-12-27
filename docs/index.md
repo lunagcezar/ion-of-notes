@@ -16,18 +16,18 @@ toolchain, release evidence and spec history stay here.
 | -------- | ------------------ |
 | New contributor | `README.md` → `docs/architecture.md` → `docs/contributor-guide.md` → `docs/testing.md` → `docs/glossary.md` |
 | Studying the codebase | `README.md` → `docs/technical-study-guide.md` → `docs/architecture.md` → the linked tests and specs |
-| Agent starting a task | `AGENTS.md` → `spec/README.md` → `docs/backlog.md` → `docs/architecture.md` → the relevant spec → [review ledger](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12) |
+| Agent starting a task | `AGENTS.md` → `spec/README.md` → `docs/backlog.md` → `docs/architecture.md` → the relevant spec → [current open findings](review-response.md#current-open-findings) |
 | Working on the server/API | `docs/api-contract.md` → `docs/security-hardening.md` → `docs/authorization.md` → `docs/public-api-analysis.md` → `docs/api-observations.md` → `docs/clean-room.md` → ADR-003/ADR-006/ADR-007/ADR-008/ADR-009/ADR-010/ADR-011/ADR-012/ADR-013/ADR-014/ADR-015/ADR-016 |
 | Reviewing a security finding | `docs/review-response.md` → `docs/security-hardening.md` → `docs/authorization.md` → the relevant spec |
 | Deploying the server | `docs/deployment.md` → `compose.yml` → `Dockerfile` → `spec-050`/`spec-051` |
-| Reviewing quality | [Open findings](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12) → `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
+| Reviewing quality | [Current open findings](review-response.md#current-open-findings) → `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
 | Working on visuals | `docs/ui-guidelines.md` → the relevant spec; review the pictures supplied with the task prompt |
 
 ## Current status (2026-12-21)
 
-- **Specs:** `spec-001` .. `spec-504` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-523` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
-  Spec 456 reconciles the guides and [review ledger](review-response.md#twelfth-review).
+  Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
   with authoritative persisted cluster CRDT generations and missing-origin
   replay convergence regressions. Spec 462 reports webhook retry persistence
@@ -71,7 +71,17 @@ toolchain, release evidence and spec history stay here.
   rolling rehearsal with actively blocked old-schema writes. Specs 503-504 add
   PostgreSQL COPY snapshot staging/server-side row diff, borrowed block JSON
   projections, batched block upserts, a corrected CRDT benchmark fixture and
-  delta-only CRDT authoritative replacement.
+  delta-only CRDT authoritative replacement. Specs 505-523 address the
+  fifteenth review: execution-time ownership expiry and post-commit validation,
+  schema v12 publication timestamp default/repair, schema v13 event-insert
+  identity trigger, cursor-ahead reset, clustered request benchmark and
+  revision-aware coherent projection reuse, schema v14 retention index and
+  batched cleanup, COPY staging breakdown, long-lived CRDT measurements,
+  subscription error propagation, shared ownership helpers, serialization
+  equivalence, process-shaped publication rehearsal, contention matrix, skills,
+  study guide and compatibility boundaries. Last recorded Docker rolling
+  rehearsal remains schema 6→11; schema 12-14 migration shapes are integration
+  verified.
   Specs 347-455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
@@ -274,17 +284,13 @@ flowchart TD
 
 See the [specification index](../spec/README.md) for implementation status and
 the [fourteenth review](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12)
-for current residual risks. Specs 485-504 cover schema v9/v10/v11 publication
-identity recovery/retention and collaboration snapshot hashing, coherent
-startup, same-lease revision fencing, post-lock lease/worker time, full
-acquisition deadlines, deterministic remote/subscription tests, scoped
-page/block and copy-on-write structural persistence, amplification and CRDT
-encoding/hydration benchmarks, modularized PostgreSQL adapters, dynamic rolling
-migration labels/rehearsal with blocked-write rollback, extended skills and the
-fourteenth-review ledger. Specs 499-504 add copy-on-write structural page
-persistence, collaboration snapshot hash caching (schema v11), modularized
-PostgreSQL adapters, measured CRDT generation/hydration and amplification
-matrices, blocked-write rolling replacement, PostgreSQL COPY snapshot
-staging and delta-only CRDT replacement. Physical Android device
-lifecycle/accessibility checks are the only remaining documented verification
-follow-up.
+for current residual risks. Specs 485-523 cover schema v9-v14 publication
+identity recovery/retention, timestamps, triggers, indexes, revision markers
+and collaboration snapshot hashing; ownership expiry after delayed writes;
+coherent startup; same-lease fencing; scoped/structural/COPY persistence; CRDT
+delta replacement and long-lived measurements; cursor-ahead recovery; clustered
+request benchmarks and projection reuse; and the review/documentation/skill
+ledgers. Explicit residuals remain in [current open findings](review-response.md#current-open-findings),
+including alternating-node snapshot reconciliation, full-scope COPY
+serialization, CRDT generation copy/compaction, an updated Docker rolling
+rehearsal for schema 12-14, and physical Android device checks.

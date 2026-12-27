@@ -1,28 +1,32 @@
 # Backlog - ordered follow-ups
 
 For current follow-ups see the
-[review ledger](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12).
-All fourteenth-review findings are fixed or measured with residual scope
-recorded in the ledger. Specs 485-504 cover legacy/mixed publication identity
-recovery (schema v9), coherent two-phase startup snapshots, same-lease
-expected-revision locking, post-lock lease/worker database time,
-deadline-bounded acquisition including row locks/connection creation, explicit
-departure clock/diagnostics, deterministic subscription reset tests, scoped
-page/block plus copy-on-write structural page-diff PostgreSQL writes,
-amplification benchmarks, bounded pending-aware identity retention with startup
-sweep (schema v10, ADR-026), collaboration snapshot hash caching (schema v11),
-modularized PostgreSQL adapters, dynamic rolling migration labels and
-publication/blocked-write rehearsal, extended skills and the fourteenth-review
-ledger. Specs 503-504 close the PostgreSQL snapshot-staging and CRDT
-generation-delta follow-ups: bulk COPY staging with server-side row diff,
-borrowed block JSON projection, batched block upserts, corrected CRDT matrix
-fixture and delta-only generation replacement. The only remaining documented
-verification item is physical Android device/IME/accessibility testing (out
-of scope here). Production multi-node shared adapters, the two-container
-rehearsal and the rolling migration rehearsal (schema 6→11, 2026-12-22) are
-complete (specs 472-504; see the [multi-node guide](multi-node.md)). Proposed
-numbers from reviews are provisional. Check the
-[spec index](../spec/README.md) before allocating a number.
+[current open findings](review-response.md#current-open-findings).
+
+Specs 505-523 address the fifteenth deep code review: execution-time and
+post-commit workspace/worker ownership lifetime (505-506, 516, 519), schema v12
+publication timestamp defaults/repair and schema v13 legacy identity trigger
+(507-508, 518), schema v14 retention index and batched pending-safe cleanup
+(512), cursor-ahead reset (509), complete clustered request benchmarks and
+revision-aware coherent projection reuse (510-511), COPY staging phase
+breakdown (513), long-lived CRDT workload measurements (514), explicit
+subscription initialization errors (515), borrowed serialization equivalence
+(517), and the review ledger, skills, study guide and compatibility windows
+(520-523).
+
+Explicit residual scope is tracked in
+[current open findings](review-response.md#current-open-findings): alternating
+nodes still reload the complete coherent snapshot on revision change; full
+explicit staging still serializes desired blocks; single-generation CRDT copy
+and history compaction remain measured future work; the last recorded Docker
+rolling migration rehearsal is schema 6→11 (schema 12-14 are integration
+migration-shape verified but await a full Docker rehearsal); physical Android
+device/IME/accessibility checks require hardware. Production multi-node
+adapters, the two-container rehearsal and the recorded rolling migration
+(schema 6→11, 2026-12-22) passed (specs 472-501; see the
+[multi-node guide](multi-node.md)). Proposed numbers from reviews are
+provisional. Check the [spec index](../spec/README.md) before allocating a
+number.
 
 This file records work that is **planned but not started**. Each item becomes a
 numbered spec in `spec/` before implementation; the spec owns the Given/When/Then

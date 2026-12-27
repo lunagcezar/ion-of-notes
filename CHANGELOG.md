@@ -6,6 +6,14 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 523. Document mixed-version compatibility windows and verification boundaries across ADR-026, deployment and multi-node guides; distinguish recorded schema 6→11 Docker rehearsal from schema 12-14 integration verification.
+
+- Spec 522. Add technical study guide chapter on ownership timing after blocking writes, schema defaults/triggers, cursor discontinuities, projection reuse and end-to-end measurement.
+
+- Spec 521. Extend distributed-correctness, performance and deep-review skills with fifteenth-review lessons and reusable reference checklists.
+
+- Spec 520. Record fifteenth-review ledger and stable current-open-findings anchor, reconcile schema v14/specs 505-523 across docs, performance roadmap and module maps, and keep migration repair regression valid through v14.
+
 - Spec 519. Add contention deadline matrix regression verifying timed-out workspace acquisitions preserve released and active ownership rows/tokens, alongside delayed ownership atomicity regressions.
 
 - Spec 518. Add mixed-version interrupted-publication rehearsal across independent PostgreSQL connections, proving trigger identity preserves the pending sequence through event eviction and restart.

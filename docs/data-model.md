@@ -12,9 +12,12 @@ not encode the Yrs operation history or client state vectors. See the
 changing replacement or restart semantics.
 
 `ClusterWriteScope` (`Full`, `MetadataOnly`, `Page(page_id)`,
-`Block { page_id, block_id }`) is a transient port hint, not persisted data;
-it selects the PostgreSQL row scope while the transaction fence and revision
-checks remain identical.
+`Block { page_id, block_id }`, `Pages { changed, removed }`) is a transient
+port hint, not persisted data; it selects the PostgreSQL row scope while the
+transaction fence and revision checks remain identical. `ClusterRevisions`
+exposes lightweight workspace/collaboration versions plus change markers so a
+node can reuse a coherent local projection without loading pages/blocks/history
+(spec 511).
 
 ## Entity: Workspace
 
@@ -464,12 +467,19 @@ horizon (default 7 days) while identities referenced by `cluster_publications`
 are always protected (spec 494, ADR-026). Migration v11 adds `snapshot_sha256` to `collab_versions` (backfilled for
 existing rows) so PostgreSQL validates retained collaboration history by
 metadata + digest instead of transferring/parsing every stored snapshot
-(spec 500). `cluster_workspace_leases` stores the fencing token used by the
+(spec 500). Migration v12 changes `cluster_event_publications.recorded_at_ms`
+to default to PostgreSQL `clock_timestamp()` milliseconds and repairs zero
+rows; migration v13 adds `cluster_event_publication_identity()`/trigger on
+`cluster_events` INSERT so previous-schema writers still register identities;
+migration v14 adds `cluster_event_publications_retention
+(workspace_id, recorded_at_ms)` for batched pending-safe cleanup (specs
+507-508, 512). `cluster_workspace_leases` stores the fencing token used by the
 clustered write transaction; expected workspace and collaboration revision
-rows are locked before validation, and expiry/revision decisions use post-lock
-PostgreSQL clock time. `cluster_worker_leases` retain released rows with empty
-ownership so generations are never reused and claim/renew read database time
-after locking the row (specs 475-478, 485-490, 494). Ordinary clustered
+rows are locked before validation, expiry is calculated in the ownership SQL
+write and revalidated post-commit against authoritative time, and
+`cluster_worker_leases` retain released rows with empty ownership so
+generations are never reused with claim/renew expiry also checked at execution
+and post-commit (specs 475-478, 485-490, 494, 505-506, 516). Ordinary clustered
 page/block edits carry `ClusterWriteScope` so only affected rows are
 read/written, structural edits use copy-on-write page diffs
 (`WorkspaceChanges`) for changed/removed page IDs, and full explicit

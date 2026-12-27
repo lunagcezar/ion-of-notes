@@ -2934,7 +2934,7 @@ fn postgres_old_writer_publication_identity_receives_retention_timestamp_and_rep
         )
         .unwrap();
     client
-        .execute("DELETE FROM schema_migrations WHERE version = 12", &[])
+        .execute("DELETE FROM schema_migrations WHERE version >= 12", &[])
         .unwrap();
     drop(store);
     let repaired_store = PostgresStore::open(&url).unwrap();

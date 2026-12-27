@@ -641,6 +641,18 @@ capabilities) is implemented; the rest are planned.
   diffs rows server-side with byte-compatible borrowed block JSON plus batched
   upserts; spec 504 records CRDT delta-only authoritative replacements and the
   corrected generation/hydration benchmark fixture (specs 503-504).
+  Fifteenth-review work (specs 505-519) guarantees usable workspace/worker
+  ownership after delayed ownership writes with execution-time expiry and
+  post-commit validation, repairs/defaults publication identity timestamps and
+  registers old-writer identities through a database trigger with a retention
+  index and batched cleanup (schema v14), resets cursors ahead of authoritative
+  history, reuses coherent cluster projections via lightweight revision
+  markers, propagates subscription initialization failures and records
+  clustered-request, COPY-staging and long-lived CRDT benchmarks. Specs 520-523
+  keep review/skills/study-guide/compatibility boundaries explicit about
+  residual limitations (alternating-node snapshot reload, full-scope COPY
+  serialization, CRDT generation copy/compaction, schema 12-14 Docker rehearsal
+  not recorded, physical Android checks).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server
