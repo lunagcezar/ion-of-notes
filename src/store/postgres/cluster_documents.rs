@@ -11,7 +11,7 @@ use crate::cluster::{
 };
 use crate::collab::CollabState;
 use crate::model::{Workspace, now_iso};
-use crate::store::{ClusterCrdtChanges, ClusterDocumentStore, ClusterSnapshot};
+use crate::store::{ClusterCrdtChanges, ClusterDocumentStore, ClusterRevisions, ClusterSnapshot};
 use postgres::Transaction;
 use std::io;
 
@@ -93,6 +93,10 @@ impl ClusterDocumentStore for PostgresStore {
 
     fn load_cluster_snapshot(&self) -> io::Result<Option<ClusterSnapshot>> {
         PostgresStore::load_cluster_snapshot(self)
+    }
+
+    fn cluster_revisions(&self) -> io::Result<Option<ClusterRevisions>> {
+        PostgresStore::load_cluster_revisions(self)
     }
 
     fn cluster_mutation_outcome(

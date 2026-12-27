@@ -8,7 +8,7 @@ use super::workspace::{
 };
 use crate::collab::CollabState;
 use crate::model::Workspace;
-use crate::store::{ClusterSnapshot, SnapshotStore};
+use crate::store::{ClusterRevisions, ClusterSnapshot, SnapshotStore};
 use std::io;
 
 impl PostgresStore {
@@ -24,6 +24,53 @@ impl PostgresStore {
         let workspace = read_workspace(&mut transaction)?;
         transaction.commit().map_err(io::Error::other)?;
         Ok(workspace)
+    }
+
+    /// Read only the authoritative workspace/collaboration JSON revisions
+    /// from one repeatable-read statement without loading pages/blocks/history.
+    pub fn load_cluster_revisions(&self) -> io::Result<Option<ClusterRevisions>> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client
+            .build_transaction()
+            .isolation_level(postgres::IsolationLevel::RepeatableRead)
+            .start()
+            .map_err(io::Error::other)?;
+        let row = transaction
+            .query_one(
+                "SELECT
+                    (SELECT (json::jsonb->>'version')::bigint FROM workspace_meta WHERE id = 1),
+                    (SELECT updated_at || ':' || xmin::text
+                     FROM workspace_meta WHERE id = 1),
+                    (SELECT (json::jsonb->>'version')::bigint FROM collab WHERE id = 1),
+                    (SELECT updated_at || ':' || xmin::text
+                     FROM collab WHERE id = 1)",
+                &[],
+            )
+            .map_err(io::Error::other)?;
+        transaction.commit().map_err(io::Error::other)?;
+        let workspace: Option<i64> = row.get(0);
+        let workspace_marker: Option<String> = row.get(1);
+        let collaboration: Option<i64> = row.get(2);
+        let collaboration_marker: Option<String> = row.get(3);
+        match (
+            workspace,
+            workspace_marker,
+            collaboration,
+            collaboration_marker,
+        ) {
+            (
+                Some(workspace),
+                Some(workspace_marker),
+                Some(collaboration),
+                Some(collaboration_marker),
+            ) => Ok(Some(ClusterRevisions {
+                workspace: u64::try_from(workspace).unwrap_or(0),
+                collaboration: u64::try_from(collaboration).unwrap_or(0),
+                workspace_marker,
+                collaboration_marker,
+            })),
+            _ => Ok(None),
+        }
     }
 
     /// Load workspace and collaboration state from one committed snapshot.

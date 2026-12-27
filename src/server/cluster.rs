@@ -7,6 +7,7 @@ use crate::cluster::{
     ClusterDocument, ClusterEvent, ClusterEventProgress, ClusterFailure, ClusterMutationIdentity,
     ClusterWiring, WorkspaceLease,
 };
+use crate::lock::LockExt;
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +22,80 @@ impl WorkspaceServer {
         self.cluster = Some(cluster);
         self.cluster_consumer = EventConsumer::default();
         self.cluster_pending = PublicationQueue::default();
+        self.forget_cluster_projection();
+    }
+
+    pub(super) fn remember_cluster_projection_from_store(&self) {
+        let Some(store) = &self.persistence.cluster_documents else {
+            self.forget_cluster_projection();
+            return;
+        };
+        let revisions = store.cluster_revisions().ok().flatten();
+        let Some(revisions) = revisions else {
+            self.forget_cluster_projection();
+            return;
+        };
+        if revisions.workspace == self.workspace.version
+            && revisions.collaboration == self.collab.version
+        {
+            *self.runtime.cluster_projection.lock_or_log() = Some(revisions);
+        } else {
+            self.forget_cluster_projection();
+        }
+    }
+
+    pub(super) fn remember_cluster_projection_after_write(
+        &self,
+        workspace_version: u64,
+        collaboration_version: u64,
+    ) {
+        let Some(store) = &self.persistence.cluster_documents else {
+            self.forget_cluster_projection();
+            return;
+        };
+        match store.cluster_revisions() {
+            Ok(Some(revisions))
+                if revisions.workspace == workspace_version
+                    && revisions.collaboration == collaboration_version =>
+            {
+                *self.runtime.cluster_projection.lock_or_log() = Some(revisions);
+            }
+            _ => self.forget_cluster_projection(),
+        }
+    }
+
+    pub(super) fn forget_cluster_projection(&self) {
+        *self.runtime.cluster_projection.lock_or_log() = None;
+    }
+
+    fn cluster_projection_is_current(&self) -> Result<bool, ClusterFailure> {
+        let Some(store) = &self.persistence.cluster_documents else {
+            return Ok(false);
+        };
+        let Some(revisions) =
+            store
+                .cluster_revisions()
+                .map_err(|source| ClusterFailure::StateUnavailable {
+                    document: ClusterDocument::Workspace,
+                    source: Some(source),
+                })?
+        else {
+            return Ok(false);
+        };
+        let cached = self.runtime.cluster_projection.lock_or_log().clone();
+        Ok(cached.as_ref() == Some(&revisions)
+            && self.workspace.version == revisions.workspace
+            && self.collab.version == revisions.collaboration)
+    }
+
+    /// Reuse the local projection when authoritative revisions match the last
+    /// coherent load/write; otherwise load one complete committed snapshot.
+    pub(super) fn ensure_cluster_projection_current(&mut self) -> Result<(), ClusterFailure> {
+        if self.cluster_projection_is_current()? {
+            Ok(())
+        } else {
+            self.sync_cluster_state()
+        }
     }
 
     /// Number of cluster events queued after a failed publication attempt.
@@ -96,6 +171,7 @@ impl WorkspaceServer {
         if self.persistence.cluster_documents.is_none() || self.persistence.async_writer.is_some() {
             return Err(ClusterFailure::InvalidDocumentStore);
         }
+        self.forget_cluster_projection();
         if let Some(store) = &self.persistence.cluster_documents
             && let Some(snapshot) = store.load_cluster_snapshot().map_err(|source| {
                 ClusterFailure::StateUnavailable {
@@ -107,6 +183,7 @@ impl WorkspaceServer {
             self.workspace = snapshot.workspace;
             self.collab = snapshot.collaboration;
             self.remember_persisted_workspace();
+            self.remember_cluster_projection_from_store();
             self.publish_snapshot();
             return Ok(());
         }
@@ -121,6 +198,7 @@ impl WorkspaceServer {
         self.workspace = workspace;
         self.collab = collab;
         self.remember_persisted_workspace();
+        self.remember_cluster_projection_from_store();
         self.publish_snapshot();
         Ok(())
     }
@@ -130,7 +208,7 @@ impl WorkspaceServer {
         cluster: &ClusterWiring,
         lease: &WorkspaceLease,
     ) -> Result<(), ClusterFailure> {
-        self.sync_cluster_state()?;
+        self.ensure_cluster_projection_current()?;
         let durable = self.workspace.version;
         let mirrored = lease.revision();
         if durable < mirrored {
@@ -210,7 +288,7 @@ impl WorkspaceServer {
                 reseeds,
             } if node_id != local_node => {
                 let mut applied = self.apply_remote_reseeds(sequence, &reseeds);
-                self.sync_cluster_state()?;
+                self.ensure_cluster_projection_current()?;
                 match self.refresh_cluster_crdt_documents() {
                     Ok(stored) => {
                         for page_id in &stored {
@@ -275,7 +353,7 @@ impl WorkspaceServer {
                 self.realtime.publish_change(change);
             }
             ClusterEvent::Change { node_id, change } if node_id != local_node => {
-                self.sync_cluster_state()?;
+                self.ensure_cluster_projection_current()?;
                 match self.refresh_cluster_crdt_documents() {
                     Ok(stored) if stored.contains(&change.page_id) => {}
                     Ok(_) => {
@@ -337,7 +415,7 @@ impl WorkspaceServer {
                 self.realtime.leave(&session_id);
             }
             ClusterEvent::AccessChanged { node_id, .. } if node_id != local_node => {
-                self.sync_cluster_state()?;
+                self.ensure_cluster_projection_current()?;
                 self.clear_session_caches();
             }
             ClusterEvent::AuthChanged { node_id, .. } if node_id != local_node => {

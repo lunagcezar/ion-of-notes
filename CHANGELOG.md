@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 511. Add lightweight authoritative revision/marker checks and reuse coherent cluster projections across requests, reads, events and successful writes, with snapshot-load accounting and revocation regressions; typical sequential/read/CRDT request latency and allocation drop ~6-14x.
+
 - Spec 510. Add opt-in complete clustered request-path benchmark matrix covering sequential/alternating REST edits, reads and CRDT updates with baseline latency/allocation evidence.
 
 - Spec 509. Require explicit reset for event cursors ahead of authoritative history in PostgreSQL/in-memory buses and subscriptions, and add ahead progress classification.

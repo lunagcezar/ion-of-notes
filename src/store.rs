@@ -239,6 +239,18 @@ impl ClusterCrdtChanges {
     }
 }
 
+/// Authoritative document revisions and row identities read cheaply without
+/// loading documents. Markers change on every committed rewrite even when a
+/// logical document version counter (for example collaboration membership
+/// shares) stays unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterRevisions {
+    pub workspace: u64,
+    pub collaboration: u64,
+    pub workspace_marker: String,
+    pub collaboration_marker: String,
+}
+
 /// Workspace and collaboration state loaded from one committed snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterSnapshot {
@@ -344,6 +356,13 @@ pub trait ClusterDocumentStore: SnapshotStore {
 
     /// Load workspace and collaboration state through one consistent snapshot.
     fn load_cluster_snapshot(&self) -> io::Result<Option<ClusterSnapshot>> {
+        Ok(None)
+    }
+
+    /// Read only the authoritative workspace and collaboration revisions from
+    /// one consistent lightweight query. Adapters that cannot answer without a
+    /// full snapshot return `None`, preserving the full-load fallback.
+    fn cluster_revisions(&self) -> io::Result<Option<ClusterRevisions>> {
         Ok(None)
     }
 

@@ -476,6 +476,12 @@ impl WorkspaceServer {
         if let Some(workspace) = workspace {
             *self.runtime.persisted_workspace.lock_or_log() = Some(workspace.clone());
         }
+        self.remember_cluster_projection_after_write(
+            workspace
+                .map(|workspace| workspace.version)
+                .unwrap_or(self.workspace.version),
+            collab.version,
+        );
         self.update_cluster_write_expected(workspace, collab.version);
         if let Err(error) = self.flush_cluster_publications() {
             tracing::warn!(%error, publication = %record.id, "cluster publication remains pending");
@@ -623,6 +629,7 @@ impl WorkspaceServer {
     /// can read them back. This keeps the in-memory state from drifting ahead
     /// of the store.
     pub(super) fn reload_after_failure(&mut self) {
+        self.forget_cluster_projection();
         if let Ok(Some(workspace)) = self.persistence.workspace_store.load() {
             self.workspace = workspace;
             self.remember_persisted_workspace();

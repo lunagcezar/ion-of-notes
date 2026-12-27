@@ -368,7 +368,7 @@ fn read_snapshot(
     let (connection, snapshot) = {
         let mut guard = server.lock_or_log();
         if guard.has_cluster() {
-            if let Err(error) = guard.sync_cluster_state() {
+            if let Err(error) = guard.ensure_cluster_projection_current() {
                 return Some(service_unavailable(&error.to_string()));
             }
             if let Err(error) = guard.require_current_cluster_events() {
@@ -445,7 +445,7 @@ async fn snapshot_v2_read(state: &AppState, request: &ApiRequest) -> Option<ApiR
         let mut guard = server.lock_or_log();
         if guard.has_cluster() {
             let cluster_error = guard
-                .sync_cluster_state()
+                .ensure_cluster_projection_current()
                 .and_then(|()| guard.require_current_cluster_events())
                 .err();
             if let Some(error) = cluster_error {

@@ -1271,6 +1271,54 @@ impl ClusterDocumentStore for SqliteStore {
         })
     }
 
+    fn cluster_revisions(&self) -> io::Result<Option<crate::store::ClusterRevisions>> {
+        let rows: Option<((String, String), (String, String))> =
+            self.with_connection(|connection| {
+                let workspace_row: Option<(String, String)> = connection
+                    .query_row(
+                        "SELECT json, updated_at FROM workspace_meta WHERE id = 1",
+                        [],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?;
+                let collab_row: Option<(String, String)> = connection
+                    .query_row(
+                        "SELECT json, updated_at FROM collab WHERE id = 1",
+                        [],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?;
+                Ok(workspace_row.zip(collab_row))
+            })?;
+        let Some(((workspace_json, workspace_updated), (collab_json, collab_updated))) = rows
+        else {
+            return Ok(None);
+        };
+        fn hash_json(json: &str) -> u64 {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            json.hash(&mut hasher);
+            hasher.finish()
+        }
+        let parse = |json: &str| -> io::Result<(u64, String)> {
+            let value: serde_json::Value = serde_json::from_str(json)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            let version = value
+                .get("version")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0);
+            Ok((version, format!("{}:{:x}", json.len(), hash_json(json))))
+        };
+        let (workspace, workspace_hash) = parse(&workspace_json)?;
+        let (collaboration, collaboration_hash) = parse(&collab_json)?;
+        Ok(Some(crate::store::ClusterRevisions {
+            workspace,
+            collaboration,
+            workspace_marker: format!("{workspace_updated}:{workspace_hash}"),
+            collaboration_marker: format!("{collab_updated}:{collaboration_hash}"),
+        }))
+    }
+
     fn cluster_crdt_documents(&self, workspace_id: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
         self.with_connection(|connection| {
             let mut statement = connection.prepare(

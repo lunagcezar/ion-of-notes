@@ -24,8 +24,8 @@ use ion_of_notes::server::{
     ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport, WorkspaceServer,
 };
 use ion_of_notes::store::{
-    ClusterCrdtChanges, ClusterDocumentStore, CollabStore, SnapshotStore, SqliteStore,
-    WorkspaceStore,
+    ClusterCrdtChanges, ClusterDocumentStore, ClusterRevisions, ClusterSnapshot, CollabStore,
+    SnapshotStore, SqliteStore, WorkspaceStore,
 };
 use std::collections::BTreeMap;
 use std::io;
@@ -47,6 +47,8 @@ struct SharedStore {
     fail_after_commit: Arc<AtomicBool>,
     outcomes: Arc<Mutex<Vec<(String, ClusterMutationOutcome)>>>,
     crdt: Arc<Mutex<StoredCrdtDocuments>>,
+    snapshot_loads: Arc<std::sync::atomic::AtomicUsize>,
+    revision_epoch: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl SharedStore {
@@ -59,12 +61,19 @@ impl SharedStore {
     }
 }
 
+impl SharedStore {
+    fn bump_revision_epoch(&self) {
+        self.revision_epoch.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 impl WorkspaceStore for SharedStore {
     fn persist(&self, workspace: &Workspace) -> io::Result<()> {
         *self
             .workspace
             .lock()
             .map_err(|_| io::Error::other("shared workspace poisoned"))? = Some(workspace.clone());
+        self.bump_revision_epoch();
         Ok(())
     }
 
@@ -83,6 +92,7 @@ impl CollabStore for SharedStore {
             .collab
             .lock()
             .map_err(|_| io::Error::other("shared collab poisoned"))? = Some(state.clone());
+        self.bump_revision_epoch();
         Ok(())
     }
 
@@ -104,11 +114,58 @@ impl SnapshotStore for SharedStore {
         let mut stored_collab = self.collab.lock().unwrap();
         *stored_workspace = Some(workspace.clone());
         *stored_collab = Some(collab.clone());
+        drop(stored_workspace);
+        drop(stored_collab);
+        self.bump_revision_epoch();
         Ok(())
     }
 }
 
 impl ClusterDocumentStore for SharedStore {
+    fn load_cluster_snapshot(&self) -> io::Result<Option<ClusterSnapshot>> {
+        self.snapshot_loads.fetch_add(1, Ordering::SeqCst);
+        let workspace = self
+            .workspace
+            .lock()
+            .map_err(|_| io::Error::other("shared workspace poisoned"))?
+            .clone();
+        let collaboration = self
+            .collab
+            .lock()
+            .map_err(|_| io::Error::other("shared collab poisoned"))?
+            .clone();
+        Ok(workspace
+            .zip(collaboration)
+            .map(|(workspace, collaboration)| ClusterSnapshot {
+                workspace,
+                collaboration,
+            }))
+    }
+
+    fn cluster_revisions(&self) -> io::Result<Option<ClusterRevisions>> {
+        let workspace = self
+            .workspace
+            .lock()
+            .map_err(|_| io::Error::other("shared workspace poisoned"))?
+            .as_ref()
+            .map(|workspace| workspace.version);
+        let collaboration = self
+            .collab
+            .lock()
+            .map_err(|_| io::Error::other("shared collab poisoned"))?
+            .as_ref()
+            .map(|collab| collab.version);
+        let epoch = self.revision_epoch.load(Ordering::SeqCst);
+        Ok(workspace
+            .zip(collaboration)
+            .map(|(workspace, collaboration)| ClusterRevisions {
+                workspace,
+                collaboration,
+                workspace_marker: format!("shared:{epoch}"),
+                collaboration_marker: format!("shared:{epoch}"),
+            }))
+    }
+
     fn persist_cluster_documents(
         &self,
         workspace_id: &str,
@@ -157,6 +214,7 @@ impl ClusterDocumentStore for SharedStore {
             .entry(workspace_id.into())
             .or_default()
             .push(record.clone());
+        self.bump_revision_epoch();
         if self.fail_after_commit.swap(false, Ordering::SeqCst) {
             return Err(io::Error::other(
                 "simulated lost transaction acknowledgment",
@@ -503,6 +561,126 @@ impl ClusterEventBus for ToggleEventBus {
     ) -> io::Result<tokio::sync::broadcast::Receiver<ClusterSubscriptionEvent>> {
         self.inner.subscribe(workspace_id)
     }
+}
+
+#[test]
+fn clustered_requests_reuse_coherent_projection_until_revisions_change() {
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let token = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    let after_login = fixture.store.snapshot_loads.load(Ordering::SeqCst);
+
+    // Repeated reads and writes on one node reuse the coherent projection.
+    for _ in 0..3 {
+        assert_eq!(
+            node_a
+                .handle(&v1(&token, Method::Get, "/api/pages", None))
+                .status,
+            200
+        );
+    }
+    assert_eq!(
+        fixture.store.snapshot_loads.load(Ordering::SeqCst),
+        after_login
+    );
+
+    let page_id = "p-start".to_string();
+    for index in 0..3 {
+        let read = node_a.handle(&v1(
+            &token,
+            Method::Get,
+            &format!("/api/pages/{page_id}"),
+            None,
+        ));
+        assert_eq!(read.status, 200);
+        let mut page: Page = response_data(&read);
+        page.title = format!("Local reuse {index}");
+        let patch = node_a.handle(&v1(
+            &token,
+            Method::Patch,
+            &format!("/api/pages/{page_id}"),
+            Some(serde_json::to_string(&page).unwrap()),
+        ));
+        assert_eq!(patch.status, 200, "{}", patch.body);
+    }
+    assert_eq!(
+        fixture.store.snapshot_loads.load(Ordering::SeqCst),
+        after_login,
+        "same-node reads/writes must not reload the full snapshot"
+    );
+
+    // Another node loads the authoritative state once, then also reuses it.
+    let before_b = fixture.store.snapshot_loads.load(Ordering::SeqCst);
+    assert_eq!(
+        node_b
+            .handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+    assert_eq!(
+        fixture.store.snapshot_loads.load(Ordering::SeqCst),
+        before_b + 1
+    );
+    assert_eq!(
+        node_b
+            .handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+    assert_eq!(
+        fixture.store.snapshot_loads.load(Ordering::SeqCst),
+        before_b + 1
+    );
+
+    // Node B changes a page; node A must detect the revision change once and
+    // observe the authoritative title, then reuse that projection.
+    let read = node_b.handle(&v1(
+        &token,
+        Method::Get,
+        &format!("/api/pages/{page_id}"),
+        None,
+    ));
+    assert_eq!(read.status, 200);
+    let mut page: Page = response_data(&read);
+    page.title = "Changed on node B".into();
+    let patch = node_b.handle(&v1(
+        &token,
+        Method::Patch,
+        &format!("/api/pages/{page_id}"),
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(patch.status, 200, "{}", patch.body);
+    let before_a_reconcile = fixture.store.snapshot_loads.load(Ordering::SeqCst);
+    let read_a = node_a.handle(&v1(
+        &token,
+        Method::Get,
+        &format!("/api/pages/{page_id}"),
+        None,
+    ));
+    assert_eq!(read_a.status, 200);
+    let page_a: Page = response_data(&read_a);
+    assert_eq!(page_a.title, "Changed on node B");
+    assert_eq!(
+        fixture.store.snapshot_loads.load(Ordering::SeqCst),
+        before_a_reconcile + 1,
+        "revision change must reload the full snapshot once"
+    );
+    let read_a_again = node_a.handle(&v1(
+        &token,
+        Method::Get,
+        &format!("/api/pages/{page_id}"),
+        None,
+    ));
+    assert_eq!(
+        response_data::<Page>(&read_a_again).title,
+        "Changed on node B"
+    );
+    assert_eq!(
+        fixture.store.snapshot_loads.load(Ordering::SeqCst),
+        before_a_reconcile + 1,
+        "reconciled projection must be reused"
+    );
 }
 
 #[test]

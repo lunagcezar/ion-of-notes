@@ -569,6 +569,7 @@ reports so a build is not mistaken for a verified runtime):
 | [508](spec-508-late-legacy-publication-identity.md) | Preserve late legacy publication identities across event eviction | implemented | Schema v13 event-insert trigger registering identities, pending sequence survives eviction, legacy migration tests updated |
 | [509](spec-509-event-cursor-ahead-recovery.md) | Explicit recovery for event cursors ahead of authoritative history | implemented | Ahead-cursor reset in PostgreSQL/in-memory resume, subscription reset+delivery, Ahead progress classification |
 | [510](spec-510-clustered-request-benchmark.md) | Complete clustered request-path benchmark matrix | implemented | Opt-in REST sequential/alternating/read and CRDT request latency/allocation matrix with baseline evidence |
+| [511](spec-511-revision-aware-projection-reuse.md) | Revision-aware coherent cluster projection reuse | implemented | Lightweight revision/markers, cached coherent projection reuse across requests/reads/events/writes, snapshot-load accounting and benchmark improvement |
 
 ## 3. Work status
 

@@ -35,7 +35,7 @@ pub(super) async fn ws_handler(
         let mut server = server.lock_or_log();
         if server.has_cluster()
             && let Err(error) = server
-                .sync_cluster_state()
+                .ensure_cluster_projection_current()
                 .and_then(|()| server.require_current_cluster_events())
         {
             return Err(plain_error(
@@ -301,7 +301,7 @@ async fn refresh_connection(
         if guard.has_cluster()
             && guard
                 .require_current_cluster_events()
-                .and_then(|()| guard.sync_cluster_state())
+                .and_then(|()| guard.ensure_cluster_projection_current())
                 .is_err()
         {
             return None;
