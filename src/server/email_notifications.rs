@@ -315,7 +315,7 @@ pub(in crate::server) fn configure_email(server: &Arc<Mutex<WorkspaceServer>>) {
                     }
                 };
                 match delivery {
-                    Ok(Some(delivery)) => {
+                    Ok(Some(mut delivery)) => {
                         let count = delivery.updated_pages;
                         let pages = if count == 1 { "page was" } else { "pages were" };
                         let (subject, scope) = if delivery.page_updates {
@@ -342,7 +342,7 @@ pub(in crate::server) fn configure_email(server: &Arc<Mutex<WorkspaceServer>>) {
                             .unwrap_or(0);
                         let current = match server
                             .lock_or_log()
-                            .renew_digest_delivery(&delivery, now_ms)
+                            .renew_digest_delivery(&mut delivery, now_ms)
                         {
                             Ok(current) => current,
                             Err(error) => {

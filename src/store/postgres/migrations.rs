@@ -94,7 +94,7 @@ pub(super) fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 14i32;
+    let latest = 15i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -432,6 +432,24 @@ pub(super) fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
                 "INSERT INTO schema_migrations (version, description, applied_at)
                  VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
                 &[&14i32, &"publication identity retention index", &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 15 {
+        // Old writers omit this column and receive the default; new writers
+        // advance it on every renewal so cleanup identifies the exact
+        // operation within a generation (spec 539 / R17-01).
+        transaction
+            .batch_execute(
+                "ALTER TABLE cluster_worker_leases
+                    ADD COLUMN IF NOT EXISTS renewal_revision BIGINT NOT NULL DEFAULT 0",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[&15i32, &"worker renewal operation identity", &now_iso()],
             )
             .map_err(io::Error::other)?;
     }

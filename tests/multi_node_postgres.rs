@@ -662,8 +662,9 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
              DROP TRIGGER IF EXISTS cluster_event_publication_identity ON cluster_events;
              DROP FUNCTION IF EXISTS cluster_event_publication_identity();
              ALTER TABLE cluster_content_objects DROP COLUMN IF EXISTS size_bytes;
+             ALTER TABLE cluster_worker_leases DROP COLUMN IF EXISTS renewal_revision;
              DROP TABLE IF EXISTS cluster_event_publications;
-             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10, 11, 12, 13, 14)",
+             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10, 11, 12, 13, 14, 15)",
         )
         .unwrap();
     client
@@ -680,7 +681,17 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 14);
+    assert_eq!(version, 15);
+    let renewal_column: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM information_schema.columns
+             WHERE table_name = 'cluster_worker_leases'
+               AND column_name = 'renewal_revision'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(renewal_column, 1);
     let identities: i64 = client
         .query_one(
             "SELECT COUNT(*) FROM information_schema.tables
@@ -2778,12 +2789,13 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .batch_execute(
             "DROP TRIGGER IF EXISTS cluster_event_publication_identity ON cluster_events;
              DROP FUNCTION IF EXISTS cluster_event_publication_identity();
+             ALTER TABLE cluster_worker_leases DROP COLUMN IF EXISTS renewal_revision;
              DROP TABLE cluster_event_publications",
         )
         .unwrap();
     client
         .execute(
-            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10, 11, 12, 13, 14)",
+            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10, 11, 12, 13, 14, 15)",
             &[],
         )
         .unwrap();
@@ -2817,7 +2829,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 14);
+    assert_eq!(version, 15);
     let mapped: i64 = client
         .query_one(
             "SELECT seq FROM cluster_event_publications
@@ -4394,6 +4406,75 @@ fn postgres_lease_acquisition_bounds_row_lock_waits_to_deadline() {
         .commit_lease(&lease, 0)
         .expect("acquisition after contention must return a usable lease");
     drop(lease);
+}
+
+#[test]
+fn postgres_worker_renewal_advances_operation_identity_and_old_release_is_inert() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store);
+    let claimed = adapters
+        .claim("job-renewal-identity", "worker-a", 0, 5_000)
+        .unwrap()
+        .expect("claim");
+    assert_eq!(claimed.renewal_revision, 0);
+    let first = adapters
+        .renew(&claimed, 0, 5_000)
+        .unwrap()
+        .expect("first renewal");
+    assert_eq!(first.generation, claimed.generation);
+    assert_eq!(first.renewal_revision, 1);
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let stored_revision: i64 = client
+        .query_one(
+            "SELECT renewal_revision FROM cluster_worker_leases WHERE job_id = $1",
+            &[&"job-renewal-identity"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(stored_revision, 1);
+
+    // Renewing again from either the original or the previous representation
+    // advances the operation identity monotonically within one generation.
+    let second = adapters
+        .renew(&claimed, 0, 5_000)
+        .unwrap()
+        .expect("second renewal");
+    assert_eq!(second.renewal_revision, 2);
+    assert_eq!(second.generation, claimed.generation);
+
+    // Older lease representations cannot release the newer renewal.
+    adapters.release(&claimed).unwrap();
+    assert_eq!(
+        adapters
+            .owner("job-renewal-identity", 0)
+            .unwrap()
+            .as_deref(),
+        Some("worker-a")
+    );
+    adapters.release(&first).unwrap();
+    assert_eq!(
+        adapters
+            .owner("job-renewal-identity", 0)
+            .unwrap()
+            .as_deref(),
+        Some("worker-a")
+    );
+    adapters.release(&second).unwrap();
+    assert!(adapters.owner("job-renewal-identity", 0).unwrap().is_none());
+
+    // A new ownership generation starts at renewal revision zero.
+    let reclaimed = adapters
+        .claim("job-renewal-identity", "worker-b", 0, 5_000)
+        .unwrap()
+        .expect("reclaim");
+    assert!(reclaimed.generation > claimed.generation);
+    assert_eq!(reclaimed.renewal_revision, 0);
+    adapters.release(&reclaimed).unwrap();
+    client.batch_execute(TRUNCATE).unwrap();
 }
 
 #[test]

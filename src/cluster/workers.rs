@@ -10,6 +10,10 @@ pub struct JobLease {
     pub job_id: String,
     pub owner: String,
     pub generation: u64,
+    /// Monotonic identity of the exact ownership operation within a generation.
+    /// Successive renewals advance it so delayed cleanup/release cannot affect
+    /// a newer successful renewal (spec 539 / R17-01).
+    pub renewal_revision: u64,
     pub expires_at_ms: u64,
 }
 
@@ -17,6 +21,7 @@ pub struct JobLease {
 struct JobState {
     owner: String,
     generation: u64,
+    renewal_revision: u64,
     expires_at_ms: u64,
 }
 
@@ -112,6 +117,7 @@ impl WorkerCoordinator for InMemoryWorkerCoordinator {
             JobState {
                 owner: owner.to_string(),
                 generation,
+                renewal_revision: 0,
                 expires_at_ms,
             },
         );
@@ -119,6 +125,7 @@ impl WorkerCoordinator for InMemoryWorkerCoordinator {
             job_id: job_id.to_string(),
             owner: owner.to_string(),
             generation,
+            renewal_revision: 0,
             expires_at_ms,
         }))
     }
@@ -144,7 +151,9 @@ impl WorkerCoordinator for InMemoryWorkerCoordinator {
             return Ok(None);
         }
         current.expires_at_ms = now_ms.saturating_add(ttl_ms);
+        current.renewal_revision = current.renewal_revision.saturating_add(1);
         Ok(Some(JobLease {
+            renewal_revision: current.renewal_revision,
             expires_at_ms: current.expires_at_ms,
             ..lease.clone()
         }))
@@ -156,7 +165,9 @@ impl WorkerCoordinator for InMemoryWorkerCoordinator {
             .lock()
             .map_err(|_| io::Error::other("worker coordinator poisoned"))?;
         if jobs.get(&lease.job_id).is_some_and(|current| {
-            current.owner == lease.owner && current.generation == lease.generation
+            current.owner == lease.owner
+                && current.generation == lease.generation
+                && current.renewal_revision == lease.renewal_revision
         }) {
             jobs.remove(&lease.job_id);
         }

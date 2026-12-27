@@ -597,6 +597,7 @@ reports so a build is not mistaken for a verified runtime):
 | [536](spec-536-skills-projection-failure-benchmark-lessons.md) | Sixteenth-review lessons in reusable skills | implemented | Distributed/performance/deep-review skills updated for projection provenance, failed-operation isolation, deadline checks and benchmark-equivalence rules |
 | [537](spec-537-study-guide-sixteenth-review.md) | Sixteenth-review study guide chapter | implemented | Chapter 19 lessons and file-map pointers for coherent projections, recovery isolation, bounded cleanup, deadlines and equivalent benchmarks |
 | [538](spec-538-sixteenth-review-ledger-and-operational-evidence.md) | Sixteenth-review ledger, current open findings and schema 6→14 operational evidence | implemented | R16 ledger/current findings, schema 6→14 Docker rehearsal evidence on 2026-12-27 at df73755, reconciled docs and docs completeness test |
+| [539](spec-539-worker-renewal-operation-identity.md) | Worker renewal operation identity | implemented | JobLease renewal_revision, schema v15 column, renewal increment/return, cleanup/release exact identity, digest renewal retention and PostgreSQL regression |
 
 ## 3. Work status
 

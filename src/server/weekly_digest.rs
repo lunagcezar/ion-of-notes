@@ -279,13 +279,17 @@ impl WorkspaceServer {
     /// its result. Non-clustered deliveries are always current.
     pub fn renew_digest_delivery(
         &self,
-        delivery: &DigestDelivery,
+        delivery: &mut DigestDelivery,
         now_ms: u64,
     ) -> io::Result<bool> {
         match &delivery.worker_lease {
-            Some(lease) => self
-                .renew_worker_job(lease, now_ms, DIGEST_LEASE_TTL_MS)
-                .map(|renewed| renewed.is_some()),
+            Some(lease) => match self.renew_worker_job(lease, now_ms, DIGEST_LEASE_TTL_MS)? {
+                Some(renewed) => {
+                    delivery.worker_lease = Some(renewed);
+                    Ok(true)
+                }
+                None => Ok(false),
+            },
             None => Ok(true),
         }
     }

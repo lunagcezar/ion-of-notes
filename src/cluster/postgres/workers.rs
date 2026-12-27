@@ -20,8 +20,14 @@ fn clear_delayed_claim(client: &mut Client, lease: &JobLease) -> io::Result<()> 
         .execute(
             "UPDATE cluster_worker_leases
              SET owner = '', expires_at_ms = 0
-             WHERE job_id = $1 AND owner = $2 AND generation = $3",
-            &[&lease.job_id, &lease.owner, &to_i64(lease.generation)],
+             WHERE job_id = $1 AND owner = $2 AND generation = $3
+               AND renewal_revision = $4",
+            &[
+                &lease.job_id,
+                &lease.owner,
+                &to_i64(lease.generation),
+                &to_i64(lease.renewal_revision),
+            ],
         )
         .map_err(io::Error::other)?;
     Ok(())
@@ -69,8 +75,8 @@ impl PostgresSharedAdapters {
                 let inserted = transaction
                     .query_one(
                         "INSERT INTO cluster_worker_leases
-                            (job_id, owner, generation, expires_at_ms)
-                         VALUES ($1, $2, 1,
+                            (job_id, owner, generation, renewal_revision, expires_at_ms)
+                         VALUES ($1, $2, 1, 0,
                             (extract(epoch FROM clock_timestamp()) * 1000)::bigint + $3)
                          RETURNING expires_at_ms",
                         &[&job_id, &owner, &to_i64(ttl_ms)],
@@ -80,6 +86,7 @@ impl PostgresSharedAdapters {
                     job_id: job_id.to_string(),
                     owner: owner.to_string(),
                     generation: 1,
+                    renewal_revision: 0,
                     expires_at_ms: from_i64(inserted.get(0)),
                 })
             }
@@ -96,7 +103,7 @@ impl PostgresSharedAdapters {
                     let updated = transaction
                         .query_one(
                             "UPDATE cluster_worker_leases
-                             SET owner = $2, generation = $3,
+                             SET owner = $2, generation = $3, renewal_revision = 0,
                                  expires_at_ms =
                                     (extract(epoch FROM clock_timestamp()) * 1000)::bigint + $4
                              WHERE job_id = $1
@@ -108,6 +115,7 @@ impl PostgresSharedAdapters {
                         job_id: job_id.to_string(),
                         owner: owner.to_string(),
                         generation,
+                        renewal_revision: 0,
                         expires_at_ms: from_i64(updated.get(0)),
                     })
                 } else {
@@ -196,12 +204,13 @@ impl PostgresSharedAdapters {
                         .query_opt(
                             "UPDATE cluster_worker_leases
                              SET expires_at_ms =
-                                (extract(epoch FROM clock_timestamp()) * 1000)::bigint + $2
+                                    (extract(epoch FROM clock_timestamp()) * 1000)::bigint + $2,
+                                 renewal_revision = renewal_revision + 1
                              WHERE job_id = $1 AND owner = $3 AND generation = $4
                                AND owner <> ''
                                AND expires_at_ms >
                                    (extract(epoch FROM clock_timestamp()) * 1000)::bigint
-                             RETURNING expires_at_ms",
+                             RETURNING expires_at_ms, renewal_revision",
                             &[
                                 &lease.job_id,
                                 &to_i64(ttl_ms),
@@ -212,6 +221,7 @@ impl PostgresSharedAdapters {
                         .map_err(|error| map_deadline_error(error, RENEW_OPERATION))?
                         .map(|row| JobLease {
                             expires_at_ms: from_i64(row.get(0)),
+                            renewal_revision: from_i64(row.get(1)),
                             ..lease.clone()
                         })
                 } else {
@@ -298,8 +308,14 @@ impl WorkerCoordinator for PostgresSharedAdapters {
             .execute(
                 "UPDATE cluster_worker_leases
                  SET owner = '', expires_at_ms = 0
-                 WHERE job_id = $1 AND owner = $2 AND generation = $3",
-                &[&lease.job_id, &lease.owner, &to_i64(lease.generation)],
+                 WHERE job_id = $1 AND owner = $2 AND generation = $3
+                   AND renewal_revision = $4",
+                &[
+                    &lease.job_id,
+                    &lease.owner,
+                    &to_i64(lease.generation),
+                    &to_i64(lease.renewal_revision),
+                ],
             )
             .map_err(io::Error::other)?;
         Ok(())
