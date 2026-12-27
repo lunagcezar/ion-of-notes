@@ -209,7 +209,7 @@ impl ClusterEventBus for PostgresSharedAdapters {
         &self,
         workspace_id: &str,
     ) -> io::Result<broadcast::Receiver<ClusterSubscriptionEvent>> {
-        let last = self.latest_seq(workspace_id).unwrap_or(0);
+        let last = self.latest_seq(workspace_id)?;
         self.spawn_subscription(workspace_id, last)
     }
 }

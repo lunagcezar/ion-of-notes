@@ -2730,6 +2730,35 @@ fn postgres_workspace_lease_survives_delayed_ownership_writes_and_deadline() {
 }
 
 #[test]
+fn postgres_subscription_initialization_propagates_sequence_lookup_failure() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store);
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client
+        .batch_execute(
+            "ALTER TABLE cluster_event_sequences
+             RENAME TO cluster_event_sequences_unavailable",
+        )
+        .unwrap();
+    let result = adapters.subscribe("ws-subscribe-init");
+    client
+        .batch_execute(
+            "ALTER TABLE cluster_event_sequences_unavailable
+             RENAME TO cluster_event_sequences",
+        )
+        .unwrap();
+    let error = result.expect_err("subscribe must propagate latest_seq lookup failure");
+    assert_eq!(error.kind(), io::ErrorKind::Other);
+    // The same adapter subscribes normally once the sequence table is back.
+    let receiver = adapters.subscribe("ws-subscribe-init").unwrap();
+    drop(receiver);
+}
+
+#[test]
 fn postgres_subscription_reset_requires_gap_and_delivers_current_cursor_events() {
     let Some(url) = common::postgres_test_url() else {
         return;

@@ -573,6 +573,7 @@ reports so a build is not mistaken for a verified runtime):
 | [512](spec-512-retention-index-batched-cleanup.md) | Retention-oriented publication identity index and batched cleanup | implemented | Schema v14 composite retention index, batched pending-safe prune loop, 1,500-row cleanup/plan regression |
 | [513](spec-513-copy-staging-tradeoff.md) | Investigate PostgreSQL COPY staging allocation/duration trade-off | implemented | Stage/upsert/delete timing breakdown, dominant block serialization+COPY finding, keep allocation improvement and future binary/cached serialization direction |
 | [514](spec-514-crdt-long-lived-workloads.md) | CRDT long-lived workload measurements | implemented | Repeated edit/replace, returning-client, four-client, nested/property and deleted-history benchmark with convergence assertions |
+| [515](spec-515-subscription-init-error.md) | Explicit subscription initialization failure propagation | implemented | Propagate latest_seq lookup failure from subscribe, recovery regression after table restore |
 
 ## 3. Work status
 

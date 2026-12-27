@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 515. Propagate PostgreSQL subscription initialization sequence-lookup failures instead of silently starting at cursor zero, with table-unavailable recovery regression.
+
 - Spec 514. Add opt-in long-lived CRDT workload benchmark covering repeated edits/replacements, returning clients, simultaneous editors, nested blocks/properties and deleted history with convergence assertions.
 
 - Spec 513. Measure PostgreSQL COPY snapshot staging breakdown: block serialization/COPY dominates full replacement (~93% debug large); document keeping allocation improvements and future binary/cached serialization path without reverting.
