@@ -2970,6 +2970,137 @@ fn postgres_worker_ownership_times_are_evaluated_after_row_lock_waits() {
 }
 
 #[test]
+fn postgres_worker_claim_and_renew_survive_or_reject_delayed_ownership_writes() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store);
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+
+    // Delayed initial claim INSERT: expiry must be calculated when the write
+    // executes, after the lock wait.
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "LOCK TABLE cluster_worker_leases IN SHARE MODE",
+    );
+    let claim_adapters = adapters.clone();
+    let claim =
+        std::thread::spawn(move || claim_adapters.claim("job-delayed-claim", "worker-a", 0, 300));
+    common::postgres_interleaving::wait_for_blocked_sessions(
+        &url,
+        1,
+        "INSERT INTO cluster_worker_leases",
+        Duration::from_secs(2),
+    );
+    std::thread::sleep(Duration::from_millis(400));
+    lock.release();
+    let claimed = claim
+        .join()
+        .unwrap()
+        .expect("claim result")
+        .expect("claim succeeds after lock release");
+    let db_now: i64 = monitor
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        claimed.expires_at_ms as i64 > db_now,
+        "delayed claim returned expired ownership: {} <= {db_now}",
+        claimed.expires_at_ms
+    );
+    assert_eq!(
+        adapters.owner("job-delayed-claim", 0).unwrap().as_deref(),
+        Some("worker-a")
+    );
+    adapters.release(&claimed).unwrap();
+
+    // Delayed takeover UPDATE of a released row.
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "LOCK TABLE cluster_worker_leases IN SHARE MODE",
+    );
+    let claim_adapters = adapters.clone();
+    let claim =
+        std::thread::spawn(move || claim_adapters.claim("job-delayed-claim", "worker-b", 0, 300));
+    common::postgres_interleaving::wait_for_blocked_sessions(
+        &url,
+        1,
+        "UPDATE cluster_worker_leases",
+        Duration::from_secs(2),
+    );
+    std::thread::sleep(Duration::from_millis(400));
+    lock.release();
+    let reclaimed = claim
+        .join()
+        .unwrap()
+        .expect("takeover result")
+        .expect("takeover succeeds after lock release");
+    let db_now: i64 = monitor
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        reclaimed.expires_at_ms as i64 > db_now,
+        "delayed takeover returned expired ownership: {} <= {db_now}",
+        reclaimed.expires_at_ms
+    );
+    assert_eq!(
+        adapters.owner("job-delayed-claim", 0).unwrap().as_deref(),
+        Some("worker-b")
+    );
+    adapters.release(&reclaimed).unwrap();
+
+    // Renewal validation must still hold when the UPDATE blocks after the
+    // row-lock validation: ownership expiring during that wait cannot revive.
+    let short = adapters
+        .claim("job-delayed-renew", "worker-a", 0, 300)
+        .unwrap()
+        .expect("short ownership");
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "LOCK TABLE cluster_worker_leases IN SHARE MODE",
+    );
+    let renew_adapters = adapters.clone();
+    let renew_lease = short.clone();
+    let renewal = std::thread::spawn(move || renew_adapters.renew(&renew_lease, 0, 5_000));
+    common::postgres_interleaving::wait_for_blocked_sessions(
+        &url,
+        1,
+        "UPDATE cluster_worker_leases",
+        Duration::from_secs(2),
+    );
+    std::thread::sleep(Duration::from_millis(400));
+    lock.release();
+    let renewed = renewal.join().unwrap().unwrap();
+    assert!(
+        renewed.is_none(),
+        "renewal blocked past expiry must not revive ownership: {renewed:?}"
+    );
+    assert!(
+        adapters.owner("job-delayed-renew", 0).unwrap().is_none(),
+        "expired delayed-renewal ownership must remain inactive"
+    );
+    // Another node can claim the expired job with a newer generation.
+    let takeover = adapters
+        .claim("job-delayed-renew", "worker-b", 0, 5_000)
+        .unwrap()
+        .expect("expired job takeover");
+    assert!(takeover.generation > short.generation);
+    assert!(adapters.renew(&short, 0, 5_000).unwrap().is_none());
+    adapters.release(&takeover).unwrap();
+
+    monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_same_lease_conflicting_writes_are_serialized() {
     let Some(url) = common::postgres_test_url() else {
         return;
