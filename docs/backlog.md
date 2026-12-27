@@ -21,24 +21,23 @@ with classified outcomes/metrics, deferred token-specific workspace cleanup
 recovery, paged/budgeted resumable maintenance discovery, split deadline tests,
 retained gate diagnostics and committed-range whitespace checks, modularized
 PostgreSQL tests, measured server-lock hold during worker coordination, skills,
-study guide and ledger reconciliation.
+study guide and ledger reconciliation. Follow-up specs 555-558 close the
+documented residuals: worker lease coordination moved outside the shared
+server mutex, deferred cleanup persisted durably in schema v16 and recovered
+across restart, periodic background resumable cluster maintenance without the
+server lock, and the Docker rolling migration rehearsal recorded schema 6→16 on
+2026-12-27 at commit `850af42` (`target/rolling-migration/summary.json`).
 
 Explicit residual scope is tracked in
-[current open findings](review-response.md#current-open-findings): alternating
-nodes still reload the complete coherent snapshot on revision change; full
-explicit staging still serializes desired blocks; single-generation CRDT copy
-and history compaction remain measured future work; worker claim/renew still
-runs under the shared server mutex (measured in spec 551); deferred cleanup is
-process-local with TTL fallback; maintenance is startup/caller driven; the last
-recorded Docker rolling migration rehearsal is schema 6→14 (2026-12-27, commit
-`df73755`; schema v12-v14 and the sixteenth-review fixes are included) while
-current schema v15 is PostgreSQL integration verified without a recorded
-schema 6→15 Docker rehearsal; physical Android device/IME/accessibility checks
-require hardware. Production multi-node adapters, the two-container rehearsal
-and the recorded rolling migration (schema 6→14, 2026-12-27) passed (specs
-472-501, 538; see the [multi-node guide](multi-node.md)). Proposed numbers from
-reviews are provisional. Check the [spec index](../spec/README.md) before
-allocating a number.
+[current open findings](review-response.md#current-open-findings):
+alternating-node snapshot reload, full-scope COPY serialization,
+single-generation CRDT copy/history compaction, opt-in larger benchmark reruns
+and physical Android device/IME/accessibility checks requiring hardware.
+Production multi-node adapters, the two-container rehearsal and the recorded
+rolling migration (schema 6→16, 2026-12-27, commit `850af42`) passed (specs
+472-501, 538, 556-557; see the [multi-node guide](multi-node.md)). Proposed
+numbers from reviews are provisional. Check the
+[spec index](../spec/README.md) before allocating a number.
 
 This file records work that is **planned but not started**. Each item becomes a
 numbered spec in `spec/` before implementation; the spec owns the Given/When/Then

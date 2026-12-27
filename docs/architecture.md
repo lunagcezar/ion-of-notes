@@ -698,22 +698,22 @@ deployment modes, timed workspace revision leases with shared-store reload,
 workspace-scoped content storage, a sequenced cluster event bus with resume and
 presence expiry, generation-fenced worker leases and cross-node session/access
 invalidation. Production shared adapters in `src/cluster/postgres/`
-(spec-472) implement all four coordination ports on PostgreSQL schema v15
+(spec-472) implement all four coordination ports on PostgreSQL schema v16
 (shared leases/events/content, durable publication identities with v9 legacy
 backfill and v10 retention timestamps, v12-v14 timestamp/trigger/retention
-metadata and v15 worker renewal operation identity), and
+metadata, v15 worker renewal operation identity and v16 durable deferred
+ownership cleanup), and
 `app::serve` wires them with Redis shared limits for
 `multi-node-self-hosted`; an optional shared directory
 (`ION_OF_NOTES_SHARED_CONTENT_DIR`) provides filesystem content storage. The
 in-process two-node harness and opt-in PostgreSQL adapter tests verify the
 contracts; `scripts/smoke-multi-node.ps1` verifies the deployed two-container
 scenario and `scripts/smoke-rolling-migration.ps1` last recorded cross-version
-schema v6→v14 Docker rolling migration (2026-12-27, commit `df73755`; schema
+schema v6→v16 Docker rolling migration (2026-12-27, commit `850af42`; schema
 v12-v14 add timestamp defaults/repair, identity trigger and retention index,
-all included in that rehearsal), pending-publication recovery and
-content-size metadata; current schema v15 adds worker renewal operation
-identity and is integration verified by the required PostgreSQL suite (a
-schema 6→15 Docker rehearsal is not yet recorded). See
+v15 adds worker renewal operation identity and v16 adds durable deferred
+ownership cleanup), pending-publication recovery and content-size metadata.
+See
 [multi-node operations](../docs/multi-node.md) for configuration,
 backup/restore with shared media, failure handling and recorded readiness
 gates. The [mixed-edit example](technical-study-guide.md#8-crdt-in-depth-yrsyjs)
@@ -747,12 +747,17 @@ bounded cleanup contract in `src/cluster/postgres/ownership.rs`: 50 ms pool
 checkout, 10 ms lock and 25 ms statement limits, classified `CleanupOutcome`
 results and observable `OwnershipCleanupMetrics` without replacing the primary
 operation error (spec 542). Uncertain workspace cleanup is queued by exact
-workspace/node/token (max 64, deduplicated), retried through
+workspace/node/token (max 64, deduplicated) in both a bounded in-process queue
+and schema v16 `cluster_deferred_ownership_cleanups`, retried through
 `retry_deferred_ownership_cleanups()` and bounded maintenance, and audited via
-pending/recovered counters with lease TTL as the final safeguard (spec 543).
-Publication maintenance discovers eligible workspaces through deterministic
-keyset pages guarded by independent row, workspace, batch and elapsed-time
-budgets with restartable progress (specs 545-547).
+pending/recovered counters with lease TTL as the final safeguard (specs
+543, 556). Publication maintenance discovers eligible workspaces through
+deterministic keyset pages guarded by independent row, workspace, batch and
+elapsed-time budgets with restartable progress (specs 545-547). The web router
+runs bounded `ClusterMaintenance` slices periodically without holding the
+shared server mutex, resuming the workspace cursor while work remains (spec
+557), and worker lease claim/renew/release runs outside that mutex through
+cloned `ClusterWiring` handles (spec 555).
 `ClusterWriteContext` carries the active lease token and expected durable
 revisions into the accepting PostgreSQL transaction; stale or expired writers
 are fenced before any document, CRDT, outcome or publication commit. Workspace

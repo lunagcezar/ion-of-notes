@@ -175,15 +175,18 @@ pub(super) fn bounded_cleanup(
          SET LOCAL statement_timeout = {OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS};"
     );
     if transaction.batch_execute(&limits).is_err() {
+        let _ = transaction.rollback();
         return CleanupOutcome::Uncertain;
     }
     let rows = match cleanup(&mut transaction) {
         Ok(rows) => rows,
         Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+            let _ = transaction.rollback();
             return CleanupOutcome::Deferred;
         }
         Err(error) => {
             tracing::warn!(%error, operation, "ownership cleanup failed");
+            let _ = transaction.rollback();
             return CleanupOutcome::Uncertain;
         }
     };

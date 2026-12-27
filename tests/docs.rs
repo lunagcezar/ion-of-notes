@@ -377,25 +377,80 @@ fn seventeenth_review_ledger_and_spec_index_are_complete() {
     }
     assert!(docs_index.contains("`spec-001` .. `spec-"));
     assert!(spec_index.contains("Specs 420-"));
-    assert!(docs_index.contains("schema v15"));
+    assert!(docs_index.contains("schema v16"));
     assert!(review.contains("schema v15"));
-    assert!(review.contains("spec 551"));
+    assert!(review.contains("schema v16"));
+    assert!(review.contains("spec-551-"));
     assert!(docs_index.contains("seventeenth-review"));
     let study = fs::read_to_string(root().join("docs/technical-study-guide.md")).unwrap();
     assert!(study.contains(
         "Seventeenth-review lessons: compensation identity, bounded cleanup and maintenance budgets"
     ));
     let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
-    assert!(testing.contains("`tests/multi_node_postgres/` | opt-in (47)"));
+    assert!(testing.contains("`tests/multi_node_postgres/` | opt-in (49)"));
     assert!(testing.contains("worker_lock"));
     let multi_node = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
-    assert!(multi_node.contains("current v6→v15"));
-    assert!(multi_node.contains("last recorded Docker rehearsal v6→v14"));
+    assert!(multi_node.contains("current v6→v16"));
+    assert!(multi_node.contains("last recorded Docker rehearsal v6→v16"));
     assert!(multi_node.contains("`tests/multi_node_postgres/`"));
     let data_model = fs::read_to_string(root().join("docs/data-model.md")).unwrap();
     assert!(data_model.contains("renewal_revision"));
     let architecture = fs::read_to_string(root().join("docs/architecture.md")).unwrap();
-    assert!(architecture.contains("schema v15"));
+    assert!(architecture.contains("schema v16"));
+}
+
+#[test]
+fn residual_closure_and_schema_16_reconciliation_are_complete() {
+    let review = fs::read_to_string(root().join("docs/review-response.md")).unwrap();
+    let spec_index = fs::read_to_string(root().join("spec/README.md")).unwrap();
+    let docs_index = fs::read_to_string(root().join("docs/index.md")).unwrap();
+    let study = fs::read_to_string(root().join("docs/technical-study-guide.md")).unwrap();
+    let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
+    let multi_node = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
+    let deployment = fs::read_to_string(root().join("docs/deployment.md")).unwrap();
+    let data_model = fs::read_to_string(root().join("docs/data-model.md")).unwrap();
+    let requirements = fs::read_to_string(root().join("docs/requirements.md")).unwrap();
+    for number in 555..=558 {
+        let name = format!("spec-{number}-");
+        assert!(
+            fs::read_dir(root().join("spec"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .any(|entry| entry.file_name().to_string_lossy().starts_with(&name)),
+            "missing residual-closure spec {number}"
+        );
+        assert!(
+            spec_index.contains(&format!("[{number}]")),
+            "spec index is missing spec {number}"
+        );
+    }
+    assert!(docs_index.contains("`spec-001` .. `spec-"));
+    assert!(spec_index.contains("Specs 420-"));
+    assert!(review.contains("| R17 residual closure"));
+    assert!(review.contains("target/rolling-migration/summary.json"));
+    assert!(review.contains("`850af42`"));
+    assert!(review.contains("schema 6→16"));
+    assert!(docs_index.contains("schema 6→16"));
+    assert!(docs_index.contains("target/rolling-migration/summary.json"));
+    assert!(docs_index.contains("`850af42`"));
+    assert!(multi_node.contains("schema 6→16"));
+    assert!(multi_node.contains("target/rolling-migration/summary.json"));
+    assert!(multi_node.contains("`850af42`"));
+    assert!(deployment.contains("schema 6→16"));
+    assert!(deployment.contains("current schema v16"));
+    assert!(testing.contains("opt-in (49)"));
+    assert!(testing.contains("schema 6→16"));
+    assert!(data_model.contains("cluster_deferred_ownership_cleanups"));
+    assert!(requirements.contains("schema 6→16"));
+    assert!(study.contains(
+        "Closing residuals: lock-free coordination, durable compensation and scheduled maintenance"
+    ));
+    assert!(study.contains("cluster_deferred_ownership_cleanups"));
+    assert!(study.contains("ClusterMaintenance"));
+    let agents = fs::read_to_string(root().join("AGENTS.md")).unwrap();
+    assert!(agents.contains("ordered schema migrations (v16)"));
+    assert!(agents.contains("schema 6→16"));
+    assert!(agents.contains("target/rolling-migration/summary.json"));
 }
 
 #[test]

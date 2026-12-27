@@ -58,14 +58,14 @@ keeping them forever grows storage without a documented retry contract.
 
 ### Mixed-version compatibility window
 
-| Writer / history state | Behaviour after current schema v15 |
+| Writer / history state | Behaviour after current schema v16 |
 | --- | --- |
 | Schema v8/v9 writer inserts identity with `(workspace_id, publication_id, seq)` only | `recorded_at_ms` receives current database time from v12 default; retention keeps it for the horizon |
 | Schema v7/v8 writer inserts `cluster_events` without an identity row | v13 trigger registers `(workspace_id, publication_id, seq)` with default timestamp; pending guard keeps it while unacknowledged |
 | Older writer publishes after migration, event evicted before retry | Identity already captured by trigger; retry returns original sequence (specs 508, 518) |
 | Event evicted **before** migration with no identity | Documented at-least-once policy: pending row is republished once under the same publication ID (spec 485) |
 | Old server image restarted against newer schema | Fails closed with `database schema version <N> is newer than supported version <old>`; replace old nodes in rolling order instead of restarting them |
-| Recorded Docker rolling rehearsal | Last recorded schema 6→14 (2026-12-27, commit `df73755`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/review16-77547382/summary.json`); schema 12-14 windows above are integration/migration-shape verified and included in that full Docker rehearsal |
+| Recorded Docker rolling rehearsal | Last recorded schema 6→16 (2026-12-27, commit `850af42`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/rolling-migration/summary.json`); schema 12-16 windows above are integration/migration-shape verified and included in that full Docker rehearsal. Earlier schema 6→14 at `df73755` remains historical evidence |
 
 ### Alternatives considered
 
@@ -81,8 +81,9 @@ keeping them forever grows storage without a documented retry contract.
 - Schema version 10 adds `recorded_at_ms`; v12 adds the execution-time default
   and zero repair; v13 adds the event-insert identity trigger; v14 adds the
   retention index; v15 adds unrelated worker renewal operation identity
-  `renewal_revision` (latest schema 15; retention policy itself is unchanged
-  since v14).
+  `renewal_revision`; v16 adds the unrelated durable deferred ownership
+  cleanup table (latest schema 16; retention policy itself is unchanged since
+  v14).
 - PostgreSQL integration tests assert expired unprotected identities are
   pruned while pending identities survive; in-memory tests assert both time
   and count bounds.

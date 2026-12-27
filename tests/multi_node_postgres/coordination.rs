@@ -674,7 +674,7 @@ fn postgres_workspace_lease_survives_delayed_ownership_writes_and_deadline() {
     setup.persist_snapshots(&workspace, &collab).unwrap();
     let store = PostgresStore::open(&url).unwrap();
     let adapters =
-        PostgresSharedAdapters::from_store(&store).with_lease_ttl(Duration::from_millis(300));
+        PostgresSharedAdapters::from_store(&store).with_lease_ttl(Duration::from_millis(1500));
     let workspace_id = workspace.settings.id.clone();
 
     // Delayed INSERT: table lock allows the ownership SELECT but blocks the
@@ -694,7 +694,7 @@ fn postgres_workspace_lease_survives_delayed_ownership_writes_and_deadline() {
         "INSERT INTO cluster_workspace_leases",
         Duration::from_secs(2),
     );
-    std::thread::sleep(Duration::from_millis(400));
+    std::thread::sleep(Duration::from_millis(1700));
     lock.release();
     let lease = thread.join().unwrap().expect("delayed insert acquire");
     let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
@@ -763,7 +763,7 @@ fn postgres_workspace_lease_survives_delayed_ownership_writes_and_deadline() {
         "UPDATE cluster_workspace_leases",
         Duration::from_secs(2),
     );
-    std::thread::sleep(Duration::from_millis(400));
+    std::thread::sleep(Duration::from_millis(1700));
     lock.release();
     let updated = thread.join().unwrap().expect("delayed update acquire");
     let db_now: i64 = monitor

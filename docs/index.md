@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-27)
 
-- **Specs:** `spec-001` .. `spec-557` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-558` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -96,11 +96,16 @@ toolchain, release evidence and spec history stay here.
   split and tightened deadline tests, retained test-gate logs and
   committed-range whitespace checks, modularized PostgreSQL integration tests,
   a measured server-lock-hold benchmark for worker coordination, skill and
-  study-guide lessons, and docs/ledger reconciliation. The 2026-12-27 Docker
-  rolling rehearsal passed schema 6→14 (PostgreSQL 16.16, Redis 7.4.12,
-  commit `df73755`, artifact `target/review16-77547382/summary.json`); current
-  schema v15 is PostgreSQL integration verified and a schema 6→15 Docker
-  rehearsal has not yet been recorded.
+  study-guide lessons, and docs/ledger reconciliation. Follow-up specs 555-558
+  close the documented residuals: worker lease coordination moved outside the
+  shared server mutex (waiter block 0.00 ms during contended renewal), durable
+  schema v16 deferred workspace-cleanup recovery across restart, periodic
+  resumable background cluster maintenance without the server lock, and the
+  recorded 2026-12-27 Docker rolling rehearsal passed schema 6→16 (PostgreSQL
+  16.16, Redis 7.4.12, commit `850af42`, artifact
+  `target/rolling-migration/summary.json`); the earlier 2026-12-27 schema 6→14
+  rehearsal at `df73755` (`target/review16-77547382/summary.json`) remains
+  historical evidence. Current schema is v16.
   Specs 347-455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
@@ -170,17 +175,17 @@ toolchain, release evidence and spec history stay here.
   **Runtime verified** and **Operationally verified** by the independent
   two-container rehearsal in `scripts/smoke-multi-node.ps1` (spec 473), the
   rolling migration rehearsal in `scripts/smoke-rolling-migration.ps1`
-  (specs 474, 496, 501, 538; schema 6→14 recorded 2026-12-27 on commit
-  `df73755`, with legacy/late publication recovery, mixed-version writes/media/
-  CRDT, blocked old-schema write rollback during replacement and old-image
-  schema guard), the thirteenth/fifteenth/sixteenth-review fencing, snapshot,
-  deadline, retention, history hash, modularization, projection, recovery and
-  scoped-write fixes, and the seventeenth-review schema v15 renewal identity,
-  bounded/deferred cleanup, maintenance budgets, split deadline checks, gate
-  diagnostics and server-lock measurement with PostgreSQL regression/benchmark
-  tests (specs 475-554). Current schema v15 is PostgreSQL integration verified;
-  the last recorded Docker rolling rehearsal remains schema 6→14. See
-  [multi-node operations](multi-node.md).
+  (specs 474, 496, 501, 538, 556, 557; schema 6→16 recorded 2026-12-27 on
+  commit `850af42`, with legacy/late publication recovery, mixed-version
+  writes/media/CRDT, blocked old-schema write rollback during replacement and
+  old-image schema guard), the thirteenth/fifteenth/sixteenth-review fencing,
+  snapshot, deadline, retention, history hash, modularization, projection,
+  recovery and scoped-write fixes, and the seventeenth-review schema v15/v16
+  renewal identity, durable/deferred cleanup, periodic maintenance budgets,
+  outside-mutex worker coordination, split deadline checks, gate diagnostics
+  and server-lock measurement with PostgreSQL regression/benchmark tests (specs
+  475-558). Current schema v16 is PostgreSQL integration and Docker rolling
+  rehearsal verified. See [multi-node operations](multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
   ordered background catalog and workspace operations, delayed/stopped-worker
   recovery views, explicit session ownership and the separated `ui/transition`
@@ -308,7 +313,7 @@ flowchart TD
 
 See the [specification index](../spec/README.md) for implementation status and
 the [seventeenth review](review-response.md#seventeenth-comprehensive-review-r17-01-through-r17-06)
-for current residual risks. Specs 485-554 cover schema v9-v15 publication
+for current residual risks. Specs 485-558 cover schema v9-v16 publication
 identity recovery/retention, timestamps, triggers, indexes, revision markers
 and collaboration snapshot hashing; ownership expiry after delayed writes;
 coherent startup; same-lease fencing; scoped/structural/COPY persistence; CRDT
@@ -320,8 +325,11 @@ deadline-bounded post-commit validation; equivalent benchmark workloads;
 worker renewal operation identity (schema v15), bounded/deferred ownership
 cleanup, paged/budgeted maintenance discovery, split deadline tests, retained
 gate logs, committed-range whitespace checks, modularized PostgreSQL tests,
-measured server-lock hold and review/documentation/skill ledgers. Explicit
-residuals remain in [current open findings](review-response.md#current-open-findings),
-including alternating-node snapshot reconciliation, full-scope COPY
-serialization, CRDT generation copy/compaction, server-mutex coordination
-hold, schema v15 Docker rolling rehearsal and physical Android device checks.
+measured server-lock hold and review/documentation/skill ledgers, followed by
+specs 555-558 (outside-mutex worker coordination, schema v16 durable deferred
+cleanup, periodic resumable background maintenance and schema 6→16 Docker
+rolling rehearsal). Explicit residuals remain in
+[current open findings](review-response.md#current-open-findings), including
+alternating-node snapshot reconciliation, full-scope COPY serialization, CRDT
+generation copy/compaction, opt-in larger benchmark reruns and physical
+Android device checks.

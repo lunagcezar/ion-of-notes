@@ -21,7 +21,7 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Implemented | Complete | Compose, Dockerfile, Caddy, `/health`, `/ready`, `/metrics`, SQLite backup/restore |
 | Integration verified | Complete | `tests/deployment.rs`, `tests/web.rs`, `tests/smoke.rs`, `scripts/smoke-server.ps1` |
 | Operationally verified | Backup/restore rehearsal complete | `scripts/smoke_backup_restore.py`, spec-383: fresh-volume restore recovered accounts and media after source removal |
-| Multi-node operation | Runtime/integration/operational verified; current schema v15; last recorded Docker rolling rehearsal schema 6→14 (2026-12-27, commit `df73755`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/review16-77547382/summary.json`) | Production PostgreSQL/Redis coordination adapters, shared content, container rehearsals (startup, cross-node auth/writes/CRDT/media, backup/restore, outages, same-version replacement) and the recorded 6→14 rolling migration (derived labels, legacy/late publication recovery, mixed-version content/CRDT, blocked-write rollback, old-image guard). Schema 12-14 timestamp default/repair, identity trigger, retention index, ownership-lifetime, projection-provenance and recovery-isolation changes are integration/contention verified and covered by the recorded Docker rehearsal; schema v15 worker renewal operation identity, bounded/deferred cleanup and maintenance budgets are PostgreSQL integration/contention verified, with a schema 6→15 Docker rehearsal not yet recorded. See [current open findings](review-response.md#current-open-findings) and [multi-node operations](multi-node.md) |
+| Multi-node operation | Runtime/integration/operational verified; current schema v16; last recorded Docker rolling rehearsal schema 6→16 (2026-12-27, commit `850af42`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/rolling-migration/summary.json`) | Production PostgreSQL/Redis coordination adapters, shared content, container rehearsals (startup, cross-node auth/writes/CRDT/media, backup/restore, outages, same-version replacement) and the recorded 6→16 rolling migration (derived labels, legacy/late publication recovery, mixed-version content/CRDT, blocked-write rollback, old-image guard). Schema 12-16 timestamp default/repair, identity trigger, retention index, worker renewal identity, durable deferred cleanup, ownership-lifetime, projection-provenance and recovery-isolation changes are integration/contention verified and covered by the recorded Docker rehearsal. See [current open findings](review-response.md#current-open-findings) and [multi-node operations](multi-node.md) |
 
 ## 1. Security posture
 
@@ -387,14 +387,12 @@ a conflicting database argument. The 2026-12-21 operational runs passed the
 adapter tests, external image `/ready` check, the Docker backup/restore
 rehearsal and rolling migration rehearsal in
 `scripts/smoke-rolling-migration.ps1` (specs 471, 473-474, 496, 501, 538; last
-recorded schema 6→14 on 2026-12-27 at commit `df73755`, PostgreSQL 16.16,
-Redis 7.4.12, artifact `target/review16-77547382/summary.json`, with
+recorded schema 6→16 on 2026-12-27 at commit `850af42`, PostgreSQL 16.16,
+Redis 7.4.12, artifact `target/rolling-migration/summary.json`, with
 retained/late legacy publication recovery, mixed-version writes/media/CRDT,
 blocked old-schema write rollback and old-image guard). The script derives the
-current version from source (now schema 15); schema 12-14 migration shapes are
-integration verified and covered by the recorded Docker rehearsal, and schema
-v15's additive worker renewal identity column is PostgreSQL integration
-verified with a schema 6→15 Docker rehearsal not yet recorded.
+current version from source (now schema 16); schema 12-16 migration shapes are
+integration verified and covered by the recorded Docker rehearsal.
 
 ### Mixed-version compatibility and verification boundaries (spec 523)
 
@@ -406,11 +404,11 @@ verified with a schema 6→15 Docker rehearsal not yet recorded.
 - **Restart refusal:** an old image cannot restart against a newer schema and
   fails closed with a newer-schema error. Rolling deployment replaces old nodes
   in order; do not restart an old image on the migrated database.
-- **Verification levels:** schema 12-14 migration shapes, contention timing and
+- **Verification levels:** schema 12-16 migration shapes, contention timing and
   mixed-version publication are integration verified and covered by the last
-  recorded full Docker rolling rehearsal schema 6→14 (2026-12-27, commit
-  `df73755`, PostgreSQL 16.16, Redis 7.4.12, artifact
-  `target/review16-77547382/summary.json`).
+  recorded full Docker rolling rehearsal schema 6→16 (2026-12-27, commit
+  `850af42`, PostgreSQL 16.16, Redis 7.4.12, artifact
+  `target/rolling-migration/summary.json`).
 - **Residual product limits:** see
   [current open findings](review-response.md#current-open-findings) for
   alternating-node snapshot reconciliation, full-scope COPY serialization,
@@ -590,5 +588,5 @@ The operational checklist and its manual/automated status:
 | PostgreSQL/Redis integration | automated (opt-in CI) | `scripts/smoke-external.ps1`, CI `adapters` job |
 | Multi-node container rehearsal | automated (Docker) | `scripts/smoke-multi-node.ps1` (spec 473) |
 | PostgreSQL amplification matrix | opt-in benchmark (`ION_OF_NOTES_POSTGRES_PERF=1`) | `tests/postgres_perf.rs` (spec 495) |
-| Rolling migration rehearsal | opt-in (Docker + previous git revision) | `scripts/smoke-rolling-migration.ps1` (specs 474, 496, 501, 538; last recorded schema 6→14 on 2026-12-27, commit `df73755`, PostgreSQL 16.16, Redis 7.4.12, `target/review16-77547382/summary.json`) |
+| Rolling migration rehearsal | opt-in (Docker + previous git revision) | `scripts/smoke-rolling-migration.ps1` (specs 474, 496, 501, 538, 556, 557; last recorded schema 6→16 on 2026-12-27, commit `850af42`, PostgreSQL 16.16, Redis 7.4.12, `target/rolling-migration/summary.json`) |
 

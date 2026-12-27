@@ -205,7 +205,15 @@ impl PostgresSharedAdapters {
             token: token.to_string(),
         };
         enqueue_deferred_workspace_cleanup(&self.deferred_workspace_cleanups, entry.clone());
-        if let Err(error) = persist_deferred_workspace_cleanup(client, &entry) {
+        let mut persisted = persist_deferred_workspace_cleanup(client, &entry);
+        if persisted.is_err()
+            && let Ok(mut fresh) = self.pool.checkout_before(
+                Instant::now() + Duration::from_millis(OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS),
+            )
+        {
+            persisted = persist_deferred_workspace_cleanup(&mut fresh, &entry);
+        }
+        if let Err(error) = persisted {
             tracing::warn!(
                 %error,
                 workspace = workspace_id,

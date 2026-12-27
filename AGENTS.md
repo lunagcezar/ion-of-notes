@@ -345,7 +345,7 @@ src/
       collaboration.rs   collaboration metadata and hashed history persistence
       fencing.rs   lease token and expected-revision transaction validation
       initialization.rs   advisory-locked seed plus fresh repeatable-read read
-      migrations.rs   ordered schema migrations (v15)
+      migrations.rs   ordered schema migrations (v16)
       mod.rs   PostgresStore facade, pool and port delegations
       snapshots.rs   repeatable-read snapshots and snapshot-store persistence
       workspace.rs   row-diff page/block persistence and coherent readers
@@ -1024,10 +1024,10 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 | `ION_OF_NOTES_POSTGRES_PERF=1 ION_OF_NOTES_POSTGRES_TEST_URL=... cargo test --no-default-features --features postgres --test postgres_perf -- --nocapture --test-threads=1` | Opt-in PostgreSQL write/read/allocation amplification matrix (optional `ION_OF_NOTES_POSTGRES_PERF_SCENARIOS=small,typical,large`) |
 | `pwsh -File scripts/smoke-external.ps1` | Starts disposable PostgreSQL/Redis containers, runs adapter tests and external image `/ready` smoke |
 | `pwsh -File scripts/smoke-multi-node.ps1` | Two-node container rehearsal: startup validation, cross-node data/CRDT/media, backup/restore, outages and rolling replacement |
-| `pwsh -File scripts/smoke-rolling-migration.ps1` | Rolling migration: derives schema versions from source (current schema v15; last recorded Docker rehearsal schema 6→14), builds previous/current images, exercises mixed-version writes/media/CRDT, retained/late publication recovery, blocked old-schema write rollback during replacement and old-image schema guard (last recorded Docker rehearsal schema 6→14, 2026-12-27, commit `df73755`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/review16-77547382/summary.json`; v15 additive migration is PostgreSQL integration verified, schema 6→15 rehearsal not yet recorded) |
-| `cargo test --all-targets --no-default-features` | Core integration tests (601, no desktop stack) |
+| `pwsh -File scripts/smoke-rolling-migration.ps1` | Rolling migration: derives schema versions from source (current schema v16; last recorded Docker rehearsal schema 6→16), builds previous/current images, exercises mixed-version writes/media/CRDT, retained/late publication recovery, blocked old-schema write rollback during replacement and old-image schema guard (last recorded Docker rehearsal schema 6→16, 2026-12-27, commit `850af42`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/rolling-migration/summary.json`) |
+| `cargo test --all-targets --no-default-features` | Core integration tests (604, no desktop stack) |
 | `cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot` | Desktop UI tests (190) |
-| `cargo test --all-targets`               | All default-feature tests (842; the core-only seam test is skipped) |
+| `cargo test --all-targets`               | All default-feature tests (845; the core-only seam test is skipped) |
 | `ION_OF_NOTES_PERF=1 cargo test --no-default-features --test perf -- --nocapture` | Opt-in 1k/10k/50k block load/search/CRDT timings |
 | `ION_OF_NOTES_LOAD=1 cargo test --no-default-features --test load -- --nocapture` | Opt-in 8-thread read/write p50/p95 under the workspace lock |
 | `cargo clippy --all-targets -- -D warnings` | Lint gate                             |
@@ -1210,26 +1210,31 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
   repair for old writers and schema v13 event-insert identity trigger); schema
   v11 caches collaboration snapshot hashes; schema v15 adds worker renewal
   operation identity (`renewal_revision`) and requires full
-  job/owner/generation/revision cleanup identity; snapshot writes stage rows
+  job/owner/generation/revision cleanup identity; schema v16 persists the
+  bounded deferred ownership cleanup queue; worker lease coordination runs
+  outside the shared server mutex and periodic resumable ClusterMaintenance
+  slices run deferred recovery plus budgeted publication pruning without that
+  lock; snapshot writes stage rows
   via COPY and diff server-side with byte-compatible borrowed block
   projections; authoritative CRDT generations append only changed content;
   ownership expiry is computed at SQL execution time and validated post-commit
   inside the caller deadline; ownership compensation uses the shared bounded
   cleanup budget with classified outcomes/metrics and a bounded token-specific
-  deferred recovery queue; coherent projections are loaded with
+  durable deferred recovery queue; coherent projections are loaded with
   same-transaction revision markers, advance the authoritative collaboration
   generation, require candidate-state isolation and mandatory fail-closed
   recovery, and use bounded on-publish plus independently committed budgeted
   maintenance cleanup with paged eligible-workspace discovery and resumable
-  row/workspace/batch/deadline budgets. Document residual scope in [current open
+  row/workspace/batch/deadline budgets. Worker lease coordination runs outside
+  the shared server mutex and periodic resumable maintenance slices run without
+  that lock. Document residual scope in [current open
   findings](docs/review-response.md#current-open-findings): alternating-node
   affected-document loading, full-scope COPY serialization, single-generation
-  CRDT copy/history compaction, shared server-mutex coordination hold, opt-in
-  larger benchmark reruns, and physical Android checks (benchmark matrices in
-  specs 495/500/502/503/504/510/511/532-535/551; last recorded Docker rolling
-  rehearsal schema 6→14 on 2026-12-27 in
-  `target/review16-77547382/summary.json`; current schema v15 is PostgreSQL
-  integration verified without a recorded schema 6→15 Docker rehearsal).
+  CRDT copy/history compaction, opt-in larger benchmark reruns, and physical
+  Android checks (benchmark matrices in specs
+  495/500/502/503/504/510/511/532-535/551). The last recorded Docker rolling
+  rehearsal passed schema 6→16 on 2026-12-27 at `850af42`
+  (`target/rolling-migration/summary.json`).
 
 ### Desktop lifecycle review (ADR-018)
 

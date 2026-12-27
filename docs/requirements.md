@@ -671,10 +671,17 @@ capabilities) is implemented; the rest are planned.
   are retained under `target/gate-logs/` and committed changes are checked for
   trailing whitespace, the PostgreSQL integration suite is split into focused
   modules, and server-lock hold during worker coordination is measured
-  (remaining residual: the shared server mutex is still held across
-  coordination; full clustered Docker rehearsal not rerun for v15; alternating-
-  node snapshot reload, full-scope COPY serialization, CRDT generation
-  copy/compaction and physical Android checks).
+  Follow-up specs 555-558 close the earlier residuals: webhook, digest and
+  browser-push worker lease claim/renew/release now run outside the shared
+  server mutex through cloned `ClusterWiring` handles; deferred cleanup and
+  publication maintenance run periodically in bounded resumable background
+  slices; deferred cleanup entries are durable in schema v16; and the recorded
+  Docker rolling migration rehearsal passed schema 6→16 on 2026-12-27 at
+  commit `850af42` (PostgreSQL 16.16, Redis 7.4.12, artifact
+  `target/rolling-migration/summary.json`). Remaining residual scope:
+  alternating-node snapshot reload, full-scope COPY serialization, CRDT
+  generation copy/compaction, opt-in larger benchmark reruns and physical
+  Android checks.
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server

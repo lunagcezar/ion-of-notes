@@ -1311,6 +1311,88 @@ waiter blocked ~112 ms in the diagnostic run). Compare specs 548-551.
   the stale compensation is inert, then repeat with a held workspace lease and
   verify deferred cleanup recovery.
 
+## 21. Closing residuals: lock-free coordination, durable compensation and scheduled maintenance
+
+### 21.1 Worker lease coordination outside the shared server mutex
+
+The first residual after the seventeenth review was that worker lease claim,
+renewal and release still ran while holding `Mutex<WorkspaceServer>`, so a
+slow PostgreSQL coordination call could delay HTTP requests. `ClusterWiring`
+is a cloneable bundle of shared adapter handles and node id; workers clone it
+from a short locked section, drop the lock and call `claim_worker`,
+`renew_worker` or `release_worker` directly. The webhook worker claims before
+preparing deliveries and renews outside the lock before applying results; the
+digest worker lists deterministic lease candidates from a snapshot, preclaims
+outside the lock and hands the lease to `claim_digest_with_lease`, which
+validates exact job/owner identity after the guarded authoritative reload; the
+browser-push worker follows the same claim-remove-release pattern. The gated
+coordinator regression proves the server mutex remains acquirable while a
+claim blocks, and the `worker_lock` benchmark reports a 0.00 ms waiter block
+while coordination is blocked on a database row lock. Compare specs 555 and
+`ClusterWiring`/`WorkspaceServer::cluster_wiring`.
+
+### 21.2 Durable deferred cleanup across restart (schema v16)
+
+Keeping uncertain workspace compensation only in a process-local queue lost
+recovery after a restart. Schema v16 adds
+`cluster_deferred_ownership_cleanups(workspace_id, node_id, token,
+recorded_at_ms)` with primary key `(workspace_id, token)`. A failed immediate
+cleanup still enqueues locally and persists the exact operation tuple deduped;
+inserts trim to the 64-entry bound. Retry loads durable rows into the bounded
+queue, deletes each row after exact token cleanup and records recovered
+metrics. A fresh adapter with an empty process queue can therefore clear the
+durable row after contention clears. Compare `ownership.rs`, migration v16 and
+specs 556-557.
+
+### 21.3 Periodic resumable cluster maintenance
+
+Maintenance had only startup and explicit admin entry points. The
+`ClusterMaintenance` trait returns a bounded slice report with deferred cleanup
+count, deleted publication count, next workspace cursor and `has_more`. The
+PostgreSQL adapter resolves deferred cleanups and runs budgeted publication
+pruning from the supplied cursor. PostgreSQL server composition attaches the
+adapter, and `router_with_server` spawns a background task that briefly clones
+the handle under the server lock, runs the slice on the blocking pool outside
+the lock, logs errors for retry and resumes the cursor while work remains. The
+interval defaults to 60 s and can be configured with
+`ION_OF_NOTES_CLUSTER_MAINTENANCE_INTERVAL_SECS` or an explicit attachment
+interval for tests. Compare specs 557, `tests/web.rs` scheduler regression and
+tests/multi_node_postgres/ownership.rs maintenance-applicability regression.
+
+### 21.4 Recorded schema 6→16 Docker rolling rehearsal
+
+The final residual was operational evidence for the new schema. The rolling
+migration rehearsal built schema 6 nodes from `b3c920e` and current schema 16
+nodes from commit `850af42`, upgraded one node at a time, verified legacy and
+late pending-publication recovery, mixed-version writes/media/CRDT,
+blocked-write rollback during replacement and the old-image fail-closed guard
+(`database schema version 16 is newer than supported version 6`). PostgreSQL
+16.16, Redis 7.4.12 and artifact `target/rolling-migration/summary.json`
+record the passing run. Compare specs 558, 496, 501 and `docs/multi-node.md`.
+
+### Where to read and practice
+
+- [`src/cluster/mod.rs`](../src/cluster/mod.rs),
+  [`src/server/cluster.rs`](../src/server/cluster.rs) and
+  [`src/server/web/mod.rs`](../src/server/web/mod.rs) for outside-mutex worker
+  coordination and the background maintenance task.
+- [`src/cluster/postgres/ownership.rs`](../src/cluster/postgres/ownership.rs),
+  [`src/cluster/postgres/mod.rs`](../src/cluster/postgres/mod.rs),
+  [`src/store/postgres/migrations.rs`](../src/store/postgres/migrations.rs) for
+  durable deferred cleanup and `ClusterMaintenance`.
+- [`tests/cluster.rs`](../tests/cluster.rs),
+  [`tests/web.rs`](../tests/web.rs) and
+  [`tests/multi_node_postgres/ownership.rs`](../tests/multi_node_postgres/ownership.rs)
+  for gated coordination, scheduler resumption, restart recovery and
+  maintenance-slice regressions.
+- [Specs 555-558](../spec/README.md),
+  [performance roadmap section 4.11](performance-roadmap.md) and
+  [current open findings](review-response.md#current-open-findings).
+- Exercise: block a worker renewal in a gated coordinator and observe a
+  server request acquire the mutex; then create a deferred cleanup row, drop
+  the adapter, create a new one and run `retry_deferred_ownership_cleanups` to
+  verify durable recovery.
+
 ## 15. Quick file map
 
 | Question | Start here |
@@ -1320,6 +1402,7 @@ waiter blocked ~112 ms in the diagnostic run). Compare specs 548-551.
 | How does a desktop session remember its token? | [Session metadata](../src/remote/session.rs), [native and fallback stores](../src/credential_store.rs) |
 | Where are active risks recorded? | [Current open findings](review-response.md#current-open-findings), [multi-node readiness](multi-node.md) |
 | How do cleanup identity, recovery and maintenance budgets work? | [Section 20](#20-seventeenth-review-lessons-compensation-identity-bounded-cleanup-and-maintenance-budgets), [`ownership.rs`](../src/cluster/postgres/ownership.rs), [spec 542](../spec/spec-542-shared-bounded-ownership-cleanup.md) |
+| How are the residual coordination, durable cleanup and maintenance items closed? | [Section 21](#21-closing-residuals-lock-free-coordination-durable-compensation-and-scheduled-maintenance), [specs 555-558](../spec/README.md) |
 | How is persistence injected? | [`src/app.rs`](../src/app.rs), [`src/store.rs`](../src/store.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs) |
 | How does the server handle HTTP? | [`src/server/web/`](../src/server/web/mod.rs), [`src/server/routes/`](../src/server/routes.rs) |
 | How does CRDT sync work? | [`src/server/crdt.rs`](../src/server/crdt.rs), [`src/ui/crdt.rs`](../src/ui/crdt.rs), [`tests/crdt.rs`](../tests/crdt.rs) |

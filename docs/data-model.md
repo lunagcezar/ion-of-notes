@@ -484,7 +484,14 @@ cannot run within the bounded cleanup budget is classified as
 `CleanupOutcome::Deferred`/`Uncertain`; token-specific workspace ownership that
 fails immediate cleanup is retained in a bounded process-local deferred queue
 (64 entries, deduplicated by workspace and token) for retry while the lease TTL
-remains the final safeguard (specs 542-543).
+remains the final safeguard (specs 542-543). Migration v16 adds
+`cluster_deferred_ownership_cleanups (workspace_id, node_id, token,
+recorded_at_ms)` with primary key `(workspace_id, token)` and a recorded-at
+index so deferred cleanup survives process restart; inserts deduplicate and
+trim the durable queue to 64 entries, and successful retry removes the durable
+row (spec 556). Periodic background `ClusterMaintenance` slices retry durable
+cleanup and prune publication identities with a resumable workspace cursor
+(spec 557).
 `cluster_workspace_leases` stores the fencing token used by the
 clustered write transaction; expected workspace and collaboration revision
 rows are locked before validation, expiry is calculated in the ownership SQL
