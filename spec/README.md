@@ -577,6 +577,7 @@ reports so a build is not mistaken for a verified runtime):
 | [516](spec-516-shared-ownership-contract.md) | Shared PostgreSQL ownership-window validity contract | implemented | LeaseWindow/validate_returned_ownership shared by workspace/worker lease checks, module map updated |
 | [517](spec-517-serialization-equivalence.md) | Exhaustive borrowed storage serialization equivalence coverage | implemented | All block kinds/optional fields/rich text/image/color/reaction JSON byte-comparison with model serialization and reload round-trip |
 | [518](spec-518-mixed-version-publication-rehearsal.md) | Mixed-version interrupted publication retention rehearsal | implemented | Independent connections: old-writer interrupted pending publication, trigger identity eviction survival, retry/restart original sequence |
+| [519](spec-519-contention-deadline-matrix.md) | Controlled contention and delayed-write regression matrix | implemented | Timed-out workspace acquisition preserves released/active rows and token; consolidated delayed ownership/retention regression matrix |
 
 ## 3. Work status
 

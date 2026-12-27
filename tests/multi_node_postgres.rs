@@ -3346,6 +3346,75 @@ fn postgres_mixed_version_interrupted_publication_rehearsal() {
 }
 
 #[test]
+fn postgres_contention_deadline_preserves_existing_ownership_rows() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters =
+        PostgresSharedAdapters::from_store(&store).with_lease_ttl(Duration::from_millis(300));
+    // Existing released row must stay released when a blocked UPDATE misses
+    // its deadline and rolls back.
+    let released = adapters
+        .acquire("ws-released-timeout", "node-seed", Duration::from_secs(1))
+        .unwrap();
+    drop(released);
+    // Existing active row must remain untouched by a timed-out contender.
+    let long_lived =
+        PostgresSharedAdapters::from_store(&store).with_lease_ttl(Duration::from_secs(10));
+    let active = long_lived
+        .acquire("ws-active-timeout", "node-owner", Duration::from_secs(1))
+        .unwrap();
+    let active_token = active.token().to_string();
+
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "LOCK TABLE cluster_workspace_leases IN SHARE MODE",
+    );
+    let started = Instant::now();
+    let released_error = adapters
+        .acquire(
+            "ws-released-timeout",
+            "node-new",
+            Duration::from_millis(120),
+        )
+        .unwrap_err();
+    assert_eq!(released_error.kind(), io::ErrorKind::TimedOut);
+    assert!(started.elapsed() < Duration::from_millis(800));
+    let active_error = adapters
+        .acquire("ws-active-timeout", "node-new", Duration::from_millis(120))
+        .unwrap_err();
+    assert_eq!(active_error.kind(), io::ErrorKind::TimedOut);
+    lock.release();
+
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let (released_owner, released_expires): (String, i64) = client
+        .query_one(
+            "SELECT owner, expires_at_ms FROM cluster_workspace_leases
+             WHERE workspace_id = 'ws-released-timeout'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert!(released_owner.is_empty());
+    assert_eq!(released_expires, 0);
+    let (active_owner, active_row_token): (String, String) = client
+        .query_one(
+            "SELECT owner, token FROM cluster_workspace_leases
+             WHERE workspace_id = 'ws-active-timeout'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert_eq!(active_owner, "node-owner");
+    assert_eq!(active_row_token, active_token);
+    long_lived.commit_lease(&active, 0).unwrap();
+    drop(active);
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_lease_acquisition_bounds_row_lock_waits_to_deadline() {
     let Some(url) = common::postgres_test_url() else {
         return;

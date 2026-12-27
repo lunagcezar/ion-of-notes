@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 519. Add contention deadline matrix regression verifying timed-out workspace acquisitions preserve released and active ownership rows/tokens, alongside delayed ownership atomicity regressions.
+
 - Spec 518. Add mixed-version interrupted-publication rehearsal across independent PostgreSQL connections, proving trigger identity preserves the pending sequence through event eviction and restart.
 
 - Spec 517. Add exhaustive borrowed block JSON serialization equivalence test across block kinds, optional fields, rich text, images, colors, reactions and nested children.
