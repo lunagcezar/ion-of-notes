@@ -224,6 +224,7 @@ src/
       events.rs   ordered event log, publication identities and subscriptions
       leases.rs   workspace leases, expected-revision commits and deadlines
       mod.rs   PostgresSharedAdapters facade and builders
+      ownership.rs   shared ownership-window validity helpers
       workers.rs   generation-fenced worker leases
     publication.rs   ordered transient and durable publication delivery
     recovery.rs   pending history reset and successful completion

@@ -2,6 +2,7 @@
 
 use super::PostgresSharedAdapters;
 use super::database_time::{db_now_ms, from_i64, to_i64};
+use super::ownership::validate_returned_ownership;
 use crate::cluster::workers::{JobLease, WorkerCoordinator};
 use postgres::Client;
 use std::io;
@@ -73,7 +74,11 @@ impl WorkerCoordinator for PostgresSharedAdapters {
                 let current_owner: String = row.get(0);
                 let generation = from_i64(row.get::<_, i64>(1));
                 let current_expires = from_i64(row.get::<_, i64>(2));
-                if current_owner == owner || current_owner.is_empty() || current_expires <= now_ms {
+                if current_owner == owner
+                    || current_owner.is_empty()
+                    || !super::ownership::LeaseWindow::from_expiry(current_expires)
+                        .is_active_at(now_ms)
+                {
                     let generation = generation.saturating_add(1);
                     let updated = transaction
                         .query_one(
@@ -100,7 +105,7 @@ impl WorkerCoordinator for PostgresSharedAdapters {
         transaction.commit().map_err(io::Error::other)?;
         if let Some(lease) = &lease {
             let after_commit = db_now_ms(&mut *client)?;
-            if lease.expires_at_ms <= after_commit {
+            if !validate_returned_ownership(lease.expires_at_ms, after_commit) {
                 clear_delayed_claim(&mut client, lease)?;
                 return Ok(None);
             }
@@ -135,7 +140,7 @@ impl WorkerCoordinator for PostgresSharedAdapters {
                 if !owner.is_empty()
                     && owner == lease.owner
                     && generation == lease.generation
-                    && expires_at_ms > now
+                    && super::ownership::LeaseWindow::from_expiry(expires_at_ms).is_active_at(now)
                 {
                     // The UPDATE can itself block after row-lock validation.
                     // Re-check expiry and calculate the new deadline at
@@ -171,7 +176,7 @@ impl WorkerCoordinator for PostgresSharedAdapters {
         transaction.commit().map_err(io::Error::other)?;
         if let Some(renewed) = &renewed {
             let after_commit = db_now_ms(&mut *client)?;
-            if renewed.expires_at_ms <= after_commit {
+            if !validate_returned_ownership(renewed.expires_at_ms, after_commit) {
                 return Ok(None);
             }
         }

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 516. Extract shared PostgreSQL ownership-window validity helpers and apply them to workspace and worker lease active/returned lifetime checks.
+
 - Spec 515. Propagate PostgreSQL subscription initialization sequence-lookup failures instead of silently starting at cursor zero, with table-unavailable recovery regression.
 
 - Spec 514. Add opt-in long-lived CRDT workload benchmark covering repeated edits/replacements, returning clients, simultaneous editors, nested blocks/properties and deleted history with convergence assertions.

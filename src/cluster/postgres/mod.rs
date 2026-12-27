@@ -6,6 +6,7 @@ mod content;
 mod database_time;
 mod events;
 mod leases;
+mod ownership;
 mod workers;
 
 use super::events::{ClusterEventBus, ClusterSubscriptionEvent};

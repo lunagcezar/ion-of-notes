@@ -2,6 +2,7 @@
 
 use super::PostgresSharedAdapters;
 use super::database_time::{db_now_ms, from_i64, to_i64};
+use super::ownership::validate_returned_ownership;
 use crate::cluster::revision::{RevisionCoordinator, WorkspaceLease};
 use postgres::Client;
 use std::io;
@@ -96,7 +97,7 @@ impl PostgresSharedAdapters {
         let current = from_i64(row.get::<_, i64>(3));
         let now = db_now_ms(&mut transaction)?;
         if owner != node_id
-            || expires_at_ms <= now
+            || !validate_returned_ownership(expires_at_ms, now)
             || lease_token.is_some_and(|expected| expected != token)
         {
             return Err(io::Error::new(
@@ -199,13 +200,14 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                     let owner: String = row.get(0);
                     let expires_at_ms = from_i64(row.get::<_, i64>(1));
                     let revision = from_i64(row.get::<_, i64>(2));
-                    if owner == node_id && expires_at_ms > now {
+                    let existing_window = super::ownership::LeaseWindow::from_expiry(expires_at_ms);
+                    if owner == node_id && existing_window.is_active_at(now) {
                         return Err(io::Error::new(
                             io::ErrorKind::WouldBlock,
                             "node already holds this workspace lease",
                         ));
                     }
-                    if owner.is_empty() || expires_at_ms <= now {
+                    if owner.is_empty() || !existing_window.is_active_at(now) {
                         // A blocked UPDATE must also compute its lifetime at
                         // execution time, not from the pre-write timestamp.
                         let updated = transaction
@@ -259,7 +261,7 @@ impl RevisionCoordinator for PostgresSharedAdapters {
             // A commit/connection wait can still consume the lease lifetime.
             // Never return ownership PostgreSQL would already consider expired.
             let after_commit_ms = db_now_ms(&mut *client)?;
-            if after_commit_ms >= expires_at_ms {
+            if !validate_returned_ownership(expires_at_ms, after_commit_ms) {
                 cleanup_acquired_lease(&mut client, workspace_id, node_id, &token);
                 if Instant::now() >= deadline {
                     return Err(io::Error::new(
