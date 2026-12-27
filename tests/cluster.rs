@@ -1737,6 +1737,22 @@ fn cross_instance_events_preserve_order_resume_and_fail_over() {
     assert_eq!(overflowed.latest_seq, 4);
     assert!(overflowed.earliest_seq > 1);
     assert!(overflowed.events.is_empty());
+    let ahead = bus.resume("ws", 10, 10).unwrap();
+    assert!(
+        ahead.reset_required,
+        "cursor ahead of latest must require reset"
+    );
+    assert_eq!(ahead.latest_seq, 4);
+    assert!(ahead.events.is_empty());
+    let current = bus.resume("ws", 4, 10).unwrap();
+    assert!(!current.reset_required);
+    assert!(current.events.is_empty());
+    let empty = bus.resume("missing-workspace", 3, 10).unwrap();
+    assert!(
+        empty.reset_required,
+        "cursor ahead of an empty history requires reset"
+    );
+    assert_eq!(empty.latest_seq, 0);
 
     let fixture = ClusterFixture::new();
     let mut node_a = fixture.node("node-a");

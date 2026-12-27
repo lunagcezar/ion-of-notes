@@ -152,7 +152,8 @@ impl ClusterEventBus for PostgresSharedAdapters {
             .map_err(io::Error::other)?
             .get::<_, Option<i64>>(0)
             .map(from_i64);
-        let reset_required = min_seq.is_some_and(|earliest| since.saturating_add(1) < earliest);
+        let reset_required =
+            since > latest || min_seq.is_some_and(|earliest| since.saturating_add(1) < earliest);
         let events = if reset_required {
             Vec::new()
         } else {

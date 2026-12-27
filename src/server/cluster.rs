@@ -382,7 +382,8 @@ impl WorkspaceServer {
 
     pub(super) fn require_current_cluster_events(&mut self) -> Result<(), ClusterFailure> {
         match self.cluster_pull_events()? {
-            ClusterEventProgress::Behind { applied, target } => {
+            ClusterEventProgress::Behind { applied, target }
+            | ClusterEventProgress::Ahead { applied, target } => {
                 Err(ClusterFailure::CatchUpPending { applied, target })
             }
             ClusterEventProgress::Current { .. } | ClusterEventProgress::Resynced { .. } => Ok(()),

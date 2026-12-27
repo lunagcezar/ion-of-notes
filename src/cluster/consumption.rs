@@ -47,10 +47,10 @@ impl EventConsumer {
 
     pub(crate) fn progress(&self, target: u64) -> ClusterEventProgress {
         let applied = self.applied;
-        if applied < target {
-            ClusterEventProgress::Behind { applied, target }
-        } else {
-            ClusterEventProgress::Current { applied }
+        match applied.cmp(&target) {
+            std::cmp::Ordering::Less => ClusterEventProgress::Behind { applied, target },
+            std::cmp::Ordering::Equal => ClusterEventProgress::Current { applied },
+            std::cmp::Ordering::Greater => ClusterEventProgress::Ahead { applied, target },
         }
     }
 

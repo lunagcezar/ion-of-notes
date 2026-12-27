@@ -106,6 +106,9 @@ pub enum ClusterEventProgress {
     Behind { applied: u64, target: u64 },
     /// Rebuilt the projection after a gap in retained events.
     Resynced { applied: u64 },
+    /// The applied cursor is ahead of the authoritative target sequence,
+    /// indicating restored or replaced event history that requires a reset.
+    Ahead { applied: u64, target: u64 },
 }
 
 /// Shared event log for change/awareness/auth notifications across nodes.
@@ -272,11 +275,12 @@ impl ClusterEventBus for InMemoryEventBus {
                 events: Vec::new(),
                 earliest_seq: 1,
                 latest_seq: 0,
-                reset_required: false,
+                reset_required: since > 0,
             });
         };
         let latest_seq = log.next_seq.saturating_sub(1);
-        let reset_required = !log.log.is_empty() && since.saturating_add(1) < log.earliest_seq;
+        let reset_required = since > latest_seq
+            || (!log.log.is_empty() && since.saturating_add(1) < log.earliest_seq);
         let events: Vec<EventEnvelope> = if reset_required {
             Vec::new()
         } else {

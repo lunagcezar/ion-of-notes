@@ -567,6 +567,7 @@ reports so a build is not mistaken for a verified runtime):
 | [506](spec-506-usable-worker-ownership.md) | Usable worker ownership after delayed claim or renewal writes | implemented | Execution-time expiry in claim INSERT/UPDATE, renewal expiry guard, post-commit validation, delayed claim/takeover/renewal tests |
 | [507](spec-507-publication-identity-timestamps.md) | Compatible publication identity timestamps and zero repair | implemented | Schema v12 execution-time default/zero repair, old-writer insert retention regression, pending protection |
 | [508](spec-508-late-legacy-publication-identity.md) | Preserve late legacy publication identities across event eviction | implemented | Schema v13 event-insert trigger registering identities, pending sequence survives eviction, legacy migration tests updated |
+| [509](spec-509-event-cursor-ahead-recovery.md) | Explicit recovery for event cursors ahead of authoritative history | implemented | Ahead-cursor reset in PostgreSQL/in-memory resume, subscription reset+delivery, Ahead progress classification |
 
 ## 3. Work status
 

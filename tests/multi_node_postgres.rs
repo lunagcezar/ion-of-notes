@@ -2948,6 +2948,73 @@ fn postgres_old_writer_publication_identity_receives_retention_timestamp_and_rep
 }
 
 #[test]
+fn postgres_cursor_ahead_of_latest_sequence_requires_reset() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let producer = PostgresSharedAdapters::from_store(&store);
+    let consumer =
+        PostgresSharedAdapters::from_store(&store).with_subscribe_poll(Duration::from_millis(10));
+    producer
+        .publish("ws-ahead", access_event("node-a", "only"))
+        .unwrap();
+
+    let ahead = producer.resume("ws-ahead", 10, 10).unwrap();
+    assert!(
+        ahead.reset_required,
+        "cursor 10 ahead of latest {} must require reset; events {:?}",
+        ahead.latest_seq, ahead.events
+    );
+    assert!(ahead.events.is_empty());
+    assert_eq!(ahead.latest_seq, 1);
+    let current = producer.resume("ws-ahead", 1, 10).unwrap();
+    assert!(!current.reset_required);
+    assert!(current.events.is_empty());
+    let before = producer.resume("ws-ahead", 0, 10).unwrap();
+    assert!(!before.reset_required);
+    assert_eq!(before.events.len(), 1);
+
+    // A subscription initialized from an ahead cursor must emit a reset and
+    // then resume from the authoritative latest sequence.
+    let mut subscription = consumer.subscribe_from("ws-ahead", 10).unwrap();
+    let mut reset = None;
+    for _ in 0..300 {
+        match subscription.try_recv() {
+            Ok(ClusterSubscriptionEvent::ResetRequired { latest_seq }) => {
+                reset = Some(latest_seq);
+                break;
+            }
+            Ok(ClusterSubscriptionEvent::Event(envelope)) => {
+                panic!("ahead cursor delivered an event instead of reset: {envelope:?}");
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    assert_eq!(reset, Some(1));
+    producer
+        .publish("ws-ahead", access_event("node-a", "after reset"))
+        .unwrap();
+    let mut delivered = Vec::new();
+    for _ in 0..300 {
+        match subscription.try_recv() {
+            Ok(ClusterSubscriptionEvent::Event(envelope)) => {
+                delivered.push(envelope.seq);
+                break;
+            }
+            Ok(ClusterSubscriptionEvent::ResetRequired { .. }) => {
+                panic!("ahead cursor reset repeated without another gap");
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    assert_eq!(delivered, vec![2]);
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_publication_identity_retention_is_bounded_and_protects_pending() {
     let Some(url) = common::postgres_test_url() else {
         return;
