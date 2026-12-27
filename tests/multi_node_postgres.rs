@@ -3253,6 +3253,99 @@ fn postgres_publication_retention_index_and_batched_prune_preserve_pending() {
 }
 
 #[test]
+fn postgres_mixed_version_interrupted_publication_rehearsal() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let node_a = PostgresSharedAdapters::from_store(&store)
+        .with_event_capacity(1)
+        .with_publication_retention(Duration::from_secs(3600));
+    let workspace_id = "ws-process-mixed";
+    let legacy_event = access_event("node-old", "interrupted legacy publication");
+    let legacy_json = serde_json::to_string(&legacy_event).unwrap();
+
+    // Process boundary A: an old-schema writer commits the event and durable
+    // pending publication in one transaction, then is interrupted before ack.
+    let mut old_writer = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut tx = old_writer.transaction().unwrap();
+    tx.execute(
+        "INSERT INTO cluster_event_sequences (workspace_id, last_seq)
+         VALUES ($1, 1)",
+        &[&workspace_id],
+    )
+    .unwrap();
+    tx.execute(
+        "INSERT INTO cluster_events (workspace_id, seq, publication_id, event_json)
+         VALUES ($1, 1, $2, $3)",
+        &[&workspace_id, &"mixed-pending", &legacy_json],
+    )
+    .unwrap();
+    tx.execute(
+        "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+         VALUES ($1, $2, $3)",
+        &[&workspace_id, &"mixed-pending", &legacy_json],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    drop(old_writer);
+
+    // Process boundary B: a current node publishes newer traffic which evicts
+    // the retained legacy event; the identity created by the database trigger
+    // must preserve the pending publication's original sequence.
+    assert_eq!(
+        node_a
+            .publish(
+                workspace_id,
+                access_event("node-new", "evicting publication")
+            )
+            .unwrap(),
+        2
+    );
+    let legacy_events: i64 = postgres::Client::connect(&url, postgres::NoTls)
+        .unwrap()
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_events
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"mixed-pending"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(legacy_events, 0);
+    let retried = node_a
+        .publish_record(
+            workspace_id,
+            &ClusterPublication {
+                id: "mixed-pending".into(),
+                event: legacy_event,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        retried, 1,
+        "interrupted mixed-version publication must retain its original sequence"
+    );
+    let pending = store
+        .pending_cluster_publications(workspace_id, 10)
+        .unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].id, "mixed-pending");
+    store
+        .acknowledge_cluster_publication(workspace_id, "mixed-pending")
+        .unwrap();
+    // A fresh adapter instance (node restart) still resolves the identity.
+    let restarted = PostgresSharedAdapters::from_store(&store);
+    let record = ClusterPublication {
+        id: "mixed-pending".into(),
+        event: access_event("node-old", "interrupted legacy publication"),
+    };
+    assert_eq!(restarted.publish_record(workspace_id, &record).unwrap(), 1);
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_lease_acquisition_bounds_row_lock_waits_to_deadline() {
     let Some(url) = common::postgres_test_url() else {
         return;

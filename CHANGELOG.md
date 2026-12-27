@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 518. Add mixed-version interrupted-publication rehearsal across independent PostgreSQL connections, proving trigger identity preserves the pending sequence through event eviction and restart.
+
 - Spec 517. Add exhaustive borrowed block JSON serialization equivalence test across block kinds, optional fields, rich text, images, colors, reactions and nested children.
 
 - Spec 516. Extract shared PostgreSQL ownership-window validity helpers and apply them to workspace and worker lease active/returned lifetime checks.
