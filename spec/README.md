@@ -585,6 +585,7 @@ reports so a build is not mistaken for a verified runtime):
 | [524](spec-524-coherent-projection-snapshot.md) | Coherent projection snapshot and revision capture | implemented | PostgreSQL/SQLite same-transaction snapshot+markers, write-returned revisions, stale-projection overwrite regression |
 | [525](spec-525-advance-collaboration-generation.md) | Advance authoritative collaboration generation | implemented | Server monotonic bump on persisted mutations; PostgreSQL rejects divergent same-version collaboration writes; stale-node and same-version regressions |
 | [526](spec-526-candidate-collaboration-persistence.md) | Candidate collaboration persistence and rejected-mutation isolation | implemented | Sharing/invitation/auth/webhook/outbox candidates commit only after durable success; failed mutation isolation regression |
+| [527](spec-527-mandatory-projection-recovery.md) | Projection invalidation and mandatory recovery | implemented | Failed/uncertain persistence clears cache and requires coherent reload or fails closed; unavailable-recovery and uncertain-commit regressions |
 
 ## 3. Work status
 

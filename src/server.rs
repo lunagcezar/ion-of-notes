@@ -420,6 +420,10 @@ struct Runtime {
     /// Authoritative workspace/collaboration revisions matched to the last
     /// coherent shared projection load or successful fenced write (spec 511).
     cluster_projection: std::sync::Mutex<Option<crate::store::ClusterRevisions>>,
+    /// A failed or uncertain clustered persistence attempt requires a fresh
+    /// authoritative reload before this node may reuse or serve its projection
+    /// (spec 527).
+    cluster_recovery_required: std::sync::atomic::AtomicBool,
     rate_limiter: Box<dyn RateLimitPolicy>,
     login_limiter: RateLimiter,
     shared_rate_store: Option<Arc<dyn crate::store::RateLimitStore>>,
@@ -737,6 +741,7 @@ impl WorkspaceServer {
                 cluster_write: std::sync::Mutex::new(None),
                 persisted_workspace: std::sync::Mutex::new(Some(persisted_workspace)),
                 cluster_projection: std::sync::Mutex::new(None),
+                cluster_recovery_required: std::sync::atomic::AtomicBool::new(false),
                 rate_limiter: Box::new(RateLimiter::for_plan(Plan::Free, Duration::from_secs(60))),
                 login_limiter: RateLimiter::new(
                     DEFAULT_LOGIN_PER_CLIENT,

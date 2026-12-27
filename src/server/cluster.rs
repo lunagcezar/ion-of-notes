@@ -22,6 +22,9 @@ impl WorkspaceServer {
         self.cluster = Some(cluster);
         self.cluster_consumer = EventConsumer::default();
         self.cluster_pending = PublicationQueue::default();
+        self.runtime
+            .cluster_recovery_required
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         self.forget_cluster_projection();
     }
 
@@ -43,7 +46,29 @@ impl WorkspaceServer {
         *self.runtime.cluster_projection.lock_or_log() = None;
     }
 
+    /// Invalidate the cached projection and require an authoritative reload
+    /// before the next clustered request may reuse or serve local state.
+    pub(super) fn require_cluster_recovery(&self) {
+        self.forget_cluster_projection();
+        self.runtime
+            .cluster_recovery_required
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub(super) fn finish_cluster_recovery(&self) {
+        self.runtime
+            .cluster_recovery_required
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
     fn cluster_projection_is_current(&self) -> Result<bool, ClusterFailure> {
+        if self
+            .runtime
+            .cluster_recovery_required
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return Ok(false);
+        }
         let Some(store) = &self.persistence.cluster_documents else {
             return Ok(false);
         };
@@ -173,6 +198,7 @@ impl WorkspaceServer {
             if let Some(revisions) = revisions {
                 self.remember_cluster_projection(revisions);
             }
+            self.finish_cluster_recovery();
             self.publish_snapshot();
             return Ok(());
         }
@@ -187,6 +213,7 @@ impl WorkspaceServer {
         self.workspace = workspace;
         self.collab = collab;
         self.remember_persisted_workspace();
+        self.finish_cluster_recovery();
         self.publish_snapshot();
         Ok(())
     }

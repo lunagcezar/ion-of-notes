@@ -43,6 +43,7 @@ struct SharedStore {
     workspace: Arc<Mutex<Option<Workspace>>>,
     collab: Arc<Mutex<Option<CollabState>>>,
     fail_snapshots: Arc<AtomicBool>,
+    fail_loads: Arc<AtomicBool>,
     publications: Arc<Mutex<BTreeMap<String, Vec<ClusterPublication>>>>,
     fail_acknowledgment: Arc<AtomicBool>,
     fail_after_commit: Arc<AtomicBool>,
@@ -134,6 +135,9 @@ impl SnapshotStore for SharedStore {
 
 impl ClusterDocumentStore for SharedStore {
     fn load_cluster_snapshot(&self) -> io::Result<Option<ClusterSnapshot>> {
+        if self.fail_loads.load(Ordering::SeqCst) {
+            return Err(io::Error::other("simulated shared snapshot load failure"));
+        }
         self.snapshot_loads.fetch_add(1, Ordering::SeqCst);
         let workspace = self
             .workspace
@@ -160,6 +164,9 @@ impl ClusterDocumentStore for SharedStore {
     fn load_cluster_projection(
         &self,
     ) -> io::Result<Option<ion_of_notes::store::ClusterProjectionSnapshot>> {
+        if self.fail_loads.load(Ordering::SeqCst) {
+            return Err(io::Error::other("simulated shared projection load failure"));
+        }
         self.snapshot_loads.fetch_add(1, Ordering::SeqCst);
         let workspace = self
             .workspace
@@ -1924,6 +1931,91 @@ fn rejected_collaboration_mutations_do_not_become_durable_later() {
     assert_eq!(listed.status, 200, "{}", listed.body);
     let shares: ListResponse<Share> = response_data(&listed);
     assert!(shares.results.iter().all(|share| share != &rejected_share));
+}
+
+#[test]
+fn failed_persistence_requires_recovery_and_fails_closed_until_reload_succeeds() {
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    let owner = login(&mut node, "owner@workspace.local", "cluster-secret");
+    assert_eq!(
+        node.handle(&v2(&owner, Method::Get, "/api/v2/pages", None))
+            .status,
+        200
+    );
+    let loads_after_warm = fixture.store.snapshot_loads.load(Ordering::SeqCst);
+
+    // Pre-commit persistence failure invalidates the projection cache. While
+    // authoritative recovery is unavailable, requests must fail closed rather
+    // than serving the cached/local projection.
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    fixture.store.fail_loads.store(true, Ordering::SeqCst);
+    let failed = node.handle(&v2(
+        &owner,
+        Method::Post,
+        "/api/v2/members",
+        Some(
+            serde_json::to_string(&MemberDraft {
+                name: "Recovery Candidate".into(),
+                email: "recovery@workspace.local".into(),
+                role: Role::Guest,
+            })
+            .unwrap(),
+        ),
+    ));
+    assert!(!(200..300).contains(&failed.status), "{}", failed.body);
+    let blocked = node.handle(&v2(&owner, Method::Get, "/api/v2/pages", None));
+    assert_eq!(
+        blocked.status, 503,
+        "requests must fail closed while required recovery is unavailable: {}",
+        blocked.body
+    );
+    fixture.store.fail_snapshots.store(false, Ordering::SeqCst);
+    fixture.store.fail_loads.store(false, Ordering::SeqCst);
+    let recovered = node.handle(&v2(&owner, Method::Get, "/api/v2/pages", None));
+    assert_eq!(recovered.status, 200, "{}", recovered.body);
+    assert!(
+        fixture.store.snapshot_loads.load(Ordering::SeqCst) > loads_after_warm,
+        "recovery must perform a fresh authoritative snapshot load"
+    );
+    assert!(
+        node.collab
+            .members
+            .iter()
+            .all(|member| member.email != "recovery@workspace.local")
+    );
+
+    // A committed write whose acknowledgment is lost returns an error, but
+    // the next successful recovery must expose the committed authoritative
+    // state; an unavailable reload keeps the node fail-closed first.
+    fixture
+        .store
+        .fail_after_commit
+        .store(true, Ordering::SeqCst);
+    fixture.store.fail_loads.store(true, Ordering::SeqCst);
+    let mut page = node.workspace.page("p-home").unwrap().clone();
+    page.title = "Uncertain but committed write".into();
+    let uncertain = node.handle(&v1(
+        &owner,
+        Method::Patch,
+        "/api/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert!(
+        !(200..300).contains(&uncertain.status),
+        "lost commit acknowledgment must not be reported as success: {}",
+        uncertain.body
+    );
+    let blocked = node.handle(&v2(&owner, Method::Get, "/api/v2/pages", None));
+    assert_eq!(blocked.status, 503, "{}", blocked.body);
+    fixture.store.fail_loads.store(false, Ordering::SeqCst);
+    let read = node.handle(&v1(&owner, Method::Get, "/api/pages/p-home", None));
+    assert_eq!(read.status, 200, "{}", read.body);
+    let loaded: Page = response_data(&read);
+    assert_eq!(
+        loaded.title, "Uncertain but committed write",
+        "recovered projection must reflect the committed authoritative state"
+    );
 }
 
 #[test]

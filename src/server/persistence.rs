@@ -462,20 +462,25 @@ impl WorkspaceServer {
                 workspace_revision: self.workspace.version,
                 collaboration_revision: collab.version,
             });
-        let revisions = store
-            .persist_cluster_documents_fenced_scoped_revisions(
-                &context,
-                &self.workspace.settings.id,
-                workspace,
-                collab,
-                &record,
-                outcome.as_ref(),
-                crdt,
-                &resolved_scope,
-            )
-            .map_err(|error| {
-                io::Error::new(error.kind(), ClusterFailure::MutationOutcomeUnknown(error))
-            })?;
+        let revisions = match store.persist_cluster_documents_fenced_scoped_revisions(
+            &context,
+            &self.workspace.settings.id,
+            workspace,
+            collab,
+            &record,
+            outcome.as_ref(),
+            crdt,
+            &resolved_scope,
+        ) {
+            Ok(revisions) => revisions,
+            Err(error) => {
+                self.require_cluster_recovery();
+                return Err(io::Error::new(
+                    error.kind(),
+                    ClusterFailure::MutationOutcomeUnknown(error),
+                ));
+            }
+        };
         if let Some(workspace) = workspace {
             *self.runtime.persisted_workspace.lock_or_log() = Some(workspace.clone());
         }
@@ -544,7 +549,13 @@ impl WorkspaceServer {
             io::Error::other("cluster document store with durable publication is unavailable")
         })?;
         let context = self.cluster_write_context()?;
-        store.persist_cluster_crdt_document_fenced(&context, workspace_id, page_id, update)
+        match store.persist_cluster_crdt_document_fenced(&context, workspace_id, page_id, update) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                self.require_cluster_recovery();
+                Err(error)
+            }
+        }
     }
 
     pub(super) fn persist_cluster_event(
@@ -633,9 +644,18 @@ impl WorkspaceServer {
         mut collab: CollabState,
         event: ClusterEvent,
     ) -> io::Result<()> {
-        self.flush_persistence()?;
+        if let Err(error) = self.flush_persistence() {
+            self.require_cluster_recovery();
+            return Err(error);
+        }
         Self::advance_collab_generation(self.collab.version, &mut collab);
-        let revisions = self.persist_collab_candidate(&collab, event)?;
+        let revisions = match self.persist_collab_candidate(&collab, event) {
+            Ok(revisions) => revisions,
+            Err(error) => {
+                self.require_cluster_recovery();
+                return Err(error);
+            }
+        };
         self.collab = collab;
         if let Some(revisions) = revisions {
             self.remember_cluster_projection(revisions);
@@ -665,7 +685,17 @@ impl WorkspaceServer {
     /// can read them back. This keeps the in-memory state from drifting ahead
     /// of the store.
     pub(super) fn reload_after_failure(&mut self) {
-        self.forget_cluster_projection();
+        self.require_cluster_recovery();
+        if self.cluster.is_some() {
+            if let Err(error) = self.sync_cluster_state() {
+                tracing::warn!(
+                    %error,
+                    "clustered authoritative recovery failed; requests remain fail-closed"
+                );
+            }
+            self.publish_snapshot();
+            return;
+        }
         if let Ok(Some(workspace)) = self.persistence.workspace_store.load() {
             self.workspace = workspace;
             self.remember_persisted_workspace();
