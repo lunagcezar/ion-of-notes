@@ -812,6 +812,126 @@ fn concurrent_collaboration_commit_is_not_lost_to_stale_cached_projection() {
 }
 
 #[test]
+fn collaboration_mutations_advance_generation_and_reject_stale_overwrites() {
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let token = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    // Both nodes establish a current projection before the collaboration write.
+    assert_eq!(
+        node_a
+            .handle(&v2(&token, Method::Get, "/api/v2/members", None))
+            .status,
+        200
+    );
+    assert_eq!(
+        node_b
+            .handle(&v2(&token, Method::Get, "/api/v2/members", None))
+            .status,
+        200
+    );
+    let before = fixture
+        .store
+        .collab
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap()
+        .version;
+    let invited = node_b.handle(&v2(
+        &token,
+        Method::Post,
+        "/api/v2/members",
+        Some(
+            serde_json::to_string(&MemberDraft {
+                name: "Generation Peer".into(),
+                email: "generation@workspace.local".into(),
+                role: Role::Guest,
+            })
+            .unwrap(),
+        ),
+    ));
+    assert_eq!(invited.status, 201, "{}", invited.body);
+    let after_invite = fixture.store.collab.lock().unwrap().clone().unwrap();
+    assert_eq!(
+        after_invite.version,
+        before + 1,
+        "membership mutation must advance the authoritative collaboration generation"
+    );
+    assert!(
+        after_invite
+            .members
+            .iter()
+            .any(|member| member.email == "generation@workspace.local")
+    );
+
+    // Node A still holds its older projection; its next unrelated write must
+    // reload first and preserve the acknowledged member.
+    let mut page = fixture.workspace.page("p-home").unwrap().clone();
+    page.title = "Write after membership generation".into();
+    let write = node_a.handle(&v1(
+        &token,
+        Method::Patch,
+        "/api/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(write.status, 200, "{}", write.body);
+    let stored = fixture.store.collab.lock().unwrap().clone().unwrap();
+    assert!(
+        stored
+            .members
+            .iter()
+            .any(|member| member.email == "generation@workspace.local"),
+        "stale projection overwrote the newer membership generation"
+    );
+    assert!(stored.version > after_invite.version);
+
+    // Even an idempotent-looking share write advances the generation so the
+    // read snapshot cache and transactional revision fence cannot reuse the
+    // older revision.
+    let share = Share {
+        page_id: "p-home".into(),
+        subject: "m-guest-1".into(),
+        access: Access::Edit,
+    };
+    let first = node_b.handle(&v2(
+        &token,
+        Method::Put,
+        "/api/v2/shares",
+        Some(serde_json::to_string(&share).unwrap()),
+    ));
+    assert_eq!(first.status, 200, "{}", first.body);
+    let version_after_first = fixture
+        .store
+        .collab
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap()
+        .version;
+    let second = node_b.handle(&v2(
+        &token,
+        Method::Put,
+        "/api/v2/shares",
+        Some(serde_json::to_string(&share).unwrap()),
+    ));
+    assert_eq!(second.status, 200, "{}", second.body);
+    let version_after_second = fixture
+        .store
+        .collab
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap()
+        .version;
+    assert_eq!(
+        version_after_second,
+        version_after_first + 1,
+        "every persistent collaboration mutation must advance the generation"
+    );
+}
+
+#[test]
 fn deployment_modes_and_prerequisites_are_validated() {
     let multi = DeploymentConfig {
         mode: DeploymentMode::MultiNodeSelfHosted,

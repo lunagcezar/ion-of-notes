@@ -1360,6 +1360,190 @@ fn postgres_projection_pairs_snapshot_and_revisions_in_one_transaction() {
 }
 
 #[test]
+fn postgres_same_logical_collaboration_revision_cannot_overwrite_authoritative_state() {
+    use ion_of_notes::collab::{MemberDraft, Role};
+
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::seed("collab generation");
+    workspace.version = 1;
+    let mut collab = CollabState::new();
+    collab.version = 4;
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store);
+    let workspace_id = workspace.settings.id.clone();
+    let lease = adapters
+        .acquire(&workspace_id, "node-a", Duration::from_secs(1))
+        .unwrap();
+    let context = ClusterWriteContext {
+        workspace_id: workspace_id.clone(),
+        node_id: "node-a".into(),
+        lease_token: lease.token().to_string(),
+        expected_workspace_revision: 1,
+        expected_collaboration_revision: 4,
+    };
+    let mut same_version = collab.clone();
+    same_version.invite(MemberDraft {
+        name: "Same Version".into(),
+        email: "same-version@workspace.local".into(),
+        role: Role::Guest,
+    });
+    assert_eq!(same_version.version, 4);
+    let outcome = ClusterMutationOutcome {
+        identity: ClusterMutationIdentity {
+            id: "collab-stale".into(),
+            member_id: "m-owner".into(),
+            fingerprint: "stale".into(),
+        },
+        workspace_revision: 1,
+        collaboration_revision: 4,
+    };
+    let rejected = store
+        .persist_cluster_documents_fenced(
+            &context,
+            &workspace_id,
+            None,
+            &same_version,
+            &ClusterPublication {
+                id: "stale-collab".into(),
+                event: access_event("node-a", "stale collaboration"),
+            },
+            Some(&outcome),
+            &ClusterCrdtChanges::default(),
+        )
+        .unwrap_err();
+    assert_eq!(
+        rejected.kind(),
+        io::ErrorKind::PermissionDenied,
+        "same-logical-version collaboration change must be rejected: {rejected}"
+    );
+    let unchanged = store.load_collab().unwrap().unwrap();
+    assert_eq!(unchanged.version, 4);
+    assert!(
+        unchanged
+            .members
+            .iter()
+            .all(|member| member.email != "same-version@workspace.local")
+    );
+    assert!(
+        store
+            .pending_cluster_publications(&workspace_id, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        store
+            .cluster_mutation_outcome(&workspace_id, "m-owner", "collab-stale")
+            .unwrap()
+            .is_none()
+    );
+
+    // Advancing the authoritative generation accepts the mutation.
+    let mut advanced = same_version.clone();
+    advanced.version = 5;
+    store
+        .persist_cluster_documents_fenced(
+            &context,
+            &workspace_id,
+            None,
+            &advanced,
+            &ClusterPublication {
+                id: "accepted-collab".into(),
+                event: access_event("node-a", "accepted collaboration"),
+            },
+            None,
+            &ClusterCrdtChanges::default(),
+        )
+        .expect("advanced collaboration revision is accepted");
+    let stored = store.load_collab().unwrap().unwrap();
+    assert_eq!(stored.version, 5);
+    assert!(
+        stored
+            .members
+            .iter()
+            .any(|member| member.email == "same-version@workspace.local")
+    );
+    store
+        .acknowledge_cluster_publication(&workspace_id, "accepted-collab")
+        .unwrap();
+
+    // A workspace-only write with identical collaboration metadata and the
+    // same collaboration revision remains valid (including retries).
+    let context_after = ClusterWriteContext {
+        expected_workspace_revision: 1,
+        expected_collaboration_revision: 5,
+        ..context.clone()
+    };
+    let mut next_workspace = workspace.clone();
+    next_workspace.version = 2;
+    next_workspace.page_mut("p-home").unwrap().title = "Workspace only".into();
+    store
+        .persist_cluster_documents_fenced(
+            &context_after,
+            &workspace_id,
+            Some(&next_workspace),
+            &advanced,
+            &ClusterPublication {
+                id: "workspace-only".into(),
+                event: access_event("node-a", "workspace only"),
+            },
+            None,
+            &ClusterCrdtChanges::default(),
+        )
+        .expect("unchanged collaboration metadata may accompany a workspace write");
+    store
+        .acknowledge_cluster_publication(&workspace_id, "workspace-only")
+        .unwrap();
+
+    // A different collaboration body reusing revision 5 is still rejected.
+    let mut conflicting = advanced.clone();
+    conflicting.invite(MemberDraft {
+        name: "Conflicting".into(),
+        email: "conflict@workspace.local".into(),
+        role: Role::Guest,
+    });
+    let context_conflict = ClusterWriteContext {
+        expected_workspace_revision: 2,
+        expected_collaboration_revision: 5,
+        ..context
+    };
+    let rejected = store
+        .persist_cluster_documents_fenced(
+            &context_conflict,
+            &workspace_id,
+            None,
+            &conflicting,
+            &ClusterPublication {
+                id: "conflicting-collab".into(),
+                event: access_event("node-a", "conflicting collaboration"),
+            },
+            None,
+            &ClusterCrdtChanges::default(),
+        )
+        .unwrap_err();
+    assert_eq!(rejected.kind(), io::ErrorKind::PermissionDenied);
+    let final_collab = store.load_collab().unwrap().unwrap();
+    assert_eq!(final_collab, stored);
+    assert_eq!(
+        store
+            .load_workspace()
+            .unwrap()
+            .unwrap()
+            .page("p-home")
+            .unwrap()
+            .title,
+        "Workspace only"
+    );
+    drop(lease);
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_incremental_persistence_only_updates_changed_rows() {
     let Some(url) = common::postgres_test_url() else {
         return;

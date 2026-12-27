@@ -567,6 +567,7 @@ impl WorkspaceServer {
             self.webhooks.set_outbox_durable(true);
             return WebhookRetryOutcome::Unchanged;
         }
+        Self::advance_collab_generation(previous.version, &mut candidate);
         let event = self.access_changed_event("webhook retry scheduled");
         match self.commit_collab_candidate(candidate.clone(), event) {
             Ok(()) => {

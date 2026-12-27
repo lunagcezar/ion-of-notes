@@ -430,16 +430,19 @@ impl WorkspaceServer {
             crdt,
             &crate::cluster::ClusterWriteScope::Full,
         )
+        .map(|_| ())
     }
 
-    pub(super) fn persist_cluster_document_scoped(
+    /// Persist one fenced cluster document write and return the exact
+    /// revisions committed by that transaction when the adapter supports it.
+    pub(super) fn persist_cluster_document_scoped_revisions(
         &self,
         workspace: Option<&Workspace>,
         collab: &CollabState,
         event: ClusterEvent,
         crdt: &ClusterCrdtChanges,
         scope: &crate::cluster::ClusterWriteScope,
-    ) -> io::Result<()> {
+    ) -> io::Result<Option<crate::store::ClusterRevisions>> {
         let store = self.persistence.cluster_documents.as_ref().ok_or_else(|| {
             io::Error::other("cluster document store with durable publication is unavailable")
         })?;
@@ -476,8 +479,8 @@ impl WorkspaceServer {
         if let Some(workspace) = workspace {
             *self.runtime.persisted_workspace.lock_or_log() = Some(workspace.clone());
         }
-        if let Some(revisions) = revisions {
-            self.remember_cluster_projection(revisions);
+        if let Some(revisions) = &revisions {
+            self.remember_cluster_projection(revisions.clone());
         } else {
             self.forget_cluster_projection();
         }
@@ -485,7 +488,19 @@ impl WorkspaceServer {
         if let Err(error) = self.flush_cluster_publications() {
             tracing::warn!(%error, publication = %record.id, "cluster publication remains pending");
         }
-        Ok(())
+        Ok(revisions)
+    }
+
+    pub(super) fn persist_cluster_document_scoped(
+        &self,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        event: ClusterEvent,
+        crdt: &ClusterCrdtChanges,
+        scope: &crate::cluster::ClusterWriteScope,
+    ) -> io::Result<()> {
+        self.persist_cluster_document_scoped_revisions(workspace, collab, event, crdt, scope)
+            .map(|_| ())
     }
 
     fn resolve_cluster_write_scope(
@@ -580,6 +595,15 @@ impl WorkspaceServer {
         }
     }
 
+    /// Every persistent collaboration mutation advances the authoritative
+    /// collaboration generation even when its domain fields do not. Callers
+    /// that already bumped the candidate keep that single increment.
+    pub(super) fn advance_collab_generation(current: u64, collab: &mut CollabState) {
+        if collab.version <= current {
+            collab.version = current.saturating_add(1);
+        }
+    }
+
     /// Persist a candidate collaboration document through the cluster document
     /// transaction and durable publication path when clustered; otherwise use
     /// the ordinary collaboration store.
@@ -587,11 +611,18 @@ impl WorkspaceServer {
         &self,
         collab: &CollabState,
         event: ClusterEvent,
-    ) -> io::Result<()> {
+    ) -> io::Result<Option<crate::store::ClusterRevisions>> {
         if self.cluster.is_some() {
-            self.persist_cluster_document(None, collab, event, &ClusterCrdtChanges::default())
+            self.persist_cluster_document_scoped_revisions(
+                None,
+                collab,
+                event,
+                &ClusterCrdtChanges::default(),
+                &crate::cluster::ClusterWriteScope::Full,
+            )
         } else {
-            self.persist_collab_state(collab)
+            self.persist_collab_state(collab)?;
+            Ok(None)
         }
     }
 
@@ -599,12 +630,18 @@ impl WorkspaceServer {
     /// cluster event, and publish it in memory only after success.
     pub(super) fn commit_collab_candidate(
         &mut self,
-        collab: CollabState,
+        mut collab: CollabState,
         event: ClusterEvent,
     ) -> io::Result<()> {
         self.flush_persistence()?;
-        self.persist_collab_candidate(&collab, event)?;
+        Self::advance_collab_generation(self.collab.version, &mut collab);
+        let revisions = self.persist_collab_candidate(&collab, event)?;
         self.collab = collab;
+        if let Some(revisions) = revisions {
+            self.remember_cluster_projection(revisions);
+        } else {
+            self.forget_cluster_projection();
+        }
         Ok(())
     }
 
@@ -639,13 +676,20 @@ impl WorkspaceServer {
         self.publish_snapshot();
     }
 
-    /// Persist only the collaboration document.
-    pub fn persist_collab(&self) -> std::io::Result<()> {
-        if let Some(cluster) = &self.cluster {
+    /// Persist only the collaboration document, advancing its authoritative
+    /// generation even for direct callers that mutated fields in place.
+    pub fn persist_collab(&mut self) -> std::io::Result<()> {
+        let current = self.collab.version;
+        Self::advance_collab_generation(current, &mut self.collab);
+        let node_id = self
+            .cluster
+            .as_ref()
+            .map(|cluster| cluster.node_id().to_string());
+        if let Some(node_id) = node_id {
             return self.persist_cluster_event(
                 None,
                 ClusterEvent::AccessChanged {
-                    node_id: cluster.node_id().to_string(),
+                    node_id,
                     reason: "collaboration state changed".into(),
                 },
             );

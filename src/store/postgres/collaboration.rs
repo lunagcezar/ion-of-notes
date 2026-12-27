@@ -22,13 +22,16 @@ pub(super) fn write_collab(
     transaction
         .batch_execute("LOCK TABLE collab IN SHARE ROW EXCLUSIVE MODE")
         .map_err(io::Error::other)?;
-    let legacy_versions = match transaction
+    let existing_metadata_json = match transaction
         .query_opt("SELECT json FROM collab WHERE id = 1", &[])
         .map_err(io::Error::other)?
     {
-        Some(row) => {
-            let json: String = row.get(0);
-            serde_json::from_str::<StoredHistory>(&json)
+        Some(row) => Some(row.get::<_, String>(0)),
+        None => None,
+    };
+    let legacy_versions = match &existing_metadata_json {
+        Some(json) => {
+            serde_json::from_str::<StoredHistory>(json)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
                 .versions
         }
@@ -73,6 +76,28 @@ pub(super) fn write_collab(
 
     let mut metadata = collab.clone();
     metadata.versions.clear();
+    if let Some(existing_json) = &existing_metadata_json {
+        let existing_value: serde_json::Value = serde_json::from_str(existing_json)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let existing_version = existing_value
+            .get("version")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        if metadata.version <= existing_version {
+            let mut existing: CollabState = serde_json::from_str(existing_json)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            existing.versions.clear();
+            if existing != metadata {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!(
+                        "collaboration write must advance the authoritative revision: stored {}, incoming {}",
+                        existing_version, metadata.version
+                    ),
+                ));
+            }
+        }
+    }
     let json = serde_json::to_string(&metadata).map_err(io::Error::other)?;
     transaction
         .execute(
