@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 514. Add opt-in long-lived CRDT workload benchmark covering repeated edits/replacements, returning clients, simultaneous editors, nested blocks/properties and deleted history with convergence assertions.
+
 - Spec 513. Measure PostgreSQL COPY snapshot staging breakdown: block serialization/COPY dominates full replacement (~93% debug large); document keeping allocation improvements and future binary/cached serialization path without reverting.
 
 - Spec 512. Add schema v14 retention-oriented publication identity index and batched proactive cleanup with 1,500-identity pending-protection/plan regression.

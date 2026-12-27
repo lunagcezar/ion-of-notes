@@ -156,6 +156,205 @@ fn measure(pages: usize, blocks_per_page: usize) {
 }
 
 #[test]
+fn perf_crdt_long_lived_workload_matrix() {
+    if std::env::var("ION_OF_NOTES_PERF").ok().as_deref() != Some("1") {
+        println!("CRDT long-lived benchmark skipped; set ION_OF_NOTES_PERF=1 to run");
+        return;
+    }
+    use ion_of_notes::model::{PageProperty, PropertyType, PropertyValue, RichText};
+    use ion_of_notes::server::CrdtStore;
+    use yrs::updates::decoder::Decode;
+    use yrs::updates::encoder::Encode;
+    use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+
+    fn measured<T>(label: &str, run: impl FnOnce() -> T) -> T {
+        let allocated = ALLOCATED_BYTES.load(Ordering::Relaxed);
+        let started = Instant::now();
+        let value = run();
+        let elapsed = started.elapsed();
+        let bytes = ALLOCATED_BYTES.load(Ordering::Relaxed) - allocated;
+        println!(
+            "{label}: {:.1} ms, {} allocated bytes",
+            elapsed.as_secs_f64() * 1000.0,
+            bytes
+        );
+        value
+    }
+    fn apply(doc: &Doc, bytes: &[u8]) {
+        let update = Update::decode_v1(bytes).expect("decode update");
+        doc.transact_mut()
+            .apply_update(update)
+            .expect("apply update");
+    }
+
+    // Long-lived document: alternating collaborative edits and authoritative
+    // REST replacements across 16 rounds.
+    let mut workspace = workspace_with_blocks(1, 20);
+    let page_id = "page-0".to_string();
+    let block_ids: Vec<String> = workspace
+        .page(&page_id)
+        .unwrap()
+        .blocks
+        .iter()
+        .map(|block| block.id.clone())
+        .collect();
+    let store = CrdtStore::new();
+    let (initial, _) = store.sync(&workspace, &page_id, None).unwrap();
+    let initial_size = initial.len();
+    let stale = Doc::new();
+    apply(&stale, &initial);
+    let stale_vector = stale.transact().state_vector().encode_v1();
+    let editor = Doc::new();
+    apply(&editor, &initial);
+    let mut latencies = Vec::new();
+    let mut allocations = Vec::new();
+    for round in 0..16 {
+        let text = editor.get_or_insert_text(format!("block:{}", block_ids[0]));
+        let length = text.get_string(&editor.transact()).len() as u32;
+        let update = {
+            let mut txn = editor.transact_mut();
+            text.insert(&mut txn, length, " collaborative");
+            txn.encode_diff_v1(&StateVector::default())
+        };
+        store.apply_update(&workspace, &page_id, &update).unwrap();
+        store.project(&mut workspace, &page_id).unwrap();
+        {
+            let page = workspace.page_mut(&page_id).unwrap();
+            page.title = format!("Long-lived replacement {round}");
+            page.blocks[1].apply_plain_text(format!("replacement body {round}"));
+        }
+        let allocated = ALLOCATED_BYTES.load(Ordering::Relaxed);
+        let started = Instant::now();
+        store.reseed_page(&workspace, &page_id).unwrap();
+        latencies.push(started.elapsed().as_secs_f64() * 1000.0);
+        allocations.push(ALLOCATED_BYTES.load(Ordering::Relaxed) - allocated);
+    }
+    latencies.sort_by(|a, b| a.total_cmp(b));
+    let (final_state, _) = store.sync(&workspace, &page_id, None).unwrap();
+    println!(
+        "crdt_long_lived rounds=16 initial_state={} final_state={} replacement_p50={:.2}ms replacement_p95={:.2}ms first_alloc={} last_alloc={}",
+        initial_size,
+        final_state.len(),
+        latencies[latencies.len() / 2],
+        latencies[(latencies.len() * 95 / 100).min(latencies.len() - 1)],
+        allocations.first().copied().unwrap_or(0),
+        allocations.last().copied().unwrap_or(0)
+    );
+    // Returning client with the original state vector catches up through all
+    // edits and replacements without duplicate baseline operations.
+    let (catchup, _) = store
+        .sync(&workspace, &page_id, Some(&stale_vector))
+        .unwrap();
+    let catchup_len = catchup.len();
+    measured("crdt_returning_client_catchup", || apply(&stale, &catchup));
+    assert_eq!(
+        stale
+            .get_or_insert_text("title")
+            .get_string(&stale.transact()),
+        "Long-lived replacement 15"
+    );
+    println!("crdt_returning_client_catchup_bytes={catchup_len}");
+
+    // Multiple simultaneous clients editing distinct blocks converge.
+    let workspace_multi = workspace_with_blocks(1, 40);
+    let store_multi = CrdtStore::new();
+    let (seed, _) = store_multi.sync(&workspace_multi, "page-0", None).unwrap();
+    let mut clients: Vec<Doc> = (0..4)
+        .map(|_| {
+            let doc = Doc::new();
+            apply(&doc, &seed);
+            doc
+        })
+        .collect();
+    let mut updates = Vec::new();
+    for (index, client) in clients.iter_mut().enumerate() {
+        let text = client.get_or_insert_text(format!("block:page-0-b{index}"));
+        let length = text.get_string(&client.transact()).len() as u32;
+        let mut txn = client.transact_mut();
+        text.insert(&mut txn, length, &format!(" client-{index}"));
+        updates.push(txn.encode_diff_v1(&StateVector::default()));
+    }
+    measured("crdt_four_clients_apply", || {
+        for update in &updates {
+            store_multi
+                .apply_update(&workspace_multi, "page-0", update)
+                .unwrap();
+        }
+    });
+    let (merged, _) = store_multi.sync(&workspace_multi, "page-0", None).unwrap();
+    let verifier = Doc::new();
+    apply(&verifier, &seed);
+    for update in &updates {
+        apply(&verifier, update);
+    }
+    apply(&verifier, &merged);
+    for (index, block_id) in ["page-0-b0", "page-0-b1", "page-0-b2", "page-0-b3"]
+        .iter()
+        .enumerate()
+    {
+        assert!(
+            verifier
+                .get_or_insert_text(format!("block:{block_id}"))
+                .get_string(&verifier.transact())
+                .ends_with(&format!(" client-{index}"))
+        );
+    }
+
+    // Nested blocks plus a large property map.
+    let mut nested = Workspace::new("crdt-nested");
+    let mut page = Page::new("nested", "Nested", "");
+    for index in 0..32 {
+        let mut parent = Block::new(
+            format!("nested-{index}"),
+            BlockKind::Paragraph,
+            format!("parent {index}"),
+        );
+        parent.children = (0..2)
+            .map(|child| {
+                Block::new(
+                    format!("nested-{index}-child-{child}"),
+                    BlockKind::Paragraph,
+                    format!("child {index}/{child}"),
+                )
+            })
+            .collect();
+        page.blocks.push(parent);
+    }
+    for index in 0..48 {
+        page.properties.insert(
+            format!("property-{index}"),
+            PageProperty::new(
+                format!("property-{index}"),
+                PropertyType::RichText,
+                PropertyValue::RichText(vec![RichText::text(format!("value {index}"))]),
+            ),
+        );
+    }
+    nested.add_page(page).unwrap();
+    let nested_store = CrdtStore::new();
+    let (nested_state, _) = measured("crdt_nested_property_sync", || {
+        nested_store.sync(&nested, "nested", None).unwrap()
+    });
+    nested.page_mut("nested").unwrap().title = "Nested replacement".into();
+    measured("crdt_nested_property_reseed", || {
+        nested_store.reseed_page(&nested, "nested").unwrap();
+    });
+    println!("crdt_nested_property_state_bytes={}", nested_state.len());
+
+    // Deleted document history remains part of the encoded generation.
+    let before_delete = store.sync(&workspace, &page_id, None).unwrap().0.len();
+    {
+        let page = workspace.page_mut(&page_id).unwrap();
+        page.blocks.truncate(5);
+    }
+    store.reseed_page(&workspace, &page_id).unwrap();
+    let after_delete = store.sync(&workspace, &page_id, None).unwrap().0.len();
+    println!(
+        "crdt_deleted_history state_before_delete={before_delete} state_after_delete={after_delete}"
+    );
+}
+
+#[test]
 fn perf_crdt_generation_reconstruction_matrix() {
     if std::env::var("ION_OF_NOTES_PERF").ok().as_deref() != Some("1") {
         println!("CRDT generation benchmark skipped; set ION_OF_NOTES_PERF=1 to run");

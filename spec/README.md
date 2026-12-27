@@ -572,6 +572,7 @@ reports so a build is not mistaken for a verified runtime):
 | [511](spec-511-revision-aware-projection-reuse.md) | Revision-aware coherent cluster projection reuse | implemented | Lightweight revision/markers, cached coherent projection reuse across requests/reads/events/writes, snapshot-load accounting and benchmark improvement |
 | [512](spec-512-retention-index-batched-cleanup.md) | Retention-oriented publication identity index and batched cleanup | implemented | Schema v14 composite retention index, batched pending-safe prune loop, 1,500-row cleanup/plan regression |
 | [513](spec-513-copy-staging-tradeoff.md) | Investigate PostgreSQL COPY staging allocation/duration trade-off | implemented | Stage/upsert/delete timing breakdown, dominant block serialization+COPY finding, keep allocation improvement and future binary/cached serialization direction |
+| [514](spec-514-crdt-long-lived-workloads.md) | CRDT long-lived workload measurements | implemented | Repeated edit/replace, returning-client, four-client, nested/property and deleted-history benchmark with convergence assertions |
 
 ## 3. Work status
 
