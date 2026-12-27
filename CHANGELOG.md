@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 544. Add real PostgreSQL post-commit contention matrix verifying bounded cleanup under row lock, deferred metrics and expired ownership takeover through TTL fallback.
+
 - Spec 543. Add observable bounded deferred recovery for uncertain workspace ownership cleanup, with token-specific queueing, recovery counter/pending metrics, lease release handling and row-lock uncertainty regression.
 
 - Spec 542. Introduce a shared bounded ownership-cleanup contract with classified outcomes, observable cleanup metrics and bounded connection/lock/statement budgets for worker and workspace compensation, with a row-lock contention regression.

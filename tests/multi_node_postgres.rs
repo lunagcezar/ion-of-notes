@@ -4509,6 +4509,90 @@ fn postgres_overlapping_renewals_equal_expiry_and_reassignment_preserve_ownershi
 }
 
 #[test]
+fn postgres_post_commit_contention_matrix_verifies_bounded_cleanup_and_ttl_fallback() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let normal = PostgresSharedAdapters::from_store(&store);
+    let delayed = PostgresSharedAdapters::from_store(&store)
+        .with_post_commit_validation_delay(Duration::from_millis(800));
+    let claimed = normal
+        .claim("job-ttl-fallback", "worker-a", 0, 250)
+        .unwrap()
+        .expect("claim");
+    let started = Instant::now();
+    let delayed_adapters = delayed.clone();
+    let renewal_lease = claimed.clone();
+    let renewal = std::thread::spawn(move || {
+        delayed_adapters.renew_with_timeout(&renewal_lease, 0, 250, Duration::from_secs(3))
+    });
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let revision: i64 = monitor
+            .query_one(
+                "SELECT renewal_revision FROM cluster_worker_leases WHERE job_id = $1",
+                &[&"job-ttl-fallback"],
+            )
+            .unwrap()
+            .get(0);
+        if revision == 1 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "renewal did not commit");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "SELECT 1 FROM cluster_worker_leases
+         WHERE job_id = 'job-ttl-fallback' FOR UPDATE",
+    );
+    let renewal = renewal.join().unwrap();
+    assert!(
+        renewal.is_ok(),
+        "expired post-commit validation must not return a usable lease: {renewal:?}"
+    );
+    assert!(renewal.unwrap().is_none());
+    assert!(
+        started.elapsed() < Duration::from_millis(1_500),
+        "bounded worker cleanup blocked: {:?}",
+        started.elapsed()
+    );
+    assert!(delayed.ownership_cleanup_metrics().deferred >= 1);
+    lock.release();
+
+    // Even when deferred cleanup did not clear the row, the expired lease is
+    // no longer usable and a newer owner can take over with a new generation.
+    let db_now: i64 = monitor
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    let (owner, expires): (String, i64) = monitor
+        .query_one(
+            "SELECT owner, expires_at_ms FROM cluster_worker_leases WHERE job_id = $1",
+            &[&"job-ttl-fallback"],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert_eq!(owner, "worker-a");
+    assert!(expires <= db_now, "renewal should have expired naturally");
+    assert!(normal.owner("job-ttl-fallback", 0).unwrap().is_none());
+    let replacement = normal
+        .claim("job-ttl-fallback", "worker-b", 0, 5_000)
+        .unwrap()
+        .expect("expired ownership takeover");
+    assert!(replacement.generation > claimed.generation);
+    assert_eq!(replacement.renewal_revision, 0);
+    normal.release(&replacement).unwrap();
+    monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_workspace_cleanup_uncertainty_is_observable_and_recoverable() {
     let Some(url) = common::postgres_test_url() else {
         return;
