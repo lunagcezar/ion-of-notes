@@ -1544,6 +1544,320 @@ fn postgres_same_logical_collaboration_revision_cannot_overwrite_authoritative_s
 }
 
 #[test]
+fn postgres_cross_node_matrix_preserves_state_across_unrelated_writes_and_restart() {
+    use ion_of_notes::collab::{Access, MemberDraft, Role, Share};
+    use ion_of_notes::model::{CommentInput, ParentDto, RichText};
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let workspace = Workspace::seed("cross-node matrix");
+    let collab = CollabState::new();
+    let owner = collab.members[0].clone();
+    let initial_page = workspace.page("p-home").unwrap().clone();
+    let block_id = initial_page.blocks[0].id.clone();
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    setup
+        .upsert_account(&Account {
+            id: format!("account-{}", owner.id),
+            member_id: owner.id.clone(),
+            email: owner.email.clone(),
+            password_hash: hash_password("cluster-secret").unwrap(),
+            created_at: now_iso(),
+        })
+        .unwrap();
+    let store_a = PostgresStore::open(&url).unwrap();
+    let store_b = PostgresStore::open(&url).unwrap();
+    let mut node_a = build_named_node(&store_a, &workspace, &collab, "node-a");
+    let mut node_b = build_named_node(&store_b, &workspace, &collab, "node-b");
+    let token = login(&mut node_a, &owner.email, "cluster-secret");
+    for node in [&mut node_a, &mut node_b] {
+        assert_eq!(
+            node.handle(&v1(&token, Method::Get, "/api/pages", None))
+                .status,
+            200
+        );
+    }
+    let unrelated_page = |title: &str| {
+        let mut page = initial_page.clone();
+        page.title = title.into();
+        page
+    };
+
+    // Membership on B, unrelated write on stale A.
+    let invited = node_b.handle(&v2(
+        &token,
+        Method::Post,
+        "/api/v2/members",
+        Some(
+            serde_json::to_string(&MemberDraft {
+                name: "Cross Node Peer".into(),
+                email: "cross-node@workspace.local".into(),
+                role: Role::Guest,
+            })
+            .unwrap(),
+        ),
+    ));
+    assert_eq!(invited.status, 201, "{}", invited.body);
+    let page = unrelated_page("After membership");
+    assert_eq!(
+        node_a
+            .handle(&v1(
+                &token,
+                Method::Patch,
+                "/api/pages/p-home",
+                Some(serde_json::to_string(&page).unwrap()),
+            ))
+            .status,
+        200
+    );
+    assert!(
+        store_a
+            .load_collab()
+            .unwrap()
+            .unwrap()
+            .members
+            .iter()
+            .any(|member| member.email == "cross-node@workspace.local"),
+        "cross-node membership lost after unrelated write"
+    );
+
+    // Sharing on A, unrelated write on B.
+    let share = Share {
+        page_id: "p-home".into(),
+        subject: "m-guest-1".into(),
+        access: Access::Edit,
+    };
+    let shared = node_a.handle(&v2(
+        &token,
+        Method::Put,
+        "/api/v2/shares",
+        Some(serde_json::to_string(&share).unwrap()),
+    ));
+    assert_eq!(shared.status, 200, "{}", shared.body);
+    let page = unrelated_page("After share");
+    assert_eq!(
+        node_b
+            .handle(&v1(
+                &token,
+                Method::Patch,
+                "/api/pages/p-home",
+                Some(serde_json::to_string(&page).unwrap()),
+            ))
+            .status,
+        200
+    );
+    assert!(
+        store_b
+            .load_collab()
+            .unwrap()
+            .unwrap()
+            .shares
+            .iter()
+            .any(|saved| saved == &share)
+    );
+
+    // Account profile on B, unrelated write on A.
+    let profile = node_b.handle(&v2(
+        &token,
+        Method::Patch,
+        "/api/v2/auth/account",
+        Some(serde_json::json!({ "name": "Cross Node Owner" }).to_string()),
+    ));
+    assert_eq!(profile.status, 200, "{}", profile.body);
+    let page = unrelated_page("After account");
+    assert_eq!(
+        node_a
+            .handle(&v1(
+                &token,
+                Method::Patch,
+                "/api/pages/p-home",
+                Some(serde_json::to_string(&page).unwrap()),
+            ))
+            .status,
+        200
+    );
+    assert!(
+        store_a
+            .load_collab()
+            .unwrap()
+            .unwrap()
+            .members
+            .iter()
+            .any(|member| member.id == owner.id && member.name == "Cross Node Owner")
+    );
+
+    // Comment on B, unrelated write on A.
+    let comment = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Cross-node comment")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let created = node_b.handle(&v2(
+        &token,
+        Method::Post,
+        "/api/v2/comments",
+        Some(serde_json::to_string(&comment).unwrap()),
+    ));
+    assert_eq!(created.status, 201, "{}", created.body);
+    let page = unrelated_page("After comment");
+    assert_eq!(
+        node_a
+            .handle(&v1(
+                &token,
+                Method::Patch,
+                "/api/pages/p-home",
+                Some(serde_json::to_string(&page).unwrap()),
+            ))
+            .status,
+        200
+    );
+    assert!(
+        store_a
+            .load_workspace()
+            .unwrap()
+            .unwrap()
+            .comments
+            .iter()
+            .any(|item| item
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Cross-node comment"))
+    );
+
+    // Workspace replacement on B, unrelated write on A.
+    let mut replaced = store_a.load_workspace().unwrap().unwrap();
+    replaced.name = "Cross-node workspace".into();
+    let response = node_b.handle(&v2(
+        &token,
+        Method::Put,
+        "/api/v2/workspace",
+        Some(serde_json::to_string(&replaced).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let page = unrelated_page("After workspace");
+    assert_eq!(
+        node_a
+            .handle(&v1(
+                &token,
+                Method::Patch,
+                "/api/pages/p-home",
+                Some(serde_json::to_string(&page).unwrap()),
+            ))
+            .status,
+        200
+    );
+    let stored_workspace = store_a.load_workspace().unwrap().unwrap();
+    assert_eq!(stored_workspace.name, "Cross-node workspace");
+    assert_eq!(
+        stored_workspace.page("p-home").unwrap().title,
+        "After workspace"
+    );
+
+    // CRDT edit on B, unrelated write on A, convergence on both nodes.
+    let (initial, _) = node_a.cluster_crdt_sync("p-home", None).unwrap();
+    let client = Doc::new();
+    let text_ref = client.get_or_insert_text(format!("block:{block_id}"));
+    client
+        .transact_mut()
+        .apply_update(Update::decode_v1(&initial).unwrap())
+        .unwrap();
+    let length = text_ref.get_string(&client.transact()).len() as u32;
+    let crdt_update = {
+        let mut txn = client.transact_mut();
+        text_ref.insert(&mut txn, length, " cross-node CRDT");
+        txn.encode_diff_v1(&StateVector::default())
+    };
+    node_b
+        .cluster_apply_crdt_update("p-home", &crdt_update, &owner.id)
+        .expect("node B crdt update");
+    let unrelated_draft = PageDraft {
+        title: "Unrelated CRDT page".into(),
+        icon: String::new(),
+        parent: None,
+    };
+    let unrelated = node_a.handle(&v1(
+        &token,
+        Method::Post,
+        "/api/pages",
+        Some(serde_json::to_string(&unrelated_draft).unwrap()),
+    ));
+    assert_eq!(unrelated.status, 201, "{}", unrelated.body);
+    let (node_b_state, _) = node_b.cluster_crdt_sync("p-home", None).unwrap();
+    let doc_b = Doc::new();
+    doc_b
+        .transact_mut()
+        .apply_update(Update::decode_v1(&node_b_state).unwrap())
+        .unwrap();
+    assert!(
+        doc_b
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&doc_b.transact())
+            .contains("cross-node CRDT")
+    );
+
+    // Restart a fresh node and verify every cross-node mutation survives.
+    let store_c = PostgresStore::open(&url).unwrap();
+    let mut node_c = build_named_node(&store_c, &workspace, &collab, "node-c");
+    assert_eq!(
+        node_c
+            .handle(&v1(&token, Method::Get, "/api/pages", None))
+            .status,
+        200
+    );
+    let final_collab = store_c.load_collab().unwrap().unwrap();
+    assert!(
+        final_collab
+            .members
+            .iter()
+            .any(|member| member.email == "cross-node@workspace.local")
+    );
+    assert!(final_collab.shares.iter().any(|saved| saved == &share));
+    assert!(
+        final_collab
+            .members
+            .iter()
+            .any(|member| member.id == owner.id && member.name == "Cross Node Owner")
+    );
+    let final_workspace = store_c.load_workspace().unwrap().unwrap();
+    assert_eq!(final_workspace.name, "Cross-node workspace");
+    assert_eq!(
+        final_workspace.page("p-home").unwrap().title,
+        "After workspace"
+    );
+    assert!(final_workspace.comments.iter().any(|item| {
+        item.rich_text
+            .iter()
+            .any(|text| text.plain_text() == "Cross-node comment")
+    }));
+    let (restarted_crdt, _) = node_c.cluster_crdt_sync("p-home", None).unwrap();
+    let doc_c = Doc::new();
+    doc_c
+        .transact_mut()
+        .apply_update(Update::decode_v1(&restarted_crdt).unwrap())
+        .unwrap();
+    assert!(
+        doc_c
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&doc_c.transact())
+            .contains("cross-node CRDT")
+    );
+
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_incremental_persistence_only_updates_changed_rows() {
     let Some(url) = common::postgres_test_url() else {
         return;

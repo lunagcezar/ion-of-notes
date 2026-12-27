@@ -2018,6 +2018,238 @@ fn failed_persistence_requires_recovery_and_fails_closed_until_reload_succeeds()
     );
 }
 
+fn assert_rejected_mutation_absent_after_read_write_restart(
+    fixture: &ClusterFixture,
+    node: &mut WorkspaceServer,
+    token: &str,
+    label: &str,
+    mut absent: impl FnMut(&mut WorkspaceServer) -> bool,
+) {
+    fixture.store.fail_snapshots.store(false, Ordering::SeqCst);
+    let read = node.handle(&v2(token, Method::Get, "/api/v2/workspace", None));
+    assert_eq!(
+        read.status, 200,
+        "{label}: recovery read failed: {}",
+        read.body
+    );
+    assert!(
+        absent(node),
+        "{label}: rejected mutation present after recovery read"
+    );
+
+    let mut page = node.workspace.page("p-home").unwrap().clone();
+    page.title = format!("Unrelated accepted write ({label})");
+    let write = node.handle(&v1(
+        token,
+        Method::Patch,
+        "/api/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(
+        write.status, 200,
+        "{label}: unrelated write failed: {}",
+        write.body
+    );
+    assert!(
+        absent(node),
+        "{label}: rejected mutation became durable after unrelated write"
+    );
+
+    let mut restarted = fixture.node("restart-node");
+    let read = restarted.handle(&v2(token, Method::Get, "/api/v2/workspace", None));
+    assert_eq!(
+        read.status, 200,
+        "{label}: restart read failed: {}",
+        read.body
+    );
+    assert!(
+        absent(&mut restarted),
+        "{label}: rejected mutation present after restart"
+    );
+}
+
+#[test]
+fn failed_mutation_matrix_stays_absent_through_read_unrelated_write_and_restart() {
+    use ion_of_notes::model::{CommentInput, ParentDto, RichText};
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    let token = login(&mut node, "owner@workspace.local", "cluster-secret");
+    assert_eq!(
+        node.handle(&v2(&token, Method::Get, "/api/v2/workspace", None))
+            .status,
+        200
+    );
+
+    // Membership path.
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    let failed = node.handle(&v2(
+        &token,
+        Method::Post,
+        "/api/v2/members",
+        Some(
+            serde_json::to_string(&MemberDraft {
+                name: "Rejected Matrix Member".into(),
+                email: "matrix-member@workspace.local".into(),
+                role: Role::Guest,
+            })
+            .unwrap(),
+        ),
+    ));
+    assert!(!(200..300).contains(&failed.status), "{}", failed.body);
+    assert_rejected_mutation_absent_after_read_write_restart(
+        &fixture,
+        &mut node,
+        &token,
+        "membership",
+        |server| {
+            server
+                .collab
+                .members
+                .iter()
+                .all(|member| member.email != "matrix-member@workspace.local")
+        },
+    );
+
+    // Sharing path.
+    let rejected_share = Share {
+        page_id: "p-home".into(),
+        subject: "m-guest-1".into(),
+        access: Access::Edit,
+    };
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    let failed = node.handle(&v2(
+        &token,
+        Method::Put,
+        "/api/v2/shares",
+        Some(serde_json::to_string(&rejected_share).unwrap()),
+    ));
+    assert!(!(200..300).contains(&failed.status), "{}", failed.body);
+    assert_rejected_mutation_absent_after_read_write_restart(
+        &fixture,
+        &mut node,
+        &token,
+        "sharing",
+        |server| {
+            server
+                .collab
+                .shares
+                .iter()
+                .all(|share| share != &rejected_share)
+        },
+    );
+
+    // Account profile path.
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    let failed = node.handle(&v2(
+        &token,
+        Method::Patch,
+        "/api/v2/auth/account",
+        Some(serde_json::json!({ "name": "Rejected Account Name" }).to_string()),
+    ));
+    assert!(!(200..300).contains(&failed.status), "{}", failed.body);
+    assert_rejected_mutation_absent_after_read_write_restart(
+        &fixture,
+        &mut node,
+        &token,
+        "account",
+        |server| {
+            server
+                .collab
+                .members
+                .iter()
+                .all(|member| member.name != "Rejected Account Name")
+        },
+    );
+
+    // Comment path.
+    let comment_count = node.workspace.comments.len();
+    let comment_input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Rejected matrix comment")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    let failed = node.handle(&v2(
+        &token,
+        Method::Post,
+        "/api/v2/comments",
+        Some(serde_json::to_string(&comment_input).unwrap()),
+    ));
+    assert!(!(200..300).contains(&failed.status), "{}", failed.body);
+    assert_rejected_mutation_absent_after_read_write_restart(
+        &fixture,
+        &mut node,
+        &token,
+        "comment",
+        move |server| server.workspace.comments.len() == comment_count,
+    );
+
+    // Whole-workspace replacement path.
+    let mut rejected_workspace = node.workspace.clone();
+    rejected_workspace.name = "Rejected Workspace Replace".into();
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    let failed = node.handle(&v2(
+        &token,
+        Method::Put,
+        "/api/v2/workspace",
+        Some(serde_json::to_string(&rejected_workspace).unwrap()),
+    ));
+    assert!(!(200..300).contains(&failed.status), "{}", failed.body);
+    assert_rejected_mutation_absent_after_read_write_restart(
+        &fixture,
+        &mut node,
+        &token,
+        "workspace",
+        |server| server.workspace.name != "Rejected Workspace Replace",
+    );
+
+    // CRDT path: seed the authoritative document before injecting failure.
+    let block_id = node.workspace.page("p-home").unwrap().blocks[0].id.clone();
+    let (initial, _) = node
+        .cluster_crdt_sync("p-home", None)
+        .expect("initial crdt sync");
+    let client = Doc::new();
+    let text_ref = client.get_or_insert_text(format!("block:{block_id}"));
+    client
+        .transact_mut()
+        .apply_update(Update::decode_v1(&initial).unwrap())
+        .unwrap();
+    let length = text_ref.get_string(&client.transact()).len() as u32;
+    let rejected_update = {
+        let mut txn = client.transact_mut();
+        text_ref.insert(&mut txn, length, "Rejected CRDT update");
+        txn.encode_diff_v1(&StateVector::default())
+    };
+    let check_crdt = |server: &mut WorkspaceServer| {
+        let (update, _) = server
+            .cluster_crdt_sync("p-home", None)
+            .expect("recovered crdt sync");
+        let doc = Doc::new();
+        doc.transact_mut()
+            .apply_update(Update::decode_v1(&update).unwrap())
+            .unwrap();
+        let text = doc
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&doc.transact());
+        !text.contains("Rejected CRDT update")
+    };
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    let rejected = node.cluster_apply_crdt_update("p-home", &rejected_update, "m-owner");
+    assert!(rejected.is_err(), "rejected CRDT update must fail");
+    assert_rejected_mutation_absent_after_read_write_restart(
+        &fixture, &mut node, &token, "crdt", check_crdt,
+    );
+}
+
 #[test]
 fn failed_membership_removal_keeps_auth_session_usable() {
     let fixture = ClusterFixture::new();

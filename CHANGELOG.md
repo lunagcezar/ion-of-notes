@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 528. Add cross-path regression matrices covering rejected membership, sharing, account, comment, workspace and CRDT mutations through recovery read, unrelated write and fresh-node restart, plus real PostgreSQL cross-node convergence and restart state.
+
 - Spec 527. Invalidate cached cluster projections on failed or uncertain persistence and require a fresh coherent reload before serving or reusing state; fail closed with 503 while authoritative recovery is unavailable.
 
 - Spec 526. Route sharing, invitation, webhook and outbox mutations through cloned collaboration candidates committed only after durable success, isolating rejected mutations from later unrelated writes and restarts.
