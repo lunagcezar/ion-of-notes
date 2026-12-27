@@ -601,6 +601,7 @@ reports so a build is not mistaken for a verified runtime):
 | [540](spec-540-conditional-worker-cleanup.md) | Conditional worker cleanup preserving newer renewals | implemented | Full-identity cleanup predicate; delayed revision-1 timeout preserves committed revision-2 renewal regression |
 | [541](spec-541-overlapping-renewal-and-release-matrix.md) | Overlapping renewal, delayed release and reassignment matrix | implemented | In-memory and PostgreSQL matrix for successive renewals, equal expiration timestamps, stale release and post-reassignment delayed cleanup |
 | [542](spec-542-shared-bounded-ownership-cleanup.md) | Shared bounded ownership cleanup contract | implemented | CleanupOutcome/metrics, 50ms pool/10ms lock/25ms statement budget, bounded workspace/worker cleanup/release, row-lock contention regression |
+| [543](spec-543-workspace-cleanup-uncertainty-recovery.md) | Workspace cleanup uncertainty and deferred recovery | implemented | Bounded token-specific deferred cleanup queue, public retry method, cleanup metrics pending/recovered, lock-held acquisition uncertainty regression |
 
 ## 3. Work status
 

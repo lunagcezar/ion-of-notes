@@ -9,19 +9,24 @@ mod leases;
 mod ownership;
 mod workers;
 
-use ownership::CleanupMetricCounters;
+use ownership::{
+    CleanupMetricCounters, DeferredWorkspaceCleanup, drain_deferred_workspace_cleanups,
+    enqueue_deferred_workspace_cleanup,
+};
 pub use ownership::{
     CleanupOutcome, OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS, OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS,
     OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS, OwnershipCleanupMetrics,
 };
 
 use super::events::{ClusterEventBus, ClusterSubscriptionEvent};
+use crate::lock::LockExt;
 use crate::store::PostgresStore;
 use postgres::Client;
+use std::collections::VecDeque;
 use std::io;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
 pub(crate) use database_time::db_now_ms;
@@ -95,6 +100,7 @@ pub struct PostgresSharedAdapters {
     /// regressions and diagnostics (spec 531); zero in normal operation.
     post_commit_validation_delay_ms: Arc<AtomicU64>,
     cleanup_metrics: Arc<CleanupMetricCounters>,
+    deferred_workspace_cleanups: Arc<Mutex<VecDeque<DeferredWorkspaceCleanup>>>,
 }
 
 impl PostgresSharedAdapters {
@@ -108,17 +114,68 @@ impl PostgresSharedAdapters {
             publication_retention_ms: configured_publication_retention_ms(),
             post_commit_validation_delay_ms: Arc::new(AtomicU64::new(0)),
             cleanup_metrics: Arc::new(CleanupMetricCounters::default()),
+            deferred_workspace_cleanups: Arc::new(Mutex::new(VecDeque::new())),
         }
     }
 
     /// Current cumulative ownership-cleanup outcomes for this adapter
     /// instance (spec 542/543).
     pub fn ownership_cleanup_metrics(&self) -> OwnershipCleanupMetrics {
-        self.cleanup_metrics.snapshot()
+        let mut snapshot = self.cleanup_metrics.snapshot();
+        snapshot.deferred_pending = self.deferred_workspace_cleanups.lock_or_log().len() as u64;
+        snapshot
     }
 
     pub(super) fn record_cleanup_outcome(&self, outcome: CleanupOutcome) {
         self.cleanup_metrics.record(outcome);
+    }
+
+    pub(super) fn enqueue_deferred_workspace_cleanup(
+        &self,
+        workspace_id: &str,
+        node_id: &str,
+        token: &str,
+    ) {
+        enqueue_deferred_workspace_cleanup(
+            &self.deferred_workspace_cleanups,
+            DeferredWorkspaceCleanup {
+                workspace_id: workspace_id.to_string(),
+                node_id: node_id.to_string(),
+                token: token.to_string(),
+            },
+        );
+    }
+
+    pub(super) fn drain_deferred_workspace_cleanups(
+        &self,
+        client: &mut Client,
+        limit: usize,
+    ) -> usize {
+        drain_deferred_workspace_cleanups(
+            client,
+            &self.deferred_workspace_cleanups,
+            &self.cleanup_metrics,
+            limit,
+        )
+    }
+
+    /// Retry bounded, token-specific workspace cleanup entries that could not
+    /// complete inside the immediate cleanup budget (spec 543). Returns the
+    /// number of entries resolved. Retained work is bounded and lease TTL
+    /// remains the final safeguard.
+    pub fn retry_deferred_ownership_cleanups(&self) -> io::Result<u64> {
+        if self.deferred_workspace_cleanups.lock_or_log().is_empty() {
+            return Ok(0);
+        }
+        let deadline = Instant::now() + Duration::from_millis(OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS);
+        let mut client = self.pool.checkout_before(deadline)?;
+        Ok(self.drain_deferred_workspace_cleanups(&mut client, 16) as u64)
+    }
+
+    /// Number of token-specific workspace cleanups waiting for deferred
+    /// recovery.
+    pub fn deferred_workspace_cleanup_count(&self) -> usize {
+        self.deferred_workspace_cleanups.lock_or_log().len()
     }
 
     /// Diagnostic/test hook: delay the next post-commit ownership validation

@@ -33,8 +33,11 @@ pub(super) fn validate_returned_ownership(expires_at_ms: u64, now_ms: u64) -> bo
 }
 
 use super::database_time::{map_deadline_error, to_i64};
+use crate::lock::LockExt;
 use postgres::{Client, Transaction};
+use std::collections::VecDeque;
 use std::io;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Ownership cleanup uses a separate, bounded compensation budget:
@@ -76,6 +79,8 @@ pub struct OwnershipCleanupMetrics {
     pub failed: u64,
     pub deferred: u64,
     pub uncertain: u64,
+    pub deferred_recovered: u64,
+    pub deferred_pending: u64,
 }
 
 #[derive(Default)]
@@ -86,6 +91,7 @@ pub(super) struct CleanupMetricCounters {
     failed: AtomicU64,
     deferred: AtomicU64,
     uncertain: AtomicU64,
+    deferred_recovered: AtomicU64,
 }
 
 impl CleanupMetricCounters {
@@ -103,6 +109,10 @@ impl CleanupMetricCounters {
         }
     }
 
+    pub(super) fn record_deferred_recovered(&self) {
+        self.deferred_recovered.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub(super) fn snapshot(&self) -> OwnershipCleanupMetrics {
         OwnershipCleanupMetrics {
             cleared: self.cleared.load(Ordering::Relaxed),
@@ -111,8 +121,43 @@ impl CleanupMetricCounters {
             failed: self.failed.load(Ordering::Relaxed),
             deferred: self.deferred.load(Ordering::Relaxed),
             uncertain: self.uncertain.load(Ordering::Relaxed),
+            deferred_recovered: self.deferred_recovered.load(Ordering::Relaxed),
+            deferred_pending: 0,
         }
     }
+}
+
+/// Token-specific workspace ownership that could not be cleared inside the
+/// bounded immediate cleanup budget (spec 543). Retained work is bounded and
+/// recovered opportunistically, with lease TTL as the final safeguard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DeferredWorkspaceCleanup {
+    pub workspace_id: String,
+    pub node_id: String,
+    pub token: String,
+}
+
+pub(super) const MAX_DEFERRED_WORKSPACE_CLEANUPS: usize = 64;
+
+pub(super) fn enqueue_deferred_workspace_cleanup(
+    queue: &Mutex<VecDeque<DeferredWorkspaceCleanup>>,
+    entry: DeferredWorkspaceCleanup,
+) {
+    let mut pending = queue.lock_or_log();
+    if pending.iter().any(|existing| {
+        existing.workspace_id == entry.workspace_id && existing.token == entry.token
+    }) {
+        return;
+    }
+    if pending.len() >= MAX_DEFERRED_WORKSPACE_CLEANUPS {
+        tracing::warn!(
+            workspace = %entry.workspace_id,
+            max = MAX_DEFERRED_WORKSPACE_CLEANUPS,
+            "deferred ownership cleanup queue full; relying on lease TTL for the oldest entry"
+        );
+        return;
+    }
+    pending.push_back(entry);
 }
 
 /// Execute one ownership compensation in a transaction with explicit lock and
@@ -211,4 +256,35 @@ pub(super) fn log_cleanup_failure(outcome: CleanupOutcome, subject: &str) {
             "ownership cleanup did not complete immediately; ownership may remain until expiry"
         );
     }
+}
+
+pub(super) fn drain_deferred_workspace_cleanups(
+    client: &mut Client,
+    queue: &Mutex<VecDeque<DeferredWorkspaceCleanup>>,
+    metrics: &CleanupMetricCounters,
+    limit: usize,
+) -> usize {
+    let mut recovered = 0usize;
+    for _ in 0..limit {
+        let entry = { queue.lock_or_log().front().cloned() };
+        let Some(entry) = entry else {
+            break;
+        };
+        let outcome =
+            cleanup_workspace_token(client, &entry.workspace_id, &entry.node_id, &entry.token);
+        metrics.record(outcome);
+        if outcome.is_failure() {
+            log_cleanup_failure(outcome, &entry.workspace_id);
+            break;
+        }
+        {
+            let mut pending = queue.lock_or_log();
+            if pending.front() == Some(&entry) {
+                pending.pop_front();
+            }
+        }
+        metrics.record_deferred_recovered();
+        recovered += 1;
+    }
+    recovered
 }

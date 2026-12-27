@@ -6,8 +6,9 @@ use super::database_time::{
     map_deadline_error, to_i64,
 };
 use super::ownership::{
-    CleanupOutcome, OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS, cleanup_workspace_token,
-    log_cleanup_failure, validate_returned_ownership,
+    CleanupOutcome, DeferredWorkspaceCleanup, OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS,
+    cleanup_workspace_token, enqueue_deferred_workspace_cleanup, log_cleanup_failure,
+    validate_returned_ownership,
 };
 use crate::cluster::revision::{RevisionCoordinator, WorkspaceLease};
 use postgres::Client;
@@ -41,6 +42,9 @@ impl PostgresSharedAdapters {
     ) -> CleanupOutcome {
         let outcome = cleanup_workspace_token(client, workspace_id, node_id, token);
         self.record_cleanup_outcome(outcome);
+        if outcome.is_failure() {
+            self.enqueue_deferred_workspace_cleanup(workspace_id, node_id, token);
+        }
         log_cleanup_failure(outcome, workspace_id);
         outcome
     }
@@ -257,6 +261,7 @@ impl RevisionCoordinator for PostgresSharedAdapters {
             }
             let pool = Arc::clone(&self.pool);
             let cleanup_metrics = Arc::clone(&self.cleanup_metrics);
+            let deferred_cleanups = Arc::clone(&self.deferred_workspace_cleanups);
             let workspace = workspace_id.to_string();
             let owner = node_id.to_string();
             let release_token = token.clone();
@@ -268,7 +273,7 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                 move || {
                     let deadline =
                         Instant::now() + Duration::from_millis(OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS);
-                    match pool.checkout_before(deadline) {
+                    let outcome = match pool.checkout_before(deadline) {
                         Ok(mut client) => {
                             let outcome = cleanup_workspace_token(
                                 &mut client,
@@ -278,6 +283,7 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                             );
                             cleanup_metrics.record(outcome);
                             log_cleanup_failure(outcome, &workspace);
+                            outcome
                         }
                         Err(error) => {
                             let outcome = CleanupOutcome::Deferred;
@@ -288,7 +294,18 @@ impl RevisionCoordinator for PostgresSharedAdapters {
                                 workspace = %workspace,
                                 "workspace lease release could not acquire a connection within the cleanup budget"
                             );
+                            outcome
                         }
+                    };
+                    if outcome.is_failure() {
+                        enqueue_deferred_workspace_cleanup(
+                            &deferred_cleanups,
+                            DeferredWorkspaceCleanup {
+                                workspace_id: workspace,
+                                node_id: owner,
+                                token: release_token,
+                            },
+                        );
                     }
                 },
             ));

@@ -4509,6 +4509,99 @@ fn postgres_overlapping_renewals_equal_expiry_and_reassignment_preserve_ownershi
 }
 
 #[test]
+fn postgres_workspace_cleanup_uncertainty_is_observable_and_recoverable() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_lease_ttl(Duration::from_secs(15))
+        .with_post_commit_validation_delay(Duration::from_millis(800));
+    let started = Instant::now();
+    let acquire_adapters = adapters.clone();
+    let acquire = std::thread::spawn(move || {
+        acquire_adapters.acquire("ws-cleanup-uncertain", "node-a", Duration::from_millis(120))
+    });
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let count: i64 = monitor
+            .query_one(
+                "SELECT COUNT(*) FROM cluster_workspace_leases
+                 WHERE workspace_id = 'ws-cleanup-uncertain' AND owner = 'node-a'",
+                &[],
+            )
+            .unwrap()
+            .get(0);
+        if count == 1 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "acquisition did not commit");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "SELECT 1 FROM cluster_workspace_leases
+         WHERE workspace_id = 'ws-cleanup-uncertain' FOR UPDATE",
+    );
+    let result = acquire.join().unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(
+        result.unwrap_err().kind(),
+        io::ErrorKind::TimedOut,
+        "acquisition deadline must be reported"
+    );
+    assert!(
+        elapsed < Duration::from_millis(1_500),
+        "bounded cleanup blocked beyond its budget: {elapsed:?}"
+    );
+    let metrics = adapters.ownership_cleanup_metrics();
+    assert!(metrics.deferred >= 1 && metrics.failed >= 1, "{metrics:?}");
+    assert!(metrics.deferred_pending >= 1, "{metrics:?}");
+    assert_eq!(adapters.deferred_workspace_cleanup_count(), 1);
+    let (owner, token, expires): (String, String, i64) = monitor
+        .query_one(
+            "SELECT owner, token, expires_at_ms FROM cluster_workspace_leases
+             WHERE workspace_id = 'ws-cleanup-uncertain'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .unwrap();
+    assert_eq!(owner, "node-a");
+    assert!(!token.is_empty());
+    let db_now: i64 = monitor
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert!(expires > db_now, "ownership remained active while locked");
+    lock.release();
+
+    let resolved = adapters.retry_deferred_ownership_cleanups().unwrap();
+    assert_eq!(resolved, 1, "token-specific deferred cleanup recovered");
+    let metrics = adapters.ownership_cleanup_metrics();
+    assert!(metrics.deferred_recovered >= 1, "{metrics:?}");
+    assert_eq!(metrics.deferred_pending, 0, "{metrics:?}");
+    let (owner, token, expires): (String, String, i64) = monitor
+        .query_one(
+            "SELECT owner, token, expires_at_ms FROM cluster_workspace_leases
+             WHERE workspace_id = 'ws-cleanup-uncertain'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .unwrap();
+    assert!(owner.is_empty());
+    assert!(token.is_empty());
+    assert_eq!(expires, 0);
+    // A retry with nothing pending is a bounded no-op.
+    assert_eq!(adapters.retry_deferred_ownership_cleanups().unwrap(), 0);
+    monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_worker_cleanup_is_bounded_under_row_contention() {
     let Some(url) = common::postgres_test_url() else {
         return;
