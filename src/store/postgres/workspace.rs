@@ -136,25 +136,6 @@ fn stored_block_json(block: &Block) -> io::Result<String> {
     String::from_utf8(bytes).map_err(io::Error::other)
 }
 
-fn collect_desired_blocks(
-    page_id: &str,
-    parent_id: Option<&str>,
-    blocks: &[Block],
-    out: &mut Vec<(String, String, Option<String>, i64, String)>,
-) -> io::Result<()> {
-    for (position, block) in blocks.iter().enumerate() {
-        out.push((
-            block.id.clone(),
-            page_id.to_string(),
-            parent_id.map(str::to_string),
-            position as i64,
-            stored_block_json(block)?,
-        ));
-        collect_desired_blocks(page_id, Some(block.id.as_str()), &block.children, out)?;
-    }
-    Ok(())
-}
-
 const COPY_CHUNK_BYTES: usize = 1 << 20;
 const BLOCK_UPSERT_BATCH_ROWS: usize = 1_000;
 
@@ -512,13 +493,113 @@ fn upsert_block_row(
     Ok(())
 }
 
+struct RepositionedBlock {
+    id: String,
+    page_id: String,
+    parent_id: Option<String>,
+    position: i64,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_scoped_blocks(
+    page_id: &str,
+    parent_id: Option<&str>,
+    blocks: &[Block],
+    baseline: &HashMap<&str, &Block>,
+    existing: &mut HashMap<String, (Option<String>, i64, String)>,
+    upserts: &mut Vec<BlockRow>,
+    moved: &mut Vec<RepositionedBlock>,
+) -> io::Result<()> {
+    for (position, block) in blocks.iter().enumerate() {
+        let parent = parent_id.map(str::to_string);
+        let position = position as i64;
+        let baseline_matches = baseline
+            .get(block.id.as_str())
+            .is_some_and(|previous| block.same_stored_payload(previous));
+        match existing.remove(&block.id) {
+            Some((old_parent, old_position, old_json)) => {
+                let same_slot = old_parent == parent && old_position == position;
+                if baseline_matches {
+                    if !same_slot {
+                        moved.push(RepositionedBlock {
+                            id: block.id.clone(),
+                            page_id: page_id.to_string(),
+                            parent_id: parent,
+                            position,
+                        });
+                    }
+                } else {
+                    let json = stored_block_json(block)?;
+                    if !same_slot || old_json != json {
+                        upserts.push(BlockRow {
+                            id: block.id.clone(),
+                            page_id: page_id.to_string(),
+                            parent_id: parent,
+                            position,
+                            json,
+                        });
+                    }
+                }
+            }
+            None => {
+                // A baseline-matching block whose row is absent from this page
+                // (for example a block moved between pages) must still be
+                // inserted with serialized JSON once.
+                let json = stored_block_json(block)?;
+                upserts.push(BlockRow {
+                    id: block.id.clone(),
+                    page_id: page_id.to_string(),
+                    parent_id: parent,
+                    position,
+                    json,
+                });
+            }
+        }
+        collect_scoped_blocks(
+            page_id,
+            Some(block.id.as_str()),
+            &block.children,
+            baseline,
+            existing,
+            upserts,
+            moved,
+        )?;
+    }
+    Ok(())
+}
+
+fn update_block_location(
+    transaction: &mut Transaction<'_>,
+    block: &RepositionedBlock,
+    updated_at: &str,
+) -> io::Result<()> {
+    transaction
+        .execute(
+            "UPDATE workspace_blocks
+             SET page_id = $1, parent_id = $2, position = $3, updated_at = $4
+             WHERE id = $5",
+            &[
+                &block.page_id,
+                &block.parent_id,
+                &block.position,
+                &updated_at,
+                &block.id,
+            ],
+        )
+        .map_err(io::Error::other)?;
+    Ok(())
+}
+
 /// Write one page and its block tree, reading and updating only that page's
 /// rows. Ordinary page edits use this path (spec 496) instead of scanning and
-/// serializing the entire workspace.
+/// serializing the entire workspace; blocks matching the persisted baseline
+/// reuse their row JSON while only genuinely changed or new blocks serialize
+/// (spec 564).
 pub(super) fn write_page_scoped(
     transaction: &mut Transaction<'_>,
     workspace: &Workspace,
     page_id: &str,
+    baseline: Option<&Workspace>,
 ) -> io::Result<()> {
     let Some(index) = workspace.pages.iter().position(|page| page.id == page_id) else {
         transaction
@@ -547,8 +628,6 @@ pub(super) fn write_page_scoped(
         write_page(transaction, page, index)?;
     }
 
-    let mut desired = Vec::new();
-    collect_desired_blocks(page_id, None, &page.blocks, &mut desired)?;
     let mut existing: HashMap<String, (Option<String>, i64, String)> = transaction
         .query(
             "SELECT id, parent_id, position, json FROM workspace_blocks WHERE page_id = $1",
@@ -567,24 +646,28 @@ pub(super) fn write_page_scoped(
             )
         })
         .collect();
-    let mut changed = Vec::new();
-    for (id, page_id, parent_id, position, json) in desired {
-        let unchanged = existing
-            .remove(&id)
-            .is_some_and(|(old_parent, old_position, old_json)| {
-                old_parent == parent_id && old_position == position && old_json == json
-            });
-        if !unchanged {
-            changed.push(BlockRow {
-                id,
-                page_id,
-                parent_id,
-                position,
-                json,
-            });
+    let mut baseline_blocks = HashMap::new();
+    if let Some(baseline) = baseline {
+        for page in &baseline.pages {
+            collect_baseline_blocks(&page.blocks, &mut baseline_blocks);
         }
     }
-    upsert_block_rows(transaction, &changed, &now_iso())?;
+    let mut upserts = Vec::new();
+    let mut moved = Vec::new();
+    collect_scoped_blocks(
+        page_id,
+        None,
+        &page.blocks,
+        &baseline_blocks,
+        &mut existing,
+        &mut upserts,
+        &mut moved,
+    )?;
+    let now = now_iso();
+    upsert_block_rows(transaction, &upserts, &now)?;
+    for block in &moved {
+        update_block_location(transaction, block, &now)?;
+    }
     for (id, _) in existing {
         transaction
             .execute("DELETE FROM workspace_blocks WHERE id = $1", &[&id])
@@ -599,6 +682,7 @@ pub(super) fn write_block_scoped(
     workspace: &Workspace,
     page_id: &str,
     block_id: &str,
+    baseline: Option<&Workspace>,
 ) -> io::Result<()> {
     let Some(index) = workspace.pages.iter().position(|page| page.id == page_id) else {
         transaction
@@ -624,7 +708,12 @@ pub(super) fn write_block_scoped(
         delete_block_subtree(transaction, page_id, block_id)?;
         return Ok(());
     };
-    let json = stored_block_json(block)?;
+    let baseline_matches = baseline
+        .and_then(|baseline| {
+            let page = baseline.pages.iter().find(|page| page.id == page_id)?;
+            find_block_slot(&page.blocks, block_id, None)
+        })
+        .is_some_and(|(_, _, previous)| block.same_stored_payload(previous));
     let existing = transaction
         .query_opt(
             "SELECT page_id, parent_id, position, json
@@ -632,13 +721,29 @@ pub(super) fn write_block_scoped(
             &[&block_id],
         )
         .map_err(io::Error::other)?;
-    let unchanged = existing.is_some_and(|row| {
-        row.get::<_, String>(0) == page_id
+    if let Some(row) = existing {
+        let same_slot = row.get::<_, String>(0) == page_id
             && row.get::<_, Option<String>>(1) == parent_id
-            && row.get::<_, i64>(2) == position as i64
-            && row.get::<_, String>(3) == json
-    });
-    if !unchanged {
+            && row.get::<_, i64>(2) == position as i64;
+        if baseline_matches {
+            if !same_slot {
+                update_block_location(
+                    transaction,
+                    &RepositionedBlock {
+                        id: block_id.to_string(),
+                        page_id: page_id.to_string(),
+                        parent_id,
+                        position: position as i64,
+                    },
+                    &now_iso(),
+                )?;
+            }
+            return Ok(());
+        }
+        let json = stored_block_json(block)?;
+        if same_slot && row.get::<_, String>(3) == json {
+            return Ok(());
+        }
         upsert_block_row(
             transaction,
             block_id,
@@ -647,8 +752,17 @@ pub(super) fn write_block_scoped(
             position as i64,
             &json,
         )?;
+        return Ok(());
     }
-    Ok(())
+    let json = stored_block_json(block)?;
+    upsert_block_row(
+        transaction,
+        block_id,
+        page_id,
+        parent_id.as_deref(),
+        position as i64,
+        &json,
+    )
 }
 
 pub(super) fn refresh_positions(

@@ -137,13 +137,23 @@ fn write_page(
     now: &str,
 ) -> rusqlite::Result<()> {
     let json = serialize_page(page)?;
+    write_page_json(connection, &page.id, position, &json, now)
+}
+
+fn write_page_json(
+    connection: &Connection,
+    page_id: &str,
+    position: usize,
+    json: &str,
+    now: &str,
+) -> rusqlite::Result<()> {
     connection.execute(
         "INSERT INTO workspace_pages (id, position, json, updated_at) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(id) DO UPDATE SET
              position = excluded.position,
              json = excluded.json,
              updated_at = excluded.updated_at",
-        params![page.id, position as i64, json, now],
+        params![page_id, position as i64, json, now],
     )?;
     Ok(())
 }
@@ -185,6 +195,140 @@ fn write_blocks_recursive(
             page_id,
             Some(block.id.as_str()),
             &block.children,
+            now,
+        )?;
+    }
+    Ok(())
+}
+
+struct ExistingSqliteBlock {
+    page_id: String,
+    parent_id: Option<String>,
+    position: i64,
+    block: Block,
+}
+
+fn load_existing_blocks(
+    connection: &Connection,
+) -> rusqlite::Result<HashMap<String, ExistingSqliteBlock>> {
+    let mut existing = HashMap::new();
+    let mut statement = connection.prepare(
+        "SELECT id, page_id, parent_id, position, json FROM workspace_blocks
+         ORDER BY page_id, position, id",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, String>(4)?,
+        ))
+    })?;
+    for row in rows {
+        let (id, page_id, parent_id, position, json) = row?;
+        let block: Block = serde_json::from_str(&json).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?;
+        existing.insert(
+            id,
+            ExistingSqliteBlock {
+                page_id,
+                parent_id,
+                position,
+                block,
+            },
+        );
+    }
+    Ok(existing)
+}
+
+fn write_page_blocks_diff(
+    connection: &Connection,
+    page_id: &str,
+    blocks: &[Block],
+    now: &str,
+) -> rusqlite::Result<()> {
+    let mut existing: HashMap<String, ExistingSqliteBlock> = HashMap::new();
+    {
+        let mut statement = connection.prepare(
+            "SELECT id, page_id, parent_id, position, json FROM workspace_blocks
+             WHERE page_id = ?1 ORDER BY position, id",
+        )?;
+        let rows = statement.query_map(params![page_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, page_id, parent_id, position, json) = row?;
+            let block: Block = serde_json::from_str(&json).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+            existing.insert(
+                id,
+                ExistingSqliteBlock {
+                    page_id,
+                    parent_id,
+                    position,
+                    block,
+                },
+            );
+        }
+    }
+    write_page_blocks_tree(connection, page_id, None, blocks, &mut existing, now)?;
+    for id in existing.keys() {
+        connection.execute("DELETE FROM workspace_blocks WHERE id = ?1", params![id])?;
+    }
+    Ok(())
+}
+
+fn write_page_blocks_tree(
+    connection: &Connection,
+    page_id: &str,
+    parent_id: Option<&str>,
+    blocks: &[Block],
+    existing: &mut HashMap<String, ExistingSqliteBlock>,
+    now: &str,
+) -> rusqlite::Result<()> {
+    for (position, block) in blocks.iter().enumerate() {
+        if let Some(previous) = existing.remove(&block.id) {
+            let same_slot = previous.page_id == page_id
+                && previous.parent_id.as_deref() == parent_id
+                && previous.position == position as i64;
+            if block.same_stored_payload(&previous.block) {
+                if !same_slot {
+                    connection.execute(
+                        "UPDATE workspace_blocks
+                         SET page_id = ?1, parent_id = ?2, position = ?3, updated_at = ?4
+                         WHERE id = ?5",
+                        params![page_id, parent_id, position as i64, now, block.id],
+                    )?;
+                }
+            } else {
+                write_block_row(connection, page_id, parent_id, position, block, now)?;
+            }
+        } else {
+            write_block_row(connection, page_id, parent_id, position, block, now)?;
+        }
+        write_page_blocks_tree(
+            connection,
+            page_id,
+            Some(block.id.as_str()),
+            &block.children,
+            existing,
             now,
         )?;
     }
@@ -241,11 +385,46 @@ fn write_all_pages(
     workspace: &Workspace,
     now: &str,
 ) -> rusqlite::Result<()> {
-    connection.execute("DELETE FROM workspace_pages", [])?;
-    connection.execute("DELETE FROM workspace_blocks", [])?;
+    let mut existing_pages: HashMap<String, (i64, String)> = HashMap::new();
+    {
+        let mut statement = connection.prepare("SELECT id, position, json FROM workspace_pages")?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, position, json) = row?;
+            existing_pages.insert(id, (position, json));
+        }
+    }
+    let mut existing_blocks = load_existing_blocks(connection)?;
     for (position, page) in workspace.pages.iter().enumerate() {
-        write_page(connection, page, position, now)?;
-        write_blocks_recursive(connection, &page.id, None, &page.blocks, now)?;
+        let desired = serialize_page(page)?;
+        let unchanged = existing_pages
+            .remove(&page.id)
+            .is_some_and(|(old_position, old_json)| {
+                old_position == position as i64 && old_json == desired
+            });
+        if !unchanged {
+            write_page_json(connection, &page.id, position, &desired, now)?;
+        }
+        write_page_blocks_tree(
+            connection,
+            &page.id,
+            None,
+            &page.blocks,
+            &mut existing_blocks,
+            now,
+        )?;
+    }
+    for id in existing_pages.keys() {
+        connection.execute("DELETE FROM workspace_pages WHERE id = ?1", params![id])?;
+    }
+    for id in existing_blocks.keys() {
+        connection.execute("DELETE FROM workspace_blocks WHERE id = ?1", params![id])?;
     }
     Ok(())
 }
@@ -1319,8 +1498,7 @@ impl SnapshotStore for SqliteStore {
                 Some(position) => {
                     let page = &workspace.pages[position];
                     write_page(transaction, page, position, &now)?;
-                    delete_blocks_for_page(transaction, page_id)?;
-                    write_blocks_recursive(transaction, page_id, None, &page.blocks, &now)?;
+                    write_page_blocks_diff(transaction, page_id, &page.blocks, &now)?;
                 }
                 None => {
                     delete_blocks_for_page(transaction, page_id)?;
@@ -1359,14 +1537,48 @@ impl SnapshotStore for SqliteStore {
             write_page(transaction, page, page_position, &now)?;
             match find_block_slot(&page.blocks, block_id, None) {
                 Some((parent_id, position, block)) => {
-                    write_block_row(
-                        transaction,
-                        page_id,
-                        parent_id.as_deref(),
-                        position,
-                        block,
-                        &now,
-                    )?;
+                    let existing: Option<(String, Option<String>, i64, String)> = transaction
+                        .query_row(
+                            "SELECT page_id, parent_id, position, json
+                             FROM workspace_blocks WHERE id = ?1",
+                            params![block_id],
+                            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                        )
+                        .optional()?;
+                    let same_stored = existing
+                        .as_ref()
+                        .map(|(_, _, _, json)| serde_json::from_str::<Block>(json))
+                        .transpose()
+                        .map_err(|error| {
+                            rusqlite::Error::FromSqlConversionFailure(
+                                0,
+                                rusqlite::types::Type::Text,
+                                Box::new(error),
+                            )
+                        })?
+                        .is_some_and(|previous| block.same_stored_payload(&previous));
+                    let same_slot = existing.as_ref().is_some_and(|(page, parent, pos, _)| {
+                        page == page_id && parent == &parent_id && *pos == position as i64
+                    });
+                    if same_stored {
+                        if !same_slot {
+                            transaction.execute(
+                                "UPDATE workspace_blocks
+                                 SET page_id = ?1, parent_id = ?2, position = ?3, updated_at = ?4
+                                 WHERE id = ?5",
+                                params![page_id, parent_id, position as i64, now, block_id],
+                            )?;
+                        }
+                    } else {
+                        write_block_row(
+                            transaction,
+                            page_id,
+                            parent_id.as_deref(),
+                            position,
+                            block,
+                            &now,
+                        )?;
+                    }
                 }
                 None => delete_block_subtree(transaction, page_id, block_id)?,
             }

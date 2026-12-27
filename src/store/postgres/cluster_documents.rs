@@ -364,10 +364,10 @@ fn persist_cluster_documents_in_transaction_scoped_baseline(
             }
             ClusterWriteScope::MetadataOnly => {}
             ClusterWriteScope::Page(page_id) => {
-                write_page_scoped(transaction, workspace, page_id)?;
+                write_page_scoped(transaction, workspace, page_id, baseline)?;
             }
             ClusterWriteScope::Block { page_id, block_id } => {
-                write_block_scoped(transaction, workspace, page_id, block_id)?;
+                write_block_scoped(transaction, workspace, page_id, block_id, baseline)?;
             }
             ClusterWriteScope::Pages { changed, removed } => {
                 for page_id in removed {
@@ -389,7 +389,7 @@ fn persist_cluster_documents_in_transaction_scoped_baseline(
                         .map_err(io::Error::other)?;
                 }
                 for page_id in changed {
-                    write_page_scoped(transaction, workspace, page_id)?;
+                    write_page_scoped(transaction, workspace, page_id, baseline)?;
                 }
             }
         }

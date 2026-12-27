@@ -711,6 +711,68 @@ fn sqlite_projection_delta_loads_only_changed_and_removed_pages() {
 }
 
 #[test]
+fn sqlite_page_persist_reuses_unchanged_block_json() {
+    let path = common::temp_path("sqlite-page-baseline", "sqlite3");
+    let store = SqliteStore::open(&path).unwrap();
+    let workspace = Workspace::seed("SQLite page baseline");
+    let collab = CollabState::new();
+    store.persist_snapshots(&workspace, &collab).unwrap();
+    let page = workspace.page("p-home").unwrap();
+    let unchanged_id = page.blocks[1].id.clone();
+    let changed_id = page.blocks[0].id.clone();
+    let raw = || rusqlite::Connection::open(&path).unwrap();
+    let stored_json = |id: &str| -> String {
+        raw()
+            .query_row(
+                "SELECT json FROM workspace_blocks WHERE id = ?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let preserved = format!("{} ", stored_json(&unchanged_id));
+    raw()
+        .execute(
+            "UPDATE workspace_blocks SET json = ?1 WHERE id = ?2",
+            rusqlite::params![preserved, unchanged_id],
+        )
+        .unwrap();
+    let old_changed = stored_json(&changed_id);
+    let mut next = workspace.clone();
+    next.version += 1;
+    next.page_mut("p-home").unwrap().blocks[0].text = "SQLite changed text".into();
+    store.persist_page(&next, &collab, "p-home").unwrap();
+    assert_eq!(stored_json(&unchanged_id), preserved);
+    let changed = stored_json(&changed_id);
+    assert_ne!(changed, old_changed);
+    assert!(changed.contains("SQLite changed text"));
+    let loaded = store.load_workspace().unwrap().unwrap();
+    assert_eq!(
+        loaded.page("p-home").unwrap().blocks[0].text,
+        "SQLite changed text"
+    );
+    let full_unchanged_id = workspace.page("p-tasks").unwrap().blocks[0].id.clone();
+    let full_preserved = format!("{} ", stored_json(&full_unchanged_id));
+    raw()
+        .execute(
+            "UPDATE workspace_blocks SET json = ?1 WHERE id = ?2",
+            rusqlite::params![full_preserved, full_unchanged_id],
+        )
+        .unwrap();
+    let mut full = next;
+    full.version += 1;
+    full.page_mut("p-home").unwrap().blocks[0].text = "SQLite full changed text".into();
+    store.persist_snapshots(&full, &collab).unwrap();
+    assert_eq!(stored_json(&full_unchanged_id), full_preserved);
+    assert!(
+        stored_json(&changed_id).contains("SQLite full changed text"),
+        "changed block must serialize its new content during a full persist"
+    );
+    drop(store);
+    common::remove(&path);
+}
+
+#[test]
 fn page_cover_patch_survives_restart_and_legacy_references_still_decode() {
     use ion_of_notes::model::{CoverDesign, CoverGradient, Page};
     let path = common::temp_path("page-cover", "sqlite3");

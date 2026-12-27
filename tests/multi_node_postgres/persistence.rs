@@ -829,6 +829,108 @@ fn postgres_full_snapshot_reparsed_blocks_reuse_baseline_json() {
 }
 
 #[test]
+fn postgres_page_scoped_baseline_reuses_unchanged_block_json() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::seed("page scoped baseline");
+    workspace.version = 2;
+    let mut collab = CollabState::new();
+    collab.version = 1;
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store);
+    let workspace_id = workspace.settings.id.clone();
+    let lease = adapters
+        .acquire(&workspace_id, "node-a", Duration::from_secs(1))
+        .unwrap();
+    let context = ClusterWriteContext {
+        workspace_id: workspace_id.clone(),
+        node_id: "node-a".into(),
+        lease_token: lease.token().to_string(),
+        expected_workspace_revision: 2,
+        expected_collaboration_revision: 1,
+    };
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let page = workspace.page("p-home").unwrap();
+    let changed_id = page.blocks[0].id.clone();
+    let unchanged_id = page.blocks[1].id.clone();
+    let stale_changed: String = client
+        .query_one(
+            "SELECT json FROM workspace_blocks WHERE id = $1",
+            &[&changed_id],
+        )
+        .unwrap()
+        .get(0);
+    let stale_unchanged: String = client
+        .query_one(
+            "SELECT json FROM workspace_blocks WHERE id = $1",
+            &[&unchanged_id],
+        )
+        .unwrap()
+        .get(0);
+    let preserved = format!("{stale_unchanged} ");
+    client
+        .execute(
+            "UPDATE workspace_blocks SET json = $1 WHERE id = $2",
+            &[&preserved, &unchanged_id],
+        )
+        .unwrap();
+    let mut candidate = workspace.clone();
+    candidate.version = 3;
+    candidate.page_mut("p-home").unwrap().blocks[0].text = "Scoped changed body".into();
+    let mut next_collab = collab.clone();
+    next_collab.version = 2;
+    store
+        .persist_cluster_documents_fenced_scoped_baseline(
+            &context,
+            &workspace_id,
+            Some(&candidate),
+            Some(&workspace),
+            &next_collab,
+            &ClusterPublication {
+                id: "scoped-baseline".into(),
+                event: access_event("node-a", "scoped baseline"),
+            },
+            None,
+            &ClusterCrdtChanges::default(),
+            &ClusterWriteScope::Page("p-home".into()),
+        )
+        .unwrap();
+    let unchanged_json: String = client
+        .query_one(
+            "SELECT json FROM workspace_blocks WHERE id = $1",
+            &[&unchanged_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(unchanged_json, preserved);
+    let changed_json: String = client
+        .query_one(
+            "SELECT json FROM workspace_blocks WHERE id = $1",
+            &[&changed_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_ne!(changed_json, stale_changed);
+    assert!(changed_json.contains("Scoped changed body"));
+    let loaded = store.load_workspace().unwrap().unwrap();
+    assert_eq!(
+        loaded.page("p-home").unwrap().blocks[0].text,
+        "Scoped changed body"
+    );
+    assert_eq!(
+        loaded.page("p-home").unwrap().blocks[1].text,
+        page.blocks[1].text
+    );
+    adapters.commit_lease(&lease, 3).unwrap();
+    drop(lease);
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_same_logical_collaboration_revision_cannot_overwrite_authoritative_state() {
     use ion_of_notes::collab::{MemberDraft, Role};
 

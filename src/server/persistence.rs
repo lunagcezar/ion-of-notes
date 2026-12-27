@@ -462,9 +462,7 @@ impl WorkspaceServer {
                 workspace_revision: self.workspace.version,
                 collaboration_revision: collab.version,
             });
-        let baseline = if workspace.is_some()
-            && matches!(resolved_scope, crate::cluster::ClusterWriteScope::Full)
-        {
+        let baseline = if workspace.is_some() {
             self.runtime.persisted_workspace.lock_or_log().clone()
         } else {
             None
