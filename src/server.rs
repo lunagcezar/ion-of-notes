@@ -373,6 +373,15 @@ impl<T: RequestTransport + CollabTransport> WorkspaceApi for T {}
 /// `WorkspaceStore` and `CollabStore` ports, so the core never depends on a
 /// concrete backend. Collaboration state (accounts, permissions, sync log,
 /// versions) is kept beside the workspace and exposed through the decided API.
+pub(super) fn default_cluster_maintenance_interval() -> Duration {
+    std::env::var("ION_OF_NOTES_CLUSTER_MAINTENANCE_INTERVAL_SECS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .map(Duration::from_secs)
+        .filter(|duration| !duration.is_zero())
+        .unwrap_or(Duration::from_secs(60))
+}
+
 pub struct WorkspaceServer {
     pub workspace: Workspace,
     pub collab: CollabState,
@@ -396,6 +405,8 @@ pub struct WorkspaceServer {
     cluster_pending: PublicationQueue,
     cluster_recovery: crate::cluster::RecoveryMetrics,
     content_store: Option<Arc<dyn crate::cluster::ContentStore>>,
+    cluster_maintenance: Option<Arc<dyn crate::cluster::ClusterMaintenance>>,
+    cluster_maintenance_interval: Duration,
 }
 
 mod persistence;
@@ -778,6 +789,8 @@ impl WorkspaceServer {
             cluster_pending: PublicationQueue::default(),
             cluster_recovery: crate::cluster::RecoveryMetrics::default(),
             content_store: None,
+            cluster_maintenance: None,
+            cluster_maintenance_interval: default_cluster_maintenance_interval(),
         }
     }
 

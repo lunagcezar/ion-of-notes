@@ -4,16 +4,18 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use ion_of_notes::auth::{Account, AuthStore, MemoryAuthStore, SessionResponse, hash_password};
+use ion_of_notes::cluster::{ClusterMaintenance, ClusterMaintenanceReport};
 use ion_of_notes::collab::{Access, CollabState, Member, Role, Share};
 use ion_of_notes::model::{PageSummary, Workspace, now_iso};
-use ion_of_notes::server::web::{router, serve_axum};
+use ion_of_notes::server::web::{router, router_with_server, serve_axum};
 use ion_of_notes::server::{
     API_VERSION, ApiError, ApiRequest, Envelope, ListResponse, Method, OWNER_TOKEN,
     RequestTransport, WorkspaceServer,
 };
 use ion_of_notes::store::{NoCollabStore, NoStore};
 use ion_of_notes::webhooks::{WebhookCreatedDto, WebhookSubscriptionDto};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tower::ServiceExt;
 
 fn server() -> WorkspaceServer {
@@ -80,6 +82,59 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> &'a str {
         .get(name)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
+}
+
+struct RecordingMaintenance {
+    calls: Arc<Mutex<Vec<Option<String>>>>,
+}
+
+impl ClusterMaintenance for RecordingMaintenance {
+    fn run_cluster_maintenance(
+        &self,
+        after_workspace: Option<&str>,
+    ) -> std::io::Result<ClusterMaintenanceReport> {
+        let mut calls = self.calls.lock().unwrap();
+        calls.push(after_workspace.map(str::to_string));
+        let first = calls.len() == 1;
+        Ok(ClusterMaintenanceReport {
+            deferred_cleanups_resolved: u64::from(first),
+            publications_deleted: if first { 2 } else { 0 },
+            next_cursor: first.then(|| "ws-next".to_string()),
+            has_more: first,
+        })
+    }
+}
+
+#[tokio::test]
+async fn cluster_maintenance_runs_periodically_and_resumes_cursor() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let mut server = server();
+    server.attach_cluster_maintenance_with_interval(
+        Arc::new(RecordingMaintenance {
+            calls: Arc::clone(&calls),
+        }),
+        Duration::from_millis(10),
+    );
+    let shared = Arc::new(Mutex::new(server));
+    let app = router_with_server(Arc::clone(&shared));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        {
+            let calls = calls.lock().unwrap();
+            if calls.len() >= 2 {
+                assert_eq!(calls[0], None);
+                assert_eq!(calls[1].as_deref(), Some("ws-next"));
+                break;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "background cluster maintenance did not run"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    drop(app);
+    drop(shared);
 }
 
 #[tokio::test]

@@ -263,7 +263,28 @@ impl PostgresSharedAdapters {
             .get(0);
         Ok(count.max(0) as u64)
     }
+}
 
+impl crate::cluster::ClusterMaintenance for PostgresSharedAdapters {
+    fn run_cluster_maintenance(
+        &self,
+        after_workspace: Option<&str>,
+    ) -> io::Result<crate::cluster::ClusterMaintenanceReport> {
+        let deferred_cleanups_resolved = self.retry_deferred_ownership_cleanups()?;
+        let budget = PublicationMaintenanceBudget::new(PUBLICATION_PRUNE_MAINTENANCE_BUDGET)
+            .with_time_budget(Duration::from_secs(5));
+        let progress =
+            self.prune_expired_publications_all_budgeted_from(after_workspace, budget)?;
+        Ok(crate::cluster::ClusterMaintenanceReport {
+            deferred_cleanups_resolved,
+            publications_deleted: progress.deleted_rows,
+            next_cursor: progress.next_cursor,
+            has_more: progress.has_more,
+        })
+    }
+}
+
+impl PostgresSharedAdapters {
     /// Diagnostic/test hook: delay the next post-commit ownership validation
     /// response so deadline and cleanup behavior can be exercised
     /// deterministically. The delay is consumed once.

@@ -348,14 +348,12 @@ fn build_server_postgres_store(url: &str) -> io::Result<(WorkspaceServer, store:
 fn build_server_for_postgres(postgres: &store::PostgresStore) -> io::Result<WorkspaceServer> {
     let workspace_path = store::data_path();
     let collab_path = store::collab_path();
+    let shared = Arc::new(postgres.shared_adapters());
     let startup_budget = crate::cluster::PublicationMaintenanceBudget::new(
         crate::cluster::postgres::PUBLICATION_PRUNE_MAINTENANCE_BUDGET,
     )
     .with_time_budget(std::time::Duration::from_secs(1));
-    match postgres
-        .shared_adapters()
-        .prune_expired_publications_all_budgeted(startup_budget)
-    {
+    match shared.prune_expired_publications_all_budgeted(startup_budget) {
         Ok(progress) if progress.has_more => {
             tracing::warn!(
                 deleted = progress.deleted_rows,
@@ -381,6 +379,7 @@ fn build_server_for_postgres(postgres: &store::PostgresStore) -> io::Result<Work
         postgres.clone(),
     );
     server.use_cluster_document_store(postgres.clone());
+    server.attach_cluster_maintenance(shared);
     Ok(server)
 }
 
@@ -402,8 +401,9 @@ pub fn build_server_postgres_clustered(
         shared.clone(),
         content,
         shared.clone(),
-        shared,
+        shared.clone(),
     ));
+    server.attach_cluster_maintenance(shared);
     Ok(server)
 }
 

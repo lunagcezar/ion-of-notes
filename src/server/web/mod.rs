@@ -98,12 +98,13 @@ pub fn router(server: WorkspaceServer) -> Router {
 
 /// Build the router around an already shared server (tests, embedding).
 pub fn router_with_server(server: Arc<Mutex<WorkspaceServer>>) -> Router {
-    let (snapshot, clustered) = {
+    let (snapshot, clustered, has_maintenance) = {
         let guard = server.lock_or_log();
         let snapshot = guard.snapshot_cell();
         guard.enable_read_snapshots();
         let clustered = guard.has_cluster();
-        (snapshot, clustered)
+        let has_maintenance = guard.cluster_maintenance().is_some();
+        (snapshot, clustered, has_maintenance)
     };
     if clustered {
         let startup = Arc::clone(&server);
@@ -116,6 +117,9 @@ pub fn router_with_server(server: Arc<Mutex<WorkspaceServer>>) -> Router {
             });
         }
         spawn_cluster_bridge(Arc::clone(&server));
+    }
+    if has_maintenance {
+        spawn_cluster_maintenance(Arc::clone(&server));
     }
     let state = AppState {
         server,
@@ -193,6 +197,68 @@ fn spawn_cluster_bridge(server: Arc<Mutex<WorkspaceServer>>) {
                 }
             })
             .await;
+        }
+    });
+}
+
+/// Periodically run bounded cluster maintenance (durable deferred ownership
+/// cleanup and resumable publication-identity pruning) without holding the
+/// shared server mutex. The cursor advances across runs while work remains
+/// (spec 557).
+fn spawn_cluster_maintenance(server: Arc<Mutex<WorkspaceServer>>) {
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let weak = Arc::downgrade(&server);
+    handle.spawn(async move {
+        let Some(interval) = weak
+            .upgrade()
+            .map(|server| server.lock_or_log().cluster_maintenance_interval())
+        else {
+            return;
+        };
+        let mut ticker = tokio::time::interval(interval);
+        let mut cursor: Option<String> = None;
+        loop {
+            ticker.tick().await;
+            let Some(server) = weak.upgrade() else {
+                break;
+            };
+            let maintenance = server.lock_or_log().cluster_maintenance();
+            let Some(maintenance) = maintenance else {
+                continue;
+            };
+            let after = cursor.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                maintenance.run_cluster_maintenance(after.as_deref())
+            })
+            .await;
+            match result {
+                Ok(Ok(report)) => {
+                    if report.has_more {
+                        cursor = report.next_cursor;
+                    } else {
+                        cursor = None;
+                    }
+                    if report.deferred_cleanups_resolved > 0
+                        || report.publications_deleted > 0
+                        || report.has_more
+                    {
+                        tracing::debug!(
+                            deferred = report.deferred_cleanups_resolved,
+                            deleted = report.publications_deleted,
+                            has_more = report.has_more,
+                            "cluster maintenance slice"
+                        );
+                    }
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "cluster maintenance failed; will retry");
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "cluster maintenance task failed; will retry");
+                }
+            }
         }
     });
 }

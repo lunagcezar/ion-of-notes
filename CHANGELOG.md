@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 557. Add bounded resumable `ClusterMaintenance` slices for PostgreSQL deferred-cleanup recovery and publication pruning, attach them to PostgreSQL server composition and run them on a periodic background router task without holding the server mutex.
+
 - Spec 556. Persist deferred token-specific workspace cleanup entries in schema v16 so recovery survives process restart, rotate the durable queue to the 64-entry bound and add restart regression coverage.
 
 - Spec 555. Move webhook, digest and browser-push worker lease claim/renew/release outside the shared server mutex via cloned ClusterWiring helpers; add gated-coordinator regression and update the worker_lock benchmark.

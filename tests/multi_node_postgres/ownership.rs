@@ -2,7 +2,9 @@
 
 use crate::common;
 use crate::support::{TRUNCATE, reset_database};
-use ion_of_notes::cluster::{PostgresSharedAdapters, RevisionCoordinator, WorkerCoordinator};
+use ion_of_notes::cluster::{
+    ClusterMaintenance, PostgresSharedAdapters, RevisionCoordinator, WorkerCoordinator,
+};
 use ion_of_notes::store::PostgresStore;
 use std::io;
 use std::time::{Duration, Instant};
@@ -373,6 +375,71 @@ fn postgres_deferred_workspace_cleanup_survives_restart_and_retries() {
     assert!(token.is_empty());
     assert_eq!(expires, 0);
     monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
+fn postgres_cluster_maintenance_recovers_deferred_and_prunes_publications() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_publication_retention(Duration::from_millis(10));
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client
+        .batch_execute(
+            "INSERT INTO cluster_workspace_leases
+                (workspace_id, owner, token, expires_at_ms, revision)
+             VALUES ('ws-maint', 'node-a', 'tok-maint', 9999999999999, 0);
+             INSERT INTO cluster_deferred_ownership_cleanups
+                (workspace_id, node_id, token, recorded_at_ms)
+             VALUES ('ws-maint', 'node-a', 'tok-maint', 1);
+             INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             VALUES ('ws-pub', 'expired', 1, 1);
+             INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             VALUES ('ws-pending', 'pending', 1, 1);
+             INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ('ws-pending', 'pending', '{}');",
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(25));
+    let report = adapters.run_cluster_maintenance(None).unwrap();
+    assert_eq!(report.deferred_cleanups_resolved, 1);
+    assert_eq!(report.publications_deleted, 1);
+    assert!(!report.has_more);
+    let (owner, token, expires): (String, String, i64) = client
+        .query_one(
+            "SELECT owner, token, expires_at_ms FROM cluster_workspace_leases
+             WHERE workspace_id = 'ws-maint'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .unwrap();
+    assert!(owner.is_empty());
+    assert!(token.is_empty());
+    assert_eq!(expires, 0);
+    assert_eq!(
+        adapters.durable_deferred_workspace_cleanup_count().unwrap(),
+        0
+    );
+    let (expired_rows, pending_rows): (i64, i64) = client
+        .query_one(
+            "SELECT
+                COUNT(*) FILTER (WHERE workspace_id = 'ws-pub')::bigint,
+                COUNT(*) FILTER (WHERE workspace_id = 'ws-pending')::bigint
+             FROM cluster_event_publications",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert_eq!(expired_rows, 0);
+    assert_eq!(pending_rows, 1);
+    let metrics = adapters.ownership_cleanup_metrics();
+    assert!(metrics.deferred_recovered >= 1, "{metrics:?}");
+    client.batch_execute(TRUNCATE).unwrap();
 }
 
 #[test]

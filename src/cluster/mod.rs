@@ -40,6 +40,25 @@ pub use workers::{InMemoryWorkerCoordinator, JobLease, WorkerCoordinator};
 use std::io;
 use std::sync::Arc;
 
+/// Resumable background maintenance work (deferred ownership cleanup and
+/// publication-identity pruning). Implementations must be bounded per call
+/// and safe to run without the shared server mutex (spec 557).
+pub trait ClusterMaintenance: Send + Sync {
+    fn run_cluster_maintenance(
+        &self,
+        after_workspace: Option<&str>,
+    ) -> io::Result<ClusterMaintenanceReport>;
+}
+
+/// Progress returned by one bounded maintenance slice.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClusterMaintenanceReport {
+    pub deferred_cleanups_resolved: u64,
+    pub publications_deleted: u64,
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+}
+
 /// Durable fencing and expected-revision context for a clustered write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClusterWriteContext {

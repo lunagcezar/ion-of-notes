@@ -114,6 +114,50 @@ impl WorkspaceServer {
         self.cluster.clone()
     }
 
+    /// Attach a bounded background cluster-maintenance adapter (spec 557).
+    pub fn attach_cluster_maintenance(
+        &mut self,
+        maintenance: Arc<dyn crate::cluster::ClusterMaintenance>,
+    ) {
+        self.attach_cluster_maintenance_with_interval(
+            maintenance,
+            super::default_cluster_maintenance_interval(),
+        );
+    }
+
+    /// Attach maintenance with an explicit interval (used by embeddings and
+    /// deterministic scheduler tests).
+    pub fn attach_cluster_maintenance_with_interval(
+        &mut self,
+        maintenance: Arc<dyn crate::cluster::ClusterMaintenance>,
+        interval: Duration,
+    ) {
+        self.cluster_maintenance = Some(maintenance);
+        self.cluster_maintenance_interval = interval.max(Duration::from_millis(10));
+    }
+
+    pub fn cluster_maintenance(&self) -> Option<Arc<dyn crate::cluster::ClusterMaintenance>> {
+        self.cluster_maintenance.clone()
+    }
+
+    pub fn cluster_maintenance_interval(&self) -> Duration {
+        self.cluster_maintenance_interval
+    }
+
+    /// Run one bounded maintenance slice directly (startup/manual/test entry
+    /// point); background serving uses the same adapter method.
+    pub fn run_cluster_maintenance(
+        &self,
+        after_workspace: Option<&str>,
+    ) -> io::Result<Option<crate::cluster::ClusterMaintenanceReport>> {
+        let Some(maintenance) = &self.cluster_maintenance else {
+            return Ok(None);
+        };
+        maintenance
+            .run_cluster_maintenance(after_workspace)
+            .map(Some)
+    }
+
     pub fn has_cluster(&self) -> bool {
         self.cluster.is_some()
     }
