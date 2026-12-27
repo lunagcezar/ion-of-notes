@@ -590,6 +590,7 @@ reports so a build is not mistaken for a verified runtime):
 | [529](spec-529-bounded-on-publish-identity-cleanup.md) | Bounded on-publish publication identity cleanup | implemented | Shared pending-aware LIMIT delete helper; ordinary publish deletes at most 64 expired identities; 3,500-row backlog regression |
 | [530](spec-530-independent-maintenance-prune-batches.md) | Independently committed maintenance prune batches with admin budget | implemented | Per-batch transaction commit, per-workspace/all-workspace budgets, pending protection, row-lock independent-commit regression |
 | [531](spec-531-deadline-bounded-post-commit-validation.md) | Deadline-bounded post-commit ownership validation | implemented | Bounded post-commit clock transaction, elapsed deadline checks, workspace/worker cleanup, delayed-validation regressions |
+| [532](spec-532-clustered-workload-separation.md) | Separate warm, cold, peer-invalidated and recovery clustered workloads | implemented | BenchmarkStore failure/load counters; distinct workload sections and load counts for warm/cold/peer-invalidated/recovery |
 
 ## 3. Work status
 

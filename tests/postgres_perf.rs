@@ -20,14 +20,20 @@ mod common;
 
 use ion_of_notes::auth::NoAuthStore;
 use ion_of_notes::cluster::{
-    ClusterPublication, ClusterWiring, ClusterWriteContext, ClusterWriteScope,
+    ClusterMutationOutcome, ClusterPublication, ClusterWiring, ClusterWriteContext,
+    ClusterWriteScope,
 };
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
 use ion_of_notes::server::{ApiRequest, Method, OWNER_TOKEN, RequestTransport, WorkspaceServer};
-use ion_of_notes::store::{ClusterCrdtChanges, ClusterDocumentStore, PostgresStore, SnapshotStore};
+use ion_of_notes::store::{
+    ClusterCrdtChanges, ClusterDocumentStore, ClusterProjectionSnapshot, ClusterRevisions,
+    ClusterSnapshot, CollabStore, PostgresStore, SnapshotStore, WorkspaceStore,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 const TRUNCATE: &str = "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, \
@@ -604,14 +610,271 @@ fn postgres_crdt_encoding_and_hydration_matrix() {
     }
 }
 
+#[derive(Clone)]
+struct BenchmarkStore {
+    inner: PostgresStore,
+    projection_loads: Arc<AtomicUsize>,
+    fail_loads: Arc<AtomicBool>,
+    fail_next_write: Arc<AtomicBool>,
+}
+
+impl BenchmarkStore {
+    fn new(inner: PostgresStore) -> Self {
+        Self {
+            inner,
+            projection_loads: Arc::new(AtomicUsize::new(0)),
+            fail_loads: Arc::new(AtomicBool::new(false)),
+            fail_next_write: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn loads(&self) -> usize {
+        self.projection_loads.load(Ordering::SeqCst)
+    }
+
+    fn set_fail_loads(&self, fail: bool) {
+        self.fail_loads.store(fail, Ordering::SeqCst);
+    }
+
+    fn fail_next_write(&self) {
+        self.fail_next_write.store(true, Ordering::SeqCst);
+    }
+}
+
+impl WorkspaceStore for BenchmarkStore {
+    fn persist(&self, workspace: &Workspace) -> io::Result<()> {
+        WorkspaceStore::persist(&self.inner, workspace)
+    }
+
+    fn load(&self) -> io::Result<Option<Workspace>> {
+        if self.fail_loads.load(Ordering::SeqCst) {
+            return Err(io::Error::other(
+                "benchmark injected workspace load failure",
+            ));
+        }
+        WorkspaceStore::load(&self.inner)
+    }
+}
+
+impl CollabStore for BenchmarkStore {
+    fn persist(&self, state: &CollabState) -> io::Result<()> {
+        CollabStore::persist(&self.inner, state)
+    }
+
+    fn load(&self) -> io::Result<Option<CollabState>> {
+        if self.fail_loads.load(Ordering::SeqCst) {
+            return Err(io::Error::other(
+                "benchmark injected collaboration load failure",
+            ));
+        }
+        CollabStore::load(&self.inner)
+    }
+}
+
+impl SnapshotStore for BenchmarkStore {
+    fn persist_snapshots(&self, workspace: &Workspace, collab: &CollabState) -> io::Result<()> {
+        self.inner.persist_snapshots(workspace, collab)
+    }
+
+    fn persist_page(
+        &self,
+        workspace: &Workspace,
+        collab: &CollabState,
+        page_id: &str,
+    ) -> io::Result<()> {
+        self.inner.persist_page(workspace, collab, page_id)
+    }
+
+    fn persist_block(
+        &self,
+        workspace: &Workspace,
+        collab: &CollabState,
+        page_id: &str,
+        block_id: &str,
+    ) -> io::Result<()> {
+        self.inner
+            .persist_block(workspace, collab, page_id, block_id)
+    }
+}
+
+impl ClusterDocumentStore for BenchmarkStore {
+    fn persist_cluster_documents_fenced(
+        &self,
+        context: &ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+    ) -> io::Result<()> {
+        self.inner.persist_cluster_documents_fenced(
+            context,
+            workspace_id,
+            workspace,
+            collab,
+            publication,
+            outcome,
+            crdt,
+        )
+    }
+
+    fn persist_cluster_documents_fenced_scoped(
+        &self,
+        context: &ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+        scope: &ClusterWriteScope,
+    ) -> io::Result<()> {
+        self.inner.persist_cluster_documents_fenced_scoped(
+            context,
+            workspace_id,
+            workspace,
+            collab,
+            publication,
+            outcome,
+            crdt,
+            scope,
+        )
+    }
+
+    fn persist_cluster_documents_fenced_scoped_revisions(
+        &self,
+        context: &ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+        scope: &ClusterWriteScope,
+    ) -> io::Result<Option<ClusterRevisions>> {
+        if self.fail_next_write.swap(false, Ordering::SeqCst) {
+            return Err(io::Error::other("benchmark injected persistence failure"));
+        }
+        self.inner
+            .persist_cluster_documents_fenced_scoped_revisions(
+                context,
+                workspace_id,
+                workspace,
+                collab,
+                publication,
+                outcome,
+                crdt,
+                scope,
+            )
+    }
+
+    fn persist_cluster_documents(
+        &self,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+    ) -> io::Result<()> {
+        self.inner.persist_cluster_documents(
+            workspace_id,
+            workspace,
+            collab,
+            publication,
+            outcome,
+            crdt,
+        )
+    }
+
+    fn cluster_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        id: &str,
+    ) -> io::Result<Option<ClusterMutationOutcome>> {
+        self.inner
+            .cluster_mutation_outcome(workspace_id, member_id, id)
+    }
+
+    fn pending_cluster_publications(
+        &self,
+        workspace_id: &str,
+        limit: usize,
+    ) -> io::Result<Vec<ClusterPublication>> {
+        self.inner.pending_cluster_publications(workspace_id, limit)
+    }
+
+    fn acknowledge_cluster_publication(&self, workspace_id: &str, id: &str) -> io::Result<()> {
+        self.inner.acknowledge_cluster_publication(workspace_id, id)
+    }
+
+    fn load_cluster_crdt_document(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+    ) -> io::Result<Option<Vec<u8>>> {
+        self.inner.load_cluster_crdt_document(workspace_id, page_id)
+    }
+
+    fn persist_cluster_crdt_document(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+        update: &[u8],
+    ) -> io::Result<()> {
+        self.inner
+            .persist_cluster_crdt_document(workspace_id, page_id, update)
+    }
+
+    fn persist_cluster_crdt_document_fenced(
+        &self,
+        context: &ClusterWriteContext,
+        workspace_id: &str,
+        page_id: &str,
+        update: &[u8],
+    ) -> io::Result<()> {
+        self.inner
+            .persist_cluster_crdt_document_fenced(context, workspace_id, page_id, update)
+    }
+
+    fn load_cluster_snapshot(&self) -> io::Result<Option<ClusterSnapshot>> {
+        if self.fail_loads.load(Ordering::SeqCst) {
+            return Err(io::Error::other("benchmark injected snapshot load failure"));
+        }
+        self.projection_loads.fetch_add(1, Ordering::SeqCst);
+        self.inner.load_cluster_snapshot()
+    }
+
+    fn load_cluster_projection(&self) -> io::Result<Option<ClusterProjectionSnapshot>> {
+        if self.fail_loads.load(Ordering::SeqCst) {
+            return Err(io::Error::other(
+                "benchmark injected projection load failure",
+            ));
+        }
+        self.projection_loads.fetch_add(1, Ordering::SeqCst);
+        self.inner.load_cluster_projection()
+    }
+
+    fn cluster_revisions(&self) -> io::Result<Option<ClusterRevisions>> {
+        self.inner.cluster_revisions()
+    }
+
+    fn cluster_crdt_documents(&self, workspace_id: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
+        self.inner.cluster_crdt_documents(workspace_id)
+    }
+}
+
 fn clustered_node(
-    store: &PostgresStore,
+    store: &BenchmarkStore,
     workspace: &Workspace,
     collab: &CollabState,
     node_id: &str,
 ) -> WorkspaceServer {
     let shared = std::sync::Arc::new(
         store
+            .inner
             .shared_adapters()
             .with_lease_ttl(std::time::Duration::from_secs(30)),
     );
@@ -709,20 +972,54 @@ fn postgres_clustered_request_path_matrix() {
         reset
             .batch_execute("SET stats_fetch_consistency = 'none'")
             .unwrap();
+        const SEQUENTIAL_SAMPLES: usize = 10;
+        const ALTERNATING_PAIRS: usize = 6;
+        const WARM_READ_SAMPLES: usize = 10;
+        const COLD_READ_SAMPLES: usize = 6;
+        const PEER_INVALIDATED_SAMPLES: usize = 6;
+        const RECOVERY_SAMPLES: usize = 6;
         let workspace = workspace_fixture(pages, blocks / pages.max(1));
         let collab = CollabState::new();
         let setup = PostgresStore::open(&url).unwrap();
         setup.persist_snapshots(&workspace, &collab).unwrap();
         drop(setup);
-        let mut node_a = clustered_node(&setup_store(&url), &workspace, &collab, "node-a");
-        let mut node_b = clustered_node(&setup_store(&url), &workspace, &collab, "node-b");
+        let store_a = BenchmarkStore::new(setup_store(&url));
+        let store_b = BenchmarkStore::new(setup_store(&url));
+        let mut node_a = clustered_node(&store_a, &workspace, &collab, "node-a");
+        let mut node_b = clustered_node(&store_b, &workspace, &collab, "node-b");
         // Warm both projections.
         assert_eq!(request_page_get(&mut node_a, "page-0").2, 200);
         assert_eq!(request_page_get(&mut node_b, "page-0").2, 200);
 
+        // Warm reads: repeated reads on a node whose projection is current.
+        let mut warm_reads = Vec::new();
+        let mut warm_read_alloc = Vec::new();
+        let warm_loads_before = store_a.loads();
+        for _ in 0..WARM_READ_SAMPLES {
+            let (ms, bytes, status) = request_page_get(&mut node_a, "page-0");
+            assert_eq!(status, 200);
+            warm_reads.push(ms);
+            warm_read_alloc.push(bytes as f64);
+        }
+        let warm_read_loads = store_a.loads() - warm_loads_before;
+
+        // Cold reads: first read on a fresh node (no cached projection).
+        let mut cold_reads = Vec::new();
+        let mut cold_read_alloc = Vec::new();
+        let mut cold_read_loads = 0usize;
+        for _ in 0..COLD_READ_SAMPLES {
+            let cold_store = BenchmarkStore::new(setup_store(&url));
+            let mut cold_node = clustered_node(&cold_store, &workspace, &collab, "node-cold");
+            let (ms, bytes, status) = request_page_get(&mut cold_node, "page-0");
+            assert_eq!(status, 200);
+            cold_read_loads += cold_store.loads();
+            cold_reads.push(ms);
+            cold_read_alloc.push(bytes as f64);
+        }
+
         let mut sequential = Vec::new();
         let mut sequential_alloc = Vec::new();
-        for index in 0..10 {
+        for index in 0..SEQUENTIAL_SAMPLES {
             let (ms, bytes, status) =
                 request_page_patch(&mut node_a, "page-0", &format!("Sequential edit {index}"));
             assert_eq!(status, 200);
@@ -731,7 +1028,7 @@ fn postgres_clustered_request_path_matrix() {
         }
         let mut alternating = Vec::new();
         let mut alternating_alloc = Vec::new();
-        for index in 0..6 {
+        for index in 0..ALTERNATING_PAIRS {
             let (ms, bytes, status) =
                 request_page_patch(&mut node_a, "page-0", &format!("Node A edit {index}"));
             assert_eq!(status, 200);
@@ -743,13 +1040,48 @@ fn postgres_clustered_request_path_matrix() {
             alternating.push(ms);
             alternating_alloc.push(bytes as f64);
         }
-        let mut reads = Vec::new();
-        let mut read_alloc = Vec::new();
-        for _ in 0..10 {
+
+        // Peer-invalidated reads: a peer changes the page, then this node's
+        // previously warm projection must reload before serving the read.
+        let mut peer_invalidated_reads = Vec::new();
+        let mut peer_invalidated_read_alloc = Vec::new();
+        let mut peer_invalidated_read_loads = 0usize;
+        for index in 0..PEER_INVALIDATED_SAMPLES {
+            let (_, _, status) =
+                request_page_patch(&mut node_b, "page-0", &format!("Peer edit {index}"));
+            assert_eq!(status, 200);
+            let loads_before = store_a.loads();
             let (ms, bytes, status) = request_page_get(&mut node_a, "page-0");
             assert_eq!(status, 200);
-            reads.push(ms);
-            read_alloc.push(bytes as f64);
+            peer_invalidated_read_loads += store_a.loads() - loads_before;
+            peer_invalidated_reads.push(ms);
+            peer_invalidated_read_alloc.push(bytes as f64);
+        }
+
+        // Recovery: a failed clustered write requires the next request to
+        // perform a full authoritative reload before serving.
+        let mut recovery = Vec::new();
+        let mut recovery_alloc = Vec::new();
+        let mut recovery_loads = 0usize;
+        for index in 0..RECOVERY_SAMPLES {
+            store_a.set_fail_loads(true);
+            store_a.fail_next_write();
+            let (_, _, status) = request_page_patch(
+                &mut node_a,
+                "page-0",
+                &format!("Rejected recovery edit {index}"),
+            );
+            assert!(
+                !(200..300).contains(&status),
+                "failed write returned {status}"
+            );
+            store_a.set_fail_loads(false);
+            let loads_before = store_a.loads();
+            let (ms, bytes, status) = request_page_get(&mut node_a, "page-0");
+            assert_eq!(status, 200);
+            recovery_loads += store_a.loads() - loads_before;
+            recovery.push(ms);
+            recovery_alloc.push(bytes as f64);
         }
         // Complete clustered CRDT update path on the same warm projection.
         use yrs::updates::decoder::Decode;
@@ -781,16 +1113,30 @@ fn postgres_clustered_request_path_matrix() {
             crdt_alloc.push((ALLOCATED_BYTES.load(Ordering::Relaxed) - before) as f64);
         }
         println!(
-            "scenario={label} pages={pages} blocks={blocks} sequential_p50={:.2}ms sequential_p95={:.2}ms sequential_alloc={} alternating_p50={:.2}ms alternating_p95={:.2}ms alternating_alloc={} read_p50={:.2}ms read_p95={:.2}ms read_alloc={} crdt_p50={:.2}ms crdt_p95={:.2}ms crdt_alloc={}",
+            "scenario={label} pages={pages} blocks={blocks} sequential_p50={:.2}ms sequential_p95={:.2}ms sequential_alloc={} alternating_p50={:.2}ms alternating_p95={:.2}ms alternating_alloc={} warm_read_p50={:.2}ms warm_read_p95={:.2}ms warm_read_alloc={} warm_read_loads={} cold_read_p50={:.2}ms cold_read_p95={:.2}ms cold_read_alloc={} cold_read_loads={} peer_invalidated_read_p50={:.2}ms peer_invalidated_read_p95={:.2}ms peer_invalidated_read_alloc={} peer_invalidated_read_loads={} recovery_p50={:.2}ms recovery_p95={:.2}ms recovery_alloc={} recovery_loads={} crdt_p50={:.2}ms crdt_p95={:.2}ms crdt_alloc={}",
             percentile(&mut sequential, 50),
             percentile(&mut sequential, 95),
             sequential_alloc.iter().sum::<f64>() as usize / sequential_alloc.len().max(1),
             percentile(&mut alternating, 50),
             percentile(&mut alternating, 95),
             alternating_alloc.iter().sum::<f64>() as usize / alternating_alloc.len().max(1),
-            percentile(&mut reads, 50),
-            percentile(&mut reads, 95),
-            read_alloc.iter().sum::<f64>() as usize / read_alloc.len().max(1),
+            percentile(&mut warm_reads, 50),
+            percentile(&mut warm_reads, 95),
+            warm_read_alloc.iter().sum::<f64>() as usize / warm_read_alloc.len().max(1),
+            warm_read_loads,
+            percentile(&mut cold_reads, 50),
+            percentile(&mut cold_reads, 95),
+            cold_read_alloc.iter().sum::<f64>() as usize / cold_read_alloc.len().max(1),
+            cold_read_loads,
+            percentile(&mut peer_invalidated_reads, 50),
+            percentile(&mut peer_invalidated_reads, 95),
+            peer_invalidated_read_alloc.iter().sum::<f64>() as usize
+                / peer_invalidated_read_alloc.len().max(1),
+            peer_invalidated_read_loads,
+            percentile(&mut recovery, 50),
+            percentile(&mut recovery, 95),
+            recovery_alloc.iter().sum::<f64>() as usize / recovery_alloc.len().max(1),
+            recovery_loads,
             percentile(&mut crdt_samples, 50),
             percentile(&mut crdt_samples, 95),
             crdt_alloc.iter().sum::<f64>() as usize / crdt_alloc.len().max(1),
