@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 540. Verify full-identity conditional worker cleanup: a timed-out older renewal cannot revoke a newer successful renewal in the same generation.
+
 - Spec 539. Add a monotonic worker renewal operation identity (`renewal_revision`) with schema v15 support, exact cleanup/release matching and delivery-lease retention, preventing older lease representations from affecting newer renewals.
 
 - Spec 538. Record the sixteenth-review ledger/current open findings and reconcile documentation with the passing schema 6→14 Docker rolling rehearsal (2026-12-27, commit `df73755`, artifact `target/review16-77547382/summary.json`), with docs completeness tests.

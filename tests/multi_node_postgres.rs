@@ -4409,6 +4409,95 @@ fn postgres_lease_acquisition_bounds_row_lock_waits_to_deadline() {
 }
 
 #[test]
+fn postgres_older_renewal_timeout_cannot_clear_newer_successful_renewal() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let normal = PostgresSharedAdapters::from_store(&store);
+    let delayed = PostgresSharedAdapters::from_store(&store)
+        .with_post_commit_validation_delay(Duration::from_millis(800));
+    let claimed = normal
+        .claim("job-overlapping-renewal", "worker-a", 0, 5_000)
+        .unwrap()
+        .expect("claim");
+    let delayed_adapters = delayed.clone();
+    let delayed_claim = claimed.clone();
+    let earlier = std::thread::spawn(move || {
+        delayed_adapters.renew_with_timeout(&delayed_claim, 0, 5_000, Duration::from_millis(120))
+    });
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let revision: i64 = monitor
+            .query_one(
+                "SELECT renewal_revision FROM cluster_worker_leases WHERE job_id = $1",
+                &[&"job-overlapping-renewal"],
+            )
+            .unwrap()
+            .get(0);
+        if revision == 1 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "earlier renewal did not commit revision 1"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The newer renewal commits within the same ownership generation while
+    // the earlier renewal is still waiting on post-commit validation.
+    let later = normal
+        .renew(&claimed, 0, 5_000)
+        .unwrap()
+        .expect("newer renewal succeeds");
+    assert_eq!(later.generation, claimed.generation);
+    assert_eq!(later.renewal_revision, 2);
+    let earlier = earlier.join().unwrap();
+    let error = earlier.expect_err("earlier renewal exceeds its deadline");
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+
+    // The earlier renewal's compensating cleanup must not clear revision 2.
+    let (owner, revision, expires): (String, i64, i64) = monitor
+        .query_one(
+            "SELECT owner, renewal_revision, expires_at_ms
+             FROM cluster_worker_leases WHERE job_id = $1",
+            &[&"job-overlapping-renewal"],
+        )
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .unwrap();
+    assert_eq!(owner, "worker-a");
+    assert_eq!(revision, 2);
+    let db_now: i64 = monitor
+        .query_one(
+            "SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert!(
+        expires > db_now,
+        "newer renewal ownership must remain active: {expires} <= {db_now}"
+    );
+    assert_eq!(
+        normal
+            .owner("job-overlapping-renewal", 0)
+            .unwrap()
+            .as_deref(),
+        Some("worker-a")
+    );
+    normal.release(&later).unwrap();
+    assert!(
+        normal
+            .owner("job-overlapping-renewal", 0)
+            .unwrap()
+            .is_none()
+    );
+    monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_worker_renewal_advances_operation_identity_and_old_release_is_inert() {
     let Some(url) = common::postgres_test_url() else {
         return;
