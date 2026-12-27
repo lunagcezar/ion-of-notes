@@ -3860,6 +3860,230 @@ fn postgres_publication_identity_retention_is_bounded_and_protects_pending() {
 }
 
 #[test]
+fn postgres_maintenance_prune_commits_independent_batches_and_honors_budget() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_publication_retention(Duration::from_millis(10));
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let workspace_id = "ws-prune-batches";
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             SELECT $1, 'first-' || lpad(series::text, 4, '0'), series, 1
+             FROM generate_series(1, 1000) AS series",
+            &[&workspace_id],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             SELECT $1, 'second-' || lpad(series::text, 4, '0'), 1000 + series, 2
+             FROM generate_series(1, 500) AS series",
+            &[&workspace_id],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             VALUES ($1, 'pending-batch', 2000, 3)",
+            &[&workspace_id],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[
+                &workspace_id,
+                &"pending-batch",
+                &serde_json::to_string(&access_event("node-a", "pending")).unwrap(),
+            ],
+        )
+        .unwrap();
+
+    // Lock one row in the second batch. The first batch must commit and become
+    // visible while the second batch waits on this row lock.
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "SELECT 1 FROM cluster_event_publications
+         WHERE workspace_id = 'ws-prune-batches'
+           AND publication_id = 'second-0001' FOR UPDATE",
+    );
+    let prune_adapters = adapters.clone();
+    let workspace = workspace_id.to_string();
+    let handle = std::thread::spawn(move || prune_adapters.prune_expired_publications(&workspace));
+    common::postgres_interleaving::wait_for_blocked_sessions(
+        &url,
+        1,
+        "DELETE FROM cluster_event_publications",
+        Duration::from_secs(3),
+    );
+    let first_remaining: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id LIKE 'first-%'",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        first_remaining, 0,
+        "first batch must commit independently before the blocked second batch"
+    );
+    let second_remaining: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id LIKE 'second-%'",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(second_remaining, 500);
+    let pending: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = 'pending-batch'",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(pending, 1);
+    lock.release();
+    let swept = handle.join().unwrap().expect("prune completes");
+    assert_eq!(swept, 1_500);
+    let expired: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id <> 'pending-batch'",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(expired, 0);
+    let pending: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = 'pending-batch'",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(pending, 1);
+
+    // Admin budget bounds one workspace sweep and resumes on the next call.
+    let budget_workspace = "ws-prune-budget";
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             SELECT $1, 'budget-' || lpad(series::text, 4, '0'), series, 1
+             FROM generate_series(1, 300) AS series",
+            &[&budget_workspace],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             VALUES ($1, 'budget-pending', 400, 1)",
+            &[&budget_workspace],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[
+                &budget_workspace,
+                &"budget-pending",
+                &serde_json::to_string(&access_event("node-a", "budget pending")).unwrap(),
+            ],
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(25));
+    assert_eq!(
+        adapters
+            .prune_expired_publications_with_budget(budget_workspace, 120)
+            .unwrap(),
+        120
+    );
+    assert_eq!(
+        adapters
+            .prune_expired_publications_with_budget(budget_workspace, 100)
+            .unwrap(),
+        100
+    );
+    assert_eq!(
+        adapters
+            .prune_expired_publications_with_budget(budget_workspace, 0)
+            .unwrap(),
+        0
+    );
+    let remaining: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id LIKE 'budget-%' 
+               AND publication_id <> 'budget-pending'",
+            &[&budget_workspace],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(remaining, 80);
+    assert_eq!(
+        adapters
+            .prune_expired_publications_with_budget(budget_workspace, 1_000)
+            .unwrap(),
+        80
+    );
+    let pending: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = 'budget-pending'",
+            &[&budget_workspace],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(pending, 1);
+    assert_eq!(
+        adapters
+            .prune_expired_publications_with_budget(budget_workspace, 100)
+            .unwrap(),
+        0
+    );
+
+    // The all-workspaces maintenance sweep shares one admin budget across
+    // workspaces and continues on a later invocation.
+    for workspace in ["ws-all-a", "ws-all-b"] {
+        client
+            .execute(
+                "INSERT INTO cluster_event_publications
+                    (workspace_id, publication_id, seq, recorded_at_ms)
+                 SELECT $1, 'all-' || series, series, 1
+                 FROM generate_series(1, 5) AS series",
+                &[&workspace],
+            )
+            .unwrap();
+    }
+    let first_all = adapters
+        .prune_expired_publications_all_with_budget(7)
+        .unwrap();
+    assert_eq!(first_all, 7);
+    let second_all = adapters
+        .prune_expired_publications_all_with_budget(100)
+        .unwrap();
+    assert_eq!(second_all, 3);
+    assert_eq!(adapters.prune_expired_publications_all().unwrap(), 0);
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_publication_retention_index_and_batched_prune_preserve_pending() {
     let Some(url) = common::postgres_test_url() else {
         return;

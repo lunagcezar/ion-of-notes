@@ -588,6 +588,7 @@ reports so a build is not mistaken for a verified runtime):
 | [527](spec-527-mandatory-projection-recovery.md) | Projection invalidation and mandatory recovery | implemented | Failed/uncertain persistence clears cache and requires coherent reload or fails closed; unavailable-recovery and uncertain-commit regressions |
 | [528](spec-528-cross-path-recovery-regression-matrix.md) | Cross-path failure, unrelated-write and restart regression matrix | implemented | Membership/sharing/account/comment/workspace/CRDT rejected-mutation matrix and real PostgreSQL cross-node/restart matrix |
 | [529](spec-529-bounded-on-publish-identity-cleanup.md) | Bounded on-publish publication identity cleanup | implemented | Shared pending-aware LIMIT delete helper; ordinary publish deletes at most 64 expired identities; 3,500-row backlog regression |
+| [530](spec-530-independent-maintenance-prune-batches.md) | Independently committed maintenance prune batches with admin budget | implemented | Per-batch transaction commit, per-workspace/all-workspace budgets, pending protection, row-lock independent-commit regression |
 
 ## 3. Work status
 

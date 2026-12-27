@@ -25,6 +25,9 @@ const DEFAULT_LEASE_TTL_MS: u64 = 60_000;
 const DEFAULT_PUBLICATION_RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 const SUBSCRIBE_POLL: Duration = Duration::from_millis(50);
 const PUBLICATION_PRUNE_BATCH: i64 = 1_000;
+/// Default maintenance budget for one workspace sweep. Operators can pass an
+/// explicit lower budget for bounded background/admin cleaning (spec 530).
+pub const PUBLICATION_PRUNE_MAINTENANCE_BUDGET: u64 = 10_000;
 /// Ordinary publication cleanup is deliberately bounded so a busy publish
 /// path never deletes an unbounded identity backlog in one statement.
 pub(super) const PUBLICATION_PRUNE_ON_PUBLISH_BATCH: i64 = 64;
@@ -132,38 +135,50 @@ impl PostgresSharedAdapters {
 
     /// Proactively prune expired publication identities for one workspace
     /// (maintenance/startup sweep; pending publication identities are kept).
+    /// Each batch commits independently so lock/transaction duration stays
+    /// bounded (spec 530).
     pub fn prune_expired_publications(&self, workspace_id: &str) -> io::Result<u64> {
+        self.prune_expired_publications_with_budget(
+            workspace_id,
+            PUBLICATION_PRUNE_MAINTENANCE_BUDGET,
+        )
+    }
+
+    /// Prune at most `max_rows` expired publication identities for one
+    /// workspace. Batches are committed independently in transaction-sized
+    /// units (at most `PUBLICATION_PRUNE_BATCH` rows each), and pending
+    /// publication identities are always protected.
+    pub fn prune_expired_publications_with_budget(
+        &self,
+        workspace_id: &str,
+        max_rows: u64,
+    ) -> io::Result<u64> {
+        if max_rows == 0 {
+            return Ok(0);
+        }
         let mut client = self.pool.checkout()?;
-        let mut transaction = client.transaction().map_err(io::Error::other)?;
-        Self::advisory_lock(&mut transaction, workspace_id)?;
-        let now_ms = db_now_ms(&mut transaction)?;
-        let cutoff = now_ms.saturating_sub(self.publication_retention_ms);
         let mut total = 0u64;
-        loop {
-            let deleted = transaction
-                .execute(
-                    "DELETE FROM cluster_event_publications p
-                     WHERE p.ctid IN (
-                         SELECT p2.ctid FROM cluster_event_publications p2
-                         WHERE p2.workspace_id = $1
-                           AND p2.recorded_at_ms < $2
-                           AND NOT EXISTS (
-                               SELECT 1 FROM cluster_publications c
-                               WHERE c.workspace_id = p2.workspace_id
-                                 AND c.publication_id = p2.publication_id
-                           )
-                         LIMIT $3
-                     )",
-                    &[&workspace_id, &to_i64(cutoff), &PUBLICATION_PRUNE_BATCH],
-                )
-                .map_err(io::Error::other)?;
-            let deleted = deleted as u64;
+        while total < max_rows {
+            let remaining = max_rows - total;
+            let batch_limit = remaining
+                .min(PUBLICATION_PRUNE_BATCH as u64)
+                .min(i64::MAX as u64) as i64;
+            let mut transaction = client.transaction().map_err(io::Error::other)?;
+            Self::advisory_lock(&mut transaction, workspace_id)?;
+            let now_ms = db_now_ms(&mut transaction)?;
+            let cutoff = now_ms.saturating_sub(self.publication_retention_ms);
+            let deleted = delete_expired_publication_identities(
+                &mut transaction,
+                workspace_id,
+                to_i64(cutoff),
+                batch_limit,
+            )?;
+            transaction.commit().map_err(io::Error::other)?;
             total = total.saturating_add(deleted);
-            if deleted < PUBLICATION_PRUNE_BATCH as u64 {
+            if deleted < batch_limit as u64 {
                 break;
             }
         }
-        transaction.commit().map_err(io::Error::other)?;
         Ok(total)
     }
 
@@ -171,6 +186,16 @@ impl PostgresSharedAdapters {
     /// the identity table. Called on startup so dormant workspaces do not keep
     /// expired rows indefinitely.
     pub fn prune_expired_publications_all(&self) -> io::Result<u64> {
+        self.prune_expired_publications_all_with_budget(PUBLICATION_PRUNE_MAINTENANCE_BUDGET)
+    }
+
+    /// Prune at most `max_rows` expired identities across all workspaces,
+    /// sharing the caller's admin budget between independently committed
+    /// batches.
+    pub fn prune_expired_publications_all_with_budget(&self, max_rows: u64) -> io::Result<u64> {
+        if max_rows == 0 {
+            return Ok(0);
+        }
         let mut client = self.pool.checkout()?;
         let workspaces: Vec<String> = client
             .query(
@@ -182,9 +207,15 @@ impl PostgresSharedAdapters {
             .map(|row| row.get(0))
             .collect();
         drop(client);
-        let mut total = 0;
+        let mut total = 0u64;
         for workspace_id in workspaces {
-            total += self.prune_expired_publications(&workspace_id)?;
+            let remaining = max_rows.saturating_sub(total);
+            if remaining == 0 {
+                break;
+            }
+            total = total.saturating_add(
+                self.prune_expired_publications_with_budget(&workspace_id, remaining)?,
+            );
         }
         Ok(total)
     }
