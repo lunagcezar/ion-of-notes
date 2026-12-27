@@ -39,7 +39,20 @@ immediately before and after the measured component (coordination, snapshot
 reconstruction, authorization, serialization, background processing), require
 fixture-cardinality assertions, and do not accept a scenario name as proof of
 its intended workload. Review phase breakdowns when allocation and latency move
-in opposite directions.
+in opposite directions. Check optimization equivalence explicitly: warm/cold/
+peer-invalidated/recovery projection states must be measured separately, load
+counts asserted, incremental CRDT edits distinguished from full-state updates,
+and p95 computed from meaningful samples (>=20, nearest-rank) rather than the
+maximum of a handful.
+
+For caching and projection optimizations, verify provenance and failure
+isolation: snapshot plus revision markers from one transaction, write-returned
+revisions, authoritative generation advancement for same-logical-version
+mutations, candidate-state persistence with install-after-durable-success, and
+mandatory recovery/fail-closed behavior after failed or uncertain writes.
+Exercise rejected operations through a follow-up read, an unrelated successful
+write and a restart; a coordinator-level success check without durable final
+state is insufficient.
 
 Also review **combinations of guarantees** (migration + pending publication,
 snapshot + active writer, lease fencing + shared expected revision, database

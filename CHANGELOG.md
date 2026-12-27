@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 536. Extend distributed-correctness, performance-engineering and deep-code-review skills with sixteenth-review lessons on projection provenance, failed-operation isolation, deadline-bounded post-commit validation and equivalent benchmark workloads.
+
 - Spec 535. Standardize clustered benchmark workloads at 20+ samples and use nearest-rank p95 with a regression test and sample-population enforcement.
 
 - Spec 534. Assert clustered benchmark fixture cardinality, applied/final mutation content and exact projection-load counts for warm, cold, peer-invalidated, recovery and same-node write workloads.

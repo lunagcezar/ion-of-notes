@@ -8,3 +8,9 @@
   quadratic fixture can masquerade as production cost.
 - Keep correctness assertions in benchmark tests (round trips, convergence,
   exact content) so fast wrong data fails.
+- Assert the exact expected final text/title and durable projection after all
+  measured mutations, and assert projection/snapshot load counts for warm,
+  cold, peer-invalidated and failed-write recovery workloads.
+- Use meaningful sample populations (>=20 per workload) with nearest-rank
+  percentiles; report sample counts, and separate incremental CRDT updates
+  from full-state document updates with payload-byte metrics.

@@ -156,6 +156,44 @@ residual limitation; name the exact schema version last exercised in container
 rehearsals. Reference:
 [references/snapshot-consistency.md](references/snapshot-consistency.md).
 
+### N. A projection is only as trustworthy as its provenance
+
+Never validate an older cached snapshot by reading authoritative revision
+markers in a later transaction. Return snapshot and markers from one
+repeatable-read transaction, or from the write transaction that committed
+them, and cache only that coherent pair. Treat both standalone collaboration
+writes and workspace-coupled writes as revision-advancing: a mutation that
+leaves a logical version unchanged must still advance an authoritative
+generation or the transactional expected-revision fence will accept stale
+overwrites. Test concurrency by committing a peer mutation during snapshot
+loading, then issuing an unrelated write from the stale node and inspecting
+durable membership/content. Reference:
+[references/snapshot-consistency.md](references/snapshot-consistency.md).
+
+### O. Failed or uncertain persistence contaminates in-memory projections
+
+Mutating live server state before persistence lets a rejected operation
+survive in memory and become durable on the next unrelated successful write.
+Build a cloned candidate, persist it, and install it only after authoritative
+success. On any failed or uncertain write (including a lost commit
+acknowledgment), invalidate the projection and require a fresh coherent
+reload before serving; if recovery is unavailable, fail closed rather than
+reuse cached/local state. Exercise the full sequence failure -> read ->
+unrelated write -> restart across membership, sharing, account, comment,
+workspace and CRDT paths. Reference:
+[references/snapshot-consistency.md](references/snapshot-consistency.md).
+
+### P. Deadline validation includes work after commit
+
+The post-commit authoritative clock read is still part of the operation
+budget: run it in a transaction with the remaining budget as lock/statement
+timeout, recheck elapsed time after the read and commit, and clean up the
+ownership row on timeout, error or expiry before returning. Apply the same
+rule to worker claim/renew paths. Test the final validation delay
+deterministically and assert both elapsed time and cleaned durable ownership.
+Reference:
+[references/lease-interleavings.md](references/lease-interleavings.md).
+
 ## Workflow
 
 - Write a regression that reproduces the interleaving or durable inconsistency
@@ -164,11 +202,16 @@ rehearsals. Reference:
   consistent read + active writer, lease token + concurrent expected revision,
   database clock + blocking row lock, ownership write + post-commit lifetime,
   retention + delayed retry, old writer + trigger/default, blocked old-schema
-  write + node replacement, cursor ahead + subscription reset.
+  write + node replacement, cursor ahead + subscription reset, snapshot +
+  marker provenance, failed candidate + unrelated write + restart, post-commit
+  validation delay + deadline/cleanup.
 - Add transaction-level validation/token tests and deterministic lock/barrier
   or SQL-lock orchestration tests for concurrency paths.
 - Verify that rejected operations leave no workspace, collaboration, CRDT,
   outcome or publication changes.
+- Keep ordinary cleanup bounded (`LIMIT` per publish) and maintenance cleanup
+  batches in independent transactions with an explicit row budget and pending
+  protection.
 - Run required external gates with their REQUIRE environment variables and
   record exact commands, versions and artifact paths.
 - Keep the failure mode and residual limitation in the review ledger and study
