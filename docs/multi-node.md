@@ -442,5 +442,6 @@ Redis 7.4.12, clean working tree): **passed** (schema 6→14; artifact
 `blocked-write-during-replacement`, stage A/B schema v14 upgrade and
 `old-image-rejects-schema-14`; artifact ignored by git). The earlier
 2026-12-22 schema 6→11 result on commit 959b471 remains historical evidence in
-specs 496/501; schema 12-14 are now both integration verified and included in
-the recorded Docker rehearsal.
+specs 496/501; schema 12-14 are integration verified and included in the
+recorded Docker rehearsal, while current schema v15 is PostgreSQL integration
+verified with a schema 6→15 Docker rehearsal not yet recorded.

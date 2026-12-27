@@ -12,21 +12,33 @@ revision-aware coherent projection reuse (510-511), COPY staging phase
 breakdown (513), long-lived CRDT workload measurements (514), explicit
 subscription initialization errors (515), borrowed serialization equivalence
 (517), and the review ledger, skills, study guide and compatibility windows
-(520-523).
+(520-523). Specs 524-538 address the sixteenth review's projection
+provenance, collaboration generation, candidate isolation/recovery, bounded
+cleanup, post-commit deadline and equivalent benchmark findings. Specs 539-554
+address the seventeenth review: worker renewal operation identity (schema v15
+`renewal_revision`), conditional full-identity cleanup, bounded shared cleanup
+with classified outcomes/metrics, deferred token-specific workspace cleanup
+recovery, paged/budgeted resumable maintenance discovery, split deadline tests,
+retained gate diagnostics and committed-range whitespace checks, modularized
+PostgreSQL tests, measured server-lock hold during worker coordination, skills,
+study guide and ledger reconciliation.
 
 Explicit residual scope is tracked in
 [current open findings](review-response.md#current-open-findings): alternating
 nodes still reload the complete coherent snapshot on revision change; full
 explicit staging still serializes desired blocks; single-generation CRDT copy
-and history compaction remain measured future work; the last recorded Docker
-rolling migration rehearsal is schema 6→14 (2026-12-27, commit `df73755`;
-schema v12-v14 and the sixteenth-review fixes are included); physical Android
-device/IME/accessibility checks require hardware. Production multi-node
-adapters, the two-container rehearsal and the recorded rolling migration
-(schema 6→14, 2026-12-27) passed (specs 472-501, 538; see the
-[multi-node guide](multi-node.md)). Proposed numbers from reviews are
-provisional. Check the [spec index](../spec/README.md) before allocating a
-number.
+and history compaction remain measured future work; worker claim/renew still
+runs under the shared server mutex (measured in spec 551); deferred cleanup is
+process-local with TTL fallback; maintenance is startup/caller driven; the last
+recorded Docker rolling migration rehearsal is schema 6→14 (2026-12-27, commit
+`df73755`; schema v12-v14 and the sixteenth-review fixes are included) while
+current schema v15 is PostgreSQL integration verified without a recorded
+schema 6→15 Docker rehearsal; physical Android device/IME/accessibility checks
+require hardware. Production multi-node adapters, the two-container rehearsal
+and the recorded rolling migration (schema 6→14, 2026-12-27) passed (specs
+472-501, 538; see the [multi-node guide](multi-node.md)). Proposed numbers from
+reviews are provisional. Check the [spec index](../spec/README.md) before
+allocating a number.
 
 This file records work that is **planned but not started**. Each item becomes a
 numbered spec in `spec/` before implementation; the spec owns the Given/When/Then

@@ -218,7 +218,6 @@ pub(super) fn cleanup_workspace_token(
                  WHERE workspace_id = $1 AND owner = $2 AND token = $3",
                 &[&workspace_id, &node_id, &token],
             )
-            .map(|rows| rows as u64)
             .map_err(|error| map_deadline_error(error, OPERATION))
     })
 }
@@ -243,7 +242,6 @@ pub(super) fn cleanup_worker_lease(
                     &to_i64(lease.renewal_revision),
                 ],
             )
-            .map(|rows| rows as u64)
             .map_err(|error| map_deadline_error(error, OPERATION))
     })
 }

@@ -747,14 +747,14 @@ fn postgres_publication_maintenance_discovers_eligible_workspaces_in_resumable_p
     let adapters = PostgresSharedAdapters::from_store(&store)
         .with_publication_retention(Duration::from_secs(10));
     let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-    for (workspace, count) in [("ws-c", 2), ("ws-a", 1), ("ws-b", 1)] {
+    for (workspace, count) in [("ws-c", 2i32), ("ws-a", 1), ("ws-b", 1)] {
         client
             .execute(
                 "INSERT INTO cluster_event_publications
                     (workspace_id, publication_id, seq, recorded_at_ms)
                  SELECT $1, 'expired-' || series, series, 1
                  FROM generate_series(1, $2) AS series",
-                &[&workspace, &(count as i32)],
+                &[&workspace, &count],
             )
             .unwrap();
     }

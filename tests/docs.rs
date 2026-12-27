@@ -340,6 +340,65 @@ fn sixteenth_review_ledger_and_spec_index_are_complete() {
 }
 
 #[test]
+fn seventeenth_review_ledger_and_spec_index_are_complete() {
+    let review = fs::read_to_string(root().join("docs/review-response.md")).unwrap();
+    let spec_index = fs::read_to_string(root().join("spec/README.md")).unwrap();
+    let docs_index = fs::read_to_string(root().join("docs/index.md")).unwrap();
+    assert!(review.contains("### Seventeenth comprehensive review (R17-01 through R17-06)"));
+    assert!(review.contains("| 17 | At `eb00b07` | R17-01 through R17-06"));
+    for number in 1..=6 {
+        let id = format!("R17-{number:02}");
+        let line = review
+            .lines()
+            .find(|line| line.starts_with(&format!("| {id} |")))
+            .unwrap_or_else(|| panic!("review-response.md is missing {id}"));
+        assert!(
+            line.contains("../spec/spec-"),
+            "{id} must link an implementation spec: {line}"
+        );
+        assert!(
+            review.contains(&format!("| {id} ")),
+            "current open findings must include {id}"
+        );
+    }
+    for spec in 539..=554 {
+        let name = format!("spec-{spec}-");
+        assert!(
+            fs::read_dir(root().join("spec"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .any(|entry| entry.file_name().to_string_lossy().starts_with(&name)),
+            "missing seventeenth-review spec {spec}"
+        );
+        assert!(
+            spec_index.contains(&format!("[{spec}]")),
+            "spec index is missing spec {spec}"
+        );
+    }
+    assert!(docs_index.contains("`spec-001` .. `spec-554`"));
+    assert!(spec_index.contains("Specs 420-554"));
+    assert!(docs_index.contains("schema v15"));
+    assert!(review.contains("schema v15"));
+    assert!(review.contains("spec 551"));
+    assert!(docs_index.contains("seventeenth-review"));
+    let study = fs::read_to_string(root().join("docs/technical-study-guide.md")).unwrap();
+    assert!(study.contains(
+        "Seventeenth-review lessons: compensation identity, bounded cleanup and maintenance budgets"
+    ));
+    let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
+    assert!(testing.contains("`tests/multi_node_postgres/` | opt-in (47)"));
+    assert!(testing.contains("worker_lock"));
+    let multi_node = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
+    assert!(multi_node.contains("current v6→v15"));
+    assert!(multi_node.contains("last recorded Docker rehearsal v6→v14"));
+    assert!(multi_node.contains("`tests/multi_node_postgres/`"));
+    let data_model = fs::read_to_string(root().join("docs/data-model.md")).unwrap();
+    assert!(data_model.contains("renewal_revision"));
+    let architecture = fs::read_to_string(root().join("docs/architecture.md")).unwrap();
+    assert!(architecture.contains("schema v15"));
+}
+
+#[test]
 fn gate_scripts_retain_failed_diagnostics_and_check_committed_whitespace() {
     let check_tests = fs::read_to_string(root().join("scripts/check-tests.ps1")).unwrap();
     assert!(check_tests.contains("target/gate-logs"));

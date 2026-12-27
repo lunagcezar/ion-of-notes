@@ -58,7 +58,7 @@ keeping them forever grows storage without a documented retry contract.
 
 ### Mixed-version compatibility window
 
-| Writer / history state | Behaviour after current schema v14 |
+| Writer / history state | Behaviour after current schema v15 |
 | --- | --- |
 | Schema v8/v9 writer inserts identity with `(workspace_id, publication_id, seq)` only | `recorded_at_ms` receives current database time from v12 default; retention keeps it for the horizon |
 | Schema v7/v8 writer inserts `cluster_events` without an identity row | v13 trigger registers `(workspace_id, publication_id, seq)` with default timestamp; pending guard keeps it while unacknowledged |
@@ -80,7 +80,9 @@ keeping them forever grows storage without a documented retry contract.
 
 - Schema version 10 adds `recorded_at_ms`; v12 adds the execution-time default
   and zero repair; v13 adds the event-insert identity trigger; v14 adds the
-  retention index (latest schema 14).
+  retention index; v15 adds unrelated worker renewal operation identity
+  `renewal_revision` (latest schema 15; retention policy itself is unchanged
+  since v14).
 - PostgreSQL integration tests assert expired unprotected identities are
   pruned while pending identities survive; in-memory tests assert both time
   and count bounds.

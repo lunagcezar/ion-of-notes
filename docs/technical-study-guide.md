@@ -1224,6 +1224,93 @@ titles and exact final stored/projected CRDT text. Compare `BenchmarkStore`,
   same node after an injected post-commit validation delay and verify the
   ownership row is cleared within the caller budget.
 
+## 20. Seventeenth-review lessons: compensation identity, bounded cleanup and maintenance budgets
+
+### 20.1 A generation is not an operation identity
+
+One ownership generation can contain several renewals. A delayed cleanup from
+an older failed renewal used only the generation, so it could clear a newer
+successful renewal's row. `JobLease` now carries `renewal_revision`: claim and
+takeover start at 0, every successful renewal increments it in the same UPDATE
+that returns the committed revision, and cleanup/release match job, owner,
+generation and revision exactly. Schema v15 adds
+`cluster_worker_leases.renewal_revision BIGINT NOT NULL DEFAULT 0`, preserving
+old-writer inserts through the default. The digest worker keeps the renewed
+lease it receives before completing. Compare `workers.rs`, schema migration
+v15 and the delayed revision-1 timeout regression in specs 539-541.
+
+### 20.2 Compensation needs its own budget and explicit outcome
+
+Cleanup after a timeout is a second operation; it must neither hang behind a
+row lock nor replace the primary error. The shared contract in
+`src/cluster/postgres/ownership.rs` gives cleanup its own 50 ms pool checkout,
+10 ms lock and 25 ms statement budget, records `CleanupOutcome`
+(`Cleared`, `AlreadySuperseded`, `AlreadyExpired`, `Deferred`, `Uncertain`),
+logs failures and exposes `OwnershipCleanupMetrics` while returning the primary
+operation error. Worker cleanup and workspace release share the contract.
+Compare `ownership.rs`, `workers.rs`, `leases.rs` and specs 542, 544.
+
+### 20.3 Uncertain workspace cleanup must be recoverable by exact token
+
+If post-commit validation or deadline rejection cannot immediately clear the
+workspace ownership row it wrote, the durable lease can remain active while
+the caller receives an error. Enqueue the exact workspace/node/token tuple in a
+bounded deduplicated deferred queue (max 64), retry through
+`retry_deferred_ownership_cleanups()` and maintenance, expose pending/recovered
+metrics and rely on the lease TTL as the final safeguard. The row-lock
+acquisition matrix proves deferred ownership becomes observable and is cleared
+when contention releases. Compare `leases.rs`, `retry_deferred_ownership_cleanups`,
+specs 543-544.
+
+### 20.4 Maintenance discovery and termination are separate from row limits
+
+`SELECT DISTINCT workspace_id` loaded every workspace before applying a row
+budget. Maintenance now discovers only eligible workspaces (expired identities
+not protected by pending publication rows) through deterministic keyset pages
+with a lookahead for `has_more`, returning a resumable cursor and progress.
+Limit deleted rows, scanned workspaces, committed batches and elapsed time
+independently; apply the remaining deadline as transaction-local lock/statement
+timeouts, stop cleanly on timeout, and keep the cursor before a workspace whose
+row budget was not exhausted. Startup maintenance uses a bounded 1-second
+budget and logs incomplete progress. Compare `PublicationMaintenanceBudget`,
+`prune_expired_publications_all_budgeted_from`, `tests/multi_node_postgres/retention.rs`
+and specs 545-547.
+
+### 20.5 Timing tests and gates must preserve the evidence
+
+A deadline test that allows a 120 ms timeout to take up to 900 ms hides which
+property failed. Split late rejection, bounded completion after cleanup and
+contended cleanup into separate assertions bounded by the diagnostic delay plus
+the cleanup budget. Keep each test gate's complete output under
+`target/gate-logs/`, print the path on failure, and check whitespace across
+the committed range with `git diff --check <merge-base>`; checking only the
+working tree misses whitespace already committed. The PostgreSQL suite now
+lives in `tests/multi_node_postgres/` modules, and the opt-in `worker_lock`
+benchmark measures how long worker claim/renew/release holds the shared server
+mutex (healthy cycle p95 ~31.6 ms; contended renewal held it ~155 ms while a
+waiter blocked ~112 ms in the diagnostic run). Compare specs 548-551.
+
+### Where to read and practice
+
+- [`src/cluster/workers.rs`](../src/cluster/workers.rs),
+  [`src/cluster/postgres/workers.rs`](../src/cluster/postgres/workers.rs),
+  [`leases.rs`](../src/cluster/postgres/leases.rs) and
+  [`ownership.rs`](../src/cluster/postgres/ownership.rs).
+- [`src/cluster/postgres/mod.rs`](../src/cluster/postgres/mod.rs) for cleanup
+  metrics, the deferred queue and publication maintenance budgets.
+- [`tests/multi_node_postgres/`](../tests/multi_node_postgres/main.rs) -
+  coordination, persistence, migrations, retention and ownership modules;
+  [`tests/postgres_perf.rs`](../tests/postgres_perf.rs) - `worker_lock`
+  benchmark; [`scripts/check-whitespace.ps1`](../scripts/check-whitespace.ps1)
+  and [`tests/docs.rs`](../tests/docs.rs) - committed-range gate checks.
+- [distributed-systems-correctness skill](../.agents/skills/distributed-systems-correctness/SKILL.md),
+  [specs 539-554](../spec/README.md), [performance roadmap section 4.11](performance-roadmap.md)
+  and [review ledger](review-response.md#current-open-findings).
+- Exercise: hold a row lock on a claimed worker lease, trigger a timed-out
+  renewal that commits a higher `renewal_revision`, release the lock, verify
+  the stale compensation is inert, then repeat with a held workspace lease and
+  verify deferred cleanup recovery.
+
 ## 15. Quick file map
 
 | Question | Start here |
@@ -1232,6 +1319,7 @@ titles and exact final stored/projected CRDT text. Compare `BenchmarkStore`,
 | How do I recover uploads as well as SQLite data? | [Bundle publication](../src/ops/workspace_bundle.rs), [restore tests](../tests/release.rs), [operator commands](deployment.md) |
 | How does a desktop session remember its token? | [Session metadata](../src/remote/session.rs), [native and fallback stores](../src/credential_store.rs) |
 | Where are active risks recorded? | [Current open findings](review-response.md#current-open-findings), [multi-node readiness](multi-node.md) |
+| How do cleanup identity, recovery and maintenance budgets work? | [Section 20](#20-seventeenth-review-lessons-compensation-identity-bounded-cleanup-and-maintenance-budgets), [`ownership.rs`](../src/cluster/postgres/ownership.rs), [spec 542](../spec/spec-542-shared-bounded-ownership-cleanup.md) |
 | How is persistence injected? | [`src/app.rs`](../src/app.rs), [`src/store.rs`](../src/store.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs) |
 | How does the server handle HTTP? | [`src/server/web/`](../src/server/web/mod.rs), [`src/server/routes/`](../src/server/routes.rs) |
 | How does CRDT sync work? | [`src/server/crdt.rs`](../src/server/crdt.rs), [`src/ui/crdt.rs`](../src/ui/crdt.rs), [`tests/crdt.rs`](../tests/crdt.rs) |

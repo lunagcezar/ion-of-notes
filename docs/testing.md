@@ -54,7 +54,7 @@ flowchart TD
 | End-to-end | client + server + store work together | milliseconds |
 | Visual checks | headless layout/interaction matrix plus opt-in screenshot comparison | seconds, manual comparison |
 
-## 3. Test-crate map (832 default-feature tests, 591 core, 2026-12-27)
+## 3. Test-crate map (842 default-feature tests, 601 core, 2026-12-27)
 
 | File | Tests | Covers |
 | ---- | ----: | ------ |
@@ -103,7 +103,7 @@ flowchart TD
 | `tests/visual_matrix.rs` | 6 | headless layout, locale/scale, overlay resize, Escape focus, save failure and deep-tree regressions |
 | `tests/postgres_store.rs` | opt-in | PostgreSQL workspace/collab/auth round-trip |
 | `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit and health |
-| `tests/multi_node_postgres/` | opt-in (31) | PostgreSQL fencing, snapshots, worker generations, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, old-writer timestamp/trigger identity retention, proactive sweep and retention index/batched cleanup, scoped/structural page persistence, COPY bulk snapshot staging/server-side diff, delayed ownership write lifetime, schema v6→v14 compatibility, collaboration history hashing, serialization equivalence and mixed-version rehearsal |
+| `tests/multi_node_postgres/` | opt-in (47) | PostgreSQL fencing, snapshots, worker generations and schema v15 renewal operation identity, delayed/conditional cleanup and overlapping renewals, bounded compensation and deferred workspace-cleanup recovery, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, old-writer timestamp/trigger identity retention, proactive sweep, retention index/batched cleanup and paged/budgeted resumable maintenance, scoped/structural page persistence, COPY bulk snapshot staging/server-side diff, delayed ownership write lifetime, schema v6→v15 compatibility, collaboration history hashing, serialization equivalence and mixed-version rehearsal |
 | `tests/postgres_perf.rs` | opt-in benchmark (3) | PostgreSQL amplification matrix (small/typical/large/very_large/collab_heavy): scoped page/block, structural page create, full replace, snapshot read; WAL, DB growth, heap blocks, scans, row counts, allocator bytes, latency, fixture seed timing; corrected CRDT encode/decode and hydration matrix; complete clustered REST/read/CRDT request-path matrix |
 | `tests/smoke.rs` | 2 | real listener: operational endpoints, authenticated v2 workspace and email worker |
 | `tests/screenshot.rs` | 3 | `ColorImage` → RGBA, PNG output |
@@ -113,7 +113,7 @@ flowchart TD
 Run the two feature passes:
 
 ```sh
-# 591 core tests: no eframe/egui/wgpu, no binary and no UI test crates
+# 601 core tests: no eframe/egui/wgpu, no binary and no UI test crates
 cargo test --all-targets --no-default-features
 
 # 190 desktop UI tests: the four UI crates, with the default-on desktop feature
@@ -134,7 +134,7 @@ sh scripts/quality.sh
 Get-Content target/gate-logs/test-core.log
 Get-Content target/gate-logs/test-desktop.log
 
-# Full default-feature suite: 832 tests including visual_matrix and
+# Full default-feature suite: 842 tests including visual_matrix and
 # desktop-gated tests
 cargo test --all-targets
 
@@ -184,7 +184,11 @@ blocked on a row lock and rolled back while its node was replaced, and the
 old-image schema guard (`database schema version 14 is newer than supported
 version 6`). Schema 12-14 migration shapes/triggers/indexes, contention matrix,
 projection provenance/recovery and post-commit ownership deadline regressions
-are also integration verified. Physical Android device, IME and accessibility
+are also integration verified. Current schema v15 adds worker renewal operation
+identity (`renewal_revision`), bounded/deferred cleanup and paged/budgeted
+maintenance; it is verified by the required PostgreSQL suite (47 scenarios) and
+the opt-in `worker_lock` benchmark, but a schema 6→15 Docker rolling rehearsal
+has not yet been recorded. Physical Android device, IME and accessibility
 checks remain pending; residual scope is in
 [current open findings](review-response.md#current-open-findings).
 
