@@ -15,7 +15,7 @@ use ion_of_notes::cluster::{
     WorkerBackend, WorkerCoordinator, WorkspaceLease, deployment_from_env, resolve_runtime_backend,
     validate_deployment,
 };
-use ion_of_notes::collab::{Access, CollabState, Share};
+use ion_of_notes::collab::{Access, CollabState, MemberDraft, Role, Share};
 use ion_of_notes::model::{Page, PageDraft, Workspace, now_iso};
 use ion_of_notes::remote::{RemoteRest, login as remote_login};
 use ion_of_notes::server::realtime::{Awareness, ServerMessage};
@@ -49,6 +49,16 @@ struct SharedStore {
     crdt: Arc<Mutex<StoredCrdtDocuments>>,
     snapshot_loads: Arc<std::sync::atomic::AtomicUsize>,
     revision_epoch: Arc<std::sync::atomic::AtomicU64>,
+    #[allow(clippy::type_complexity)]
+    after_snapshot_hook: Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>,
+}
+
+impl SharedStore {
+    fn run_snapshot_hook(&self) {
+        if let Some(hook) = self.after_snapshot_hook.lock().unwrap().take() {
+            hook();
+        }
+    }
 }
 
 impl SharedStore {
@@ -134,12 +144,79 @@ impl ClusterDocumentStore for SharedStore {
             .lock()
             .map_err(|_| io::Error::other("shared collab poisoned"))?
             .clone();
-        Ok(workspace
+        let snapshot = workspace
             .zip(collaboration)
             .map(|(workspace, collaboration)| ClusterSnapshot {
                 workspace,
                 collaboration,
-            }))
+            });
+        // Legacy separate snapshot read: a caller that fetches revisions in a
+        // later call can observe commits made while this hook runs (spec 524).
+        self.run_snapshot_hook();
+        Ok(snapshot)
+    }
+
+    fn load_cluster_projection(
+        &self,
+    ) -> io::Result<Option<ion_of_notes::store::ClusterProjectionSnapshot>> {
+        self.snapshot_loads.fetch_add(1, Ordering::SeqCst);
+        let workspace = self
+            .workspace
+            .lock()
+            .map_err(|_| io::Error::other("shared workspace poisoned"))?
+            .clone();
+        let collaboration = self
+            .collab
+            .lock()
+            .map_err(|_| io::Error::other("shared collab poisoned"))?
+            .clone();
+        let workspace_version = workspace.as_ref().map(|workspace| workspace.version);
+        let collaboration_version = collaboration.as_ref().map(|collab| collab.version);
+        let epoch = self.revision_epoch.load(Ordering::SeqCst);
+        let projection = match (
+            workspace,
+            collaboration,
+            workspace_version,
+            collaboration_version,
+        ) {
+            (
+                Some(workspace),
+                Some(collaboration),
+                Some(workspace_revision),
+                Some(collaboration_revision),
+            ) => Some(ion_of_notes::store::ClusterProjectionSnapshot {
+                snapshot: ClusterSnapshot {
+                    workspace,
+                    collaboration,
+                },
+                revisions: ClusterRevisions {
+                    workspace: workspace_revision,
+                    collaboration: collaboration_revision,
+                    workspace_marker: format!("shared:{epoch}"),
+                    collaboration_marker: format!("shared:{epoch}"),
+                },
+            }),
+            _ => None,
+        };
+        // A concurrent commit occurring after this snapshot+marker read is
+        // visible to the next revision check and forces a fresh coherent load.
+        self.run_snapshot_hook();
+        Ok(projection)
+    }
+
+    fn persist_cluster_documents_fenced_scoped_revisions(
+        &self,
+        _context: &ion_of_notes::cluster::ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        record: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+        _scope: &ion_of_notes::cluster::ClusterWriteScope,
+    ) -> io::Result<Option<ClusterRevisions>> {
+        self.persist_cluster_documents(workspace_id, workspace, collab, record, outcome, crdt)?;
+        self.cluster_revisions()
     }
 
     fn cluster_revisions(&self) -> io::Result<Option<ClusterRevisions>> {
@@ -680,6 +757,57 @@ fn clustered_requests_reuse_coherent_projection_until_revisions_change() {
         fixture.store.snapshot_loads.load(Ordering::SeqCst),
         before_a_reconcile + 1,
         "reconciled projection must be reused"
+    );
+}
+
+#[test]
+fn concurrent_collaboration_commit_is_not_lost_to_stale_cached_projection() {
+    let fixture = ClusterFixture::new();
+    let mut login_node = fixture.node("login-node");
+    let token = login(&mut login_node, "owner@workspace.local", "cluster-secret");
+    let mut node_a = fixture.node("node-a");
+    let collab_store = fixture.store.collab.clone();
+    let epoch = fixture.store.revision_epoch.clone();
+    // A peer commits a collaboration mutation while node A's snapshot load is
+    // in flight. The mutation is applied after the coherent snapshot+marker
+    // pair was captured, so node A must not cache the newer marker against the
+    // older snapshot (spec 524).
+    *fixture.store.after_snapshot_hook.lock().unwrap() = Some(Box::new(move || {
+        let mut guard = collab_store.lock().unwrap();
+        guard.as_mut().unwrap().invite(MemberDraft {
+            name: "Second Peer".into(),
+            email: "second@workspace.local".into(),
+            role: Role::Guest,
+        });
+        epoch.fetch_add(1, Ordering::SeqCst);
+    }));
+    let first = node_a.handle(&v1(&token, Method::Get, "/api/pages", None));
+    assert_eq!(first.status, 200, "{}", first.body);
+
+    let mut page = fixture.workspace.page("p-home").unwrap().clone();
+    page.title = "Unrelated write after peer membership commit".into();
+    let write = node_a.handle(&v1(
+        &token,
+        Method::Patch,
+        "/api/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(write.status, 200, "{}", write.body);
+    let stored = fixture.store.collab.lock().unwrap().clone().unwrap();
+    assert!(
+        stored
+            .members
+            .iter()
+            .any(|member| member.email == "second@workspace.local"),
+        "unrelated write overwrote an acknowledged membership mutation"
+    );
+    assert!(
+        node_a
+            .collab
+            .members
+            .iter()
+            .any(|member| member.email == "second@workspace.local"),
+        "node A must observe the peer membership before persisting"
     );
 }
 

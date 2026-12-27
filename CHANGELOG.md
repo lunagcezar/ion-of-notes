@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 524. Load cluster projection snapshots and authoritative revision markers from one repeatable-read transaction (and return revisions from fenced writes), preventing a stale projection from being cached with newer markers and overwriting acknowledged collaboration mutations.
+
 - Spec 523. Document mixed-version compatibility windows and verification boundaries across ADR-026, deployment and multi-node guides; distinguish recorded schema 6→11 Docker rehearsal from schema 12-14 integration verification.
 
 - Spec 522. Add technical study guide chapter on ownership timing after blocking writes, schema defaults/triggers, cursor discontinuities, projection reuse and end-to-end measurement.

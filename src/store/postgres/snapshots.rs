@@ -8,8 +8,50 @@ use super::workspace::{
 };
 use crate::collab::CollabState;
 use crate::model::Workspace;
-use crate::store::{ClusterRevisions, ClusterSnapshot, SnapshotStore};
+use crate::store::{ClusterProjectionSnapshot, ClusterRevisions, ClusterSnapshot, SnapshotStore};
 use std::io;
+
+/// Read authoritative workspace/collaboration versions and change markers
+/// through the caller's transaction so they observe its established snapshot.
+pub(super) fn read_cluster_revisions<C: postgres::GenericClient>(
+    client: &mut C,
+) -> io::Result<Option<ClusterRevisions>> {
+    let row = client
+        .query_one(
+            "SELECT
+                (SELECT (json::jsonb->>'version')::bigint FROM workspace_meta WHERE id = 1),
+                (SELECT updated_at || ':' || xmin::text
+                 FROM workspace_meta WHERE id = 1),
+                (SELECT (json::jsonb->>'version')::bigint FROM collab WHERE id = 1),
+                (SELECT updated_at || ':' || xmin::text
+                 FROM collab WHERE id = 1)",
+            &[],
+        )
+        .map_err(io::Error::other)?;
+    let workspace: Option<i64> = row.get(0);
+    let workspace_marker: Option<String> = row.get(1);
+    let collaboration: Option<i64> = row.get(2);
+    let collaboration_marker: Option<String> = row.get(3);
+    match (
+        workspace,
+        workspace_marker,
+        collaboration,
+        collaboration_marker,
+    ) {
+        (
+            Some(workspace),
+            Some(workspace_marker),
+            Some(collaboration),
+            Some(collaboration_marker),
+        ) => Ok(Some(ClusterRevisions {
+            workspace: u64::try_from(workspace).unwrap_or(0),
+            collaboration: u64::try_from(collaboration).unwrap_or(0),
+            workspace_marker,
+            collaboration_marker,
+        })),
+        _ => Ok(None),
+    }
+}
 
 impl PostgresStore {
     /// Load the workspace snapshot, if present, from one repeatable-read
@@ -35,46 +77,21 @@ impl PostgresStore {
             .isolation_level(postgres::IsolationLevel::RepeatableRead)
             .start()
             .map_err(io::Error::other)?;
-        let row = transaction
-            .query_one(
-                "SELECT
-                    (SELECT (json::jsonb->>'version')::bigint FROM workspace_meta WHERE id = 1),
-                    (SELECT updated_at || ':' || xmin::text
-                     FROM workspace_meta WHERE id = 1),
-                    (SELECT (json::jsonb->>'version')::bigint FROM collab WHERE id = 1),
-                    (SELECT updated_at || ':' || xmin::text
-                     FROM collab WHERE id = 1)",
-                &[],
-            )
-            .map_err(io::Error::other)?;
+        let revisions = read_cluster_revisions(&mut transaction)?;
         transaction.commit().map_err(io::Error::other)?;
-        let workspace: Option<i64> = row.get(0);
-        let workspace_marker: Option<String> = row.get(1);
-        let collaboration: Option<i64> = row.get(2);
-        let collaboration_marker: Option<String> = row.get(3);
-        match (
-            workspace,
-            workspace_marker,
-            collaboration,
-            collaboration_marker,
-        ) {
-            (
-                Some(workspace),
-                Some(workspace_marker),
-                Some(collaboration),
-                Some(collaboration_marker),
-            ) => Ok(Some(ClusterRevisions {
-                workspace: u64::try_from(workspace).unwrap_or(0),
-                collaboration: u64::try_from(collaboration).unwrap_or(0),
-                workspace_marker,
-                collaboration_marker,
-            })),
-            _ => Ok(None),
-        }
+        Ok(revisions)
     }
 
     /// Load workspace and collaboration state from one committed snapshot.
     pub fn load_cluster_snapshot(&self) -> io::Result<Option<ClusterSnapshot>> {
+        Ok(self
+            .load_cluster_projection()?
+            .map(|projection| projection.snapshot))
+    }
+
+    /// Load the workspace/collaboration snapshot and the authoritative
+    /// revision markers from one repeatable-read transaction (spec 524).
+    pub fn load_cluster_projection(&self) -> io::Result<Option<ClusterProjectionSnapshot>> {
         let mut client = self.pool.checkout()?;
         let mut transaction = client
             .build_transaction()
@@ -83,12 +100,18 @@ impl PostgresStore {
             .map_err(io::Error::other)?;
         let workspace = read_workspace(&mut transaction)?;
         let collaboration = read_collab(&mut transaction)?;
+        let revisions = read_cluster_revisions(&mut transaction)?;
         transaction.commit().map_err(io::Error::other)?;
-        match (workspace, collaboration) {
-            (Some(workspace), Some(collaboration)) => Ok(Some(ClusterSnapshot {
-                workspace,
-                collaboration,
-            })),
+        match (workspace, collaboration, revisions) {
+            (Some(workspace), Some(collaboration), Some(revisions)) => {
+                Ok(Some(ClusterProjectionSnapshot {
+                    snapshot: ClusterSnapshot {
+                        workspace,
+                        collaboration,
+                    },
+                    revisions,
+                }))
+            }
             _ => Ok(None),
         }
     }

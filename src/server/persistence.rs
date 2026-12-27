@@ -459,8 +459,8 @@ impl WorkspaceServer {
                 workspace_revision: self.workspace.version,
                 collaboration_revision: collab.version,
             });
-        store
-            .persist_cluster_documents_fenced_scoped(
+        let revisions = store
+            .persist_cluster_documents_fenced_scoped_revisions(
                 &context,
                 &self.workspace.settings.id,
                 workspace,
@@ -476,12 +476,11 @@ impl WorkspaceServer {
         if let Some(workspace) = workspace {
             *self.runtime.persisted_workspace.lock_or_log() = Some(workspace.clone());
         }
-        self.remember_cluster_projection_after_write(
-            workspace
-                .map(|workspace| workspace.version)
-                .unwrap_or(self.workspace.version),
-            collab.version,
-        );
+        if let Some(revisions) = revisions {
+            self.remember_cluster_projection(revisions);
+        } else {
+            self.forget_cluster_projection();
+        }
         self.update_cluster_write_expected(workspace, collab.version);
         if let Err(error) = self.flush_cluster_publications() {
             tracing::warn!(%error, publication = %record.id, "cluster publication remains pending");

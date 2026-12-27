@@ -1273,49 +1273,96 @@ impl ClusterDocumentStore for SqliteStore {
 
     fn cluster_revisions(&self) -> io::Result<Option<crate::store::ClusterRevisions>> {
         let rows: Option<((String, String), (String, String))> =
-            self.with_connection(|connection| {
-                let workspace_row: Option<(String, String)> = connection
-                    .query_row(
-                        "SELECT json, updated_at FROM workspace_meta WHERE id = 1",
-                        [],
-                        |row| Ok((row.get(0)?, row.get(1)?)),
-                    )
-                    .optional()?;
-                let collab_row: Option<(String, String)> = connection
-                    .query_row(
-                        "SELECT json, updated_at FROM collab WHERE id = 1",
-                        [],
-                        |row| Ok((row.get(0)?, row.get(1)?)),
-                    )
-                    .optional()?;
-                Ok(workspace_row.zip(collab_row))
-            })?;
+            self.with_connection(|connection| read_sqlite_cluster_revision_rows(connection))?;
         let Some(((workspace_json, workspace_updated), (collab_json, collab_updated))) = rows
         else {
             return Ok(None);
         };
-        fn hash_json(json: &str) -> u64 {
-            use std::hash::{Hash as _, Hasher as _};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            json.hash(&mut hasher);
-            hasher.finish()
-        }
-        let parse = |json: &str| -> io::Result<(u64, String)> {
-            let value: serde_json::Value = serde_json::from_str(json)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-            let version = value
-                .get("version")
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0);
-            Ok((version, format!("{}:{:x}", json.len(), hash_json(json))))
-        };
-        let (workspace, workspace_hash) = parse(&workspace_json)?;
-        let (collaboration, collaboration_hash) = parse(&collab_json)?;
-        Ok(Some(crate::store::ClusterRevisions {
+        parse_sqlite_cluster_revisions(
+            &workspace_json,
+            &workspace_updated,
+            &collab_json,
+            &collab_updated,
+        )
+        .map(Some)
+    }
+
+    fn load_cluster_projection(
+        &self,
+    ) -> io::Result<Option<crate::store::ClusterProjectionSnapshot>> {
+        let rows = self.with_connection_mut(|connection| {
+            let transaction = connection.transaction()?;
+            let workspace_row: Option<(String, String)> = transaction
+                .query_row(
+                    "SELECT json, updated_at FROM workspace_meta WHERE id = 1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            let collab_row: Option<(String, String)> = transaction
+                .query_row(
+                    "SELECT json, updated_at FROM collab WHERE id = 1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            let (Some((workspace_json, workspace_updated)), Some((collab_json, collab_updated))) =
+                (workspace_row, collab_row)
+            else {
+                transaction.commit()?;
+                return Ok(None);
+            };
+            let meta: WorkspaceMeta = serde_json::from_str(&workspace_json).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+            let mut pages = read_pages(&transaction)?;
+            let mut blocks = read_blocks(&transaction)?;
+            for page in &mut pages {
+                attach_blocks(page, blocks.remove(&page.id).unwrap_or_default());
+            }
+            let versions = read_collab_versions(&transaction)?;
+            transaction.commit()?;
+            Ok(Some((
+                meta.into_workspace(pages),
+                versions,
+                workspace_json,
+                workspace_updated,
+                collab_json,
+                collab_updated,
+            )))
+        })?;
+        let Some((
             workspace,
-            collaboration,
-            workspace_marker: format!("{workspace_updated}:{workspace_hash}"),
-            collaboration_marker: format!("{collab_updated}:{collaboration_hash}"),
+            versions,
+            workspace_json,
+            workspace_updated,
+            collab_json,
+            collab_updated,
+        )) = rows
+        else {
+            return Ok(None);
+        };
+        let mut collaboration: CollabState = serde_json::from_str(&collab_json)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if !versions.is_empty() {
+            collaboration.versions = versions;
+        }
+        let revisions = parse_sqlite_cluster_revisions(
+            &workspace_json,
+            &workspace_updated,
+            &collab_json,
+            &collab_updated,
+        )?;
+        Ok(Some(crate::store::ClusterProjectionSnapshot {
+            snapshot: crate::store::ClusterSnapshot {
+                workspace,
+                collaboration,
+            },
+            revisions,
         }))
     }
 
@@ -1594,4 +1641,54 @@ impl AuthStore for SqliteStore {
         })?;
         Ok(())
     }
+}
+fn read_sqlite_cluster_revision_rows(
+    connection: &Connection,
+) -> rusqlite::Result<Option<((String, String), (String, String))>> {
+    let workspace_row: Option<(String, String)> = connection
+        .query_row(
+            "SELECT json, updated_at FROM workspace_meta WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let collab_row: Option<(String, String)> = connection
+        .query_row(
+            "SELECT json, updated_at FROM collab WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(workspace_row.zip(collab_row))
+}
+
+fn parse_sqlite_cluster_revisions(
+    workspace_json: &str,
+    workspace_updated: &str,
+    collab_json: &str,
+    collab_updated: &str,
+) -> io::Result<crate::store::ClusterRevisions> {
+    fn hash_json(json: &str) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        json.hash(&mut hasher);
+        hasher.finish()
+    }
+    let parse = |json: &str| -> io::Result<(u64, String)> {
+        let value: serde_json::Value = serde_json::from_str(json)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let version = value
+            .get("version")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        Ok((version, format!("{}:{:x}", json.len(), hash_json(json))))
+    };
+    let (workspace, workspace_hash) = parse(workspace_json)?;
+    let (collaboration, collaboration_hash) = parse(collab_json)?;
+    Ok(crate::store::ClusterRevisions {
+        workspace,
+        collaboration,
+        workspace_marker: format!("{workspace_updated}:{workspace_hash}"),
+        collaboration_marker: format!("{collab_updated}:{collaboration_hash}"),
+    })
 }

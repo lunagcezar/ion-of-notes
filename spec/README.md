@@ -582,6 +582,7 @@ reports so a build is not mistaken for a verified runtime):
 | [521](spec-521-skills-fifteenth-lessons.md) | Extend correctness, performance and review skills with fifteenth lessons | implemented | Ownership-final-write, old-writer default/trigger, mixed-version retention, both-direction cursor, measurement-level and fixture-validation references |
 | [522](spec-522-study-guide-fifteenth-lessons.md) | Technical study guide chapter on ownership timing, schema defaults and end-to-end measurement | implemented | Fifteenth-review teaching chapter and file map pointers |
 | [523](spec-523-compatibility-and-verification-windows.md) | Mixed-version compatibility windows and verification boundaries | implemented | Explicit v8/v9/v14 writer compatibility, restart refusal, recorded rehearsal schema vs integration scope in ADR-026/deployment/multi-node |
+| [524](spec-524-coherent-projection-snapshot.md) | Coherent projection snapshot and revision capture | implemented | PostgreSQL/SQLite same-transaction snapshot+markers, write-returned revisions, stale-projection overwrite regression |
 
 ## 3. Work status
 

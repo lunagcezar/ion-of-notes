@@ -3,6 +3,7 @@
 use super::PostgresStore;
 use super::collaboration::write_collab;
 use super::fencing::{validate_cluster_write_commit, validate_cluster_write_start};
+use super::snapshots::read_cluster_revisions;
 use super::workspace::{
     WorkspaceMeta, write_all_pages, write_block_scoped, write_meta, write_page_scoped,
 };
@@ -11,7 +12,10 @@ use crate::cluster::{
 };
 use crate::collab::CollabState;
 use crate::model::{Workspace, now_iso};
-use crate::store::{ClusterCrdtChanges, ClusterDocumentStore, ClusterRevisions, ClusterSnapshot};
+use crate::store::{
+    ClusterCrdtChanges, ClusterDocumentStore, ClusterProjectionSnapshot, ClusterRevisions,
+    ClusterSnapshot,
+};
 use postgres::Transaction;
 use std::io;
 
@@ -51,6 +55,31 @@ impl ClusterDocumentStore for PostgresStore {
         crdt: &ClusterCrdtChanges,
         scope: &ClusterWriteScope,
     ) -> io::Result<()> {
+        self.persist_cluster_documents_fenced_scoped_revisions(
+            context,
+            workspace_id,
+            workspace,
+            collab,
+            publication,
+            outcome,
+            crdt,
+            scope,
+        )?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn persist_cluster_documents_fenced_scoped_revisions(
+        &self,
+        context: &ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+        scope: &ClusterWriteScope,
+    ) -> io::Result<Option<ClusterRevisions>> {
         let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         validate_cluster_write_start(&mut transaction, context, workspace_id)?;
@@ -65,7 +94,9 @@ impl ClusterDocumentStore for PostgresStore {
             scope,
         )?;
         validate_cluster_write_commit(&mut transaction, context, workspace_id)?;
-        transaction.commit().map_err(io::Error::other)
+        let revisions = read_cluster_revisions(&mut transaction)?;
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(revisions)
     }
 
     fn persist_cluster_documents(
@@ -93,6 +124,10 @@ impl ClusterDocumentStore for PostgresStore {
 
     fn load_cluster_snapshot(&self) -> io::Result<Option<ClusterSnapshot>> {
         PostgresStore::load_cluster_snapshot(self)
+    }
+
+    fn load_cluster_projection(&self) -> io::Result<Option<ClusterProjectionSnapshot>> {
+        PostgresStore::load_cluster_projection(self)
     }
 
     fn cluster_revisions(&self) -> io::Result<Option<ClusterRevisions>> {

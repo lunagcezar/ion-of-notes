@@ -25,42 +25,17 @@ impl WorkspaceServer {
         self.forget_cluster_projection();
     }
 
-    pub(super) fn remember_cluster_projection_from_store(&self) {
-        let Some(store) = &self.persistence.cluster_documents else {
-            self.forget_cluster_projection();
-            return;
-        };
-        let revisions = store.cluster_revisions().ok().flatten();
-        let Some(revisions) = revisions else {
-            self.forget_cluster_projection();
-            return;
-        };
+    /// Cache authoritative revisions only when they belong to the local
+    /// coherent snapshot loaded or committed in the same operation. Revisions
+    /// are never fetched in a separate transaction to validate an older
+    /// snapshot (spec 524).
+    pub(super) fn remember_cluster_projection(&self, revisions: crate::store::ClusterRevisions) {
         if revisions.workspace == self.workspace.version
             && revisions.collaboration == self.collab.version
         {
             *self.runtime.cluster_projection.lock_or_log() = Some(revisions);
         } else {
             self.forget_cluster_projection();
-        }
-    }
-
-    pub(super) fn remember_cluster_projection_after_write(
-        &self,
-        workspace_version: u64,
-        collaboration_version: u64,
-    ) {
-        let Some(store) = &self.persistence.cluster_documents else {
-            self.forget_cluster_projection();
-            return;
-        };
-        match store.cluster_revisions() {
-            Ok(Some(revisions))
-                if revisions.workspace == workspace_version
-                    && revisions.collaboration == collaboration_version =>
-            {
-                *self.runtime.cluster_projection.lock_or_log() = Some(revisions);
-            }
-            _ => self.forget_cluster_projection(),
         }
     }
 
@@ -172,18 +147,32 @@ impl WorkspaceServer {
             return Err(ClusterFailure::InvalidDocumentStore);
         }
         self.forget_cluster_projection();
-        if let Some(store) = &self.persistence.cluster_documents
-            && let Some(snapshot) = store.load_cluster_snapshot().map_err(|source| {
+        let loaded = if let Some(store) = self.persistence.cluster_documents.clone() {
+            match store.load_cluster_projection().map_err(|source| {
                 ClusterFailure::StateUnavailable {
                     document: ClusterDocument::Workspace,
                     source: Some(source),
                 }
-            })?
-        {
+            })? {
+                Some(projection) => Some((projection.snapshot, Some(projection.revisions))),
+                None => store
+                    .load_cluster_snapshot()
+                    .map_err(|source| ClusterFailure::StateUnavailable {
+                        document: ClusterDocument::Workspace,
+                        source: Some(source),
+                    })?
+                    .map(|snapshot| (snapshot, None)),
+            }
+        } else {
+            None
+        };
+        if let Some((snapshot, revisions)) = loaded {
             self.workspace = snapshot.workspace;
             self.collab = snapshot.collaboration;
             self.remember_persisted_workspace();
-            self.remember_cluster_projection_from_store();
+            if let Some(revisions) = revisions {
+                self.remember_cluster_projection(revisions);
+            }
             self.publish_snapshot();
             return Ok(());
         }
@@ -198,7 +187,6 @@ impl WorkspaceServer {
         self.workspace = workspace;
         self.collab = collab;
         self.remember_persisted_workspace();
-        self.remember_cluster_projection_from_store();
         self.publish_snapshot();
         Ok(())
     }

@@ -1261,6 +1261,105 @@ fn postgres_snapshots_use_one_committed_transaction_snapshot() {
 }
 
 #[test]
+fn postgres_projection_pairs_snapshot_and_revisions_in_one_transaction() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::seed("projection snapshot");
+    workspace.version = 5;
+    workspace.page_mut("p-home").unwrap().title = "Before".into();
+    let mut collab = CollabState::new();
+    collab.version = 2;
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let store = PostgresStore::open(&url).unwrap();
+
+    let projection = store
+        .load_cluster_projection()
+        .unwrap()
+        .expect("coherent projection snapshot");
+    assert_eq!(projection.snapshot.workspace.version, 5);
+    assert_eq!(projection.snapshot.collaboration.version, 2);
+    assert_eq!(
+        projection.snapshot.workspace.page("p-home").unwrap().title,
+        "Before"
+    );
+    assert_eq!(projection.revisions.workspace, 5);
+    assert_eq!(projection.revisions.collaboration, 2);
+    assert_eq!(
+        store.load_cluster_revisions().unwrap().as_ref(),
+        Some(&projection.revisions),
+        "projection revisions must be read from the same committed snapshot"
+    );
+
+    let adapters = PostgresSharedAdapters::from_store(&store);
+    let workspace_id = workspace.settings.id.clone();
+    let lease = adapters
+        .acquire(&workspace_id, "node-a", Duration::from_secs(1))
+        .unwrap();
+    let context = ClusterWriteContext {
+        workspace_id: workspace_id.clone(),
+        node_id: "node-a".into(),
+        lease_token: lease.token().to_string(),
+        expected_workspace_revision: 5,
+        expected_collaboration_revision: 2,
+    };
+    let mut next_workspace = workspace.clone();
+    next_workspace.version = 6;
+    next_workspace.page_mut("p-home").unwrap().title = "After".into();
+    let mut next_collab = collab.clone();
+    next_collab.version = 3;
+    next_collab.invite(ion_of_notes::collab::MemberDraft {
+        name: "Projection Peer".into(),
+        email: "projection@workspace.local".into(),
+        role: ion_of_notes::collab::Role::Guest,
+    });
+    let committed = store
+        .persist_cluster_documents_fenced_scoped_revisions(
+            &context,
+            &workspace_id,
+            Some(&next_workspace),
+            &next_collab,
+            &ClusterPublication {
+                id: "projection-write".into(),
+                event: access_event("node-a", "projection write"),
+            },
+            None,
+            &ClusterCrdtChanges::default(),
+            &ClusterWriteScope::Full,
+        )
+        .unwrap()
+        .expect("fenced write reports committed revisions");
+    assert_eq!(committed.workspace, 6);
+    assert_eq!(committed.collaboration, 3);
+    assert_eq!(
+        store.load_cluster_revisions().unwrap().as_ref(),
+        Some(&committed)
+    );
+    let reloaded = store.load_cluster_projection().unwrap().unwrap();
+    assert_eq!(reloaded.revisions, committed);
+    assert_eq!(reloaded.snapshot.workspace.version, 6);
+    assert_eq!(
+        reloaded.snapshot.workspace.page("p-home").unwrap().title,
+        "After"
+    );
+    assert_eq!(reloaded.snapshot.collaboration.version, 3);
+    assert!(
+        reloaded
+            .snapshot
+            .collaboration
+            .members
+            .iter()
+            .any(|member| member.email == "projection@workspace.local")
+    );
+    adapters.commit_lease(&lease, 6).unwrap();
+    drop(lease);
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_incremental_persistence_only_updates_changed_rows() {
     let Some(url) = common::postgres_test_url() else {
         return;

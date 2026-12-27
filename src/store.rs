@@ -258,6 +258,14 @@ pub struct ClusterSnapshot {
     pub collaboration: CollabState,
 }
 
+/// One committed snapshot paired with the authoritative revisions read from
+/// the same repeatable-read transaction (spec 524).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterProjectionSnapshot {
+    pub snapshot: ClusterSnapshot,
+    pub revisions: ClusterRevisions,
+}
+
 /// Atomic document persistence and ordered publication for a shared workspace.
 pub trait ClusterDocumentStore: SnapshotStore {
     #[allow(clippy::too_many_arguments)]
@@ -300,6 +308,34 @@ pub trait ClusterDocumentStore: SnapshotStore {
             outcome,
             crdt,
         )
+    }
+
+    /// Fenced scoped write that reports the exact authoritative revisions
+    /// committed by this transaction, so the caller can cache its own
+    /// projection without a racing follow-up read (spec 524).
+    #[allow(clippy::too_many_arguments)]
+    fn persist_cluster_documents_fenced_scoped_revisions(
+        &self,
+        context: &crate::cluster::ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &crate::cluster::ClusterPublication,
+        outcome: Option<&crate::cluster::ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+        scope: &crate::cluster::ClusterWriteScope,
+    ) -> io::Result<Option<ClusterRevisions>> {
+        self.persist_cluster_documents_fenced_scoped(
+            context,
+            workspace_id,
+            workspace,
+            collab,
+            publication,
+            outcome,
+            crdt,
+            scope,
+        )?;
+        Ok(None)
     }
 
     fn persist_cluster_documents(
@@ -356,6 +392,14 @@ pub trait ClusterDocumentStore: SnapshotStore {
 
     /// Load workspace and collaboration state through one consistent snapshot.
     fn load_cluster_snapshot(&self) -> io::Result<Option<ClusterSnapshot>> {
+        Ok(None)
+    }
+
+    /// Load one coherent projection snapshot and its authoritative revision
+    /// markers from the same transaction. Adapters that cannot provide both
+    /// atomically return `None` and the server falls back to a full snapshot
+    /// load without caching its markers.
+    fn load_cluster_projection(&self) -> io::Result<Option<ClusterProjectionSnapshot>> {
         Ok(None)
     }
 
