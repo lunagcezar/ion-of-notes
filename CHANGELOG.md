@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 538. Record the sixteenth-review ledger/current open findings and reconcile documentation with the passing schema 6→14 Docker rolling rehearsal (2026-12-27, commit `df73755`, artifact `target/review16-77547382/summary.json`), with docs completeness tests.
+
 - Spec 537. Add technical study guide chapter 19 covering sixteenth-review projection provenance, failed-operation isolation, mandatory recovery, bounded cleanup, post-commit deadlines and equivalent benchmark workloads.
 
 - Spec 536. Extend distributed-correctness, performance-engineering and deep-code-review skills with sixteenth-review lessons on projection provenance, failed-operation isolation, deadline-bounded post-commit validation and equivalent benchmark workloads.

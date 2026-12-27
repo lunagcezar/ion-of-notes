@@ -292,9 +292,51 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
     assert!(testing.contains("tests/postgres_perf.rs"));
     assert!(testing.contains("explicit clock") || testing.contains("explicit clocks"));
     let guide = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
-    assert!(guide.contains("schema 6→11"));
+    assert!(guide.contains("schema 6→14"));
+    assert!(guide.contains("target/review16-77547382/summary.json"));
     assert!(guide.contains("blocked-write-during-replacement"));
     assert!(guide.contains("legacy-pending-publication-recovery"));
+}
+
+#[test]
+fn sixteenth_review_ledger_and_spec_index_are_complete() {
+    let review = fs::read_to_string(root().join("docs/review-response.md")).unwrap();
+    let spec_index = fs::read_to_string(root().join("spec/README.md")).unwrap();
+    let docs_index = fs::read_to_string(root().join("docs/index.md")).unwrap();
+    assert!(review.contains("### Sixteenth comprehensive review (R16-01 through R16-05)"));
+    for number in 1..=5 {
+        let id = format!("R16-{number:02}");
+        let line = review
+            .lines()
+            .find(|line| line.starts_with(&format!("| {id} |")))
+            .unwrap_or_else(|| panic!("review-response.md is missing {id}"));
+        assert!(
+            line.contains("../spec/spec-"),
+            "{id} must link an implementation spec: {line}"
+        );
+        assert!(
+            review.contains(&format!("| {id} ")),
+            "current open findings must include {id}"
+        );
+    }
+    for spec in 524..=538 {
+        let name = format!("spec-{spec}-");
+        assert!(
+            fs::read_dir(root().join("spec"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .any(|entry| entry.file_name().to_string_lossy().starts_with(&name)),
+            "missing sixteenth-review spec {spec}"
+        );
+        assert!(
+            spec_index.contains(&format!("[{spec}]")),
+            "spec index is missing spec {spec}"
+        );
+    }
+    assert!(docs_index.contains("`spec-001` .. `spec-538`"));
+    assert!(spec_index.contains("Specs 420-538"));
+    assert!(docs_index.contains("schema 6→14"));
+    assert!(docs_index.contains("target/review16-77547382/summary.json"));
 }
 
 #[test]

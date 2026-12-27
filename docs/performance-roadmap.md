@@ -739,3 +739,29 @@ state 15,486 -> 17,418 B, replacement p50 4.41 ms/p95 5.25 ms, allocation
 clients 1.1 ms/344,733 B; nested 32x2 blocks + 48 properties state 80,689 B
 (sync 16.7 ms, reseed 20.4 ms); deleted block history 17,418 -> 6,946 B.
 Compaction remains a separate protocol decision.
+
+## 20. Equivalent clustered workloads and nearest-rank percentiles (specs 532-535)
+
+The clustered request matrix now separates workloads by projection state and
+asserts fixture, final content and snapshot-load counts. Debug-profile Windows
+x86_64/PostgreSQL 16.16 run on 2026-12-27, `clustered_small` (10 pages/100
+blocks), 20 samples per workload (40 alternating write samples; nearest-rank
+percentiles):
+
+| Workload | p50 | p95 | Avg alloc | Projection loads | Notes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Warm GET | 16.62 ms | 23.22 ms | 39,409 B | 0 | reuse current projection |
+| Cold GET | 32.70 ms | 36.03 ms | 684,460 B | 20 (1 per node) | fresh node full load |
+| Peer-invalidated GET | 30.46 ms | 33.44 ms | 1,890,917 B | 20 (1 per read) | peer write forces reload |
+| Failed-write recovery GET | 26.46 ms | 39.55 ms | 1,891,740 B | 20 (1 per recovery) | failed write then mandatory reload |
+| Sequential PATCH | 55.53 ms | 59.04 ms | 242,397 B | 0 | same-node writes |
+| Alternating A/B PATCH | 67.28 ms | 76.15 ms | 1,877,245 B | one per switch | peer revision invalidation |
+| Incremental CRDT update | 59.41 ms | 65.61 ms | 439,413 B | - | 28 B avg update payload |
+| Full-state CRDT update | 61.12 ms | 68.82 ms | 658,824 B | - | 7,880 B avg update payload |
+
+The clustered CRDT incremental workload encodes against the client's previous
+state vector; full-state updates remain separately labeled and visibly carry the
+complete document payload. The matrix asserts exact page/block cardinality,
+committed page titles, exact final stored/projected CRDT text and zero/one
+projection-load counts per workload; p95 uses nearest-rank semantics on at
+least 20 samples.

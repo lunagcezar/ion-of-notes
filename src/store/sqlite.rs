@@ -1272,8 +1272,8 @@ impl ClusterDocumentStore for SqliteStore {
     }
 
     fn cluster_revisions(&self) -> io::Result<Option<crate::store::ClusterRevisions>> {
-        let rows: Option<((String, String), (String, String))> =
-            self.with_connection(|connection| read_sqlite_cluster_revision_rows(connection))?;
+        let rows: SqliteClusterRevisionRows =
+            self.with_connection(read_sqlite_cluster_revision_rows)?;
         let Some(((workspace_json, workspace_updated), (collab_json, collab_updated))) = rows
         else {
             return Ok(None);
@@ -1642,9 +1642,11 @@ impl AuthStore for SqliteStore {
         Ok(())
     }
 }
+type SqliteClusterRevisionRows = Option<((String, String), (String, String))>;
+
 fn read_sqlite_cluster_revision_rows(
     connection: &Connection,
-) -> rusqlite::Result<Option<((String, String), (String, String))>> {
+) -> rusqlite::Result<SqliteClusterRevisionRows> {
     let workspace_row: Option<(String, String)> = connection
         .query_row(
             "SELECT json, updated_at FROM workspace_meta WHERE id = 1",

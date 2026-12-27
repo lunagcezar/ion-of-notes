@@ -65,7 +65,7 @@ keeping them forever grows storage without a documented retry contract.
 | Older writer publishes after migration, event evicted before retry | Identity already captured by trigger; retry returns original sequence (specs 508, 518) |
 | Event evicted **before** migration with no identity | Documented at-least-once policy: pending row is republished once under the same publication ID (spec 485) |
 | Old server image restarted against newer schema | Fails closed with `database schema version <N> is newer than supported version <old>`; replace old nodes in rolling order instead of restarting them |
-| Recorded Docker rolling rehearsal | Last recorded schema 6→11 (spec 501); schema 12-14 windows above are integration/migration-shape verified and await a fresh full Docker rehearsal |
+| Recorded Docker rolling rehearsal | Last recorded schema 6→14 (2026-12-27, commit `df73755`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/review16-77547382/summary.json`); schema 12-14 windows above are integration/migration-shape verified and included in that full Docker rehearsal |
 
 ### Alternatives considered
 

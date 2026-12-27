@@ -166,15 +166,17 @@ container rehearsal in `scripts/smoke-multi-node.ps1` passed with startup
 rejections, cross-node auth/pages/CRDT/media, two backups/restores, Redis and
 PostgreSQL outage recovery, malformed-event reset and rolling replacement
 (specs 472-473). The rolling migration rehearsal in
-`scripts/smoke-rolling-migration.ps1` last recorded passed (specs 496/501, schema 6→11,
-commit `959b471`) with two v6 nodes migrated one at a time, mixed-version
-writes/CRDT/media, retained and post-migration legacy publication recovery,
-an old-schema write actively blocked on a row lock and rolled back while its
-node was replaced, and the old-image schema guard. The script currently derives
-schema 6→14; schema 12-14 migration shapes/triggers/indexes and contention
-matrix are integration verified, while a fresh full Docker rolling rehearsal
-through v14 remains to be recorded. Physical Android device, IME and
-accessibility checks remain pending; residual scope is in
+`scripts/smoke-rolling-migration.ps1` last recorded passed (2026-12-27, commit
+`df73755`, specs 474/496/501/538; PostgreSQL 16.16, Redis 7.4.12, artifact
+`target/review16-77547382/summary.json`) with two v6 nodes migrated one at a
+time through schema 6→14, mixed-version writes/CRDT/media, retained and
+post-migration legacy publication recovery, an old-schema write actively
+blocked on a row lock and rolled back while its node was replaced, and the
+old-image schema guard (`database schema version 14 is newer than supported
+version 6`). Schema 12-14 migration shapes/triggers/indexes, contention matrix,
+projection provenance/recovery and post-commit ownership deadline regressions
+are also integration verified. Physical Android device, IME and accessibility
+checks remain pending; residual scope is in
 [current open findings](review-response.md#current-open-findings).
 
 `cargo test --all-targets` runs all 832 default-feature tests with the

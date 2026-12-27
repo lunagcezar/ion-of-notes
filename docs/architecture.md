@@ -707,9 +707,9 @@ backfill and v10 retention timestamps), and
 in-process two-node harness and opt-in PostgreSQL adapter tests verify the
 contracts; `scripts/smoke-multi-node.ps1` verifies the deployed two-container
 scenario and `scripts/smoke-rolling-migration.ps1` verifies cross-version
-schema v6→v11 recorded Docker rolling migration (current schema v14 adds
-timestamp defaults/repair, identity trigger and retention index verified by
-migration-shape integration tests), pending-publication recovery and
+schema v6→v14 recorded Docker rolling migration (2026-12-27, commit
+`df73755`; schema v12-v14 add timestamp defaults/repair, identity trigger and
+retention index, all included in the rehearsal), pending-publication recovery and
 content-size metadata. See
 [multi-node operations](../docs/multi-node.md) for configuration,
 backup/restore with shared media, failure handling and recorded readiness

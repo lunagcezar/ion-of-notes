@@ -231,17 +231,19 @@ are operationally verified for two nodes by `scripts/smoke-multi-node.ps1`
 | --- | --- | --- |
 | Designed | Complete | ADR-023, specs 401-408 |
 | Implemented | Complete | `src/cluster/*`, `src/cluster/postgres/`, server wiring/bridge/worker fencing, startup composition |
-| Integration verified | Complete for schema v14 behavior | `tests/cluster.rs` deterministic two-node harness (47 tests); `tests/multi_node_postgres.rs` real PostgreSQL adapters, delayed ownership, trigger/retention, contention, cursor and two-node server flow (31 tests); schema v12-14 migration shapes |
+| Integration verified | Complete for schema v14 behavior | `tests/cluster.rs` deterministic two-node harness (52 tests); `tests/multi_node_postgres.rs` real PostgreSQL adapters, delayed ownership, trigger/retention, contention, cursor, recovery/generation matrix and two-node server flow (37 tests); schema v12-14 migration shapes |
 | Runtime verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21, recorded image): independent containers, PostgreSQL 16.16, Redis 7.4.12, shared content volume, cross-node auth/pages/CRDT/media |
-| Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; rolling migration rehearsal `scripts/smoke-rolling-migration.ps1` (2026-12-22, specs 474/496/501): recorded schema 6→11, mixed-version writes/media/CRDT, retained legacy and post-migration pending publication recovery, blocked-write-during-replacement rollback, old-image guard. Schema 12-14 migration shapes are integration verified; a fresh full Docker rolling rehearsal through v14 is not yet recorded |
+| Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; rolling migration rehearsal `scripts/smoke-rolling-migration.ps1` (2026-12-27, commit `df73755`, specs 474/496/501/538): recorded schema 6→14 on PostgreSQL 16.16 and Redis 7.4.12 (`target/review16-77547382/summary.json`), mixed-version writes/media/CRDT, retained legacy and post-migration pending publication recovery, blocked-write-during-replacement rollback and old-image guard |
 
 Residual verification limitations: Android physical-device, IME and
 accessibility checks remain pending separately. The last recorded
-cross-version Docker rehearsal verified schema 6→11; schema 12-14 were added
-after that run and are covered by migration-shape/integration tests, not yet a
-new full Docker rehearsal. The older v6 image refuses to restart after a newer
-schema is applied, so the documented migration order (section 8) replaces old
-nodes without restarting the previous image against the migrated database.
+cross-version Docker rehearsal verified schema 6→14 on 2026-12-27 at commit
+`df73755` (PostgreSQL 16.16, Redis 7.4.12, artifact
+`target/review16-77547382/summary.json`), including v12 timestamp default/repair,
+v13 legacy identity trigger and v14 retention index; schema 6→11 historical results
+remain recorded in specs 474/496/501. The older v6 image refuses to restart
+after a newer schema is applied, so the documented migration order (section 8)
+replaces old nodes without restarting the previous image against the migrated database.
 Current open residual scope is listed in
 [current open findings](review-response.md#current-open-findings).
 
@@ -258,7 +260,7 @@ multi-process adapters and is executed by `scripts/smoke-multi-node.ps1`
 The runtime supplies real shared adapters behind the existing ports:
 
 - PostgreSQL 16+ as the authoritative document and collaboration store,
-  including schema migrations through v6 (`cluster_crdt_documents`,
+  including schema migrations through v14 (`cluster_crdt_documents`,
   `cluster_workspace_leases`, `cluster_worker_leases`,
   `cluster_event_sequences`, `cluster_events`, `cluster_content_objects`) and
   the durable `cluster_publications` / `cluster_mutations` transaction path.
@@ -327,14 +329,14 @@ following scenario results:
 | Injected malformed CRDT event reset recovery | Passed |
 | PostgreSQL outage API/readiness 503 and pooled recovery | Passed |
 | Rolling node B then node A replacement | Passed (same schema version) |
-| Cross-version rolling migration (`scripts/smoke-rolling-migration.ps1`) | Passed (specs 474, 496, 501; schema 6→11, mixed old/current nodes, legacy and current-schema content, retained and post-migration pending publication recovery, blocked-write-during-replacement, old-image guard) |
+| Cross-version rolling migration (`scripts/smoke-rolling-migration.ps1`) | Passed (2026-12-27, commit `df73755`, specs 474, 496, 501, 538; schema 6→14, PostgreSQL 16.16, Redis 7.4.12, mixed old/current nodes, legacy and current-schema content, retained and post-migration pending publication recovery, blocked-write-during-replacement, old-image guard; `target/review16-77547382/summary.json`) |
 
 The verification date, image digest, versions, workspace/page/media ids and
 content SHA-256 are recorded in `target/multi-node/summary.json` (a build
 artifact; the command and results are documented here). The rehearsal cleans
 up its containers, network and volumes.
 
-## 8. Cross-version rolling migration (current v6→v14; last recorded Docker rehearsal v6→v11, specs 474, 481, 494, 496, 500, 501, 507-508, 512 and 520)
+## 8. Cross-version rolling migration (current v6→v14; last recorded Docker rehearsal v6→v14, specs 474, 481, 494, 496, 500, 501, 507-508, 512, 520 and 538)
 
 PostgreSQL schema v7 adds nullable `cluster_content_objects.size_bytes`
 metadata with a `cluster_content_size_bytes` trigger that maintains the value
@@ -382,22 +384,25 @@ rolling rehearsal:
    SHA-256 and bounded range reads from both nodes, and performs a final
    post-upgrade write.
 6. Starts the old v6 image against the migrated database and confirms it fails
-   closed with a `database schema version <current> is newer than supported
-   version 6` error (the recorded 2026-12-22 run saw version 11; the script now
-   derives the current schema 14). Restarting an old image after a newer schema
-   is applied is therefore not supported; replace old nodes with the new image
+   closed with a `database schema version 14 is newer than supported version 6`
+   error (recorded 2026-12-27 on commit `df73755`; the script derives the
+   current schema from source). Restarting an old image after a newer schema is
+   applied is therefore not supported; replace old nodes with the new image
    instead of restarting them on the migrated database.
 
 The rehearsal writes `target/rolling-migration/summary.json` with derived
 schema labels, publication sequences and node/guard logs, removes its
 containers, network, temporary worktree and built images on exit, and is
 opt-in because it builds a previous git revision and the current server image
-with Docker. Recorded result (2026-12-22, commit `959b471`, specs 496/501,
-clean working tree): **passed** (schema 6→11; scenarios
+with Docker. Recorded result (2026-12-27, commit `df73755`, PostgreSQL 16.16,
+Redis 7.4.12, clean working tree): **passed** (schema 6→14; artifact
+`target/review16-77547382/summary.json`, scenarios
 `legacy-pending-publication-recovery` at sequence 4,
-`late-legacy-publication-recovery` at sequence 5 and
-`blocked-write-during-replacement`; artifact ignored under
-`target/rolling-migration/`). The recorded Docker result remains schema 6→11
-on commit `959b471`; schema 12-14 are integration verified by migration-shape
-and mixed-version publication tests (specs 507-508, 512, 518) and await a
-fresh Docker rehearsal for the same operational evidence.
+`late-legacy-publication-recovery` at sequence 5,
+`mixed-version-old-write`, `mixed-version-new-write`,
+`mixed-version-content`, `mixed-version-crdt`,
+`blocked-write-during-replacement`, stage A/B schema v14 upgrade and
+`old-image-rejects-schema-14`; artifact ignored by git). The earlier
+2026-12-22 schema 6→11 result on commit 959b471 remains historical evidence in
+specs 496/501; schema 12-14 are now both integration verified and included in
+the recorded Docker rehearsal.

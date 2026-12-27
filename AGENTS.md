@@ -1024,7 +1024,7 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 | `ION_OF_NOTES_POSTGRES_PERF=1 ION_OF_NOTES_POSTGRES_TEST_URL=... cargo test --no-default-features --features postgres --test postgres_perf -- --nocapture --test-threads=1` | Opt-in PostgreSQL write/read/allocation amplification matrix (optional `ION_OF_NOTES_POSTGRES_PERF_SCENARIOS=small,typical,large`) |
 | `pwsh -File scripts/smoke-external.ps1` | Starts disposable PostgreSQL/Redis containers, runs adapter tests and external image `/ready` smoke |
 | `pwsh -File scripts/smoke-multi-node.ps1` | Two-node container rehearsal: startup validation, cross-node data/CRDT/media, backup/restore, outages and rolling replacement |
-| `pwsh -File scripts/smoke-rolling-migration.ps1` | Rolling migration: derives schema versions from source (currently 6→14), builds previous/current images, exercises mixed-version writes/media/CRDT, retained/late publication recovery, blocked old-schema write rollback during replacement and old-image schema guard (last recorded Docker rehearsal 6→11, spec 501; schema 12–14 migration shapes exercised by integration tests) |
+| `pwsh -File scripts/smoke-rolling-migration.ps1` | Rolling migration: derives schema versions from source (currently 6→14), builds previous/current images, exercises mixed-version writes/media/CRDT, retained/late publication recovery, blocked old-schema write rollback during replacement and old-image schema guard (last recorded Docker rehearsal schema 6→14, 2026-12-27, commit `df73755`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/review16-77547382/summary.json`) |
 | `cargo test --all-targets --no-default-features` | Core integration tests (591, no desktop stack) |
 | `cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot` | Desktop UI tests (190) |
 | `cargo test --all-targets`               | All default-feature tests (832; the core-only seam test is skipped) |
@@ -1211,13 +1211,17 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
   v11 caches collaboration snapshot hashes; snapshot writes stage rows via COPY
   and diff server-side with byte-compatible borrowed block projections;
   authoritative CRDT generations append only changed content; ownership expiry
-  is computed at SQL execution time and validated post-commit; coherent
-  projections are reused via lightweight revision/marker checks. Document
+  is computed at SQL execution time and validated post-commit inside the caller
+  deadline; coherent projections are loaded with same-transaction revision
+  markers, advance the authoritative collaboration generation, require
+  candidate-state isolation and mandatory fail-closed recovery, and use bounded
+  on-publish plus independently committed budgeted maintenance cleanup. Document
   residual scope in [current open findings](docs/review-response.md#current-open-findings):
   alternating-node affected-document loading, full-scope COPY serialization,
-  single-generation CRDT copy/history compaction, explicit schema 12-14 Docker
-  rolling rehearsal not yet recorded, and physical Android checks (benchmark
-  matrices in specs 495/500/502/503/504/510/511).
+  single-generation CRDT copy/history compaction, opt-in larger benchmark
+  reruns, and physical Android checks (benchmark matrices in specs
+  495/500/502/503/504/510/511/532-535; schema 6→14 Docker rehearsal
+  recorded 2026-12-27 in `target/review16-77547382/summary.json`).
 
 ### Desktop lifecycle review (ADR-018)
 

@@ -648,11 +648,15 @@ capabilities) is implemented; the rest are planned.
   index and batched cleanup (schema v14), resets cursors ahead of authoritative
   history, reuses coherent cluster projections via lightweight revision
   markers, propagates subscription initialization failures and records
-  clustered-request, COPY-staging and long-lived CRDT benchmarks. Specs 520-523
-  keep review/skills/study-guide/compatibility boundaries explicit about
-  residual limitations (alternating-node snapshot reload, full-scope COPY
-  serialization, CRDT generation copy/compaction, schema 12-14 Docker rehearsal
-  not recorded, physical Android checks).
+  clustered-request, COPY-staging and long-lived CRDT benchmarks. Specs 520-538
+  keep review/skills/study-guide/compatibility boundaries explicit and add the
+  sixteenth-review projection provenance, collaboration generation, candidate
+  isolation/recovery, bounded cleanup, post-commit deadline and equivalent
+  benchmark fixes; the Docker rolling rehearsal recorded schema 6→14 on
+  2026-12-27 (commit `df73755`, PostgreSQL 16.16, Redis 7.4.12, artifact
+  `target/review16-77547382/summary.json`). Residual limitations remain
+  (alternating-node snapshot reload, full-scope COPY serialization, CRDT
+  generation copy/compaction, physical Android checks).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server

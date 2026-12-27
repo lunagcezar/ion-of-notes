@@ -19,11 +19,11 @@ Explicit residual scope is tracked in
 nodes still reload the complete coherent snapshot on revision change; full
 explicit staging still serializes desired blocks; single-generation CRDT copy
 and history compaction remain measured future work; the last recorded Docker
-rolling migration rehearsal is schema 6→11 (schema 12-14 are integration
-migration-shape verified but await a full Docker rehearsal); physical Android
+rolling migration rehearsal is schema 6→14 (2026-12-27, commit `df73755`;
+schema v12-v14 and the sixteenth-review fixes are included); physical Android
 device/IME/accessibility checks require hardware. Production multi-node
 adapters, the two-container rehearsal and the recorded rolling migration
-(schema 6→11, 2026-12-22) passed (specs 472-501; see the
+(schema 6→14, 2026-12-27) passed (specs 472-501, 538; see the
 [multi-node guide](multi-node.md)). Proposed numbers from reviews are
 provisional. Check the [spec index](../spec/README.md) before allocating a
 number.

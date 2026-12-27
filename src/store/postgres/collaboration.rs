@@ -22,13 +22,10 @@ pub(super) fn write_collab(
     transaction
         .batch_execute("LOCK TABLE collab IN SHARE ROW EXCLUSIVE MODE")
         .map_err(io::Error::other)?;
-    let existing_metadata_json = match transaction
+    let existing_metadata_json = transaction
         .query_opt("SELECT json FROM collab WHERE id = 1", &[])
         .map_err(io::Error::other)?
-    {
-        Some(row) => Some(row.get::<_, String>(0)),
-        None => None,
-    };
+        .map(|row| row.get::<_, String>(0));
     let legacy_versions = match &existing_metadata_json {
         Some(json) => {
             serde_json::from_str::<StoredHistory>(json)

@@ -23,9 +23,9 @@ toolchain, release evidence and spec history stay here.
 | Reviewing quality | [Current open findings](review-response.md#current-open-findings) → `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
 | Working on visuals | `docs/ui-guidelines.md` → the relevant spec; review the pictures supplied with the task prompt |
 
-## Current status (2026-12-21)
+## Current status (2026-12-27)
 
-- **Specs:** `spec-001` .. `spec-523` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-538` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -79,9 +79,16 @@ toolchain, release evidence and spec history stay here.
   batched cleanup, COPY staging breakdown, long-lived CRDT measurements,
   subscription error propagation, shared ownership helpers, serialization
   equivalence, process-shaped publication rehearsal, contention matrix, skills,
-  study guide and compatibility boundaries. Last recorded Docker rolling
-  rehearsal remains schema 6→11; schema 12-14 migration shapes are integration
-  verified.
+  study guide and compatibility boundaries. Specs 524-538 address the
+  sixteenth review: coherent snapshot+revision projection loads, authoritative
+  collaboration generation advancement, candidate-state collaboration
+  persistence and recovery/fail-closed isolation, bounded on-publish plus
+  independently committed budgeted maintenance cleanup, deadline-bounded
+  post-commit ownership validation, equivalent warm/cold/peer-invalidated/
+  recovery and incremental/full-state CRDT benchmarks with >=20-sample
+  nearest-rank percentiles, and skills/study-guide/ledger updates. The 2026-12-27
+  Docker rolling rehearsal passed schema 6→14 (PostgreSQL 16.16, Redis 7.4.12,
+  commit `df73755`, artifact `target/review16-77547382/summary.json`).
   Specs 347-455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
@@ -151,12 +158,13 @@ toolchain, release evidence and spec history stay here.
   **Runtime verified** and **Operationally verified** by the independent
   two-container rehearsal in `scripts/smoke-multi-node.ps1` (spec 473), the
   rolling migration rehearsal in `scripts/smoke-rolling-migration.ps1`
-  (specs 474, 496, 501; schema 6→11 with legacy/late publication recovery,
-  blocked old-schema write rollback during replacement) and the
-  thirteenth/fourteenth-review fencing, snapshot, deadline, retention, history
-  hash, modularization and scoped-write fixes with PostgreSQL
-  regression/benchmark tests (specs 475-504). See
-  [multi-node operations](multi-node.md).
+  (specs 474, 496, 501, 538; schema 6→14 recorded 2026-12-27 on commit
+  `df73755`, with legacy/late publication recovery, mixed-version writes/media/
+  CRDT, blocked old-schema write rollback during replacement and old-image
+  schema guard) and the thirteenth/fifteenth/sixteenth-review fencing,
+  snapshot, deadline, retention, history hash, modularization, projection,
+  recovery and scoped-write fixes with PostgreSQL regression/benchmark tests
+  (specs 475-535). See [multi-node operations](multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
   ordered background catalog and workspace operations, delayed/stopped-worker
   recovery views, explicit session ownership and the separated `ui/transition`
@@ -283,14 +291,17 @@ flowchart TD
 ## Recent changes and outstanding work
 
 See the [specification index](../spec/README.md) for implementation status and
-the [fourteenth review](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12)
-for current residual risks. Specs 485-523 cover schema v9-v14 publication
+the [sixteenth review](review-response.md#sixteenth-comprehensive-review-r16-01-through-r16-05)
+for current residual risks. Specs 485-538 cover schema v9-v14 publication
 identity recovery/retention, timestamps, triggers, indexes, revision markers
 and collaboration snapshot hashing; ownership expiry after delayed writes;
 coherent startup; same-lease fencing; scoped/structural/COPY persistence; CRDT
 delta replacement and long-lived measurements; cursor-ahead recovery; clustered
-request benchmarks and projection reuse; and the review/documentation/skill
-ledgers. Explicit residuals remain in [current open findings](review-response.md#current-open-findings),
-including alternating-node snapshot reconciliation, full-scope COPY
-serialization, CRDT generation copy/compaction, an updated Docker rolling
-rehearsal for schema 12-14, and physical Android device checks.
+request benchmarks and projection reuse; coherent projection snapshot
+provenance, collaboration generation advancement, candidate-state isolation
+and mandatory recovery; bounded and independently committed retention cleanup;
+deadline-bounded post-commit validation; equivalent benchmark workloads; and
+review/documentation/skill ledgers. Explicit residuals remain in
+[current open findings](review-response.md#current-open-findings), including
+alternating-node snapshot reconciliation, full-scope COPY serialization, CRDT
+generation copy/compaction and physical Android device checks.
