@@ -575,6 +575,7 @@ reports so a build is not mistaken for a verified runtime):
 | [514](spec-514-crdt-long-lived-workloads.md) | CRDT long-lived workload measurements | implemented | Repeated edit/replace, returning-client, four-client, nested/property and deleted-history benchmark with convergence assertions |
 | [515](spec-515-subscription-init-error.md) | Explicit subscription initialization failure propagation | implemented | Propagate latest_seq lookup failure from subscribe, recovery regression after table restore |
 | [516](spec-516-shared-ownership-contract.md) | Shared PostgreSQL ownership-window validity contract | implemented | LeaseWindow/validate_returned_ownership shared by workspace/worker lease checks, module map updated |
+| [517](spec-517-serialization-equivalence.md) | Exhaustive borrowed storage serialization equivalence coverage | implemented | All block kinds/optional fields/rich text/image/color/reaction JSON byte-comparison with model serialization and reload round-trip |
 
 ## 3. Work status
 

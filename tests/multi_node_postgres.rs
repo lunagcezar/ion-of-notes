@@ -14,7 +14,10 @@ use ion_of_notes::cluster::{
     WorkerCoordinator,
 };
 use ion_of_notes::collab::CollabState;
-use ion_of_notes::model::{Block, BlockKind, Page, PageDraft, Workspace, now_iso};
+use ion_of_notes::model::{
+    Annotations, Block, BlockColors, BlockKind, BlockReaction, ImageAsset, ImageAssetKind,
+    ImageBlock, ImageCrop, Mention, Page, PageDraft, RichText, Workspace, now_iso,
+};
 use ion_of_notes::server::{
     ApiRequest, ApiResponse, Envelope, Method, RequestTransport, WorkspaceServer,
 };
@@ -3834,4 +3837,150 @@ fn postgres_same_lease_conflicting_writes_are_serialized() {
             .is_none()
     );
     drop(lease);
+}
+
+#[test]
+fn postgres_borrowed_block_projection_matches_model_serialization_for_all_fields() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::new("projection-equivalence");
+    let mut page = Page::new("projection-page", "Projection page", "");
+    let mut kinds: Vec<BlockKind> = BlockKind::all().to_vec();
+    kinds.extend([
+        BlockKind::Heading4,
+        BlockKind::TableRow,
+        BlockKind::Toggle,
+        BlockKind::ChildPage,
+        BlockKind::ColumnList,
+        BlockKind::Column,
+        BlockKind::Image,
+        BlockKind::Unsupported,
+    ]);
+    for (index, kind) in kinds.into_iter().enumerate() {
+        let mut block = Block::new(
+            format!("projection-block-{index}"),
+            kind,
+            "line1\nline2\ttab \\slash \"quote\"",
+        );
+        block.object = "custom-block".into();
+        block.rich_text = vec![
+            RichText::text("plain"),
+            RichText::with_link("linked", "https://example.test/path?q=1"),
+            RichText::equation("x^2 + y^2"),
+            RichText::Mention {
+                mention: Mention::Page {
+                    id: "projection-page".into(),
+                },
+                annotations: Annotations {
+                    bold: true,
+                    italic: true,
+                    strikethrough: true,
+                    underline: true,
+                    code: true,
+                    color: "red".into(),
+                },
+                plain_text: "mention".into(),
+                href: Some("https://example.test/#mention".into()),
+            },
+        ];
+        block.checked = true;
+        block.collapsed = true;
+        block.parent_block = Some("parent-block".into());
+        block.created_time = "2026-12-27T00:00:00Z".into();
+        block.created_by = Some("m-owner".into());
+        block.last_edited_time = "2026-12-27T01:00:00Z".into();
+        block.last_edited_by = Some("m-owner".into());
+        block.in_trash = true;
+        block.unsupported_type = Some("future_type".into());
+        block.table_width = Some(7);
+        block.has_column_header = true;
+        block.has_row_header = true;
+        block.cells = vec![
+            vec![RichText::text("cell 1"), RichText::equation("a+b")],
+            vec![RichText::with_link("cell 2", "https://example.test")],
+        ];
+        block.child_page_title = Some("Child title".into());
+        if index == 0 {
+            block.image = Some(ImageBlock {
+                asset: std::sync::Arc::new(ImageAsset {
+                    id: "asset-1".into(),
+                    name: "asset.png".into(),
+                    mime: "image/png".into(),
+                    data: "aGVsbG8=".into(),
+                    url: Some("https://example.test/asset.png".into()),
+                    width: 32,
+                    height: 16,
+                    kind: ImageAssetKind::BlockImage,
+                    page_id: Some("projection-page".into()),
+                }),
+                width_percent: 75,
+                crop: Some(ImageCrop::from_edges(10, 20, 300, 400)),
+            });
+            block.colors = BlockColors {
+                foreground: Some("red".into()),
+                background: Some("blue".into()),
+            };
+        }
+        block.reactions.push(BlockReaction {
+            emoji: "👍".into(),
+            start: 0,
+            end: 2,
+            created_by: Some("m-owner".into()),
+        });
+        if index == 0 {
+            let child = Block::new(
+                "projection-child",
+                BlockKind::Paragraph,
+                "nested child text\nwith newline",
+            );
+            block.children.push(child);
+        }
+        page.blocks.push(block);
+    }
+    workspace.add_page(page).unwrap();
+    let store = PostgresStore::open(&url).unwrap();
+    store
+        .persist_snapshots(&workspace, &CollabState::new())
+        .unwrap();
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let mut expected = Vec::new();
+    fn collect_blocks(blocks: &[Block], out: &mut Vec<Block>) {
+        for block in blocks {
+            out.push(block.clone());
+            collect_blocks(&block.children, out);
+        }
+    }
+    collect_blocks(
+        &workspace.page("projection-page").unwrap().blocks,
+        &mut expected,
+    );
+    for block in expected {
+        let stored: String = client
+            .query_one(
+                "SELECT json FROM workspace_blocks WHERE id = $1",
+                &[&block.id],
+            )
+            .unwrap()
+            .get(0);
+        let mut model = block.clone();
+        model.children.clear();
+        assert_eq!(
+            stored,
+            serde_json::to_string(&model).unwrap(),
+            "stored JSON mismatch for block {}",
+            block.id
+        );
+    }
+    let loaded = store.load_workspace().unwrap().unwrap();
+    assert_eq!(
+        loaded.page("projection-page").unwrap().blocks.len(),
+        workspace.page("projection-page").unwrap().blocks.len()
+    );
+    assert_eq!(
+        loaded.page("projection-page").unwrap(),
+        workspace.page("projection-page").unwrap()
+    );
+    client.batch_execute(TRUNCATE).unwrap();
 }

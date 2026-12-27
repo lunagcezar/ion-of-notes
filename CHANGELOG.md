@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 517. Add exhaustive borrowed block JSON serialization equivalence test across block kinds, optional fields, rich text, images, colors, reactions and nested children.
+
 - Spec 516. Extract shared PostgreSQL ownership-window validity helpers and apply them to workspace and worker lease active/returned lifetime checks.
 
 - Spec 515. Propagate PostgreSQL subscription initialization sequence-lookup failures instead of silently starting at cursor zero, with table-unavailable recovery regression.
