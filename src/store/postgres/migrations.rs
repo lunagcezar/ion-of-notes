@@ -94,7 +94,7 @@ pub(super) fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 15i32;
+    let latest = 16i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -450,6 +450,35 @@ pub(super) fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
                 "INSERT INTO schema_migrations (version, description, applied_at)
                  VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
                 &[&15i32, &"worker renewal operation identity", &now_iso()],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 16 {
+        // Deferred token-specific workspace cleanup survives process restart
+        // so uncertain compensation is not lost with in-process memory
+        // (spec 556).
+        transaction
+            .batch_execute(
+                "CREATE TABLE IF NOT EXISTS cluster_deferred_ownership_cleanups (
+                    workspace_id TEXT NOT NULL,
+                    node_id TEXT NOT NULL,
+                    token TEXT NOT NULL,
+                    recorded_at_ms BIGINT NOT NULL,
+                    PRIMARY KEY (workspace_id, token)
+                );
+                CREATE INDEX IF NOT EXISTS cluster_deferred_ownership_cleanups_recorded
+                    ON cluster_deferred_ownership_cleanups (recorded_at_ms);",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[
+                    &16i32,
+                    &"durable deferred ownership cleanup queue",
+                    &now_iso(),
+                ],
             )
             .map_err(io::Error::other)?;
     }

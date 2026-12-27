@@ -256,6 +256,72 @@ pub(super) fn log_cleanup_failure(outcome: CleanupOutcome, subject: &str) {
     }
 }
 
+pub(super) fn persist_deferred_workspace_cleanup(
+    client: &mut Client,
+    entry: &DeferredWorkspaceCleanup,
+) -> io::Result<()> {
+    let mut transaction = client.transaction().map_err(io::Error::other)?;
+    transaction
+        .execute(
+            "INSERT INTO cluster_deferred_ownership_cleanups
+                (workspace_id, node_id, token, recorded_at_ms)
+             VALUES ($1, $2, $3,
+                (extract(epoch FROM clock_timestamp()) * 1000)::bigint)
+             ON CONFLICT (workspace_id, token) DO NOTHING",
+            &[&entry.workspace_id, &entry.node_id, &entry.token],
+        )
+        .map_err(io::Error::other)?;
+    transaction
+        .execute(
+            "DELETE FROM cluster_deferred_ownership_cleanups
+             WHERE ctid IN (
+                 SELECT ctid FROM cluster_deferred_ownership_cleanups
+                 ORDER BY recorded_at_ms DESC, workspace_id, token
+                 OFFSET $1
+             )",
+            &[&(MAX_DEFERRED_WORKSPACE_CLEANUPS as i64)],
+        )
+        .map_err(io::Error::other)?;
+    transaction.commit().map_err(io::Error::other)
+}
+
+pub(super) fn load_deferred_workspace_cleanups(
+    client: &mut Client,
+    limit: usize,
+) -> io::Result<Vec<DeferredWorkspaceCleanup>> {
+    let rows = client
+        .query(
+            "SELECT workspace_id, node_id, token
+             FROM cluster_deferred_ownership_cleanups
+             ORDER BY recorded_at_ms, workspace_id, token
+             LIMIT $1",
+            &[&(limit.min(i64::MAX as usize) as i64)],
+        )
+        .map_err(io::Error::other)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| DeferredWorkspaceCleanup {
+            workspace_id: row.get(0),
+            node_id: row.get(1),
+            token: row.get(2),
+        })
+        .collect())
+}
+
+pub(super) fn delete_deferred_workspace_cleanup(
+    client: &mut Client,
+    entry: &DeferredWorkspaceCleanup,
+) -> io::Result<()> {
+    client
+        .execute(
+            "DELETE FROM cluster_deferred_ownership_cleanups
+             WHERE workspace_id = $1 AND node_id = $2 AND token = $3",
+            &[&entry.workspace_id, &entry.node_id, &entry.token],
+        )
+        .map_err(io::Error::other)?;
+    Ok(())
+}
+
 pub(super) fn drain_deferred_workspace_cleanups(
     client: &mut Client,
     queue: &Mutex<VecDeque<DeferredWorkspaceCleanup>>,
@@ -274,6 +340,13 @@ pub(super) fn drain_deferred_workspace_cleanups(
         if outcome.is_failure() {
             log_cleanup_failure(outcome, &entry.workspace_id);
             break;
+        }
+        if let Err(error) = delete_deferred_workspace_cleanup(client, &entry) {
+            tracing::warn!(
+                %error,
+                workspace = %entry.workspace_id,
+                "deferred ownership cleanup succeeded but durable entry removal failed"
+            );
         }
         {
             let mut pending = queue.lock_or_log();

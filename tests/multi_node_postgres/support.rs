@@ -14,7 +14,8 @@ use std::time::Duration;
 pub(crate) const TRUNCATE: &str = "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, \
 collab_versions, accounts, sessions, email_tokens, email_verified, cluster_publications, \
 cluster_mutations, cluster_crdt_documents, cluster_workspace_leases, cluster_worker_leases, \
-cluster_event_sequences, cluster_events, cluster_event_publications, cluster_content_objects";
+cluster_event_sequences, cluster_events, cluster_event_publications, cluster_content_objects, \
+cluster_deferred_ownership_cleanups";
 
 pub(crate) fn reset_database(url: &str) {
     let store = PostgresStore::open(url).expect("open migrations");

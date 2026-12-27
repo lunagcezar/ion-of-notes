@@ -10,8 +10,9 @@ mod ownership;
 mod workers;
 
 use ownership::{
-    CleanupMetricCounters, DeferredWorkspaceCleanup, drain_deferred_workspace_cleanups,
-    enqueue_deferred_workspace_cleanup,
+    CleanupMetricCounters, DeferredWorkspaceCleanup, MAX_DEFERRED_WORKSPACE_CLEANUPS,
+    drain_deferred_workspace_cleanups, enqueue_deferred_workspace_cleanup,
+    load_deferred_workspace_cleanups, persist_deferred_workspace_cleanup,
 };
 pub use ownership::{
     CleanupOutcome, OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS, OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS,
@@ -193,18 +194,24 @@ impl PostgresSharedAdapters {
 
     pub(super) fn enqueue_deferred_workspace_cleanup(
         &self,
+        client: &mut Client,
         workspace_id: &str,
         node_id: &str,
         token: &str,
     ) {
-        enqueue_deferred_workspace_cleanup(
-            &self.deferred_workspace_cleanups,
-            DeferredWorkspaceCleanup {
-                workspace_id: workspace_id.to_string(),
-                node_id: node_id.to_string(),
-                token: token.to_string(),
-            },
-        );
+        let entry = DeferredWorkspaceCleanup {
+            workspace_id: workspace_id.to_string(),
+            node_id: node_id.to_string(),
+            token: token.to_string(),
+        };
+        enqueue_deferred_workspace_cleanup(&self.deferred_workspace_cleanups, entry.clone());
+        if let Err(error) = persist_deferred_workspace_cleanup(client, &entry) {
+            tracing::warn!(
+                %error,
+                workspace = workspace_id,
+                "deferred ownership cleanup could not be persisted; keeping in-process recovery"
+            );
+        }
     }
 
     pub(super) fn drain_deferred_workspace_cleanups(
@@ -221,22 +228,40 @@ impl PostgresSharedAdapters {
     }
 
     /// Retry bounded, token-specific workspace cleanup entries that could not
-    /// complete inside the immediate cleanup budget (spec 543). Returns the
-    /// number of entries resolved. Retained work is bounded and lease TTL
-    /// remains the final safeguard.
+    /// complete inside the immediate cleanup budget (specs 543 and 556).
+    /// Durable entries are loaded from PostgreSQL so recovery works after a
+    /// process restart. Returns the number of entries resolved. Retained work
+    /// is bounded and lease TTL remains the final safeguard.
     pub fn retry_deferred_ownership_cleanups(&self) -> io::Result<u64> {
-        if self.deferred_workspace_cleanups.lock_or_log().is_empty() {
-            return Ok(0);
-        }
         let deadline = Instant::now() + Duration::from_millis(OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS);
         let mut client = self.pool.checkout_before(deadline)?;
+        let durable =
+            load_deferred_workspace_cleanups(&mut client, MAX_DEFERRED_WORKSPACE_CLEANUPS)?;
+        for entry in durable {
+            enqueue_deferred_workspace_cleanup(&self.deferred_workspace_cleanups, entry);
+        }
         Ok(self.drain_deferred_workspace_cleanups(&mut client, 16) as u64)
     }
 
-    /// Number of token-specific workspace cleanups waiting for deferred
-    /// recovery.
+    /// Number of token-specific workspace cleanups waiting in this adapter's
+    /// in-process queue.
     pub fn deferred_workspace_cleanup_count(&self) -> usize {
         self.deferred_workspace_cleanups.lock_or_log().len()
+    }
+
+    /// Number of durable deferred cleanup entries stored in PostgreSQL.
+    pub fn durable_deferred_workspace_cleanup_count(&self) -> io::Result<u64> {
+        let mut client = self.pool.checkout_before(
+            Instant::now() + Duration::from_millis(OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS),
+        )?;
+        let count: i64 = client
+            .query_one(
+                "SELECT COUNT(*) FROM cluster_deferred_ownership_cleanups",
+                &[],
+            )
+            .map_err(io::Error::other)?
+            .get(0);
+        Ok(count.max(0) as u64)
     }
 
     /// Diagnostic/test hook: delay the next post-commit ownership validation

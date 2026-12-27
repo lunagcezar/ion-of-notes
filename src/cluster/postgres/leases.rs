@@ -43,7 +43,7 @@ impl PostgresSharedAdapters {
         let outcome = cleanup_workspace_token(client, workspace_id, node_id, token);
         self.record_cleanup_outcome(outcome);
         if outcome.is_failure() {
-            self.enqueue_deferred_workspace_cleanup(workspace_id, node_id, token);
+            self.enqueue_deferred_workspace_cleanup(client, workspace_id, node_id, token);
         }
         log_cleanup_failure(outcome, workspace_id);
         outcome

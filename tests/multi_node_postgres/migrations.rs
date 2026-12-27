@@ -31,7 +31,9 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
              ALTER TABLE cluster_content_objects DROP COLUMN IF EXISTS size_bytes;
              ALTER TABLE cluster_worker_leases DROP COLUMN IF EXISTS renewal_revision;
              DROP TABLE IF EXISTS cluster_event_publications;
-             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10, 11, 12, 13, 14, 15)",
+             DROP INDEX IF EXISTS cluster_deferred_ownership_cleanups_recorded;
+             DROP TABLE IF EXISTS cluster_deferred_ownership_cleanups;
+             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10, 11, 12, 13, 14, 15, 16)",
         )
         .unwrap();
     client
@@ -48,7 +50,16 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
+    let deferred_table: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM information_schema.tables
+             WHERE table_name = 'cluster_deferred_ownership_cleanups'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(deferred_table, 1);
     let renewal_column: i64 = client
         .query_one(
             "SELECT COUNT(*) FROM information_schema.columns
@@ -206,12 +217,14 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
             "DROP TRIGGER IF EXISTS cluster_event_publication_identity ON cluster_events;
              DROP FUNCTION IF EXISTS cluster_event_publication_identity();
              ALTER TABLE cluster_worker_leases DROP COLUMN IF EXISTS renewal_revision;
+             DROP INDEX IF EXISTS cluster_deferred_ownership_cleanups_recorded;
+             DROP TABLE IF EXISTS cluster_deferred_ownership_cleanups;
              DROP TABLE cluster_event_publications",
         )
         .unwrap();
     client
         .execute(
-            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10, 11, 12, 13, 14, 15)",
+            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10, 11, 12, 13, 14, 15, 16)",
             &[],
         )
         .unwrap();
@@ -245,7 +258,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     let mapped: i64 = client
         .query_one(
             "SELECT seq FROM cluster_event_publications

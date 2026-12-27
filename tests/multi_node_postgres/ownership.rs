@@ -248,6 +248,10 @@ fn postgres_workspace_cleanup_uncertainty_is_observable_and_recoverable() {
     assert!(metrics.deferred >= 1 && metrics.failed >= 1, "{metrics:?}");
     assert!(metrics.deferred_pending >= 1, "{metrics:?}");
     assert_eq!(adapters.deferred_workspace_cleanup_count(), 1);
+    assert_eq!(
+        adapters.durable_deferred_workspace_cleanup_count().unwrap(),
+        1
+    );
     let (owner, token, expires): (String, String, i64) = monitor
         .query_one(
             "SELECT owner, token, expires_at_ms FROM cluster_workspace_leases
@@ -273,6 +277,10 @@ fn postgres_workspace_cleanup_uncertainty_is_observable_and_recoverable() {
     let metrics = adapters.ownership_cleanup_metrics();
     assert!(metrics.deferred_recovered >= 1, "{metrics:?}");
     assert_eq!(metrics.deferred_pending, 0, "{metrics:?}");
+    assert_eq!(
+        adapters.durable_deferred_workspace_cleanup_count().unwrap(),
+        0
+    );
     let (owner, token, expires): (String, String, i64) = monitor
         .query_one(
             "SELECT owner, token, expires_at_ms FROM cluster_workspace_leases
@@ -286,6 +294,84 @@ fn postgres_workspace_cleanup_uncertainty_is_observable_and_recoverable() {
     assert_eq!(expires, 0);
     // A retry with nothing pending is a bounded no-op.
     assert_eq!(adapters.retry_deferred_ownership_cleanups().unwrap(), 0);
+    monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
+fn postgres_deferred_workspace_cleanup_survives_restart_and_retries() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let first = PostgresSharedAdapters::from_store(&store)
+        .with_lease_ttl(Duration::from_secs(15))
+        .with_post_commit_validation_delay(Duration::from_millis(400));
+    let acquire = first.clone();
+    let attempt = std::thread::spawn(move || {
+        acquire.acquire("ws-deferred-restart", "node-a", Duration::from_millis(100))
+    });
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let count: i64 = monitor
+            .query_one(
+                "SELECT COUNT(*) FROM cluster_workspace_leases
+                 WHERE workspace_id = 'ws-deferred-restart' AND owner = 'node-a'",
+                &[],
+            )
+            .unwrap()
+            .get(0);
+        if count == 1 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "acquisition did not commit");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "SELECT 1 FROM cluster_workspace_leases
+         WHERE workspace_id = 'ws-deferred-restart' FOR UPDATE",
+    );
+    assert_eq!(
+        attempt.join().unwrap().unwrap_err().kind(),
+        io::ErrorKind::TimedOut
+    );
+    assert_eq!(first.durable_deferred_workspace_cleanup_count().unwrap(), 1);
+    drop(first);
+    lock.release();
+
+    // A fresh adapter has no in-process queue entry but recovers the durable
+    // deferred token-specific cleanup after restart.
+    let restarted = PostgresSharedAdapters::from_store(&store);
+    assert_eq!(restarted.deferred_workspace_cleanup_count(), 0);
+    assert_eq!(
+        restarted
+            .durable_deferred_workspace_cleanup_count()
+            .unwrap(),
+        1
+    );
+    assert_eq!(restarted.retry_deferred_ownership_cleanups().unwrap(), 1);
+    assert_eq!(
+        restarted
+            .durable_deferred_workspace_cleanup_count()
+            .unwrap(),
+        0
+    );
+    let metrics = restarted.ownership_cleanup_metrics();
+    assert!(metrics.deferred_recovered >= 1, "{metrics:?}");
+    assert_eq!(metrics.deferred_pending, 0, "{metrics:?}");
+    let (owner, token, expires): (String, String, i64) = monitor
+        .query_one(
+            "SELECT owner, token, expires_at_ms FROM cluster_workspace_leases
+             WHERE workspace_id = 'ws-deferred-restart'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .unwrap();
+    assert!(owner.is_empty());
+    assert!(token.is_empty());
+    assert_eq!(expires, 0);
     monitor.batch_execute(TRUNCATE).unwrap();
 }
 
