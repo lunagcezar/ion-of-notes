@@ -7,11 +7,25 @@ impl CollabTransport for RemoteRest {
         page_id: &str,
         state_vector: Option<&[u8]>,
     ) -> Result<(Vec<u8>, Vec<u8>), String> {
+        let outcome = self.crdt_sync_detailed(page_id, state_vector, None)?;
+        if outcome.reset_required && state_vector.is_some() {
+            return Err("CRDT generation changed; resynchronize the page".to_string());
+        }
+        Ok((outcome.update, outcome.state_vector))
+    }
+
+    fn crdt_sync_detailed(
+        &mut self,
+        page_id: &str,
+        state_vector: Option<&[u8]>,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtSyncOutcome, String> {
         let output: CrdtSyncOutput = self.post_json(
             "/api/v2/crdt/sync",
             &CrdtSyncInput {
                 page_id: page_id.to_string(),
                 state_vector: state_vector.map(|bytes| BASE64.encode(bytes)),
+                generation,
             },
         )?;
         let update = BASE64
@@ -20,7 +34,12 @@ impl CollabTransport for RemoteRest {
         let vector = BASE64
             .decode(output.state_vector)
             .map_err(|error| error.to_string())?;
-        Ok((update, vector))
+        Ok(crate::server::crdt::CrdtSyncOutcome {
+            update,
+            state_vector: vector,
+            generation: output.generation,
+            reset_required: output.reset_required,
+        })
     }
 
     fn apply_crdt_update(
@@ -29,17 +48,33 @@ impl CollabTransport for RemoteRest {
         update: &[u8],
         actor: &str,
     ) -> Result<Vec<u8>, String> {
+        self.apply_crdt_update_detailed(page_id, update, actor, None)
+            .map(|outcome| outcome.update)
+    }
+
+    fn apply_crdt_update_detailed(
+        &mut self,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtUpdateOutcome, String> {
         let output: CrdtUpdateOutput = self.post_json(
             "/api/v2/crdt/update",
             &CrdtUpdateInput {
                 page_id: page_id.to_string(),
                 update: BASE64.encode(update),
                 actor: Some(actor.to_string()),
+                generation,
             },
         )?;
-        BASE64
-            .decode(output.update)
-            .map_err(|error| error.to_string())
+        Ok(crate::server::crdt::CrdtUpdateOutcome {
+            update: BASE64
+                .decode(output.update)
+                .map_err(|error| error.to_string())?,
+            generation: output.generation,
+            reset_required: output.reset_required,
+        })
     }
 
     fn subscribe_realtime(&self) -> Option<broadcast::Receiver<ServerMessage>> {
@@ -60,6 +95,16 @@ impl CollabTransport for RemoteApi {
         self.rest.crdt_sync(page_id, state_vector)
     }
 
+    fn crdt_sync_detailed(
+        &mut self,
+        page_id: &str,
+        state_vector: Option<&[u8]>,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtSyncOutcome, String> {
+        self.rest
+            .crdt_sync_detailed(page_id, state_vector, generation)
+    }
+
     fn apply_crdt_update(
         &mut self,
         page_id: &str,
@@ -67,6 +112,17 @@ impl CollabTransport for RemoteApi {
         actor: &str,
     ) -> Result<Vec<u8>, String> {
         self.rest.apply_crdt_update(page_id, update, actor)
+    }
+
+    fn apply_crdt_update_detailed(
+        &mut self,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtUpdateOutcome, String> {
+        self.rest
+            .apply_crdt_update_detailed(page_id, update, actor, generation)
     }
 
     fn subscribe_realtime(&self) -> Option<broadcast::Receiver<ServerMessage>> {

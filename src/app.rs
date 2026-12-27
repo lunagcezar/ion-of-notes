@@ -202,6 +202,22 @@ impl CollabTransport for DesktopApi {
         }
     }
 
+    fn crdt_sync_detailed(
+        &mut self,
+        page_id: &str,
+        state_vector: Option<&[u8]>,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtSyncOutcome, String> {
+        match self {
+            DesktopApi::Local(server) => {
+                server.crdt_sync_with_generation(page_id, state_vector, generation)
+            }
+            DesktopApi::Remote(remote) => {
+                remote.crdt_sync_detailed(page_id, state_vector, generation)
+            }
+        }
+    }
+
     fn apply_crdt_update(
         &mut self,
         page_id: &str,
@@ -211,6 +227,23 @@ impl CollabTransport for DesktopApi {
         match self {
             DesktopApi::Local(server) => server.apply_crdt_update(page_id, update, actor),
             DesktopApi::Remote(remote) => remote.apply_crdt_update(page_id, update, actor),
+        }
+    }
+
+    fn apply_crdt_update_detailed(
+        &mut self,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtUpdateOutcome, String> {
+        match self {
+            DesktopApi::Local(server) => {
+                server.apply_crdt_update_with_generation(page_id, update, actor, generation)
+            }
+            DesktopApi::Remote(remote) => {
+                remote.apply_crdt_update_detailed(page_id, update, actor, generation)
+            }
         }
     }
 

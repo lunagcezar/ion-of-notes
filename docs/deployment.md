@@ -411,8 +411,10 @@ integration verified and covered by the recorded Docker rehearsal.
   `target/rolling-migration/summary.json`).
 - **Residual product limits:** see
   [current open findings](review-response.md#current-open-findings) for
-  alternating-node snapshot reconciliation, full-scope COPY serialization,
-  CRDT generation copy/compaction and physical Android checks.
+  physical Android checks and the documented opt-out adapter/truly-new-block
+  boundaries; shipped PostgreSQL/SQLite projections use page deltas, full
+  snapshots reuse equal baseline block JSON, and CRDT history uses generation
+  reset checkpoints.
 
 ## 13. Optional email notifications
 

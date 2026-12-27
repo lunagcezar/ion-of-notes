@@ -330,7 +330,7 @@ pub struct IonOfNotesApp {
     /// CRDT updates that could not enter the remote worker queue yet
     /// (spec-141). They are retried from the UI loop, never by blocking it.
     pub(super) shutdown: super::transition::Shutdown,
-    pub(super) pending_crdt: Vec<(String, String, String, Vec<u8>)>,
+    pub(super) pending_crdt: Vec<(String, String, String, Vec<u8>, u64)>,
     pub(super) pending_image_drops: std::collections::VecDeque<super::image_drop::ImageDropJob>,
     pub(super) image_viewer: Option<super::image_viewer::ImageViewer>,
     pub(super) video_viewer: Option<super::video_viewer::VideoViewer>,

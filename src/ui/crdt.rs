@@ -27,6 +27,7 @@ pub(super) fn new_session_uuid(session: &str) -> uuid::Uuid {
 pub struct CrdtSession {
     doc: Doc,
     page_id: Option<String>,
+    generation: u64,
     last_text: BTreeMap<String, String>,
     last_chars: BTreeMap<String, usize>,
     structure_ids: HashSet<String>,
@@ -43,9 +44,20 @@ impl CrdtSession {
     pub fn open_empty(&mut self, page_id: &str) {
         self.doc = Doc::new();
         self.page_id = Some(page_id.to_string());
+        self.generation = 0;
         self.last_text.clear();
         self.last_chars.clear();
         self.structure_ids.clear();
+    }
+
+    /// Checkpoint generation last observed for this page.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Record the server checkpoint generation after a sync/reset.
+    pub fn set_generation(&mut self, generation: u64) {
+        self.generation = generation;
     }
 
     /// Refresh the local diff baseline from the merged document.
@@ -73,6 +85,7 @@ impl CrdtSession {
     pub fn open_page_with_workspace(&mut self, page: &Page, workspace: &Workspace) {
         self.doc = Doc::new();
         self.page_id = Some(page.id.clone());
+        self.generation = 0;
         self.last_text.clear();
         self.last_chars.clear();
         let title = self.doc.get_or_insert_text("title");

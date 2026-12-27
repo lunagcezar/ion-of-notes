@@ -208,6 +208,7 @@ async fn guest_with_edit_share_cannot_write_over_websocket_or_http() {
             serde_json::to_string(&ClientMessage::CrdtSync {
                 page_id: "p-home".into(),
                 state_vector: None,
+                generation: None,
             })
             .unwrap()
             .into(),
@@ -225,6 +226,7 @@ async fn guest_with_edit_share_cannot_write_over_websocket_or_http() {
             serde_json::to_string(&ClientMessage::CrdtUpdate {
                 page_id: "p-home".into(),
                 update: BASE64.encode(&update),
+                generation: None,
             })
             .unwrap()
             .into(),
@@ -266,6 +268,7 @@ async fn guest_with_edit_share_cannot_write_over_websocket_or_http() {
             serde_json::to_string(&ClientMessage::CrdtSync {
                 page_id: "p-home".into(),
                 state_vector: None,
+                generation: None,
             })
             .unwrap()
             .into(),
@@ -283,6 +286,7 @@ async fn guest_with_edit_share_cannot_write_over_websocket_or_http() {
             serde_json::to_string(&ClientMessage::CrdtUpdate {
                 page_id: "p-home".into(),
                 update: BASE64.encode(&update),
+                generation: None,
             })
             .unwrap()
             .into(),
@@ -395,6 +399,7 @@ async fn demoted_member_existing_socket_loses_crdt_update_capability() {
             serde_json::to_string(&ClientMessage::CrdtSync {
                 page_id: "p-home".into(),
                 state_vector: None,
+                generation: None,
             })
             .unwrap()
             .into(),
@@ -436,6 +441,7 @@ async fn demoted_member_existing_socket_loses_crdt_update_capability() {
             serde_json::to_string(&ClientMessage::CrdtUpdate {
                 page_id: "p-home".into(),
                 update: BASE64.encode(&update),
+                generation: None,
             })
             .unwrap()
             .into(),

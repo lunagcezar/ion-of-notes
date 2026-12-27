@@ -163,6 +163,7 @@ async fn sync_editor(socket: &mut Socket, page: &str, id: u64) -> Doc {
         ClientMessage::CrdtSync {
             page_id: page.into(),
             state_vector: None,
+            generation: None,
         },
     )
     .await;
@@ -188,6 +189,7 @@ fn edit(doc: &Doc, page: &str, editor: usize, round: usize) -> ClientMessage {
     ClientMessage::CrdtUpdate {
         page_id: page.into(),
         update: BASE64.encode(txn.encode_diff_v1(&before)),
+        generation: None,
     }
 }
 

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 563. Add compact CRDT checkpoints with generation tracking, explicit stale-client reset broadcasts, generation-aware sync/update transport and stale-update rejection across local, HTTP, WebSocket and cluster paths.
+
 - Spec 562. Match reparsed blocks by stored content against the full-snapshot baseline so unchanged block JSON is reused instead of serialized again.
 
 - Spec 561. Add SQLite page-marker projection deltas so the shipped SQLite adapter loads only changed/removed pages instead of always falling back to a coherent snapshot reload.

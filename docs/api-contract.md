@@ -175,8 +175,8 @@ All DTOs are serde structs/enums in the matching `src/model/*` module and in `sr
 | `SyncBatch` | `cursor`, `changes`, `oldest_seq`, `reset_required` |
 | `RealtimeEvent` | `kind`, `page_id`, `actor`, `payload` |
 | `RealtimeContract` | `transport`, `channel`, `events`, `conflict_resolution`, `resume`, `messages` |
-| `ServerMessage` | `ready`, `resync`, `change`, `presence`, `crdt_sync`, `crdt_update`, `awareness`, `pong`, `error` (tagged by `type`) |
-| `ClientMessage` | `ping`, `crdt_sync`, `crdt_update`, `awareness` |
+| `ServerMessage` | `ready`, `resync`, `change`, `presence`, `crdt_sync`, `crdt_update`, `crdt_reset`, `awareness`, `pong`, `error` (tagged by `type`) |
+| `ClientMessage` | `ping`, `crdt_sync` (`generation?`), `crdt_update` (`generation?`), `awareness` |
 | `Awareness` | `session_id`, `member_id`, `name`, `color`, `page_id`, `block_id`, `index`, `selection_end` |
 | `PresenceMember` | `session_id`, `member_id`, `name`, `state` |
 | `ExportFile` | `path`, `content` |
@@ -521,11 +521,17 @@ v1 routes stay stable.
 - The client may send `{"type":"ping"}`; the server replies `pong`.
 - Every successful `WorkspaceServer::write` publishes a `change` after the
   persist succeeds.
-- `POST /api/v2/crdt/sync` takes `{page_id, state_vector?}` (base64) and returns
-  `{update, state_vector}`; `POST /api/v2/crdt/update` takes
-  `{page_id, update, actor?}` and returns `{update}`. Both are used by remote
-  clients; the WebSocket `crdt_sync`/`crdt_update` messages carry the same
-  payloads.
+- `POST /api/v2/crdt/sync` takes `{page_id, state_vector?, generation?}`
+  (state vector base64) and returns
+  `{update, state_vector, generation, reset_required}`; `POST
+  /api/v2/crdt/update` takes `{page_id, update, actor?, generation?}` and
+  returns `{update, generation, reset_required}`. Both are used by remote
+  clients; WebSocket `crdt_sync` carries optional `generation` and returns
+  `generation`/`reset_required`; `crdt_update` carries optional `generation`;
+  `crdt_reset {page_id, update, generation}` broadcasts a compact checkpoint
+  full snapshot that clients must apply after clearing their local document.
+  A supplied generation that differs from the authoritative checkpoint
+  generation is rejected with `crdt_error`/`400 validation_error`.
 - Yrs merges the page title and `block:<id>` text, plus the `structure`,
   `properties` and `rows` maps:
   - `structure`: block id → `{ parent_id, position, block }`;
@@ -535,8 +541,9 @@ v1 routes stay stable.
   durable snapshot. The desktop plans structure/property/row changes into these
   maps; title, page flags and data-source schema still use REST, which resets
   the page's CRDT document after a write.
-- CRDT history is in memory; the persisted page snapshot re-seeds after a
-  restart.
+- Local CRDT history is in memory and re-seeds from the page snapshot after a
+  restart; clustered mode persists authoritative CRDT documents (including
+  compact checkpoint generations) and replicates reset states.
 - `awareness { awareness }` carries `session_id`, `member_id`, `name`, `color`,
   `page_id`, `block_id`, `index` and `selection_end`; the hub broadcasts the
   current list. The desktop uses the in-process hub directly and filters its own

@@ -12,11 +12,19 @@ use tokio::sync::broadcast;
 const DEFAULT_PUBLICATION_RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// One generation replacement update carried with a clustered REST change.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CrdtReseed {
     pub page_id: String,
-    /// Base64 Yrs diff from the previous page document to the new generation.
+    /// Base64 Yrs diff from the previous page document to the new generation,
+    /// or the complete compact state when `reset` is true.
     pub update: String,
+    /// True when the update is a compact checkpoint that replaces, rather than
+    /// merges into, the previous document (spec 563).
+    #[serde(default)]
+    pub reset: bool,
+    /// Checkpoint generation carried by a reset update.
+    #[serde(default)]
+    pub generation: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

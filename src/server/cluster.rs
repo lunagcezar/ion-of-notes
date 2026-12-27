@@ -15,6 +15,11 @@ use yrs::{Update, updates::decoder::Decode};
 
 const CLUSTER_LEASE_TIMEOUT: Duration = Duration::from_secs(5);
 
+struct AppliedRemoteReseeds {
+    applied: std::collections::HashSet<String>,
+    resets: Vec<(String, Vec<u8>, u64)>,
+}
+
 impl WorkspaceServer {
     /// Attach multi-node coordination adapters (ADR-023, specs 402-406).
     pub fn attach_cluster(&mut self, cluster: crate::cluster::ClusterWiring) {
@@ -516,7 +521,8 @@ impl WorkspaceServer {
                 change,
                 reseeds,
             } if node_id != local_node => {
-                let mut applied = self.apply_remote_reseeds(sequence, &reseeds);
+                let remote = self.apply_remote_reseeds(sequence, &reseeds);
+                let mut applied = remote.applied;
                 self.ensure_cluster_projection_current()?;
                 match self.refresh_cluster_crdt_documents() {
                     Ok(stored) => {
@@ -580,6 +586,10 @@ impl WorkspaceServer {
                     }
                 }
                 self.realtime.publish_change(change);
+                for (page_id, update, generation) in remote.resets {
+                    self.realtime
+                        .publish_crdt_reset(&page_id, &update, generation);
+                }
             }
             ClusterEvent::Change { node_id, change } if node_id != local_node => {
                 self.ensure_cluster_projection_current()?;
@@ -628,6 +638,7 @@ impl WorkspaceServer {
                         sequence,
                         source: io::Error::new(io::ErrorKind::InvalidData, error),
                     })?;
+                let before_generation = self.crdt.generation(&page_id);
                 let update =
                     Update::decode_v1(&bytes).map_err(|error| ClusterFailure::InvalidEvent {
                         sequence,
@@ -635,7 +646,18 @@ impl WorkspaceServer {
                     })?;
                 self.apply_remote_crdt_update(&page_id, update)
                     .map_err(ClusterFailure::CrdtOperation)?;
-                self.realtime.publish_crdt_update(&page_id, &bytes);
+                let after_generation = self.crdt.generation(&page_id);
+                if after_generation != before_generation {
+                    if let Some(state) = self.crdt.encoded_document_state(&page_id) {
+                        self.realtime.publish_crdt_reset(
+                            &page_id,
+                            &state,
+                            after_generation.unwrap_or(0),
+                        );
+                    }
+                } else {
+                    self.realtime.publish_crdt_update(&page_id, &bytes);
+                }
             }
             ClusterEvent::PresenceLeft {
                 node_id,
@@ -701,9 +723,10 @@ impl WorkspaceServer {
         &mut self,
         _sequence: u64,
         reseeds: &[crate::cluster::CrdtReseed],
-    ) -> std::collections::HashSet<String> {
+    ) -> AppliedRemoteReseeds {
         use base64::Engine as _;
         let mut applied = std::collections::HashSet::new();
+        let mut resets = Vec::new();
         for reseed in reseeds {
             if !self.crdt.contains_page(&reseed.page_id) {
                 self.cluster_recovery
@@ -719,6 +742,22 @@ impl WorkspaceServer {
                     continue;
                 }
             };
+            if reseed.reset {
+                match self.crdt.install_document_state(&reseed.page_id, &bytes) {
+                    Ok(()) => {
+                        self.cluster_recovery
+                            .record(crate::cluster::ReseedOutcome::Applied);
+                        applied.insert(reseed.page_id.clone());
+                        resets.push((reseed.page_id.clone(), bytes, reseed.generation));
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, page_id = %reseed.page_id, "cluster CRDT checkpoint state failed; will reseed locally");
+                        self.cluster_recovery
+                            .record(crate::cluster::ReseedOutcome::IncompatibleGeneration);
+                    }
+                }
+                continue;
+            }
             let update = match Update::decode_v1(&bytes) {
                 Ok(update) => update,
                 Err(error) => {
@@ -741,7 +780,7 @@ impl WorkspaceServer {
                 }
             }
         }
-        applied
+        AppliedRemoteReseeds { applied, resets }
     }
 
     /// Apply a remote node's CRDT update under the authoritative persisted
@@ -965,6 +1004,29 @@ impl WorkspaceServer {
         page_id: &str,
         state_vector: Option<&[u8]>,
     ) -> Result<(Vec<u8>, Vec<u8>), ClusterFailure> {
+        let outcome = self.cluster_crdt_sync_authorized_with_generation(
+            connection,
+            page_id,
+            state_vector,
+            None,
+        )?;
+        if outcome.reset_required && state_vector.is_some() {
+            return Err(ClusterFailure::CrdtOperation(
+                "CRDT generation changed; resynchronize the page".into(),
+            ));
+        }
+        Ok((outcome.update, outcome.state_vector))
+    }
+
+    /// Authorized WebSocket CRDT sync with checkpoint generation metadata
+    /// (spec 563).
+    pub fn cluster_crdt_sync_authorized_with_generation(
+        &mut self,
+        connection: &super::Connection,
+        page_id: &str,
+        state_vector: Option<&[u8]>,
+        known_generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtSyncOutcome, ClusterFailure> {
         if !connection.has(crate::server::Capability::ReadContent) {
             return Err(ClusterFailure::CrdtOperation(
                 "read content capability is required".into(),
@@ -977,7 +1039,7 @@ impl WorkspaceServer {
                 ));
             }
             return self
-                .crdt_sync(page_id, state_vector)
+                .crdt_sync_with_generation(page_id, state_vector, known_generation)
                 .map_err(ClusterFailure::CrdtOperation);
         };
         let lease = self.acquire_cluster_lease(&cluster)?;
@@ -989,7 +1051,7 @@ impl WorkspaceServer {
         }
         self.begin_cluster_write(&cluster, &lease);
         let result = self
-            .crdt_sync(page_id, state_vector)
+            .crdt_sync_with_generation(page_id, state_vector, known_generation)
             .map_err(ClusterFailure::CrdtOperation);
         self.end_cluster_write();
         drop(lease);
@@ -1003,16 +1065,32 @@ impl WorkspaceServer {
         page_id: &str,
         state_vector: Option<&[u8]>,
     ) -> Result<(Vec<u8>, Vec<u8>), ClusterFailure> {
+        let outcome = self.cluster_crdt_sync_with_generation(page_id, state_vector, None)?;
+        if outcome.reset_required && state_vector.is_some() {
+            return Err(ClusterFailure::CrdtOperation(
+                "CRDT generation changed; resynchronize the page".into(),
+            ));
+        }
+        Ok((outcome.update, outcome.state_vector))
+    }
+
+    /// Cluster CRDT sync with checkpoint generation metadata (spec 563).
+    pub fn cluster_crdt_sync_with_generation(
+        &mut self,
+        page_id: &str,
+        state_vector: Option<&[u8]>,
+        known_generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtSyncOutcome, ClusterFailure> {
         let Some(cluster) = self.cluster.clone() else {
             return self
-                .crdt_sync(page_id, state_vector)
+                .crdt_sync_with_generation(page_id, state_vector, known_generation)
                 .map_err(ClusterFailure::CrdtOperation);
         };
         let lease = self.acquire_cluster_lease(&cluster)?;
         self.prepare_cluster_projection(&cluster, &lease)?;
         self.begin_cluster_write(&cluster, &lease);
         let result = self
-            .crdt_sync(page_id, state_vector)
+            .crdt_sync_with_generation(page_id, state_vector, known_generation)
             .map_err(ClusterFailure::CrdtOperation);
         self.end_cluster_write();
         drop(lease);
@@ -1028,6 +1106,21 @@ impl WorkspaceServer {
         update: &[u8],
         actor: &str,
     ) -> Result<Vec<u8>, ClusterFailure> {
+        self.cluster_apply_crdt_update_authorized_with_generation(
+            connection, page_id, update, actor, None,
+        )
+        .map(|outcome| outcome.update)
+    }
+
+    /// Authorized CRDT update with checkpoint generation metadata (spec 563).
+    pub fn cluster_apply_crdt_update_authorized_with_generation(
+        &mut self,
+        connection: &super::Connection,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtUpdateOutcome, ClusterFailure> {
         if !connection.has(crate::server::Capability::UpdateContent) {
             return Err(ClusterFailure::CrdtOperation(
                 "update content capability is required".into(),
@@ -1040,7 +1133,7 @@ impl WorkspaceServer {
                 ));
             }
             return self
-                .apply_crdt_update(page_id, update, actor)
+                .apply_crdt_update_with_generation(page_id, update, actor, generation)
                 .map_err(ClusterFailure::CrdtOperation);
         };
         let lease = self.acquire_cluster_lease(&cluster)?;
@@ -1050,8 +1143,9 @@ impl WorkspaceServer {
                 "write access to this page is not allowed".into(),
             ));
         }
-        let result =
-            self.cluster_apply_crdt_update_with_lease(&cluster, &lease, page_id, update, actor);
+        let result = self.cluster_apply_crdt_update_with_lease(
+            &cluster, &lease, page_id, update, actor, generation,
+        );
         drop(lease);
         result
     }
@@ -1064,15 +1158,28 @@ impl WorkspaceServer {
         update: &[u8],
         actor: &str,
     ) -> Result<Vec<u8>, ClusterFailure> {
+        self.cluster_apply_crdt_update_with_generation(page_id, update, actor, None)
+            .map(|outcome| outcome.update)
+    }
+
+    /// Cluster CRDT update with checkpoint generation metadata (spec 563).
+    pub fn cluster_apply_crdt_update_with_generation(
+        &mut self,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtUpdateOutcome, ClusterFailure> {
         let Some(cluster) = self.cluster.clone() else {
             return self
-                .apply_crdt_update(page_id, update, actor)
+                .apply_crdt_update_with_generation(page_id, update, actor, generation)
                 .map_err(ClusterFailure::CrdtOperation);
         };
         let lease = self.acquire_cluster_lease(&cluster)?;
         self.prepare_cluster_projection(&cluster, &lease)?;
-        let result =
-            self.cluster_apply_crdt_update_with_lease(&cluster, &lease, page_id, update, actor);
+        let result = self.cluster_apply_crdt_update_with_lease(
+            &cluster, &lease, page_id, update, actor, generation,
+        );
         drop(lease);
         result
     }
@@ -1084,7 +1191,8 @@ impl WorkspaceServer {
         page_id: &str,
         update: &[u8],
         actor: &str,
-    ) -> Result<Vec<u8>, ClusterFailure> {
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtUpdateOutcome, ClusterFailure> {
         self.begin_cluster_write(cluster, lease);
         let result = (|| {
             let fingerprint =
@@ -1095,18 +1203,22 @@ impl WorkspaceServer {
                 fingerprint,
             };
             if self.cluster_mutation_outcome(&identity)?.is_some() {
-                return Ok(update.to_vec());
+                return Ok(crate::server::crdt::CrdtUpdateOutcome {
+                    update: update.to_vec(),
+                    generation: self.crdt.generation(page_id).unwrap_or(0),
+                    reset_required: false,
+                });
             }
             let before = self.workspace.version;
-            let merged = self
+            let outcome = self
                 .with_cluster_mutation(Some(identity), |server| {
-                    server.apply_crdt_update(page_id, update, actor)
+                    server.apply_crdt_update_with_generation(page_id, update, actor, generation)
                 })
                 .map_err(ClusterFailure::CrdtOperation)?;
             if self.workspace.version > before {
                 self.mirror_cluster_revision(cluster, lease);
             }
-            Ok(merged)
+            Ok(outcome)
         })();
         self.end_cluster_write();
         result

@@ -727,8 +727,9 @@ plus structure JSON), not 4 MB per 50-block page; PostgreSQL
 `cluster_crdt_documents` hydration reads exactly the stored bytes with index
 scans and no WAL/database growth. Repeated authoritative replacements now
 append only changed content (spec 504), so generation history growth is bounded
-by actual edits; any future CRDT compaction/checkpoint design must beat this
-measured baseline and preserve authoritative replacement convergence.
+by actual edits; the spec 563 checkpoint design records a new baseline and
+resets stale clients when retained history exceeds the configured operation
+budget while preserving authoritative replacement convergence.
 
 
 ## 16. Complete clustered request path (specs 510-511)
@@ -809,9 +810,11 @@ clients 1.1 ms/344,733 B; nested 32x2 blocks + 48 properties state 80,689 B
 Spec 559 removed the remaining full-history copy: existing generation documents
 now apply replacements in place under their own client id and monotonic clock,
 while only a lazily seeded document that a client observed transitions once to
-a fresh generation id. Repeated replacement growth remains proportional to
-actual edits with Yrs deletion cleanup; no unsafe checkpoint/reset protocol is
-required. See section 21 for the rerun matrix.
+a fresh generation id. Spec 563 closes the retained-history boundary with
+deterministic compact checkpoints, generation metadata, reset broadcasts and
+stale-update rejection; history is bounded by the configurable operation budget
+(default 4,096 operations since the last checkpoint). See section 21 for the
+rerun matrix.
 
 ## 20. Equivalent clustered workloads and nearest-rank percentiles (specs 532-535)
 
@@ -930,6 +933,6 @@ replacement allocation stays flat (42 B variation over the sampled revisions
 versus 7.7 KB before). The small-page latency is effectively unchanged within
 host noise while its allocation falls 3.5x. Structure serialization for
 changed blocks and projection remain the residual cost, not generation history
-copy. In-place updates retain only operations caused by actual edits for
-stale-client convergence; explicit checkpoints would require a client reset
-protocol.
+copy. Spec 563 later added the explicit checkpoint generation/reset protocol:
+stale clients discard retired documents and apply full checkpoint snapshots
+whenever the retained-history operation budget is exceeded.

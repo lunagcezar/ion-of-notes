@@ -209,12 +209,18 @@ pub struct CrdtSyncInput {
     pub page_id: String,
     #[serde(default)]
     pub state_vector: Option<String>,
+    #[serde(default)]
+    pub generation: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CrdtSyncOutput {
     pub update: String,
     pub state_vector: String,
+    #[serde(default)]
+    pub generation: u64,
+    #[serde(default)]
+    pub reset_required: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,11 +229,17 @@ pub struct CrdtUpdateInput {
     pub update: String,
     #[serde(default)]
     pub actor: Option<String>,
+    #[serde(default)]
+    pub generation: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CrdtUpdateOutput {
     pub update: String,
+    #[serde(default)]
+    pub generation: u64,
+    #[serde(default)]
+    pub reset_required: bool,
 }
 
 /// The JSON envelope used for every response.
@@ -269,12 +281,46 @@ pub trait CollabTransport {
         state_vector: Option<&[u8]>,
     ) -> Result<(Vec<u8>, Vec<u8>), String>;
 
+    /// Sync with checkpoint generation metadata. Transports that do not
+    /// support generations keep the legacy tuple behavior (spec 563).
+    fn crdt_sync_detailed(
+        &mut self,
+        page_id: &str,
+        state_vector: Option<&[u8]>,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtSyncOutcome, String> {
+        let (update, state_vector) = self.crdt_sync(page_id, state_vector)?;
+        Ok(crate::server::crdt::CrdtSyncOutcome {
+            update,
+            state_vector,
+            generation: generation.unwrap_or(0),
+            reset_required: false,
+        })
+    }
+
     fn apply_crdt_update(
         &mut self,
         page_id: &str,
         update: &[u8],
         actor: &str,
     ) -> Result<Vec<u8>, String>;
+
+    /// Apply a CRDT update with checkpoint generation metadata. Transports
+    /// that do not support generations keep the legacy behavior (spec 563).
+    fn apply_crdt_update_detailed(
+        &mut self,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtUpdateOutcome, String> {
+        let update = self.apply_crdt_update(page_id, update, actor)?;
+        Ok(crate::server::crdt::CrdtUpdateOutcome {
+            update,
+            generation: generation.unwrap_or(0),
+            reset_required: false,
+        })
+    }
 
     fn subscribe_realtime(
         &self,
@@ -1596,6 +1642,11 @@ impl WorkspaceServer {
                 crdt::CrdtReseedPlan::default()
             }
         };
+        let checkpoint_notices = if reseed_error.is_none() {
+            plan.checkpoint_notices()
+        } else {
+            Vec::new()
+        };
         if let Some(cluster) = &self.cluster {
             use base64::Engine as _;
             let reseeds = plan
@@ -1604,6 +1655,8 @@ impl WorkspaceServer {
                 .map(|prepared| crate::cluster::CrdtReseed {
                     page_id: prepared.page_id.clone(),
                     update: base64::engine::general_purpose::STANDARD.encode(&prepared.update),
+                    reset: prepared.reset,
+                    generation: prepared.generation,
                 })
                 .collect();
             let mut crdt_changes = ClusterCrdtChanges::default();
@@ -1647,9 +1700,19 @@ impl WorkspaceServer {
             self.crdt.apply_reseed_plan(plan);
         }
         self.realtime.publish_change(change);
+        for (page_id, update, generation) in checkpoint_notices {
+            self.realtime
+                .publish_crdt_reset(&page_id, &update, generation);
+        }
         // Readers can now take this snapshot without cloning under the lock.
         self.publish_snapshot();
         Ok(())
+    }
+
+    /// Set the retained CRDT history operation budget before a checkpoint is
+    /// installed on the next mutation or authoritative replacement (spec 563).
+    pub fn set_crdt_checkpoint_history_ops(&mut self, operations: usize) {
+        self.crdt.set_checkpoint_history_ops(operations);
     }
 
     /// Sync one page's CRDT text after an optional state vector.
@@ -1658,9 +1721,26 @@ impl WorkspaceServer {
         page_id: &str,
         state_vector: Option<&[u8]>,
     ) -> Result<(Vec<u8>, Vec<u8>), String> {
+        let outcome = self.crdt_sync_with_generation(page_id, state_vector, None)?;
+        if outcome.reset_required && state_vector.is_some() {
+            return Err("CRDT generation changed; resynchronize the page".to_string());
+        }
+        Ok((outcome.update, outcome.state_vector))
+    }
+
+    /// Sync one page's CRDT text including checkpoint generation state so the
+    /// caller can discard a stale local document before applying a full reset
+    /// update (spec 563).
+    pub fn crdt_sync_with_generation(
+        &mut self,
+        page_id: &str,
+        state_vector: Option<&[u8]>,
+        known_generation: Option<u64>,
+    ) -> Result<crdt::CrdtSyncOutcome, String> {
         self.ensure_cluster_crdt_page(page_id)?;
         self.crdt.ensure_page(&self.workspace, page_id)?;
-        self.crdt.sync(&self.workspace, page_id, state_vector)
+        self.crdt
+            .sync_with_generation(&self.workspace, page_id, state_vector, known_generation)
     }
 
     /// Apply a CRDT update, project the merged text and persist the snapshot.
@@ -1670,8 +1750,31 @@ impl WorkspaceServer {
         update: &[u8],
         actor: &str,
     ) -> Result<Vec<u8>, String> {
+        self.apply_crdt_update_with_generation(page_id, update, actor, None)
+            .map(|outcome| outcome.update)
+    }
+
+    /// Apply a CRDT update and report whether the server installed a compact
+    /// checkpoint generation (spec 563). A caller that supplies a stale
+    /// generation is rejected instead of merging incompatible operations.
+    pub fn apply_crdt_update_with_generation(
+        &mut self,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+        known_generation: Option<u64>,
+    ) -> Result<crdt::CrdtUpdateOutcome, String> {
         self.ensure_cluster_crdt_page(page_id)?;
         self.crdt.ensure_page(&self.workspace, page_id)?;
+        if let Some(known) = known_generation {
+            let current = self
+                .crdt
+                .generation(page_id)
+                .ok_or_else(|| format!("page not found: {page_id}"))?;
+            if known != current {
+                return Err("CRDT generation changed; resynchronize the page".to_string());
+            }
+        }
         let previous = self.workspace.page(page_id).cloned();
         let merged = self.crdt.apply_update(&self.workspace, page_id, update)?;
         self.crdt.project(&mut self.workspace, page_id)?;
@@ -1684,12 +1787,24 @@ impl WorkspaceServer {
                 &current,
             );
         }
+        let checkpoint = if self.crdt.checkpoint_needed(page_id) {
+            self.crdt.plan_checkpoint_page(&self.workspace, page_id)?
+        } else {
+            None
+        };
+        let broadcast_update = checkpoint
+            .as_ref()
+            .map_or_else(|| merged.clone(), |prepared| prepared.update.clone());
         self.workspace.bump_version();
         self.collab.record(ChangeOp::Update, page_id, actor);
         let persisted = if let Some(cluster) = &self.cluster {
             use base64::Engine as _;
             let mut crdt_changes = ClusterCrdtChanges::default();
-            if let Some(bytes) = self.crdt.encoded_document_state(page_id) {
+            if let Some(prepared) = &checkpoint {
+                crdt_changes
+                    .documents
+                    .push((page_id.to_string(), prepared.encoded_state()));
+            } else if let Some(bytes) = self.crdt.encoded_document_state(page_id) {
                 crdt_changes.documents.push((page_id.to_string(), bytes));
             }
             self.persist_cluster_event_with_crdt(
@@ -1697,7 +1812,7 @@ impl WorkspaceServer {
                 crate::cluster::ClusterEvent::CrdtUpdate {
                     node_id: cluster.node_id().to_string(),
                     page_id: page_id.to_string(),
-                    update: base64::engine::general_purpose::STANDARD.encode(&merged),
+                    update: base64::engine::general_purpose::STANDARD.encode(&broadcast_update),
                 },
                 &crdt_changes,
             )
@@ -1709,8 +1824,29 @@ impl WorkspaceServer {
             self.crdt.reset_page(page_id);
             return Err(error.to_string());
         }
+        let outcome = if let Some(prepared) = checkpoint {
+            let generation = prepared.generation;
+            let update = prepared.update.clone();
+            self.crdt.apply_reseed_plan(crdt::CrdtReseedPlan {
+                docs: vec![prepared],
+                resets: Vec::new(),
+            });
+            self.realtime
+                .publish_crdt_reset(page_id, &update, generation);
+            crdt::CrdtUpdateOutcome {
+                update,
+                generation,
+                reset_required: true,
+            }
+        } else {
+            crdt::CrdtUpdateOutcome {
+                update: merged,
+                generation: self.crdt.generation(page_id).unwrap_or(0),
+                reset_required: false,
+            }
+        };
         self.publish_snapshot_throttled();
-        Ok(merged)
+        Ok(outcome)
     }
 }
 

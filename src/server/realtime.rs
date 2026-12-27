@@ -44,10 +44,21 @@ pub enum ServerMessage {
         page_id: String,
         update: String,
         state_vector: String,
+        #[serde(default)]
+        generation: u64,
+        #[serde(default)]
+        reset_required: bool,
     },
     CrdtUpdate {
         page_id: String,
         update: String,
+    },
+    /// The server installed a compact checkpoint for one page; clients must
+    /// discard their local document and apply the full snapshot update.
+    CrdtReset {
+        page_id: String,
+        update: String,
+        generation: u64,
     },
     Awareness {
         members: Vec<Awareness>,
@@ -73,10 +84,14 @@ pub enum ClientMessage {
         page_id: String,
         #[serde(default)]
         state_vector: Option<String>,
+        #[serde(default)]
+        generation: Option<u64>,
     },
     CrdtUpdate {
         page_id: String,
         update: String,
+        #[serde(default)]
+        generation: Option<u64>,
     },
     Awareness {
         awareness: Awareness,
@@ -150,6 +165,15 @@ impl RealtimeHub {
         let _ = self.sender.send(ServerMessage::CrdtUpdate {
             page_id: page_id.to_string(),
             update: BASE64.encode(update),
+        });
+    }
+
+    /// Publish a compact checkpoint replacement for one page (spec 563).
+    pub fn publish_crdt_reset(&self, page_id: &str, update: &[u8], generation: u64) {
+        let _ = self.sender.send(ServerMessage::CrdtReset {
+            page_id: page_id.to_string(),
+            update: BASE64.encode(update),
+            generation,
         });
     }
 

@@ -3534,6 +3534,7 @@ fn cluster_recovery_metrics_classify_outcomes_and_reset_latency() {
             reseeds: vec![CrdtReseed {
                 page_id: page_id.clone(),
                 update: "not-base64".into(),
+                ..Default::default()
             }],
         },
     )
@@ -3950,6 +3951,102 @@ fn two_node_crdt_updates_apply_remotely_and_converge() {
         .get_string(&client_a.transact());
     assert_eq!(text_a, expected);
     assert!(text_a.starts_with("B "));
+}
+
+#[test]
+fn clustered_checkpoint_reset_propagates_to_peer_and_stale_clients() {
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, GetString, Transact, Update};
+
+    fn apply_doc(doc: &Doc, update: &[u8]) {
+        let mut txn = doc.transact_mut();
+        txn.apply_update(Update::decode_v1(update).expect("decodable update"))
+            .expect("apply update");
+    }
+    fn next_reset(
+        receiver: &mut tokio::sync::broadcast::Receiver<ServerMessage>,
+    ) -> (String, Vec<u8>, u64) {
+        use base64::Engine;
+        use base64::engine::general_purpose::STANDARD as BASE64;
+        while let Ok(message) = receiver.try_recv() {
+            if let ServerMessage::CrdtReset {
+                page_id,
+                update,
+                generation,
+            } = message
+            {
+                return (page_id, BASE64.decode(update).unwrap(), generation);
+            }
+        }
+        panic!("expected a CrdtReset broadcast");
+    }
+
+    let fixture = ClusterFixture::new();
+    let mut node_a = fixture.node("node-a");
+    let mut node_b = fixture.node("node-b");
+    let token = login(&mut node_a, "owner@workspace.local", "cluster-secret");
+    let page_id = "p-home";
+    let initial_b = node_b
+        .cluster_crdt_sync_with_generation(page_id, None, None)
+        .expect("seed node B");
+    let initial_a = node_a
+        .cluster_crdt_sync_with_generation(page_id, None, None)
+        .expect("seed node A");
+    assert_eq!(initial_a.generation, 0);
+    let mut resets_a = node_a.realtime().subscribe();
+    let mut resets_b = node_b.realtime().subscribe();
+    node_a.set_crdt_checkpoint_history_ops(0);
+
+    let mut page = node_a.workspace.page(page_id).unwrap().clone();
+    page.title = "Clustered checkpoint".into();
+    page.blocks[0].text = "Clustered body".into();
+    let response = node_a.handle(&v1(
+        &token,
+        Method::Patch,
+        &format!("/api/pages/{page_id}"),
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let (reset_page, reset_update, generation) = next_reset(&mut resets_a);
+    assert_eq!(reset_page, page_id);
+    assert!(generation > initial_a.generation);
+    let reset_doc = Doc::new();
+    apply_doc(&reset_doc, &reset_update);
+    assert_eq!(
+        reset_doc
+            .get_or_insert_text("title")
+            .get_string(&reset_doc.transact()),
+        "Clustered checkpoint"
+    );
+
+    node_b.cluster_pull_events().expect("peer receives reseed");
+    let (peer_page, peer_update, peer_generation) = next_reset(&mut resets_b);
+    assert_eq!(peer_page, page_id);
+    assert_eq!(peer_generation, generation);
+    assert_eq!(peer_update, reset_update);
+    let stale_sync = node_b
+        .cluster_crdt_sync_with_generation(
+            page_id,
+            Some(&initial_b.state_vector),
+            Some(initial_b.generation),
+        )
+        .expect("stale peer client sync");
+    assert!(stale_sync.reset_required);
+    assert_eq!(stale_sync.generation, generation);
+    let fresh = Doc::new();
+    apply_doc(&fresh, &stale_sync.update);
+    assert_eq!(
+        fresh
+            .get_or_insert_text("title")
+            .get_string(&fresh.transact()),
+        "Clustered checkpoint"
+    );
+    assert_eq!(
+        fresh
+            .get_or_insert_text(format!("block:{}", page.blocks[0].id))
+            .get_string(&fresh.transact()),
+        "Clustered body"
+    );
 }
 
 #[test]
@@ -4469,6 +4566,7 @@ async fn websocket_crdt_rechecks_revoked_page_shares_after_cluster_reload() {
             serde_json::to_string(&ClientMessage::CrdtSync {
                 page_id: "p-home".into(),
                 state_vector: None,
+                generation: None,
             })
             .unwrap()
             .into(),
@@ -4502,6 +4600,7 @@ async fn websocket_crdt_rechecks_revoked_page_shares_after_cluster_reload() {
             serde_json::to_string(&ClientMessage::CrdtSync {
                 page_id: "p-home".into(),
                 state_vector: None,
+                generation: None,
             })
             .unwrap()
             .into(),
@@ -4523,6 +4622,7 @@ async fn websocket_crdt_rechecks_revoked_page_shares_after_cluster_reload() {
             serde_json::to_string(&ClientMessage::CrdtUpdate {
                 page_id: "p-home".into(),
                 update: BASE64.encode(b"not-a-valid-update"),
+                generation: None,
             })
             .unwrap()
             .into(),
@@ -4607,6 +4707,7 @@ async fn websocket_crdt_respects_lease_and_revoked_sessions() {
             serde_json::to_string(&ClientMessage::CrdtSync {
                 page_id: "p-home".into(),
                 state_vector: None,
+                generation: None,
             })
             .unwrap()
             .into(),
@@ -4653,6 +4754,7 @@ async fn websocket_crdt_respects_lease_and_revoked_sessions() {
             serde_json::to_string(&ClientMessage::CrdtUpdate {
                 page_id: "p-home".into(),
                 update: BASE64.encode(&update),
+                generation: None,
             })
             .unwrap()
             .into(),

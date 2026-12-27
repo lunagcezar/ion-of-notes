@@ -7,8 +7,10 @@ use super::super::commands::Command;
 impl IonOfNotesApp {
     /// Retry CRDT updates that could not enter the remote worker queue.
     pub(super) fn flush_pending_crdt(&mut self) {
-        while let Some((page_id, block_id, text, update)) = self.pending_crdt.first().cloned() {
-            if !self.dispatch_crdt_update(page_id, block_id, text, update) {
+        while let Some((page_id, block_id, text, update, generation)) =
+            self.pending_crdt.first().cloned()
+        {
+            if !self.dispatch_crdt_update(page_id, block_id, text, update, generation) {
                 break;
             }
             self.pending_crdt.remove(0);
@@ -57,18 +59,21 @@ impl IonOfNotesApp {
                                 self.collaboration.crdt.apply_text_edit(&block_id, &edit)
                         {
                             self.flush_pending_crdt();
+                            let generation = self.collaboration.crdt.generation();
                             if !self.dispatch_crdt_update(
                                 page_id.clone(),
                                 block_id.clone(),
                                 text.clone(),
                                 update.clone(),
+                                generation,
                             ) {
                                 // Never block the UI on an HTTP round trip when
                                 // the worker queue is full (spec-141).
                                 if self.pending_crdt.len() >= 512 {
                                     self.pending_crdt.remove(0);
                                 }
-                                self.pending_crdt.push((page_id, block_id, text, update));
+                                self.pending_crdt
+                                    .push((page_id, block_id, text, update, generation));
                             }
                         }
                     }

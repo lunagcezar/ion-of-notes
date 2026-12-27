@@ -742,11 +742,17 @@ impl IonOfNotesApp {
                         .crdt
                         .open_page_with_workspace(&page, &self.workspace);
                 }
-            } else if let Ok((update, _)) = self
-                .session
-                .client_mut()
-                .crdt_sync(&self.current_page, None)
-                && self.collaboration.crdt.apply_update(&update).is_ok()
+            } else if let Ok(outcome) =
+                self.session
+                    .client_mut()
+                    .crdt_sync_detailed(&self.current_page, None, None)
+                && {
+                    self.collaboration.crdt.set_generation(outcome.generation);
+                    self.collaboration
+                        .crdt
+                        .apply_update(&outcome.update)
+                        .is_ok()
+                }
             {
                 self.collaboration.crdt.baseline_page(&page);
                 self.project_crdt_page();
@@ -765,15 +771,49 @@ impl IonOfNotesApp {
         }
         for message in messages {
             match message {
-                ServerMessage::CrdtUpdate { page_id, update }
-                | ServerMessage::CrdtSync {
-                    page_id, update, ..
-                } => {
+                ServerMessage::CrdtUpdate { page_id, update } => {
                     if page_id == self.collaboration.page
                         && let Ok(bytes) = BASE64.decode(update)
                         && self.collaboration.crdt.apply_update(&bytes).is_ok()
                     {
                         self.project_crdt_page();
+                    }
+                }
+                ServerMessage::CrdtSync {
+                    page_id,
+                    update,
+                    generation,
+                    reset_required,
+                    ..
+                } => {
+                    if page_id == self.collaboration.page {
+                        if reset_required {
+                            self.collaboration.crdt.open_empty(&page_id);
+                        }
+                        self.collaboration.crdt.set_generation(generation);
+                        if let Ok(bytes) = BASE64.decode(update)
+                            && self.collaboration.crdt.apply_update(&bytes).is_ok()
+                        {
+                            self.project_crdt_page();
+                        }
+                    }
+                }
+                ServerMessage::CrdtReset {
+                    page_id,
+                    update,
+                    generation,
+                } => {
+                    if page_id == self.collaboration.page
+                        && let Ok(bytes) = BASE64.decode(update)
+                    {
+                        self.collaboration.crdt.open_empty(&page_id);
+                        self.collaboration.crdt.set_generation(generation);
+                        if self.collaboration.crdt.apply_update(&bytes).is_ok() {
+                            if let Some(page) = self.workspace.page(&page_id).cloned() {
+                                self.collaboration.crdt.baseline_page(&page);
+                            }
+                            self.project_crdt_page();
+                        }
                     }
                 }
                 ServerMessage::Awareness { members } => {

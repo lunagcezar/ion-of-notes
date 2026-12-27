@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-27)
 
-- **Specs:** `spec-001` .. `spec-562` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-563` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -109,7 +109,10 @@ toolchain, release evidence and spec history stay here.
   PostgreSQL page-marker deltas for alternating-node projections, baseline-aware
   COPY reuse of unchanged block JSON, in-place CRDT generation updates without
   history copy, and rerun small/typical/large clustered and amplification
-  matrices. Current schema is v16.
+  matrices. Specs 561-563 close the explicit fallback paths: SQLite
+  page-marker deltas, content-aware baseline reuse for reparsed blocks, and
+  CRDT checkpoint generations with stale-client resets and update rejection.
+  Current schema is v16.
   Specs 347-455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
@@ -187,9 +190,10 @@ toolchain, release evidence and spec history stay here.
   recovery and scoped-write fixes, and the seventeenth-review schema v15/v16
   renewal identity, durable/deferred cleanup, periodic maintenance budgets,
   outside-mutex worker coordination, split deadline checks, gate diagnostics,
-  page-delta projection loading, baseline COPY block reuse, in-place CRDT
-  generation updates and server-lock measurement with PostgreSQL
-  regression/benchmark tests (specs 475-560). Current schema v16 is PostgreSQL
+  page-delta projection loading for PostgreSQL and SQLite, content-aware
+  baseline COPY block reuse, in-place CRDT updates with checkpoint
+  generation/reset protocol and server-lock measurement with PostgreSQL
+  regression/benchmark tests (specs 475-563). Current schema v16 is PostgreSQL
   integration and Docker rolling rehearsal verified. See [multi-node operations](multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
   ordered background catalog and workspace operations, delayed/stopped-worker
@@ -335,6 +339,9 @@ specs 555-558 (outside-mutex worker coordination, schema v16 durable deferred
 cleanup, periodic resumable background maintenance and schema 6→16 Docker
 rolling rehearsal), followed by specs 559-560 closing alternating-node
 projection deltas, full-scope baseline COPY serialization reuse, in-place CRDT
-generation updates and larger benchmark reruns. Explicit residuals remain in
+generation updates and larger benchmark reruns, and specs 561-563 closing the
+SQLite page-marker, reparsed-block baseline and CRDT checkpoint/reset fallback
+paths. Explicit residuals remain in
 [current open findings](review-response.md#current-open-findings): physical
-Android device checks and documented adapter/marker and new-payload fallbacks.
+Android device checks and documented opt-out-adapter/truly-new-block
+boundaries.

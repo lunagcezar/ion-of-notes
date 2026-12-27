@@ -11,6 +11,7 @@ use crate::model::DataSource;
 use crate::model::{Block, Page, PageProperty, ParentDto, Workspace};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
@@ -47,10 +48,44 @@ struct StoredDoc {
     generation: bool,
 }
 
+/// Result of a CRDT sync including the checkpoint generation that must be
+/// echoed on later syncs so stale clients can be told to reset (spec 563).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrdtSyncOutcome {
+    pub update: Vec<u8>,
+    pub state_vector: Vec<u8>,
+    pub generation: u64,
+    pub reset_required: bool,
+}
+
+/// Result of applying one CRDT update, including checkpoint generation state
+/// so the caller can reset its local document if the server compacted it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrdtUpdateOutcome {
+    pub update: Vec<u8>,
+    pub generation: u64,
+    pub reset_required: bool,
+}
+
+const CRDT_META_ROOT: &str = "ion_meta";
+const CRDT_GENERATION_KEY: &str = "generation";
+const CRDT_CHECKPOINT_OPS_KEY: &str = "checkpoint_ops";
+const DEFAULT_CHECKPOINT_HISTORY_OPS: usize = 4_096;
+
 /// In-memory CRDT documents keyed by page id.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct CrdtStore {
     docs: Arc<Mutex<BTreeMap<String, StoredDoc>>>,
+    checkpoint_history_ops: Arc<AtomicUsize>,
+}
+
+impl Default for CrdtStore {
+    fn default() -> Self {
+        Self {
+            docs: Arc::new(Mutex::new(BTreeMap::new())),
+            checkpoint_history_ops: Arc::new(AtomicUsize::new(DEFAULT_CHECKPOINT_HISTORY_OPS)),
+        }
+    }
 }
 
 /// One prepared history-preserving generation document and the update that
@@ -59,6 +94,8 @@ pub(super) struct PreparedReseed {
     pub(super) page_id: String,
     pub(super) doc: Doc,
     pub(super) update: Vec<u8>,
+    pub(super) reset: bool,
+    pub(super) generation: u64,
     preserve_history: bool,
 }
 
@@ -67,6 +104,22 @@ pub(super) struct PreparedReseed {
 pub(super) struct CrdtReseedPlan {
     pub(super) docs: Vec<PreparedReseed>,
     pub(super) resets: Vec<String>,
+}
+
+impl CrdtReseedPlan {
+    pub(super) fn checkpoint_notices(&self) -> Vec<(String, Vec<u8>, u64)> {
+        self.docs
+            .iter()
+            .filter(|prepared| prepared.reset)
+            .map(|prepared| {
+                (
+                    prepared.page_id.clone(),
+                    prepared.update.clone(),
+                    prepared.generation,
+                )
+            })
+            .collect()
+    }
 }
 
 impl PreparedReseed {
@@ -80,9 +133,29 @@ impl CrdtStore {
         Self::default()
     }
 
+    /// Set the retained-history operation budget before a checkpoint is
+    /// installed when the next mutation or authoritative replacement runs.
+    pub fn set_checkpoint_history_ops(&self, operations: usize) {
+        self.checkpoint_history_ops
+            .store(operations, Ordering::Relaxed);
+    }
+
+    /// Current retained-history operation budget.
+    pub fn checkpoint_history_ops(&self) -> usize {
+        self.checkpoint_history_ops.load(Ordering::Relaxed)
+    }
+
     /// Whether a CRDT document is already seeded for this page.
     pub fn contains_page(&self, page_id: &str) -> bool {
         self.docs.lock_or_log().contains_key(page_id)
+    }
+
+    /// Current checkpoint generation for a page, if it is seeded.
+    pub fn generation(&self, page_id: &str) -> Option<u64> {
+        self.docs
+            .lock_or_log()
+            .get(page_id)
+            .map(|stored| document_generation(&stored.doc))
     }
 
     /// Create the CRDT document from the current page snapshot if needed.
@@ -95,18 +168,7 @@ impl CrdtStore {
             .page(page_id)
             .ok_or_else(|| format!("page not found: {page_id}"))?;
         let doc = Doc::with_client_id(lazy_seed_client_id(page_id, workspace.version, page));
-        let title = doc.get_or_insert_text("title");
-        let texts = crate::crdt_text::collect_text_snapshots(&doc, &page.blocks);
-        {
-            let mut txn = doc.transact_mut();
-            title.insert(&mut txn, 0, &page.title);
-            for (_, text, value) in texts {
-                if !value.is_empty() {
-                    text.insert(&mut txn, 0, &value);
-                }
-            }
-        }
-        seed_page_objects(&doc, page, workspace)?;
+        seed_document_snapshot(&doc, page, workspace)?;
         docs.insert(
             page_id.to_string(),
             StoredDoc {
@@ -125,22 +187,61 @@ impl CrdtStore {
         page_id: &str,
         state_vector: Option<&[u8]>,
     ) -> Result<(Vec<u8>, Vec<u8>), String> {
+        self.sync_with_generation(workspace, page_id, state_vector, None)
+            .map(|outcome| (outcome.update, outcome.state_vector))
+    }
+
+    /// Return a sync outcome carrying the checkpoint generation and whether
+    /// the caller must discard its previous document before applying the full
+    /// snapshot update.
+    pub fn sync_with_generation(
+        &self,
+        workspace: &Workspace,
+        page_id: &str,
+        state_vector: Option<&[u8]>,
+        known_generation: Option<u64>,
+    ) -> Result<CrdtSyncOutcome, String> {
         self.ensure_page(workspace, page_id)?;
         let mut docs = self.docs.lock_or_log();
         let stored = docs
             .get_mut(page_id)
             .ok_or_else(|| format!("page not found: {page_id}"))?;
         stored.preserve_history = true;
-        let txn = stored.doc.transact();
-        let update = match state_vector {
-            Some(bytes) => {
-                let state_vector =
-                    StateVector::decode_v1(bytes).map_err(|error| error.to_string())?;
-                txn.encode_diff_v1(&state_vector)
-            }
-            None => txn.encode_diff_v1(&StateVector::default()),
+        let generation = document_generation(&stored.doc);
+        let reset_required = match known_generation {
+            Some(known) => known != generation,
+            None => generation > 0 && state_vector.is_some(),
         };
-        Ok((update, txn.state_vector().encode_v1()))
+        let txn = stored.doc.transact();
+        let update = if reset_required {
+            txn.encode_diff_v1(&StateVector::default())
+        } else {
+            match state_vector {
+                Some(bytes) => {
+                    let state_vector =
+                        StateVector::decode_v1(bytes).map_err(|error| error.to_string())?;
+                    txn.encode_diff_v1(&state_vector)
+                }
+                None => txn.encode_diff_v1(&StateVector::default()),
+            }
+        };
+        Ok(CrdtSyncOutcome {
+            update,
+            state_vector: txn.state_vector().encode_v1(),
+            generation,
+            reset_required,
+        })
+    }
+
+    /// Whether the document has accumulated more retained history operations
+    /// than the configured checkpoint budget.
+    pub(super) fn checkpoint_needed(&self, page_id: &str) -> bool {
+        let docs = self.docs.lock_or_log();
+        let Some(stored) = docs.get(page_id) else {
+            return false;
+        };
+        let limit = u64::try_from(self.checkpoint_history_ops()).unwrap_or(u64::MAX);
+        history_operations(&stored.doc) > limit
     }
 
     /// Apply one update and return the same update for broadcasting.
@@ -203,6 +304,7 @@ impl CrdtStore {
         docs: &mut BTreeMap<String, StoredDoc>,
         workspace: &Workspace,
         page_id: &str,
+        checkpoint_ops: u64,
     ) -> Result<Option<PreparedReseed>, String> {
         let Some(page) = workspace.page(page_id) else {
             return Ok(None);
@@ -210,7 +312,9 @@ impl CrdtStore {
         let Some(old) = docs.get(page_id) else {
             return Ok(None);
         };
-        if !old.preserve_history || old.generation {
+        let was_preserved = old.preserve_history;
+        let was_generation = old.generation;
+        let mut prepared = if !was_preserved || was_generation {
             // No client or persisted state has ever observed this local seed,
             // or the document is already a generation: apply the delta in
             // place under its existing client id and monotonic clock instead
@@ -228,25 +332,68 @@ impl CrdtStore {
                 let txn = old_stored.doc.transact();
                 txn.encode_diff_v1(&old_state)
             };
-            return Ok(Some(PreparedReseed {
+            let generation = document_generation(&old_stored.doc);
+            PreparedReseed {
                 page_id: page_id.to_string(),
                 doc: old_stored.doc,
                 update,
+                reset: false,
+                generation,
                 preserve_history: true,
-            }));
+            }
+        } else {
+            // A lazily seeded document that a client has already synchronized
+            // moves to a fresh history-preserving generation client id once.
+            let new_doc = build_generation_doc(&old.doc, workspace, page_id)?
+                .ok_or_else(|| format!("page not found: {page_id}"))?;
+            replace_page_snapshot(&new_doc, page, workspace)?;
+            let update = generation_update(&old.doc, &new_doc);
+            let generation = document_generation(&new_doc);
+            PreparedReseed {
+                page_id: page_id.to_string(),
+                doc: new_doc,
+                update,
+                reset: false,
+                generation,
+                preserve_history: true,
+            }
+        };
+        if history_operations(&prepared.doc) > checkpoint_ops {
+            match build_checkpoint_prepared(page_id, &prepared.doc, page, workspace) {
+                Ok(checkpoint) => prepared = checkpoint,
+                Err(error) => {
+                    if !was_preserved || was_generation {
+                        docs.insert(
+                            page_id.to_string(),
+                            StoredDoc {
+                                doc: prepared.doc,
+                                preserve_history: was_preserved,
+                                generation: was_generation,
+                            },
+                        );
+                    }
+                    return Err(error);
+                }
+            }
         }
-        // A lazily seeded document that a client has already synchronized
-        // moves to a fresh history-preserving generation client id once.
-        let new_doc = build_generation_doc(&old.doc, workspace, page_id)?
-            .ok_or_else(|| format!("page not found: {page_id}"))?;
-        replace_page_snapshot(&new_doc, page, workspace)?;
-        let update = generation_update(&old.doc, &new_doc);
-        Ok(Some(PreparedReseed {
-            page_id: page_id.to_string(),
-            doc: new_doc,
-            update,
-            preserve_history: true,
-        }))
+        Ok(Some(prepared))
+    }
+
+    /// Plan a fresh compact checkpoint document for the current authoritative
+    /// page without replacing the active document until persistence commits.
+    pub(super) fn plan_checkpoint_page(
+        &self,
+        workspace: &Workspace,
+        page_id: &str,
+    ) -> Result<Option<PreparedReseed>, String> {
+        let docs = self.docs.lock_or_log();
+        let Some(old) = docs.get(page_id) else {
+            return Ok(None);
+        };
+        let Some(page) = workspace.page(page_id) else {
+            return Ok(None);
+        };
+        build_checkpoint_prepared(page_id, &old.doc, page, workspace).map(Some)
     }
 
     /// Plan one page's history-preserving generation document for a new
@@ -266,7 +413,8 @@ impl CrdtStore {
                 resets: vec![page_id.to_string()],
             });
         }
-        let prepared = Self::prepare_reseed_entry(&mut docs, workspace, page_id)?;
+        let checkpoint_ops = u64::try_from(self.checkpoint_history_ops()).unwrap_or(u64::MAX);
+        let prepared = Self::prepare_reseed_entry(&mut docs, workspace, page_id, checkpoint_ops)?;
         Ok(CrdtReseedPlan {
             docs: prepared.into_iter().collect(),
             resets: Vec::new(),
@@ -277,13 +425,16 @@ impl CrdtStore {
     pub(super) fn plan_reseed_all(&self, workspace: &Workspace) -> Result<CrdtReseedPlan, String> {
         let mut docs = self.docs.lock_or_log();
         let ids: Vec<String> = docs.keys().cloned().collect();
+        let checkpoint_ops = u64::try_from(self.checkpoint_history_ops()).unwrap_or(u64::MAX);
         let mut plan = CrdtReseedPlan::default();
         for page_id in ids {
             if workspace.page(&page_id).is_none() {
                 plan.resets.push(page_id);
                 continue;
             }
-            if let Some(prepared) = Self::prepare_reseed_entry(&mut docs, workspace, &page_id)? {
+            if let Some(prepared) =
+                Self::prepare_reseed_entry(&mut docs, workspace, &page_id, checkpoint_ops)?
+            {
                 plan.docs.push(prepared);
             }
         }
@@ -389,6 +540,119 @@ impl CrdtStore {
     pub fn reset_all(&self) {
         self.docs.lock_or_log().clear();
     }
+}
+
+/// Seed one document with the current page snapshot (title, block text,
+/// structure, properties and rows).
+fn seed_document_snapshot(doc: &Doc, page: &Page, workspace: &Workspace) -> Result<(), String> {
+    let title = doc.get_or_insert_text("title");
+    let texts = crate::crdt_text::collect_text_snapshots(doc, &page.blocks);
+    {
+        let mut txn = doc.transact_mut();
+        title.insert(&mut txn, 0, &page.title);
+        for (_, text, value) in texts {
+            if !value.is_empty() {
+                text.insert(&mut txn, 0, &value);
+            }
+        }
+    }
+    seed_page_objects(doc, page, workspace)
+}
+
+fn document_meta_value(doc: &Doc, key: &str) -> Option<String> {
+    // Root types are client-local declarations; materialize the metadata map
+    // before reading so a decoded checkpoint resolves its typed root (spec 563).
+    let meta = doc.get_or_insert_map(CRDT_META_ROOT);
+    let txn = doc.transact();
+    meta.get(&txn, key).map(|value| value.to_string(&txn))
+}
+
+fn document_generation(doc: &Doc) -> u64 {
+    document_meta_value(doc, CRDT_GENERATION_KEY)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
+}
+
+fn document_checkpoint_ops(doc: &Doc) -> u64 {
+    document_meta_value(doc, CRDT_CHECKPOINT_OPS_KEY)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
+}
+
+fn document_operation_count(doc: &Doc) -> u64 {
+    let txn = doc.transact();
+    txn.state_vector()
+        .iter()
+        .map(|(_, clock)| u64::from(*clock))
+        .sum()
+}
+
+/// Operations added after the last checkpoint baseline.
+fn history_operations(doc: &Doc) -> u64 {
+    document_operation_count(doc).saturating_sub(document_checkpoint_ops(doc))
+}
+
+/// Build a compact fresh checkpoint document from the current page snapshot.
+/// The metadata root records both the new generation and the operation count
+/// baseline so repeated updates compact only after the retained-history budget
+/// is exceeded again.
+fn build_checkpoint_doc(
+    workspace: &Workspace,
+    page_id: &str,
+    page: &Page,
+    generation: u64,
+    old_fingerprint: &[u8],
+) -> Result<Doc, String> {
+    let client_id = seed_client_id_with_domain(
+        b"ion-of-notes-crdt-checkpoint:",
+        page_id,
+        workspace.version,
+        page,
+        old_fingerprint,
+    );
+    let doc = Doc::with_client_id(client_id);
+    seed_document_snapshot(&doc, page, workspace)?;
+    let meta = doc.get_or_insert_map(CRDT_META_ROOT);
+    {
+        let mut txn = doc.transact_mut();
+        meta.insert(&mut txn, CRDT_GENERATION_KEY, generation.to_string());
+    }
+    {
+        let mut txn = doc.transact_mut();
+        meta.insert(&mut txn, CRDT_CHECKPOINT_OPS_KEY, "0");
+    }
+    // The second write is itself one operation; recording total + 1 makes the
+    // stored baseline equal the operation count after this transaction.
+    let total = document_operation_count(&doc);
+    {
+        let mut txn = doc.transact_mut();
+        meta.insert(
+            &mut txn,
+            CRDT_CHECKPOINT_OPS_KEY,
+            total.saturating_add(1).to_string(),
+        );
+    }
+    Ok(doc)
+}
+
+fn build_checkpoint_prepared(
+    page_id: &str,
+    old: &Doc,
+    page: &Page,
+    workspace: &Workspace,
+) -> Result<PreparedReseed, String> {
+    let generation = document_generation(old).saturating_add(1);
+    let fingerprint = document_fingerprint(old);
+    let doc = build_checkpoint_doc(workspace, page_id, page, generation, &fingerprint)?;
+    let update = encode_document_state(&doc);
+    Ok(PreparedReseed {
+        page_id: page_id.to_string(),
+        doc,
+        update,
+        reset: true,
+        generation,
+        preserve_history: true,
+    })
 }
 
 /// Encode a complete Yrs document state (all operations/history) for durable
@@ -604,6 +868,7 @@ fn document_fingerprint(doc: &Doc) -> Vec<u8> {
     let txn = doc.transact();
     let mut roots: Vec<(String, String)> = txn
         .root_refs()
+        .filter(|(name, _)| *name != CRDT_META_ROOT)
         .map(|(name, out)| {
             let value = match out {
                 yrs::Out::YText(text) => format!("text:{}", text.get_string(&txn)),

@@ -202,6 +202,7 @@ async fn websocket_crdt_sync_and_update_converge() {
             serde_json::to_string(&ClientMessage::CrdtSync {
                 page_id: page_id.to_string(),
                 state_vector: None,
+                generation: None,
             })
             .unwrap()
             .into(),
@@ -225,6 +226,7 @@ async fn websocket_crdt_sync_and_update_converge() {
             serde_json::to_string(&ClientMessage::CrdtUpdate {
                 page_id: page_id.to_string(),
                 update: BASE64.encode(&update),
+                generation: None,
             })
             .unwrap()
             .into(),
@@ -601,6 +603,174 @@ fn repeated_authoritative_replacements_do_not_reencode_unchanged_page_content() 
         lengths.last().copied().unwrap() < initial_len + 8_192,
         "unchanged page content was re-encoded into CRDT history: {lengths:?}"
     );
+}
+
+#[test]
+fn checkpoint_generation_resets_stale_clients_and_converges() {
+    use ion_of_notes::server::{ApiRequest, OWNER_TOKEN};
+
+    let mut server = WorkspaceServer::new(Workspace::seed("crdt-checkpoint"));
+    let (page_id, block_id) = page_and_block(&server);
+    let initial = server
+        .crdt_sync_with_generation(&page_id, None, None)
+        .expect("initial sync");
+    assert_eq!(initial.generation, 0);
+    assert!(!initial.reset_required);
+    let stale_client = Doc::new();
+    apply(&stale_client, &initial.update);
+    let stale_edit = edit(&stale_client, &block_id, 0, "Stale ");
+
+    server.set_crdt_checkpoint_history_ops(0);
+    let mut page = server.workspace.page(&page_id).unwrap().clone();
+    page.title = "Checkpoint title".into();
+    page.blocks[0].text = "Checkpoint body".into();
+    let response = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            format!("/api/pages/{page_id}"),
+            Some(serde_json::to_string(&page).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+
+    let stale = server
+        .crdt_sync_with_generation(
+            &page_id,
+            Some(&initial.state_vector),
+            Some(initial.generation),
+        )
+        .expect("stale sync");
+    assert!(stale.reset_required);
+    assert!(stale.generation > initial.generation);
+    let reset_client = Doc::new();
+    apply(&reset_client, &stale.update);
+    assert_eq!(
+        reset_client
+            .get_or_insert_text("title")
+            .get_string(&reset_client.transact()),
+        "Checkpoint title"
+    );
+    assert_eq!(
+        reset_client
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&reset_client.transact()),
+        "Checkpoint body"
+    );
+
+    let current = server
+        .crdt_sync_with_generation(&page_id, Some(&stale.state_vector), Some(stale.generation))
+        .expect("current sync");
+    assert!(!current.reset_required);
+    assert_eq!(current.generation, stale.generation);
+    apply(&reset_client, &current.update);
+    assert_eq!(
+        reset_client
+            .get_or_insert_text("title")
+            .get_string(&reset_client.transact()),
+        "Checkpoint title"
+    );
+    assert_eq!(
+        reset_client
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&reset_client.transact()),
+        "Checkpoint body"
+    );
+
+    let legacy = server
+        .crdt_sync_with_generation(&page_id, Some(&initial.state_vector), None)
+        .expect("legacy stale sync");
+    assert!(legacy.reset_required);
+
+    let rejected = server
+        .apply_crdt_update_with_generation(&page_id, &stale_edit, "m-owner", Some(0))
+        .expect_err("stale-generation update must be rejected");
+    assert!(rejected.contains("generation changed"));
+    assert_eq!(
+        server.workspace.page(&page_id).unwrap().blocks[0].text,
+        "Checkpoint body"
+    );
+
+    server.set_crdt_checkpoint_history_ops(usize::MAX);
+    let update = edit(&reset_client, &block_id, 0, "Next ");
+    server
+        .apply_crdt_update(&page_id, &update, "m-owner")
+        .expect("apply after checkpoint");
+    assert_eq!(
+        server.workspace.page(&page_id).unwrap().blocks[0].text,
+        "Next Checkpoint body"
+    );
+    assert_eq!(
+        reset_client
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&reset_client.transact()),
+        "Next Checkpoint body"
+    );
+    let updated = server
+        .crdt_sync_with_generation(&page_id, Some(&stale.state_vector), Some(stale.generation))
+        .expect("sync after checkpoint edit");
+    assert!(!updated.reset_required);
+    apply(&reset_client, &updated.update);
+    assert_eq!(
+        reset_client
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&reset_client.transact()),
+        "Next Checkpoint body"
+    );
+}
+
+#[test]
+fn checkpoint_compacts_client_edits_and_publishes_reset() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64;
+
+    let mut server = WorkspaceServer::new(Workspace::seed("crdt-checkpoint-edit"));
+    let (page_id, block_id) = page_and_block(&server);
+    let initial = server
+        .crdt_sync_with_generation(&page_id, None, None)
+        .expect("initial sync");
+    let client = Doc::new();
+    apply(&client, &initial.update);
+    let initial_text = client
+        .get_or_insert_text(format!("block:{block_id}"))
+        .get_string(&client.transact());
+    let mut notifications = server.realtime().subscribe();
+    server.set_crdt_checkpoint_history_ops(0);
+    let update = edit(&client, &block_id, 0, "Live ");
+    let returned = server
+        .apply_crdt_update(&page_id, &update, "m-owner")
+        .expect("apply edit");
+    let message = notifications
+        .try_recv()
+        .expect("checkpoint reset broadcast");
+    let ServerMessage::CrdtReset {
+        page_id: reset_page,
+        update: encoded,
+        generation,
+    } = message
+    else {
+        panic!("expected CrdtReset, got {message:?}");
+    };
+    assert_eq!(reset_page, page_id);
+    assert!(generation > initial.generation);
+    let bytes = BASE64.decode(encoded).expect("reset update");
+    assert_eq!(
+        bytes, returned,
+        "returned update must be the full checkpoint snapshot"
+    );
+    let reset = Doc::new();
+    apply(&reset, &bytes);
+    assert_eq!(
+        reset
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&reset.transact()),
+        format!("Live {initial_text}")
+    );
+    let stale = server
+        .crdt_sync_with_generation(&page_id, Some(&initial.state_vector), Some(0))
+        .expect("stale sync");
+    assert!(stale.reset_required);
+    assert_eq!(stale.generation, generation);
 }
 
 #[test]

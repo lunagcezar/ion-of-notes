@@ -218,6 +218,7 @@ async fn websocket_session(
                         Ok(ClientMessage::CrdtSync {
                             page_id,
                             state_vector,
+                            generation,
                         }) => {
                             if !handle_crdt_sync(
                                 &mut socket,
@@ -225,13 +226,18 @@ async fn websocket_session(
                                 &connection,
                                 page_id,
                                 state_vector,
+                                generation,
                             )
                             .await
                             {
                                 break;
                             }
                         }
-                        Ok(ClientMessage::CrdtUpdate { page_id, update }) => {
+                        Ok(ClientMessage::CrdtUpdate {
+                            page_id,
+                            update,
+                            generation,
+                        }) => {
                             if !handle_crdt_update(
                                 &mut socket,
                                 &server,
@@ -239,6 +245,7 @@ async fn websocket_session(
                                 &connection,
                                 page_id,
                                 update,
+                                generation,
                             )
                             .await
                             {
@@ -344,6 +351,7 @@ async fn handle_crdt_sync(
     connection: &Connection,
     page_id: String,
     state_vector: Option<String>,
+    generation: Option<u64>,
 ) -> bool {
     let state_vector = match state_vector {
         Some(value) => match BASE64.decode(value) {
@@ -360,20 +368,27 @@ async fn handle_crdt_sync(
         tokio::task::spawn_blocking(move || {
             let mut guard = server.lock_or_log();
             guard
-                .cluster_crdt_sync_authorized(&connection, &page_id, state_vector.as_deref())
+                .cluster_crdt_sync_authorized_with_generation(
+                    &connection,
+                    &page_id,
+                    state_vector.as_deref(),
+                    generation,
+                )
                 .map_err(|error| error.to_string())
         })
         .await
         .unwrap_or_else(|_| Err("crdt sync task failed".to_string()))
     };
     match result {
-        Ok((update, vector)) => {
+        Ok(outcome) => {
             send_json(
                 socket,
                 &ServerMessage::CrdtSync {
                     page_id,
-                    update: BASE64.encode(update),
-                    state_vector: BASE64.encode(vector),
+                    update: BASE64.encode(outcome.update),
+                    state_vector: BASE64.encode(outcome.state_vector),
+                    generation: outcome.generation,
+                    reset_required: outcome.reset_required,
                 },
             )
             .await
@@ -389,6 +404,7 @@ async fn handle_crdt_update(
     connection: &Connection,
     page_id: String,
     update: String,
+    generation: Option<u64>,
 ) -> bool {
     let update = match BASE64.decode(update) {
         Ok(bytes) => bytes,
@@ -402,11 +418,12 @@ async fn handle_crdt_update(
         tokio::task::spawn_blocking(move || {
             let mut guard = server.lock_or_log();
             guard
-                .cluster_apply_crdt_update_authorized(
+                .cluster_apply_crdt_update_authorized_with_generation(
                     &connection,
                     &page_id,
                     &update,
                     &connection.member_id,
+                    generation,
                 )
                 .map_err(|error| error.to_string())
         })
@@ -414,8 +431,10 @@ async fn handle_crdt_update(
         .unwrap_or_else(|_| Err("crdt update task failed".to_string()))
     };
     match result {
-        Ok(merged) => {
-            hub.publish_crdt_update(&page_id, &merged);
+        Ok(outcome) => {
+            if !outcome.reset_required {
+                hub.publish_crdt_update(&page_id, &outcome.update);
+            }
             true
         }
         Err(error) => send_error(socket, "crdt_error", error).await,
@@ -445,9 +464,9 @@ async fn message_visible(
                 .then_some(message);
             }
             ServerMessage::Change { change } => Some(change.page_id.as_str()),
-            ServerMessage::CrdtUpdate { page_id, .. } | ServerMessage::CrdtSync { page_id, .. } => {
-                Some(page_id.as_str())
-            }
+            ServerMessage::CrdtUpdate { page_id, .. }
+            | ServerMessage::CrdtSync { page_id, .. }
+            | ServerMessage::CrdtReset { page_id, .. } => Some(page_id.as_str()),
             ServerMessage::Awareness { .. } => {
                 let guard = shared.lock_or_log();
                 let ServerMessage::Awareness { members } = message else {

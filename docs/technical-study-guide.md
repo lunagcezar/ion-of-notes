@@ -1407,22 +1407,25 @@ added pages with their block trees, removed page ids and collaboration only if
 its marker changed. `WorkspaceServer` applies the delta atomically, updates its
 persisted-workspace baseline and marker cache, and invalidates markers for
 locally written page scopes so the next peer switch reloads only that page.
-Adapters without page markers or inconsistent deltas fall back to one coherent
-snapshot. Compare specs 559-560 and `src/server/cluster.rs`.
+SQLite computes equivalent transaction-local content markers and selective page
+deltas. Shipped PostgreSQL and SQLite adapters both implement markers; custom
+adapters that opt out of marker methods or return inconsistent deltas fall back
+to one coherent snapshot. Compare specs 559-561 and `src/server/cluster.rs`.
 
 ### 22.2 Baseline-aware full-snapshot COPY staging
 
 Blocks are copy-on-write `Arc` payloads. On a full-snapshot write the server
 passes the last persisted workspace as a baseline; PostgreSQL stages `NULL`
-JSON for blocks that share the baseline payload (`Block::shares_payload`) and
-joins the existing `workspace_blocks` row to reuse its bytes while still
-updating moved parent/page/position columns. Changed or newly parsed blocks
-serialize normally. This removes repeated JSON serialization of unchanged
-blocks from the explicit full-scope path without weakening server-side diffing.
-Compare `write_all_pages_with_baseline`, `persist_cluster_documents_fenced_scoped_baseline`
-and the large amplification rerun.
+JSON for blocks whose stored content matches the baseline block
+(`Block::shares_payload` fast path plus `Block::same_stored_payload`, ignoring
+children stored in separate rows) and joins the existing `workspace_blocks`
+row to reuse its bytes while still updating moved parent/page/position columns.
+Changed or genuinely new blocks serialize normally; a reparsed workspace with
+new `Arc` payloads still reuses equal stored rows. Compare
+`write_all_pages_with_baseline`, `persist_cluster_documents_fenced_scoped_baseline`
+and the large amplification rerun (specs 559, 562).
 
-### 22.3 In-place CRDT generation updates and bounded retained history
+### 22.3 In-place CRDT generation updates and checkpoint reset protocol
 
 Each stored CRDT document records whether any client or persisted state has
 observed it (`preserve_history`) and whether it is already a generation
@@ -1432,10 +1435,17 @@ clocks, eliminating the full Yrs history encode/decode copy. A lazily seeded
 document that a client already synchronized moves once to a fresh generation
 client id so stale clients converge without duplicate baseline items. Changes
 are delta-only; repeated replacements keep allocation/state growth bounded by
-actual edits rather than complete history copies. Compare `CrdtStore`,
-`prepare_reseed_entry`, the CRDT convergence suite and the generation matrix.
+actual edits rather than complete history copies. When retained operations since
+the last checkpoint exceed the configured budget (default 4,096), a fresh
+compact checkpoint is built deterministically with an incremented metadata
+generation and baseline; detailed sync/update outcomes carry
+`generation`/`reset_required`, stale-generation updates are rejected, and
+`CrdtReset` broadcasts make connected/peer clients discard retired documents
+before applying the full snapshot. Compare `CrdtStore`,
+`build_checkpoint_doc`, the CRDT convergence/checkpoint suite and cluster
+propagation regression (specs 559, 563).
 
-### 22.4 Larger benchmark evidence and remaining protocol boundaries
+### 22.4 Larger benchmark evidence and remaining boundaries
 
 The rerun clustered matrix separates warm reads, cold loads, peer-invalidated
 delta reads, mandatory recovery full loads, sequential writes, alternating
@@ -1443,10 +1453,11 @@ writes and incremental/full-state CRDT updates, asserting zero delta/full-load
 mismatches. The amplification matrix demonstrates the large full replacement
 with baseline reuse, while CRDT generation timing shows the in-place path.
 Exact diagnostic runs are recorded in `docs/performance-roadmap.md` section 21.
-Adapters without page markers retain coherent-snapshot fallback; explicitly
-parsed full workspaces serialize new blocks once; synced generation documents
-retain operations needed for stale-client convergence instead of an unsafe
-checkpoint that would require a client reset protocol. Compare specs 559-560.
+PostgreSQL and SQLite implement page-marker deltas (specs 559, 561); custom
+adapters that opt out keep coherent-snapshot fallback. Changed/new blocks still
+serialize once (spec 562), and stale-generation clients must reload the page
+snapshot rather than merging offline edits made against a retired generation
+(spec 563). Compare specs 559-563.
 
 ### Where to read and practice
 

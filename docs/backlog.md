@@ -29,15 +29,17 @@ server lock, and the Docker rolling migration rehearsal recorded schema 6→16 o
 2026-12-27 at commit `850af42` (`target/rolling-migration/summary.json`).
 
 Explicit residual scope is tracked in
-[current open findings](review-response.md#current-open-findings):
-alternating-node snapshot reload, full-scope COPY serialization,
-single-generation CRDT copy/history compaction, opt-in larger benchmark reruns
-and physical Android device/IME/accessibility checks requiring hardware.
-Production multi-node adapters, the two-container rehearsal and the recorded
-rolling migration (schema 6→16, 2026-12-27, commit `850af42`) passed (specs
-472-501, 538, 556-557; see the [multi-node guide](multi-node.md)). Proposed
-numbers from reviews are provisional. Check the
-[spec index](../spec/README.md) before allocating a number.
+[current open findings](review-response.md#current-open-findings): physical
+Android device/IME/accessibility checks requiring hardware and documented
+opt-out adapter/truly-new-block boundaries. Specs 559-563 added PostgreSQL and
+SQLite page-marker deltas, content-aware baseline COPY reuse for reparsed
+blocks, in-place CRDT updates with checkpoint generation reset/compaction
+protocol and larger benchmark reruns. Production multi-node adapters, the
+two-container rehearsal and the recorded rolling migration (schema 6→16,
+2026-12-27, commit `850af42`) passed (specs 472-501, 538, 556-557; see the
+[multi-node guide](multi-node.md)). Proposed numbers from reviews are
+provisional. Check the [spec index](../spec/README.md) before allocating a
+number.
 
 This file records work that is **planned but not started**. Each item becomes a
 numbered spec in `spec/` before implementation; the spec owns the Given/When/Then

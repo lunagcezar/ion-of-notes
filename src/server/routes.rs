@@ -76,6 +76,15 @@ impl CollabTransport for WorkspaceServer {
         WorkspaceServer::crdt_sync(self, page_id, state_vector)
     }
 
+    fn crdt_sync_detailed(
+        &mut self,
+        page_id: &str,
+        state_vector: Option<&[u8]>,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtSyncOutcome, String> {
+        WorkspaceServer::crdt_sync_with_generation(self, page_id, state_vector, generation)
+    }
+
     fn apply_crdt_update(
         &mut self,
         page_id: &str,
@@ -83,6 +92,16 @@ impl CollabTransport for WorkspaceServer {
         actor: &str,
     ) -> Result<Vec<u8>, String> {
         WorkspaceServer::apply_crdt_update(self, page_id, update, actor)
+    }
+
+    fn apply_crdt_update_detailed(
+        &mut self,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtUpdateOutcome, String> {
+        WorkspaceServer::apply_crdt_update_with_generation(self, page_id, update, actor, generation)
     }
 
     fn subscribe_realtime(

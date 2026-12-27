@@ -39,12 +39,18 @@ impl WorkspaceServer {
                 },
                 None => None,
             };
-            return match self.crdt_sync(&input.page_id, state_vector.as_deref()) {
-                Ok((update, state_vector)) => ok(json(
+            return match self.crdt_sync_with_generation(
+                &input.page_id,
+                state_vector.as_deref(),
+                input.generation,
+            ) {
+                Ok(outcome) => ok(json(
                     200,
                     Envelope::ok(CrdtSyncOutput {
-                        update: BASE64.encode(update),
-                        state_vector: BASE64.encode(state_vector),
+                        update: BASE64.encode(outcome.update),
+                        state_vector: BASE64.encode(outcome.state_vector),
+                        generation: outcome.generation,
+                        reset_required: outcome.reset_required,
                     }),
                 )),
                 Err(message) => fail(v2_error(
@@ -72,11 +78,18 @@ impl WorkspaceServer {
                 }
             };
             let actor = connection.member_id.clone();
-            return match self.apply_crdt_update(&input.page_id, &update, &actor) {
-                Ok(merged) => ok(json(
+            return match self.apply_crdt_update_with_generation(
+                &input.page_id,
+                &update,
+                &actor,
+                input.generation,
+            ) {
+                Ok(outcome) => ok(json(
                     200,
                     Envelope::ok(CrdtUpdateOutput {
-                        update: BASE64.encode(merged),
+                        update: BASE64.encode(outcome.update),
+                        generation: outcome.generation,
+                        reset_required: outcome.reset_required,
                     }),
                 )),
                 Err(message) => fail(v2_error(

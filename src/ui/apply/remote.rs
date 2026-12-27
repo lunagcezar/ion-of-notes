@@ -137,7 +137,13 @@ impl IonOfNotesApp {
             Ok(Some(update)) => update,
             _ => return false,
         };
-        if self.dispatch_crdt_update(page_id, String::new(), String::new(), update) {
+        if self.dispatch_crdt_update(
+            page_id,
+            String::new(),
+            String::new(),
+            update,
+            self.collaboration.crdt.generation(),
+        ) {
             self.last_committed = self.workspace.clone();
             self.pending_edits.flushed();
             true
@@ -188,6 +194,7 @@ impl IonOfNotesApp {
         block_id: String,
         text: String,
         update: Vec<u8>,
+        generation: u64,
     ) -> bool {
         let sent = {
             let Some(worker) = self.remote.worker.as_ref() else {
@@ -198,6 +205,7 @@ impl IonOfNotesApp {
                 block_id,
                 text,
                 update,
+                generation,
             })
         };
         if sent {
@@ -271,8 +279,19 @@ impl IonOfNotesApp {
                     return;
                 }
                 match result {
-                    Ok((update, _)) => {
-                        if self.collaboration.crdt.apply_update(&update).is_ok() {
+                    Ok(outcome) => {
+                        if outcome.reset_required
+                            || outcome.generation != self.collaboration.crdt.generation()
+                        {
+                            self.collaboration.crdt.open_empty(&page_id);
+                        }
+                        self.collaboration.crdt.set_generation(outcome.generation);
+                        if self
+                            .collaboration
+                            .crdt
+                            .apply_update(&outcome.update)
+                            .is_ok()
+                        {
                             if let Some(page) = self.workspace.page(&page_id).cloned() {
                                 self.collaboration.crdt.baseline_page(&page);
                             }
@@ -297,12 +316,34 @@ impl IonOfNotesApp {
                 self.remote.crdt_updates_in_flight =
                     self.remote.crdt_updates_in_flight.saturating_sub(1);
                 match result {
-                    Ok(_) => {
+                    Ok(outcome) => {
                         if let Some(page) = self.last_committed.page_mut(&page_id) {
                             set_block_text(&mut page.blocks, &block_id, &text);
                         }
+                        if outcome.reset_required
+                            || outcome.generation != self.collaboration.crdt.generation()
+                        {
+                            self.collaboration.crdt.open_empty(&page_id);
+                            self.collaboration.crdt.set_generation(outcome.generation);
+                            if self
+                                .collaboration
+                                .crdt
+                                .apply_update(&outcome.update)
+                                .is_ok()
+                            {
+                                if let Some(page) = self.workspace.page(&page_id).cloned() {
+                                    self.collaboration.crdt.baseline_page(&page);
+                                }
+                                self.project_crdt_page();
+                            }
+                        }
                     }
-                    Err(error) => self.report_save_error(&error),
+                    Err(error) => {
+                        if error.contains("generation changed") {
+                            self.dispatch_crdt_sync(page_id.clone());
+                        }
+                        self.report_save_error(&error);
+                    }
                 }
             }
             RemoteResult::CommentReceived(Ok(comment)) => self.insert_comment(comment),

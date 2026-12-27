@@ -12,6 +12,18 @@ impl<A: WorkspaceApi> Client<A> {
             .map_err(ClientError::Realtime)
     }
 
+    /// Sync a page with checkpoint generation metadata.
+    pub fn crdt_sync_detailed(
+        &mut self,
+        page_id: &str,
+        state_vector: Option<&[u8]>,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtSyncOutcome, ClientError> {
+        self.api
+            .crdt_sync_detailed(page_id, state_vector, generation)
+            .map_err(ClientError::Realtime)
+    }
+
     /// Apply a CRDT update through the in-process transport.
     pub fn apply_crdt_update(
         &mut self,
@@ -21,6 +33,19 @@ impl<A: WorkspaceApi> Client<A> {
     ) -> Result<Vec<u8>, ClientError> {
         self.api
             .apply_crdt_update(page_id, update, actor)
+            .map_err(ClientError::Realtime)
+    }
+
+    /// Apply a CRDT update with checkpoint generation metadata.
+    pub fn apply_crdt_update_detailed(
+        &mut self,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+        generation: Option<u64>,
+    ) -> Result<crate::server::crdt::CrdtUpdateOutcome, ClientError> {
+        self.api
+            .apply_crdt_update_detailed(page_id, update, actor, generation)
             .map_err(ClientError::Realtime)
     }
 

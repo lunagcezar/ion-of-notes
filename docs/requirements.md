@@ -678,16 +678,20 @@ capabilities) is implemented; the rest are planned.
   slices; deferred cleanup entries are durable in schema v16; and the recorded
   Docker rolling migration rehearsal passed schema 6→16 on 2026-12-27 at
   commit `850af42` (PostgreSQL 16.16, Redis 7.4.12, artifact
-  `target/rolling-migration/summary.json`). Performance follow-up specs 559-560
-  close the remaining tracked live residuals: PostgreSQL page-marker deltas
-  load only changed/removed pages and changed collaboration during alternating
-  node switches; baseline-aware full-scope COPY staging reuses existing block
-  JSON for unchanged copy-on-write payloads; CRDT generation documents update
-  in place without copying complete history (with bounded retained history);
-  and larger opt-in clustered/amplification/generation benchmark matrices are
-  rerun and recorded. Adapters without page markers retain coherent snapshot
-  fallback, newly parsed explicit full blocks serialize once, and physical
-  Android checks remain the hardware-dependent residual.
+  `target/rolling-migration/summary.json`). Specs 559-563 close the remaining
+  tracked live and fallback residuals: PostgreSQL page-marker deltas (spec
+  559) and SQLite page-marker deltas (spec 561) load only changed/removed pages
+  and changed collaboration during alternating node switches; baseline-aware
+  full-scope COPY staging reuses existing block JSON for unchanged copy-on-write
+  and reparsed equal blocks (specs 559, 562); CRDT generation documents update
+  in place without copying complete history, while compact checkpoints bound
+  retained history and reset stale clients through generation-aware sync/update
+  and `CrdtReset` broadcasts (specs 559, 563); and larger opt-in
+  clustered/amplification/generation benchmark matrices are rerun and recorded
+  (spec 560). All shipped document-store adapters implement page markers;
+  opt-out/custom adapters retain coherent snapshot fallback, genuinely changed
+  or new blocks serialize once, and physical Android checks remain the
+  hardware-dependent residual.
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server
