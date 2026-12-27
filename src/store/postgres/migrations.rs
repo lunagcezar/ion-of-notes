@@ -94,7 +94,7 @@ pub(super) fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 13i32;
+    let latest = 14i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -417,6 +417,21 @@ pub(super) fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
                     &"legacy cluster publication identity trigger",
                     &now_iso(),
                 ],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 14 {
+        transaction
+            .batch_execute(
+                "CREATE INDEX IF NOT EXISTS cluster_event_publications_retention
+                 ON cluster_event_publications (workspace_id, recorded_at_ms)",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[&14i32, &"publication identity retention index", &now_iso()],
             )
             .map_err(io::Error::other)?;
     }

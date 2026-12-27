@@ -660,7 +660,7 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
              DROP FUNCTION IF EXISTS cluster_event_publication_identity();
              ALTER TABLE cluster_content_objects DROP COLUMN IF EXISTS size_bytes;
              DROP TABLE IF EXISTS cluster_event_publications;
-             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10, 11, 12, 13)",
+             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10, 11, 12, 13, 14)",
         )
         .unwrap();
     client
@@ -677,7 +677,7 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     let identities: i64 = client
         .query_one(
             "SELECT COUNT(*) FROM information_schema.tables
@@ -2183,7 +2183,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .unwrap();
     client
         .execute(
-            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10, 11, 12, 13)",
+            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10, 11, 12, 13, 14)",
             &[],
         )
         .unwrap();
@@ -2217,7 +2217,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     let mapped: i64 = client
         .query_one(
             "SELECT seq FROM cluster_event_publications
@@ -3122,6 +3122,101 @@ fn postgres_publication_identity_retention_is_bounded_and_protects_pending() {
         .unwrap()
         .get(0);
     assert_eq!(remaining, 0);
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
+fn postgres_publication_retention_index_and_batched_prune_preserve_pending() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_publication_retention(Duration::from_millis(10));
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let workspace_id = "ws-retention-index";
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             SELECT $1, 'expired-' || series, series, 1
+             FROM generate_series(1, 1500) AS series",
+            &[&workspace_id],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             VALUES ($1, 'pending', 2000, 1)",
+            &[&workspace_id],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[
+                &workspace_id,
+                &"pending",
+                &serde_json::to_string(&access_event("node-a", "pending")).unwrap(),
+            ],
+        )
+        .unwrap();
+    let index_count: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM pg_indexes
+             WHERE indexname = 'cluster_event_publications_retention'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        index_count, 1,
+        "schema must provide the retention-oriented identity index"
+    );
+    // The cleanup lookup can use the retention index rather than scanning the
+    // workspace's full identity history.
+    client
+        .batch_execute("ANALYZE cluster_event_publications; SET enable_seqscan = off")
+        .unwrap();
+    let plan: String = client
+        .query(
+            "EXPLAIN (FORMAT TEXT)
+             SELECT publication_id FROM cluster_event_publications p
+             WHERE p.workspace_id = $1
+               AND p.recorded_at_ms < $2
+               AND NOT EXISTS (
+                   SELECT 1 FROM cluster_publications c
+                   WHERE c.workspace_id = p.workspace_id
+                     AND c.publication_id = p.publication_id
+               )",
+            &[&workspace_id, &2i64],
+        )
+        .unwrap()
+        .into_iter()
+        .map(|row| row.get::<_, String>(0))
+        .collect::<Vec<_>>()
+        .join("\n");
+    client.batch_execute("SET enable_seqscan = on").unwrap();
+    assert!(
+        plan.contains("cluster_event_publications_retention"),
+        "retention cleanup plan should use the composite index:\n{plan}"
+    );
+    let swept = adapters.prune_expired_publications(workspace_id).unwrap();
+    assert_eq!(swept, 1_500);
+    let remaining: Vec<String> = client
+        .query(
+            "SELECT publication_id FROM cluster_event_publications
+             WHERE workspace_id = $1 ORDER BY publication_id",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .into_iter()
+        .map(|row| row.get(0))
+        .collect();
+    assert_eq!(remaining, vec!["pending".to_string()]);
     client.batch_execute(TRUNCATE).unwrap();
 }
 

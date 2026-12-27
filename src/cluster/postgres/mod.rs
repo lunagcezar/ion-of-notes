@@ -23,6 +23,7 @@ const DEFAULT_EVENT_CAPACITY: usize = 512;
 const DEFAULT_LEASE_TTL_MS: u64 = 60_000;
 const DEFAULT_PUBLICATION_RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 const SUBSCRIBE_POLL: Duration = Duration::from_millis(50);
+const PUBLICATION_PRUNE_BATCH: i64 = 1_000;
 
 fn configured_lease_ttl_ms() -> u64 {
     std::env::var("ION_OF_NOTES_CLUSTER_LEASE_TTL_MS")
@@ -104,21 +105,33 @@ impl PostgresSharedAdapters {
         Self::advisory_lock(&mut transaction, workspace_id)?;
         let now_ms = db_now_ms(&mut transaction)?;
         let cutoff = now_ms.saturating_sub(self.publication_retention_ms);
-        let deleted = transaction
-            .execute(
-                "DELETE FROM cluster_event_publications p
-                 WHERE p.workspace_id = $1
-                   AND p.recorded_at_ms < $2
-                   AND NOT EXISTS (
-                       SELECT 1 FROM cluster_publications c
-                       WHERE c.workspace_id = p.workspace_id
-                         AND c.publication_id = p.publication_id
-                   )",
-                &[&workspace_id, &to_i64(cutoff)],
-            )
-            .map_err(io::Error::other)?;
+        let mut total = 0u64;
+        loop {
+            let deleted = transaction
+                .execute(
+                    "DELETE FROM cluster_event_publications p
+                     WHERE p.ctid IN (
+                         SELECT p2.ctid FROM cluster_event_publications p2
+                         WHERE p2.workspace_id = $1
+                           AND p2.recorded_at_ms < $2
+                           AND NOT EXISTS (
+                               SELECT 1 FROM cluster_publications c
+                               WHERE c.workspace_id = p2.workspace_id
+                                 AND c.publication_id = p2.publication_id
+                           )
+                         LIMIT $3
+                     )",
+                    &[&workspace_id, &to_i64(cutoff), &PUBLICATION_PRUNE_BATCH],
+                )
+                .map_err(io::Error::other)?;
+            let deleted = deleted as u64;
+            total = total.saturating_add(deleted);
+            if deleted < PUBLICATION_PRUNE_BATCH as u64 {
+                break;
+            }
+        }
         transaction.commit().map_err(io::Error::other)?;
-        Ok(deleted as u64)
+        Ok(total)
     }
 
     /// Proactively prune expired identities across all workspaces recorded in
