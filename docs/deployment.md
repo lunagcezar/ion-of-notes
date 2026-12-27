@@ -21,7 +21,7 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Implemented | Complete | Compose, Dockerfile, Caddy, `/health`, `/ready`, `/metrics`, SQLite backup/restore |
 | Integration verified | Complete | `tests/deployment.rs`, `tests/web.rs`, `tests/smoke.rs`, `scripts/smoke-server.ps1` |
 | Operationally verified | Backup/restore rehearsal complete | `scripts/smoke_backup_restore.py`, spec-383: fresh-volume restore recovered accounts and media after source removal |
-| Multi-node operation | Runtime/integration/operational verified; current schema v14; last recorded Docker rolling rehearsal schema 6→14 (2026-12-27, commit `df73755`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/review16-77547382/summary.json`) | Production PostgreSQL/Redis coordination adapters, shared content, container rehearsals (startup, cross-node auth/writes/CRDT/media, backup/restore, outages, same-version replacement) and the recorded 6→14 rolling migration (derived labels, legacy/late publication recovery, mixed-version content/CRDT, blocked-write rollback, old-image guard). Schema 12-14 timestamp default/repair, identity trigger, retention index, ownership-lifetime, projection-provenance and recovery-isolation changes are integration/contention verified and covered by the recorded Docker rehearsal. See [current open findings](review-response.md#current-open-findings) and [multi-node operations](multi-node.md) |
+| Multi-node operation | Runtime/integration/operational verified; current schema v15; last recorded Docker rolling rehearsal schema 6→14 (2026-12-27, commit `df73755`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/review16-77547382/summary.json`) | Production PostgreSQL/Redis coordination adapters, shared content, container rehearsals (startup, cross-node auth/writes/CRDT/media, backup/restore, outages, same-version replacement) and the recorded 6→14 rolling migration (derived labels, legacy/late publication recovery, mixed-version content/CRDT, blocked-write rollback, old-image guard). Schema 12-14 timestamp default/repair, identity trigger, retention index, ownership-lifetime, projection-provenance and recovery-isolation changes are integration/contention verified and covered by the recorded Docker rehearsal; schema v15 worker renewal operation identity, bounded/deferred cleanup and maintenance budgets are PostgreSQL integration/contention verified, with a schema 6→15 Docker rehearsal not yet recorded. See [current open findings](review-response.md#current-open-findings) and [multi-node operations](multi-node.md) |
 
 ## 1. Security posture
 
@@ -391,8 +391,10 @@ recorded schema 6→14 on 2026-12-27 at commit `df73755`, PostgreSQL 16.16,
 Redis 7.4.12, artifact `target/review16-77547382/summary.json`, with
 retained/late legacy publication recovery, mixed-version writes/media/CRDT,
 blocked old-schema write rollback and old-image guard). The script derives the
-current version from source (now schema 14); schema 12-14 migration shapes are
-integration verified and covered by the recorded Docker rehearsal.
+current version from source (now schema 15); schema 12-14 migration shapes are
+integration verified and covered by the recorded Docker rehearsal, and schema
+v15's additive worker renewal identity column is PostgreSQL integration
+verified with a schema 6→15 Docker rehearsal not yet recorded.
 
 ### Mixed-version compatibility and verification boundaries (spec 523)
 

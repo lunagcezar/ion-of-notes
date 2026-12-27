@@ -654,9 +654,27 @@ capabilities) is implemented; the rest are planned.
   isolation/recovery, bounded cleanup, post-commit deadline and equivalent
   benchmark fixes; the Docker rolling rehearsal recorded schema 6→14 on
   2026-12-27 (commit `df73755`, PostgreSQL 16.16, Redis 7.4.12, artifact
-  `target/review16-77547382/summary.json`). Residual limitations remain
-  (alternating-node snapshot reload, full-scope COPY serialization, CRDT
-  generation copy/compaction, physical Android checks).
+  `target/review16-77547382/summary.json`). Seventeenth-review work
+  (specs 539-554) adds worker renewal operation identity (schema v15
+  `renewal_revision`, claim/takeover reset and renewal increment, exact
+  job/owner/generation/renewal cleanup identity so stale compensation cannot
+  clear a newer successful renewal), a shared bounded ownership-cleanup
+  contract (50 ms pool / 10 ms lock / 25 ms statement budgets, classified
+  `CleanupOutcome`, observable `OwnershipCleanupMetrics`, primary error
+  preserved) for worker cleanup and workspace release, and a bounded
+  token-specific deferred workspace-cleanup queue with public retry and
+  pending/recovered metrics plus lease-TTL fallback. Publication maintenance
+  now discovers eligible workspaces through deterministic keyset pages with
+  resumable progress and independent row, workspace, batch and elapsed-time
+  budgets, and startup maintenance is bounded under contention. Deadline tests
+  separate late rejection, cleaned completion and contended cleanup, gate logs
+  are retained under `target/gate-logs/` and committed changes are checked for
+  trailing whitespace, the PostgreSQL integration suite is split into focused
+  modules, and server-lock hold during worker coordination is measured
+  (remaining residual: the shared server mutex is still held across
+  coordination; full clustered Docker rehearsal not rerun for v15; alternating-
+  node snapshot reload, full-scope COPY serialization, CRDT generation
+  copy/compaction and physical Android checks).
 - NFR-25: Webhook delivery uses rustls and never follows redirects
   automatically (ADR-010, spec-041).
 - NFR-26: Shared rate limits are transactional and consistent across server

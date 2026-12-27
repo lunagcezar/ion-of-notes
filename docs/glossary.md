@@ -61,6 +61,10 @@ definition.
 | **Digest pinning** | Referencing a container image by `@sha256:...` instead of a mutable tag. | `Dockerfile`, `.gitlab-ci.yml` |
 | **Webhook outbox** | Persisted aggregated events waiting for the delivery worker. | `src/collab.rs`, `src/server/services/webhooks.rs` |
 | **Dead letter** | A webhook delivery that exhausted its retry budget and can be requeued. | `src/webhooks.rs`, `/api/v2/webhook_deliveries/dead_letters` |
+| **Worker renewal operation identity** | `renewal_revision` within a worker ownership generation; every renewal increments it and cleanup/release must match job, owner, generation and revision. | `src/cluster/workers.rs`, `src/cluster/postgres/workers.rs`, schema v15 |
+| **Bounded ownership cleanup** | Compensation with its own pool/lock/statement budget and classified `CleanupOutcome`; it never replaces the primary operation error. | `src/cluster/postgres/ownership.rs` |
+| **Deferred ownership cleanup** | Token-specific workspace cleanup that exceeded the immediate budget, retained in a bounded deduplicated queue and retried; lease TTL is the final safeguard. | `src/cluster/postgres/mod.rs`, spec 543 |
+| **Maintenance budget** | Independent limits for deleted rows, scanned workspaces, committed batches and elapsed deadline in publication maintenance. | `PublicationMaintenanceBudget`, specs 545-547 |
 | **Remote session** | Desktop server and account metadata plus a token in the native credential store or a private fallback. Legacy metadata may still contain the token. | `src/remote/mod.rs`, `remote-session.json` |
 | **Production stack** | `compose.prod.yml`: app + Caddy TLS, internal network, optional backup profile. | `compose.prod.yml`, `deploy/Caddyfile` |
 | **Backup profile** | Opt-in Compose service that runs a daily online SQLite backup with retention. | `compose.prod.yml` |

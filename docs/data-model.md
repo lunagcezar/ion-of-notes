@@ -473,7 +473,19 @@ rows; migration v13 adds `cluster_event_publication_identity()`/trigger on
 `cluster_events` INSERT so previous-schema writers still register identities;
 migration v14 adds `cluster_event_publications_retention
 (workspace_id, recorded_at_ms)` for batched pending-safe cleanup (specs
-507-508, 512). `cluster_workspace_leases` stores the fencing token used by the
+507-508, 512). Migration v15 adds `renewal_revision BIGINT NOT NULL DEFAULT 0`
+to `cluster_worker_leases` (spec 539): `JobLease` carries this monotonic
+operation identity scoped to an acquisition generation, claim/takeover starts
+at 0 and each successful renewal increments it. Compensation/release matches
+`job_id`, `owner`, `generation` and `renewal_revision`, so delayed cleanup from
+an earlier failed renewal or release cannot clear a newer successful renewal.
+Old writers omit the column and receive the default 0. A compensation that
+cannot run within the bounded cleanup budget is classified as
+`CleanupOutcome::Deferred`/`Uncertain`; token-specific workspace ownership that
+fails immediate cleanup is retained in a bounded process-local deferred queue
+(64 entries, deduplicated by workspace and token) for retry while the lease TTL
+remains the final safeguard (specs 542-543).
+`cluster_workspace_leases` stores the fencing token used by the
 clustered write transaction; expected workspace and collaboration revision
 rows are locked before validation, expiry is calculated in the ownership SQL
 write and revalidated post-commit against authoritative time, and
