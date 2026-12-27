@@ -1393,6 +1393,80 @@ record the passing run. Compare specs 558, 496, 501 and `docs/multi-node.md`.
   the adapter, create a new one and run `retry_deferred_ownership_cleanups` to
   verify durable recovery.
 
+## 22. Closing the live performance residuals: page deltas, baseline COPY reuse and in-place CRDT updates
+
+### 22.1 Page-marker delta projections instead of full alternating reloads
+
+A cached coherent projection knows authoritative workspace/collaboration
+revisions and a page marker map. PostgreSQL's marker is computed from the page
+JSON/position and a deterministic aggregate of each block's id, parent,
+position and JSON digest, so unrelated row rewrites cannot invalidate a page.
+When the aggregate revision changes, `load_cluster_projection_delta` runs one
+repeatable-read transaction that returns metadata, page order, only changed or
+added pages with their block trees, removed page ids and collaboration only if
+its marker changed. `WorkspaceServer` applies the delta atomically, updates its
+persisted-workspace baseline and marker cache, and invalidates markers for
+locally written page scopes so the next peer switch reloads only that page.
+Adapters without page markers or inconsistent deltas fall back to one coherent
+snapshot. Compare specs 559-560 and `src/server/cluster.rs`.
+
+### 22.2 Baseline-aware full-snapshot COPY staging
+
+Blocks are copy-on-write `Arc` payloads. On a full-snapshot write the server
+passes the last persisted workspace as a baseline; PostgreSQL stages `NULL`
+JSON for blocks that share the baseline payload (`Block::shares_payload`) and
+joins the existing `workspace_blocks` row to reuse its bytes while still
+updating moved parent/page/position columns. Changed or newly parsed blocks
+serialize normally. This removes repeated JSON serialization of unchanged
+blocks from the explicit full-scope path without weakening server-side diffing.
+Compare `write_all_pages_with_baseline`, `persist_cluster_documents_fenced_scoped_baseline`
+and the large amplification rerun.
+
+### 22.3 In-place CRDT generation updates and bounded retained history
+
+Each stored CRDT document records whether any client or persisted state has
+observed it (`preserve_history`) and whether it is already a generation
+document. Unobserved lazy seeds and existing generation documents apply
+authoritative replacements in place under the same client id with monotonic
+clocks, eliminating the full Yrs history encode/decode copy. A lazily seeded
+document that a client already synchronized moves once to a fresh generation
+client id so stale clients converge without duplicate baseline items. Changes
+are delta-only; repeated replacements keep allocation/state growth bounded by
+actual edits rather than complete history copies. Compare `CrdtStore`,
+`prepare_reseed_entry`, the CRDT convergence suite and the generation matrix.
+
+### 22.4 Larger benchmark evidence and remaining protocol boundaries
+
+The rerun clustered matrix separates warm reads, cold loads, peer-invalidated
+delta reads, mandatory recovery full loads, sequential writes, alternating
+writes and incremental/full-state CRDT updates, asserting zero delta/full-load
+mismatches. The amplification matrix demonstrates the large full replacement
+with baseline reuse, while CRDT generation timing shows the in-place path.
+Exact diagnostic runs are recorded in `docs/performance-roadmap.md` section 21.
+Adapters without page markers retain coherent-snapshot fallback; explicitly
+parsed full workspaces serialize new blocks once; synced generation documents
+retain operations needed for stale-client convergence instead of an unsafe
+checkpoint that would require a client reset protocol. Compare specs 559-560.
+
+### Where to read and practice
+
+- [`src/store.rs`](../src/store.rs),
+  [`src/store/postgres/snapshots.rs`](../src/store/postgres/snapshots.rs),
+  [`workspace.rs`](../src/store/postgres/workspace.rs) and
+  [`src/server/cluster.rs`](../src/server/cluster.rs) for delta projections and
+  baseline COPY reuse.
+- [`src/server/crdt.rs`](../src/server/crdt.rs) and
+  [`tests/crdt.rs`](../tests/crdt.rs) for in-place generations and convergence.
+- [`tests/multi_node_postgres/persistence.rs`](../tests/multi_node_postgres/persistence.rs)
+  and [`tests/postgres_perf.rs`](../tests/postgres_perf.rs) for delta/COPY
+  regressions and larger benchmark matrices.
+- [Specs 559-560](../spec/README.md),
+  [performance roadmap](performance-roadmap.md) and
+  [current open findings](review-response.md#current-open-findings).
+- Exercise: edit one page on node B and inspect the delta loaded by node A
+  (one changed page, zero full loads); then write a cloned workspace full
+  snapshot and observe unchanged block rows keep their JSON bytes.
+
 ## 15. Quick file map
 
 | Question | Start here |
@@ -1403,6 +1477,7 @@ record the passing run. Compare specs 558, 496, 501 and `docs/multi-node.md`.
 | Where are active risks recorded? | [Current open findings](review-response.md#current-open-findings), [multi-node readiness](multi-node.md) |
 | How do cleanup identity, recovery and maintenance budgets work? | [Section 20](#20-seventeenth-review-lessons-compensation-identity-bounded-cleanup-and-maintenance-budgets), [`ownership.rs`](../src/cluster/postgres/ownership.rs), [spec 542](../spec/spec-542-shared-bounded-ownership-cleanup.md) |
 | How are the residual coordination, durable cleanup and maintenance items closed? | [Section 21](#21-closing-residuals-lock-free-coordination-durable-compensation-and-scheduled-maintenance), [specs 555-558](../spec/README.md) |
+| How are the live performance residuals (deltas, COPY, CRDT generations) closed? | [Section 22](#22-closing-the-live-performance-residuals-page-deltas-baseline-copy-reuse-and-in-place-crdt-updates), [specs 559-560](../spec/README.md) |
 | How is persistence injected? | [`src/app.rs`](../src/app.rs), [`src/store.rs`](../src/store.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs) |
 | How does the server handle HTTP? | [`src/server/web/`](../src/server/web/mod.rs), [`src/server/routes/`](../src/server/routes.rs) |
 | How does CRDT sync work? | [`src/server/crdt.rs`](../src/server/crdt.rs), [`src/ui/crdt.rs`](../src/ui/crdt.rs), [`tests/crdt.rs`](../tests/crdt.rs) |

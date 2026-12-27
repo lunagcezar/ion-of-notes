@@ -387,7 +387,7 @@ fn seventeenth_review_ledger_and_spec_index_are_complete() {
         "Seventeenth-review lessons: compensation identity, bounded cleanup and maintenance budgets"
     ));
     let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
-    assert!(testing.contains("`tests/multi_node_postgres/` | opt-in (49)"));
+    assert!(testing.contains("`tests/multi_node_postgres/` | opt-in (51)"));
     assert!(testing.contains("worker_lock"));
     let multi_node = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
     assert!(multi_node.contains("current v6→v16"));
@@ -438,7 +438,7 @@ fn residual_closure_and_schema_16_reconciliation_are_complete() {
     assert!(multi_node.contains("`850af42`"));
     assert!(deployment.contains("schema 6→16"));
     assert!(deployment.contains("current schema v16"));
-    assert!(testing.contains("opt-in (49)"));
+    assert!(testing.contains("opt-in (51)"));
     assert!(testing.contains("schema 6→16"));
     assert!(data_model.contains("cluster_deferred_ownership_cleanups"));
     assert!(requirements.contains("schema 6→16"));
@@ -451,6 +451,44 @@ fn residual_closure_and_schema_16_reconciliation_are_complete() {
     assert!(agents.contains("ordered schema migrations (v16)"));
     assert!(agents.contains("schema 6→16"));
     assert!(agents.contains("target/rolling-migration/summary.json"));
+}
+
+#[test]
+fn performance_residual_closure_and_larger_benchmarks_are_documented() {
+    let review = fs::read_to_string(root().join("docs/review-response.md")).unwrap();
+    let spec_index = fs::read_to_string(root().join("spec/README.md")).unwrap();
+    let docs_index = fs::read_to_string(root().join("docs/index.md")).unwrap();
+    let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
+    let roadmap = fs::read_to_string(root().join("docs/performance-roadmap.md")).unwrap();
+    let study = fs::read_to_string(root().join("docs/technical-study-guide.md")).unwrap();
+    for number in 559..=560 {
+        let name = format!("spec-{number}-");
+        assert!(
+            fs::read_dir(root().join("spec"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .any(|entry| entry.file_name().to_string_lossy().starts_with(&name)),
+            "missing performance residual spec {number}"
+        );
+        assert!(
+            spec_index.contains(&format!("[{number}]")),
+            "spec index is missing spec {number}"
+        );
+    }
+    assert!(review.contains("R15/R16 live performance residuals"));
+    assert!(review.contains("page-marker PostgreSQL deltas"));
+    assert!(docs_index.contains("page-marker deltas"));
+    assert!(docs_index.contains("baseline-aware"));
+    assert!(testing.contains("opt-in (51)"));
+    assert!(testing.contains("page-marker projection deltas"));
+    assert!(roadmap.contains("After page-marker deltas (spec 559)"));
+    assert!(roadmap.contains("peer-invalidated reads used 20 page deltas"));
+    assert!(roadmap.contains("zero full snapshot loads"));
+    assert!(roadmap.contains("baseline-aware"));
+    assert!(roadmap.contains("in-place"));
+    assert!(study.contains(
+        "Closing the live performance residuals: page deltas, baseline COPY reuse and in-place CRDT updates"
+    ));
 }
 
 #[test]

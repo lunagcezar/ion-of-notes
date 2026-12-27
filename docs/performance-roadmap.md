@@ -745,18 +745,26 @@ page GET and clustered CRDT update) on top of the scoped persistence work.
 Debug-profile Windows/PostgreSQL 16, 2026-12-27, clustered_typical
 (100 pages/5,000 blocks):
 
-| Operation | Before (spec 510) | After revision-aware reuse (spec 511) |
-| --- | ---: | ---: |
-| Sequential PATCH p50 / avg alloc | 357.04 ms / 30,244,355 B | 57.79 ms / 819,264 B |
-| Alternating A/B PATCH p50 / p95 / avg alloc | 614.81 ms / 2,955.00 ms / 85,383,747 B | 336.10 ms / 439.70 ms / 29,244,026 B |
-| Page GET p50 / p95 / avg alloc | 339.40 ms / 429.08 ms / 35,106,345 B | 15.46 ms / 374.31 ms / 3,331,313 B |
-| CRDT update p50 / p95 / avg alloc | 418.08 ms / 558.32 ms / 34,460,310 B | 65.57 ms / 116.21 ms / 2,675,256 B |
+| Operation | Before (spec 510) | After revision-aware reuse (spec 511) | After page-marker deltas (spec 559) |
+| --- | ---: | ---: | ---: |
+| Sequential PATCH p50 / p95 / avg alloc | 357.04 ms / 586.43 ms / 30,244,355 B | 57.79 ms / - / 819,264 B | 80.58 ms / 116.97 ms / 826,887 B |
+| Alternating A/B PATCH p50 / p95 / avg alloc | 614.81 ms / 2,955.00 ms / 85,383,747 B | 336.10 ms / 439.70 ms / 29,244,026 B | 112.42 ms / 147.27 ms / 7,168,797 B |
+| Warm GET p50 / p95 / avg alloc | 339.40 ms / 429.08 ms / 35,106,345 B | 15.46 ms / 374.31 ms / 3,331,313 B | 16.95 ms / 30.70 ms / 155,122 B |
+| Peer-invalidated GET p50 / p95 / avg alloc | full reload | 374.31 ms p95 first read | 71.37 ms / 114.98 ms / 7,993,498 B |
+| Cold GET p50 / p95 / avg alloc | - | - | 365.12 ms / 404.35 ms / 29,116,482 B |
+| Recovery GET p50 / p95 / avg alloc | - | - | 375.12 ms / 634.85 ms / 35,605,730 B |
+| Incremental CRDT update p50 / p95 / avg alloc | 418.08 ms / 558.32 ms / 34,460,310 B | 65.57 ms / 116.21 ms / 2,675,256 B | 87.65 ms / 137.39 ms / 2,028,567 B |
+| Full-state CRDT update p50 / p95 / avg alloc | - | - | 68.94 ms / 81.90 ms / 2,899,673 B |
 
-The remaining GET p95 is the first read after the alternating phase, which
-reconciles a changed revision with one full coherent snapshot load. Alternating
-nodes still reload the complete snapshot once per side switch because
-revisions differ; loading only affected documents and a committed
-clustered_typical floor for state mutations remain future work.
+The spec 559 rerun separates peer-invalidated reads from cold and recovery
+loads: peer-invalidated reads used 20 page deltas and zero full snapshot loads
+(7.99 MB average allocation versus a complete ~29-35 MB coherent snapshot).
+Cold and mandatory-recovery reads still load one complete snapshot by design.
+The alternating write p50 fell 336.10 ms -> 112.42 ms and average allocation
+29.24 MB -> 7.17 MB. Small-scenario rerun (`clustered_small`, 10 pages/100
+blocks) likewise recorded zero full loads and 20 delta loads for
+peer-invalidated reads. Values are single diagnostic runs on the same debug
+host and include run-to-run noise; section 21 records the latest captured runs.
 
 ## 17. Publication identity retention cleanup (spec 512)
 
@@ -781,8 +789,13 @@ Debug large (1,000p/50,000b) temporary instrumentation (removed after the run):
 | Delete pages / blocks | 29.3 ms | 29.3 ms |
 | Total in `write_all_pages` | 4,528.5 ms | 3,523.0 ms |
 
-Block serialization + COPY is ~94% of full-scope replacement; allocation win
-is kept. Cached/binary serialization is the future optimization path.
+Block serialization + COPY was ~94% of full-scope replacement; the allocation
+win was kept. Spec 559 closed this follow-up with baseline-aware full-scope
+staging by passing the persisted workspace
+baseline to full-scope writes: unchanged copy-on-write blocks stage `NULL` JSON
+and PostgreSQL joins their existing rows, while changed/new blocks serialize
+once. The phase table above remains the historical pre-optimization breakdown;
+the rerun results are in section 21.
 
 ## 19. CRDT long-lived workload matrix (spec 514)
 
@@ -793,7 +806,12 @@ state 15,486 -> 17,418 B, replacement p50 4.41 ms/p95 5.25 ms, allocation
 316,891 -> 420,861 B; returning client 3,357 B diff/1.0 ms; four simultaneous
 clients 1.1 ms/344,733 B; nested 32x2 blocks + 48 properties state 80,689 B
 (sync 16.7 ms, reseed 20.4 ms); deleted block history 17,418 -> 6,946 B.
-Compaction remains a separate protocol decision.
+Spec 559 removed the remaining full-history copy: existing generation documents
+now apply replacements in place under their own client id and monotonic clock,
+while only a lazily seeded document that a client observed transitions once to
+a fresh generation id. Repeated replacement growth remains proportional to
+actual edits with Yrs deletion cleanup; no unsafe checkpoint/reset protocol is
+required. See section 21 for the rerun matrix.
 
 ## 20. Equivalent clustered workloads and nearest-rank percentiles (specs 532-535)
 
@@ -819,4 +837,99 @@ state vector; full-state updates remain separately labeled and visibly carry the
 complete document payload. The matrix asserts exact page/block cardinality,
 committed page titles, exact final stored/projected CRDT text and zero/one
 projection-load counts per workload; p95 uses nearest-rank semantics on at
-least 20 samples.
+least 20 samples. Spec 559 extended the assertions to distinguish page-delta
+loads from full snapshot loads; the rerun small/typical/large evidence is in
+sections 16 and 21.
+
+## 21. Performance residual reruns (specs 559-560)
+
+All runs below used the unoptimized test profile on the Windows x86_64 host
+against disposable PostgreSQL 16.16 on 2026-12-27 unless noted, with 20
+samples per workload and nearest-rank percentiles.
+
+### 21.1 Clustered request matrix with page-marker deltas
+
+| Scenario | Metric | Rerun value |
+| --- | --- | ---: |
+| clustered_small (10 pages/100 blocks) | warm GET p50/p95, avg alloc | 28.82 ms / 35.31 ms, 39,609 B |
+| clustered_small | warm GET full loads | 0 |
+| clustered_small | cold GET p50/p95, avg alloc, full loads | 36.67 ms / 58.18 ms, 689,126 B, 20 |
+| clustered_small | peer-invalidated GET p50/p95, avg alloc | 31.88 ms / 34.94 ms, 1,377,432 B |
+| clustered_small | peer-invalidated full / delta loads | 0 / 20 |
+| clustered_small | recovery GET p50/p95, avg alloc, full loads | 28.90 ms / 37.37 ms, 1,915,636 B, 20 |
+| clustered_small | sequential PATCH p50/p95, avg alloc | 51.97 ms / 86.45 ms, 244,178 B |
+| clustered_small | alternating PATCH p50/p95, avg alloc | 69.67 ms / 150.99 ms, 1,367,701 B |
+| clustered_small | incremental CRDT update p50/p95, avg alloc, bytes | 59.50 ms / 69.38 ms, 442,287 B, 28 B |
+| clustered_small | full-state CRDT update p50/p95, avg alloc, bytes | 61.72 ms / 94.29 ms, 659,926 B, 7,880 B |
+| clustered_typical (100 pages/5,000 blocks) | warm GET p50/p95, avg alloc | 16.95 ms / 30.70 ms, 155,122 B |
+| clustered_typical | warm GET full loads | 0 |
+| clustered_typical | cold GET p50/p95, avg alloc, full loads | 365.12 ms / 404.35 ms, 29,116,482 B, 20 |
+| clustered_typical | peer-invalidated GET p50/p95, avg alloc | 71.37 ms / 114.98 ms, 7,993,498 B |
+| clustered_typical | peer-invalidated full / delta loads | 0 / 20 |
+| clustered_typical | recovery GET p50/p95, avg alloc, full loads | 375.12 ms / 634.85 ms, 35,605,730 B, 20 |
+| clustered_typical | sequential PATCH p50/p95, avg alloc | 80.58 ms / 116.97 ms, 826,887 B |
+| clustered_typical | alternating PATCH p50/p95, avg alloc | 112.42 ms / 147.27 ms, 7,168,797 B |
+| clustered_typical | incremental CRDT update p50/p95, avg alloc, bytes | 87.65 ms / 137.39 ms, 2,028,567 B, 28 B |
+| clustered_typical | full-state CRDT update p50/p95, avg alloc, bytes | 68.94 ms / 81.90 ms, 2,899,673 B, 39,040 B |
+| clustered_large (1,000 pages/50,000 blocks) | warm GET p50/p95, avg alloc | 19.64 ms / 21.63 ms, 154,708 B |
+| clustered_large | warm GET full loads | 0 |
+| clustered_large | cold GET p50/p95, avg alloc, full loads | 3,329.98 ms / 3,529.10 ms, 285,905,141 B, 20 |
+| clustered_large | peer-invalidated GET p50/p95, avg alloc | 294.65 ms / 395.88 ms, 15,692,156 B |
+| clustered_large | peer-invalidated full / delta loads | 0 / 20 |
+| clustered_large | recovery GET p50/p95, avg alloc, full loads | 3,369.14 ms / 3,606.39 ms, 292,370,976 B, 20 |
+| clustered_large | sequential PATCH p50/p95, avg alloc | 104.53 ms / 128.68 ms, 829,574 B |
+| clustered_large | alternating PATCH p50/p95, avg alloc | 314.81 ms / 421.43 ms, 14,679,194 B |
+| clustered_large | incremental CRDT update p50/p95, avg alloc, bytes | 129.62 ms / 183.25 ms, 8,736,277 B, 28 B |
+| clustered_large | full-state CRDT update p50/p95, avg alloc, bytes | 145.82 ms / 249.35 ms, 9,579,216 B, 39,040 B |
+
+Every rerun asserted exact fixture page/block cardinality, final projected
+titles, final stored/projected CRDT text and the zero-one load counts. Page
+deltas are used only when the adapter returns per-page markers; mandatory
+recovery after failed writes intentionally clears the cache and performs a
+complete coherent load. At 50,000 blocks, peer-invalidated reads allocate
+15.69 MB and use 20 deltas with zero full loads, while cold or mandatory
+recovery still allocates about 286-292 MB for one complete snapshot.
+
+### 21.2 Amplification large with baseline COPY reuse
+
+Debug-profile Windows/PostgreSQL 16.16, 2026-12-27, `large` (1,000 pages /
+50,000 blocks), fixture seed 5,091.87 ms:
+
+| Operation | Duration | Alloc bytes | WAL bytes | DB delta | Rows ins/upd/del | seq/idx scans | Heap blocks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| scoped_page_title | 41.03 ms | 284,747 | 3,128 | 32,768 | 1/3/0 | 3/13 | 31 |
+| scoped_block_edit | 53.37 ms | 43,715 | 2,960 | 8,192 | 1/3/0 | 3/13 | 31 |
+| full_workspace_replace | 426.93 ms | 11,644,472 | 37,664 | 8,192 | 1/3/0 | 7/12 | 10,143 |
+| load_cluster_snapshot | 3,070.62 ms | 285,588,890 | 64 | 0 | 0/0/0 | 1/1,010 | 11,057 |
+| structural_page_create | 47.39 ms | 322,943 | 4,480 | 0 | 4/2/0 | 3/17 | 35 |
+
+The `large` full replacement now allocates 11.64 MB and takes 426.93 ms,
+versus 280.63 MB / 3,134.60 ms in the spec 495 baseline and 43.5 MB after the
+spec 503 COPY-staging allocation reduction. Unchanged copy-on-write blocks are
+staged as `NULL` JSON and PostgreSQL joins their existing `workspace_blocks`
+rows; changed/new blocks still serialize once. Scoped writes stay near
+41-53 ms and snapshot hydration remains a full ~285 MB read by design.
+
+### 21.3 CRDT generation matrix with in-place updates
+
+The generation reconstruction matrix was rerun after in-place generation
+updates replaced complete history copies:
+
+| Operation | Before (spec 504) | After spec 559 |
+| --- | ---: | ---: |
+| Small page | 4.4 ms / 158,531 B | 4.9 ms / 45,688 B |
+| 5,000-block page | 944.4 ms / 78,483,744 B | 401.4 ms / 20,809,421 B |
+| 1,000-row database page | 71.8 ms / 8,035,209 B | 27.7 ms / 1,776,930 B |
+| 100 initialized documents | 113.7 ms / 8,305,632 B | 39.6 ms / 2,438,232 B |
+| Reset recovery (100 documents) | 114.1 ms / 8,074,902 B | 41.3 ms / 2,211,432 B |
+| Repeated replacements p50 | 4.0 ms | 1.6 ms |
+| Repeated replacement allocation first / last | 310,274 / 317,970 B | 85,783 / 85,825 B |
+
+The 5,000-block page allocates 20.8 MB versus 78.5 MB before, and repeated
+replacement allocation stays flat (42 B variation over the sampled revisions
+versus 7.7 KB before). The small-page latency is effectively unchanged within
+host noise while its allocation falls 3.5x. Structure serialization for
+changed blocks and projection remain the residual cost, not generation history
+copy. In-place updates retain only operations caused by actual edits for
+stale-client convergence; explicit checkpoints would require a client reset
+protocol.

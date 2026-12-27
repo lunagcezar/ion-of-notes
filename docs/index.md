@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-27)
 
-- **Specs:** `spec-001` .. `spec-559` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-560` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -105,7 +105,11 @@ toolchain, release evidence and spec history stay here.
   16.16, Redis 7.4.12, commit `850af42`, artifact
   `target/rolling-migration/summary.json`); the earlier 2026-12-27 schema 6→14
   rehearsal at `df73755` (`target/review16-77547382/summary.json`) remains
-  historical evidence. Current schema is v16.
+  historical evidence. Specs 559-560 close the live performance residuals:
+  PostgreSQL page-marker deltas for alternating-node projections, baseline-aware
+  COPY reuse of unchanged block JSON, in-place CRDT generation updates without
+  history copy, and rerun small/typical/large clustered and amplification
+  matrices. Current schema is v16.
   Specs 347-455 cover provider-neutral email, password reset,
   shared media/video playback, Web UI, templates, Android native tablet target,
   credential stores, webhook allowlist/events, PostgreSQL pooling/migrations/
@@ -182,10 +186,11 @@ toolchain, release evidence and spec history stay here.
   snapshot, deadline, retention, history hash, modularization, projection,
   recovery and scoped-write fixes, and the seventeenth-review schema v15/v16
   renewal identity, durable/deferred cleanup, periodic maintenance budgets,
-  outside-mutex worker coordination, split deadline checks, gate diagnostics
-  and server-lock measurement with PostgreSQL regression/benchmark tests (specs
-  475-558). Current schema v16 is PostgreSQL integration and Docker rolling
-  rehearsal verified. See [multi-node operations](multi-node.md).
+  outside-mutex worker coordination, split deadline checks, gate diagnostics,
+  page-delta projection loading, baseline COPY block reuse, in-place CRDT
+  generation updates and server-lock measurement with PostgreSQL
+  regression/benchmark tests (specs 475-560). Current schema v16 is PostgreSQL
+  integration and Docker rolling rehearsal verified. See [multi-node operations](multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
   ordered background catalog and workspace operations, delayed/stopped-worker
   recovery views, explicit session ownership and the separated `ui/transition`
@@ -328,8 +333,8 @@ gate logs, committed-range whitespace checks, modularized PostgreSQL tests,
 measured server-lock hold and review/documentation/skill ledgers, followed by
 specs 555-558 (outside-mutex worker coordination, schema v16 durable deferred
 cleanup, periodic resumable background maintenance and schema 6→16 Docker
-rolling rehearsal). Explicit residuals remain in
-[current open findings](review-response.md#current-open-findings), including
-alternating-node snapshot reconciliation, full-scope COPY serialization, CRDT
-generation copy/compaction, opt-in larger benchmark reruns and physical
-Android device checks.
+rolling rehearsal), followed by specs 559-560 closing alternating-node
+projection deltas, full-scope baseline COPY serialization reuse, in-place CRDT
+generation updates and larger benchmark reruns. Explicit residuals remain in
+[current open findings](review-response.md#current-open-findings): physical
+Android device checks and documented adapter/marker and new-payload fallbacks.

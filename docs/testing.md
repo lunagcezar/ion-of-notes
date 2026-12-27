@@ -103,7 +103,7 @@ flowchart TD
 | `tests/visual_matrix.rs` | 6 | headless layout, locale/scale, overlay resize, Escape focus, save failure and deep-tree regressions |
 | `tests/postgres_store.rs` | opt-in | PostgreSQL workspace/collab/auth round-trip |
 | `tests/redis_limits.rs` | opt-in | Redis fixed-window shared limit and health |
-| `tests/multi_node_postgres/` | opt-in (49) | PostgreSQL fencing, snapshots, worker generations and schema v15 renewal operation identity, delayed/conditional cleanup and overlapping renewals, bounded compensation and durable schema v16 deferred workspace-cleanup recovery across restart, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, old-writer timestamp/trigger identity retention, proactive sweep, retention index/batched cleanup and paged/budgeted resumable maintenance slices, scoped/structural page persistence, COPY bulk snapshot staging/server-side diff, delayed ownership write lifetime, schema v6→v16 compatibility, collaboration history hashing, serialization equivalence and mixed-version rehearsal |
+| `tests/multi_node_postgres/` | opt-in (51) | PostgreSQL fencing, snapshots, worker generations and schema v15 renewal operation identity, delayed/conditional cleanup and overlapping renewals, bounded compensation and durable schema v16 deferred workspace-cleanup recovery across restart, post-lock lease/worker time, row-lock deadlines, concurrent init, deterministic subscription reset, legacy/retained publication recovery, old-writer timestamp/trigger identity retention, proactive sweep, retention index/batched cleanup and paged/budgeted resumable maintenance slices, page-marker projection deltas, baseline shared-block COPY reuse, scoped/structural page persistence, COPY bulk snapshot staging/server-side diff, delayed ownership write lifetime, schema v6→v16 compatibility, collaboration history hashing, serialization equivalence and mixed-version rehearsal |
 | `tests/postgres_perf.rs` | opt-in benchmark (3) | PostgreSQL amplification matrix (small/typical/large/very_large/collab_heavy): scoped page/block, structural page create, full replace, snapshot read; WAL, DB growth, heap blocks, scans, row counts, allocator bytes, latency, fixture seed timing; corrected CRDT encode/decode and hydration matrix; complete clustered REST/read/CRDT request-path matrix |
 | `tests/smoke.rs` | 2 | real listener: operational endpoints, authenticated v2 workspace and email worker |
 | `tests/screenshot.rs` | 3 | `ColorImage` → RGBA, PNG output |
@@ -186,9 +186,11 @@ version 6`). Schema 12-16 migration shapes/triggers/indexes/tables, contention
 matrix, projection provenance/recovery, post-commit ownership deadline and
 durable deferred-cleanup restart regressions are also integration verified.
 Current schema v16 adds durable deferred ownership cleanup and periodic
-resumable background maintenance; it is verified by the required PostgreSQL
-suite (49 scenarios), the `web` scheduler regression and the opt-in `worker_lock`
-benchmark. The recorded Docker rolling rehearsal passed schema 6→16 on
+resumable background maintenance; page-marker projection deltas and baseline
+COPY block reuse are PostgreSQL integration/benchmark verified. It is verified
+by the required PostgreSQL suite (51 scenarios), the `web` scheduler regression
+and the opt-in `worker_lock`/larger clustered/amplification benchmarks. The
+recorded Docker rolling rehearsal passed schema 6→16 on
 2026-12-27 at commit `850af42` (PostgreSQL 16.16, Redis 7.4.12, artifact
 `target/rolling-migration/summary.json`). Physical Android device, IME and
 accessibility checks remain pending; residual scope is in

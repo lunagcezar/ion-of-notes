@@ -1228,12 +1228,15 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
   row/workspace/batch/deadline budgets. Worker lease coordination runs outside
   the shared server mutex and periodic resumable maintenance slices run without
   that lock. Document residual scope in [current open
-  findings](docs/review-response.md#current-open-findings): alternating-node
-  affected-document loading, full-scope COPY serialization, single-generation
-  CRDT copy/history compaction, opt-in larger benchmark reruns, and physical
-  Android checks (benchmark matrices in specs
-  495/500/502/503/504/510/511/532-535/551). The last recorded Docker rolling
-  rehearsal passed schema 6→16 on 2026-12-27 at `850af42`
+  findings](docs/review-response.md#current-open-findings): physical Android
+  checks and documented fallback boundaries (adapters without page markers use
+  coherent snapshot fallback; newly parsed explicit full blocks serialize once;
+  synced CRDT history remains proportional to actual edits). Specs 559-560
+  close alternating-node reloads with page-marker deltas, baseline-aware COPY
+  reuse of unchanged block JSON, in-place CRDT generation updates and larger
+  benchmark reruns (matrices in specs
+  495/500/502/503/504/510/511/532-535/551/559-560). The last recorded Docker
+  rolling rehearsal passed schema 6→16 on 2026-12-27 at `850af42`
   (`target/rolling-migration/summary.json`).
 
 ### Desktop lifecycle review (ADR-018)

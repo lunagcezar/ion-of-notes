@@ -735,14 +735,22 @@ its transaction without applying the document mutation a second time.
 PostgreSQL full-snapshot writes stage desired pages and blocks through COPY
 into transaction-local tables and let the database compute changed/removed
 rows, preserving unchanged row timestamps and avoiding client transfer of
-existing JSON (spec 503). Authoritative CRDT replacement generations append
-only changed title/text/structure/property/row operations while retaining old
-history for stale-client convergence (spec 504). Ownership expiry is calculated in the SQL ownership write and
+existing JSON (spec 503); baseline-aware full writes stage shared
+copy-on-write block payloads as `NULL` JSON so PostgreSQL reuses their existing
+block rows instead of re-serializing every unchanged block (spec 559).
+Authoritative CRDT replacement generations append only changed
+title/text/structure/property/row operations while retaining old history for
+stale-client convergence (spec 504); existing generation documents apply those
+updates in place without copying complete history, while a synchronized lazy
+seed transitions once to a fresh generation client id (spec 559). Ownership
+expiry is calculated in the SQL ownership write and
 validated against post-commit database time; shared `LeaseWindow` helpers keep
 workspace and worker validity semantics aligned (specs 505-506, 516). Coherent
 cluster projections are reused through lightweight authoritative
-revision/marker checks and reloaded as one complete committed snapshot on any
-change or unknown adapter (spec 511). Ownership compensation uses the shared
+revision/marker checks; when revisions change, PostgreSQL compares per-page
+content markers and loads only changed/removed pages (plus collaboration only
+when its marker changed), reloading one complete committed snapshot on any
+adapter without page markers or inconsistent delta (specs 511, 559). Ownership compensation uses the shared
 bounded cleanup contract in `src/cluster/postgres/ownership.rs`: 50 ms pool
 checkout, 10 ms lock and 25 ms statement limits, classified `CleanupOutcome`
 results and observable `OwnershipCleanupMetrics` without replacing the primary

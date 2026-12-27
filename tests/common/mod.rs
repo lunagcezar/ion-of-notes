@@ -135,8 +135,13 @@ pub fn assert_owner_private_acl(path: &Path) {
 }
 
 /// A unique temporary directory for one test artifact.
+///
+/// A process-id reuse can collide with a directory left by an earlier run, so
+/// clear any stale directory before handing it to a test that expects a fresh
+/// workspace.
 pub fn temp_dir(tag: &str) -> PathBuf {
     let path = temp_path(tag, "dir");
+    let _ = std::fs::remove_dir_all(&path);
     let _ = std::fs::create_dir_all(&path);
     path
 }
