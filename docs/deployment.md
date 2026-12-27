@@ -21,7 +21,7 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Implemented | Complete | Compose, Dockerfile, Caddy, `/health`, `/ready`, `/metrics`, SQLite backup/restore |
 | Integration verified | Complete | `tests/deployment.rs`, `tests/web.rs`, `tests/smoke.rs`, `scripts/smoke-server.ps1` |
 | Operationally verified | Backup/restore rehearsal complete | `scripts/smoke_backup_restore.py`, spec-383: fresh-volume restore recovered accounts and media after source removal |
-| Multi-node operation | Complete (runtime, operational and rolling migration rehearsals passed through schema 6→11, 2026-12-22; fourteenth-review and follow-up fencing/snapshot/retention/history-hash/scoped-write fixes landed) | Production PostgreSQL/Redis coordination adapters, shared content directory or PostgreSQL content table and container rehearsals cover startup, cross-node auth/writes/CRDT/media, backup/restore, outages, same-version replacement and rolling migration with derived schema labels, legacy/late publication recovery, actively blocked-write rollback and the old-image fail-closed guard. See [multi-node operations](multi-node.md) and `scripts/smoke-multi-node.ps1` / `scripts/smoke-rolling-migration.ps1` |
+| Multi-node operation | Runtime/integration verified; current schema v14; last recorded Docker rolling rehearsal schema 6→11 (2026-12-22) | Production PostgreSQL/Redis coordination adapters, shared content, container rehearsals (startup, cross-node auth/writes/CRDT/media, backup/restore, outages, same-version replacement) and the recorded 6→11 rolling migration (derived labels, legacy/late publication recovery, blocked-write rollback, old-image guard). Schema 12-14 timestamp default/repair, identity trigger, retention index, ownership-lifetime and projection-reuse changes are integration/contention verified; a full Docker rolling rehearsal through v14 is not yet recorded. See [current open findings](review-response.md#current-open-findings) and [multi-node operations](multi-node.md) |
 
 ## 1. Security posture
 
@@ -386,9 +386,31 @@ command with `--serve 0.0.0.0:8787` so the PostgreSQL URL is selected without
 a conflicting database argument. The 2026-12-21 operational runs passed the
 adapter tests, external image `/ready` check, the Docker backup/restore
 rehearsal and rolling migration rehearsal in
-`scripts/smoke-rolling-migration.ps1` (specs 471, 473-474, 496, 501; schema
-6→11, retained and late legacy publication recovery, blocked old-schema write
-rollback and old-image guard).
+`scripts/smoke-rolling-migration.ps1` (specs 471, 473-474, 496, 501; last
+recorded schema 6→11 on 2026-12-22 with retained/late legacy publication
+recovery, blocked old-schema write rollback and old-image guard). The script
+derives the current version from source (now schema 14); schema 12-14 migration
+shapes are verified by integration tests, and a fresh full Docker rolling
+rehearsal through v14 remains to be recorded.
+
+### Mixed-version compatibility and verification boundaries (spec 523)
+
+- **Supported writer window:** schema-v8/v9 publication writers receive a valid
+  v12 timestamp default; schema-v7/v8 event writers are captured by the v13
+  identity trigger even without touching the identity table; pending
+  publications stay protected and events evicted before migration use the
+  documented republish-once policy (ADR-026, specs 507-508, 518).
+- **Restart refusal:** an old image cannot restart against a newer schema and
+  fails closed with a newer-schema error. Rolling deployment replaces old nodes
+  in order; do not restart an old image on the migrated database.
+- **Verification levels:** schema 12-14 migration shapes, contention timing and
+  mixed-version publication are integration verified; the last recorded full
+  Docker rolling rehearsal remains schema 6→11 (2026-12-22). A schema 6→14
+  Docker rehearsal is still required as operational evidence.
+- **Residual product limits:** see
+  [current open findings](review-response.md#current-open-findings) for
+  alternating-node snapshot reconciliation, full-scope COPY serialization,
+  CRDT generation copy/compaction and physical Android checks.
 
 ## 13. Optional email notifications
 
@@ -564,5 +586,5 @@ The operational checklist and its manual/automated status:
 | PostgreSQL/Redis integration | automated (opt-in CI) | `scripts/smoke-external.ps1`, CI `adapters` job |
 | Multi-node container rehearsal | automated (Docker) | `scripts/smoke-multi-node.ps1` (spec 473) |
 | PostgreSQL amplification matrix | opt-in benchmark (`ION_OF_NOTES_POSTGRES_PERF=1`) | `tests/postgres_perf.rs` (spec 495) |
-| Rolling migration rehearsal | opt-in (Docker + previous git revision) | `scripts/smoke-rolling-migration.ps1` (specs 474, 496, 501) |
+| Rolling migration rehearsal | opt-in (Docker + previous git revision) | `scripts/smoke-rolling-migration.ps1` (specs 474, 496, 501; last recorded schema 6→11, current script derives 6→14) |
 

@@ -3,7 +3,8 @@
 ## Status
 
 Accepted (2026-12-21, spec 494), refining the durable publication identities
-introduced by ADR-024/ADR-025 and spec 481.
+introduced by ADR-024/ADR-025 and spec 481; extended for mixed-version writers
+by specs 507-508, 512 and 523.
 
 ## Context
 
@@ -27,10 +28,13 @@ keeping them forever grows storage without a documented retry contract.
    deletes an identity while a matching row exists in `cluster_publications`
    (`NOT EXISTS` guard). An unacknowledged publication therefore remains
    idempotent regardless of its age.
-3. **Lazy pruning on publication.** PostgreSQL deletes expired unprotected
-   identities in the same transaction as a new publication, using database
-   time (`clock_timestamp()`); no unbounded sweep or separate worker is needed.
-   Schema migration v10 records `recorded_at_ms` for existing and new rows.
+3. **Lazy pruning on publication plus proactive sweep.** PostgreSQL deletes
+   expired unprotected identities in the same transaction as a new publication,
+   using database time (`clock_timestamp()`), and the startup/maintenance sweep
+   deletes in bounded 1,000-row batches. Schema migration v10 records
+   `recorded_at_ms` for existing and new rows; v12 defaults it to database
+   `clock_timestamp()` and repairs zero rows; v14 adds the
+   `(workspace_id, recorded_at_ms)` retention index (specs 507, 512).
 4. **In-memory bounds.** `InMemoryEventBus` applies the same default horizon
    and additionally caps retained identities (default `max(capacity*16, 1024)`)
    so local/test processes are bounded even without an external pending store.
@@ -45,6 +49,23 @@ keeping them forever grows storage without a documented retry contract.
    publication ID (spec 485). Operators can recover by allowing the outbox
    worker to retry or by restoring a backup; no implicit deletion of pending
    rows is performed.
+7. **Mixed-version writer capture (schema v13).** A database trigger on
+   `cluster_events` INSERT registers the identity for any non-null
+   `publication_id` with `ON CONFLICT DO NOTHING` and uses the v12 timestamp
+   default (spec 508). Thus older writers that omit `recorded_at_ms` or never
+   touch `cluster_event_publications` still create usable, eviction-resistant
+   identities.
+
+### Mixed-version compatibility window
+
+| Writer / history state | Behaviour after current schema v14 |
+| --- | --- |
+| Schema v8/v9 writer inserts identity with `(workspace_id, publication_id, seq)` only | `recorded_at_ms` receives current database time from v12 default; retention keeps it for the horizon |
+| Schema v7/v8 writer inserts `cluster_events` without an identity row | v13 trigger registers `(workspace_id, publication_id, seq)` with default timestamp; pending guard keeps it while unacknowledged |
+| Older writer publishes after migration, event evicted before retry | Identity already captured by trigger; retry returns original sequence (specs 508, 518) |
+| Event evicted **before** migration with no identity | Documented at-least-once policy: pending row is republished once under the same publication ID (spec 485) |
+| Old server image restarted against newer schema | Fails closed with `database schema version <N> is newer than supported version <old>`; replace old nodes in rolling order instead of restarting them |
+| Recorded Docker rolling rehearsal | Last recorded schema 6→11 (spec 501); schema 12-14 windows above are integration/migration-shape verified and await a fresh full Docker rehearsal |
 
 ### Alternatives considered
 
@@ -57,7 +78,9 @@ keeping them forever grows storage without a documented retry contract.
 
 ## Consequences
 
-- Schema version 10 adds `recorded_at_ms` to `cluster_event_publications`.
+- Schema version 10 adds `recorded_at_ms`; v12 adds the execution-time default
+  and zero repair; v13 adds the event-insert identity trigger; v14 adds the
+  retention index (latest schema 14).
 - PostgreSQL integration tests assert expired unprotected identities are
   pruned while pending identities survive; in-memory tests assert both time
   and count bounds.
