@@ -5063,8 +5063,13 @@ fn postgres_workspace_cleanup_uncertainty_is_observable_and_recoverable() {
         io::ErrorKind::TimedOut,
         "acquisition deadline must be reported"
     );
+    let cleanup_bound = Duration::from_millis(
+        ion_of_notes::cluster::OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS
+            + ion_of_notes::cluster::OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS
+            + 200,
+    );
     assert!(
-        elapsed < Duration::from_millis(1_500),
+        elapsed < Duration::from_millis(800) + cleanup_bound,
         "bounded cleanup blocked beyond its budget: {elapsed:?}"
     );
     let metrics = adapters.ownership_cleanup_metrics();
@@ -5162,8 +5167,13 @@ fn postgres_worker_cleanup_is_bounded_under_row_contention() {
         io::ErrorKind::TimedOut,
         "delayed renewal must report its deadline"
     );
+    let cleanup_bound = Duration::from_millis(
+        ion_of_notes::cluster::OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS
+            + ion_of_notes::cluster::OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS
+            + 200,
+    );
     assert!(
-        elapsed < Duration::from_millis(1_500),
+        elapsed < Duration::from_millis(800) + cleanup_bound,
         "bounded cleanup blocked beyond its budget: {elapsed:?}"
     );
     let metrics = delayed.ownership_cleanup_metrics();
@@ -5357,6 +5367,120 @@ fn postgres_worker_renewal_advances_operation_identity_and_old_release_is_inert(
 }
 
 #[test]
+fn postgres_deadline_rejection_cleanup_and_contention_are_separately_observable() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let cleanup_bound = Duration::from_millis(
+        ion_of_notes::cluster::OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS
+            + ion_of_notes::cluster::OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS
+            + 150,
+    );
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+
+    // Property 1: late ownership is rejected, and property 2: when cleanup
+    // can run it clears the exact row within the cleanup budget.
+    let delayed = PostgresSharedAdapters::from_store(&store)
+        .with_post_commit_validation_delay(Duration::from_millis(220));
+    let started = Instant::now();
+    let error = delayed
+        .claim_with_timeout(
+            "job-late-reject",
+            "worker-a",
+            0,
+            5_000,
+            Duration::from_millis(100),
+        )
+        .unwrap_err();
+    let elapsed = started.elapsed();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(
+        elapsed >= Duration::from_millis(200),
+        "diagnostic validation delay must be observed: {elapsed:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(220) + cleanup_bound,
+        "late rejection plus cleanup exceeded bounded completion: {elapsed:?}"
+    );
+    let metrics = delayed.ownership_cleanup_metrics();
+    assert!(metrics.cleared >= 1, "{metrics:?}");
+    assert_eq!(metrics.deferred, 0, "{metrics:?}");
+    let (owner, expires): (String, i64) = monitor
+        .query_one(
+            "SELECT owner, expires_at_ms FROM cluster_worker_leases WHERE job_id = $1",
+            &[&"job-late-reject"],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert!(owner.is_empty());
+    assert_eq!(expires, 0);
+
+    // Property 3: under row contention the same late rejection completes
+    // within the delay plus bounded cleanup attempt, records a deferred
+    // outcome, and leaves the locked row for TTL/recovery rather than hanging.
+    let normal = PostgresSharedAdapters::from_store(&store);
+    let claimed = normal
+        .claim("job-late-contention", "worker-a", 0, 5_000)
+        .unwrap()
+        .expect("claim");
+    let delayed_renew = PostgresSharedAdapters::from_store(&store)
+        .with_post_commit_validation_delay(Duration::from_millis(400));
+    let started = Instant::now();
+    let renewal_thread = delayed_renew.clone();
+    let renewal_lease = claimed.clone();
+    let renewal = std::thread::spawn(move || {
+        renewal_thread.renew_with_timeout(&renewal_lease, 0, 5_000, Duration::from_millis(100))
+    });
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let revision: i64 = monitor
+            .query_one(
+                "SELECT renewal_revision FROM cluster_worker_leases WHERE job_id = $1",
+                &[&"job-late-contention"],
+            )
+            .unwrap()
+            .get(0);
+        if revision == 1 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "renewal did not commit");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let lock = common::postgres_interleaving::DatabaseRowLock::hold(
+        &url,
+        "SELECT 1 FROM cluster_worker_leases
+         WHERE job_id = 'job-late-contention' FOR UPDATE",
+    );
+    let error = renewal.join().unwrap().expect_err("late renewal must fail");
+    let elapsed = started.elapsed();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(
+        elapsed >= Duration::from_millis(380),
+        "validation delay must be observed: {elapsed:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(400) + cleanup_bound,
+        "contended late rejection exceeded delay plus cleanup budget: {elapsed:?}"
+    );
+    let metrics = delayed_renew.ownership_cleanup_metrics();
+    assert!(metrics.deferred >= 1 && metrics.failed >= 1, "{metrics:?}");
+    let (owner, revision): (String, i64) = monitor
+        .query_one(
+            "SELECT owner, renewal_revision FROM cluster_worker_leases
+             WHERE job_id = 'job-late-contention'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert_eq!(owner, "worker-a");
+    assert_eq!(revision, 1);
+    lock.release();
+    monitor.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_post_commit_ownership_validation_is_deadline_bounded_and_cleans_up() {
     let Some(url) = common::postgres_test_url() else {
         return;
@@ -5386,9 +5510,14 @@ fn postgres_post_commit_ownership_validation_is_deadline_bounded_and_cleans_up()
         elapsed >= Duration::from_millis(200),
         "post-commit delay must count against the acquisition deadline: {elapsed:?}"
     );
+    let cleanup_bound = Duration::from_millis(
+        ion_of_notes::cluster::OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS
+            + ion_of_notes::cluster::OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS
+            + 150,
+    );
     assert!(
-        elapsed < Duration::from_millis(900),
-        "post-commit validation exceeded the caller deadline: {elapsed:?}"
+        elapsed < Duration::from_millis(250) + cleanup_bound,
+        "post-commit completion exceeded delay plus bounded cleanup: {elapsed:?}"
     );
     let (owner, expires): (String, i64) = monitor
         .query_one(
@@ -5457,8 +5586,16 @@ fn postgres_post_commit_ownership_validation_is_deadline_bounded_and_cleans_up()
         .unwrap_err();
     let elapsed = started.elapsed();
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    let cleanup_bound = Duration::from_millis(
+        ion_of_notes::cluster::OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS
+            + ion_of_notes::cluster::OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS
+            + 150,
+    );
     assert!(elapsed >= Duration::from_millis(200), "{elapsed:?}");
-    assert!(elapsed < Duration::from_millis(900), "{elapsed:?}");
+    assert!(
+        elapsed < Duration::from_millis(250) + cleanup_bound,
+        "delayed completion exceeded validation delay plus bounded cleanup: {elapsed:?}"
+    );
     let (owner, expires): (String, i64) = monitor
         .query_one(
             "SELECT owner, expires_at_ms FROM cluster_worker_leases

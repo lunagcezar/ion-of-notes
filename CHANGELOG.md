@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 548. Separate and tighten post-commit deadline rejection, cleanup correctness and contention tests around explicit delay and cleanup budgets.
+
 - Spec 547. Make publication maintenance cursor-resumable with deadline-bounded discovery, bound startup maintenance under contention, and add fairness/progress tests for fresh, pending and backlogged workspaces.
 
 - Spec 546. Add independent publication-maintenance budgets for deleted rows, scanned workspaces, committed batches and elapsed deadline, with deadline-bounded batch transactions and regression coverage.

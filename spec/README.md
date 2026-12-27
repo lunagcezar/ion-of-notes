@@ -606,6 +606,7 @@ reports so a build is not mistaken for a verified runtime):
 | [545](spec-545-paginated-maintenance-discovery.md) | Paginated publication-maintenance workspace discovery | implemented | Eligible-workspace keyset pagination, progress cursor/has_more, bounded page lookahead, fresh/pending exclusion and resumable-budget regression |
 | [546](spec-546-independent-maintenance-budgets.md) | Independent maintenance workspace, row, batch and time budgets | implemented | PublicationMaintenanceBudget limits/deadline, budgeted all-workspace and per-workspace maintenance, deadline transaction timeouts and independent-budget regression |
 | [547](spec-547-maintenance-fairness-and-restartable-progress.md) | Maintenance fairness, restartable progress and startup contention | implemented | Cursor-resumable budgeted maintenance, discovery deadline transaction, fresh/pending/backlog/startup-contention regression |
+| [548](spec-548-separate-deadline-cleanup-tests.md) | Separate deadline rejection, completion and cleanup tests | implemented | Dedicated late-rejection/cleanup/contention observability regression and computed delay+cleanup elapsed bounds |
 
 ## 3. Work status
 
