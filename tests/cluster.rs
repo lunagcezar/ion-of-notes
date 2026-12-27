@@ -203,6 +203,7 @@ impl ClusterDocumentStore for SharedStore {
                     workspace_marker: format!("shared:{epoch}"),
                     collaboration_marker: format!("shared:{epoch}"),
                 },
+                page_markers: Vec::new(),
             }),
             _ => None,
         };

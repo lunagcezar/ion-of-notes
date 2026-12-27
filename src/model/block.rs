@@ -171,6 +171,15 @@ pub struct BlockReaction {
 #[serde(transparent)]
 pub struct Block(Arc<BlockData>);
 
+impl Block {
+    /// Whether two block handles share the same immutable payload allocation.
+    /// Used by persistence adapters to reuse existing serialized rows for
+    /// unchanged copy-on-write blocks (spec 560).
+    pub fn shares_payload(&self, other: &Block) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 impl Deref for Block {
     type Target = BlockData;
 

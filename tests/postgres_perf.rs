@@ -355,16 +355,19 @@ fn run_scenario(url: &str, label: &str, pages: usize, blocks: usize, heavy: bool
     candidate3.bump_version();
     candidate3.page_mut("page-0").unwrap().title = "Full workspace title".into();
     let full_write = measure("full_workspace_replace", url, &mut reset, |store| {
-        store.persist_cluster_documents_fenced_scoped(
-            &context,
-            &workspace_id,
-            Some(&candidate3),
-            &collab,
-            &publication("perf-full"),
-            None,
-            &ClusterCrdtChanges::default(),
-            &ClusterWriteScope::Full,
-        )
+        store
+            .persist_cluster_documents_fenced_scoped_baseline(
+                &context,
+                &workspace_id,
+                Some(&candidate3),
+                Some(&candidate2),
+                &collab,
+                &publication("perf-full"),
+                None,
+                &ClusterCrdtChanges::default(),
+                &ClusterWriteScope::Full,
+            )
+            .map(|_| ())
     });
     let read = measure("load_cluster_snapshot", url, &mut reset, |store| {
         let snapshot = store.load_cluster_snapshot()?.expect("snapshot");
@@ -614,6 +617,7 @@ fn postgres_crdt_encoding_and_hydration_matrix() {
 struct BenchmarkStore {
     inner: PostgresStore,
     projection_loads: Arc<AtomicUsize>,
+    projection_delta_loads: Arc<AtomicUsize>,
     fail_loads: Arc<AtomicBool>,
     fail_next_write: Arc<AtomicBool>,
 }
@@ -623,6 +627,7 @@ impl BenchmarkStore {
         Self {
             inner,
             projection_loads: Arc::new(AtomicUsize::new(0)),
+            projection_delta_loads: Arc::new(AtomicUsize::new(0)),
             fail_loads: Arc::new(AtomicBool::new(false)),
             fail_next_write: Arc::new(AtomicBool::new(false)),
         }
@@ -630,6 +635,10 @@ impl BenchmarkStore {
 
     fn loads(&self) -> usize {
         self.projection_loads.load(Ordering::SeqCst)
+    }
+
+    fn delta_loads(&self) -> usize {
+        self.projection_delta_loads.load(Ordering::SeqCst)
     }
 
     fn set_fail_loads(&self, fail: bool) {
@@ -859,6 +868,25 @@ impl ClusterDocumentStore for BenchmarkStore {
 
     fn cluster_revisions(&self) -> io::Result<Option<ClusterRevisions>> {
         self.inner.cluster_revisions()
+    }
+
+    fn load_cluster_projection_delta(
+        &self,
+        previous: &ClusterRevisions,
+        known_page_markers: &[ion_of_notes::store::ClusterPageMarker],
+    ) -> io::Result<Option<ion_of_notes::store::ClusterProjectionDelta>> {
+        if self.fail_loads.load(Ordering::SeqCst) {
+            return Err(io::Error::other(
+                "benchmark injected projection delta load failure",
+            ));
+        }
+        let delta = self
+            .inner
+            .load_cluster_projection_delta(previous, known_page_markers)?;
+        if delta.is_some() {
+            self.projection_delta_loads.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(delta)
     }
 
     fn cluster_crdt_documents(&self, workspace_id: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
@@ -1109,14 +1137,17 @@ fn postgres_clustered_request_path_matrix() {
         let mut peer_invalidated_reads = Vec::new();
         let mut peer_invalidated_read_alloc = Vec::new();
         let mut peer_invalidated_read_loads = 0usize;
+        let mut peer_invalidated_delta_loads = 0usize;
         for index in 0..PEER_INVALIDATED_SAMPLES {
             let title = format!("Peer edit {index}");
             let (_, _, status) = request_page_patch(&mut node_b, "page-0", &title);
             assert_eq!(status, 200);
             let loads_before = store_a.loads();
+            let deltas_before = store_a.delta_loads();
             let (ms, bytes, status) = request_page_get(&mut node_a, "page-0");
             assert_eq!(status, 200);
             peer_invalidated_read_loads += store_a.loads() - loads_before;
+            peer_invalidated_delta_loads += store_a.delta_loads() - deltas_before;
             assert_eq!(
                 node_a.workspace.page("page-0").unwrap().title,
                 title,
@@ -1169,8 +1200,12 @@ fn postgres_clustered_request_path_matrix() {
             "each cold node must perform exactly one projection load"
         );
         assert_eq!(
-            peer_invalidated_read_loads, PEER_INVALIDATED_SAMPLES,
-            "each peer-invalidated read must reload exactly once"
+            peer_invalidated_read_loads, 0,
+            "peer-invalidated reads must use incremental page deltas"
+        );
+        assert_eq!(
+            peer_invalidated_delta_loads, PEER_INVALIDATED_SAMPLES,
+            "each peer-invalidated read must load exactly one page delta"
         );
         assert_eq!(
             recovery_loads, RECOVERY_SAMPLES,
@@ -1292,7 +1327,7 @@ fn postgres_clustered_request_path_matrix() {
             "CRDT updates must not alter the unrelated page title"
         );
         println!(
-            "scenario={label} pages={pages} blocks={blocks} samples=nearest_rank sequential_samples={} alternating_samples={} warm_read_samples={} cold_read_samples={} peer_invalidated_samples={} recovery_samples={} crdt_incremental_samples={} crdt_full_state_samples={} sequential_p50={:.2}ms sequential_p95={:.2}ms sequential_alloc={} alternating_p50={:.2}ms alternating_p95={:.2}ms alternating_alloc={} warm_read_p50={:.2}ms warm_read_p95={:.2}ms warm_read_alloc={} warm_read_loads={} cold_read_p50={:.2}ms cold_read_p95={:.2}ms cold_read_alloc={} cold_read_loads={} peer_invalidated_read_p50={:.2}ms peer_invalidated_read_p95={:.2}ms peer_invalidated_read_alloc={} peer_invalidated_read_loads={} recovery_p50={:.2}ms recovery_p95={:.2}ms recovery_alloc={} recovery_loads={} crdt_incremental_p50={:.2}ms crdt_incremental_p95={:.2}ms crdt_incremental_alloc={} crdt_incremental_update_bytes={:.0} crdt_full_state_p50={:.2}ms crdt_full_state_p95={:.2}ms crdt_full_state_alloc={} crdt_full_state_update_bytes={:.0}",
+            "scenario={label} pages={pages} blocks={blocks} samples=nearest_rank sequential_samples={} alternating_samples={} warm_read_samples={} cold_read_samples={} peer_invalidated_samples={} recovery_samples={} crdt_incremental_samples={} crdt_full_state_samples={} sequential_p50={:.2}ms sequential_p95={:.2}ms sequential_alloc={} alternating_p50={:.2}ms alternating_p95={:.2}ms alternating_alloc={} warm_read_p50={:.2}ms warm_read_p95={:.2}ms warm_read_alloc={} warm_read_loads={} cold_read_p50={:.2}ms cold_read_p95={:.2}ms cold_read_alloc={} cold_read_loads={} peer_invalidated_read_p50={:.2}ms peer_invalidated_read_p95={:.2}ms peer_invalidated_read_alloc={} peer_invalidated_read_loads={} peer_invalidated_delta_loads={} recovery_p50={:.2}ms recovery_p95={:.2}ms recovery_alloc={} recovery_loads={} crdt_incremental_p50={:.2}ms crdt_incremental_p95={:.2}ms crdt_incremental_alloc={} crdt_incremental_update_bytes={:.0} crdt_full_state_p50={:.2}ms crdt_full_state_p95={:.2}ms crdt_full_state_alloc={} crdt_full_state_update_bytes={:.0}",
             sequential.len(),
             alternating.len(),
             warm_reads.len(),
@@ -1320,6 +1355,7 @@ fn postgres_clustered_request_path_matrix() {
             peer_invalidated_read_alloc.iter().sum::<f64>() as usize
                 / peer_invalidated_read_alloc.len().max(1),
             peer_invalidated_read_loads,
+            peer_invalidated_delta_loads,
             percentile(&mut recovery, 50),
             percentile(&mut recovery, 95),
             recovery_alloc.iter().sum::<f64>() as usize / recovery_alloc.len().max(1),

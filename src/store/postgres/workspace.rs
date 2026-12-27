@@ -234,17 +234,23 @@ fn serialize_stored_block(block: &Block, out: &mut Vec<u8>) -> io::Result<()> {
     serde_json::to_writer(out, &stored).map_err(io::Error::other)
 }
 
+fn collect_baseline_blocks<'a>(blocks: &'a [Block], out: &mut HashMap<&'a str, &'a Block>) {
+    for block in blocks {
+        out.insert(block.id.as_str(), block);
+        collect_baseline_blocks(&block.children, out);
+    }
+}
+
 fn copy_desired_blocks_tree<W: std::io::Write>(
     writer: &mut W,
     buffer: &mut Vec<u8>,
     json: &mut Vec<u8>,
+    baseline: &HashMap<&str, &Block>,
     page_id: &str,
     parent_id: Option<&str>,
     blocks: &[Block],
 ) -> io::Result<()> {
     for (position, block) in blocks.iter().enumerate() {
-        json.clear();
-        serialize_stored_block(block, json)?;
         copy_field(buffer, &block.id);
         buffer.push(b'\t');
         copy_field(buffer, page_id);
@@ -253,7 +259,17 @@ fn copy_desired_blocks_tree<W: std::io::Write>(
         buffer.push(b'\t');
         buffer.extend_from_slice(position.to_string().as_bytes());
         buffer.push(b'\t');
-        copy_json_bytes(buffer, json);
+        let unchanged = baseline
+            .get(block.id.as_str())
+            .is_some_and(|previous| block.shares_payload(previous));
+        if unchanged {
+            // The server keeps the existing row JSON for NULL staged values.
+            buffer.extend_from_slice(b"\\N");
+        } else {
+            json.clear();
+            serialize_stored_block(block, json)?;
+            copy_json_bytes(buffer, json);
+        }
         buffer.push(b'\n');
         if buffer.len() >= COPY_CHUNK_BYTES {
             flush_copy_buffer(writer, buffer)?;
@@ -262,6 +278,7 @@ fn copy_desired_blocks_tree<W: std::io::Write>(
             writer,
             buffer,
             json,
+            baseline,
             page_id,
             Some(block.id.as_str()),
             &block.children,
@@ -272,9 +289,15 @@ fn copy_desired_blocks_tree<W: std::io::Write>(
 
 /// Stage desired pages and blocks in transaction-local tables through COPY,
 /// then let PostgreSQL diff/upsert/delete rows. Existing payloads never cross
-/// the client connection on a full snapshot write, and initial seeds insert in
-/// bulk instead of issuing one statement per block.
-fn stage_desired_rows(transaction: &mut Transaction<'_>, workspace: &Workspace) -> io::Result<()> {
+/// the client connection on a full snapshot write, unchanged copy-on-write
+/// blocks are staged with NULL JSON so PostgreSQL reuses their existing bytes
+/// (spec 560), and initial seeds insert in bulk instead of issuing one
+/// statement per block.
+fn stage_desired_rows(
+    transaction: &mut Transaction<'_>,
+    workspace: &Workspace,
+    baseline: Option<&Workspace>,
+) -> io::Result<()> {
     transaction
         .batch_execute(
             "DROP TABLE IF EXISTS pg_temp.desired_pages;
@@ -289,7 +312,7 @@ fn stage_desired_rows(transaction: &mut Transaction<'_>, workspace: &Workspace) 
                  page_id TEXT NOT NULL,
                  parent_id TEXT,
                  position BIGINT NOT NULL,
-                 json TEXT NOT NULL
+                 json TEXT
              ) ON COMMIT DROP;",
         )
         .map_err(io::Error::other)?;
@@ -313,6 +336,12 @@ fn stage_desired_rows(transaction: &mut Transaction<'_>, workspace: &Workspace) 
     flush_copy_buffer(&mut pages, &mut buffer)?;
     pages.finish().map_err(io::Error::other)?;
 
+    let mut baseline_blocks = HashMap::new();
+    if let Some(baseline) = baseline {
+        for page in &baseline.pages {
+            collect_baseline_blocks(&page.blocks, &mut baseline_blocks);
+        }
+    }
     let mut blocks = transaction
         .copy_in("COPY desired_blocks (id, page_id, parent_id, position, json) FROM STDIN")
         .map_err(io::Error::other)?;
@@ -322,6 +351,7 @@ fn stage_desired_rows(transaction: &mut Transaction<'_>, workspace: &Workspace) 
             &mut blocks,
             &mut buffer,
             &mut block_json,
+            &baseline_blocks,
             &page.id,
             None,
             &page.blocks,
@@ -339,7 +369,17 @@ pub(super) fn write_all_pages(
     transaction: &mut Transaction<'_>,
     workspace: &Workspace,
 ) -> io::Result<()> {
-    stage_desired_rows(transaction, workspace)?;
+    write_all_pages_with_baseline(transaction, workspace, None)
+}
+
+/// Full-snapshot write that may reuse existing JSON for copy-on-write blocks
+/// shared with `baseline` (spec 560).
+pub(super) fn write_all_pages_with_baseline(
+    transaction: &mut Transaction<'_>,
+    workspace: &Workspace,
+    baseline: Option<&Workspace>,
+) -> io::Result<()> {
+    stage_desired_rows(transaction, workspace, baseline)?;
     let updated_at = now_iso();
     transaction
         .execute(
@@ -362,15 +402,17 @@ pub(super) fn write_all_pages(
     transaction
         .execute(
             "INSERT INTO workspace_blocks (id, page_id, parent_id, position, json, updated_at)
-             SELECT d.id, d.page_id, d.parent_id, d.position, d.json, $1
+             SELECT d.id, d.page_id, d.parent_id, d.position,
+                    COALESCE(d.json, w.json), $1
              FROM desired_blocks d
+             LEFT JOIN workspace_blocks w ON w.id = d.id
              WHERE NOT EXISTS (
-                 SELECT 1 FROM workspace_blocks w
-                 WHERE w.id = d.id
-                   AND w.page_id IS NOT DISTINCT FROM d.page_id
-                   AND w.parent_id IS NOT DISTINCT FROM d.parent_id
-                   AND w.position IS NOT DISTINCT FROM d.position
-                   AND w.json IS NOT DISTINCT FROM d.json
+                 SELECT 1 FROM workspace_blocks e
+                 WHERE e.id = d.id
+                   AND e.page_id IS NOT DISTINCT FROM d.page_id
+                   AND e.parent_id IS NOT DISTINCT FROM d.parent_id
+                   AND e.position IS NOT DISTINCT FROM d.position
+                   AND e.json IS NOT DISTINCT FROM COALESCE(d.json, e.json)
              )
              ON CONFLICT (id) DO UPDATE SET
                  page_id = EXCLUDED.page_id,
@@ -669,6 +711,104 @@ pub(super) fn write_block_row(
         json: stored_block_json(block)?,
     };
     upsert_block_rows(transaction, &[row], &now_iso())
+}
+
+/// Read workspace metadata only, with an empty page list (spec 559).
+pub(super) fn read_workspace_head<C: postgres::GenericClient>(
+    client: &mut C,
+) -> io::Result<Option<Workspace>> {
+    let row = client
+        .query_opt("SELECT json FROM workspace_meta WHERE id = 1", &[])
+        .map_err(io::Error::other)?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let meta_json: String = row.get(0);
+    let meta: WorkspaceMeta = serde_json::from_str(&meta_json)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    Ok(Some(meta.into_workspace(Vec::new())))
+}
+
+/// Read ordered page ids and per-page content/block markers (spec 559).
+pub(super) fn read_page_markers<C: postgres::GenericClient>(
+    client: &mut C,
+) -> io::Result<Vec<(String, String)>> {
+    let rows = client
+        .query(
+            "SELECT p.id,
+                    md5(p.json) || ':' || p.position::text || ':' ||
+                    COALESCE((
+                        SELECT count(*)::text || ':' ||
+                            COALESCE(md5(string_agg(
+                                b.id || ':' || COALESCE(b.parent_id, '') || ':' ||
+                                    b.position::text || ':' || md5(b.json),
+                                ',' ORDER BY b.id
+                            )), '')
+                        FROM workspace_blocks b
+                        WHERE b.page_id = p.id
+                    ), '0:')
+             FROM workspace_pages p
+             ORDER BY p.position, p.id",
+            &[],
+        )
+        .map_err(io::Error::other)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect())
+}
+
+/// Read only the requested pages and their block trees (spec 559).
+pub(super) fn read_pages_with_blocks<C: postgres::GenericClient>(
+    client: &mut C,
+    ids: &[String],
+) -> io::Result<Vec<Page>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = ids.to_vec();
+    let page_rows = client
+        .query(
+            "SELECT json FROM workspace_pages
+             WHERE id = ANY($1)
+             ORDER BY position, id",
+            &[&ids],
+        )
+        .map_err(io::Error::other)?;
+    let mut pages: Vec<Page> = page_rows
+        .into_iter()
+        .map(|row| {
+            let json: String = row.get(0);
+            serde_json::from_str(&json)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        })
+        .collect::<io::Result<_>>()?;
+    let block_rows = client
+        .query(
+            "SELECT page_id, parent_id, position, json FROM workspace_blocks
+             WHERE page_id = ANY($1)
+             ORDER BY page_id, position, id",
+            &[&ids],
+        )
+        .map_err(io::Error::other)?;
+    let mut by_page: HashMap<String, Vec<StoredBlock>> = HashMap::new();
+    for row in block_rows {
+        let page_id: String = row.get(0);
+        let parent_id: Option<String> = row.get(1);
+        let position: i64 = row.get(2);
+        let json: String = row.get(3);
+        let block: Block = serde_json::from_str(&json)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        by_page.entry(page_id).or_default().push(StoredBlock {
+            parent_id,
+            position,
+            block,
+        });
+    }
+    for page in &mut pages {
+        attach_blocks(page, by_page.remove(&page.id).unwrap_or_default());
+    }
+    Ok(pages)
 }
 
 pub(super) fn read_workspace<C: postgres::GenericClient>(

@@ -5,7 +5,7 @@ use super::collaboration::write_collab;
 use super::fencing::{validate_cluster_write_commit, validate_cluster_write_start};
 use super::snapshots::read_cluster_revisions;
 use super::workspace::{
-    WorkspaceMeta, write_all_pages, write_block_scoped, write_meta, write_page_scoped,
+    WorkspaceMeta, write_all_pages_with_baseline, write_block_scoped, write_meta, write_page_scoped,
 };
 use crate::cluster::{
     ClusterMutationOutcome, ClusterPublication, ClusterWriteContext, ClusterWriteScope,
@@ -80,13 +80,39 @@ impl ClusterDocumentStore for PostgresStore {
         crdt: &ClusterCrdtChanges,
         scope: &ClusterWriteScope,
     ) -> io::Result<Option<ClusterRevisions>> {
+        self.persist_cluster_documents_fenced_scoped_baseline(
+            context,
+            workspace_id,
+            workspace,
+            None,
+            collab,
+            publication,
+            outcome,
+            crdt,
+            scope,
+        )
+    }
+
+    fn persist_cluster_documents_fenced_scoped_baseline(
+        &self,
+        context: &ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        baseline: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &ClusterPublication,
+        outcome: Option<&ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+        scope: &ClusterWriteScope,
+    ) -> io::Result<Option<ClusterRevisions>> {
         let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         validate_cluster_write_start(&mut transaction, context, workspace_id)?;
-        persist_cluster_documents_in_transaction_scoped(
+        persist_cluster_documents_in_transaction_scoped_baseline(
             &mut transaction,
             workspace_id,
             workspace,
+            baseline,
             collab,
             publication,
             outcome,
@@ -132,6 +158,14 @@ impl ClusterDocumentStore for PostgresStore {
 
     fn cluster_revisions(&self) -> io::Result<Option<ClusterRevisions>> {
         PostgresStore::load_cluster_revisions(self)
+    }
+
+    fn load_cluster_projection_delta(
+        &self,
+        previous: &ClusterRevisions,
+        known_page_markers: &[crate::store::ClusterPageMarker],
+    ) -> io::Result<Option<crate::store::ClusterProjectionDelta>> {
+        PostgresStore::load_cluster_projection_delta(self, previous, known_page_markers)
     }
 
     fn cluster_mutation_outcome(
@@ -289,11 +323,36 @@ fn persist_cluster_documents_in_transaction_scoped(
     crdt: &ClusterCrdtChanges,
     scope: &ClusterWriteScope,
 ) -> io::Result<()> {
+    persist_cluster_documents_in_transaction_scoped_baseline(
+        transaction,
+        workspace_id,
+        workspace,
+        None,
+        collab,
+        publication,
+        outcome,
+        crdt,
+        scope,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn persist_cluster_documents_in_transaction_scoped_baseline(
+    transaction: &mut Transaction<'_>,
+    workspace_id: &str,
+    workspace: Option<&Workspace>,
+    baseline: Option<&Workspace>,
+    collab: &CollabState,
+    publication: &ClusterPublication,
+    outcome: Option<&ClusterMutationOutcome>,
+    crdt: &ClusterCrdtChanges,
+    scope: &ClusterWriteScope,
+) -> io::Result<()> {
     if let Some(workspace) = workspace {
         write_meta(transaction, &WorkspaceMeta::from_workspace(workspace))?;
         match scope {
             ClusterWriteScope::Full => {
-                write_all_pages(transaction, workspace)?;
+                write_all_pages_with_baseline(transaction, workspace, baseline)?;
                 transaction
                     .execute(
                         "DELETE FROM cluster_crdt_documents

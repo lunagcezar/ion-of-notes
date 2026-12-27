@@ -9,7 +9,7 @@
 
 use crate::collab::{CollabState, PageVersion};
 use crate::lock::LockExt;
-use crate::model::Workspace;
+use crate::model::{Page, Workspace};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -264,6 +264,35 @@ pub struct ClusterSnapshot {
 pub struct ClusterProjectionSnapshot {
     pub snapshot: ClusterSnapshot,
     pub revisions: ClusterRevisions,
+    /// Per-page change markers read with the projection so later revision
+    /// changes can load only affected pages (spec 559).
+    pub page_markers: Vec<ClusterPageMarker>,
+}
+
+/// Stable identity of one page's committed content and block rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterPageMarker {
+    pub page_id: String,
+    pub marker: String,
+}
+
+/// One changed page and its new marker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterPageSnapshot {
+    pub page: Page,
+    pub marker: String,
+}
+
+/// Incremental projection update between a cached projection and the current
+/// authoritative snapshot. `workspace_head` contains metadata with no pages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClusterProjectionDelta {
+    pub workspace_head: Workspace,
+    pub page_order: Vec<String>,
+    pub changed_pages: Vec<ClusterPageSnapshot>,
+    pub removed_pages: Vec<String>,
+    pub collaboration: Option<CollabState>,
+    pub revisions: ClusterRevisions,
 }
 
 /// Atomic document persistence and ordered publication for a shared workspace.
@@ -338,6 +367,35 @@ pub trait ClusterDocumentStore: SnapshotStore {
         Ok(None)
     }
 
+    /// Fenced scoped write with the last persisted workspace baseline. Full
+    /// snapshot adapters may reuse unchanged rows whose payloads are shared
+    /// with that baseline (spec 560).
+    #[allow(clippy::too_many_arguments)]
+    fn persist_cluster_documents_fenced_scoped_baseline(
+        &self,
+        context: &crate::cluster::ClusterWriteContext,
+        workspace_id: &str,
+        workspace: Option<&Workspace>,
+        baseline: Option<&Workspace>,
+        collab: &CollabState,
+        publication: &crate::cluster::ClusterPublication,
+        outcome: Option<&crate::cluster::ClusterMutationOutcome>,
+        crdt: &ClusterCrdtChanges,
+        scope: &crate::cluster::ClusterWriteScope,
+    ) -> io::Result<Option<ClusterRevisions>> {
+        let _ = baseline;
+        self.persist_cluster_documents_fenced_scoped_revisions(
+            context,
+            workspace_id,
+            workspace,
+            collab,
+            publication,
+            outcome,
+            crdt,
+            scope,
+        )
+    }
+
     fn persist_cluster_documents(
         &self,
         workspace_id: &str,
@@ -407,6 +465,18 @@ pub trait ClusterDocumentStore: SnapshotStore {
     /// one consistent lightweight query. Adapters that cannot answer without a
     /// full snapshot return `None`, preserving the full-load fallback.
     fn cluster_revisions(&self) -> io::Result<Option<ClusterRevisions>> {
+        Ok(None)
+    }
+
+    /// Load only the metadata, changed pages and collaboration document since
+    /// a cached coherent projection. Adapters that cannot compare per-page
+    /// markers return `None`, preserving the full coherent snapshot fallback.
+    fn load_cluster_projection_delta(
+        &self,
+        previous: &ClusterRevisions,
+        known_page_markers: &[ClusterPageMarker],
+    ) -> io::Result<Option<ClusterProjectionDelta>> {
+        let _ = (previous, known_page_markers);
         Ok(None)
     }
 

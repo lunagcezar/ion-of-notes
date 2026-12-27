@@ -3,12 +3,17 @@
 use super::PostgresStore;
 use super::collaboration::{read_collab, write_collab};
 use super::workspace::{
-    WorkspaceMeta, delete_block_subtree, find_block_slot, read_workspace, refresh_positions,
+    WorkspaceMeta, delete_block_subtree, find_block_slot, read_page_markers,
+    read_pages_with_blocks, read_workspace, read_workspace_head, refresh_positions,
     write_all_pages, write_block_row, write_blocks_recursive, write_meta, write_page,
 };
 use crate::collab::CollabState;
 use crate::model::Workspace;
-use crate::store::{ClusterProjectionSnapshot, ClusterRevisions, ClusterSnapshot, SnapshotStore};
+use crate::store::{
+    ClusterPageMarker, ClusterPageSnapshot, ClusterProjectionDelta, ClusterProjectionSnapshot,
+    ClusterRevisions, ClusterSnapshot, SnapshotStore,
+};
+use std::collections::HashMap;
 use std::io;
 
 /// Read authoritative workspace/collaboration versions and change markers
@@ -101,6 +106,10 @@ impl PostgresStore {
         let workspace = read_workspace(&mut transaction)?;
         let collaboration = read_collab(&mut transaction)?;
         let revisions = read_cluster_revisions(&mut transaction)?;
+        let page_markers = read_page_markers(&mut transaction)?
+            .into_iter()
+            .map(|(page_id, marker)| ClusterPageMarker { page_id, marker })
+            .collect();
         transaction.commit().map_err(io::Error::other)?;
         match (workspace, collaboration, revisions) {
             (Some(workspace), Some(collaboration), Some(revisions)) => {
@@ -110,10 +119,90 @@ impl PostgresStore {
                         collaboration,
                     },
                     revisions,
+                    page_markers,
                 }))
             }
             _ => Ok(None),
         }
+    }
+
+    /// Load only changed pages, metadata and (when changed) collaboration
+    /// relative to a cached projection's revisions and page markers (spec 559).
+    pub fn load_cluster_projection_delta(
+        &self,
+        previous: &ClusterRevisions,
+        known_page_markers: &[ClusterPageMarker],
+    ) -> io::Result<Option<ClusterProjectionDelta>> {
+        let mut client = self.pool.checkout()?;
+        let mut transaction = client
+            .build_transaction()
+            .isolation_level(postgres::IsolationLevel::RepeatableRead)
+            .start()
+            .map_err(io::Error::other)?;
+        let Some(revisions) = read_cluster_revisions(&mut transaction)? else {
+            transaction.commit().map_err(io::Error::other)?;
+            return Ok(None);
+        };
+        let Some(workspace_head) = read_workspace_head(&mut transaction)? else {
+            transaction.commit().map_err(io::Error::other)?;
+            return Ok(None);
+        };
+        let markers = read_page_markers(&mut transaction)?;
+        let current: HashMap<&str, &str> = markers
+            .iter()
+            .map(|(id, marker)| (id.as_str(), marker.as_str()))
+            .collect();
+        let known: HashMap<&str, &str> = known_page_markers
+            .iter()
+            .map(|entry| (entry.page_id.as_str(), entry.marker.as_str()))
+            .collect();
+        let mut changed_ids: Vec<String> = markers
+            .iter()
+            .filter(|(id, marker)| known.get(id.as_str()).is_none_or(|seen| *seen != marker))
+            .map(|(id, _)| id.clone())
+            .collect();
+        let removed_pages: Vec<String> = known
+            .keys()
+            .filter(|id| !current.contains_key(**id))
+            .map(|id| (*id).to_string())
+            .collect();
+        let page_order: Vec<String> = markers.iter().map(|(id, _)| id.clone()).collect();
+        let marker_by_page: HashMap<&str, &str> = current;
+        let pages = read_pages_with_blocks(&mut transaction, &changed_ids)?;
+        // Order changed pages deterministically by the authoritative page order.
+        changed_ids.sort_by_key(|id| page_order.iter().position(|ordered| ordered == id));
+        let mut pages_by_id: HashMap<String, crate::model::Page> = pages
+            .into_iter()
+            .map(|page| (page.id.clone(), page))
+            .collect();
+        let mut changed_pages = Vec::with_capacity(changed_ids.len());
+        for id in &changed_ids {
+            let Some(page) = pages_by_id.remove(id) else {
+                transaction.commit().map_err(io::Error::other)?;
+                return Ok(None);
+            };
+            let marker = marker_by_page.get(id.as_str()).copied().unwrap_or("");
+            changed_pages.push(ClusterPageSnapshot {
+                page,
+                marker: marker.to_string(),
+            });
+        }
+        let collaboration = if revisions.collaboration != previous.collaboration
+            || revisions.collaboration_marker != previous.collaboration_marker
+        {
+            read_collab(&mut transaction)?
+        } else {
+            None
+        };
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(Some(ClusterProjectionDelta {
+            workspace_head,
+            page_order,
+            changed_pages,
+            removed_pages,
+            collaboration,
+            revisions,
+        }))
     }
 
     /// Persist one workspace snapshot.

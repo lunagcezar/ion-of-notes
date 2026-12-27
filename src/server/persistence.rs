@@ -462,10 +462,18 @@ impl WorkspaceServer {
                 workspace_revision: self.workspace.version,
                 collaboration_revision: collab.version,
             });
-        let revisions = match store.persist_cluster_documents_fenced_scoped_revisions(
+        let baseline = if workspace.is_some()
+            && matches!(resolved_scope, crate::cluster::ClusterWriteScope::Full)
+        {
+            self.runtime.persisted_workspace.lock_or_log().clone()
+        } else {
+            None
+        };
+        let revisions = match store.persist_cluster_documents_fenced_scoped_baseline(
             &context,
             &self.workspace.settings.id,
             workspace,
+            baseline.as_ref(),
             collab,
             &record,
             outcome.as_ref(),
@@ -486,6 +494,9 @@ impl WorkspaceServer {
         }
         if let Some(revisions) = &revisions {
             self.remember_cluster_projection(revisions.clone());
+            if workspace.is_some() {
+                self.invalidate_cluster_page_markers(&resolved_scope);
+            }
         } else {
             self.forget_cluster_projection();
         }

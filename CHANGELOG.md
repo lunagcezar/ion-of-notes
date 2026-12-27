@@ -6,6 +6,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 559. Add incremental page-delta projection loading for PostgreSQL alternating nodes, reuse unchanged block JSON by baseline payload identity during full-scope COPY staging, and update CRDT generation documents in place without copying history.
+
+- Spec 558. Record the passing schema 6→16 Docker rolling rehearsal (`850af42`) and reconcile residual closure, current findings, study-guide chapter 21, schema v16 and 49 PostgreSQL scenarios.
+
 - Spec 557. Add bounded resumable `ClusterMaintenance` slices for PostgreSQL deferred-cleanup recovery and publication pruning, attach them to PostgreSQL server composition and run them on a periodic background router task without holding the server mutex.
 
 - Spec 556. Persist deferred token-specific workspace cleanup entries in schema v16 so recovery survives process restart, rotate the durable queue to the 64-entry bound and add restart regression coverage.

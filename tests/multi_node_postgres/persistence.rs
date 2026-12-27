@@ -16,7 +16,9 @@ use ion_of_notes::model::{
     ImageBlock, ImageCrop, Mention, Page, PageDraft, RichText, Workspace, now_iso,
 };
 use ion_of_notes::server::{Method, RequestTransport};
-use ion_of_notes::store::{ClusterCrdtChanges, ClusterDocumentStore, PostgresStore, SnapshotStore};
+use ion_of_notes::store::{
+    ClusterCrdtChanges, ClusterDocumentStore, ClusterPageMarker, PostgresStore, SnapshotStore,
+};
 use std::collections::HashMap;
 use std::io;
 use std::sync::{Arc, Barrier, Mutex};
@@ -515,6 +517,204 @@ fn postgres_projection_pairs_snapshot_and_revisions_in_one_transaction() {
     adapters.commit_lease(&lease, 6).unwrap();
     drop(lease);
     let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
+fn postgres_projection_delta_loads_only_changed_and_removed_pages() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::seed("projection delta");
+    workspace.version = 5;
+    let mut collab = CollabState::new();
+    collab.version = 2;
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let store = PostgresStore::open(&url).unwrap();
+    let initial = store
+        .load_cluster_projection()
+        .unwrap()
+        .expect("initial projection");
+    let page_count = initial.page_markers.len();
+    assert!(page_count >= 2, "seed workspace needs multiple pages");
+    assert!(
+        initial
+            .page_markers
+            .iter()
+            .any(|marker| marker.page_id == "p-home")
+    );
+
+    let mut next = workspace.clone();
+    next.version = 6;
+    let home = next.page_mut("p-home").unwrap();
+    home.title = "Delta title".into();
+    home.blocks[0].text = "Delta body".into();
+    let mut next_collab = collab.clone();
+    next_collab.version = 3;
+    store.persist_page(&next, &next_collab, "p-home").unwrap();
+
+    let delta = store
+        .load_cluster_projection_delta(&initial.revisions, &initial.page_markers)
+        .unwrap()
+        .expect("delta projection");
+    assert_eq!(delta.workspace_head.version, 6);
+    assert_eq!(delta.workspace_head.pages.len(), 0);
+    assert_eq!(delta.page_order.len(), page_count);
+    assert_eq!(delta.changed_pages.len(), 1);
+    assert_eq!(delta.changed_pages[0].page.id, "p-home");
+    assert_eq!(delta.changed_pages[0].page.title, "Delta title");
+    assert_eq!(
+        delta.changed_pages[0].page.blocks[0].text, "Delta body",
+        "changed page must carry its block tree"
+    );
+    assert!(delta.removed_pages.is_empty());
+    assert_eq!(delta.revisions.workspace, 6);
+    assert_eq!(delta.revisions.collaboration, 3);
+    assert_eq!(
+        delta.collaboration.as_ref().map(|collab| collab.version),
+        Some(3)
+    );
+
+    // Applying the returned markers yields a no-op delta until another write.
+    let mut merged: Vec<ClusterPageMarker> = initial
+        .page_markers
+        .iter()
+        .filter(|marker| !delta.removed_pages.contains(&marker.page_id))
+        .cloned()
+        .collect();
+    for changed in &delta.changed_pages {
+        merged.retain(|marker| marker.page_id != changed.page.id);
+        merged.push(ClusterPageMarker {
+            page_id: changed.page.id.clone(),
+            marker: changed.marker.clone(),
+        });
+    }
+    let no_op = store
+        .load_cluster_projection_delta(&delta.revisions, &merged)
+        .unwrap()
+        .expect("no-op delta");
+    assert!(no_op.changed_pages.is_empty());
+    assert!(no_op.removed_pages.is_empty());
+    assert!(no_op.collaboration.is_none());
+
+    // Removing a page reports it as removed without re-sending unchanged pages.
+    let mut removed_workspace = next;
+    removed_workspace.version = 7;
+    removed_workspace.remove_page("p-home").unwrap();
+    let mut removed_collab = next_collab;
+    removed_collab.version = 4;
+    store
+        .persist_snapshots(&removed_workspace, &removed_collab)
+        .unwrap();
+    let removal = store
+        .load_cluster_projection_delta(&delta.revisions, &merged)
+        .unwrap()
+        .expect("removal delta");
+    assert_eq!(removal.removed_pages, vec!["p-home".to_string()]);
+    assert!(
+        removal
+            .changed_pages
+            .iter()
+            .all(|changed| changed.page.id != "p-home")
+    );
+    assert_eq!(removal.workspace_head.version, 7);
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
+fn postgres_full_snapshot_baseline_reuses_unchanged_block_json() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut workspace = Workspace::seed("full copy baseline");
+    workspace.version = 2;
+    let mut collab = CollabState::new();
+    collab.version = 1;
+    let setup = PostgresStore::open(&url).unwrap();
+    setup.persist_snapshots(&workspace, &collab).unwrap();
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store);
+    let workspace_id = workspace.settings.id.clone();
+    let lease = adapters
+        .acquire(&workspace_id, "node-a", Duration::from_secs(1))
+        .unwrap();
+    let context = ClusterWriteContext {
+        workspace_id: workspace_id.clone(),
+        node_id: "node-a".into(),
+        lease_token: lease.token().to_string(),
+        expected_workspace_revision: 2,
+        expected_collaboration_revision: 1,
+    };
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let block_json = |block_id: &str| -> String {
+        postgres::Client::query_one(
+            &mut postgres::Client::connect(&url, postgres::NoTls).unwrap(),
+            "SELECT json FROM workspace_blocks WHERE id = $1",
+            &[&block_id],
+        )
+        .unwrap()
+        .get(0)
+    };
+    let changed_block = workspace.page("p-home").unwrap().blocks[0].id.clone();
+    let unchanged_block = workspace.page("p-tasks").unwrap().blocks[0].id.clone();
+    let stale_unchanged_json = block_json(&unchanged_block);
+    let stale_changed_json = block_json(&changed_block);
+
+    let mut candidate = workspace.clone();
+    candidate.version = 3;
+    candidate.page_mut("p-home").unwrap().title = "Updated full title".into();
+    candidate.page_mut("p-home").unwrap().blocks[0].text = "Updated full body".into();
+    let mut next_collab = collab.clone();
+    next_collab.version = 2;
+    store
+        .persist_cluster_documents_fenced_scoped_baseline(
+            &context,
+            &workspace_id,
+            Some(&candidate),
+            Some(&workspace),
+            &next_collab,
+            &ClusterPublication {
+                id: "full-baseline".into(),
+                event: access_event("node-a", "full baseline"),
+            },
+            None,
+            &ClusterCrdtChanges::default(),
+            &ClusterWriteScope::Full,
+        )
+        .unwrap();
+    let unchanged_json = client
+        .query_one(
+            "SELECT json FROM workspace_blocks WHERE id = $1",
+            &[&unchanged_block],
+        )
+        .unwrap()
+        .get::<_, String>(0);
+    assert_eq!(unchanged_json, stale_unchanged_json);
+    let changed_json = client
+        .query_one(
+            "SELECT json FROM workspace_blocks WHERE id = $1",
+            &[&changed_block],
+        )
+        .unwrap()
+        .get::<_, String>(0);
+    assert_ne!(changed_json, stale_changed_json);
+    assert!(changed_json.contains("Updated full body"));
+    let loaded = store.load_workspace().unwrap().unwrap();
+    assert_eq!(loaded.page("p-home").unwrap().title, "Updated full title");
+    assert_eq!(
+        loaded.page("p-home").unwrap().blocks[0].text,
+        "Updated full body"
+    );
+    assert_eq!(
+        loaded.page("p-tasks").unwrap().blocks[0].text,
+        workspace.page("p-tasks").unwrap().blocks[0].text
+    );
+    adapters.commit_lease(&lease, 3).unwrap();
+    drop(lease);
     client.batch_execute(TRUNCATE).unwrap();
 }
 

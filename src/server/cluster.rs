@@ -44,6 +44,127 @@ impl WorkspaceServer {
 
     pub(super) fn forget_cluster_projection(&self) {
         *self.runtime.cluster_projection.lock_or_log() = None;
+        *self.runtime.cluster_page_markers.lock_or_log() = None;
+    }
+
+    pub(super) fn remember_cluster_page_markers(
+        &self,
+        markers: Vec<crate::store::ClusterPageMarker>,
+    ) {
+        *self.runtime.cluster_page_markers.lock_or_log() = Some(
+            markers
+                .into_iter()
+                .map(|entry| (entry.page_id, entry.marker))
+                .collect(),
+        );
+    }
+
+    fn forget_cluster_page_markers(&self) {
+        *self.runtime.cluster_page_markers.lock_or_log() = None;
+    }
+
+    /// Drop cached page markers affected by a local clustered write so the
+    /// next delta load treats those pages as changed (spec 559).
+    pub(super) fn invalidate_cluster_page_markers(
+        &self,
+        scope: &crate::cluster::ClusterWriteScope,
+    ) {
+        use crate::cluster::ClusterWriteScope;
+        let mut guard = self.runtime.cluster_page_markers.lock_or_log();
+        if matches!(scope, ClusterWriteScope::Full) {
+            *guard = None;
+            return;
+        }
+        let Some(markers) = guard.as_mut() else {
+            return;
+        };
+        match scope {
+            ClusterWriteScope::MetadataOnly | ClusterWriteScope::Full => {}
+            ClusterWriteScope::Page(page_id) | ClusterWriteScope::Block { page_id, .. } => {
+                markers.remove(page_id);
+            }
+            ClusterWriteScope::Pages { changed, removed } => {
+                for page_id in changed {
+                    markers.remove(page_id);
+                }
+                for page_id in removed {
+                    markers.remove(page_id);
+                }
+            }
+        }
+    }
+
+    fn apply_cluster_projection_delta(
+        &mut self,
+        delta: crate::store::ClusterProjectionDelta,
+    ) -> Result<bool, ClusterFailure> {
+        if delta.workspace_head.version != delta.revisions.workspace {
+            return Ok(false);
+        }
+        let collaboration = match delta.collaboration {
+            Some(collaboration) => collaboration,
+            None if self.collab.version == delta.revisions.collaboration => self.collab.clone(),
+            None => return Ok(false),
+        };
+        if collaboration.version != delta.revisions.collaboration {
+            return Ok(false);
+        }
+        let mut pages: std::collections::BTreeMap<String, crate::model::Page> = self
+            .workspace
+            .pages
+            .iter()
+            .cloned()
+            .map(|page| (page.id.clone(), page))
+            .collect();
+        for removed in &delta.removed_pages {
+            pages.remove(removed);
+        }
+        for changed in &delta.changed_pages {
+            pages.insert(changed.page.id.clone(), changed.page.clone());
+        }
+        let mut ordered = Vec::with_capacity(delta.page_order.len());
+        for page_id in &delta.page_order {
+            let Some(page) = pages.remove(page_id) else {
+                return Ok(false);
+            };
+            ordered.push(page);
+        }
+        if !pages.is_empty() {
+            return Ok(false);
+        }
+        let head = delta.workspace_head;
+        let workspace = crate::model::Workspace::from_stored_parts(
+            head.name,
+            ordered,
+            head.version,
+            head.settings,
+            head.databases,
+            head.data_sources,
+            head.views,
+            head.comments,
+            head.file_uploads,
+            head.assets,
+        );
+        self.workspace = workspace;
+        self.collab = collaboration;
+        self.remember_persisted_workspace();
+        let mut markers = self
+            .runtime
+            .cluster_page_markers
+            .lock_or_log()
+            .clone()
+            .unwrap_or_default();
+        for removed in &delta.removed_pages {
+            markers.remove(removed);
+        }
+        for changed in &delta.changed_pages {
+            markers.insert(changed.page.id.clone(), changed.marker.clone());
+        }
+        *self.runtime.cluster_page_markers.lock_or_log() = Some(markers);
+        self.remember_cluster_projection(delta.revisions);
+        self.finish_cluster_recovery();
+        self.publish_snapshot();
+        Ok(true)
     }
 
     /// Invalidate the cached projection and require an authoritative reload
@@ -89,13 +210,46 @@ impl WorkspaceServer {
     }
 
     /// Reuse the local projection when authoritative revisions match the last
-    /// coherent load/write; otherwise load one complete committed snapshot.
+    /// coherent load/write; otherwise apply a page delta when the adapter can
+    /// compare page markers, falling back to one complete committed snapshot.
     pub(super) fn ensure_cluster_projection_current(&mut self) -> Result<(), ClusterFailure> {
         if self.cluster_projection_is_current()? {
-            Ok(())
-        } else {
-            self.sync_cluster_state()
+            return Ok(());
         }
+        if let Some(store) = &self.persistence.cluster_documents {
+            let previous = self.runtime.cluster_projection.lock_or_log().clone();
+            let markers: Option<Vec<crate::store::ClusterPageMarker>> = self
+                .runtime
+                .cluster_page_markers
+                .lock_or_log()
+                .as_ref()
+                .map(|markers| {
+                    markers
+                        .iter()
+                        .map(|(page_id, marker)| crate::store::ClusterPageMarker {
+                            page_id: page_id.clone(),
+                            marker: marker.clone(),
+                        })
+                        .collect()
+                });
+            if let (Some(previous), Some(markers)) = (previous, markers) {
+                match store.load_cluster_projection_delta(&previous, &markers) {
+                    Ok(Some(delta)) => {
+                        if self.apply_cluster_projection_delta(delta)? {
+                            return Ok(());
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(source) => {
+                        return Err(ClusterFailure::StateUnavailable {
+                            document: ClusterDocument::Workspace,
+                            source: Some(source),
+                        });
+                    }
+                }
+            }
+        }
+        self.sync_cluster_state()
     }
 
     /// Number of cluster events queued after a failed publication attempt.
@@ -230,24 +384,33 @@ impl WorkspaceServer {
                     source: Some(source),
                 }
             })? {
-                Some(projection) => Some((projection.snapshot, Some(projection.revisions))),
+                Some(projection) => Some((
+                    projection.snapshot,
+                    Some(projection.revisions),
+                    Some(projection.page_markers),
+                )),
                 None => store
                     .load_cluster_snapshot()
                     .map_err(|source| ClusterFailure::StateUnavailable {
                         document: ClusterDocument::Workspace,
                         source: Some(source),
                     })?
-                    .map(|snapshot| (snapshot, None)),
+                    .map(|snapshot| (snapshot, None, None)),
             }
         } else {
             None
         };
-        if let Some((snapshot, revisions)) = loaded {
+        if let Some((snapshot, revisions, page_markers)) = loaded {
             self.workspace = snapshot.workspace;
             self.collab = snapshot.collaboration;
             self.remember_persisted_workspace();
             if let Some(revisions) = revisions {
                 self.remember_cluster_projection(revisions);
+            }
+            if let Some(page_markers) = page_markers {
+                self.remember_cluster_page_markers(page_markers);
+            } else {
+                self.forget_cluster_page_markers();
             }
             self.finish_cluster_recovery();
             self.publish_snapshot();

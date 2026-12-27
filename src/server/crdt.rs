@@ -36,10 +36,21 @@ pub struct RowRegister {
     pub deleted: bool,
 }
 
+struct StoredDoc {
+    doc: Doc,
+    /// True after a client synchronized, applied an update, or a persisted
+    /// state was installed. History must then be preserved for convergence.
+    preserve_history: bool,
+    /// True once the document is a history-preserving generation (not a lazy
+    /// snapshot seed). Generation documents can continue in place under their
+    /// own client id without copying the complete history (spec 559).
+    generation: bool,
+}
+
 /// In-memory CRDT documents keyed by page id.
 #[derive(Clone, Default)]
 pub struct CrdtStore {
-    docs: Arc<Mutex<BTreeMap<String, Doc>>>,
+    docs: Arc<Mutex<BTreeMap<String, StoredDoc>>>,
 }
 
 /// One prepared history-preserving generation document and the update that
@@ -48,6 +59,7 @@ pub(super) struct PreparedReseed {
     pub(super) page_id: String,
     pub(super) doc: Doc,
     pub(super) update: Vec<u8>,
+    preserve_history: bool,
 }
 
 /// Reseed work computed before persistence and installed only after commit.
@@ -95,7 +107,14 @@ impl CrdtStore {
             }
         }
         seed_page_objects(&doc, page, workspace)?;
-        docs.insert(page_id.to_string(), doc);
+        docs.insert(
+            page_id.to_string(),
+            StoredDoc {
+                doc,
+                preserve_history: false,
+                generation: false,
+            },
+        );
         Ok(())
     }
 
@@ -107,11 +126,12 @@ impl CrdtStore {
         state_vector: Option<&[u8]>,
     ) -> Result<(Vec<u8>, Vec<u8>), String> {
         self.ensure_page(workspace, page_id)?;
-        let docs = self.docs.lock_or_log();
-        let doc = docs
-            .get(page_id)
+        let mut docs = self.docs.lock_or_log();
+        let stored = docs
+            .get_mut(page_id)
             .ok_or_else(|| format!("page not found: {page_id}"))?;
-        let txn = doc.transact();
+        stored.preserve_history = true;
+        let txn = stored.doc.transact();
         let update = match state_vector {
             Some(bytes) => {
                 let state_vector =
@@ -138,14 +158,15 @@ impl CrdtStore {
 
     pub(super) fn apply_decoded_update(&self, page_id: &str, update: Update) -> Result<(), String> {
         let mut docs = self.docs.lock_or_log();
-        let doc = docs
+        let stored = docs
             .get_mut(page_id)
             .ok_or_else(|| format!("page not found: {page_id}"))?;
         {
-            let mut txn = doc.transact_mut();
+            let mut txn = stored.doc.transact_mut();
             txn.apply_update(update)
                 .map_err(|error| error.to_string())?;
         }
+        stored.preserve_history = true;
         Ok(())
     }
 
@@ -153,9 +174,10 @@ impl CrdtStore {
     /// data-source rows back into the workspace page.
     pub fn project(&self, workspace: &mut Workspace, page_id: &str) -> Result<(), String> {
         let docs = self.docs.lock_or_log();
-        let doc = docs
+        let doc = &docs
             .get(page_id)
-            .ok_or_else(|| format!("page not found: {page_id}"))?;
+            .ok_or_else(|| format!("page not found: {page_id}"))?
+            .doc;
         let title = doc.get_or_insert_text("title");
         let mut page = workspace
             .page(page_id)
@@ -177,55 +199,93 @@ impl CrdtStore {
         Ok(())
     }
 
+    fn prepare_reseed_entry(
+        docs: &mut BTreeMap<String, StoredDoc>,
+        workspace: &Workspace,
+        page_id: &str,
+    ) -> Result<Option<PreparedReseed>, String> {
+        let Some(page) = workspace.page(page_id) else {
+            return Ok(None);
+        };
+        let Some(old) = docs.get(page_id) else {
+            return Ok(None);
+        };
+        if !old.preserve_history || old.generation {
+            // No client or persisted state has ever observed this local seed,
+            // or the document is already a generation: apply the delta in
+            // place under its existing client id and monotonic clock instead
+            // of copying the complete history into a new document (spec 559).
+            let old_stored = docs.remove(page_id).expect("checked stored document");
+            let old_state = {
+                let txn = old_stored.doc.transact();
+                txn.state_vector()
+            };
+            if let Err(error) = replace_page_snapshot(&old_stored.doc, page, workspace) {
+                docs.insert(page_id.to_string(), old_stored);
+                return Err(error);
+            }
+            let update = {
+                let txn = old_stored.doc.transact();
+                txn.encode_diff_v1(&old_state)
+            };
+            return Ok(Some(PreparedReseed {
+                page_id: page_id.to_string(),
+                doc: old_stored.doc,
+                update,
+                preserve_history: true,
+            }));
+        }
+        // A lazily seeded document that a client has already synchronized
+        // moves to a fresh history-preserving generation client id once.
+        let new_doc = build_generation_doc(&old.doc, workspace, page_id)?
+            .ok_or_else(|| format!("page not found: {page_id}"))?;
+        replace_page_snapshot(&new_doc, page, workspace)?;
+        let update = generation_update(&old.doc, &new_doc);
+        Ok(Some(PreparedReseed {
+            page_id: page_id.to_string(),
+            doc: new_doc,
+            update,
+            preserve_history: true,
+        }))
+    }
+
     /// Plan one page's history-preserving generation document for a new
-    /// authoritative snapshot without mutating the active document.
+    /// authoritative snapshot.
     pub(super) fn plan_reseed_page(
         &self,
         workspace: &Workspace,
         page_id: &str,
     ) -> Result<CrdtReseedPlan, String> {
-        let docs = self.docs.lock_or_log();
-        let Some(old) = docs.get(page_id) else {
+        let mut docs = self.docs.lock_or_log();
+        if !docs.contains_key(page_id) {
             return Ok(CrdtReseedPlan::default());
-        };
-        let Some(page) = workspace.page(page_id) else {
+        }
+        if workspace.page(page_id).is_none() {
             return Ok(CrdtReseedPlan {
                 docs: Vec::new(),
                 resets: vec![page_id.to_string()],
             });
-        };
-        let new_doc = build_generation_doc(old, workspace, page_id)?
-            .ok_or_else(|| format!("page not found: {page_id}"))?;
-        replace_page_snapshot(&new_doc, page, workspace)?;
-        let update = generation_update(old, &new_doc);
+        }
+        let prepared = Self::prepare_reseed_entry(&mut docs, workspace, page_id)?;
         Ok(CrdtReseedPlan {
-            docs: vec![PreparedReseed {
-                page_id: page_id.to_string(),
-                doc: new_doc,
-                update,
-            }],
+            docs: prepared.into_iter().collect(),
             resets: Vec::new(),
         })
     }
 
     /// Plan every existing CRDT document after a whole-workspace replace.
     pub(super) fn plan_reseed_all(&self, workspace: &Workspace) -> Result<CrdtReseedPlan, String> {
-        let docs = self.docs.lock_or_log();
+        let mut docs = self.docs.lock_or_log();
+        let ids: Vec<String> = docs.keys().cloned().collect();
         let mut plan = CrdtReseedPlan::default();
-        for (page_id, old) in docs.iter() {
-            let Some(page) = workspace.page(page_id) else {
-                plan.resets.push(page_id.clone());
+        for page_id in ids {
+            if workspace.page(&page_id).is_none() {
+                plan.resets.push(page_id);
                 continue;
-            };
-            let new_doc = build_generation_doc(old, workspace, page_id)?
-                .ok_or_else(|| format!("page not found: {page_id}"))?;
-            replace_page_snapshot(&new_doc, page, workspace)?;
-            let update = generation_update(old, &new_doc);
-            plan.docs.push(PreparedReseed {
-                page_id: page_id.clone(),
-                doc: new_doc,
-                update,
-            });
+            }
+            if let Some(prepared) = Self::prepare_reseed_entry(&mut docs, workspace, &page_id)? {
+                plan.docs.push(prepared);
+            }
         }
         Ok(plan)
     }
@@ -237,20 +297,35 @@ impl CrdtStore {
             docs.remove(&page_id);
         }
         for prepared in plan.docs {
-            docs.insert(prepared.page_id, prepared.doc);
+            docs.insert(
+                prepared.page_id,
+                StoredDoc {
+                    doc: prepared.doc,
+                    preserve_history: prepared.preserve_history,
+                    generation: true,
+                },
+            );
         }
     }
 
     /// Serialize the complete state (all histories) of one in-memory document.
     pub(super) fn encoded_document_state(&self, page_id: &str) -> Option<Vec<u8>> {
         let docs = self.docs.lock_or_log();
-        docs.get(page_id).map(encode_document_state)
+        docs.get(page_id)
+            .map(|stored| encode_document_state(&stored.doc))
     }
 
     /// Install an authoritative document state, replacing any local copy.
     pub(super) fn install_document_state(&self, page_id: &str, bytes: &[u8]) -> Result<(), String> {
         let doc = decode_document_state(bytes)?;
-        self.docs.lock_or_log().insert(page_id.to_string(), doc);
+        self.docs.lock_or_log().insert(
+            page_id.to_string(),
+            StoredDoc {
+                doc,
+                preserve_history: true,
+                generation: true,
+            },
+        );
         Ok(())
     }
 
@@ -258,7 +333,14 @@ impl CrdtStore {
     pub(super) fn replace_documents(&self, documents: &[(String, Vec<u8>)]) -> Result<(), String> {
         let mut docs = BTreeMap::new();
         for (page_id, bytes) in documents {
-            docs.insert(page_id.clone(), decode_document_state(bytes)?);
+            docs.insert(
+                page_id.clone(),
+                StoredDoc {
+                    doc: decode_document_state(bytes)?,
+                    preserve_history: true,
+                    generation: true,
+                },
+            );
         }
         *self.docs.lock_or_log() = docs;
         Ok(())
@@ -278,12 +360,13 @@ impl CrdtStore {
 
     /// Rebuild one page's CRDT document for a new authoritative snapshot.
     ///
-    /// When a document already exists, its history is retained in a fresh
-    /// generation document (with a new client id) and the new snapshot is
-    /// applied as text/map replacements. Clients holding the previous document
-    /// therefore receive deletions and insertions and converge on the new text
-    /// instead of merging duplicate baseline operations. Missing documents are
-    /// simply dropped so they seed lazily.
+    /// Unobserved lazy seeds and existing generation documents apply the new
+    /// snapshot in place under their own client id and monotonic clocks. A
+    /// lazily seeded document that a client already synchronized moves once to
+    /// a fresh history-preserving generation with a new client id, so clients
+    /// holding the previous document receive deletions and insertions and
+    /// converge instead of merging duplicate baseline operations. Missing
+    /// documents are simply dropped so they seed lazily.
     pub fn reseed_page(&self, workspace: &Workspace, page_id: &str) -> Result<(), String> {
         let plan = self.plan_reseed_page(workspace, page_id)?;
         self.apply_reseed_plan(plan);

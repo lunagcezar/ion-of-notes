@@ -1363,6 +1363,7 @@ impl ClusterDocumentStore for SqliteStore {
                 collaboration,
             },
             revisions,
+            page_markers: Vec::new(),
         }))
     }
 

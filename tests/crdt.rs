@@ -430,6 +430,59 @@ fn rest_edit_reseeds_non_ascii_title_and_body_without_corruption() {
 }
 
 #[test]
+fn unsynced_and_generation_documents_reseed_without_copying_history() {
+    use ion_of_notes::server::CrdtStore;
+    use yrs::StateVector;
+    use yrs::updates::decoder::Decode;
+
+    let mut workspace = Workspace::seed("crdt-in-place");
+    let page_id = "p-home";
+    let store = CrdtStore::new();
+    store.ensure_page(&workspace, page_id).unwrap();
+    workspace.page_mut(page_id).unwrap().title = "In-place title".into();
+    workspace.page_mut(page_id).unwrap().blocks[0].text = "In-place body".into();
+    // No client ever synchronized this lazy seed, so the replacement reuses
+    // the document in place without copying history.
+    store.reseed_page(&workspace, page_id).unwrap();
+    let (initial, vector_before) = store.sync(&workspace, page_id, None).unwrap();
+    let client = Doc::new();
+    apply(&client, &initial);
+    assert_eq!(
+        client
+            .get_or_insert_text("title")
+            .get_string(&client.transact()),
+        "In-place title"
+    );
+    let client_ids_before: Vec<u64> = StateVector::decode_v1(&vector_before)
+        .unwrap()
+        .iter()
+        .map(|(client, _)| client.get())
+        .collect();
+
+    // Once a client has observed the generation document, later replacements
+    // continue under the same generation client id with increasing clocks.
+    workspace.page_mut(page_id).unwrap().title = "Second title".into();
+    workspace.page_mut(page_id).unwrap().blocks[0].text = "Second body".into();
+    store.reseed_page(&workspace, page_id).unwrap();
+    let (update, vector_after) = store
+        .sync(&workspace, page_id, Some(&vector_before))
+        .unwrap();
+    apply(&client, &update);
+    assert_eq!(
+        client
+            .get_or_insert_text("title")
+            .get_string(&client.transact()),
+        "Second title"
+    );
+    let client_ids_after: Vec<u64> = StateVector::decode_v1(&vector_after)
+        .unwrap()
+        .iter()
+        .map(|(client, _)| client.get())
+        .collect();
+    assert_eq!(client_ids_before, client_ids_after);
+}
+
+#[test]
 fn lazy_seed_client_id_differs_from_generation_seed_at_same_revision() {
     use ion_of_notes::server::{ApiRequest, OWNER_TOKEN};
     use std::collections::BTreeSet;
