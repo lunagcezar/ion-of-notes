@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 526. Route sharing, invitation, webhook and outbox mutations through cloned collaboration candidates committed only after durable success, isolating rejected mutations from later unrelated writes and restarts.
+
 - Spec 525. Advance the authoritative collaboration generation for every persistent collaboration mutation and reject same-version divergent collaboration writes in PostgreSQL fencing, with stale-node and idempotent-share regressions.
 
 - Spec 524. Load cluster projection snapshots and authoritative revision markers from one repeatable-read transaction (and return revisions from fenced writes), preventing a stale projection from being cached with newer markers and overwriting acknowledged collaboration mutations.

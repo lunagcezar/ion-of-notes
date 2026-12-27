@@ -23,9 +23,11 @@ pub(in crate::server) fn invite_member(
             "member name and email must not be empty".to_string(),
         ));
     }
-    let member = server.collab.invite(draft);
+    let mut collab = server.collab.clone();
+    let member = collab.invite(draft);
+    let event = server.access_changed_event("workspace member invited");
     server
-        .persist_collab()
+        .commit_collab_candidate(collab, event)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
     Ok(member)
 }
@@ -35,11 +37,13 @@ pub(in crate::server) fn issue_invite(
     server: &mut WorkspaceServer,
     member_id: &str,
 ) -> Result<(String, String), UseCaseError> {
-    let Some((token, expires_at)) = server.collab.create_invite(member_id) else {
+    let mut collab = server.collab.clone();
+    let Some((token, expires_at)) = collab.create_invite(member_id) else {
         return Err(UseCaseError::NotFound("member not found".to_string()));
     };
+    let event = server.access_changed_event("workspace invitation issued");
     server
-        .persist_collab()
+        .commit_collab_candidate(collab, event)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
     Ok((token, expires_at))
 }
@@ -57,9 +61,11 @@ pub(in crate::server) fn set_share(
     server: &mut WorkspaceServer,
     share: Share,
 ) -> Result<Share, UseCaseError> {
-    server.collab.set_access(share.clone());
+    let mut collab = server.collab.clone();
+    collab.set_access(share.clone());
+    let event = server.access_changed_event("page share changed");
     server
-        .persist_collab()
+        .commit_collab_candidate(collab, event)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
     Ok(share)
 }

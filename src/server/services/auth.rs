@@ -367,8 +367,10 @@ impl WorkspaceServer {
             if let Err(error) = self.auth.upsert_account(&account) {
                 return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
             }
-            self.collab.consume_invite(&input.invite_token, &email);
-            if let Err(error) = self.persist_collab() {
+            let mut collab = self.collab.clone();
+            collab.consume_invite(&input.invite_token, &email);
+            let event = self.access_changed_event("member registered");
+            if let Err(error) = self.commit_collab_candidate(collab, event) {
                 return v2_error(500, CODE_INTERNAL, error.to_string(), request_id, None);
             }
         }

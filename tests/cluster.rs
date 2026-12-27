@@ -21,7 +21,8 @@ use ion_of_notes::remote::{RemoteRest, login as remote_login};
 use ion_of_notes::server::realtime::{Awareness, ServerMessage};
 use ion_of_notes::server::web::router_with_server;
 use ion_of_notes::server::{
-    ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport, WorkspaceServer,
+    ApiRequest, ApiResponse, CollabTransport, Envelope, ListResponse, Method, RequestTransport,
+    WorkspaceServer,
 };
 use ion_of_notes::store::{
     ClusterCrdtChanges, ClusterDocumentStore, ClusterRevisions, ClusterSnapshot, CollabStore,
@@ -1823,6 +1824,106 @@ fn clustered_http_webhook_retry_updates_pending_deliveries() {
         Some("2020-01-01T00:00:00Z"),
         "cluster retry must persist the updated delivery"
     );
+}
+
+#[test]
+fn rejected_collaboration_mutations_do_not_become_durable_later() {
+    let fixture = ClusterFixture::new();
+    let mut node = fixture.node("node-a");
+    let owner = login(&mut node, "owner@workspace.local", "cluster-secret");
+
+    fixture.store.fail_snapshots.store(true, Ordering::SeqCst);
+    let rejected_member = node.handle(&v2(
+        &owner,
+        Method::Post,
+        "/api/v2/members",
+        Some(
+            serde_json::to_string(&MemberDraft {
+                name: "Rejected Member".into(),
+                email: "rejected@workspace.local".into(),
+                role: Role::Guest,
+            })
+            .unwrap(),
+        ),
+    ));
+    assert!(
+        !(200..300).contains(&rejected_member.status),
+        "{}",
+        rejected_member.body
+    );
+    assert!(
+        node.collab
+            .members
+            .iter()
+            .all(|member| member.email != "rejected@workspace.local"),
+        "failed membership mutation must not remain installed in memory"
+    );
+    let stored = fixture.store.collab.lock().unwrap().clone().unwrap();
+    assert!(
+        stored
+            .members
+            .iter()
+            .all(|member| member.email != "rejected@workspace.local")
+    );
+
+    let rejected_share = Share {
+        page_id: "p-home".into(),
+        subject: "m-guest-1".into(),
+        access: Access::Edit,
+    };
+    let rejected_share_response = node.handle(&v2(
+        &owner,
+        Method::Put,
+        "/api/v2/shares",
+        Some(serde_json::to_string(&rejected_share).unwrap()),
+    ));
+    assert!(
+        !(200..300).contains(&rejected_share_response.status),
+        "{}",
+        rejected_share_response.body
+    );
+    assert!(
+        node.collab
+            .shares
+            .iter()
+            .all(|share| share != &rejected_share)
+    );
+
+    fixture.store.fail_snapshots.store(false, Ordering::SeqCst);
+    let mut page = node.workspace.page("p-home").unwrap().clone();
+    page.title = "Unrelated accepted write".into();
+    let accepted = node.handle(&v1(
+        &owner,
+        Method::Patch,
+        "/api/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(accepted.status, 200, "{}", accepted.body);
+    let stored = fixture.store.collab.lock().unwrap().clone().unwrap();
+    assert!(
+        stored
+            .members
+            .iter()
+            .all(|member| member.email != "rejected@workspace.local"),
+        "a later unrelated write made a rejected membership mutation durable"
+    );
+    assert!(
+        stored.shares.iter().all(|share| share != &rejected_share),
+        "a later unrelated write made a rejected share mutation durable"
+    );
+
+    let mut restarted = fixture.node("node-b");
+    assert!(
+        restarted
+            .collab
+            .members
+            .iter()
+            .all(|member| member.email != "rejected@workspace.local")
+    );
+    let listed = restarted.handle(&v2(&owner, Method::Get, "/api/v2/shares", None));
+    assert_eq!(listed.status, 200, "{}", listed.body);
+    let shares: ListResponse<Share> = response_data(&listed);
+    assert!(shares.results.iter().all(|share| share != &rejected_share));
 }
 
 #[test]

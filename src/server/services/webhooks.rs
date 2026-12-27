@@ -7,6 +7,7 @@ use super::super::contract::{
 use super::super::error::{HandlerResult, fail, ok};
 use super::super::response::{json, parse_body, v2_error};
 use super::super::{ApiRequest, ApiResponse, Envelope, Method, WorkspaceServer};
+use crate::collab::CollabState;
 use crate::model::now_iso;
 use crate::webhooks::{
     EntityRef, MAX_WEBHOOK_DELIVERIES, SubscriptionStatus, WebhookCreatedDto, WebhookDelivery,
@@ -337,19 +338,28 @@ impl WorkspaceServer {
         &mut self,
         input: WebhookSubscriptionInput,
     ) -> Result<WebhookSubscription, String> {
-        let subscription = self.webhooks.create_subscription(&mut self.collab, input)?;
-        self.persist_collab().map_err(|error| error.to_string())?;
+        let mut candidate = self.collab.clone();
+        let subscription = self.webhooks.create_subscription(&mut candidate, input)?;
+        let event = self.access_changed_event("webhook subscription created");
+        self.commit_collab_candidate(candidate, event)
+            .map_err(|error| error.to_string())?;
         Ok(subscription)
     }
 
     pub fn verify_webhook(&mut self, id: &str, token: &str) -> Result<(), String> {
-        WebhookService::verify_subscription(&mut self.collab, id, token)?;
-        self.persist_collab().map_err(|error| error.to_string())
+        let mut candidate = self.collab.clone();
+        WebhookService::verify_subscription(&mut candidate, id, token)?;
+        let event = self.access_changed_event("webhook subscription verified");
+        self.commit_collab_candidate(candidate, event)
+            .map_err(|error| error.to_string())
     }
 
     pub fn delete_webhook(&mut self, id: &str) -> Result<(), String> {
-        WebhookService::delete_subscription(&mut self.collab, id)?;
-        self.persist_collab().map_err(|error| error.to_string())
+        let mut candidate = self.collab.clone();
+        WebhookService::delete_subscription(&mut candidate, id)?;
+        let event = self.access_changed_event("webhook subscription deleted");
+        self.commit_collab_candidate(candidate, event)
+            .map_err(|error| error.to_string())
     }
 
     pub fn webhook_deliveries(&self) -> &[WebhookDelivery] {
@@ -373,8 +383,11 @@ impl WorkspaceServer {
 
     /// Reset a dead-lettered delivery so the worker can try again.
     pub fn requeue_webhook_delivery(&mut self, id: &str) -> Result<WebhookDelivery, String> {
-        let updated = WebhookService::requeue_delivery(&mut self.collab, id)?;
-        self.persist_collab().map_err(|error| error.to_string())?;
+        let mut candidate = self.collab.clone();
+        let updated = WebhookService::requeue_delivery(&mut candidate, id)?;
+        let event = self.access_changed_event("webhook delivery requeued");
+        self.commit_collab_candidate(candidate, event)
+            .map_err(|error| error.to_string())?;
         Ok(updated)
     }
 
@@ -452,20 +465,25 @@ impl WorkspaceServer {
     }
 
     fn flush_webhooks_local(&mut self) {
-        let queued = std::mem::take(&mut self.collab.webhook_queue);
+        let mut candidate = self.collab.clone();
+        let queued = std::mem::take(&mut candidate.webhook_queue);
         if queued.is_empty() {
             return;
         }
         let now = now_iso();
         let mut refused = Vec::new();
         for event in aggregate_events(queued) {
-            if let Some(subscription) = self
-                .collab
+            if let Some(subscription) = candidate
                 .webhooks
                 .iter()
                 .find(|subscription| subscription.id == event.subscription_id)
                 .cloned()
-                && !self.enqueue_delivery(&subscription, event.clone(), &now)
+                && !WebhookService::enqueue_delivery(
+                    &mut candidate,
+                    &subscription,
+                    event.clone(),
+                    &now,
+                )
             {
                 refused.push(event);
             }
@@ -473,10 +491,10 @@ impl WorkspaceServer {
         // Backpressure: keep refused events for a later tick instead of
         // discarding them (spec-139).
         for event in refused.into_iter().rev() {
-            self.collab.webhook_queue.insert(0, event);
+            candidate.webhook_queue.insert(0, event);
         }
-        self.prune_deliveries();
-        self.persist_outbox();
+        WebhookService::prune_deliveries(&mut candidate);
+        self.commit_outbox_candidate(candidate);
     }
 
     /// Collect due deliveries as send jobs. The caller sends them outside the
@@ -501,9 +519,10 @@ impl WorkspaceServer {
         if !self.webhooks.outbox_durable() && !self.persist_outbox() {
             return Vec::new();
         }
-        let (jobs, changed) = self.webhooks.prepare_jobs(&mut self.collab);
-        if changed {
-            self.persist_outbox();
+        let mut candidate = self.collab.clone();
+        let (jobs, changed) = self.webhooks.prepare_jobs(&mut candidate);
+        if changed && !self.commit_outbox_candidate(candidate) {
+            return Vec::new();
         }
         jobs
     }
@@ -523,9 +542,10 @@ impl WorkspaceServer {
     }
 
     fn apply_webhook_delivery_results_local(&mut self, results: Vec<WebhookSendResult>) {
-        if WebhookService::apply_delivery_results(&mut self.collab, results) {
-            self.prune_deliveries();
-            self.persist_outbox();
+        let mut candidate = self.collab.clone();
+        if WebhookService::apply_delivery_results(&mut candidate, results) {
+            WebhookService::prune_deliveries(&mut candidate);
+            self.commit_outbox_candidate(candidate);
         }
     }
 
@@ -591,19 +611,12 @@ impl WorkspaceServer {
         }
     }
 
-    fn enqueue_delivery(
-        &mut self,
-        subscription: &WebhookSubscription,
-        event: WebhookEvent,
-        now: &str,
-    ) -> bool {
-        WebhookService::enqueue_delivery(&mut self.collab, subscription, event, now)
-    }
-
-    /// Persist the outbox. A failure marks the outbox as not durable so the
-    /// worker does not send records that a restart would not replay.
-    fn persist_outbox(&mut self) -> bool {
-        match self.persist_collab() {
+    /// Commit a candidate outbox only after durable success. A failure leaves
+    /// the previous in-memory outbox intact and marks it non-durable so the
+    /// worker does not send records a restart would not replay.
+    fn commit_outbox_candidate(&mut self, candidate: CollabState) -> bool {
+        let event = self.access_changed_event("webhook outbox changed");
+        match self.commit_collab_candidate(candidate, event) {
             Ok(()) => {
                 self.webhooks.set_outbox_durable(true);
                 true
@@ -616,8 +629,20 @@ impl WorkspaceServer {
         }
     }
 
-    fn prune_deliveries(&mut self) {
-        WebhookService::prune_deliveries(&mut self.collab);
+    /// Persist the current outbox. Kept for callers that queue events in
+    /// memory before the next worker tick.
+    fn persist_outbox(&mut self) -> bool {
+        match self.persist_collab() {
+            Ok(()) => {
+                self.webhooks.set_outbox_durable(true);
+                true
+            }
+            Err(error) => {
+                self.webhooks.set_outbox_durable(false);
+                eprintln!("webhook persistence error: {error}");
+                false
+            }
+        }
     }
 
     pub(in crate::server) fn handle_v2_webhook(
