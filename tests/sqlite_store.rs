@@ -611,6 +611,106 @@ fn workspace_import_survives_sqlite_restart() {
 }
 
 #[test]
+fn sqlite_projection_delta_loads_only_changed_and_removed_pages() {
+    use ion_of_notes::store::{ClusterDocumentStore, ClusterPageMarker};
+    let path = common::temp_path("sqlite-projection-delta", "sqlite3");
+    let store = SqliteStore::open(&path).unwrap();
+    let mut workspace = Workspace::seed("SQLite projection delta");
+    workspace.version = 5;
+    let mut collab = CollabState::new();
+    collab.version = 2;
+    store.persist_snapshots(&workspace, &collab).unwrap();
+    let initial = store
+        .load_cluster_projection()
+        .unwrap()
+        .expect("initial projection");
+    let page_count = initial.snapshot.workspace.pages.len();
+    assert!(page_count >= 2);
+    assert_eq!(initial.page_markers.len(), page_count);
+    assert!(
+        initial
+            .page_markers
+            .iter()
+            .any(|marker| marker.page_id == "p-home")
+    );
+
+    let mut next = workspace.clone();
+    next.version = 6;
+    let home = next.page_mut("p-home").unwrap();
+    home.title = "SQLite delta title".into();
+    home.blocks[0].text = "SQLite delta body".into();
+    let mut next_collab = collab.clone();
+    next_collab.version = 3;
+    store.persist_page(&next, &next_collab, "p-home").unwrap();
+
+    let delta = store
+        .load_cluster_projection_delta(&initial.revisions, &initial.page_markers)
+        .unwrap()
+        .expect("delta projection");
+    assert_eq!(delta.workspace_head.version, 6);
+    assert!(delta.workspace_head.pages.is_empty());
+    assert_eq!(delta.page_order.len(), page_count);
+    assert_eq!(delta.changed_pages.len(), 1);
+    assert_eq!(delta.changed_pages[0].page.id, "p-home");
+    assert_eq!(delta.changed_pages[0].page.title, "SQLite delta title");
+    assert_eq!(
+        delta.changed_pages[0].page.blocks[0].text,
+        "SQLite delta body"
+    );
+    assert!(delta.removed_pages.is_empty());
+    assert_eq!(delta.revisions.workspace, 6);
+    assert_eq!(delta.revisions.collaboration, 3);
+    assert_eq!(
+        delta.collaboration.as_ref().map(|state| state.version),
+        Some(3)
+    );
+
+    let mut merged: Vec<ClusterPageMarker> = initial
+        .page_markers
+        .iter()
+        .filter(|marker| !delta.removed_pages.contains(&marker.page_id))
+        .cloned()
+        .collect();
+    for changed in &delta.changed_pages {
+        merged.retain(|marker| marker.page_id != changed.page.id);
+        merged.push(ClusterPageMarker {
+            page_id: changed.page.id.clone(),
+            marker: changed.marker.clone(),
+        });
+    }
+    let no_op = store
+        .load_cluster_projection_delta(&delta.revisions, &merged)
+        .unwrap()
+        .expect("no-op delta");
+    assert!(no_op.changed_pages.is_empty());
+    assert!(no_op.removed_pages.is_empty());
+    assert!(no_op.collaboration.is_none());
+
+    let mut removed_workspace = next;
+    removed_workspace.version = 7;
+    removed_workspace.remove_page("p-home").unwrap();
+    let mut removed_collab = next_collab;
+    removed_collab.version = 4;
+    store
+        .persist_snapshots(&removed_workspace, &removed_collab)
+        .unwrap();
+    let removal = store
+        .load_cluster_projection_delta(&delta.revisions, &merged)
+        .unwrap()
+        .expect("removal delta");
+    assert_eq!(removal.removed_pages, vec!["p-home".to_string()]);
+    assert!(
+        removal
+            .changed_pages
+            .iter()
+            .all(|changed| changed.page.id != "p-home")
+    );
+    assert_eq!(removal.workspace_head.version, 7);
+    drop(store);
+    common::remove(&path);
+}
+
+#[test]
 fn page_cover_patch_survives_restart_and_legacy_references_still_decode() {
     use ion_of_notes::model::{CoverDesign, CoverGradient, Page};
     let path = common::temp_path("page-cover", "sqlite3");

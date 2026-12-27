@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 561. Add SQLite page-marker projection deltas so the shipped SQLite adapter loads only changed/removed pages instead of always falling back to a coherent snapshot reload.
+
 - Spec 560. Rerun larger opt-in clustered/amplification/CRDT generation benchmarks, record the results, close the performance-residual ledger, docs, study guide and completeness checks, and clear stale PID-reused temporary directories in shared test helpers.
 
 - Spec 559. Add incremental page-delta projection loading for PostgreSQL alternating nodes, reuse unchanged block JSON by baseline payload identity during full-scope COPY staging, and update CRDT generation documents in place without copying history.

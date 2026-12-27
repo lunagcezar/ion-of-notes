@@ -473,6 +473,128 @@ struct StoredBlock {
     block: Block,
 }
 
+struct SqliteMarkerBlock {
+    id: String,
+    parent_id: Option<String>,
+    position: i64,
+    json: String,
+}
+
+/// Stable content markers for pages and their block rows (spec 561). SQLite
+/// has no server-side digest helper, so the transaction reads the page and
+/// block JSON rows and hashes them deterministically before only changed pages
+/// are deserialized for a delta projection.
+fn read_sqlite_page_markers(connection: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    let mut by_page: HashMap<String, Vec<SqliteMarkerBlock>> = HashMap::new();
+    {
+        let mut statement = connection.prepare(
+            "SELECT page_id, id, parent_id, position, json FROM workspace_blocks
+             ORDER BY page_id, id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                SqliteMarkerBlock {
+                    id: row.get(1)?,
+                    parent_id: row.get(2)?,
+                    position: row.get(3)?,
+                    json: row.get(4)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (page_id, block) = row?;
+            by_page.entry(page_id).or_default().push(block);
+        }
+    }
+    let mut statement = connection
+        .prepare("SELECT id, position, json FROM workspace_pages ORDER BY position, id")?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut markers = Vec::new();
+    for row in rows {
+        let (page_id, position, json) = row?;
+        let mut hasher = DefaultHasher::new();
+        page_id.hash(&mut hasher);
+        position.hash(&mut hasher);
+        json.hash(&mut hasher);
+        let blocks = by_page.remove(&page_id).unwrap_or_default();
+        blocks.len().hash(&mut hasher);
+        for block in blocks {
+            block.id.hash(&mut hasher);
+            block.parent_id.hash(&mut hasher);
+            block.position.hash(&mut hasher);
+            block.json.hash(&mut hasher);
+        }
+        markers.push((page_id, format!("{:x}", hasher.finish())));
+    }
+    Ok(markers)
+}
+
+fn read_sqlite_pages_by_ids(
+    connection: &Connection,
+    ids: &[String],
+) -> rusqlite::Result<Vec<Page>> {
+    let mut pages = Vec::with_capacity(ids.len());
+    for id in ids {
+        let json: Option<String> = connection
+            .query_row(
+                "SELECT json FROM workspace_pages WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(json) = json else {
+            continue;
+        };
+        let mut page: Page = serde_json::from_str(&json).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?;
+        let mut statement = connection.prepare(
+            "SELECT parent_id, position, json FROM workspace_blocks
+             WHERE page_id = ?1 ORDER BY position, id",
+        )?;
+        let rows = statement.query_map(params![id], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut blocks = Vec::new();
+        for row in rows {
+            let (parent_id, position, json) = row?;
+            let block: Block = serde_json::from_str(&json).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+            blocks.push(StoredBlock {
+                parent_id,
+                position,
+                block,
+            });
+        }
+        attach_blocks(&mut page, blocks);
+        pages.push(page);
+    }
+    Ok(pages)
+}
+
 fn read_blocks(connection: &Connection) -> rusqlite::Result<HashMap<String, Vec<StoredBlock>>> {
     let mut statement = connection.prepare(
         "SELECT page_id, parent_id, position, json FROM workspace_blocks
@@ -894,6 +1016,124 @@ impl SqliteStore {
             transaction.commit()?;
             Ok(Some(meta.into_workspace(pages)))
         })
+    }
+
+    /// Load only changed/removed pages, metadata head and changed
+    /// collaboration relative to a cached coherent projection (spec 561).
+    pub fn load_cluster_projection_delta(
+        &self,
+        previous: &crate::store::ClusterRevisions,
+        known_page_markers: &[crate::store::ClusterPageMarker],
+    ) -> io::Result<Option<crate::store::ClusterProjectionDelta>> {
+        let result = self.with_connection_mut(|connection| {
+            let transaction = connection.transaction()?;
+            let workspace_row: Option<(String, String)> = transaction
+                .query_row(
+                    "SELECT json, updated_at FROM workspace_meta WHERE id = 1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            let collab_row: Option<(String, String)> = transaction
+                .query_row(
+                    "SELECT json, updated_at FROM collab WHERE id = 1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            let (Some((workspace_json, workspace_updated)), Some((collab_json, collab_updated))) =
+                (workspace_row, collab_row)
+            else {
+                transaction.commit()?;
+                return Ok(None);
+            };
+            let meta: WorkspaceMeta = serde_json::from_str(&workspace_json).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+            let revisions = parse_sqlite_cluster_revisions(
+                &workspace_json,
+                &workspace_updated,
+                &collab_json,
+                &collab_updated,
+            )
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+            let markers = read_sqlite_page_markers(&transaction)?;
+            let current: HashMap<&str, &str> = markers
+                .iter()
+                .map(|(id, marker)| (id.as_str(), marker.as_str()))
+                .collect();
+            let known: HashMap<&str, &str> = known_page_markers
+                .iter()
+                .map(|entry| (entry.page_id.as_str(), entry.marker.as_str()))
+                .collect();
+            let changed_ids: Vec<String> = markers
+                .iter()
+                .filter(|(id, marker)| {
+                    known
+                        .get(id.as_str())
+                        .is_none_or(|seen| *seen != marker.as_str())
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+            let mut removed_pages: Vec<String> = known
+                .keys()
+                .filter(|id| !current.contains_key(**id))
+                .map(|id| (*id).to_string())
+                .collect();
+            removed_pages.sort();
+            let page_order: Vec<String> = markers.iter().map(|(id, _)| id.clone()).collect();
+            let marker_by_page = current;
+            let pages = read_sqlite_pages_by_ids(&transaction, &changed_ids)?;
+            let mut pages_by_id: HashMap<String, Page> = pages
+                .into_iter()
+                .map(|page| (page.id.clone(), page))
+                .collect();
+            let mut changed_pages = Vec::with_capacity(changed_ids.len());
+            for id in &changed_ids {
+                let Some(page) = pages_by_id.remove(id) else {
+                    transaction.commit()?;
+                    return Ok(None);
+                };
+                let marker = marker_by_page.get(id.as_str()).copied().unwrap_or("");
+                changed_pages.push(crate::store::ClusterPageSnapshot {
+                    page,
+                    marker: marker.to_string(),
+                });
+            }
+            let collaboration = if revisions.collaboration != previous.collaboration
+                || revisions.collaboration_marker != previous.collaboration_marker
+            {
+                let mut state: CollabState =
+                    serde_json::from_str(&collab_json).map_err(|error| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            0,
+                            rusqlite::types::Type::Text,
+                            Box::new(error),
+                        )
+                    })?;
+                let versions = read_collab_versions(&transaction)?;
+                if !versions.is_empty() {
+                    state.versions = versions;
+                }
+                Some(state)
+            } else {
+                None
+            };
+            transaction.commit()?;
+            Ok(Some(crate::store::ClusterProjectionDelta {
+                workspace_head: meta.into_workspace(Vec::new()),
+                page_order,
+                changed_pages,
+                removed_pages,
+                collaboration,
+                revisions,
+            }))
+        })?;
+        Ok(result)
     }
 
     /// Load the collaboration document, including incrementally stored versions.
@@ -1325,10 +1565,15 @@ impl ClusterDocumentStore for SqliteStore {
                 attach_blocks(page, blocks.remove(&page.id).unwrap_or_default());
             }
             let versions = read_collab_versions(&transaction)?;
+            let page_markers = read_sqlite_page_markers(&transaction)?
+                .into_iter()
+                .map(|(page_id, marker)| crate::store::ClusterPageMarker { page_id, marker })
+                .collect();
             transaction.commit()?;
             Ok(Some((
                 meta.into_workspace(pages),
                 versions,
+                page_markers,
                 workspace_json,
                 workspace_updated,
                 collab_json,
@@ -1338,6 +1583,7 @@ impl ClusterDocumentStore for SqliteStore {
         let Some((
             workspace,
             versions,
+            page_markers,
             workspace_json,
             workspace_updated,
             collab_json,
@@ -1363,8 +1609,16 @@ impl ClusterDocumentStore for SqliteStore {
                 collaboration,
             },
             revisions,
-            page_markers: Vec::new(),
+            page_markers,
         }))
+    }
+
+    fn load_cluster_projection_delta(
+        &self,
+        previous: &crate::store::ClusterRevisions,
+        known_page_markers: &[crate::store::ClusterPageMarker],
+    ) -> io::Result<Option<crate::store::ClusterProjectionDelta>> {
+        SqliteStore::load_cluster_projection_delta(self, previous, known_page_markers)
     }
 
     fn cluster_crdt_documents(&self, workspace_id: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
