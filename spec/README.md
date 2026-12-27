@@ -604,6 +604,7 @@ reports so a build is not mistaken for a verified runtime):
 | [543](spec-543-workspace-cleanup-uncertainty-recovery.md) | Workspace cleanup uncertainty and deferred recovery | implemented | Bounded token-specific deferred cleanup queue, public retry method, cleanup metrics pending/recovered, lock-held acquisition uncertainty regression |
 | [544](spec-544-post-commit-contention-matrix.md) | Real PostgreSQL post-commit contention matrix | implemented | Delayed validation + row-lock matrix for bounded worker cleanup, deferred metrics and natural TTL takeover |
 | [545](spec-545-paginated-maintenance-discovery.md) | Paginated publication-maintenance workspace discovery | implemented | Eligible-workspace keyset pagination, progress cursor/has_more, bounded page lookahead, fresh/pending exclusion and resumable-budget regression |
+| [546](spec-546-independent-maintenance-budgets.md) | Independent maintenance workspace, row, batch and time budgets | implemented | PublicationMaintenanceBudget limits/deadline, budgeted all-workspace and per-workspace maintenance, deadline transaction timeouts and independent-budget regression |
 
 ## 3. Work status
 

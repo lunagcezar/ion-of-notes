@@ -28,8 +28,10 @@ pub use mutations::{ClusterMutationIdentity, ClusterMutationOutcome};
 #[cfg(feature = "postgres")]
 pub use postgres::{
     CleanupOutcome, OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS, OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS,
-    OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS, OwnershipCleanupMetrics, PostgresSharedAdapters,
-    PublicationMaintenanceProgress,
+    OWNERSHIP_CLEANUP_STATEMENT_TIMEOUT_MS, OwnershipCleanupMetrics,
+    PUBLICATION_MAINTENANCE_DEFAULT_BATCHES, PUBLICATION_MAINTENANCE_DEFAULT_TIME,
+    PUBLICATION_MAINTENANCE_DEFAULT_WORKSPACES, PostgresSharedAdapters,
+    PublicationMaintenanceBudget, PublicationMaintenanceProgress,
 };
 pub use recovery::{RecoveryMetrics, ReseedOutcome};
 pub use revision::{InMemoryRevisionCoordinator, RevisionCoordinator, WorkspaceLease};

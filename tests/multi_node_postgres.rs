@@ -4096,6 +4096,130 @@ fn postgres_maintenance_prune_commits_independent_batches_and_honors_budget() {
 }
 
 #[test]
+fn postgres_publication_maintenance_honors_independent_workspace_batch_and_time_budgets() {
+    use ion_of_notes::cluster::PublicationMaintenanceBudget;
+
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store)
+        .with_publication_retention(Duration::from_secs(10));
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    for workspace in ["ws-a", "ws-b", "ws-c"] {
+        client
+            .execute(
+                "INSERT INTO cluster_event_publications
+                    (workspace_id, publication_id, seq, recorded_at_ms)
+                 SELECT $1, 'expired-' || series, series, 1
+                 FROM generate_series(1, 4) AS series",
+                &[&workspace],
+            )
+            .unwrap();
+    }
+
+    // Workspace discovery/scanning is independently bounded.
+    let workspace_limited = adapters
+        .prune_expired_publications_all_budgeted(
+            PublicationMaintenanceBudget::new(100).with_max_workspaces(1),
+        )
+        .unwrap();
+    assert_eq!(workspace_limited.scanned_workspaces, 1);
+    assert_eq!(workspace_limited.deleted_rows, 4);
+    assert!(workspace_limited.has_more);
+    assert_eq!(workspace_limited.next_cursor.as_deref(), Some("ws-a"));
+    let remaining = |client: &mut postgres::Client, workspace: &str| -> i64 {
+        client
+            .query_one(
+                "SELECT COUNT(*) FROM cluster_event_publications WHERE workspace_id = $1",
+                &[&workspace],
+            )
+            .unwrap()
+            .get(0)
+    };
+    assert_eq!(remaining(&mut client, "ws-a"), 0);
+    assert_eq!(remaining(&mut client, "ws-b"), 4);
+    assert_eq!(remaining(&mut client, "ws-c"), 4);
+
+    // A single committed batch is allowed across all workspaces.
+    let batch_limited = adapters
+        .prune_expired_publications_all_budgeted(
+            PublicationMaintenanceBudget::new(100)
+                .with_max_workspaces(10)
+                .with_max_batches(1),
+        )
+        .unwrap();
+    assert_eq!(batch_limited.deleted_rows, 4);
+    assert_eq!(batch_limited.scanned_workspaces, 1);
+    assert!(batch_limited.has_more);
+    assert_eq!(remaining(&mut client, "ws-b"), 0);
+    assert_eq!(remaining(&mut client, "ws-c"), 4);
+
+    let finished = adapters
+        .prune_expired_publications_all_budgeted(
+            PublicationMaintenanceBudget::new(100)
+                .with_max_workspaces(10)
+                .with_max_batches(10),
+        )
+        .unwrap();
+    assert_eq!(finished.deleted_rows, 4);
+    assert!(!finished.has_more);
+    assert_eq!(remaining(&mut client, "ws-c"), 0);
+
+    // Per-workspace budgets honor row, zero-batch and deadline limits.
+    client
+        .execute(
+            "INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             SELECT $1, 'expired-' || series, series, 1
+             FROM generate_series(1, 4) AS series",
+            &[&"ws-d"],
+        )
+        .unwrap();
+    let row_limited = adapters
+        .prune_expired_publications_with_limits("ws-d", PublicationMaintenanceBudget::new(2))
+        .unwrap();
+    assert_eq!(row_limited, 2);
+    assert_eq!(remaining(&mut client, "ws-d"), 2);
+    assert_eq!(
+        adapters
+            .prune_expired_publications_with_limits(
+                "ws-d",
+                PublicationMaintenanceBudget::new(100).with_max_batches(0)
+            )
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        adapters
+            .prune_expired_publications_with_limits(
+                "ws-d",
+                PublicationMaintenanceBudget::new(100).with_time_budget(Duration::ZERO)
+            )
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        adapters
+            .prune_expired_publications_with_limits(
+                "ws-d",
+                PublicationMaintenanceBudget::new(100).with_max_workspaces(0)
+            )
+            .unwrap(),
+        0
+    );
+    assert_eq!(remaining(&mut client, "ws-d"), 2);
+    assert_eq!(
+        adapters
+            .prune_expired_publications_with_limits("ws-d", PublicationMaintenanceBudget::new(100))
+            .unwrap(),
+        2
+    );
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
 fn postgres_publication_maintenance_discovers_eligible_workspaces_in_resumable_pages() {
     let Some(url) = common::postgres_test_url() else {
         return;

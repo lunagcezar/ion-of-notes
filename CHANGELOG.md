@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 546. Add independent publication-maintenance budgets for deleted rows, scanned workspaces, committed batches and elapsed deadline, with deadline-bounded batch transactions and regression coverage.
+
 - Spec 545. Replace full workspace-id materialization in publication maintenance with deterministic keyset-paginated eligible-workspace discovery and resumable progress.
 
 - Spec 544. Add real PostgreSQL post-commit contention matrix verifying bounded cleanup under row lock, deferred metrics and expired ownership takeover through TTL fallback.

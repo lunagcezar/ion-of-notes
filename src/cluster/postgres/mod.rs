@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
 pub(crate) use database_time::db_now_ms;
-use database_time::to_i64;
+use database_time::{apply_transaction_deadline, map_deadline_error, to_i64};
 
 const DEFAULT_EVENT_CAPACITY: usize = 512;
 const DEFAULT_LEASE_TTL_MS: u64 = 60_000;
@@ -45,6 +45,54 @@ pub const PUBLICATION_PRUNE_MAINTENANCE_BUDGET: u64 = 10_000;
 pub(super) const PUBLICATION_PRUNE_ON_PUBLISH_BATCH: i64 = 64;
 /// Deterministic keyset page size for maintenance workspace discovery.
 pub(super) const MAINTENANCE_WORKSPACE_PAGE_SIZE: usize = 128;
+pub const PUBLICATION_MAINTENANCE_DEFAULT_WORKSPACES: usize = 1_000;
+pub const PUBLICATION_MAINTENANCE_DEFAULT_BATCHES: usize = 100;
+pub const PUBLICATION_MAINTENANCE_DEFAULT_TIME: Duration = Duration::from_secs(30);
+
+/// Independent limits for one maintenance run: rows deleted, workspaces
+/// discovered/scanned, committed batches and an elapsed deadline (spec 546).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PublicationMaintenanceBudget {
+    pub max_deleted_rows: u64,
+    pub max_workspaces: usize,
+    pub max_batches: usize,
+    pub deadline: Instant,
+}
+
+impl PublicationMaintenanceBudget {
+    pub fn new(max_deleted_rows: u64) -> Self {
+        Self {
+            max_deleted_rows,
+            max_workspaces: PUBLICATION_MAINTENANCE_DEFAULT_WORKSPACES,
+            max_batches: PUBLICATION_MAINTENANCE_DEFAULT_BATCHES,
+            deadline: Instant::now() + PUBLICATION_MAINTENANCE_DEFAULT_TIME,
+        }
+    }
+
+    pub fn with_max_workspaces(mut self, max_workspaces: usize) -> Self {
+        self.max_workspaces = max_workspaces;
+        self
+    }
+
+    pub fn with_max_batches(mut self, max_batches: usize) -> Self {
+        self.max_batches = max_batches;
+        self
+    }
+
+    pub fn with_deadline(mut self, deadline: Instant) -> Self {
+        self.deadline = deadline;
+        self
+    }
+
+    pub fn with_time_budget(mut self, budget: Duration) -> Self {
+        self.deadline = Instant::now() + budget;
+        self
+    }
+
+    pub fn expired(&self) -> bool {
+        Instant::now() >= self.deadline
+    }
+}
 
 /// Resumable progress from one paginated maintenance workspace discovery page
 /// (spec 545/547). `next_cursor` is the last processed workspace and is passed
@@ -82,7 +130,7 @@ pub(super) fn delete_expired_publication_identities(
              )",
             &[&workspace_id, &cutoff_ms, &limit],
         )
-        .map_err(io::Error::other)?;
+        .map_err(|error| map_deadline_error(error, "publication identity cleanup"))?;
     Ok(deleted)
 }
 
@@ -264,27 +312,105 @@ impl PostgresSharedAdapters {
         workspace_id: &str,
         max_rows: u64,
     ) -> io::Result<u64> {
+        self.prune_expired_publications_with_limits(
+            workspace_id,
+            PublicationMaintenanceBudget::new(max_rows),
+        )
+    }
+
+    /// Prune expired identities for one workspace under independent row,
+    /// batch and elapsed-time limits (spec 546).
+    pub fn prune_expired_publications_with_limits(
+        &self,
+        workspace_id: &str,
+        budget: PublicationMaintenanceBudget,
+    ) -> io::Result<u64> {
+        if budget.max_deleted_rows == 0
+            || budget.max_workspaces == 0
+            || budget.max_batches == 0
+            || budget.expired()
+        {
+            return Ok(0);
+        }
+        let mut client = match self.pool.checkout_before(budget.deadline) {
+            Ok(client) => client,
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => return Ok(0),
+            Err(error) => return Err(error),
+        };
+        let mut batches = budget.max_batches;
+        self.prune_workspace_batches(
+            &mut client,
+            workspace_id,
+            budget.max_deleted_rows,
+            &mut batches,
+            budget.deadline,
+        )
+    }
+
+    fn prune_workspace_batches(
+        &self,
+        client: &mut postgres::Client,
+        workspace_id: &str,
+        max_rows: u64,
+        batches: &mut usize,
+        deadline: Instant,
+    ) -> io::Result<u64> {
         if max_rows == 0 {
             return Ok(0);
         }
-        let mut client = self.pool.checkout()?;
+        const OPERATION: &str = "publication maintenance";
         let mut total = 0u64;
         while total < max_rows {
+            if *batches == 0 || Instant::now() >= deadline {
+                break;
+            }
             let remaining = max_rows - total;
             let batch_limit = remaining
                 .min(PUBLICATION_PRUNE_BATCH as u64)
                 .min(i64::MAX as u64) as i64;
             let mut transaction = client.transaction().map_err(io::Error::other)?;
-            Self::advisory_lock(&mut transaction, workspace_id)?;
-            let now_ms = db_now_ms(&mut transaction)?;
+            if let Err(error) = apply_transaction_deadline(&mut transaction, deadline, OPERATION) {
+                if error.kind() == io::ErrorKind::TimedOut {
+                    break;
+                }
+                return Err(error);
+            }
+            if let Err(error) = transaction
+                .query_one(
+                    "SELECT pg_advisory_xact_lock(0, hashtext($1))",
+                    &[&workspace_id],
+                )
+                .map_err(|error| map_deadline_error(error, OPERATION))
+            {
+                if error.kind() == io::ErrorKind::TimedOut {
+                    break;
+                }
+                return Err(error);
+            }
+            let now_ms = match db_now_ms(&mut transaction) {
+                Ok(now_ms) => now_ms,
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => break,
+                Err(error) => return Err(error),
+            };
             let cutoff = now_ms.saturating_sub(self.publication_retention_ms);
-            let deleted = delete_expired_publication_identities(
+            let deleted = match delete_expired_publication_identities(
                 &mut transaction,
                 workspace_id,
                 to_i64(cutoff),
                 batch_limit,
-            )?;
-            transaction.commit().map_err(io::Error::other)?;
+            ) {
+                Ok(deleted) => deleted,
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => break,
+                Err(error) => return Err(error),
+            };
+            if let Err(error) = transaction.commit() {
+                let mapped = map_deadline_error(error, OPERATION);
+                if mapped.kind() == io::ErrorKind::TimedOut {
+                    break;
+                }
+                return Err(mapped);
+            }
+            *batches -= 1;
             total = total.saturating_add(deleted);
             if deleted < batch_limit as u64 {
                 break;
@@ -308,28 +434,112 @@ impl PostgresSharedAdapters {
         if max_rows == 0 {
             return Ok(0);
         }
-        let mut total = 0u64;
-        let mut cursor: Option<String> = None;
-        loop {
-            let remaining = max_rows.saturating_sub(total);
-            if remaining == 0 {
-                break;
-            }
-            let progress = self.prune_expired_publications_page(
-                cursor.as_deref(),
-                MAINTENANCE_WORKSPACE_PAGE_SIZE,
-                remaining,
-            )?;
-            total = total.saturating_add(progress.deleted_rows);
-            if !progress.has_more {
-                break;
-            }
-            match progress.next_cursor {
-                Some(next) if Some(&next) != cursor.as_ref() => cursor = Some(next),
-                _ => break,
-            }
+        let progress = self
+            .prune_expired_publications_all_budgeted(PublicationMaintenanceBudget::new(max_rows))?;
+        Ok(progress.deleted_rows)
+    }
+
+    /// Run all-workspace publication maintenance under independent row,
+    /// workspace, batch and elapsed-time budgets (spec 546). The returned
+    /// progress is resumable with `next_cursor`.
+    pub fn prune_expired_publications_all_budgeted(
+        &self,
+        budget: PublicationMaintenanceBudget,
+    ) -> io::Result<PublicationMaintenanceProgress> {
+        let mut progress = PublicationMaintenanceProgress {
+            deleted_rows: 0,
+            scanned_workspaces: 0,
+            next_cursor: None,
+            has_more: false,
+        };
+        if budget.max_deleted_rows == 0
+            || budget.max_workspaces == 0
+            || budget.max_batches == 0
+            || budget.expired()
+        {
+            return Ok(progress);
         }
-        Ok(total)
+        let mut client = match self.pool.checkout_before(budget.deadline) {
+            Ok(client) => client,
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+                progress.has_more = true;
+                return Ok(progress);
+            }
+            Err(error) => return Err(error),
+        };
+        let mut cursor: Option<String> = None;
+        let mut scanned = 0usize;
+        let mut batches = budget.max_batches;
+        loop {
+            if progress.deleted_rows >= budget.max_deleted_rows
+                || scanned >= budget.max_workspaces
+                || batches == 0
+                || budget.expired()
+            {
+                progress.has_more = true;
+                progress.next_cursor = cursor;
+                break;
+            }
+            let remaining_workspaces = budget.max_workspaces - scanned;
+            let limit = remaining_workspaces.min(MAINTENANCE_WORKSPACE_PAGE_SIZE);
+            let page = self.fetch_publication_workspace_page(
+                &mut client,
+                cursor.as_deref().unwrap_or(""),
+                limit.saturating_add(1),
+            )?;
+            if page.is_empty() {
+                progress.has_more = false;
+                progress.next_cursor = None;
+                break;
+            }
+            let page_has_more = page.len() > limit;
+            let page: Vec<String> = page.into_iter().take(limit).collect();
+            let mut stopped = false;
+            for workspace_id in page {
+                if progress.deleted_rows >= budget.max_deleted_rows
+                    || scanned >= budget.max_workspaces
+                    || batches == 0
+                    || budget.expired()
+                {
+                    stopped = true;
+                    break;
+                }
+                let remaining_rows = budget.max_deleted_rows - progress.deleted_rows;
+                let deleted = self.prune_workspace_batches(
+                    &mut client,
+                    &workspace_id,
+                    remaining_rows,
+                    &mut batches,
+                    budget.deadline,
+                )?;
+                progress.deleted_rows = progress.deleted_rows.saturating_add(deleted);
+                scanned += 1;
+                progress.scanned_workspaces = scanned;
+                let budget_exhausted = batches == 0
+                    || progress.deleted_rows >= budget.max_deleted_rows
+                    || budget.expired();
+                if deleted >= remaining_rows || budget_exhausted {
+                    // The budget may have stopped before this workspace was
+                    // exhausted; keep the cursor before it for safe resumption.
+                    stopped = true;
+                    break;
+                }
+                cursor = Some(workspace_id);
+                progress.next_cursor = cursor.clone();
+            }
+            if stopped {
+                progress.has_more = true;
+                progress.next_cursor = cursor;
+                break;
+            }
+            if page_has_more {
+                continue;
+            }
+            progress.has_more = false;
+            progress.next_cursor = None;
+            break;
+        }
+        Ok(progress)
     }
 
     fn fetch_publication_workspace_page(
