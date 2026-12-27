@@ -94,7 +94,7 @@ pub(super) fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
         )
         .map_err(io::Error::other)?
         .get(0);
-    let latest = 12i32;
+    let latest = 13i32;
     if current > latest {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -376,6 +376,45 @@ pub(super) fn apply_postgres_migrations(client: &mut Client) -> io::Result<()> {
                 &[
                     &12i32,
                     &"publication identity timestamp default and repair",
+                    &now_iso(),
+                ],
+            )
+            .map_err(io::Error::other)?;
+    }
+    if current < 13 {
+        // A previous-version node can still publish directly into
+        // cluster_events after the new schema is installed. Registering the
+        // identity from the event row preserves its original sequence even if
+        // retention/eviction removes the event before the new node retries
+        // (spec 508 / R15-04).
+        transaction
+            .batch_execute(
+                "CREATE OR REPLACE FUNCTION cluster_event_publication_identity()
+                 RETURNS trigger
+                 LANGUAGE plpgsql AS $$
+                 BEGIN
+                     IF NEW.publication_id IS NOT NULL THEN
+                         INSERT INTO cluster_event_publications
+                            (workspace_id, publication_id, seq)
+                         VALUES (NEW.workspace_id, NEW.publication_id, NEW.seq)
+                         ON CONFLICT (workspace_id, publication_id) DO NOTHING;
+                     END IF;
+                     RETURN NEW;
+                 END;
+                 $$;
+                 DROP TRIGGER IF EXISTS cluster_event_publication_identity ON cluster_events;
+                 CREATE TRIGGER cluster_event_publication_identity
+                 AFTER INSERT ON cluster_events
+                 FOR EACH ROW EXECUTE FUNCTION cluster_event_publication_identity()",
+            )
+            .map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at)
+                 VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+                &[
+                    &13i32,
+                    &"legacy cluster publication identity trigger",
                     &now_iso(),
                 ],
             )

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 508. Add schema v13 cluster_events trigger registering legacy publication identities so mixed-version event eviction preserves pending sequences, with migration fixture updates and regression.
+
 - Spec 507. Add schema v12 publication identity timestamp default/repair with old-writer-shaped insert and retention/pending regressions.
 
 - Spec 506. Calculate worker claim expiry inside INSERT/UPDATE, re-check ownership expiry at renewal execution time and validate post-commit lifetime, with delayed claim/takeover/renewal regressions.

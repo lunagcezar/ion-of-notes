@@ -656,9 +656,11 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
         .batch_execute(
             "DROP TRIGGER IF EXISTS cluster_content_size_bytes ON cluster_content_objects;
              DROP FUNCTION IF EXISTS cluster_content_size_bytes();
+             DROP TRIGGER IF EXISTS cluster_event_publication_identity ON cluster_events;
+             DROP FUNCTION IF EXISTS cluster_event_publication_identity();
              ALTER TABLE cluster_content_objects DROP COLUMN IF EXISTS size_bytes;
              DROP TABLE IF EXISTS cluster_event_publications;
-             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10, 11, 12)",
+             DELETE FROM schema_migrations WHERE version IN (7, 8, 9, 10, 11, 12, 13)",
         )
         .unwrap();
     client
@@ -675,7 +677,7 @@ fn postgres_schema_v7_migrates_v6_content_rows_and_keeps_old_writers_compatible(
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 12);
+    assert_eq!(version, 13);
     let identities: i64 = client
         .query_one(
             "SELECT COUNT(*) FROM information_schema.tables
@@ -2173,11 +2175,15 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
     // and left its durable pending-publication row after an acknowledgement
     // failure, but no publication identity table exists yet.
     client
-        .batch_execute("DROP TABLE cluster_event_publications")
+        .batch_execute(
+            "DROP TRIGGER IF EXISTS cluster_event_publication_identity ON cluster_events;
+             DROP FUNCTION IF EXISTS cluster_event_publication_identity();
+             DROP TABLE cluster_event_publications",
+        )
         .unwrap();
     client
         .execute(
-            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10, 11, 12)",
+            "DELETE FROM schema_migrations WHERE version IN (8, 9, 10, 11, 12, 13)",
             &[],
         )
         .unwrap();
@@ -2211,7 +2217,7 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .query_one("SELECT MAX(version) FROM schema_migrations", &[])
         .unwrap()
         .get(0);
-    assert_eq!(version, 12);
+    assert_eq!(version, 13);
     let mapped: i64 = client
         .query_one(
             "SELECT seq FROM cluster_event_publications
@@ -2382,6 +2388,108 @@ fn postgres_legacy_publication_identity_migrates_and_recovers_through_server() {
         .unwrap()
         .get(0);
     assert_eq!(mapped, 4);
+
+    client.batch_execute(TRUNCATE).unwrap();
+}
+
+#[test]
+fn postgres_late_legacy_publication_identity_survives_event_eviction() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let store = PostgresStore::open(&url).unwrap();
+    let adapters = PostgresSharedAdapters::from_store(&store).with_event_capacity(1);
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let workspace_id = "ws-late-legacy-evicted";
+    let legacy_event = access_event("node-old", "late legacy pending publication");
+    let legacy_json = serde_json::to_string(&legacy_event).unwrap();
+
+    // A previous-version node publishes directly into the event log with the
+    // old statement shape and leaves its pending row unacknowledged.
+    client
+        .execute(
+            "INSERT INTO cluster_event_sequences (workspace_id, last_seq)
+             VALUES ($1, 1)",
+            &[&workspace_id],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_events (workspace_id, seq, publication_id, event_json)
+             VALUES ($1, 1, $2, $3)",
+            &[&workspace_id, &"late-legacy", &legacy_json],
+        )
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+             VALUES ($1, $2, $3)",
+            &[&workspace_id, &"late-legacy", &legacy_json],
+        )
+        .unwrap();
+    let registered: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = $2 AND seq = 1",
+            &[&workspace_id, &"late-legacy"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        registered, 1,
+        "database trigger must register publication identity for legacy event inserts"
+    );
+
+    // A newer publication evicts the retained legacy event (capacity 1).
+    assert_eq!(
+        adapters
+            .publish(workspace_id, access_event("node-new", "newer publication"))
+            .unwrap(),
+        2
+    );
+    let legacy_events: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_events
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"late-legacy"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(legacy_events, 0, "legacy event should be evicted");
+    let pending_identity: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_event_publications
+             WHERE workspace_id = $1 AND publication_id = $2",
+            &[&workspace_id, &"late-legacy"],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        pending_identity, 1,
+        "pending publication identity must survive event eviction"
+    );
+    let retried = adapters
+        .publish_record(
+            workspace_id,
+            &ClusterPublication {
+                id: "late-legacy".into(),
+                event: legacy_event,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        retried, 1,
+        "late legacy pending publication must retain its original sequence"
+    );
+    let newest: i64 = client
+        .query_one(
+            "SELECT last_seq FROM cluster_event_sequences WHERE workspace_id = $1",
+            &[&workspace_id],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(newest, 2, "retry must not allocate a new sequence");
 
     client.batch_execute(TRUNCATE).unwrap();
 }
