@@ -593,6 +593,7 @@ reports so a build is not mistaken for a verified runtime):
 | [532](spec-532-clustered-workload-separation.md) | Separate warm, cold, peer-invalidated and recovery clustered workloads | implemented | BenchmarkStore failure/load counters; distinct workload sections and load counts for warm/cold/peer-invalidated/recovery |
 | [533](spec-533-clustered-crdt-incremental-vs-full.md) | Separate incremental and full-state clustered CRDT workloads | implemented | Previous-state-vector incremental updates vs explicit full-state updates with payload-size assertion and separate metrics |
 | [534](spec-534-clustered-benchmark-correctness-assertions.md) | Fixture, mutation, final-content and snapshot-count benchmark assertions | implemented | Exact page/block cardinality, committed title/final CRDT text assertions, warm/cold/peer/recovery projection-load count checks |
+| [535](spec-535-meaningful-benchmark-samples-and-p95.md) | Meaningful clustered benchmark samples and nearest-rank p95 | implemented | >=20 samples per workload, nearest-rank percentile helper and regression, sample-count enforcement in printed metrics |
 
 ## 3. Work status
 

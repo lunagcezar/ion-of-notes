@@ -930,10 +930,35 @@ fn request_page_get(server: &mut WorkspaceServer, page_id: &str) -> (f64, usize,
     (elapsed, allocated, response.status)
 }
 
+/// Nearest-rank percentile: rank = ceil(percent / 100 * n), 1-based.
+/// With at least 20 samples p95 is the second-highest observation rather than
+/// the maximum (spec 535).
 fn percentile(samples: &mut [f64], percent: usize) -> f64 {
+    assert!(!samples.is_empty(), "percentile requires samples");
+    assert!((1..=100).contains(&percent), "percentile out of range");
     samples.sort_by(|a, b| a.total_cmp(b));
-    let index = ((samples.len() * percent) / 100).min(samples.len().saturating_sub(1));
-    samples[index]
+    let rank = (samples.len() * percent).div_ceil(100).max(1);
+    samples[rank.saturating_sub(1).min(samples.len() - 1)]
+}
+
+const CLUSTERED_P95_MIN_SAMPLES: usize = 20;
+
+fn assert_meaningful_samples(label: &str, samples: &[f64]) {
+    assert!(
+        samples.len() >= CLUSTERED_P95_MIN_SAMPLES,
+        "{label} sample population {} is below the minimum {CLUSTERED_P95_MIN_SAMPLES} for a meaningful p95",
+        samples.len()
+    );
+}
+
+#[test]
+fn clustered_percentile_uses_nearest_rank() {
+    let mut samples: Vec<f64> = (1..=20).map(|value| value as f64).collect();
+    assert_eq!(percentile(&mut samples, 50), 10.0);
+    assert_eq!(percentile(&mut samples, 95), 19.0);
+    assert_eq!(percentile(&mut samples, 100), 20.0);
+    let mut three = vec![1.0, 2.0, 3.0];
+    assert_eq!(percentile(&mut three, 95), 3.0);
 }
 
 #[test]
@@ -972,12 +997,14 @@ fn postgres_clustered_request_path_matrix() {
         reset
             .batch_execute("SET stats_fetch_consistency = 'none'")
             .unwrap();
-        const SEQUENTIAL_SAMPLES: usize = 10;
-        const ALTERNATING_PAIRS: usize = 6;
-        const WARM_READ_SAMPLES: usize = 10;
-        const COLD_READ_SAMPLES: usize = 6;
-        const PEER_INVALIDATED_SAMPLES: usize = 6;
-        const RECOVERY_SAMPLES: usize = 6;
+        const SEQUENTIAL_SAMPLES: usize = 20;
+        const ALTERNATING_PAIRS: usize = 20;
+        const WARM_READ_SAMPLES: usize = 20;
+        const COLD_READ_SAMPLES: usize = 20;
+        const PEER_INVALIDATED_SAMPLES: usize = 20;
+        const RECOVERY_SAMPLES: usize = 20;
+        const CRDT_INCREMENTAL_SAMPLES: usize = 20;
+        const CRDT_FULL_STATE_SAMPLES: usize = 20;
         let blocks_per_page = blocks / pages.max(1);
         let workspace = workspace_fixture(pages, blocks_per_page);
         assert_eq!(
@@ -1171,7 +1198,7 @@ fn postgres_clustered_request_path_matrix() {
         let mut crdt_incremental = Vec::new();
         let mut crdt_incremental_alloc = Vec::new();
         let mut crdt_incremental_bytes = Vec::new();
-        for index in 0..6 {
+        for index in 0..CRDT_INCREMENTAL_SAMPLES {
             let length = text_ref.get_string(&client_doc.transact()).len() as u32;
             let update = {
                 let previous_state = client_doc.transact().state_vector();
@@ -1194,7 +1221,7 @@ fn postgres_clustered_request_path_matrix() {
         let mut crdt_full_state = Vec::new();
         let mut crdt_full_state_alloc = Vec::new();
         let mut crdt_full_state_bytes = Vec::new();
-        for index in 0..6 {
+        for index in 0..CRDT_FULL_STATE_SAMPLES {
             let length = text_ref.get_string(&client_doc.transact()).len() as u32;
             let update = {
                 let mut txn = client_doc.transact_mut();
@@ -1215,11 +1242,19 @@ fn postgres_clustered_request_path_matrix() {
             mean(&crdt_incremental_bytes) < mean(&crdt_full_state_bytes),
             "incremental CRDT updates must be smaller than full-state updates"
         );
+        assert_meaningful_samples("sequential", &sequential);
+        assert_meaningful_samples("alternating", &alternating);
+        assert_meaningful_samples("warm_read", &warm_reads);
+        assert_meaningful_samples("cold_read", &cold_reads);
+        assert_meaningful_samples("peer_invalidated_read", &peer_invalidated_reads);
+        assert_meaningful_samples("recovery", &recovery);
+        assert_meaningful_samples("crdt_incremental", &crdt_incremental);
+        assert_meaningful_samples("crdt_full_state", &crdt_full_state);
         let mut expected_text = initial_text;
-        for index in 0..6 {
+        for index in 0..CRDT_INCREMENTAL_SAMPLES {
             expected_text.push_str(&format!("inc{index}"));
         }
-        for index in 0..6 {
+        for index in 0..CRDT_FULL_STATE_SAMPLES {
             expected_text.push_str(&format!("full{index}"));
         }
         let stored_crdt = ClusterDocumentStore::load_cluster_crdt_document(
@@ -1257,7 +1292,15 @@ fn postgres_clustered_request_path_matrix() {
             "CRDT updates must not alter the unrelated page title"
         );
         println!(
-            "scenario={label} pages={pages} blocks={blocks} sequential_p50={:.2}ms sequential_p95={:.2}ms sequential_alloc={} alternating_p50={:.2}ms alternating_p95={:.2}ms alternating_alloc={} warm_read_p50={:.2}ms warm_read_p95={:.2}ms warm_read_alloc={} warm_read_loads={} cold_read_p50={:.2}ms cold_read_p95={:.2}ms cold_read_alloc={} cold_read_loads={} peer_invalidated_read_p50={:.2}ms peer_invalidated_read_p95={:.2}ms peer_invalidated_read_alloc={} peer_invalidated_read_loads={} recovery_p50={:.2}ms recovery_p95={:.2}ms recovery_alloc={} recovery_loads={} crdt_incremental_p50={:.2}ms crdt_incremental_p95={:.2}ms crdt_incremental_alloc={} crdt_incremental_update_bytes={:.0} crdt_full_state_p50={:.2}ms crdt_full_state_p95={:.2}ms crdt_full_state_alloc={} crdt_full_state_update_bytes={:.0}",
+            "scenario={label} pages={pages} blocks={blocks} samples=nearest_rank sequential_samples={} alternating_samples={} warm_read_samples={} cold_read_samples={} peer_invalidated_samples={} recovery_samples={} crdt_incremental_samples={} crdt_full_state_samples={} sequential_p50={:.2}ms sequential_p95={:.2}ms sequential_alloc={} alternating_p50={:.2}ms alternating_p95={:.2}ms alternating_alloc={} warm_read_p50={:.2}ms warm_read_p95={:.2}ms warm_read_alloc={} warm_read_loads={} cold_read_p50={:.2}ms cold_read_p95={:.2}ms cold_read_alloc={} cold_read_loads={} peer_invalidated_read_p50={:.2}ms peer_invalidated_read_p95={:.2}ms peer_invalidated_read_alloc={} peer_invalidated_read_loads={} recovery_p50={:.2}ms recovery_p95={:.2}ms recovery_alloc={} recovery_loads={} crdt_incremental_p50={:.2}ms crdt_incremental_p95={:.2}ms crdt_incremental_alloc={} crdt_incremental_update_bytes={:.0} crdt_full_state_p50={:.2}ms crdt_full_state_p95={:.2}ms crdt_full_state_alloc={} crdt_full_state_update_bytes={:.0}",
+            sequential.len(),
+            alternating.len(),
+            warm_reads.len(),
+            cold_reads.len(),
+            peer_invalidated_reads.len(),
+            recovery.len(),
+            crdt_incremental.len(),
+            crdt_full_state.len(),
             percentile(&mut sequential, 50),
             percentile(&mut sequential, 95),
             sequential_alloc.iter().sum::<f64>() as usize / sequential_alloc.len().max(1),

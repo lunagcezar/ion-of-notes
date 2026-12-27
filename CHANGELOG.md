@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 535. Standardize clustered benchmark workloads at 20+ samples and use nearest-rank p95 with a regression test and sample-population enforcement.
+
 - Spec 534. Assert clustered benchmark fixture cardinality, applied/final mutation content and exact projection-load counts for warm, cold, peer-invalidated, recovery and same-node write workloads.
 
 - Spec 533. Separate clustered CRDT incremental-edit and full-state update workloads, reporting update payload bytes and asserting incremental updates are smaller.
