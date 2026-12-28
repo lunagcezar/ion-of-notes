@@ -136,6 +136,10 @@ and rotation changes. The [document scrolling smoke](../spec/spec-435-document-t
 verified swipes across block text in an overflowing document. IME preedit and
 device screen-reader behavior remain pending.
 
+Physical-device checks, including IME preedit, TalkBack and unacknowledged
+edit recovery, remain pending and are defined in the
+[Android physical validation protocol](android-physical-validation.md).
+
 ## Emulator smoke test (spec-396)
 
 ```powershell

@@ -553,6 +553,11 @@ capabilities) is implemented; the rest are planned.
   feed and presence channel, refreshes pages on remote changes unless local
   edits are dirty, refuses to overwrite remotely changed block text, and
   reconnects with bounded backoff (implemented in `spec-585`).
+- FR-159: Physical Android release approval requires the documented tablet
+  validation protocol covering IME preedit/IPA, TalkBack accessibility, touch
+  targets, rotation, lifecycle flush/recovery, HTTPS reconnect, history and
+  complete backup/restore evidence; until then the gate stays deferred
+  (implemented document/protocol in `spec-586`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

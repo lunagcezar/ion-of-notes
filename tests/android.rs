@@ -242,6 +242,45 @@ fn android_lifecycle_policy_requires_flush_before_background_or_termination() {
 }
 
 #[test]
+fn physical_device_validation_protocol_covers_release_blockers() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let protocol =
+        std::fs::read_to_string(root.join("docs/android-physical-validation.md")).unwrap();
+    let lower = protocol.to_lowercase();
+    for required in [
+        "physical tablet",
+        "adb",
+        "ime",
+        "preedit",
+        "ipa",
+        "constructed script",
+        "talkback",
+        "accessibility",
+        "rotation",
+        "44",
+        "background",
+        "foreground",
+        "unacknowledged",
+        "force-stop",
+        "reconnect",
+        "https",
+        "logcat",
+        "screencap",
+        "evidence",
+        "deferred",
+    ] {
+        assert!(
+            lower.contains(required),
+            "physical Android validation protocol is missing {required}"
+        );
+    }
+    assert!(protocol.contains("docs/android-release-readiness.md"));
+    let matrix = std::fs::read_to_string(root.join("docs/android-release-readiness.md")).unwrap();
+    assert!(matrix.contains("android-physical-validation.md"));
+    assert!(matrix.contains("**Deferred**"));
+}
+
+#[test]
 fn android_release_readiness_matrix_keeps_runtime_pending_honest() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let matrix = std::fs::read_to_string(root.join("docs/android-release-readiness.md")).unwrap();
