@@ -47,6 +47,8 @@ pub struct PageDiff {
     pub comments_changed: bool,
     /// An image changed owners and both pages must be saved atomically.
     pub moved_image: bool,
+    /// Typed databases, data sources or views changed and need a full replace.
+    pub databases_changed: bool,
 }
 
 impl PageDiff {
@@ -58,6 +60,7 @@ impl PageDiff {
             && !self.settings_changed
             && !self.comments_changed
             && !self.moved_image
+            && !self.databases_changed
     }
 
     /// A structural or workspace-level change needs the full snapshot.
@@ -68,6 +71,7 @@ impl PageDiff {
             || self.settings_changed
             || self.comments_changed
             || self.moved_image
+            || self.databases_changed
     }
 }
 
@@ -136,6 +140,9 @@ impl Workspace {
                 .eq(after.pages.iter().map(|p| p.id.as_str()));
         diff.settings_changed = self.name != after.name || self.settings != after.settings;
         diff.comments_changed = self.comments != after.comments;
+        diff.databases_changed = self.databases != after.databases
+            || self.data_sources != after.data_sources
+            || self.views != after.views;
         if diff.changed.len() > 1 {
             diff.moved_image = diff.changed.iter().any(|source| {
                 before_by_id[source.as_str()]

@@ -11,7 +11,7 @@ use super::super::super::icons::{
     favorite_glyph, galley_ink_bounds, glyph_button, page_icon_letter,
 };
 use super::super::super::palette::{Palette, strong_font};
-use super::super::database::render_database;
+use super::super::database::{render_database, snapshot as database_snapshot, view_selection_id};
 use super::super::library::render_library;
 use super::ContentView;
 use super::blocks::{TextSelection, render_block};
@@ -40,6 +40,8 @@ pub(crate) fn render_content(
     commands: &mut Vec<Command>,
 ) {
     let _span = tracing::trace_span!("ui.render_content").entered();
+    ws.ensure_data_sources();
+    ws.ensure_views();
     render_page_bar(ui, ws, view, palette, commands);
     if view.library_open {
         render_library(ui, ws, view, palette, commands);
@@ -681,6 +683,10 @@ pub(in crate::ui::render) fn render_page(
         .filter(|page| !page.trashed)
         .map(|page| (page.id.clone(), (page.title.clone(), page.icon.clone())))
         .collect();
+    let selected_view = ui.data(|data| {
+        data.get_temp::<String>(view_selection_id(&view.current_page))
+    });
+    let database = database_snapshot(ws, &view.current_page, selected_view.as_deref());
     let Some(page) = ws.page_mut_untracked(&view.current_page) else {
         ui.label(
             egui::RichText::new("No page selected. Create one from the sidebar.")
@@ -1266,7 +1272,7 @@ pub(in crate::ui::render) fn render_page(
         }
     });
 
-    if !page.rows.is_empty() || page.title == "Tasks" {
+    if let Some(database) = &database {
         ui.add_space(PAGE_DISCUSSION_GAP);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -1277,7 +1283,7 @@ pub(in crate::ui::render) fn render_page(
                     Pos2::new(ui.cursor().left(), ui.clip_rect().top()),
                     Pos2::new(ui.cursor().left() + width, ui.clip_rect().bottom()),
                 )));
-                render_database(ui, page, view, width, palette, commands);
+                render_database(ui, database, view, width, palette, commands);
             });
         });
     }

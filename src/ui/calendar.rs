@@ -1,6 +1,6 @@
 //! Date grid and month navigation for the desktop database calendar.
 
-use crate::model::Page;
+use crate::model::ViewGroup;
 use jiff::{
     Timestamp, ToSpan,
     civil::{Date, Weekday},
@@ -27,14 +27,15 @@ pub fn calendar_days(date: Date, monday_first: bool) -> [Date; 42] {
     })
 }
 
-pub(super) fn render(
+pub(super) fn render_groups(
     ui: &mut egui::Ui,
-    page: &Page,
+    page_id: &str,
+    groups: &[ViewGroup],
     today: Date,
     monday_first: bool,
     palette: &Palette,
 ) {
-    let id = ui.scope_id().with(("calendar_month", &page.id));
+    let id = ui.scope_id().with(("calendar_month", page_id));
     let mut month = ui
         .data(|data| data.get_temp(id))
         .unwrap_or_else(|| today.first_of_month());
@@ -64,9 +65,9 @@ pub(super) fn render(
     });
     ui.data_mut(|data| data.insert_temp(id, month));
     let dates = calendar_days(month, monday_first);
-    let mut rows = std::collections::BTreeMap::<_, Vec<_>>::new();
-    for row in &page.rows {
-        let due = row.due.trim();
+    let mut rows = std::collections::BTreeMap::<_, Vec<String>>::new();
+    for group in groups {
+        let due = group.name.trim();
         let day = due
             .parse::<Date>()
             .ok()
@@ -76,7 +77,12 @@ pub(super) fn render(
             })
             .or_else(|| Date::strptime("%b %d %Y", format!("{due} {}", today.year())).ok());
         if let Some(day) = day {
-            rows.entry(day).or_default().push(row.name.as_str());
+            rows.entry(day).or_default().extend(
+                group
+                    .pages
+                    .iter()
+                    .map(|page| page.title.clone()),
+            );
         }
     }
     let mut weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -113,8 +119,8 @@ pub(super) fn render(
                         );
                         if let Some(names) = rows.get(day) {
                             for name in names {
-                                ui.add(egui::Label::new(*name).truncate())
-                                    .on_hover_text(*name);
+                                ui.add(egui::Label::new(name).truncate())
+                                    .on_hover_text(name);
                             }
                         }
                     });

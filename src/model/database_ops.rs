@@ -1,0 +1,373 @@
+//! Pure typed-database editing operations (specs 578-583).
+//!
+//! The desktop collects commands from its renderer and applies them here;
+//! remote callers reach the same data through the v2 API. Keeping the schema,
+//! row and cell transitions in the domain layer avoids duplicating rules in
+//! egui code and keeps every mutation testable through public interfaces.
+
+use std::collections::BTreeMap;
+
+use uuid::Uuid;
+
+use super::page::Page;
+use super::property::{
+    OptionRef, PageProperty, Property, PropertyConfig, PropertyType, PropertyValue, SelectOption,
+    value_as_string,
+};
+use super::rich_text::RichText;
+use super::view::{View, ViewConfig, ViewType};
+use super::workspace::Workspace;
+use super::{now_iso, now_label};
+
+const OPTION_COLORS: [&str; 8] = [
+    "gray", "blue", "green", "yellow", "red", "purple", "pink", "orange",
+];
+
+fn default_config(kind: PropertyType) -> PropertyConfig {
+    match kind {
+        PropertyType::Number => PropertyConfig::Number {
+            format: "number".to_string(),
+        },
+        PropertyType::Select => PropertyConfig::Select { options: Vec::new() },
+        PropertyType::MultiSelect => PropertyConfig::MultiSelect { options: Vec::new() },
+        PropertyType::Status => PropertyConfig::Status {
+            default_option: None,
+            options: Vec::new(),
+            groups: Vec::new(),
+        },
+        PropertyType::Relation => PropertyConfig::Relation {
+            data_source_id: String::new(),
+            single_property: false,
+        },
+        PropertyType::Formula => PropertyConfig::Formula {
+            expression: String::new(),
+        },
+        PropertyType::Rollup => PropertyConfig::Rollup {
+            relation_property_id: String::new(),
+            rollup_property_id: String::new(),
+            function: "count".to_string(),
+        },
+        _ => PropertyConfig::None,
+    }
+}
+
+fn property_by_id<'a>(
+    properties: &'a BTreeMap<String, Property>,
+    key: &str,
+) -> Option<(&'a String, &'a Property)> {
+    properties
+        .iter()
+        .find(|(id, property)| id.as_str() == key || property.id == key)
+}
+
+fn default_value(kind: PropertyType, title: &str) -> PropertyValue {
+    match kind {
+        PropertyType::Title => PropertyValue::Title(vec![RichText::text(title)]),
+        _ => PropertyValue::clear(kind),
+    }
+}
+
+fn option_color(index: usize) -> String {
+    OPTION_COLORS[index % OPTION_COLORS.len()].to_string()
+}
+
+impl Workspace {
+    /// Add a typed property to a data source, initializing every row with an
+    /// empty value of that type. Returns `None` when the data source is
+    /// missing, the name is blank, or a second title property is requested.
+    pub fn add_data_source_property(
+        &mut self,
+        data_source_id: &str,
+        name: &str,
+        kind: PropertyType,
+    ) -> Option<Property> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let data_source = self.data_source_mut(data_source_id)?;
+        if kind == PropertyType::Title
+            && data_source
+                .properties
+                .values()
+                .any(|property| property.r#type == PropertyType::Title)
+        {
+            return None;
+        }
+        let id = format!("prop-{}", Uuid::new_v4());
+        let property = Property::new(id.clone(), name, kind, default_config(kind));
+        for row in &mut data_source.rows {
+            let value = default_value(kind, &row.title);
+            row.properties
+                .insert(id.clone(), PageProperty::new(id.clone(), kind, value));
+        }
+        data_source.properties.insert(id.clone(), property.clone());
+        data_source.last_edited_time = now_iso();
+        Some(property)
+    }
+
+    /// Rename a property while keeping its id, type and values.
+    pub fn rename_data_source_property(
+        &mut self,
+        data_source_id: &str,
+        property_id: &str,
+        name: &str,
+    ) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        let Some(data_source) = self.data_source_mut(data_source_id) else {
+            return false;
+        };
+        let Some((_, property)) = data_source
+            .properties
+            .iter_mut()
+            .find(|(id, property)| id.as_str() == property_id || property.id == property_id)
+        else {
+            return false;
+        };
+        property.name = name.to_string();
+        data_source.last_edited_time = now_iso();
+        true
+    }
+
+    /// Remove a non-title property and its values from every row.
+    pub fn delete_data_source_property(
+        &mut self,
+        data_source_id: &str,
+        property_id: &str,
+    ) -> bool {
+        let Some(data_source) = self.data_source_mut(data_source_id) else {
+            return false;
+        };
+        let Some((key, property)) = property_by_id(&data_source.properties, property_id) else {
+            return false;
+        };
+        let key = key.clone();
+        let property = property.clone();
+        if property.r#type == PropertyType::Title {
+            return false;
+        }
+        data_source.properties.remove(&key);
+        for row in &mut data_source.rows {
+            row.properties
+                .retain(|id, value| id != &key && property.id != *id && property.id != value.id);
+        }
+        data_source.last_edited_time = now_iso();
+        true
+    }
+
+    /// Add a select/status option to a property and return the canonical
+    /// option reference. Duplicate names return the existing option.
+    pub fn add_property_option(
+        &mut self,
+        data_source_id: &str,
+        property_id: &str,
+        name: &str,
+    ) -> Option<OptionRef> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let data_source = self.data_source_mut(data_source_id)?;
+        let (_, property) = data_source
+            .properties
+            .iter_mut()
+            .find(|(id, property)| id.as_str() == property_id || property.id == property_id)?;
+        let options = match &mut property.config {
+            PropertyConfig::Select { options }
+            | PropertyConfig::MultiSelect { options }
+            | PropertyConfig::Status { options, .. } => options,
+            _ => return None,
+        };
+        if let Some(existing) = options
+            .iter()
+            .find(|option| option.name.eq_ignore_ascii_case(name))
+        {
+            return Some(OptionRef {
+                id: existing.id.clone(),
+                name: existing.name.clone(),
+                color: existing.color.clone(),
+            });
+        }
+        let option = SelectOption::new(
+            format!("opt-{}", Uuid::new_v4()),
+            name,
+            option_color(options.len()),
+        );
+        let reference = OptionRef {
+            id: option.id.clone(),
+            name: option.name.clone(),
+            color: option.color.clone(),
+        };
+        options.push(option);
+        data_source.last_edited_time = now_iso();
+        Some(reference)
+    }
+
+    /// Set one typed cell value on a data-source row. The property's canonical
+    /// id is used even when the caller supplied its key.
+    pub fn set_database_cell(
+        &mut self,
+        row_id: &str,
+        property_id: &str,
+        value: PropertyValue,
+    ) -> bool {
+        let Some(data_source_index) = self
+            .data_sources
+            .iter()
+            .position(|source| source.rows.iter().any(|row| row.id == row_id))
+        else {
+            return false;
+        };
+        let data_source = &mut self.data_sources[data_source_index];
+        let Some((_, property)) = property_by_id(&data_source.properties, property_id) else {
+            return false;
+        };
+        let property = property.clone();
+        let Some(row) = data_source.rows.iter_mut().find(|row| row.id == row_id) else {
+            return false;
+        };
+        if property.r#type == PropertyType::Title {
+            row.title = value_as_string(&value);
+        }
+        row.properties.insert(
+            property.id.clone(),
+            PageProperty::new(property.id, property.r#type, value),
+        );
+        row.updated_at = now_iso();
+        data_source.last_edited_time = now_label();
+        true
+    }
+
+    /// Append a new row page initialized from the data source schema.
+    pub fn add_database_row(&mut self, data_source_id: &str) -> Option<Page> {
+        let data_source = self.data_source_mut(data_source_id)?;
+        let row_id = format!("row-{}", Uuid::new_v4());
+        let title = "New row".to_string();
+        let mut row = Page::new(row_id.clone(), title.clone(), "");
+        row.blocks.clear();
+        row.data_source_id = Some(data_source_id.to_string());
+        let now = now_iso();
+        row.created_by = String::new();
+        row.updated_at = now.clone();
+        for property in data_source.properties.values() {
+            let value = if property.r#type == PropertyType::Title {
+                PropertyValue::Title(vec![RichText::text(&title)])
+            } else if property.r#type == PropertyType::Status {
+                match &property.config {
+                    PropertyConfig::Status {
+                        default_option: Some(default),
+                        options,
+                        ..
+                    } => options
+                        .iter()
+                        .find(|option| option.name == *default || option.id == *default)
+                        .map(|option| {
+                            PropertyValue::Status(Some(OptionRef {
+                                id: option.id.clone(),
+                                name: option.name.clone(),
+                                color: option.color.clone(),
+                            }))
+                        })
+                        .unwrap_or_else(|| PropertyValue::clear(PropertyType::Status)),
+                    _ => PropertyValue::clear(PropertyType::Status),
+                }
+            } else if property.r#type == PropertyType::Select {
+                match &property.config {
+                    PropertyConfig::Select { options } => {
+                        options.first().map_or_else(
+                            || PropertyValue::clear(PropertyType::Select),
+                            |option| {
+                                PropertyValue::Select(Some(OptionRef {
+                                    id: option.id.clone(),
+                                    name: option.name.clone(),
+                                    color: option.color.clone(),
+                                }))
+                            },
+                        )
+                    }
+                    _ => PropertyValue::clear(PropertyType::Select),
+                }
+            } else {
+                PropertyValue::clear(property.r#type)
+            };
+            row.properties.insert(
+                property.id.clone(),
+                PageProperty::new(property.id.clone(), property.r#type, value),
+            );
+        }
+        data_source.rows.push(row.clone());
+        data_source.last_edited_time = now;
+        Some(row)
+    }
+
+    /// Add a persisted view for a data source. Board views group by the first
+    /// status/select property; calendar views use the first date property.
+    pub fn add_database_view(&mut self, data_source_id: &str, kind: ViewType) -> Option<View> {
+        let data_source = self.data_source(data_source_id)?.clone();
+        let now = now_iso();
+        let configuration = match kind {
+            ViewType::Table => ViewConfig::Table,
+            ViewType::Board => {
+                let property = data_source.properties.values().find(|property| {
+                    matches!(property.r#type, PropertyType::Status | PropertyType::Select)
+                })?;
+                ViewConfig::Board {
+                    group_by: property.id.clone(),
+                }
+            }
+            ViewType::Calendar => {
+                let property = data_source
+                    .properties
+                    .values()
+                    .find(|property| property.r#type == PropertyType::Date)?;
+                ViewConfig::Calendar {
+                    date_property: property.id.clone(),
+                }
+            }
+            ViewType::List => ViewConfig::List,
+            _ => return None,
+        };
+        let name = match kind {
+            ViewType::Table => "Table",
+            ViewType::Board => "Board",
+            ViewType::Calendar => "Calendar",
+            ViewType::List => "List",
+            _ => "View",
+        };
+        let view = View {
+            id: format!("view-{}", Uuid::new_v4()),
+            parent: data_source.parent.clone(),
+            data_source_id: Some(data_source_id.to_string()),
+            name: name.to_string(),
+            r#type: kind,
+            filter: None,
+            sorts: None,
+            configuration: Some(configuration),
+            created_time: now.clone(),
+            created_by: None,
+            last_edited_time: now,
+            last_edited_by: None,
+            url: String::new(),
+        };
+        self.views.push(view.clone());
+        Some(view)
+    }
+
+    /// Delete a row page from its data source.
+    pub fn delete_database_row(&mut self, data_source_id: &str, row_id: &str) -> bool {
+        let Some(data_source) = self.data_source_mut(data_source_id) else {
+            return false;
+        };
+        let before = data_source.rows.len();
+        data_source.rows.retain(|row| row.id != row_id);
+        if data_source.rows.len() == before {
+            return false;
+        }
+        data_source.last_edited_time = now_iso();
+        true
+    }
+
+}

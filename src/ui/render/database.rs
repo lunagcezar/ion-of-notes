@@ -1,82 +1,658 @@
-//! Inline table database: table view, status chips and board view.
+//! Typed inline database: persisted view tabs, schema editor, table, board,
+//! calendar and list rendering (specs 578-580).
 
-use crate::model::Page;
+use crate::model::{
+    DataSource, DateValue, OptionRef, Page, Property, PropertyConfig, PropertyType, PropertyValue,
+    RichText, View, ViewConfig, ViewGroup, ViewType, Workspace,
+};
+
 use crate::ui::constants as metrics;
-use egui::{Align2, Color32, CornerRadius, FontId, Margin, Rect, Sense, Vec2};
+use egui::{Color32, CornerRadius, Margin, Vec2};
 
 use super::super::commands::{Command, DatabaseDisplay};
 use super::super::format::format_number;
-use super::super::palette::{Palette, status_color};
+use super::super::palette::Palette;
 use super::super::widgets::{ButtonStyle, action_button, tab_button};
 use super::content::ContentView;
+
+/// The typed database snapshot rendered for one page.
+pub(super) struct DatabaseView {
+    pub(super) page_id: String,
+    pub(super) data_source: DataSource,
+    pub(super) views: Vec<View>,
+    pub(super) active_view: Option<View>,
+    pub(super) rows: Vec<Page>,
+    pub(super) groups: Vec<ViewGroup>,
+}
+
+/// Stable egui key for the selected view of a page's inline database.
+pub(super) fn view_selection_id(page_id: &str) -> egui::Id {
+    egui::Id::unique(("database_view_selection", page_id))
+}
+
+/// Snapshot the typed database for `page_id`, applying the selected or first
+/// persisted view's filter/sort/group configuration.
+pub(super) fn snapshot(
+    workspace: &Workspace,
+    page_id: &str,
+    selected_view: Option<&str>,
+) -> Option<DatabaseView> {
+    let data_source = workspace.data_source_for_page(page_id)?.clone();
+    let views: Vec<View> = workspace
+        .views
+        .iter()
+        .filter(|view| view.data_source_id.as_deref() == Some(data_source.id.as_str()))
+        .cloned()
+        .collect();
+    let active_view = selected_view
+        .and_then(|selected| views.iter().find(|view| view.id == selected).cloned())
+        .or_else(|| views.first().cloned());
+    let (rows, groups) = if let Some(view) = &active_view {
+        let indices = workspace.query_view_row_indices(view, None, None);
+        let all_rows = workspace
+            .data_source(&data_source.id)
+            .map(|source| source.rows.as_slice())
+            .unwrap_or(&[]);
+        let rows = indices
+            .iter()
+            .filter_map(|&index| all_rows.get(index).cloned())
+            .collect();
+        let groups = if matches!(
+            view.configuration,
+            Some(ViewConfig::Board { .. } | ViewConfig::Calendar { .. })
+        ) {
+            workspace.group_view_rows_indices(view, &indices)
+        } else {
+            Vec::new()
+        };
+        (rows, groups)
+    } else {
+        (data_source.rows.clone(), Vec::new())
+    };
+    Some(DatabaseView {
+        page_id: page_id.to_string(),
+        data_source,
+        views,
+        active_view,
+        rows,
+        groups,
+    })
+}
+
+fn property_type_label(kind: PropertyType) -> &'static str {
+    match kind {
+        PropertyType::Title => "Title",
+        PropertyType::RichText => "Text",
+        PropertyType::Number => "Number",
+        PropertyType::Select => "Select",
+        PropertyType::MultiSelect => "Multi-select",
+        PropertyType::Status => "Status",
+        PropertyType::Date => "Date",
+        PropertyType::Checkbox => "Checkbox",
+        PropertyType::Url => "URL",
+        PropertyType::Email => "Email",
+        PropertyType::PhoneNumber => "Phone",
+        PropertyType::People => "People",
+        PropertyType::Files => "Files",
+        PropertyType::Relation => "Relation",
+        PropertyType::Formula => "Formula",
+        PropertyType::Rollup => "Rollup",
+        PropertyType::CreatedTime => "Created time",
+        PropertyType::CreatedBy => "Created by",
+        PropertyType::LastEditedTime => "Last edited time",
+        PropertyType::LastEditedBy => "Last edited by",
+        PropertyType::UniqueId => "Unique ID",
+    }
+}
+
+fn creatable_property_types() -> [PropertyType; 9] {
+    [
+        PropertyType::RichText,
+        PropertyType::Number,
+        PropertyType::Select,
+        PropertyType::MultiSelect,
+        PropertyType::Status,
+        PropertyType::Date,
+        PropertyType::Checkbox,
+        PropertyType::Url,
+        PropertyType::Email,
+    ]
+}
+
+fn property_options(property: &Property) -> Vec<OptionRef> {
+    let options = match &property.config {
+        PropertyConfig::Select { options }
+        | PropertyConfig::MultiSelect { options }
+        | PropertyConfig::Status { options, .. } => options,
+        _ => return Vec::new(),
+    };
+    options
+        .iter()
+        .map(|option| OptionRef {
+            id: option.id.clone(),
+            name: option.name.clone(),
+            color: option.color.clone(),
+        })
+        .collect()
+}
+
+fn properties_in_order(data_source: &DataSource) -> Vec<Property> {
+    let mut properties: Vec<Property> = data_source.properties.values().cloned().collect();
+    properties.sort_by(|a, b| {
+        (a.r#type != PropertyType::Title, a.name.to_lowercase())
+            .cmp(&(b.r#type != PropertyType::Title, b.name.to_lowercase()))
+    });
+    properties
+}
+
+fn cell_value(row: &Page, property: &Property) -> PropertyValue {
+    row.properties
+        .get(&property.id)
+        .map(|value| value.value.clone())
+        .unwrap_or_else(|| PropertyValue::clear(property.r#type))
+}
+
+fn text_value(kind: PropertyType, text: String) -> PropertyValue {
+    match kind {
+        PropertyType::Title => PropertyValue::Title(vec![RichText::text(text)]),
+        PropertyType::RichText => PropertyValue::RichText(vec![RichText::text(text)]),
+        PropertyType::Number => PropertyValue::Number(if text.trim().is_empty() {
+            None
+        } else {
+            text.trim().parse::<i64>().ok()
+        }),
+        PropertyType::Date => PropertyValue::Date(if text.trim().is_empty() {
+            None
+        } else {
+            Some(DateValue::new(text.trim()))
+        }),
+        PropertyType::Url => PropertyValue::Url((!text.is_empty()).then_some(text)),
+        PropertyType::Email => PropertyValue::Email((!text.is_empty()).then_some(text)),
+        PropertyType::PhoneNumber => {
+            PropertyValue::PhoneNumber((!text.is_empty()).then_some(text))
+        }
+        _ => PropertyValue::RichText(vec![RichText::text(text)]),
+    }
+}
+
+fn editable_text(kind: PropertyType) -> bool {
+    matches!(
+        kind,
+        PropertyType::Title
+            | PropertyType::RichText
+            | PropertyType::Number
+            | PropertyType::Date
+            | PropertyType::Url
+            | PropertyType::Email
+            | PropertyType::PhoneNumber
+    )
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_database(
     ui: &mut egui::Ui,
-    page: &mut Page,
+    database: &DatabaseView,
     view: &ContentView,
     width: f32,
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
+    let data_source = &database.data_source;
     ui.horizontal(|ui| {
-        for (display, title) in [
-            (DatabaseDisplay::Table, "Table"),
-            (DatabaseDisplay::Board, "Board"),
-            (DatabaseDisplay::Calendar, "Calendar"),
-        ] {
-            if tab_button(
-                ui,
-                title,
-                view.settings.database_display == display,
-                None,
-                palette,
-            )
-            .clicked()
-            {
-                commands.push(Command::SetDatabaseDisplay(display));
+        if database.views.is_empty() {
+            for (display, title) in [
+                (DatabaseDisplay::Table, "Table"),
+                (DatabaseDisplay::Board, "Board"),
+                (DatabaseDisplay::Calendar, "Calendar"),
+            ] {
+                if tab_button(
+                    ui,
+                    title,
+                    view.settings.database_display == display,
+                    None,
+                    palette,
+                )
+                .clicked()
+                {
+                    commands.push(Command::SetDatabaseDisplay(display));
+                }
+            }
+        } else {
+            for saved in &database.views {
+                let selected = database
+                    .active_view
+                    .as_ref()
+                    .is_some_and(|active| active.id == saved.id);
+                if tab_button(ui, &saved.name, selected, None, palette).clicked() {
+                    ui.data_mut(|data| {
+                        data.insert_temp(view_selection_id(&database.page_id), saved.id.clone());
+                    });
+                }
             }
         }
         ui.add_space(metrics::SPACE_12);
         ui.label(
             egui::RichText::new(format!(
                 "{} rows",
-                format_number(page.rows.len() as f64, view.settings.number_format)
+                format_number(database.rows.len() as f64, view.settings.number_format)
             ))
             .size(metrics::FONT_CAPTION)
             .color(palette.muted),
         );
+        for (kind, label) in [
+            (ViewType::Table, "+ Table"),
+            (ViewType::Board, "+ Board"),
+            (ViewType::Calendar, "+ Calendar"),
+            (ViewType::List, "+ List"),
+        ] {
+            let supported = match kind {
+                ViewType::Board => data_source.properties.values().any(|property| {
+                    matches!(property.r#type, PropertyType::Status | PropertyType::Select)
+                }),
+                ViewType::Calendar => data_source
+                    .properties
+                    .values()
+                    .any(|property| property.r#type == PropertyType::Date),
+                _ => true,
+            };
+            if supported
+                && action_button(ui, label, ButtonStyle::Small, None, palette).clicked()
+            {
+                commands.push(Command::CreateDatabaseView {
+                    data_source_id: data_source.id.clone(),
+                    kind,
+                });
+            }
+        }
     });
     ui.add_space(metrics::SPACE_8);
+    render_schema(ui, database, palette, commands);
     ui.separator();
 
-    match view.settings.database_display {
-        DatabaseDisplay::Table => render_table(ui, page, width, palette, commands),
-        DatabaseDisplay::Board => render_board(ui, page, width, palette),
-        DatabaseDisplay::Calendar => {
+    let view_type = database
+        .active_view
+        .as_ref()
+        .map(|view| view.r#type)
+        .unwrap_or(ViewType::Table);
+    match view_type {
+        ViewType::Board => render_board(ui, database, width, palette),
+        ViewType::Calendar => {
             let today = view
                 .settings
                 .device
                 .time_zone
                 .convert(jiff::Timestamp::now())
                 .date();
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(width);
-                    crate::ui::calendar::render(
-                        ui,
-                        page,
-                        today,
-                        view.settings.device.monday_first,
-                        palette,
-                    );
+            crate::ui::calendar::render_groups(
+                ui,
+                &database.page_id,
+                &database.groups,
+                today,
+                view.settings.device.monday_first,
+                palette,
+            );
+        }
+        ViewType::List => render_list(ui, database, palette),
+        _ => render_table(ui, database, width, palette, commands),
+    }
+}
+
+fn render_schema(
+    ui: &mut egui::Ui,
+    database: &DatabaseView,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    let data_source = &database.data_source;
+    egui::CollapsingHeader::new("Fields")
+        .id_salt(("database_schema", &data_source.id))
+        .default_open(false)
+        .show(ui, |ui| {
+            for property in properties_in_order(data_source) {
+                ui.push_id((&data_source.id, &property.id), |ui| {
+                    ui.horizontal(|ui| {
+                        let mut name = property.name.clone();
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut name)
+                                    .desired_width(metrics::SPACE_40 * 4.0),
+                            )
+                            .changed()
+                        {
+                            commands.push(Command::RenameDatabaseProperty {
+                                data_source_id: data_source.id.clone(),
+                                property_id: property.id.clone(),
+                                name,
+                            });
+                        }
+                        ui.label(
+                            egui::RichText::new(property_type_label(property.r#type))
+                                .size(metrics::FONT_CAPTION)
+                                .color(palette.muted),
+                        );
+                        if property.r#type != PropertyType::Title
+                            && action_button(ui, "Remove", ButtonStyle::Small, None, palette)
+                                .clicked()
+                        {
+                            commands.push(Command::DeleteDatabaseProperty {
+                                data_source_id: data_source.id.clone(),
+                                property_id: property.id.clone(),
+                            });
+                        }
+                    });
+                    if matches!(
+                        property.config,
+                        PropertyConfig::Select { .. }
+                            | PropertyConfig::MultiSelect { .. }
+                            | PropertyConfig::Status { .. }
+                    ) {
+                        let options = property_options(&property);
+                        ui.horizontal_wrapped(|ui| {
+                            for option in &options {
+                                ui.label(
+                                    egui::RichText::new(&option.name)
+                                        .size(metrics::FONT_CAPTION)
+                                        .color(palette.muted),
+                                );
+                            }
+                            let key = egui::Id::unique((
+                                "new_database_option",
+                                &data_source.id,
+                                &property.id,
+                            ));
+                            let mut name = ui
+                                .data(|data| data.get_temp::<String>(key).unwrap_or_default());
+                            let response = ui.add(
+                                egui::TextEdit::singleline(&mut name)
+                                    .desired_width(110.0)
+                                    .hint_text("Add option"),
+                            );
+                            if action_button(
+                                ui,
+                                "Add",
+                                ButtonStyle::Small,
+                                None,
+                                palette,
+                            )
+                            .clicked()
+                                && !name.trim().is_empty()
+                            {
+                                commands.push(Command::AddDatabaseOption {
+                                    data_source_id: data_source.id.clone(),
+                                    property_id: property.id.clone(),
+                                    name: name.trim().to_string(),
+                                });
+                                name.clear();
+                            }
+                            if response.changed() || name.is_empty() {
+                                ui.data_mut(|data| data.insert_temp(key, name));
+                            }
+                        });
+                    }
                 });
+            }
+
+            ui.separator();
+            let name_key = egui::Id::unique(("new_property_name", &data_source.id));
+            let kind_key = egui::Id::unique(("new_property_kind", &data_source.id));
+            let mut name = ui
+                .data(|data| data.get_temp::<String>(name_key).unwrap_or_default());
+            let mut kind = ui
+                .data(|data| {
+                    data.get_temp::<PropertyType>(kind_key)
+                        .unwrap_or(PropertyType::RichText)
+                });
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut name)
+                        .desired_width(metrics::SPACE_40 * 4.0)
+                        .hint_text("New field name"),
+                );
+                egui::ComboBox::from_id_salt(("new_property_kind_combo", &data_source.id))
+                    .selected_text(property_type_label(kind))
+                    .show_ui(ui, |ui| {
+                        for option in creatable_property_types() {
+                            ui.selectable_value(
+                                &mut kind,
+                                option,
+                                property_type_label(option),
+                            );
+                        }
+                    });
+                if action_button(ui, "Add field", ButtonStyle::Small, None, palette).clicked()
+                    && !name.trim().is_empty()
+                {
+                    commands.push(Command::AddDatabaseProperty {
+                        data_source_id: data_source.id.clone(),
+                        name: name.trim().to_string(),
+                        kind,
+                    });
+                    name.clear();
+                }
             });
+            ui.data_mut(|data| {
+                data.insert_temp(name_key, name);
+                data.insert_temp(kind_key, kind);
+            });
+        });
+}
+
+fn render_table(
+    ui: &mut egui::Ui,
+    database: &DatabaseView,
+    width: f32,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    let data_source = &database.data_source;
+    let properties = properties_in_order(data_source);
+    let row_action_width = 64.0;
+    let usable = (width - row_action_width - metrics::SPACE_8).max(1.0);
+    let col_width = (usable / properties.len().max(1) as f32).clamp(120.0, 260.0);
+    let table_width = col_width * properties.len() as f32 + row_action_width;
+
+    crate::ui::autoscroll::ScrollArea::horizontal()
+        .id_salt(("database_table", &data_source.id))
+        .max_width(width)
+        .show(ui, |ui| {
+            ui.set_min_width(table_width);
+            ui.horizontal(|ui| {
+                for property in &properties {
+                    header_cell(ui, col_width, &property.name, palette);
+                }
+                header_cell(ui, row_action_width, "", palette);
+            });
+            ui.separator();
+
+            for (index, row) in database.rows.iter().enumerate() {
+                let row_id = row.id.clone();
+                egui::Frame::NONE
+                    .fill(if index % 2 == 1 {
+                        palette.callout
+                    } else {
+                        Color32::TRANSPARENT
+                    })
+                    .corner_radius(CornerRadius::same(metrics::ICON_RADIUS))
+                    .inner_margin(Margin::symmetric(4, 2))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for property in &properties {
+                                ui.push_id((&row_id, &property.id), |ui| {
+                                    render_cell(
+                                        ui,
+                                        &row_id,
+                                        row,
+                                        property,
+                                        col_width,
+                                        palette,
+                                        commands,
+                                    );
+                                });
+                            }
+                            if action_button(ui, "×", ButtonStyle::Small, None, palette)
+                                .on_hover_text("Delete row")
+                                .clicked()
+                            {
+                                commands.push(Command::DeleteDatabaseRow {
+                                    data_source_id: data_source.id.clone(),
+                                    row_id: row_id.clone(),
+                                });
+                            }
+                        });
+                    });
+            }
+        });
+
+    ui.add_space(metrics::SPACE_6);
+    if action_button(
+        ui,
+        "New row",
+        ButtonStyle::Small,
+        Some(egui_material_icons::icons::ICON_ADD),
+        palette,
+    )
+    .clicked()
+    {
+        commands.push(Command::AddDatabaseRow {
+            data_source_id: data_source.id.clone(),
+        });
+    }
+}
+
+fn render_cell(
+    ui: &mut egui::Ui,
+    row_id: &str,
+    row: &Page,
+    property: &Property,
+    width: f32,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    let value = cell_value(row, property);
+    if editable_text(property.r#type) {
+        let mut text = value.display_text();
+        let response = ui.add_sized(
+            Vec2::new(width, 24.0),
+            egui::TextEdit::singleline(&mut text)
+                .desired_width(width)
+                .frame(egui::Frame::NONE)
+                .text_color(palette.text),
+        );
+        if response.changed() {
+            commands.push(Command::SetDatabaseCell {
+                row_id: row_id.to_string(),
+                property_id: property.id.clone(),
+                value: text_value(property.r#type, text),
+            });
+        }
+        return;
+    }
+    match property.r#type {
+        PropertyType::Checkbox => {
+            let mut checked = matches!(value, PropertyValue::Checkbox(true));
+            if ui
+                .add_sized(Vec2::new(width, 24.0), egui::Checkbox::new(&mut checked, ""))
+                .changed()
+            {
+                commands.push(Command::SetDatabaseCell {
+                    row_id: row_id.to_string(),
+                    property_id: property.id.clone(),
+                    value: PropertyValue::Checkbox(checked),
+                });
+            }
+        }
+        PropertyType::Select | PropertyType::Status => {
+            let options = property_options(property);
+            let current = match &value {
+                PropertyValue::Select(Some(option)) | PropertyValue::Status(Some(option)) => {
+                    Some(option.clone())
+                }
+                _ => None,
+            };
+            let label = current
+                .as_ref()
+                .map(|option| option.name.clone())
+                .unwrap_or_else(|| "Empty".to_string());
+            egui::ComboBox::from_id_salt(("database_cell", row_id, &property.id))
+                .width(width)
+                .selected_text(label)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(current.is_none(), "Empty").clicked() {
+                        commands.push(Command::SetDatabaseCell {
+                            row_id: row_id.to_string(),
+                            property_id: property.id.clone(),
+                            value: match property.r#type {
+                                PropertyType::Status => PropertyValue::Status(None),
+                                _ => PropertyValue::Select(None),
+                            },
+                        });
+                    }
+                    for option in &options {
+                        let selected = current
+                            .as_ref()
+                            .is_some_and(|current| current.id == option.id);
+                        if ui.selectable_label(selected, &option.name).clicked() {
+                            commands.push(Command::SetDatabaseCell {
+                                row_id: row_id.to_string(),
+                                property_id: property.id.clone(),
+                                value: match property.r#type {
+                                    PropertyType::Status => {
+                                        PropertyValue::Status(Some(option.clone()))
+                                    }
+                                    _ => PropertyValue::Select(Some(option.clone())),
+                                },
+                            });
+                        }
+                    }
+                });
+        }
+        PropertyType::MultiSelect => {
+            let options = property_options(property);
+            let mut text = match &value {
+                PropertyValue::MultiSelect(values) => values
+                    .iter()
+                    .map(|option| option.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                _ => String::new(),
+            };
+            let response = ui.add_sized(
+                Vec2::new(width, 24.0),
+                egui::TextEdit::singleline(&mut text)
+                    .desired_width(width)
+                    .frame(egui::Frame::NONE)
+                    .text_color(palette.text),
+            );
+            if response.changed() {
+                let selected: Vec<OptionRef> = text
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .filter_map(|name| {
+                        options
+                            .iter()
+                            .find(|option| option.name.eq_ignore_ascii_case(name))
+                            .cloned()
+                    })
+                    .collect();
+                commands.push(Command::SetDatabaseCell {
+                    row_id: row_id.to_string(),
+                    property_id: property.id.clone(),
+                    value: PropertyValue::MultiSelect(selected),
+                });
+            }
+        }
+        _ => {
+            let text = value.display_text();
+            ui.add_sized(
+                Vec2::new(width, 24.0),
+                egui::Label::new(egui::RichText::new(text).color(palette.muted)),
+            );
         }
     }
 }
 
-pub(super) fn header_cell(ui: &mut egui::Ui, width: f32, text: &str, palette: &Palette) {
+fn header_cell(ui: &mut egui::Ui, width: f32, text: &str, palette: &Palette) {
     ui.add_sized(
         Vec2::new(width, 22.0),
         egui::Label::new(
@@ -88,168 +664,59 @@ pub(super) fn header_cell(ui: &mut egui::Ui, width: f32, text: &str, palette: &P
     );
 }
 
-fn render_table(
-    ui: &mut egui::Ui,
-    page: &mut Page,
-    width: f32,
-    palette: &Palette,
-    commands: &mut Vec<Command>,
-) {
-    let usable = (width - ui.spacing().item_spacing.x * 3.0 - metrics::SPACE_8).max(1.0);
-    let name_w = usable * 0.40;
-    let status_w = usable * 0.24;
-    let assignee_w = usable * 0.18;
-    let due_w = usable * 0.18;
-    let viewport = ui.clip_rect();
-    let interactive = ui.memory(|memory| memory.focused().is_some())
-        || ui.input(|input| input.pointer.any_down());
-
-    ui.horizontal(|ui| {
-        header_cell(ui, name_w, "Name", palette);
-        header_cell(ui, status_w, "Status", palette);
-        header_cell(ui, assignee_w, "Assignee", palette);
-        header_cell(ui, due_w, "Due", palette);
-    });
-    ui.separator();
-
-    for (index, row) in page.rows.iter_mut().enumerate() {
-        let row_id = row.id.clone();
-        let row_height = metrics::DATABASE_ROW_HEIGHT;
-        let top = ui.cursor().top();
-        if !interactive
-            && crate::ui::block_outside_viewport(
-                top,
-                row_height,
-                (viewport.top(), viewport.bottom()),
-                400.0,
-            )
-        {
-            ui.add_space(row_height);
-            continue;
-        }
-        let clicked = egui::Frame::NONE
-            .fill(if index % 2 == 1 {
-                palette.callout
-            } else {
-                Color32::TRANSPARENT
-            })
-            .corner_radius(CornerRadius::same(metrics::ICON_RADIUS))
-            .inner_margin(Margin::symmetric(4, 2))
-            .show(ui, |ui| {
-                let mut status_clicked = false;
-                ui.horizontal(|ui| {
-                    ui.add_sized(
-                        Vec2::new(name_w, 24.0),
-                        egui::TextEdit::singleline(&mut row.name)
-                            .desired_width(name_w)
-                            .frame(egui::Frame::NONE)
-                            .text_color(palette.text),
-                    );
-                    let (rect, response) = ui.allocate_exact_size(
-                        Vec2::new(status_w, metrics::SPACE_22),
-                        Sense::click(),
-                    );
-                    let chip = Rect::from_min_size(
-                        rect.min,
-                        Vec2::new(
-                            (rect.width() - metrics::DATABASE_CELL_WIDTH_PAD)
-                                .max(metrics::DATABASE_CELL_MIN_WIDTH),
-                            metrics::DATABASE_CELL_HEIGHT,
-                        ),
-                    );
-                    ui.painter().rect_filled(
-                        chip,
-                        CornerRadius::same(metrics::ICON_RADIUS),
-                        status_color(&row.status),
-                    );
-                    ui.painter().text(
-                        chip.min
-                            + Vec2::new(
-                                metrics::DATABASE_CHIP_INSET_X,
-                                metrics::DATABASE_CHIP_INSET_Y,
-                            ),
-                        Align2::LEFT_CENTER,
-                        &row.status,
-                        FontId::proportional(metrics::FONT_CAPTION),
-                        palette.chip_text,
-                    );
-                    status_clicked = response.clicked();
-                    ui.add_sized(
-                        Vec2::new(assignee_w, 24.0),
-                        egui::TextEdit::singleline(&mut row.assignee)
-                            .desired_width(assignee_w)
-                            .frame(egui::Frame::NONE)
-                            .text_color(palette.text),
-                    );
-                    ui.add_sized(
-                        Vec2::new(due_w, 24.0),
-                        egui::TextEdit::singleline(&mut row.due)
-                            .desired_width(due_w)
-                            .frame(egui::Frame::NONE)
-                            .text_color(palette.text),
-                    );
-                });
-                status_clicked
-            })
-            .inner;
-        if clicked {
-            commands.push(Command::CycleStatus(row_id));
-        }
-    }
-    ui.add_space(metrics::SPACE_6);
-    if action_button(
-        ui,
-        "New row",
-        ButtonStyle::Small,
-        Some(egui_material_icons::icons::ICON_ADD),
-        palette,
-    )
-    .clicked()
-    {
-        commands.push(Command::AddRow);
-    }
-}
-
-fn render_board(ui: &mut egui::Ui, page: &mut Page, width: f32, palette: &Palette) {
-    let statuses = ["Not started", "In progress", "Done"];
-    let column_width = (width - 24.0) / 3.0;
-    let groups: Vec<Vec<&crate::model::TableRow>> = statuses
-        .iter()
-        .map(|status| {
-            page.rows
-                .iter()
-                .filter(|row| &row.status == status)
-                .collect()
-        })
-        .collect();
-    ui.columns(3, |columns| {
-        for (index, status) in statuses.iter().enumerate() {
-            let col = &mut columns[index];
-            col.set_width(column_width);
-            col.label(
-                egui::RichText::new(*status)
+fn render_board(ui: &mut egui::Ui, database: &DatabaseView, width: f32, palette: &Palette) {
+    let groups = if database.groups.is_empty() {
+        vec![ViewGroup {
+            id: "all".to_string(),
+            name: "All".to_string(),
+            color: "default".to_string(),
+            pages: database.rows.clone(),
+        }]
+    } else {
+        database.groups.clone()
+    };
+    let columns = groups.len().max(1);
+    let column_width = ((width - 24.0) / columns as f32).max(120.0);
+    ui.columns(columns, |ui_columns| {
+        for (index, group) in groups.iter().enumerate() {
+            let column = &mut ui_columns[index];
+            column.set_width(column_width);
+            column.label(
+                egui::RichText::new(&group.name)
                     .size(metrics::FONT_CAPTION)
                     .strong()
-                    .color(palette.muted),
+                    .color(if group.color == "default" {
+                        palette.muted
+                    } else {
+                        palette.text
+                    }),
             );
-            col.add_space(metrics::SPACE_6);
-            for row in &groups[index] {
+            column.add_space(metrics::SPACE_6);
+            for row in &group.pages {
                 egui::Frame::NONE
                     .fill(palette.callout)
                     .corner_radius(CornerRadius::same(metrics::ROW_RADIUS))
                     .inner_margin(Margin::same(metrics::SPACE_10 as i8))
-                    .show(col, |ui| {
+                    .show(column, |ui| {
                         ui.set_width(column_width - metrics::DATABASE_COLUMN_GAP);
-                        ui.label(egui::RichText::new(&row.name).color(palette.text));
-                        ui.label(
-                            egui::RichText::new(format!("{}  {}", row.assignee, row.due))
-                                .size(metrics::FONT_MICRO)
-                                .color(palette.muted),
-                        );
+                        ui.label(egui::RichText::new(&row.title).color(palette.text));
                     });
-                col.add_space(metrics::SPACE_6);
+                column.add_space(metrics::SPACE_6);
             }
-            col.add_space(metrics::SPACE_6);
         }
     });
+}
+
+fn render_list(ui: &mut egui::Ui, database: &DatabaseView, palette: &Palette) {
+    if database.rows.is_empty() {
+        ui.label(
+            egui::RichText::new("No rows yet").size(metrics::FONT_CAPTION).color(palette.muted),
+        );
+        return;
+    }
+    for row in &database.rows {
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(&row.title).color(palette.text));
+        });
+    }
 }

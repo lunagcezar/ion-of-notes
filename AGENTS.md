@@ -249,6 +249,7 @@ src/
     catalog.rs   workspace catalog and summaries
     comment.rs   comments and display-name rules
     database.rs   databases, data sources and rows
+    database_ops.rs   typed schema, row, cell, option and view editing operations
     diff.rs   page diff for change planning
     dto.rs   v2 DTO facade
     file.rs   file uploads and attachments

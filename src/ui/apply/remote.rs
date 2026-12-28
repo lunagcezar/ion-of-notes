@@ -114,6 +114,7 @@ impl IonOfNotesApp {
             || diff.reordered
             || diff.settings_changed
             || diff.comments_changed
+            || diff.databases_changed
             || diff.changed.len() != 1
         {
             return false;

@@ -49,11 +49,18 @@
 
 ### 1.3 Table database
 
-- FR-19: A page can hold inline table rows (name, status, assignee, due date).
-- FR-20: The user can view rows as a table and as a status board.
-- FR-21: The user can add a new row and edit row cells.
-- FR-22: Status values are shown as colored chips; clicking a chip cycles it
-  through `Not started`, `In progress`, and `Done`.
+- FR-19: A page can hold an inline typed database with a configurable data
+  source schema; legacy fixed-column rows migrate into typed rows
+  (implemented in `spec-577`, `spec-578`).
+- FR-20: The desktop renders the typed data source as a table and persisted
+  views, with columns derived from the schema in title-first order
+  (implemented in `spec-578`, `spec-579`).
+- FR-21: The user can add and delete rows, edit cells according to property
+  type, and add, rename or remove properties (except the required title
+  property) in the schema editor (implemented in `spec-578`).
+- FR-22: Select, multi-select and status options can be added and assigned as
+  canonical option references; cells with unsupported computed or relation
+  types stay read-only (implemented in `spec-578`).
 
 ### 1.4 Search and navigation
 

@@ -596,7 +596,7 @@ impl Workspace {
     /// legacy inline `TableRow` shape. Idempotent.
     pub fn ensure_data_sources(&mut self) {
         for page in &self.pages {
-            if page.rows.is_empty() {
+            if page.rows.is_empty() && page.title != "Tasks" {
                 continue;
             }
             let database_id = format!("db-{}", page.id);
@@ -674,7 +674,20 @@ impl Workspace {
                     let mut row_page = Page::new(format!("row-{}", row.id), row.name.clone(), "R");
                     row_page.blocks.clear();
                     row_page.data_source_id = Some(data_source_id.clone());
-                    let status_id = format!("opt-{}", row.status.to_lowercase().replace(' ', "-"));
+                    let status_option = status_options
+                        .iter()
+                        .find(|option| option.name == row.status)
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            SelectOption::new(
+                                format!(
+                                    "opt-{}",
+                                    row.status.to_lowercase().replace(' ', "-")
+                                ),
+                                row.status.clone(),
+                                "blue",
+                            )
+                        });
                     row_page.properties.insert(
                         "title".to_string(),
                         PageProperty::new(
@@ -689,9 +702,9 @@ impl Workspace {
                             "status",
                             PropertyType::Status,
                             PropertyValue::Status(Some(OptionRef {
-                                id: status_id,
-                                name: row.status.clone(),
-                                color: "blue".to_string(),
+                                id: status_option.id,
+                                name: status_option.name,
+                                color: status_option.color,
                             })),
                         ),
                     );

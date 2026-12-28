@@ -311,11 +311,17 @@ pub(crate) const AVATAR_RADIUS: f32 = SPACE_14;
 
 pub(crate) const LIBRARY_ROW_HEIGHT: f32 = SPACE_34;
 pub(crate) const LIBRARY_COLUMN_GAP: f32 = SPACE_12;
+#[allow(dead_code)]
 pub(crate) const DATABASE_ROW_HEIGHT: f32 = SPACE_28;
+#[allow(dead_code)]
 pub(crate) const DATABASE_CELL_WIDTH_PAD: f32 = SPACE_6;
+#[allow(dead_code)]
 pub(crate) const DATABASE_CELL_MIN_WIDTH: f32 = SPACE_40;
+#[allow(dead_code)]
 pub(crate) const DATABASE_CELL_HEIGHT: f32 = SPACE_20;
+#[allow(dead_code)]
 pub(crate) const DATABASE_CHIP_INSET_X: f32 = SPACE_8;
+#[allow(dead_code)]
 pub(crate) const DATABASE_CHIP_INSET_Y: f32 = SPACE_10;
 pub(crate) const DATABASE_COLUMN_GAP: f32 = SPACE_30;
 

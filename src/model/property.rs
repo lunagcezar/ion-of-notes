@@ -237,6 +237,11 @@ pub enum PropertyValue {
 }
 
 impl PropertyValue {
+    /// Human-readable text used by table cells and compact surfaces.
+    pub fn display_text(&self) -> String {
+        value_as_string(self)
+    }
+
     /// Apply the v2 clear rule for a property type.
     pub fn clear(kind: PropertyType) -> Self {
         match kind {

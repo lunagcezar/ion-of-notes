@@ -310,6 +310,61 @@ impl IonOfNotesApp {
                     ));
                 }
             }
+            Command::SetDatabaseCell {
+                row_id,
+                property_id,
+                value,
+            } => {
+                self.workspace
+                    .set_database_cell(&row_id, &property_id, value);
+            }
+            Command::AddDatabaseRow { data_source_id } => {
+                self.workspace.add_database_row(&data_source_id);
+            }
+            Command::DeleteDatabaseRow {
+                data_source_id,
+                row_id,
+            } => {
+                self.workspace.delete_database_row(&data_source_id, &row_id);
+            }
+            Command::AddDatabaseProperty {
+                data_source_id,
+                name,
+                kind,
+            } => {
+                self.workspace
+                    .add_data_source_property(&data_source_id, &name, kind);
+            }
+            Command::RenameDatabaseProperty {
+                data_source_id,
+                property_id,
+                name,
+            } => {
+                self.workspace
+                    .rename_data_source_property(&data_source_id, &property_id, &name);
+            }
+            Command::DeleteDatabaseProperty {
+                data_source_id,
+                property_id,
+            } => {
+                self.workspace
+                    .delete_data_source_property(&data_source_id, &property_id);
+            }
+            Command::AddDatabaseOption {
+                data_source_id,
+                property_id,
+                name,
+            } => {
+                self.workspace
+                    .add_property_option(&data_source_id, &property_id, &name);
+            }
+            Command::CreateDatabaseView {
+                data_source_id,
+                kind,
+            } => {
+                self.workspace
+                    .add_database_view(&data_source_id, kind);
+            }
             Command::SelectAllBlocks => {
                 self.page_selection = self
                     .workspace

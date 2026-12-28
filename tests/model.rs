@@ -2,7 +2,8 @@
 
 use ion_of_notes::model::{
     Annotations, Block, BlockKind, BlockReaction, Comment, CommentDto, Page, PageDiff, ParentDto,
-    RichText, SidebarLayout, SidebarSectionSource, TableRow, UserRef, Workspace, WorkspaceError,
+    PropertyType, RichText, SidebarLayout, SidebarSectionSource, TableRow, UserRef, Workspace,
+    WorkspaceError,
 };
 
 fn block(id: &str, kind: BlockKind, text: &str) -> Block {
@@ -298,6 +299,22 @@ fn children_and_favorites_are_filtered() {
     assert_eq!(ws.children(Some("a")).len(), 1);
     assert_eq!(ws.favorites().len(), 1);
     assert_eq!(ws.favorites()[0].title, "A");
+}
+
+#[test]
+fn diff_detects_typed_database_mutations() {
+    let mut before = Workspace::seed("diff database");
+    before.ensure_data_sources();
+    before.ensure_views();
+    let mut after = before.clone();
+    assert!(before.diff(&after).is_empty());
+    after
+        .add_data_source_property("ds-p-tasks", "Priority", PropertyType::Number)
+        .expect("property");
+    let diff = before.diff(&after);
+    assert!(diff.databases_changed);
+    assert!(diff.requires_full_replace());
+    assert!(!diff.is_empty());
 }
 
 #[test]

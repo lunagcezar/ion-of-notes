@@ -13,6 +13,7 @@ mod block;
 mod catalog;
 mod comment;
 mod database;
+mod database_ops;
 mod diff;
 mod dto;
 mod file;

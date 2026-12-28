@@ -6,7 +6,7 @@
 //! in `ui::app` (SRP, spec-017).
 
 use crate::collab::{Access, Role};
-use crate::model::{BlockKind, Workspace};
+use crate::model::{BlockKind, PropertyType, PropertyValue, ViewType, Workspace};
 use egui::Pos2;
 
 use super::block_selection::BlockFormat;
@@ -390,6 +390,41 @@ pub(super) enum Command {
     ToggleTodo(String),
     CycleStatus(String),
     AddRow,
+    SetDatabaseCell {
+        row_id: String,
+        property_id: String,
+        value: PropertyValue,
+    },
+    AddDatabaseRow {
+        data_source_id: String,
+    },
+    DeleteDatabaseRow {
+        data_source_id: String,
+        row_id: String,
+    },
+    AddDatabaseProperty {
+        data_source_id: String,
+        name: String,
+        kind: PropertyType,
+    },
+    RenameDatabaseProperty {
+        data_source_id: String,
+        property_id: String,
+        name: String,
+    },
+    DeleteDatabaseProperty {
+        data_source_id: String,
+        property_id: String,
+    },
+    AddDatabaseOption {
+        data_source_id: String,
+        property_id: String,
+        name: String,
+    },
+    CreateDatabaseView {
+        data_source_id: String,
+        kind: ViewType,
+    },
     ResetWorkspace,
     // Tabs and the "+" switcher.
     OpenNewTab,
@@ -635,6 +670,14 @@ impl Command {
                 | Command::ToggleTodo(_)
                 | Command::CycleStatus(_)
                 | Command::AddRow
+                | Command::SetDatabaseCell { .. }
+                | Command::AddDatabaseRow { .. }
+                | Command::DeleteDatabaseRow { .. }
+                | Command::AddDatabaseProperty { .. }
+                | Command::RenameDatabaseProperty { .. }
+                | Command::DeleteDatabaseProperty { .. }
+                | Command::AddDatabaseOption { .. }
+                | Command::CreateDatabaseView { .. }
                 | Command::DeletePage(_)
                 | Command::MovePage { .. }
                 | Command::ConfirmSidebarChild(_)
@@ -702,6 +745,14 @@ impl Command {
                 | Command::ToggleTodo(_)
                 | Command::CycleStatus(_)
                 | Command::AddRow
+                | Command::SetDatabaseCell { .. }
+                | Command::AddDatabaseRow { .. }
+                | Command::DeleteDatabaseRow { .. }
+                | Command::AddDatabaseProperty { .. }
+                | Command::RenameDatabaseProperty { .. }
+                | Command::DeleteDatabaseProperty { .. }
+                | Command::AddDatabaseOption { .. }
+                | Command::CreateDatabaseView { .. }
                 | Command::SetPageIcon(_)
                 | Command::DuplicatePage
                 | Command::RestoreVersion(_)
@@ -822,7 +873,15 @@ impl Command {
             | Command::DeleteBlock(_)
             | Command::ToggleTodo(_)
             | Command::CycleStatus(_)
-            | Command::AddRow => Blocks,
+            | Command::AddRow
+            | Command::SetDatabaseCell { .. }
+            | Command::AddDatabaseRow { .. }
+            | Command::DeleteDatabaseRow { .. }
+            | Command::AddDatabaseProperty { .. }
+            | Command::RenameDatabaseProperty { .. }
+            | Command::DeleteDatabaseProperty { .. }
+            | Command::AddDatabaseOption { .. }
+            | Command::CreateDatabaseView { .. } => Blocks,
             Command::ResetWorkspace
             | Command::Undo
             | Command::Redo

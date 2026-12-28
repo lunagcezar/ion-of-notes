@@ -193,6 +193,107 @@ fn typed_database_helpers_resolve_legacy_pages_and_preserve_values() {
 }
 
 #[test]
+fn database_schema_rows_and_cells_are_editable_through_workspace() {
+    let mut workspace = Workspace::seed("x");
+    workspace.ensure_data_sources();
+    workspace.ensure_views();
+    let data_source_id = "ds-p-tasks".to_string();
+
+    let priority = workspace
+        .add_data_source_property(&data_source_id, "Priority", PropertyType::Select)
+        .expect("new property");
+    assert_eq!(priority.name, "Priority");
+    assert_eq!(priority.r#type, PropertyType::Select);
+    assert!(
+        workspace
+            .add_data_source_property(&data_source_id, "Second title", PropertyType::Title)
+            .is_none(),
+        "a data source keeps one title property"
+    );
+
+    let option = workspace
+        .add_property_option(&data_source_id, &priority.id, "High")
+        .expect("select option");
+    assert_eq!(option.name, "High");
+    assert!(
+        workspace
+            .set_database_cell(
+                "row-r1",
+                &priority.id,
+                PropertyValue::Select(Some(option.clone())),
+            )
+    );
+    let row = workspace
+        .data_source(&data_source_id)
+        .and_then(|source| source.rows.iter().find(|row| row.id == "row-r1"))
+        .expect("row");
+    assert_eq!(
+        row.properties.get(&priority.id).map(|property| &property.value),
+        Some(&PropertyValue::Select(Some(option)))
+    );
+
+    assert!(
+        workspace
+            .rename_data_source_property(&data_source_id, &priority.id, "Impact")
+    );
+    assert!(
+        workspace
+            .data_source(&data_source_id)
+            .unwrap()
+            .properties
+            .get(&priority.id)
+            .is_some_and(|property| property.name == "Impact")
+    );
+    assert!(
+        workspace.set_database_cell(
+            "row-r1",
+            "title",
+            PropertyValue::Title(vec![RichText::text("Renamed task")]),
+        )
+    );
+    let renamed = workspace
+        .data_source(&data_source_id)
+        .and_then(|source| source.rows.iter().find(|row| row.id == "row-r1"))
+        .unwrap();
+    assert_eq!(renamed.title, "Renamed task");
+
+    let new_row = workspace
+        .add_database_row(&data_source_id)
+        .expect("new row");
+    assert_eq!(new_row.id.starts_with("row-"), true);
+    assert!(
+        workspace
+            .data_source(&data_source_id)
+            .unwrap()
+            .rows
+            .iter()
+            .any(|row| row.id == new_row.id)
+    );
+    assert!(workspace.delete_database_row(&data_source_id, &new_row.id));
+    assert!(
+        workspace
+            .data_source(&data_source_id)
+            .unwrap()
+            .rows
+            .iter()
+            .all(|row| row.id != new_row.id)
+    );
+    assert!(workspace.delete_data_source_property(&data_source_id, &priority.id));
+    assert!(
+        workspace
+            .data_source(&data_source_id)
+            .unwrap()
+            .properties
+            .get(&priority.id)
+            .is_none()
+    );
+    assert!(
+        !workspace.delete_data_source_property(&data_source_id, "title"),
+        "the title property cannot be removed"
+    );
+}
+
+#[test]
 fn v2_lists_databases_and_data_sources() {
     let mut server = WorkspaceServer::new(Workspace::seed("x"));
     let response = server.handle(&v2_request(Method::Get, "/api/v2/databases", None));
