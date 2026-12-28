@@ -38,6 +38,21 @@ pub struct RoutePolicy {
 }
 
 impl RoutePolicy {
+    /// OpenAPI path template derived from this policy entry.
+    pub fn openapi_path(&self) -> String {
+        match self.kind {
+            MatchKind::Exact => self.path.to_string(),
+            MatchKind::Prefix => {
+                let base = if self.path.ends_with('/') {
+                    format!("{}{{id}}", self.path)
+                } else {
+                    self.path.to_string()
+                };
+                format!("{}{}", base, self.suffix.unwrap_or(""))
+            }
+        }
+    }
+
     fn matches(&self, method: Method, path: &str) -> bool {
         self.methods.contains(&method)
             && match self.kind {
@@ -54,6 +69,16 @@ impl RoutePolicy {
 /// prefixes come before the general prefix for the same resource.
 pub const ROUTES: &[RoutePolicy] = &[
     // ---- exact routes ----------------------------------------------------
+    RoutePolicy {
+        methods: &[Method::Get],
+        path: "/api/v2/openapi.json",
+        kind: MatchKind::Exact,
+        suffix: None,
+        capability: Capability::ReadContent,
+        block_limit: BlockLimit::None,
+        owner_only: false,
+        page_scoped: false,
+    },
     RoutePolicy {
         methods: &[Method::Get],
         path: "/api/v2/workspace",

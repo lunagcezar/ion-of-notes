@@ -4,6 +4,7 @@ use super::realtime;
 use super::{ApiRequest, ApiResponse, CollabTransport, RequestTransport, WorkspaceServer};
 
 pub(crate) mod capabilities;
+pub mod openapi;
 mod pipeline;
 mod policy;
 mod v1;

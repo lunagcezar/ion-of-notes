@@ -295,6 +295,7 @@ src/
       views.rs   views query handlers
     routes/
       capabilities.rs   v2 capability table
+      openapi.rs   OpenAPI 3.1 document generated from the route policy table
       pipeline.rs   v2 request validation/rate-limit/conflict pipeline
       policy.rs   route policy table
       v1.rs   v1 route adapter

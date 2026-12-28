@@ -624,6 +624,15 @@ Implemented v2 routes:
 | `POST` | `/api/v2/webhook_deliveries/requeue` | insert content (owner-only) |
 | `GET` | `/api/v2/realtime` | read content |
 | `POST` | `/api/v2/realtime/ticket` | read content (single-use socket ticket) |
+| `GET` | `/api/v2/openapi.json` | read content (OpenAPI 3.1 document generated from the route policy table) |
+
+`GET /api/v2/openapi.json` returns the versioned OpenAPI 3.1 contract in the
+standard data envelope. It is generated from the same policy table used for
+capability, owner-only and page-scoped enforcement, so `tests/openapi.rs`
+fails when a route method/path is added or removed without the published
+contract changing. The document advertises Bearer authentication, the
+`Ion-Of-Notes-Version` header, error/list envelopes and the checked-in DTO
+surface schemas.
 
 The capability column is the coarse route gate. In addition, every nested
 resource (block, comment, database, data source, view) resolves its owning page

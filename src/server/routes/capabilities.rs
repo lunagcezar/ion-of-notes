@@ -4,3 +4,9 @@
 //! keeps the historical `route_capability` facade.
 
 pub use super::policy::{BlockLimit, MatchKind, RoutePolicy, route_capability, route_policy};
+
+/// The declarative v2 route policy table, used by OpenAPI generation and
+/// conformance tests.
+pub fn route_policies() -> &'static [RoutePolicy] {
+    super::policy::ROUTES
+}

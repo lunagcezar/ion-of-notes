@@ -558,6 +558,10 @@ capabilities) is implemented; the rest are planned.
   targets, rotation, lifecycle flush/recovery, HTTPS reconnect, history and
   complete backup/restore evidence; until then the gate stays deferred
   (implemented document/protocol in `spec-586`).
+- FR-160: `GET /api/v2/openapi.json` publishes an OpenAPI 3.1 document
+  generated from the v2 route policy table, including every method/path,
+  capability/owner/page-scope extensions, Bearer security, the required
+  version header and core DTO schemas (implemented in `spec-587`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

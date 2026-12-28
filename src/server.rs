@@ -104,8 +104,9 @@ pub use rate_limit::{
     SqliteRateLimiter,
 };
 pub use routes::capabilities::{
-    BlockLimit, MatchKind, RoutePolicy, route_capability, route_policy,
+    BlockLimit, MatchKind, RoutePolicy, route_capability, route_policies, route_policy,
 };
+pub use routes::openapi::openapi_document;
 pub use url::url_encode;
 pub use web::serve_axum;
 pub use webhook_sender::{UreqWebhookSender, WebhookSender};
