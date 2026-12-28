@@ -6,8 +6,9 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 593. Record ADR-028 deferring desktop SQLite default migration, Cargo workspace split and end-to-end encryption with explicit revisit and compatibility criteria.
+- Spec 592. Record ADR-027: extensions are delivered through the versioned API, scoped tokens, webhooks, OpenAPI and SDKs; any future plugin runtime must be capability-scoped and versioned.
 - Spec 591. Document the reproducible benchmark and cross-application comparison protocol, including environment, fixture, percentile, allocation and alternating-run evidence requirements.
-- Spec 592. Record ADR-027: extensions are delivered through the versioned API, scoped tokens, webhooks, OpenAPI and SDKs; any future plugin runtime must be capability-scoped and versioned. Document the reproducible benchmark and cross-application comparison protocol, including environment, fixture, percentile, allocation and alternating-run evidence requirements.
 - Spec 590. Add Gallery, Timeline and grouped Chart views with typed grouping and desktop renderers, keeping Form/Map/Dashboard explicitly unsupported; link the SDK overview from README.
 - Spec 589. Add zero-dependency TypeScript and Python v2 SDKs, an importable n8n pages workflow with scoped bearer auth, and SDK contract drift tests.
 - Spec 588. Add scoped integration tokens with hashed storage, role-intersected capabilities, create/list/revoke routes, expiry checks, token-management isolation and SQLite schema v5 persistence.

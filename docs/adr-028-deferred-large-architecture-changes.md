@@ -1,0 +1,42 @@
+# ADR-028 — Deferred large architecture changes after the 2026-12 audit
+
+- Status: Accepted (2026-12-28)
+- Context: the audit's P2 list included making SQLite the desktop default,
+  splitting the single Cargo package into a workspace, and end-to-end
+  encryption. Each is large enough to delay the P0/P1 product work and needs
+  evidence from real dogfooding first.
+
+## Decisions
+
+### Desktop SQLite default
+
+Keep the local desktop profile on its JSON documents for now. The server's
+SQLite adapter already has measured wins and the complete workspace
+backup/restore path; switching the desktop needs an automatic migration with a
+pre-migration copy, rollback, catalog/session coexistence and recovery UX that
+preserve the lifecycle guarantees in ADR-018. Revisit after dogfooding has
+measured the desktop workspace size and history retention, and implement it
+as a separate spec with migration, backup, rollback and recovery tests.
+
+### Cargo workspace split
+
+Keep the single-crate modular monolith while there is one bounded context and
+one deployable product graph. The dependency direction and module tree are
+enforced by architecture tests. Split only when independent versioning/build
+is needed or a second bounded context appears; extract modules
+feature-by-feature rather than creating layer-only crates.
+
+### End-to-end encryption
+
+Do not claim or implement E2EE in this cycle. The current model is a
+self-hosted server whose operator controls the data root; SQLite/server-side
+search, CRDT merge and webhooks require plaintext access. Revisit only with an
+explicit threat model, key management/recovery design and a compatible
+sharing/CRDT/search story. Documentation must continue to state that E2EE is
+not identified rather than implying it.
+
+## Consequences
+
+These three items stay visible as deferred decisions instead of silent gaps.
+A future proposal must include the migration/rollback, compatibility and
+measurement evidence named above before changing this decision.

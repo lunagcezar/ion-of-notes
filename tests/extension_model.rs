@@ -30,5 +30,5 @@ fn extension_decision_keeps_webhooks_tokens_and_sdks_as_the_stable_boundary() {
     }
     let index = std::fs::read_to_string(root().join("docs/index.md")).unwrap();
     assert!(index.contains("adr-027-extension-model.md"));
-    assert!(index.contains("docs/adr-001..027"));
+    assert!(index.contains("docs/adr-001..028"));
 }

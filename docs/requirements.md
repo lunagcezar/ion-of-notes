@@ -586,6 +586,10 @@ capabilities) is implemented; the rest are planned.
   runtime is deferred until dogfooding proves a concrete need and must satisfy
   capability-scoped safety, versioning and compatibility criteria
   (implemented as ADR-027 in `spec-592`).
+- FR-166: Desktop SQLite default migration, a Cargo workspace split and
+  end-to-end encryption remain explicitly deferred until their migration,
+  rollback, compatibility and measurement/threat-model criteria are met
+  (implemented as ADR-028 in `spec-593`); no E2EE capability is implied.
 
 ### Desktop startup, input and native integration (specs 567–571)
 
