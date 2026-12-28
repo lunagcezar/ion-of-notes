@@ -5,7 +5,7 @@
 //! Normalized page/block tables are a later spec; the store ports stay the
 //! same.
 
-use crate::auth::{Account, AuthStore, EmailToken, EmailTokenPurpose, Session};
+use crate::auth::{Account, ApiToken, AuthStore, EmailToken, EmailTokenPurpose, Session};
 use crate::cluster::{ClusterMutationOutcome, ClusterPublication};
 use crate::collab::{CollabState, PageSnapshot, PageVersion};
 use crate::lock::LockExt;
@@ -32,7 +32,8 @@ const BASELINE_SCHEMA_VERSION: u32 = 1;
 const CLUSTER_PUBLICATION_SCHEMA_VERSION: u32 = 2;
 const CLUSTER_MUTATION_SCHEMA_VERSION: u32 = 3;
 const CLUSTER_CRDT_SCHEMA_VERSION: u32 = 4;
-const LATEST_SCHEMA_VERSION: u32 = 4;
+const API_TOKEN_SCHEMA_VERSION: u32 = 5;
+const LATEST_SCHEMA_VERSION: u32 = API_TOKEN_SCHEMA_VERSION;
 
 /// SQLite adapter implementing all three persistence ports.
 #[derive(Clone)]
@@ -1051,7 +1052,7 @@ fn initialize_schema(connection: &Connection) -> io::Result<()> {
                 );",
             ),
             (
-                LATEST_SCHEMA_VERSION,
+                CLUSTER_CRDT_SCHEMA_VERSION,
                 "cluster collaborative documents",
                 "CREATE TABLE IF NOT EXISTS cluster_crdt_documents (
                     workspace_id TEXT NOT NULL,
@@ -1060,6 +1061,21 @@ fn initialize_schema(connection: &Connection) -> io::Result<()> {
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY (workspace_id, page_id)
                 );",
+            ),
+            (
+                API_TOKEN_SCHEMA_VERSION,
+                "scoped integration tokens",
+                "CREATE TABLE IF NOT EXISTS api_tokens (
+                    id TEXT PRIMARY KEY,
+                    member_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    scopes_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS api_tokens_member ON api_tokens(member_id);
+                CREATE INDEX IF NOT EXISTS api_tokens_hash ON api_tokens(token_hash);",
             ),
         ],
     )
@@ -1901,6 +1917,10 @@ impl AuthStore for SqliteStore {
                 params![member_id],
             )?;
             transaction.execute(
+                "DELETE FROM api_tokens WHERE member_id = ?1",
+                params![member_id],
+            )?;
+            transaction.execute(
                 "DELETE FROM accounts WHERE member_id = ?1",
                 params![member_id],
             )?;
@@ -2012,6 +2032,101 @@ impl AuthStore for SqliteStore {
     fn prune_sessions(&self, now: &str) -> io::Result<()> {
         self.with_connection(|connection| {
             connection.execute("DELETE FROM sessions WHERE expires_at <= ?1", params![now])
+        })?;
+        Ok(())
+    }
+
+    fn save_api_token(&self, token: &ApiToken) -> io::Result<()> {
+        let scopes = serde_json::to_string(&token.scopes).map_err(io::Error::other)?;
+        self.with_connection(|connection| {
+            connection.execute(
+                "INSERT INTO api_tokens
+                    (id, member_id, name, token_hash, scopes_json, created_at, expires_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(id) DO UPDATE SET
+                    member_id = excluded.member_id,
+                    name = excluded.name,
+                    token_hash = excluded.token_hash,
+                    scopes_json = excluded.scopes_json,
+                    created_at = excluded.created_at,
+                    expires_at = excluded.expires_at",
+                params![
+                    token.id,
+                    token.member_id,
+                    token.name,
+                    token.token_hash,
+                    scopes,
+                    token.created_at,
+                    token.expires_at
+                ],
+            )
+        })?;
+        Ok(())
+    }
+
+    fn find_api_token(&self, token_hash: &str) -> io::Result<Option<ApiToken>> {
+        self.with_connection(|connection| {
+            connection
+                .query_row(
+                    "SELECT id, member_id, name, token_hash, scopes_json, created_at, expires_at
+                     FROM api_tokens WHERE token_hash = ?1",
+                    params![token_hash],
+                    |row| {
+                        let scopes: String = row.get(4)?;
+                        Ok(ApiToken {
+                            id: row.get(0)?,
+                            member_id: row.get(1)?,
+                            name: row.get(2)?,
+                            token_hash: row.get(3)?,
+                            scopes: serde_json::from_str(&scopes).unwrap_or_default(),
+                            created_at: row.get(5)?,
+                            expires_at: row.get(6)?,
+                        })
+                    },
+                )
+                .optional()
+        })
+    }
+
+    fn list_api_tokens(&self, member_id: &str) -> io::Result<Vec<ApiToken>> {
+        self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT id, member_id, name, token_hash, scopes_json, created_at, expires_at
+                 FROM api_tokens WHERE member_id = ?1 ORDER BY created_at, id",
+            )?;
+            statement
+                .query_map(params![member_id], |row| {
+                    let scopes: String = row.get(4)?;
+                    Ok(ApiToken {
+                        id: row.get(0)?,
+                        member_id: row.get(1)?,
+                        name: row.get(2)?,
+                        token_hash: row.get(3)?,
+                        scopes: serde_json::from_str(&scopes).unwrap_or_default(),
+                        created_at: row.get(5)?,
+                        expires_at: row.get(6)?,
+                    })
+                })?
+                .collect()
+        })
+    }
+
+    fn delete_api_token(&self, member_id: &str, token_id: &str) -> io::Result<bool> {
+        let changed = self.with_connection(|connection| {
+            connection.execute(
+                "DELETE FROM api_tokens WHERE member_id = ?1 AND id = ?2",
+                params![member_id, token_id],
+            )
+        })?;
+        Ok(changed > 0)
+    }
+
+    fn delete_member_api_tokens(&self, member_id: &str) -> io::Result<()> {
+        self.with_connection(|connection| {
+            connection.execute(
+                "DELETE FROM api_tokens WHERE member_id = ?1",
+                params![member_id],
+            )
         })?;
         Ok(())
     }

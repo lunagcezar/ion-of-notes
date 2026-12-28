@@ -43,6 +43,20 @@ The Caddy production stack must keep the application port internal. Caddy
 terminates TLS and forwards the request; the application still enforces the
 session token. The reverse proxy is not an authentication layer.
 
+### Scoped integration tokens
+
+Integration tokens are independent credentials (`ion_tok_<uuid>`), stored only
+as SHA-256 hashes, with an owner-selected name, explicit scopes and optional
+expiry (1–3650 days). They never inherit a session's capabilities: each scope
+maps to a capability and the result is intersected with the member's role.
+Supported scopes are `content:read`, `content:write`, `comments:read`,
+`comments:write`, `users:read` and `users:email`. Token management
+(`/api/v2/auth/tokens`) is refused to token-authenticated connections so a
+compromised integration token cannot mint more credentials. Revocation is
+immediate; tokens are not stored in the resolved-session cache. API token
+rows live in SQLite schema v5 (`api_tokens`) and are removed with their
+account.
+
 ## 2. Sessions and passwords
 
 - Passwords use Argon2id PHC strings; raw passwords are never stored.

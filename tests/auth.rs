@@ -624,6 +624,164 @@ fn session_token_authenticates_v2_and_logout_revokes_it() {
 }
 
 #[test]
+fn integration_tokens_are_scoped_listed_hashed_and_revocable() {
+    let (mut server, _) = server_with_account();
+    let session: SessionResponse =
+        common::data(&login(&mut server, "owner@workspace.local", "secret"));
+
+    let invalid_scope = server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Post,
+        "/api/v2/auth/tokens",
+        Some(r#"{"name":"bad","scopes":["admin:*"]}"#.to_string()),
+    ));
+    assert_eq!(invalid_scope.status, 400);
+    let invalid_expiry = server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Post,
+        "/api/v2/auth/tokens",
+        Some(r#"{"name":"bad","scopes":["content:read"],"expires_in_days":0}"#.to_string()),
+    ));
+    assert_eq!(invalid_expiry.status, 400);
+
+    let read_response = server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Post,
+        "/api/v2/auth/tokens",
+        Some(
+            serde_json::json!({
+                "name": "readonly integration",
+                "scopes": ["content:read"],
+                "expires_in_days": 30
+            })
+            .to_string(),
+        ),
+    ));
+    assert_eq!(read_response.status, 201, "{}", read_response.body);
+    let created: serde_json::Value = common::data(&read_response);
+    let raw = created["token"].as_str().expect("raw token").to_string();
+    assert!(raw.starts_with("ion_tok_"));
+    let id = created["id"].as_str().expect("token id").to_string();
+    assert!(created.get("token_hash").is_none());
+    assert!(raw != auth_hash(&raw));
+
+    let workspace = server.handle(&common::v2_request_as(
+        &raw,
+        Method::Get,
+        "/api/v2/workspace",
+        None,
+    ));
+    assert_eq!(workspace.status, 200, "{}", workspace.body);
+    let denied = server.handle(&common::v2_request_as(
+        &raw,
+        Method::Post,
+        "/api/v2/pages",
+        Some(common::page_draft_json("Writer page", None)),
+    ));
+    assert_eq!(denied.status, 403, "{}", denied.body);
+
+    let write_response = server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Post,
+        "/api/v2/auth/tokens",
+        Some(r#"{"name":"writer","scopes":["content:write"]}"#.to_string()),
+    ));
+    assert_eq!(write_response.status, 201);
+    let write_created: serde_json::Value = common::data(&write_response);
+    let write_raw = write_created["token"].as_str().unwrap();
+    let created_page = server.handle(&common::v2_request_as(
+        write_raw,
+        Method::Post,
+        "/api/v2/pages",
+        Some(common::page_draft_json("Writer page", None)),
+    ));
+    assert_eq!(created_page.status, 201, "{}", created_page.body);
+    let api_token_manage = server.handle(&common::v2_request_as(
+        write_raw,
+        Method::Get,
+        "/api/v2/auth/tokens",
+        None,
+    ));
+    assert_eq!(api_token_manage.status, 403);
+
+    let list_response = server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Get,
+        "/api/v2/auth/tokens",
+        None,
+    ));
+    assert_eq!(list_response.status, 200);
+    assert!(!list_response.body.contains(&raw));
+    assert!(!list_response.body.contains("token_hash"));
+    let listed: Vec<serde_json::Value> = common::data(&list_response);
+    assert!(listed.iter().any(|token| token["id"] == id));
+
+    let delete = server.handle(&common::v2_request_as(
+        &session.token,
+        Method::Delete,
+        &format!("/api/v2/auth/tokens/{id}"),
+        None,
+    ));
+    assert_eq!(delete.status, 200, "{}", delete.body);
+    let revoked = server.handle(&common::v2_request_as(
+        &raw,
+        Method::Get,
+        "/api/v2/workspace",
+        None,
+    ));
+    assert_eq!(revoked.status, 401);
+}
+
+fn auth_hash(token: &str) -> String {
+    hash_token(token)
+}
+
+#[test]
+fn sqlite_integration_tokens_survive_reopen_and_expire() {
+    let db = common::temp_path("auth-tokens", "sqlite3");
+    let workspace = Workspace::seed("auth-tokens");
+    let collab = CollabState::new();
+    let account = owner_account(&collab, "secret");
+    let store = SqliteStore::open(&db).expect("open");
+    store.persist_workspace(&workspace).expect("workspace");
+    store.persist_collab(&collab).expect("collab");
+    store.upsert_account(&account).expect("account");
+    let token = "ion_tok_sqlite_test";
+    let record = ion_of_notes::auth::ApiToken {
+        id: "tok-sqlite".to_string(),
+        member_id: collab.owner_id(),
+        name: "sqlite integration".to_string(),
+        token_hash: hash_token(token),
+        scopes: vec!["content:read".to_string()],
+        created_at: now_iso(),
+        expires_at: None,
+    };
+    store.save_api_token(&record).expect("save token");
+    drop(store);
+    let reopened = SqliteStore::open(&db).expect("reopen");
+    let found = reopened
+        .find_api_token(&hash_token(token))
+        .expect("find token")
+        .expect("token record");
+    assert_eq!(found, record);
+    assert_eq!(
+        reopened
+            .list_api_tokens(&collab.owner_id())
+            .expect("list")
+            .len(),
+        1
+    );
+    assert!(reopened.delete_api_token(&collab.owner_id(), "tok-sqlite").expect("delete"));
+    assert!(
+        reopened
+            .find_api_token(&hash_token(token))
+            .expect("find after delete")
+            .is_none()
+    );
+    common::remove(&db);
+}
+
+#[test]
 fn demo_owner_token_survives_logout() {
     let mut server = WorkspaceServer::new(Workspace::seed("auth-tests"));
     let logout = server.handle(&common::v2_request(

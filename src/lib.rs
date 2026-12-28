@@ -64,11 +64,13 @@ pub use app::{
     build_server_at_paths, build_server_sqlite, build_server_sqlite_at, serve,
 };
 pub use auth::{
-    Account, AuthStore, DEFAULT_OWNER_PASSWORD, EmailToken, EmailTokenPurpose, LoginInput,
-    MemoryAuthStore, NoAuthStore, SESSION_DAYS, Session, SessionInfo, SessionResponse,
-    email_token_expiry, email_token_is_expired_at, hash_password, hash_token, new_email_token,
-    new_session_token, read_password_file, session_expiry, session_is_expired,
-    session_is_expired_at, verify_password,
+    API_TOKEN_SCOPES, Account, ApiToken, ApiTokenCreated, ApiTokenInfo, ApiTokenInput, AuthStore,
+    DEFAULT_OWNER_PASSWORD, EmailToken, EmailTokenPurpose, LoginInput, MemoryAuthStore,
+    NoAuthStore, SESSION_DAYS, Session, SessionInfo, SessionResponse, api_token_expiry,
+    api_token_is_expired_at, api_token_scope_valid, email_token_expiry, email_token_is_expired_at,
+    hash_password, hash_token, new_api_token, new_email_token, new_session_token,
+    read_password_file, session_expiry, session_is_expired, session_is_expired_at,
+    verify_password,
 };
 pub use client::{Client, ClientError, RetryDecision, RetryPolicy};
 pub use collab::{

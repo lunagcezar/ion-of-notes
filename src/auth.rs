@@ -209,6 +209,106 @@ pub(crate) struct BrowserSubscription {
     pub subscription: webpush::Subscription,
 }
 
+/// Scopes an integration token may request. Tokens never inherit a session's
+/// implicit permissions and are intersected with the member's role.
+pub const API_TOKEN_SCOPES: &[&str] = &[
+    "content:read",
+    "content:write",
+    "comments:read",
+    "comments:write",
+    "users:read",
+    "users:email",
+];
+
+/// Whether a requested integration-token scope is supported.
+pub fn api_token_scope_valid(scope: &str) -> bool {
+    API_TOKEN_SCOPES.contains(&scope)
+}
+
+/// One persisted scoped integration token. Only the token hash is stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiToken {
+    pub id: String,
+    pub member_id: String,
+    pub name: String,
+    pub token_hash: String,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    pub created_at: String,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+}
+
+/// `POST /api/v2/auth/tokens` body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ApiTokenInput {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    #[serde(default)]
+    pub expires_in_days: Option<u32>,
+}
+
+/// Creation response: the raw token appears exactly once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiTokenCreated {
+    pub token: String,
+    pub id: String,
+    pub name: String,
+    pub scopes: Vec<String>,
+    pub created_at: String,
+    pub expires_at: Option<String>,
+}
+
+/// Safe token metadata returned by list operations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiTokenInfo {
+    pub id: String,
+    pub name: String,
+    pub scopes: Vec<String>,
+    pub created_at: String,
+    pub expires_at: Option<String>,
+}
+
+impl ApiToken {
+    pub fn info(&self) -> ApiTokenInfo {
+        ApiTokenInfo {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            scopes: self.scopes.clone(),
+            created_at: self.created_at.clone(),
+            expires_at: self.expires_at.clone(),
+        }
+    }
+}
+
+/// Create a raw integration token (`ion_tok_<uuid>`).
+pub fn new_api_token() -> String {
+    format!("ion_tok_{}", uuid::Uuid::new_v4().simple())
+}
+
+/// Expiry timestamp for an integration token issued for `days`.
+pub fn api_token_expiry(days: u32) -> String {
+    crate::model::format_timestamp_rfc3339(
+        jiff::Timestamp::now()
+            + jiff::SignedDuration::from_hours(i64::from(days) * 24),
+    )
+}
+
+/// Whether an integration token is expired at `now` (RFC 3339).
+pub fn api_token_is_expired_at(token: &ApiToken, now: &str) -> bool {
+    let Some(expires_at) = token.expires_at.as_deref() else {
+        return false;
+    };
+    let expires = expires_at.parse::<jiff::Timestamp>();
+    let now = now.parse::<jiff::Timestamp>();
+    match (expires, now) {
+        (Ok(expires), Ok(now)) => expires <= now,
+        _ => true,
+    }
+}
+
 /// Persistence port for accounts and sessions.
 pub trait AuthStore: Send + Sync {
     fn find_account(&self, email: &str) -> io::Result<Option<Account>>;
@@ -274,6 +374,34 @@ pub trait AuthStore: Send + Sync {
             "email verification is not supported by this auth store",
         ))
     }
+
+    /// Persist one scoped integration token (hash only).
+    fn save_api_token(&self, _token: &ApiToken) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "integration tokens are not supported by this auth store",
+        ))
+    }
+
+    /// Resolve an integration token by hash.
+    fn find_api_token(&self, _token_hash: &str) -> io::Result<Option<ApiToken>> {
+        Ok(None)
+    }
+
+    /// List a member's integration tokens (safe metadata).
+    fn list_api_tokens(&self, _member_id: &str) -> io::Result<Vec<ApiToken>> {
+        Ok(Vec::new())
+    }
+
+    /// Delete one token owned by `member_id`; returns whether it existed.
+    fn delete_api_token(&self, _member_id: &str, _token_id: &str) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    /// Remove every integration token for one member.
+    fn delete_member_api_tokens(&self, _member_id: &str) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Null adapter: the demo owner token remains the only credential.
@@ -321,6 +449,7 @@ pub struct MemoryAuthStore {
     sessions: Arc<Mutex<Vec<Session>>>,
     email_tokens: Arc<Mutex<Vec<EmailToken>>>,
     email_verified: Arc<Mutex<HashSet<String>>>,
+    api_tokens: Arc<Mutex<Vec<ApiToken>>>,
 }
 
 impl AuthStore for MemoryAuthStore {
@@ -339,6 +468,9 @@ impl AuthStore for MemoryAuthStore {
         let mut sessions = self.sessions.lock_or_log();
         accounts.retain(|account| account.member_id != member_id);
         sessions.retain(|session| session.member_id != member_id);
+        self.api_tokens
+            .lock_or_log()
+            .retain(|token| token.member_id != member_id);
         Ok(())
     }
 
@@ -441,6 +573,46 @@ impl AuthStore for MemoryAuthStore {
         self.email_verified
             .lock_or_log()
             .insert(email.to_ascii_lowercase());
+        Ok(())
+    }
+
+    fn save_api_token(&self, token: &ApiToken) -> io::Result<()> {
+        let mut tokens = self.api_tokens.lock_or_log();
+        tokens.retain(|existing| existing.id != token.id);
+        tokens.push(token.clone());
+        Ok(())
+    }
+
+    fn find_api_token(&self, token_hash: &str) -> io::Result<Option<ApiToken>> {
+        Ok(self
+            .api_tokens
+            .lock_or_log()
+            .iter()
+            .find(|token| token.token_hash == token_hash)
+            .cloned())
+    }
+
+    fn list_api_tokens(&self, member_id: &str) -> io::Result<Vec<ApiToken>> {
+        Ok(self
+            .api_tokens
+            .lock_or_log()
+            .iter()
+            .filter(|token| token.member_id == member_id)
+            .cloned()
+            .collect())
+    }
+
+    fn delete_api_token(&self, member_id: &str, token_id: &str) -> io::Result<bool> {
+        let mut tokens = self.api_tokens.lock_or_log();
+        let before = tokens.len();
+        tokens.retain(|token| !(token.member_id == member_id && token.id == token_id));
+        Ok(tokens.len() != before)
+    }
+
+    fn delete_member_api_tokens(&self, member_id: &str) -> io::Result<()> {
+        self.api_tokens
+            .lock_or_log()
+            .retain(|token| token.member_id != member_id);
         Ok(())
     }
 }

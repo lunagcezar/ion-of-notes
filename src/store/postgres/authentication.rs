@@ -1,8 +1,26 @@
 //! PostgreSQL account, session and email-token store adapter.
 
 use super::PostgresStore;
-use crate::auth::{Account, AuthStore, EmailToken, EmailTokenPurpose, Session};
+use crate::auth::{Account, ApiToken, AuthStore, EmailToken, EmailTokenPurpose, Session};
 use std::io;
+
+fn ensure_api_tokens(client: &mut postgres::Client) -> io::Result<()> {
+    client
+        .batch_execute(
+            "CREATE TABLE IF NOT EXISTS api_tokens (
+                id TEXT PRIMARY KEY,
+                member_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                scopes_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS api_tokens_member ON api_tokens(member_id);
+            CREATE INDEX IF NOT EXISTS api_tokens_hash ON api_tokens(token_hash);",
+        )
+        .map_err(io::Error::other)
+}
 
 impl AuthStore for PostgresStore {
     fn member_sessions(&self, member_id: &str) -> io::Result<Vec<Session>> {
@@ -28,6 +46,20 @@ impl AuthStore for PostgresStore {
         let mut transaction = client.transaction().map_err(io::Error::other)?;
         transaction
             .execute("DELETE FROM sessions WHERE member_id = $1", &[&member_id])
+            .map_err(io::Error::other)?;
+        let _ = transaction.batch_execute(
+            "CREATE TABLE IF NOT EXISTS api_tokens (
+                id TEXT PRIMARY KEY,
+                member_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                scopes_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT
+            )",
+        );
+        transaction
+            .execute("DELETE FROM api_tokens WHERE member_id = $1", &[&member_id])
             .map_err(io::Error::other)?;
         transaction
             .execute("DELETE FROM accounts WHERE member_id = $1", &[&member_id])
@@ -134,6 +166,103 @@ impl AuthStore for PostgresStore {
         let mut client = self.pool.checkout()?;
         client
             .execute("DELETE FROM sessions WHERE expires_at < $1", &[&now])
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn save_api_token(&self, token: &ApiToken) -> io::Result<()> {
+        let mut client = self.pool.checkout()?;
+        ensure_api_tokens(&mut client)?;
+        let scopes = serde_json::to_string(&token.scopes).map_err(io::Error::other)?;
+        client
+            .execute(
+                "INSERT INTO api_tokens
+                    (id, member_id, name, token_hash, scopes_json, created_at, expires_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 ON CONFLICT (id) DO UPDATE SET
+                    member_id = EXCLUDED.member_id,
+                    name = EXCLUDED.name,
+                    token_hash = EXCLUDED.token_hash,
+                    scopes_json = EXCLUDED.scopes_json,
+                    created_at = EXCLUDED.created_at,
+                    expires_at = EXCLUDED.expires_at",
+                &[
+                    &token.id,
+                    &token.member_id,
+                    &token.name,
+                    &token.token_hash,
+                    &scopes,
+                    &token.created_at,
+                    &token.expires_at,
+                ],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    fn find_api_token(&self, token_hash: &str) -> io::Result<Option<ApiToken>> {
+        let mut client = self.pool.checkout()?;
+        ensure_api_tokens(&mut client)?;
+        let row = client
+            .query_opt(
+                "SELECT id, member_id, name, token_hash, scopes_json, created_at, expires_at
+                 FROM api_tokens WHERE token_hash = $1",
+                &[&token_hash],
+            )
+            .map_err(io::Error::other)?;
+        Ok(row.map(|row| ApiToken {
+            id: row.get(0),
+            member_id: row.get(1),
+            name: row.get(2),
+            token_hash: row.get(3),
+            scopes: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(4))
+                .unwrap_or_default(),
+            created_at: row.get(5),
+            expires_at: row.get(6),
+        }))
+    }
+
+    fn list_api_tokens(&self, member_id: &str) -> io::Result<Vec<ApiToken>> {
+        let mut client = self.pool.checkout()?;
+        ensure_api_tokens(&mut client)?;
+        Ok(client
+            .query(
+                "SELECT id, member_id, name, token_hash, scopes_json, created_at, expires_at
+                 FROM api_tokens WHERE member_id = $1 ORDER BY created_at, id",
+                &[&member_id],
+            )
+            .map_err(io::Error::other)?
+            .into_iter()
+            .map(|row| ApiToken {
+                id: row.get(0),
+                member_id: row.get(1),
+                name: row.get(2),
+                token_hash: row.get(3),
+                scopes: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(4))
+                    .unwrap_or_default(),
+                created_at: row.get(5),
+                expires_at: row.get(6),
+            })
+            .collect())
+    }
+
+    fn delete_api_token(&self, member_id: &str, token_id: &str) -> io::Result<bool> {
+        let mut client = self.pool.checkout()?;
+        ensure_api_tokens(&mut client)?;
+        let changed = client
+            .execute(
+                "DELETE FROM api_tokens WHERE member_id = $1 AND id = $2",
+                &[&member_id, &token_id],
+            )
+            .map_err(io::Error::other)?;
+        Ok(changed > 0)
+    }
+
+    fn delete_member_api_tokens(&self, member_id: &str) -> io::Result<()> {
+        let mut client = self.pool.checkout()?;
+        ensure_api_tokens(&mut client)?;
+        client
+            .execute("DELETE FROM api_tokens WHERE member_id = $1", &[&member_id])
             .map_err(io::Error::other)?;
         Ok(())
     }

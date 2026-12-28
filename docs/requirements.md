@@ -562,6 +562,11 @@ capabilities) is implemented; the rest are planned.
   generated from the v2 route policy table, including every method/path,
   capability/owner/page-scope extensions, Bearer security, the required
   version header and core DTO schemas (implemented in `spec-587`).
+- FR-161: Authenticated members can create, list and revoke scoped integration
+  tokens independent of interactive sessions; raw tokens are returned once,
+  only hashes are stored, scopes are validated and intersected with the
+  member role, expiry and revocation are enforced, and tokens cannot manage
+  tokens (implemented in `spec-588`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

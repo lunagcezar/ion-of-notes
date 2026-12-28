@@ -3,14 +3,15 @@
 use std::io;
 
 use super::super::contract::{
-    CODE_CONFLICT, CODE_INTERNAL, CODE_INVALID_JSON, CODE_UNAUTHORIZED, CODE_VALIDATION_ERROR,
+    CODE_CONFLICT, CODE_INTERNAL, CODE_INVALID_JSON, CODE_NOT_FOUND, CODE_RESTRICTED_RESOURCE,
+    CODE_UNAUTHORIZED, CODE_VALIDATION_ERROR, ConnectionKind,
 };
 use super::super::error::{HandlerResult, fail, ok};
 use super::super::response::{json, parse_body, v2_error};
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use crate::auth::{
-    self, Account, AuthStore, EmailToken, EmailTokenPurpose, LoginInput, Session, SessionInfo,
-    SessionResponse,
+    self, Account, ApiToken, ApiTokenCreated, ApiTokenInput, AuthStore, EmailToken,
+    EmailTokenPurpose, LoginInput, Session, SessionInfo, SessionResponse,
 };
 use crate::collab::{Member, MembershipRecovery};
 use crate::model::now_iso;
@@ -56,6 +57,22 @@ impl AuthService {
 
     pub(crate) fn find_session(&self, token_hash: &str) -> io::Result<Option<Session>> {
         self.store.find_session(token_hash)
+    }
+
+    pub(crate) fn find_api_token(&self, token_hash: &str) -> io::Result<Option<ApiToken>> {
+        self.store.find_api_token(token_hash)
+    }
+
+    pub(crate) fn save_api_token(&self, token: &ApiToken) -> io::Result<()> {
+        self.store.save_api_token(token)
+    }
+
+    pub(crate) fn list_api_tokens(&self, member_id: &str) -> io::Result<Vec<ApiToken>> {
+        self.store.list_api_tokens(member_id)
+    }
+
+    pub(crate) fn delete_api_token(&self, member_id: &str, token_id: &str) -> io::Result<bool> {
+        self.store.delete_api_token(member_id, token_id)
     }
 
     pub(crate) fn delete_session(&self, token_hash: &str) -> io::Result<()> {
@@ -533,6 +550,160 @@ impl WorkspaceServer {
         )
     }
 
+    /// Create, list and revoke scoped integration tokens. Token management is
+    /// only available to interactive sessions/local owner, never to another
+    /// integration token.
+    pub(in crate::server) fn handle_api_tokens(
+        &mut self,
+        request: &ApiRequest,
+        path: &str,
+        request_id: &str,
+        connection: &Connection,
+    ) -> HandlerResult<Option<ApiResponse>> {
+        if path != "/api/v2/auth/tokens" && !path.starts_with("/api/v2/auth/tokens/") {
+            return Ok(None);
+        }
+        if connection.kind == ConnectionKind::Api {
+            return fail(v2_error(
+                403,
+                CODE_RESTRICTED_RESOURCE,
+                "integration tokens cannot manage integration tokens",
+                request_id,
+                None,
+            ));
+        }
+        if path == "/api/v2/auth/tokens" && request.method == Method::Get {
+            let tokens = match self.auth.list_api_tokens(&connection.member_id) {
+                Ok(tokens) => tokens,
+                Err(error) => {
+                    return fail(v2_error(
+                        500,
+                        CODE_INTERNAL,
+                        error.to_string(),
+                        request_id,
+                        None,
+                    ));
+                }
+            };
+            let infos: Vec<_> = tokens.iter().map(ApiToken::info).collect();
+            return ok(json(200, Envelope::ok(infos)));
+        }
+        if path == "/api/v2/auth/tokens" && request.method == Method::Post {
+            let input = match parse_body::<ApiTokenInput>(request) {
+                Ok(input) => input,
+                Err(message) => {
+                    return fail(v2_error(400, CODE_INVALID_JSON, message, request_id, None));
+                }
+            };
+            let name = input.name.trim().to_string();
+            if name.is_empty() || name.chars().count() > 120 {
+                return fail(v2_error(
+                    400,
+                    CODE_VALIDATION_ERROR,
+                    "token name must be between 1 and 120 characters",
+                    request_id,
+                    None,
+                ));
+            }
+            if input.scopes.is_empty() {
+                return fail(v2_error(
+                    400,
+                    CODE_VALIDATION_ERROR,
+                    "at least one scope is required",
+                    request_id,
+                    None,
+                ));
+            }
+            if let Some(days) = input.expires_in_days
+                && !(1..=3650).contains(&days)
+            {
+                return fail(v2_error(
+                    400,
+                    CODE_VALIDATION_ERROR,
+                    "expires_in_days must be between 1 and 3650",
+                    request_id,
+                    None,
+                ));
+            }
+            let mut scopes = Vec::new();
+            for scope in input.scopes {
+                let scope = scope.trim().to_string();
+                if !auth::api_token_scope_valid(&scope) {
+                    return fail(v2_error(
+                        400,
+                        CODE_VALIDATION_ERROR,
+                        format!("unsupported scope `{scope}`"),
+                        request_id,
+                        None,
+                    ));
+                }
+                if !scopes.contains(&scope) {
+                    scopes.push(scope);
+                }
+            }
+            let raw = auth::new_api_token();
+            let created_at = now_iso();
+            let expires_at = input.expires_in_days.map(auth::api_token_expiry);
+            let token = ApiToken {
+                id: format!("tok-{}", uuid::Uuid::new_v4()),
+                member_id: connection.member_id.clone(),
+                name,
+                token_hash: auth::hash_token(&raw),
+                scopes: scopes.clone(),
+                created_at: created_at.clone(),
+                expires_at: expires_at.clone(),
+            };
+            if let Err(error) = self.auth.save_api_token(&token) {
+                return fail(v2_error(
+                    500,
+                    CODE_INTERNAL,
+                    error.to_string(),
+                    request_id,
+                    None,
+                ));
+            }
+            return ok(json(
+                201,
+                Envelope::ok(ApiTokenCreated {
+                    token: raw,
+                    id: token.id,
+                    name: token.name,
+                    scopes,
+                    created_at,
+                    expires_at,
+                }),
+            ));
+        }
+        if let Some(token_id) = path.strip_prefix("/api/v2/auth/tokens/")
+            && !token_id.is_empty()
+            && !token_id.contains('/')
+            && request.method == Method::Delete
+        {
+            match self.auth.delete_api_token(&connection.member_id, token_id) {
+                Ok(true) => return ok(json(200, Envelope::ok("revoked".to_string()))),
+                Ok(false) => {
+                    return fail(v2_error(
+                        404,
+                        CODE_NOT_FOUND,
+                        "integration token not found",
+                        request_id,
+                        None,
+                    ));
+                }
+                Err(error) => {
+                    return fail(v2_error(
+                        500,
+                        CODE_INTERNAL,
+                        error.to_string(),
+                        request_id,
+                        None,
+                    ));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// Session routes that need an already-resolved connection.
     pub(in crate::server) fn handle_v2_auth(
         &mut self,
@@ -541,6 +712,9 @@ impl WorkspaceServer {
         request_id: &str,
         connection: &Connection,
     ) -> HandlerResult<Option<ApiResponse>> {
+        if path == "/api/v2/auth/tokens" || path.starts_with("/api/v2/auth/tokens/") {
+            return self.handle_api_tokens(request, path, request_id, connection);
+        }
         if path == "/api/v2/auth/push" {
             return ok(self.handle_browser_push(request, connection, request_id));
         }

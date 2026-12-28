@@ -486,6 +486,15 @@ v1 routes stay stable.
   upload quota return `400 validation_error`.
 - `POST /api/v2/auth/logout` revokes the current session.
 - `GET /api/v2/auth/session` returns the current member and expiry.
+- `GET /api/v2/auth/tokens` lists the caller's scoped integration tokens
+  without raw tokens or hashes.
+- `POST /api/v2/auth/tokens` takes `{name, scopes, expires_in_days?}` and
+  returns the raw `ion_tok_...` token exactly once. Supported scopes are
+  `content:read`, `content:write`, `comments:read`, `comments:write`,
+  `users:read` and `users:email`; capabilities are intersected with the
+  member's role.
+- `DELETE /api/v2/auth/tokens/{id}` revokes one of the caller's tokens.
+  Tokens cannot manage tokens and expired/revoked tokens are rejected.
 - Passwords are Argon2id PHC strings; only the SHA-256 hash of a session token
   is stored. Sessions last 30 days and survive a server restart.
 - The demo `owner-token` remains available when no auth store is configured
@@ -584,6 +593,8 @@ Implemented v2 routes:
 | `POST` | `/api/v2/crdt/update` | update content |
 | `POST` | `/api/v2/auth/logout` | read content |
 | `GET` | `/api/v2/auth/session` | read content |
+| `GET` / `POST` | `/api/v2/auth/tokens` | read / insert content |
+| `DELETE` | `/api/v2/auth/tokens/{id}` | update content |
 | `GET` / `PUT` | `/api/v2/workspace` | read / update content |
 | `GET` / `POST` | `/api/v2/pages` | read / insert content |
 | `GET` / `PATCH` / `DELETE` | `/api/v2/pages/{id}` | read / update content |

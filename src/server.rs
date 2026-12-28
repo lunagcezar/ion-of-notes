@@ -20,7 +20,7 @@ use crate::store::{
     WorkspaceStore,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -959,7 +959,7 @@ impl WorkspaceServer {
             return Ok(Some(connection));
         }
         let Some(session) = self.auth.resolve_session(&token_hash)? else {
-            return Ok(None);
+            return self.resolve_api_token_connection(token, &token_hash);
         };
         let member = self
             .collab
@@ -983,6 +983,63 @@ impl WorkspaceServer {
             );
         }
         Ok(connection)
+    }
+
+    fn resolve_api_token_connection(
+        &self,
+        token: &str,
+        token_hash: &str,
+    ) -> io::Result<Option<Connection>> {
+        let Some(api_token) = self.auth.find_api_token(token_hash)? else {
+            return Ok(None);
+        };
+        if auth::api_token_is_expired_at(&api_token, &crate::model::now_iso()) {
+            return Ok(None);
+        }
+        let Some(member) = self
+            .collab
+            .members
+            .iter()
+            .find(|member| member.id == api_token.member_id)
+        else {
+            return Ok(None);
+        };
+        let role_capabilities = capabilities_for_role(member.role);
+        let mut capabilities = BTreeSet::new();
+        for scope in &api_token.scopes {
+            let mut granted = |capability: Capability| {
+                if role_capabilities.contains(&capability) {
+                    capabilities.insert(capability);
+                }
+            };
+            match scope.as_str() {
+                "content:read" => granted(Capability::ReadContent),
+                "content:write" => {
+                    granted(Capability::UpdateContent);
+                    granted(Capability::InsertContent);
+                }
+                "comments:read" => granted(Capability::ReadComments),
+                "comments:write" => granted(Capability::InsertComments),
+                "users:read" => {
+                    if role_capabilities.contains(&Capability::UserInfoWithEmail)
+                        || role_capabilities.contains(&Capability::UserInfoWithoutEmail)
+                    {
+                        capabilities.insert(Capability::UserInfoWithoutEmail);
+                    }
+                }
+                "users:email" => granted(Capability::UserInfoWithEmail),
+                _ => {}
+            }
+        }
+        let mut connection = Connection::new(
+            format!("token-{}", api_token.id),
+            token,
+            member.id.clone(),
+            self.workspace.settings.id.clone(),
+            capabilities,
+        );
+        connection.kind = ConnectionKind::Api;
+        Ok(Some(connection))
     }
 
     /// Drop a cached session (logout or explicit revocation).
