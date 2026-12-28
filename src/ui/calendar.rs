@@ -77,12 +77,9 @@ pub(super) fn render_groups(
             })
             .or_else(|| Date::strptime("%b %d %Y", format!("{due} {}", today.year())).ok());
         if let Some(day) = day {
-            rows.entry(day).or_default().extend(
-                group
-                    .pages
-                    .iter()
-                    .map(|page| page.title.clone()),
-            );
+            rows.entry(day)
+                .or_default()
+                .extend(group.pages.iter().map(|page| page.title.clone()));
         }
     }
     let mut weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

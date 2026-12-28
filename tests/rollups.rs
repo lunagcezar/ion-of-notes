@@ -1,8 +1,6 @@
 //! Typed relation rollup tests (spec 583).
 
-use ion_of_notes::model::{
-    Decimal, PropertyType, PropertyValue, RollupResult, Workspace,
-};
+use ion_of_notes::model::{Decimal, PropertyType, PropertyValue, RollupResult, Workspace};
 
 fn number(text: &str) -> Decimal {
     Decimal::parse(text).expect("decimal")
@@ -78,13 +76,9 @@ fn rollups_aggregate_related_rows_and_feed_formulas() {
         );
     }
 
-    assert!(workspace.set_rollup_config(
-        "ds-p-tasks",
-        &rollup.id,
-        &relation.id,
-        &points.id,
-        "sum",
-    ));
+    assert!(
+        workspace.set_rollup_config("ds-p-tasks", &rollup.id, &relation.id, &points.id, "sum",)
+    );
     let doubled = workspace
         .add_data_source_property("ds-p-tasks", "Double", PropertyType::Formula)
         .expect("formula");
@@ -95,9 +89,9 @@ fn rollups_aggregate_related_rows_and_feed_formulas() {
     ));
     assert_eq!(
         row_value(&workspace, "row-r1", &doubled.id),
-        PropertyValue::Formula(ion_of_notes::model::FormulaResult::Number(Some(
-            number("8")
-        )))
+        PropertyValue::Formula(ion_of_notes::model::FormulaResult::Number(Some(number(
+            "8"
+        ))))
     );
 
     assert!(workspace.set_rollup_config(

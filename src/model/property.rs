@@ -320,16 +320,21 @@ impl PageProperty {
 }
 
 pub(super) fn resolve_property<'a>(data_source: &'a DataSource, key: &str) -> Option<&'a Property> {
-    data_source.properties.get(key).or_else(|| {
-        data_source
-            .properties
-            .values()
-            .find(|property| property.id == key)
-    }).or_else(|| {
-        data_source.properties.values().find(|property| {
-            property.name.eq_ignore_ascii_case(key)
+    data_source
+        .properties
+        .get(key)
+        .or_else(|| {
+            data_source
+                .properties
+                .values()
+                .find(|property| property.id == key)
         })
-    })
+        .or_else(|| {
+            data_source
+                .properties
+                .values()
+                .find(|property| property.name.eq_ignore_ascii_case(key))
+        })
 }
 
 pub(super) fn value_as_string(value: &PropertyValue) -> String {

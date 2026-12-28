@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::super::page::Page;
 use super::super::decimal::Decimal;
+use super::super::page::Page;
 use super::super::user::UserRef;
 use super::block::ParentDto;
 

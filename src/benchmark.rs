@@ -78,15 +78,15 @@ pub fn cpu_model() -> String {
         return value;
     }
     #[cfg(target_os = "linux")]
-    if let Ok(text) = std::fs::read_to_string("/proc/cpuinfo") {
-        if let Some(model) = text.lines().find_map(|line| {
+    if let Ok(text) = std::fs::read_to_string("/proc/cpuinfo")
+        && let Some(model) = text.lines().find_map(|line| {
             line.strip_prefix("model name")
                 .and_then(|rest| rest.split_once(':'))
                 .map(|(_, value)| value.trim().to_string())
                 .filter(|value| !value.is_empty())
-        }) {
-            return model;
-        }
+        })
+    {
+        return model;
     }
     std::env::consts::ARCH.to_string()
 }

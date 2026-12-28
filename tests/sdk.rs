@@ -31,7 +31,10 @@ fn typescript_and_python_sdks_match_the_v2_contract() {
         "deleteToken",
         "/api/v2/openapi.json",
     ] {
-        assert!(typescript.contains(marker), "TypeScript SDK missing {marker}");
+        assert!(
+            typescript.contains(marker),
+            "TypeScript SDK missing {marker}"
+        );
     }
 
     let python = read("sdk/python/ion_of_notes.py");
@@ -61,9 +64,8 @@ fn typescript_and_python_sdks_match_the_v2_contract() {
 
 #[test]
 fn n8n_example_is_valid_json_and_uses_scoped_bearer_auth() {
-    let workflow: Value =
-        serde_json::from_str(&read("sdk/n8n/ion-of-notes-pages.workflow.json"))
-            .expect("workflow JSON");
+    let workflow: Value = serde_json::from_str(&read("sdk/n8n/ion-of-notes-pages.workflow.json"))
+        .expect("workflow JSON");
     let nodes = workflow["nodes"].as_array().expect("nodes");
     assert!(nodes.iter().any(|node| {
         node["parameters"]["url"].as_str().is_some_and(|url| {

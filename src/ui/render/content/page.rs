@@ -40,8 +40,6 @@ pub(crate) fn render_content(
     commands: &mut Vec<Command>,
 ) {
     let _span = tracing::trace_span!("ui.render_content").entered();
-    ws.ensure_data_sources();
-    ws.ensure_views();
     render_page_bar(ui, ws, view, palette, commands);
     if view.library_open {
         render_library(ui, ws, view, palette, commands);
@@ -683,9 +681,8 @@ pub(in crate::ui::render) fn render_page(
         .filter(|page| !page.trashed)
         .map(|page| (page.id.clone(), (page.title.clone(), page.icon.clone())))
         .collect();
-    let selected_view = ui.data(|data| {
-        data.get_temp::<String>(view_selection_id(&view.current_page))
-    });
+    let selected_view =
+        ui.data(|data| data.get_temp::<String>(view_selection_id(&view.current_page)));
     let database = database_snapshot(ws, &view.current_page, selected_view.as_deref());
     let Some(page) = ws.page_mut_untracked(&view.current_page) else {
         ui.label(

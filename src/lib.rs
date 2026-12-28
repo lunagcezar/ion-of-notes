@@ -69,8 +69,7 @@ pub use auth::{
     NoAuthStore, SESSION_DAYS, Session, SessionInfo, SessionResponse, api_token_expiry,
     api_token_is_expired_at, api_token_scope_valid, email_token_expiry, email_token_is_expired_at,
     hash_password, hash_token, new_api_token, new_email_token, new_session_token,
-    read_password_file, session_expiry, session_is_expired, session_is_expired_at,
-    verify_password,
+    read_password_file, session_expiry, session_is_expired, session_is_expired_at, verify_password,
 };
 pub use client::{Client, ClientError, RetryDecision, RetryPolicy};
 pub use collab::{
@@ -82,12 +81,12 @@ pub use model::{
     Annotations, AttachmentInput, Block, BlockChildrenRequest, BlockDto, BlockInput, BlockKind,
     BlockReaction, Bot, BotOwner, Comment, CommentAttachment, CommentDisplayName,
     CommentDisplayNameDto, CommentDto, CommentInput, DataSource, DataSourceInput, DataSourceRef,
-    Database, DatabaseInput, DateValue, Decimal, Equation, FileObject, FileRef, FileUpload, FileUploadInput,
-    FormulaResult, Mention, OptionRef, Page, PageDiff, PageDraft, PagePropertiesInput,
-    PageProperty, PageRef, PageSummary, ParentDto, Person, Property, PropertyConfig, PropertyType,
-    PropertyValue, RichText, RollupResult, SearchResult, SelectOption, StatusGroup, TableRow,
-    TextContent, TextLink, UploadStatus, UserDto, UserRef, UserType, Workspace, WorkspaceChanges,
-    WorkspaceError, WorkspaceLimits,
+    Database, DatabaseInput, DateValue, Decimal, Equation, FileObject, FileRef, FileUpload,
+    FileUploadInput, FormulaResult, Mention, OptionRef, Page, PageDiff, PageDraft,
+    PagePropertiesInput, PageProperty, PageRef, PageSummary, ParentDto, Person, Property,
+    PropertyConfig, PropertyType, PropertyValue, RichText, RollupResult, SearchResult,
+    SelectOption, StatusGroup, TableRow, TextContent, TextLink, UploadStatus, UserDto, UserRef,
+    UserType, Workspace, WorkspaceChanges, WorkspaceError, WorkspaceLimits,
 };
 pub use ollama::{
     DEFAULT_HOST, DEFAULT_MODEL, DEFAULT_PORT, OllamaConfig, OllamaStatus, build_generate_body,

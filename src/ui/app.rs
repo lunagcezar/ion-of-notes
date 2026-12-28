@@ -529,6 +529,7 @@ impl IonOfNotesApp {
         if storage_mode == DesktopStorageMode::Persistent {
             DesktopSession::prepare(&mut client);
         }
+        workspace.ensure_inline_databases();
         let initial_key = matches!(storage_mode, DesktopStorageMode::Persistent)
             .then_some(workspace.settings.id.as_str());
         let mut landing = device.landing(&workspace, None, true, initial_key);

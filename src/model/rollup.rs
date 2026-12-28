@@ -137,7 +137,9 @@ fn evaluate_with_stack(
                     stack,
                 )?;
                 values.push(match nested {
-                    RollupResult::Number(number) => PropertyValue::Rollup(RollupResult::Number(number)),
+                    RollupResult::Number(number) => {
+                        PropertyValue::Rollup(RollupResult::Number(number))
+                    }
                     RollupResult::Date(date) => PropertyValue::Rollup(RollupResult::Date(date)),
                     RollupResult::Array(items) => PropertyValue::Rollup(RollupResult::Array(items)),
                     RollupResult::Unsupported => PropertyValue::Rollup(RollupResult::Unsupported),
@@ -252,9 +254,7 @@ fn evaluate_with_stack(
 /// Render a rollup result for compact text surfaces.
 pub fn rollup_result_text(result: &RollupResult) -> String {
     match result {
-        RollupResult::Number(number) => number
-            .map(|number| number.to_string())
-            .unwrap_or_default(),
+        RollupResult::Number(number) => number.map(|number| number.to_string()).unwrap_or_default(),
         RollupResult::Date(date) => date
             .as_ref()
             .map(|date| date.start.clone())

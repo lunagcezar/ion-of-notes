@@ -109,7 +109,9 @@ fn server_view_queries_return_recomputed_formula_values() {
         .find(|row| row.id == "row-r1")
         .expect("row");
     assert_eq!(
-        row.properties.get(&total.id).map(|property| property.value.clone()),
+        row.properties
+            .get(&total.id)
+            .map(|property| property.value.clone()),
         Some(PropertyValue::Formula(FormulaResult::Number(Some(
             Decimal::parse("15").unwrap()
         ))))

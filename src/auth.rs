@@ -291,8 +291,7 @@ pub fn new_api_token() -> String {
 /// Expiry timestamp for an integration token issued for `days`.
 pub fn api_token_expiry(days: u32) -> String {
     crate::model::format_timestamp_rfc3339(
-        jiff::Timestamp::now()
-            + jiff::SignedDuration::from_hours(i64::from(days) * 24),
+        jiff::Timestamp::now() + jiff::SignedDuration::from_hours(i64::from(days) * 24),
     )
 }
 

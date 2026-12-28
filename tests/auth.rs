@@ -771,7 +771,11 @@ fn sqlite_integration_tokens_survive_reopen_and_expire() {
             .len(),
         1
     );
-    assert!(reopened.delete_api_token(&collab.owner_id(), "tok-sqlite").expect("delete"));
+    assert!(
+        reopened
+            .delete_api_token(&collab.owner_id(), "tok-sqlite")
+            .expect("delete")
+    );
     assert!(
         reopened
             .find_api_token(&hash_token(token))

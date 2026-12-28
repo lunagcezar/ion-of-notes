@@ -29,8 +29,12 @@ fn default_config(kind: PropertyType) -> PropertyConfig {
         PropertyType::Number => PropertyConfig::Number {
             format: "number".to_string(),
         },
-        PropertyType::Select => PropertyConfig::Select { options: Vec::new() },
-        PropertyType::MultiSelect => PropertyConfig::MultiSelect { options: Vec::new() },
+        PropertyType::Select => PropertyConfig::Select {
+            options: Vec::new(),
+        },
+        PropertyType::MultiSelect => PropertyConfig::MultiSelect {
+            options: Vec::new(),
+        },
         PropertyType::Status => PropertyConfig::Status {
             default_option: None,
             options: Vec::new(),
@@ -135,11 +139,7 @@ impl Workspace {
     }
 
     /// Remove a non-title property and its values from every row.
-    pub fn delete_data_source_property(
-        &mut self,
-        data_source_id: &str,
-        property_id: &str,
-    ) -> bool {
+    pub fn delete_data_source_property(&mut self, data_source_id: &str, property_id: &str) -> bool {
         let Some(data_source) = self.data_source_mut(data_source_id) else {
             return false;
         };
@@ -280,18 +280,16 @@ impl Workspace {
                 }
             } else if property.r#type == PropertyType::Select {
                 match &property.config {
-                    PropertyConfig::Select { options } => {
-                        options.first().map_or_else(
-                            || PropertyValue::clear(PropertyType::Select),
-                            |option| {
-                                PropertyValue::Select(Some(OptionRef {
-                                    id: option.id.clone(),
-                                    name: option.name.clone(),
-                                    color: option.color.clone(),
-                                }))
-                            },
-                        )
-                    }
+                    PropertyConfig::Select { options } => options.first().map_or_else(
+                        || PropertyValue::clear(PropertyType::Select),
+                        |option| {
+                            PropertyValue::Select(Some(OptionRef {
+                                id: option.id.clone(),
+                                name: option.name.clone(),
+                                color: option.color.clone(),
+                            }))
+                        },
+                    ),
                     _ => PropertyValue::clear(PropertyType::Select),
                 }
             } else {
@@ -423,9 +421,11 @@ impl Workspace {
         target_data_source_id: &str,
         single_property: bool,
     ) -> Option<Property> {
-        if !self.data_sources.iter().any(|source| {
-            source.id == target_data_source_id && !source.in_trash
-        }) {
+        if !self
+            .data_sources
+            .iter()
+            .any(|source| source.id == target_data_source_id && !source.in_trash)
+        {
             return None;
         }
         let name = name.trim();
@@ -508,19 +508,11 @@ impl Workspace {
                 id: target_id.clone(),
             });
         }
-        self.set_database_cell(
-            row_id,
-            &property.id,
-            PropertyValue::Relation(targets),
-        )
+        self.set_database_cell(row_id, &property.id, PropertyValue::Relation(targets))
     }
 
     /// Resolve the data source a relation property points at.
-    pub fn relation_targets(
-        &self,
-        data_source_id: &str,
-        property_id: &str,
-    ) -> Option<&DataSource> {
+    pub fn relation_targets(&self, data_source_id: &str, property_id: &str) -> Option<&DataSource> {
         let source = self.data_source(data_source_id)?;
         let property = source
             .properties
@@ -541,17 +533,13 @@ impl Workspace {
                     let PropertyConfig::Relation { .. } = property.config else {
                         continue;
                     };
-                    if row
-                        .properties
-                        .get(&property.id)
-                        .is_some_and(|value| {
-                            matches!(
-                                &value.value,
-                                PropertyValue::Relation(targets)
-                                    if targets.iter().any(|target| target.id == target_row_id)
-                            )
-                        })
-                    {
+                    if row.properties.get(&property.id).is_some_and(|value| {
+                        matches!(
+                            &value.value,
+                            PropertyValue::Relation(targets)
+                                if targets.iter().any(|target| target.id == target_row_id)
+                        )
+                    }) {
                         links.push((row.id.clone(), property.id.clone()));
                     }
                 }
@@ -602,10 +590,9 @@ impl Workspace {
             return None;
         }
         let source = self.data_source(data_source_id)?.clone();
-        let relation = source
-            .properties
-            .values()
-            .find(|property| property.id == relation_property_id || property.name == relation_property_id)?;
+        let relation = source.properties.values().find(|property| {
+            property.id == relation_property_id || property.name == relation_property_id
+        })?;
         if relation.r#type != PropertyType::Relation {
             return None;
         }
@@ -808,5 +795,4 @@ impl Workspace {
         self.recompute_database_formulas();
         true
     }
-
 }

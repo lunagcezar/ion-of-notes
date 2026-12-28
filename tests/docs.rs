@@ -205,9 +205,7 @@ fn dogfooding_guide_covers_single_node_backup_restore_export_and_triage() {
         "triage",
     ] {
         assert!(
-            guide
-                .to_lowercase()
-                .contains(&required.to_lowercase()),
+            guide.to_lowercase().contains(&required.to_lowercase()),
             "dogfooding runbook is missing {required}"
         );
     }

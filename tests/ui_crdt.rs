@@ -313,11 +313,7 @@ fn checkpoint_reset_merges_non_overlapping_remote_and_offline_text() {
     let remote_text = "A reunião será amanhã, às 14h.";
     let mut workspace = Workspace::seed("ui-crdt-merge-example");
     let block_id = workspace.page("p-home").unwrap().blocks[0].id.clone();
-    workspace
-        .page_mut("p-home")
-        .unwrap()
-        .blocks[0]
-        .apply_plain_text(base_text);
+    workspace.page_mut("p-home").unwrap().blocks[0].apply_plain_text(base_text);
     let base_page = workspace.page("p-home").unwrap().clone();
     let mut server = WorkspaceServer::new(workspace.clone());
     let initial = server
@@ -378,12 +374,7 @@ fn checkpoint_reset_merges_non_overlapping_remote_and_offline_text() {
     }
     if let Some(update) = &rebase.other_update {
         server
-            .apply_crdt_update_with_generation(
-                "p-home",
-                update,
-                "m-owner",
-                Some(stale.generation),
-            )
+            .apply_crdt_update_with_generation("p-home", update, "m-owner", Some(stale.generation))
             .expect("apply rebased metadata");
     }
     assert_eq!(
@@ -398,11 +389,7 @@ fn checkpoint_reset_preserves_overlapping_text_as_explicit_conflict() {
 
     let mut workspace = Workspace::seed("ui-crdt-overlap");
     let block_id = workspace.page("p-home").unwrap().blocks[0].id.clone();
-    workspace
-        .page_mut("p-home")
-        .unwrap()
-        .blocks[0]
-        .apply_plain_text("Hello");
+    workspace.page_mut("p-home").unwrap().blocks[0].apply_plain_text("Hello");
     let base_page = workspace.page("p-home").unwrap().clone();
     let mut server = WorkspaceServer::new(workspace.clone());
     let initial = server
@@ -541,23 +528,22 @@ fn checkpoint_reset_preserves_offline_properties_and_new_blocks() {
     }
     if let Some(update) = &rebase.other_update {
         server
-            .apply_crdt_update_with_generation(
-                "p-home",
-                update,
-                "m-owner",
-                Some(stale.generation),
-            )
+            .apply_crdt_update_with_generation("p-home", update, "m-owner", Some(stale.generation))
             .expect("apply metadata");
     }
     let page = server.workspace.page("p-home").expect("page");
     assert_eq!(page.title, "Remote title");
     assert_eq!(
-        page.properties.get("priority").map(|property| &property.value),
+        page.properties
+            .get("priority")
+            .map(|property| &property.value),
         Some(&PropertyValue::RichText(vec![RichText::text("High")]))
     );
-    assert!(page.blocks.iter().any(|block| {
-        block.id == "offline-new" && block.text == "Offline new block"
-    }));
+    assert!(
+        page.blocks
+            .iter()
+            .any(|block| { block.id == "offline-new" && block.text == "Offline new block" })
+    );
 }
 
 #[test]

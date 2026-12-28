@@ -54,6 +54,7 @@ struct LauncherInput {
     commands: Vec<Command>,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum LauncherContent {
     Search {
         workspace: crate::model::Workspace,
@@ -550,7 +551,7 @@ impl IonOfNotesApp {
             },
         };
         let send = window.send.clone();
-        let palette = palette.clone();
+        let palette = *palette;
         ctx.show_viewport_deferred(window.id, builder, move |ui, _| {
             let input = content.render(ui, &palette);
             if (input.close

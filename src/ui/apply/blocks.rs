@@ -376,11 +376,8 @@ impl IonOfNotesApp {
                 property_id,
                 expression,
             } => {
-                self.workspace.set_formula_expression(
-                    &data_source_id,
-                    &property_id,
-                    &expression,
-                );
+                self.workspace
+                    .set_formula_expression(&data_source_id, &property_id, &expression);
             }
             Command::SetRollupConfig {
                 data_source_id,
@@ -401,8 +398,7 @@ impl IonOfNotesApp {
                 data_source_id,
                 kind,
             } => {
-                self.workspace
-                    .add_database_view(&data_source_id, kind);
+                self.workspace.add_database_view(&data_source_id, kind);
             }
             Command::SelectAllBlocks => {
                 self.page_selection = self

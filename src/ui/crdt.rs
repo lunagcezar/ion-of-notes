@@ -355,12 +355,7 @@ impl CrdtSession {
         for (id, entry) in &merged_structure {
             if server_structure.get(id) != Some(entry) {
                 let (parent, position, block) = entry;
-                crate::server::crdt::set_structure(
-                    &self.doc,
-                    block,
-                    parent.as_deref(),
-                    *position,
-                )?;
+                crate::server::crdt::set_structure(&self.doc, block, parent.as_deref(), *position)?;
             }
         }
         for id in server_structure.keys() {
@@ -593,11 +588,8 @@ fn merge_block_lists(
         let local_block = find_block(local, &server_block.id);
         match (base_block, local_block) {
             (Some(base_block), Some(local_block)) => {
-                let (text, text_conflict) = merge_text_three_way(
-                    &base_block.text,
-                    &local_block.text,
-                    &server_block.text,
-                );
+                let (text, text_conflict) =
+                    merge_text_three_way(&base_block.text, &local_block.text, &server_block.text);
                 if text_conflict {
                     conflicts.push(CrdtConflict {
                         target: format!("block:{}", server_block.id),
@@ -759,9 +751,7 @@ fn collect_block_structure(
     }
 }
 
-fn block_structure_map(
-    blocks: &[Block],
-) -> BTreeMap<String, (Option<String>, u32, Block)> {
+fn block_structure_map(blocks: &[Block]) -> BTreeMap<String, (Option<String>, u32, Block)> {
     let mut map = BTreeMap::new();
     collect_block_structure(blocks, None, &mut map);
     map

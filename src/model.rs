@@ -17,8 +17,8 @@ mod database_ops;
 mod decimal;
 mod diff;
 mod dto;
-mod formula;
 mod file;
+mod formula;
 mod image_asset;
 mod index;
 mod page;
@@ -43,16 +43,15 @@ pub use database::{
 };
 pub use decimal::Decimal;
 pub use diff::{PageDiff, WorkspaceChanges};
-pub use formula::{
-    FormulaError, evaluate as evaluate_formula, evaluate_property as evaluate_formula_property,
-};
-pub use rollup::rollup_result_text;
 pub use dto::{
     AttachmentInput, BlockChildrenRequest, BlockDto, BlockInput, CommentAnchor,
     CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, CommentReactionToggle,
     CommentStateInput, ParentDto,
 };
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
+pub use formula::{
+    FormulaError, evaluate as evaluate_formula, evaluate_property as evaluate_formula_property,
+};
 pub use image_asset::{ImageAsset, ImageAssetKind, ImageBlock, ImageCrop};
 pub use page::{
     CoverDesign, CoverGradient, Page, PageAppearance, PageDraft, PageFont, PageSummary,
@@ -63,6 +62,7 @@ pub use property::{
     PropertyType, PropertyValue, RollupResult, SelectOption, StatusGroup,
 };
 pub use rich_text::{Annotations, Equation, Mention, RichText, TextContent, TextLink};
+pub use rollup::rollup_result_text;
 pub use settings::{
     CustomTemplate, NumberFormat, ShortcutOpen, SidebarLayout, SidebarPreset, SidebarSection,
     SidebarSectionSource, SidebarShortcut, SidebarTab, TimeFormat, WorkspaceGroup,

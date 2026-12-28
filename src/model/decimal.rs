@@ -100,11 +100,13 @@ impl Decimal {
         if scale > MAX_SCALE as i32 {
             return None;
         }
-        Some(Self {
-            mantissa,
-            scale: scale as u32,
-        }
-        .normalized())
+        Some(
+            Self {
+                mantissa,
+                scale: scale as u32,
+            }
+            .normalized(),
+        )
     }
 
     fn factor(current: u32, target: u32) -> Option<i128> {
@@ -354,8 +356,8 @@ impl<'de> Deserialize<'de> for Decimal {
             }
 
             fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<Self::Value, E> {
-                let value = i64::try_from(value)
-                    .map_err(|_| E::custom("decimal value is out of range"))?;
+                let value =
+                    i64::try_from(value).map_err(|_| E::custom("decimal value is out of range"))?;
                 Ok(Decimal::from(value))
             }
 
@@ -372,8 +374,7 @@ impl<'de> Deserialize<'de> for Decimal {
             }
 
             fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
-                Decimal::parse(value)
-                    .ok_or_else(|| E::custom("invalid decimal value"))
+                Decimal::parse(value).ok_or_else(|| E::custom("invalid decimal value"))
             }
         }
         deserializer.deserialize_any(DecimalVisitor)

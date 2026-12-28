@@ -217,10 +217,7 @@ impl WorkspaceServer {
         connection: Connection,
     ) -> Result<ApiResponse, ApiResponse> {
         if request.method == Method::Get && path == "/api/v2/openapi.json" {
-            return Ok(json(
-                200,
-                Envelope::ok(super::openapi::openapi_document()),
-            ));
+            return Ok(json(200, Envelope::ok(super::openapi::openapi_document())));
         }
         if let Some(response) = self
             .handle_v2_crdt(request, path, request_id, &connection)

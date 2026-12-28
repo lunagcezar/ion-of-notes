@@ -394,10 +394,7 @@ impl Workspace {
             .data_sources
             .iter()
             .map(|reference| reference.id.clone())
-            .find(|id| {
-                self.data_source(id)
-                    .is_some_and(|source| !source.in_trash)
-            })?;
+            .find(|id| self.data_source(id).is_some_and(|source| !source.in_trash))?;
         self.data_source_mut(&data_source_id)
     }
 
@@ -407,6 +404,14 @@ impl Workspace {
 
     pub fn view_mut(&mut self, id: &str) -> Option<&mut View> {
         self.views.iter_mut().find(|view| view.id == id)
+    }
+
+    /// Normalize legacy inline table rows into typed databases and ensure the
+    /// default views exist. Idempotent; intended for load boundaries, not
+    /// per-frame rendering.
+    pub fn ensure_inline_databases(&mut self) {
+        self.ensure_data_sources();
+        self.ensure_views();
     }
 
     /// Create one default table view per data source. Idempotent.
@@ -683,10 +688,7 @@ impl Workspace {
                         .cloned()
                         .unwrap_or_else(|| {
                             SelectOption::new(
-                                format!(
-                                    "opt-{}",
-                                    row.status.to_lowercase().replace(' ', "-")
-                                ),
+                                format!("opt-{}", row.status.to_lowercase().replace(' ', "-")),
                                 row.status.clone(),
                                 "blue",
                             )

@@ -89,8 +89,9 @@ impl IonOfNotesApp {
         }
     }
 
-    pub(in crate::ui) fn show_workspace(&mut self, workspace: Workspace, restore: bool) {
+    pub(in crate::ui) fn show_workspace(&mut self, mut workspace: Workspace, restore: bool) {
         self.close_overlays();
+        workspace.ensure_inline_databases();
         self.workspace = workspace;
         self.last_committed = self.workspace.clone();
         self.saves = Default::default();

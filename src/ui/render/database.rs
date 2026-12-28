@@ -2,8 +2,8 @@
 //! calendar and list rendering (specs 578-580).
 
 use crate::model::{
-    DataSource, DateValue, Decimal, OptionRef, Page, PageRef, Property, PropertyConfig, PropertyType,
-    PropertyValue, RichText, View, ViewConfig, ViewGroup, ViewType, Workspace,
+    DataSource, DateValue, Decimal, OptionRef, Page, PageRef, Property, PropertyConfig,
+    PropertyType, PropertyValue, RichText, View, ViewConfig, ViewGroup, ViewType, Workspace,
 };
 use std::collections::HashMap;
 
@@ -224,9 +224,7 @@ fn text_value(kind: PropertyType, text: String) -> PropertyValue {
         }),
         PropertyType::Url => PropertyValue::Url((!text.is_empty()).then_some(text)),
         PropertyType::Email => PropertyValue::Email((!text.is_empty()).then_some(text)),
-        PropertyType::PhoneNumber => {
-            PropertyValue::PhoneNumber((!text.is_empty()).then_some(text))
-        }
+        PropertyType::PhoneNumber => PropertyValue::PhoneNumber((!text.is_empty()).then_some(text)),
         _ => PropertyValue::RichText(vec![RichText::text(text)]),
     }
 }
@@ -318,9 +316,7 @@ pub(super) fn render_database(
                     .any(|property| property.r#type == PropertyType::Number),
                 _ => true,
             };
-            if supported
-                && action_button(ui, label, ButtonStyle::Small, None, palette).clicked()
-            {
+            if supported && action_button(ui, label, ButtonStyle::Small, None, palette).clicked() {
                 commands.push(Command::CreateDatabaseView {
                     data_source_id: data_source.id.clone(),
                     kind,
@@ -458,13 +454,7 @@ fn render_schema(
                         });
                     }
                     if property.r#type == PropertyType::Rollup {
-                        render_rollup_config(
-                            ui,
-                            database,
-                            &property,
-                            palette,
-                            commands,
-                        );
+                        render_rollup_config(ui, database, &property, palette, commands);
                     }
                     if matches!(
                         property.config,
@@ -486,21 +476,14 @@ fn render_schema(
                                 &data_source.id,
                                 &property.id,
                             ));
-                            let mut name = ui
-                                .data(|data| data.get_temp::<String>(key).unwrap_or_default());
+                            let mut name =
+                                ui.data(|data| data.get_temp::<String>(key).unwrap_or_default());
                             let response = ui.add(
                                 egui::TextEdit::singleline(&mut name)
                                     .desired_width(110.0)
                                     .hint_text("Add option"),
                             );
-                            if action_button(
-                                ui,
-                                "Add",
-                                ButtonStyle::Small,
-                                None,
-                                palette,
-                            )
-                            .clicked()
+                            if action_button(ui, "Add", ButtonStyle::Small, None, palette).clicked()
                                 && !name.trim().is_empty()
                             {
                                 commands.push(Command::AddDatabaseOption {
@@ -521,13 +504,11 @@ fn render_schema(
             ui.separator();
             let name_key = egui::Id::unique(("new_property_name", &data_source.id));
             let kind_key = egui::Id::unique(("new_property_kind", &data_source.id));
-            let mut name = ui
-                .data(|data| data.get_temp::<String>(name_key).unwrap_or_default());
-            let mut kind = ui
-                .data(|data| {
-                    data.get_temp::<PropertyType>(kind_key)
-                        .unwrap_or(PropertyType::RichText)
-                });
+            let mut name = ui.data(|data| data.get_temp::<String>(name_key).unwrap_or_default());
+            let mut kind = ui.data(|data| {
+                data.get_temp::<PropertyType>(kind_key)
+                    .unwrap_or(PropertyType::RichText)
+            });
             let target_key = egui::Id::unique(("new_relation_target", &data_source.id));
             let single_key = egui::Id::unique(("new_relation_single", &data_source.id));
             let mut target = ui.data(|data| {
@@ -546,11 +527,7 @@ fn render_schema(
                     .selected_text(property_type_label(kind))
                     .show_ui(ui, |ui| {
                         for option in creatable_property_types() {
-                            ui.selectable_value(
-                                &mut kind,
-                                option,
-                                property_type_label(option),
-                            );
+                            ui.selectable_value(&mut kind, option, property_type_label(option));
                         }
                     });
                 if kind == PropertyType::Relation {
@@ -607,19 +584,18 @@ fn render_rollup_config(
     commands: &mut Vec<Command>,
 ) {
     let data_source = &database.data_source;
-    let (mut relation_id, mut target_property_id, mut function) =
-        match &property.config {
-            PropertyConfig::Rollup {
-                relation_property_id,
-                rollup_property_id,
-                function,
-            } => (
-                relation_property_id.clone(),
-                rollup_property_id.clone(),
-                function.clone(),
-            ),
-            _ => (String::new(), String::new(), "count".to_string()),
-        };
+    let (mut relation_id, mut target_property_id, mut function) = match &property.config {
+        PropertyConfig::Rollup {
+            relation_property_id,
+            rollup_property_id,
+            function,
+        } => (
+            relation_property_id.clone(),
+            rollup_property_id.clone(),
+            function.clone(),
+        ),
+        _ => (String::new(), String::new(), "count".to_string()),
+    };
     let relations: Vec<(String, String)> = data_source
         .properties
         .values()
@@ -759,13 +735,7 @@ fn render_table(
                             for property in &properties {
                                 ui.push_id((&row_id, &property.id), |ui| {
                                     render_cell(
-                                        ui,
-                                        &row_id,
-                                        row,
-                                        property,
-                                        col_width,
-                                        palette,
-                                        database,
+                                        ui, &row_id, row, property, col_width, palette, database,
                                         commands,
                                     );
                                 });
@@ -800,6 +770,7 @@ fn render_table(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_cell(
     ui: &mut egui::Ui,
     row_id: &str,
@@ -833,7 +804,10 @@ fn render_cell(
         PropertyType::Checkbox => {
             let mut checked = matches!(value, PropertyValue::Checkbox(true));
             if ui
-                .add_sized(Vec2::new(width, 24.0), egui::Checkbox::new(&mut checked, ""))
+                .add_sized(
+                    Vec2::new(width, 24.0),
+                    egui::Checkbox::new(&mut checked, ""),
+                )
                 .changed()
             {
                 commands.push(Command::SetDatabaseCell {
@@ -1085,12 +1059,9 @@ fn render_gallery(ui: &mut egui::Ui, database: &DatabaseView, width: f32, palett
                                 let text = value.value.display_text();
                                 if !text.is_empty() {
                                     ui.label(
-                                        egui::RichText::new(format!(
-                                            "{}: {text}",
-                                            property.name
-                                        ))
-                                        .size(metrics::FONT_CAPTION)
-                                        .color(palette.muted),
+                                        egui::RichText::new(format!("{}: {text}", property.name))
+                                            .size(metrics::FONT_CAPTION)
+                                            .color(palette.muted),
                                     );
                                 }
                             }
@@ -1125,7 +1096,12 @@ fn render_chart(ui: &mut egui::Ui, database: &DatabaseView, width: f32, palette:
         );
         return;
     }
-    let max = groups.iter().map(|(_, count)| *count).max().unwrap_or(1).max(1) as f32;
+    let max = groups
+        .iter()
+        .map(|(_, count)| *count)
+        .max()
+        .unwrap_or(1)
+        .max(1) as f32;
     let label_width = 140.0;
     let bar_width = (width - label_width - 60.0).max(40.0);
     for (label, count) in groups {
@@ -1134,7 +1110,8 @@ fn render_chart(ui: &mut egui::Ui, database: &DatabaseView, width: f32, palette:
                 Vec2::new(label_width, 22.0),
                 egui::Label::new(egui::RichText::new(&label).size(metrics::FONT_CAPTION)),
             );
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(bar_width, 16.0), egui::Sense::hover());
+            let (rect, _) =
+                ui.allocate_exact_size(Vec2::new(bar_width, 16.0), egui::Sense::hover());
             let filled = bar_width * (count as f32 / max);
             ui.painter().rect_filled(
                 Rect::from_min_size(rect.min, Vec2::new(filled, 16.0)),
@@ -1153,7 +1130,9 @@ fn render_chart(ui: &mut egui::Ui, database: &DatabaseView, width: f32, palette:
 fn render_list(ui: &mut egui::Ui, database: &DatabaseView, palette: &Palette) {
     if database.rows.is_empty() {
         ui.label(
-            egui::RichText::new("No rows yet").size(metrics::FONT_CAPTION).color(palette.muted),
+            egui::RichText::new("No rows yet")
+                .size(metrics::FONT_CAPTION)
+                .color(palette.muted),
         );
         return;
     }

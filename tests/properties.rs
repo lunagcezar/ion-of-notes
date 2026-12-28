@@ -93,8 +93,14 @@ fn page_property_values_roundtrip() {
 fn decimal_numbers_roundtrip_and_keep_exact_arithmetic() {
     let value = Decimal::parse("12.5").expect("decimal");
     assert_eq!(value.to_string(), "12.5");
-    assert_eq!(Decimal::parse("12.50").map(|v| v.to_string()), Some("12.5".to_string()));
-    assert_eq!(Decimal::parse("-0.125").map(|v| v.to_string()), Some("-0.125".to_string()));
+    assert_eq!(
+        Decimal::parse("12.50").map(|v| v.to_string()),
+        Some("12.5".to_string())
+    );
+    assert_eq!(
+        Decimal::parse("-0.125").map(|v| v.to_string()),
+        Some("-0.125".to_string())
+    );
     assert_eq!(Decimal::parse("not a number"), None);
 
     let sum = Decimal::parse("0.1")
@@ -119,13 +125,14 @@ fn decimal_numbers_roundtrip_and_keep_exact_arithmetic() {
         PropertyValue::Number(Some(value)),
     );
     let json = serde_json::to_string(&property).unwrap();
-    assert!(json.contains("12.5"), "decimal must serialize as a JSON number: {json}");
+    assert!(
+        json.contains("12.5"),
+        "decimal must serialize as a JSON number: {json}"
+    );
     let back: PageProperty = serde_json::from_str(&json).unwrap();
     assert_eq!(back, property);
-    let from_json: PageProperty = serde_json::from_str(
-        r#"{"id":"price","type":"number","value":{"Number":12.5}}"#,
-    )
-    .unwrap();
+    let from_json: PageProperty =
+        serde_json::from_str(r#"{"id":"price","type":"number","value":{"Number":12.5}}"#).unwrap();
     assert_eq!(
         from_json.value,
         PropertyValue::Number(Some(Decimal::parse("12.5").unwrap()))
@@ -230,7 +237,8 @@ fn typed_database_helpers_resolve_legacy_pages_and_preserve_values() {
     let json = serde_json::to_string(&workspace).unwrap();
     let back: Workspace = serde_json::from_str(&json).unwrap();
     assert_eq!(
-        back.data_source_for_page("p-tasks").map(|source| source.rows.len()),
+        back.data_source_for_page("p-tasks")
+            .map(|source| source.rows.len()),
         Some(5)
     );
 }
@@ -258,27 +266,23 @@ fn database_schema_rows_and_cells_are_editable_through_workspace() {
         .add_property_option(&data_source_id, &priority.id, "High")
         .expect("select option");
     assert_eq!(option.name, "High");
-    assert!(
-        workspace
-            .set_database_cell(
-                "row-r1",
-                &priority.id,
-                PropertyValue::Select(Some(option.clone())),
-            )
-    );
+    assert!(workspace.set_database_cell(
+        "row-r1",
+        &priority.id,
+        PropertyValue::Select(Some(option.clone())),
+    ));
     let row = workspace
         .data_source(&data_source_id)
         .and_then(|source| source.rows.iter().find(|row| row.id == "row-r1"))
         .expect("row");
     assert_eq!(
-        row.properties.get(&priority.id).map(|property| &property.value),
+        row.properties
+            .get(&priority.id)
+            .map(|property| &property.value),
         Some(&PropertyValue::Select(Some(option)))
     );
 
-    assert!(
-        workspace
-            .rename_data_source_property(&data_source_id, &priority.id, "Impact")
-    );
+    assert!(workspace.rename_data_source_property(&data_source_id, &priority.id, "Impact"));
     assert!(
         workspace
             .data_source(&data_source_id)
@@ -287,13 +291,11 @@ fn database_schema_rows_and_cells_are_editable_through_workspace() {
             .get(&priority.id)
             .is_some_and(|property| property.name == "Impact")
     );
-    assert!(
-        workspace.set_database_cell(
-            "row-r1",
-            "title",
-            PropertyValue::Title(vec![RichText::text("Renamed task")]),
-        )
-    );
+    assert!(workspace.set_database_cell(
+        "row-r1",
+        "title",
+        PropertyValue::Title(vec![RichText::text("Renamed task")]),
+    ));
     let renamed = workspace
         .data_source(&data_source_id)
         .and_then(|source| source.rows.iter().find(|row| row.id == "row-r1"))
@@ -303,7 +305,7 @@ fn database_schema_rows_and_cells_are_editable_through_workspace() {
     let new_row = workspace
         .add_database_row(&data_source_id)
         .expect("new row");
-    assert_eq!(new_row.id.starts_with("row-"), true);
+    assert!(new_row.id.starts_with("row-"));
     assert!(
         workspace
             .data_source(&data_source_id)
@@ -323,12 +325,11 @@ fn database_schema_rows_and_cells_are_editable_through_workspace() {
     );
     assert!(workspace.delete_data_source_property(&data_source_id, &priority.id));
     assert!(
-        workspace
+        !workspace
             .data_source(&data_source_id)
             .unwrap()
             .properties
-            .get(&priority.id)
-            .is_none()
+            .contains_key(&priority.id)
     );
     assert!(
         !workspace.delete_data_source_property(&data_source_id, "title"),
@@ -365,7 +366,9 @@ fn relation_properties_link_rows_and_report_backlinks() {
         .and_then(|source| source.rows.iter().find(|row| row.id == "row-r1"))
         .expect("source row");
     assert_eq!(
-        row.properties.get(&relation.id).map(|property| &property.value),
+        row.properties
+            .get(&relation.id)
+            .map(|property| &property.value),
         Some(&PropertyValue::Relation(vec![
             ion_of_notes::model::PageRef {
                 id: "row-r2".to_string()

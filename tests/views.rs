@@ -85,7 +85,10 @@ fn typed_views_are_created_from_data_source_schema_and_query_typed_rows() {
     let gallery = workspace
         .add_database_view("ds-p-tasks", ViewType::Gallery)
         .expect("gallery view");
-    assert!(matches!(gallery.configuration, Some(ViewConfig::Gallery { .. })));
+    assert!(matches!(
+        gallery.configuration,
+        Some(ViewConfig::Gallery { .. })
+    ));
     let timeline = workspace
         .add_database_view("ds-p-tasks", ViewType::Timeline)
         .expect("timeline view");
@@ -93,7 +96,11 @@ fn typed_views_are_created_from_data_source_schema_and_query_typed_rows() {
         timeline.configuration,
         Some(ViewConfig::Timeline { .. })
     ));
-    assert!(!workspace.group_view_rows(&timeline, &calendar_rows).is_empty());
+    assert!(
+        !workspace
+            .group_view_rows(&timeline, &calendar_rows)
+            .is_empty()
+    );
 
     let score = workspace
         .add_data_source_property("ds-p-tasks", "Score", PropertyType::Number)
@@ -106,12 +113,19 @@ fn typed_views_are_created_from_data_source_schema_and_query_typed_rows() {
     let chart = workspace
         .add_database_view("ds-p-tasks", ViewType::Chart)
         .expect("chart view");
-    assert!(matches!(chart.configuration, Some(ViewConfig::Chart { .. })));
+    assert!(matches!(
+        chart.configuration,
+        Some(ViewConfig::Chart { .. })
+    ));
     let chart_rows = workspace.query_view_rows(&chart, None, None);
     let chart_groups = workspace.group_view_rows(&chart, &chart_rows);
     assert!(!chart_groups.is_empty());
     for unsupported in [ViewType::Form, ViewType::Map, ViewType::Dashboard] {
-        assert!(workspace.add_database_view("ds-p-tasks", unsupported).is_none());
+        assert!(
+            workspace
+                .add_database_view("ds-p-tasks", unsupported)
+                .is_none()
+        );
     }
 }
 

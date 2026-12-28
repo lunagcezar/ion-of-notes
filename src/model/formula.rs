@@ -126,10 +126,9 @@ fn value_from_property(value: &PropertyValue) -> Value {
         PropertyValue::Checkbox(value) => Value::Bool(*value),
         PropertyValue::Url(value)
         | PropertyValue::Email(value)
-        | PropertyValue::PhoneNumber(value) => value
-            .clone()
-            .map(Value::Text)
-            .unwrap_or(Value::Empty),
+        | PropertyValue::PhoneNumber(value) => {
+            value.clone().map(Value::Text).unwrap_or(Value::Empty)
+        }
         PropertyValue::People(users) => Value::Text(
             users
                 .iter()
@@ -179,10 +178,9 @@ fn value_from_property(value: &PropertyValue) -> Value {
         PropertyValue::CreatedBy(user) | PropertyValue::LastEditedBy(user) => {
             Value::Text(user.id.clone())
         }
-        PropertyValue::UniqueId { number, prefix } => Value::Text(format!(
-            "{}{number}",
-            prefix.clone().unwrap_or_default()
-        )),
+        PropertyValue::UniqueId { number, prefix } => {
+            Value::Text(format!("{}{number}", prefix.clone().unwrap_or_default()))
+        }
     }
 }
 
@@ -322,11 +320,7 @@ impl<'a> Parser<'a> {
                 return Ok(left);
             };
             let right = self.parse_additive()?;
-            left = Expr::Binary(
-                operator.to_string(),
-                Box::new(left),
-                Box::new(right),
-            );
+            left = Expr::Binary(operator.to_string(), Box::new(left), Box::new(right));
         }
     }
 
@@ -386,7 +380,9 @@ impl<'a> Parser<'a> {
     fn parse_primary(&mut self) -> Result<Expr, FormulaError> {
         self.skip_whitespace();
         let Some(ch) = self.peek_char() else {
-            return Err(FormulaError::Syntax("unexpected end of formula".to_string()));
+            return Err(FormulaError::Syntax(
+                "unexpected end of formula".to_string(),
+            ));
         };
         if ch == '(' {
             self.bump_char();
@@ -399,15 +395,16 @@ impl<'a> Parser<'a> {
         if ch == '"' || ch == '\'' {
             return self.parse_string(ch);
         }
-        if ch.is_ascii_digit() || (ch == '.' && self.input[self.position + 1..].starts_with(|c: char| c.is_ascii_digit())) {
+        if ch.is_ascii_digit()
+            || (ch == '.'
+                && self.input[self.position + 1..].starts_with(|c: char| c.is_ascii_digit()))
+        {
             return self.parse_number();
         }
         if Self::is_identifier_char(ch) {
             return self.parse_identifier();
         }
-        Err(FormulaError::Syntax(format!(
-            "unexpected character `{ch}`"
-        )))
+        Err(FormulaError::Syntax(format!("unexpected character `{ch}`")))
     }
 
     fn parse_string(&mut self, quote: char) -> Result<Expr, FormulaError> {
@@ -454,9 +451,7 @@ impl<'a> Parser<'a> {
             } else if (ch == 'e' || ch == 'E') && !seen_exp {
                 seen_exp = true;
                 self.position += 1;
-                if self.position < bytes.len()
-                    && matches!(bytes[self.position], b'+' | b'-')
-                {
+                if self.position < bytes.len() && matches!(bytes[self.position], b'+' | b'-') {
                     self.position += 1;
                 }
             } else {
@@ -627,9 +622,11 @@ impl Context<'_> {
         let right = self.eval(right)?;
         match operator {
             "+" => match (&left, &right) {
-                (Value::Text(_), _) | (_, Value::Text(_)) => {
-                    Ok(Value::Text(format!("{}{}", left.as_text(), right.as_text())))
-                }
+                (Value::Text(_), _) | (_, Value::Text(_)) => Ok(Value::Text(format!(
+                    "{}{}",
+                    left.as_text(),
+                    right.as_text()
+                ))),
                 _ => Ok(Value::Number(
                     left.as_number()?
                         .checked_add(right.as_number()?)
@@ -842,9 +839,7 @@ impl Context<'_> {
 
 fn single_number(values: &[Value], name: &str) -> Result<Decimal, FormulaError> {
     if values.len() != 1 {
-        return Err(FormulaError::Arity(format!(
-            "{name} expects 1 argument"
-        )));
+        return Err(FormulaError::Arity(format!("{name} expects 1 argument")));
     }
     values[0].as_number()
 }
