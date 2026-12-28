@@ -576,6 +576,16 @@ capabilities) is implemented; the rest are planned.
   Timeline date grouping and Chart grouping by a typed x property with a
   numeric y property; Form, Map and Dashboard remain explicitly unsupported
   (implemented in `spec-590`).
+- FR-164: Published benchmark reports record commit, environment, fixture,
+  warm-up/sample/percentile method, allocation vs resident memory and exact
+  commands; cross-application comparisons use alternating runs on identical
+  fixtures and checksums before any claim is made (implemented as protocol in
+  `spec-591`).
+- FR-165: The extension boundary is the versioned API, scoped integration
+  tokens, signed webhooks, OpenAPI and official SDKs; an in-process plugin
+  runtime is deferred until dogfooding proves a concrete need and must satisfy
+  capability-scoped safety, versioning and compatibility criteria
+  (implemented as ADR-027 in `spec-592`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

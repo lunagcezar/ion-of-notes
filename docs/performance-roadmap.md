@@ -1,5 +1,9 @@
 # Performance and scale roadmap
 
+See [the reproducible benchmark and comparison protocol](benchmarking.md) for
+the required environment fields, alternating-order comparison method and
+artifact rules before publishing any cross-application numbers.
+
 The 2026-11-12 reviews identified performance and scale items that are real
 but larger than the security hardening session. This document records the
 current posture, the budgets and measurement method, current and historical

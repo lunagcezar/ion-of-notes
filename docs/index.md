@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-27)
 
-- **Specs:** `spec-001` .. `spec-590` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-591` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -286,7 +286,8 @@ flowchart TD
 | [android-release-readiness.md](android-release-readiness.md) | contributors | Separate emulator evidence from physical-device and IME checks |
 | [multi-node.md](multi-node.md) | contributors | Coordination harness, deployment prerequisites and convergence limitations |
 | [graphify.md](graphify.md) | contributors | Repository graph setup and freshness checks |
-| `docs/adr-001..026` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android, multi-node, collaborative-generation and publication-identity-retention decisions |
+| `docs/adr-001..027` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android, multi-node, collaborative-generation, publication-identity-retention and extension-model decisions |
+| `docs/benchmarking.md` | maintainers, reviewers | Reproducible local and cross-application benchmark protocol and artifact requirements |
 | `scripts/README.md` | contributors, agents | Reusable link/Mermaid/table/test/quality checks |
 | `spec/README.md` | everyone | Spec index, status, and the SDD lifecycle |
 | `CHANGELOG.md` | everyone | What changed, in what spec, with verification notes |
