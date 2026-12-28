@@ -49,6 +49,48 @@ fn default_views_are_created() {
 }
 
 #[test]
+fn typed_views_are_created_from_data_source_schema_and_query_typed_rows() {
+    let mut workspace = Workspace::seed("x");
+    workspace.ensure_data_sources();
+    workspace.ensure_views();
+
+    let board = workspace
+        .add_database_view("ds-p-tasks", ViewType::Board)
+        .expect("board view");
+    assert!(matches!(
+        board.configuration,
+        Some(ViewConfig::Board { .. })
+    ));
+    let board_rows = workspace.query_view_rows(&board, None, None);
+    assert_eq!(board_rows.len(), 5);
+    let groups = workspace.group_view_rows(&board, &board_rows);
+    assert!(groups.iter().any(|group| group.name == "Done"));
+
+    let calendar = workspace
+        .add_database_view("ds-p-tasks", ViewType::Calendar)
+        .expect("calendar view");
+    assert!(matches!(
+        calendar.configuration,
+        Some(ViewConfig::Calendar { .. })
+    ));
+    let calendar_rows = workspace.query_view_rows(&calendar, None, None);
+    let calendar_groups = workspace.group_view_rows(&calendar, &calendar_rows);
+    assert!(!calendar_groups.is_empty());
+
+    let list = workspace
+        .add_database_view("ds-p-tasks", ViewType::List)
+        .expect("list view");
+    assert_eq!(list.r#type, ViewType::List);
+    assert_eq!(list.data_source_id.as_deref(), Some("ds-p-tasks"));
+    assert!(
+        workspace
+            .add_database_view("ds-p-tasks", ViewType::Gallery)
+            .is_none(),
+        "only implemented layouts are created from the desktop"
+    );
+}
+
+#[test]
 fn v2_lists_views() {
     let mut server = WorkspaceServer::new(Workspace::seed("x"));
     let response = server.handle(&v2_request(Method::Get, "/api/v2/views", None));
