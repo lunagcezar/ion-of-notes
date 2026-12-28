@@ -14,6 +14,40 @@ fn check_sources(path: &Path, check: &impl Fn(&Path, &str)) {
 }
 
 #[test]
+fn domain_model_is_a_compiler_enforced_workspace_crate() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    assert!(manifest.contains("[workspace]"));
+    assert!(manifest.contains("crates/ion-model"));
+    assert!(manifest.contains("ion-model = { path = \"crates/ion-model\" }"));
+    let model_manifest = std::fs::read_to_string(root.join("crates/ion-model/Cargo.toml")).unwrap();
+    for forbidden in [
+        "eframe", "egui", "axum", "tokio", "rusqlite", "postgres", "ureq", "tracing",
+    ] {
+        assert!(
+            !model_manifest.contains(forbidden),
+            "ion-model must stay free of infrastructure dependency {forbidden}"
+        );
+    }
+    check_sources(&root.join("crates/ion-model/src"), &|path, source| {
+        for forbidden in [
+            "crate::ui",
+            "crate::store",
+            "crate::server",
+            "crate::client",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "{} references forbidden layer {forbidden}",
+                path.display()
+            );
+        }
+    });
+    let facade = std::fs::read_to_string(root.join("src/model.rs")).unwrap();
+    assert!(facade.contains("pub use ion_model::*;"));
+}
+
+#[test]
 fn domain_and_store_keep_desktop_dependencies_out() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for (layer, forbidden) in [

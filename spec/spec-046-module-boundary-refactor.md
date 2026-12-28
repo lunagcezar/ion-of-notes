@@ -102,16 +102,16 @@ src/server/handlers/          one module per resource family
 src/server/response.rs        Envelope/json/error helpers and v1 error mapping
 
 src/model.rs                  facade: declarations, re-exports, time helpers
-src/model/rich_text.rs        rich text, mentions, equations
-src/model/block.rs            block kinds, blocks, block DTOs
-src/model/property.rs         typed properties, values, option/page refs
-src/model/database.rs         databases, data sources, table rows
-src/model/view.rs             views, filters, sorts, grouping
-src/model/file.rs             file objects, uploads and attachments
-src/model/comment.rs          comments and comment DTOs
-src/model/user.rs             people, users, bots and user references
-src/model/page.rs             pages, summaries, drafts, errors
-src/model/workspace.rs        workspace tree behavior and deserialization
+crates/ion-model/src/rich_text.rs        rich text, mentions, equations
+crates/ion-model/src/block.rs            block kinds, blocks, block DTOs
+crates/ion-model/src/property.rs         typed properties, values, option/page refs
+crates/ion-model/src/database.rs         databases, data sources, table rows
+crates/ion-model/src/view.rs             views, filters, sorts, grouping
+crates/ion-model/src/file.rs             file objects, uploads and attachments
+crates/ion-model/src/comment.rs          comments and comment DTOs
+crates/ion-model/src/user.rs             people, users, bots and user references
+crates/ion-model/src/page.rs             pages, summaries, drafts, errors
+crates/ion-model/src/workspace.rs        workspace tree behavior and deserialization
 ```
 
 Visibility stays private by default. Cross-module helpers use

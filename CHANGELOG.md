@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 595. Extract the pure domain model into the `crates/ion-model` Cargo workspace crate behind a stable `src/model.rs` facade, with compiler-enforced dependency boundaries, Dockerfile copy, updated docs links and architecture tests.
 - Spec 594. Make SQLite the default desktop profile with schema v6 catalog tables, byte-preserving `.pre-sqlite.bak` migration backups, rollback cleanup, legacy JSON compatibility and reopen/recovery tests.
 - Spec 593. Record ADR-028 deferring desktop SQLite default migration, Cargo workspace split and end-to-end encryption with explicit revisit and compatibility criteria.
 - Spec 592. Record ADR-027: extensions are delivered through the versioned API, scoped tokens, webhooks, OpenAPI and SDKs; any future plugin runtime must be capability-scoped and versioned.

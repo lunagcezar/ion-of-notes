@@ -674,13 +674,13 @@ pub struct CustomTemplate {
     #[serde(default)]
     pub description: String,
     pub created_at: String,
-    pub page: crate::model::Page,
+    pub page: crate::Page,
 }
 
 impl CustomTemplate {
     /// Build a fresh page from this template, giving every block a new id.
-    pub fn apply(&self, id: String) -> crate::model::Page {
-        fn reid(blocks: &mut [crate::model::Block], parent: Option<&str>) {
+    pub fn apply(&self, id: String) -> crate::Page {
+        fn reid(blocks: &mut [crate::Block], parent: Option<&str>) {
             for block in blocks {
                 let new_id = format!("blk-{}", uuid::Uuid::new_v4());
                 block.id = new_id.clone();

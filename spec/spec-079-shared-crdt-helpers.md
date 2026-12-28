@@ -19,7 +19,7 @@ Scope:
 
 - `src/crdt_text.rs` with `block_text_name`, `collect_block_texts`,
   `collect_text_snapshots` and `project_blocks`;
-- `walk_blocks` / `walk_blocks_mut` in `src/model/block.rs`;
+- `walk_blocks` / `walk_blocks_mut` in `crates/ion-model/src/block.rs`;
 - `count_blocks` uses the walker;
 - server and UI CRDT sessions use the shared helpers;
 - existing CRDT tests remain green.

@@ -54,7 +54,7 @@ Current code seams:
 | Sidebar render and customize rows | `src/ui/render/sidebar.rs` |
 | Sidebar menus | `src/ui/dialogs/menus.rs` (`render_sidebar_menu`) |
 | Commands and app state | `src/ui/commands.rs`, `src/ui/app.rs`, `src/ui/view.rs` |
-| Settings model | `src/model/settings.rs` |
+| Settings model | `crates/ion-model/src/settings.rs` |
 | Persistence | `src/store.rs`, `src/store/sqlite.rs` |
 | Search helpers | `src/ui/settings_search.rs` |
 

@@ -33,7 +33,7 @@ compares stored block content while ignoring child rows.
 
 ## Implementation
 
-- `src/model/block.rs`: `Block::same_stored_payload` compares all serialized
+- `crates/ion-model/src/block.rs`: `Block::same_stored_payload` compares all serialized
   block fields except `children`, with a payload-identity fast path.
 - `src/store/postgres/workspace.rs`: full-scope COPY staging uses the
   content-aware check for the baseline lookup.

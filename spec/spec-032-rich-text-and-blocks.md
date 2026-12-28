@@ -49,7 +49,7 @@ Out of scope:
 - `docs/public-api-analysis.md` §6–7.
 
 Current code: `src/model.rs` `Block`, `BlockKind`; `src/ui/render/content.rs`;
-`src/ui/apply.rs`; `src/model/seed.rs`; `src/collab/export.rs`.
+`src/ui/apply.rs`; `crates/ion-model/src/seed.rs`; `src/collab/export.rs`.
 
 ## Acceptance criteria
 

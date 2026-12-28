@@ -1,0 +1,13 @@
+[package]
+name = "ion-model"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+base64 = "0.23.1"
+jiff = { version = "1.1.1", features = ["tzdb-bundle-always"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }

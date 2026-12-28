@@ -284,7 +284,7 @@ pub struct BlockColors {
 }
 
 impl BlockColors {
-    pub(crate) fn is_default(&self) -> bool {
+    pub fn is_default(&self) -> bool {
         self.foreground.is_none() && self.background.is_none()
     }
 }
@@ -428,14 +428,14 @@ impl Block {
     }
 }
 
-pub(crate) fn walk_blocks(blocks: &[Block], visit: &mut impl FnMut(&Block)) {
+pub fn walk_blocks(blocks: &[Block], visit: &mut impl FnMut(&Block)) {
     for block in blocks {
         visit(block);
         walk_blocks(&block.children, visit);
     }
 }
 
-pub(crate) fn walk_blocks_mut(blocks: &mut [Block], visit: &mut impl FnMut(&mut Block)) {
+pub fn walk_blocks_mut(blocks: &mut [Block], visit: &mut impl FnMut(&mut Block)) {
     for block in blocks {
         visit(block);
         walk_blocks_mut(&mut block.children, visit);

@@ -422,7 +422,7 @@ src/server/handlers/          auth, crdt, webhooks, comments/users/files,
 src/server/response.rs        Envelope, json/error helpers, v1 error mapping
 
 src/model.rs                  facade: declarations, re-exports, now_label/now_iso
-src/model/                    rich_text, block, property, database, view, file,
+crates/ion-model/src/                    rich_text, block, property, database, view, file,
                               comment, user, page, workspace
 src/ui/apply/                 workspace, pages, blocks, sharing, settings,
                               library, ai, tabs behind apply_commands

@@ -72,7 +72,7 @@ pub struct CommentDto {
     #[serde(default)]
     pub muted: bool,
     #[serde(default)]
-    pub reactions: Vec<crate::model::BlockReaction>,
+    pub reactions: Vec<crate::BlockReaction>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

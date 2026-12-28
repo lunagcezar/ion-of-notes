@@ -26,6 +26,13 @@ as a separate spec with migration, backup, rollback and recovery tests.
 
 ### Cargo workspace split
 
+**Resolved in part by spec 595 (2026-12-28):** the domain model now lives in
+the `crates/ion-model` workspace crate with a compiler-enforced dependency
+boundary and a stable `src/model.rs` facade. The remaining modules stay in the
+root crate and are extracted feature-by-feature only when independent
+versioning or a second bounded context requires it. The original decision is
+kept below as historical context.
+
 Keep the single-crate modular monolith while there is one bounded context and
 one deployable product graph. The dependency direction and module tree are
 enforced by architecture tests. Split only when independent versioning/build

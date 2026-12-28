@@ -31,7 +31,7 @@ Out of scope:
   For personal life / For school.
 - `screenshots/picture-44.png` … `picture-50.png`: template library surfaces.
 - `screenshots/picture-70.png`: General settings with a landing-page selector.
-- `src/model/settings.rs`, `src/ui/dialogs/settings_pages.rs`.
+- `crates/ion-model/src/settings.rs`, `src/ui/dialogs/settings_pages.rs`.
 
 ## Acceptance criteria
 

@@ -1,3 +1,7 @@
+[workspace]
+members = ["crates/ion-model"]
+resolver = "3"
+
 [package]
 name = "ion-of-notes"
 version = "0.1.0"
@@ -49,6 +53,7 @@ external = ["postgres", "redis"]
 native-tray = ["dep:tray-icon"]
 
 [dependencies]
+ion-model = { path = "crates/ion-model" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 spellbook = { version = "0.4.2", optional = true }

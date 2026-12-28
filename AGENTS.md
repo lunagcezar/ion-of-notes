@@ -236,38 +236,7 @@ src/
   collab/
     export.rs   Notion-style markdown/CSV export tree
     page_snapshot.rs   page history snapshot encoding/retention
-  model/
-    dto/
-      block.rs   parent/block DTOs
-      comment.rs   comment and attachment DTOs
-      database.rs   database DTOs
-      file.rs   file upload and attachment DTOs
-      page.rs   page DTOs
-      user.rs   user DTOs
-      view.rs   view DTOs
-    block.rs   block kinds, blocks and tree helpers
-    catalog.rs   workspace catalog and summaries
-    comment.rs   comments and display-name rules
-    database.rs   databases, data sources and rows
-    database_ops.rs   typed schema, row, cell, option and view editing operations
-    decimal.rs   exact fixed-point decimal values for numbers and formulas
-    diff.rs   page diff for change planning
-    dto.rs   v2 DTO facade
-    file.rs   file uploads and attachments
-    formula.rs   safe formula expression parser/evaluator and cycle detection
-    image_asset.rs   validated image assets and block media
-    index.rs   derived page/block lookup index
-    page.rs   pages, drafts and errors
-    property.rs   typed properties and values
-    rich_text.rs   rich text, mentions and equations
-    rollup.rs   relation rollup aggregation and cycle detection
-    search.rs   ranked search and excerpts
-    seed.rs   neutral demo workspace seed
-    settings.rs   workspace settings
-    text_edit.rs   character edit delta and comment-anchor rebasing
-    user.rs   people, users and bots
-    view.rs   views, filters, sorts and grouped queries
-    workspace.rs   workspace tree behavior and serialization
+  model.rs   facade re-exporting the ion-model workspace crate
   ops/
     error.rs   contextual operation phases, categories and errors
     workspace_bundle.rs   complete database+uploads backup bundle and restore
@@ -835,7 +804,10 @@ alternatives and references: `docs/adr-004-modularization-decision.md`.
   session extracted `ui/switcher.rs` (one shared search/new-tab window) and
   `ui/page_icon.rs` (page-icon feature) instead of a layer scaffold;
   `ui.rs` stays the facade.
-- **Defer multiple crates / a Cargo workspace** until there is a real need for
+- **Status update (2026-12-28):** `ion-model` is now a workspace crate
+  (`crates/ion-model`) behind the `src/model.rs` facade (spec 595). Keep the
+  remaining modules in the root crate and extract feature-by-feature; defer a
+  broader split until there is a real need for
   independent versioning (Rust Book ch. 14). When a second bounded context
   appears, migrate one feature at a time into `src/modules/<feature>/`
   following the `tcg-matchmaker` shape, keeping only the layers it needs.

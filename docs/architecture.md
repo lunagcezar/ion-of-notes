@@ -50,7 +50,7 @@ flowchart TD
 
 | Layer | Responsibility | Main modules |
 | ----- | -------------- | ------------ |
-| Domain | entities, invariants, pure rules | `model.rs`, `model/*`, `collab.rs`, `collab/export.rs` |
+| Domain | entities, invariants, pure rules | `model.rs` (re-exporting the `crates/ion-model` workspace crate), `collab.rs`, `collab/export.rs` |
 | Application | use cases, orchestration, contracts | `server/usecases/*`, `server/routes/*`, `client/`, `collab.rs` state methods |
 | Infrastructure | filesystem, HTTP, external AI service | `store.rs`, `server/http.rs`, `server/web/`, `remote/`, `ollama.rs` |
 | Presentation | window, commands, view state, rendering | `ui.rs`, `ui/*` (`desktop` feature) |
@@ -111,36 +111,7 @@ src/
     desktop_session.rs local profile, catalog ownership/publication, session
                      handles and remembered remote-session files
   lib.rs             crate facade and re-exports
-  model.rs           facade: declarations, re-exports and time helpers
-  model/
-    rich_text.rs     rich text, mentions, annotations and equations
-    block.rs         block kinds, blocks and tree helpers
-    dto.rs           v2 DTO facade
-    dto/
-      block.rs       ParentDto, BlockDto, BlockInput and conversions
-      comment.rs     CommentDto, CommentInput and attachment inputs
-      user.rs        people, users, bots and partial user refs
-      page.rs        PageSummary, PageDraft, SearchResult and page summary conversion
-      database.rs    databases, data sources, table rows and property inputs
-      view.rs        views, filters, sorts and grouped query results
-      file.rs        file objects, uploads and comment attachments
-      (model/page.rs, database.rs, view.rs, file.rs re-export these facades)
-    property.rs      typed properties, values and option/page refs
-    database.rs      databases, data sources, table rows
-    view.rs          views, filters, sorts and grouped queries
-    file.rs          file objects, uploads and attachments
-    comment.rs       page comments and the display-name rule
-    user.rs          people, users, bots and partial user refs
-    page.rs          pages, summaries, drafts and invariant errors
-    workspace.rs     workspace tree behavior and deserialization
-    catalog.rs       local workspace catalog (active selection + snapshots)
-    image_asset.rs   validated image assets and metadata
-    seed.rs          demo workspace
-    search.rs        ranked search
-    diff.rs          changed/added/removed/reordered pages
-    index.rs         derived page/children index
-    settings.rs      persisted workspace settings, sidebar layout/presets
-    text_edit.rs     character edit delta and comment-anchor rebasing
+  model.rs           facade re-exporting the ion-model workspace crate
   collab.rs          accounts, sharing, sync, versions, realtime DTOs
   collab/
     export.rs        markdown/CSV export tree
@@ -270,6 +241,35 @@ src/
     transition/      state, coordinator, presentation and recovery modules
     crdt.rs          client Yrs session, local diff and awareness
 ```
+Workspace crates live beside the root package:
+
+```text
+crates/
+  ion-model/            domain-only crate (serde/uuid/jiff/base64; no UI, store, server or async runtime)
+    Cargo.toml
+    src/
+      lib.rs            facade and time helpers (re-exported by src/model.rs)
+      block.rs          copy-on-write blocks, kinds and tree helpers
+      page.rs           pages, drafts, covers and workspace errors
+      workspace.rs      workspace tree, search cache, databases and formula recomputation
+      property.rs       typed properties, values and option/page references
+      rich_text.rs      rich text, mentions, annotations and equations
+      database.rs       database/data-source DTOs and table rows
+      database_ops.rs   typed schema, row, cell, option, view and relation operations
+      decimal.rs        exact fixed-point decimal arithmetic
+      formula.rs        safe formula parser/evaluator
+      rollup.rs         relation rollup aggregation and cycle detection
+      view.rs           saved views, filters, sorts and grouped queries
+      dto/              v2 DTO wire shapes
+      collab.rs/catalog.rs/comment.rs/diff.rs/file.rs/image_asset.rs/index.rs/seed.rs/settings.rs/text_edit.rs/user.rs
+```
+
+`src/model.rs` is a thin facade (`pub use ion_model::*;`) so the rest of the
+crate and external tests keep one stable import surface while the compiler
+enforces that the domain has no infrastructure dependencies. Other modules are
+extracted incrementally only when independent versioning or a second bounded
+context justifies it.
+
 
 Deployment files live at the repository root: `Dockerfile` (multi-stage,
 server-only build), `compose.yml` (development stack), `compose.prod.yml`
@@ -492,9 +492,9 @@ Adapters implement the ports; the composition root wires them.
 
 | Change | Start here |
 | ------ | ---------- |
-| New page/block field | `src/model/page.rs` or `src/model/block.rs` + `docs/data-model.md` + migration test |
-| New pure rule | `src/model/*` or `src/collab.rs` + `tests/model.rs`/`tests/collab.rs` |
-| New server route/DTO | DTO in `src/model/*`, route in `src/server/routes/v2.rs`, handler in `src/server/handlers/`, policy row in `src/server/routes/policy.rs`, client in `src/client/mod.rs` |
+| New page/block field | `crates/ion-model/src/page.rs` or `crates/ion-model/src/block.rs` + `docs/data-model.md` + migration test |
+| New pure rule | `crates/ion-model/src/*` or `src/collab.rs` + `tests/model.rs`/`tests/collab.rs` |
+| New server route/DTO | DTO in `crates/ion-model/src/*`, route in `src/server/routes/v2.rs`, handler in `src/server/handlers/`, policy row in `src/server/routes/policy.rs`, client in `src/client/mod.rs` |
 | New persistence backend | implement `WorkspaceStore`/`CollabStore`, wire in `src/app.rs` |
 | New UI surface | `ui/commands.rs` + `ui/view.rs` + `ui/apply/<family>.rs` + `ui/render/*` or `ui/dialogs/*` |
 | New translation | `locales/*.yml` + `i18n::t("key")` + `tests/i18n.rs` |

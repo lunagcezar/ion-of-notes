@@ -105,7 +105,7 @@ flowchart LR
 
 | Concern | Location | Test file |
 | ------- | -------- | --------- |
-| Entity/field/invariant | `src/model/*` (facade in `src/model.rs`) | `tests/model.rs` |
+| Entity/field/invariant | `crates/ion-model/src/*` (facade in `src/model.rs`) | `tests/model.rs` |
 | Collaboration DTO/state | `src/collab.rs` | `tests/collab.rs` |
 | Export | `src/collab/export.rs` | `tests/collab.rs` |
 | Use case | `src/server/usecases/*` | `tests/server.rs` |
@@ -125,7 +125,7 @@ flowchart LR
 
 ### 6.1 Domain field or rule
 
-1. Add the field to the entity in the matching `src/model/*` module with a
+1. Add the field to the entity in the matching `crates/ion-model/src/*` module with a
    serde default for backward compatibility.
 2. Update `Workspace` equality/diff if the field affects persistence.
 3. Add a test in `tests/model.rs` for defaults, round-trip and behavior.
@@ -135,7 +135,7 @@ flowchart LR
 
 ### 6.2 Server route / DTO
 
-1. Add the DTO in `src/collab.rs` or the matching `src/model/*` module (serde,
+1. Add the DTO in `src/collab.rs` or the matching `crates/ion-model/src/*` module (serde,
    no egui/socket/file types).
 2. Add the rule to `src/server/usecases/`, then adapt it in
    `src/server/routes/v1.rs` and `src/server/handlers/shared.rs`; register the
@@ -175,7 +175,7 @@ flowchart LR
 
 1. Read `docs/public-api-analysis.md` and the relevant spec (030–038).
 2. Add v2 DTOs behind the existing ports; do not change v1 routes.
-3. Put pure logic in a new `src/model/*` or `src/server/*` module, not in a
+3. Put pure logic in a new `crates/ion-model/src/*` or `src/server/*` module, not in a
    render function.
 4. Add contract tests before implementation; v2 errors use stable codes.
 5. Keep the clean-room rule: public docs only, no captures.

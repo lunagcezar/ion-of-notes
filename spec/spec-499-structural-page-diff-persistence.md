@@ -49,12 +49,12 @@ number of changed pages.
 
 ## Design and implementation
 
-- `src/model/page.rs`: added `Page::ptr_eq` for snapshot-handle identity.
-- `src/model/diff.rs`: added public `WorkspaceChanges { changed_pages,
+- `crates/ion-model/src/page.rs`: added `Page::ptr_eq` for snapshot-handle identity.
+- `crates/ion-model/src/diff.rs`: added public `WorkspaceChanges { changed_pages,
   removed_pages }` and `Workspace::changes_since`. Uses a map of baseline page
   ids to `(index, &Page)`, compares index equality plus `ptr_eq`, and computes
   removed ids by membership. Re-exported via `model.rs`/`lib.rs`.
-- `src/model/workspace.rs`: `remove_subpage_markers`, `trash_page`,
+- `crates/ion-model/src/workspace.rs`: `remove_subpage_markers`, `trash_page`,
   `restore_page` and `normalize_subpage_lists` first identify immutable
   affected indices/conditions, then mutate only those pages so baseline-shared
   `Arc`s remain pointer-identical for unaffected pages.

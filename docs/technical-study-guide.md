@@ -65,9 +65,9 @@ idea to understand first.
 `Page` and `Block` are cheap to clone because their serialized payloads live
 inside `Arc`:
 
-- [`src/model/page.rs`](../src/model/page.rs) — `Page(Arc<PageData>)` with
+- [`crates/ion-model/src/page.rs`](../crates/ion-model/src/page.rs) — `Page(Arc<PageData>)` with
   `Deref`/`DerefMut`; mutation uses `Arc::make_mut`.
-- [`src/model/block.rs`](../src/model/block.rs) — `Block(Arc<BlockData>)`
+- [`crates/ion-model/src/block.rs`](../crates/ion-model/src/block.rs) — `Block(Arc<BlockData>)`
   with shared immutable block payloads.
 - [`spec/spec-268-incremental-block-snapshots.md`](../spec/spec-268-incremental-block-snapshots.md)
   and [`spec/spec-246-copy-on-write-persistence-snapshots.md`](../spec/spec-246-copy-on-write-persistence-snapshots.md)
@@ -586,7 +586,7 @@ undo history, comment anchors and concurrent remote updates.
 
 ### Mechanism
 
-- **Blocks:** [`src/model/block.rs`](../src/model/block.rs) defines `Block` as
+- **Blocks:** [`crates/ion-model/src/block.rs`](../crates/ion-model/src/block.rs) defines `Block` as
   copy-on-write `Arc` data with `BlockKind`s (paragraph, heading, lists,
   todo, quote, callout, code, divider, table, toggle, child page, column
   list/column, unsupported). Rich text lives in `rich_text.rs`.
@@ -598,7 +598,7 @@ undo history, comment anchors and concurrent remote updates.
   smaller page/block captures for text bursts, coalescing typing bursts to
   avoid cloning the workspace on every key.
 - **Comment anchoring:** `CommentAnchor` stores block id and character
-  offsets/ranges. `src/model/text_edit.rs` derives the smallest `TextEdit`
+  offsets/ranges. `crates/ion-model/src/text_edit.rs` derives the smallest `TextEdit`
   (`at`, `delete`, `insert`) between old/new text and rebases comment ranges:
   insertion exactly at range start belongs to the range; insertion at range end
   stays outside; covering replacement moves the range to inserted text.
@@ -612,7 +612,7 @@ undo history, comment anchors and concurrent remote updates.
 
 ### Where to read
 
-- [`src/model/text_edit.rs`](../src/model/text_edit.rs) and
+- [`crates/ion-model/src/text_edit.rs`](../crates/ion-model/src/text_edit.rs) and
   [`tests/comments.rs`](../tests/comments.rs), especially
   `page_and_block_text_edits_rebase_comment_anchors_on_the_server` and
   `comment_anchor_is_validated_against_the_block_text`.
@@ -1504,7 +1504,7 @@ Compare specs 559-566.
 | How does WebSocket/reconnect work? | [`src/server/realtime.rs`](../src/server/realtime.rs), [`src/remote/realtime.rs`](../src/remote/realtime.rs), [`tests/realtime.rs`](../tests/realtime.rs) |
 | How does the desktop render and handle input? | [`src/ui/app.rs`](../src/ui/app.rs), [`src/ui/render/`](../src/ui/render.rs), [`src/ui/apply/`](../src/ui/apply.rs) |
 | How are recovery/transitions modeled? | [`src/ui/transition/`](../src/ui/transition/mod.rs), [`tests/ui.rs`](../tests/ui.rs) |
-| How are anchors/comments rebased? | [`src/model/text_edit.rs`](../src/model/text_edit.rs), [`tests/comments.rs`](../tests/comments.rs) |
+| How are anchors/comments rebased? | [`crates/ion-model/src/text_edit.rs`](../crates/ion-model/src/text_edit.rs), [`tests/comments.rs`](../tests/comments.rs) |
 | How is history stored and persisted? | [`src/collab/page_snapshot.rs`](../src/collab/page_snapshot.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [`docs/performance-roadmap.md`](performance-roadmap.md) |
 | How is the process documented and reviewed? | [`AGENTS.md`](../AGENTS.md), [`spec/README.md`](../spec/README.md), [`docs/review-response.md`](review-response.md) |
 

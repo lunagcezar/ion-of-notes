@@ -26,8 +26,8 @@ the project documentation, what was adopted, and what was stale or wrong.
 | Getting Started and CLI | `README.md`, `src/cli.rs` | The feature-flag/binary matrix (desktop vs server-only) is worth stating explicitly. |
 | Architecture and Layering | `docs/architecture.md`, `AGENTS.md` | Add a ports/adapters table and the composition-root responsibilities. |
 | Spec-Driven Development | `AGENTS.md`, `spec/README.md`, `docs/testing.md` | SDD/TDD and changelog traceability match the repository rules. |
-| Domain Model; Entities; DTOs | `docs/data-model.md`, `src/model/*` | The entity grouping matches; no correction needed. |
-| Search and Indexing | `src/model/search.rs`, `src/model/index.rs` | The incremental search cache and verified block→page index are correct. |
+| Domain Model; Entities; DTOs | `docs/data-model.md`, `crates/ion-model/src/*` | The entity grouping matches; no correction needed. |
+| Search and Indexing | `crates/ion-model/src/search.rs`, `crates/ion-model/src/index.rs` | The incremental search cache and verified block→page index are correct. |
 | Request Pipeline and Routing | `src/server/routes/*`, `docs/api-contract.md` | The pipeline stage order (version → auth → limits → capability → authorization) is correct. |
 | API v2 Handlers and Use Cases | `src/server/handlers/*`, `src/server/usecases/*` | The per-family handler/use-case split is accurate. |
 | HTTP/WebSocket Web Adapter | `src/server/web/*` | Add the browser UI and its headers to the adapter description. |

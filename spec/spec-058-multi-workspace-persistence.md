@@ -51,7 +51,7 @@ Current code seams:
 
 | Area | Code |
 | ---- | ---- |
-| Domain workspace | `src/model/workspace.rs`, `src/model/settings.rs` |
+| Domain workspace | `crates/ion-model/src/workspace.rs`, `crates/ion-model/src/settings.rs` |
 | Store ports | `src/store.rs` (`WorkspaceStore`, `CollabStore`) |
 | SQLite adapter | `src/store/sqlite.rs` |
 | Server state and routes | `src/server.rs`, `src/server/routes.rs`, `src/server/routes/v2.rs` |

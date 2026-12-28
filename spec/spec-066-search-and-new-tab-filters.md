@@ -34,7 +34,7 @@ Current seams:
 | Shared switcher | `src/ui/switcher.rs` |
 | Search/new-tab rows | `src/ui/dialogs/search_window.rs` |
 | Search commands/state | `src/ui/commands.rs`, `src/ui/apply/navigation.rs` |
-| Page model | `src/model/page.rs` |
+| Page model | `crates/ion-model/src/page.rs` |
 
 ## Data model
 

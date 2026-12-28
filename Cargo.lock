@@ -2760,6 +2760,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ion-model"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "jiff",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "ion-of-notes"
 version = "0.1.0"
 dependencies = [
@@ -2779,6 +2790,7 @@ dependencies = [
  "html2text",
  "image",
  "image-webp",
+ "ion-model",
  "jiff",
  "keyring",
  "lopdf",

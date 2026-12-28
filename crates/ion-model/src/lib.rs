@@ -1,0 +1,108 @@
+//! Pure workspace data model. No I/O, no UI types.
+//!
+//! `Workspace` owns an ordered set of `Page`s. Pages form a tree through
+//! `parent`, hold editable `Block`s, and may carry inline `TableRow`s for a
+//! simple database view.
+//!
+//! This root file is a facade: one module per domain group, re-exported here so
+//! `crate::*` and the integration tests keep one stable surface.
+
+use jiff::{Timestamp, tz::Offset};
+
+mod block;
+mod catalog;
+mod comment;
+mod database;
+mod database_ops;
+mod decimal;
+mod diff;
+mod dto;
+mod file;
+mod formula;
+mod image_asset;
+mod index;
+mod page;
+mod property;
+mod rich_text;
+mod rollup;
+mod search;
+mod seed;
+mod settings;
+mod text_edit;
+mod user;
+mod view;
+mod workspace;
+
+pub use block::{Block, BlockColors, BlockKind, BlockReaction};
+pub use block::{walk_blocks, walk_blocks_mut};
+pub use catalog::{WorkspaceCatalog, WorkspaceSummary};
+pub use comment::{Comment, CommentDisplayName};
+pub use database::{
+    DataSource, DataSourceInput, DataSourceRef, Database, DatabaseInput, PagePropertiesInput,
+    TableRow,
+};
+pub use decimal::Decimal;
+pub use diff::{PageDiff, WorkspaceChanges};
+pub use dto::{
+    AttachmentInput, BlockChildrenRequest, BlockDto, BlockInput, CommentAnchor,
+    CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, CommentReactionToggle,
+    CommentStateInput, ParentDto,
+};
+pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
+pub use formula::{
+    FormulaError, evaluate as evaluate_formula, evaluate_property as evaluate_formula_property,
+};
+pub use image_asset::{ImageAsset, ImageAssetKind, ImageBlock, ImageCrop};
+pub use page::{
+    CoverDesign, CoverGradient, Page, PageAppearance, PageDraft, PageFont, PageSummary,
+    SearchResult, WorkspaceError,
+};
+pub use property::{
+    DateValue, FileRef, FormulaResult, OptionRef, PageProperty, PageRef, Property, PropertyConfig,
+    PropertyType, PropertyValue, RollupResult, SelectOption, StatusGroup,
+};
+pub use rich_text::{Annotations, Equation, Mention, RichText, TextContent, TextLink};
+pub use rollup::rollup_result_text;
+pub use settings::{
+    CustomTemplate, NumberFormat, ShortcutOpen, SidebarLayout, SidebarPreset, SidebarSection,
+    SidebarSectionSource, SidebarShortcut, SidebarTab, TimeFormat, WorkspaceGroup,
+    WorkspaceSettings, normalize_email_domain,
+};
+pub use text_edit::{
+    TextEdit, rebase_comment_anchor, rebase_comments_between_pages, rebase_comments_for_block,
+};
+pub use user::{Bot, BotOwner, Person, ProfileAvatar, UserDto, UserRef, UserType, WorkspaceLimits};
+pub use view::{
+    Filter, Sort, SortDirection, View, ViewConfig, ViewGroup, ViewInput, ViewQueryInput,
+    ViewQueryResult, ViewType,
+};
+pub use workspace::Workspace;
+
+/// A short, human-friendly timestamp used for display only.
+pub fn now_label() -> String {
+    Timestamp::now().strftime("%b %d, %Y %H:%M").to_string()
+}
+
+/// An ISO-8601 timestamp for the v2 API.
+pub fn now_iso() -> String {
+    format_timestamp_rfc3339(Timestamp::now())
+}
+
+/// Preserve the UTC offset and fractional precision used by existing records.
+pub fn format_timestamp_rfc3339(timestamp: Timestamp) -> String {
+    let nanos = timestamp.subsec_nanosecond();
+    let precision = if nanos == 0 {
+        0
+    } else if nanos % 1_000_000 == 0 {
+        3
+    } else if nanos % 1_000 == 0 {
+        6
+    } else {
+        9
+    };
+    format!(
+        "{:.*}",
+        precision,
+        timestamp.display_with_offset(Offset::UTC)
+    )
+}

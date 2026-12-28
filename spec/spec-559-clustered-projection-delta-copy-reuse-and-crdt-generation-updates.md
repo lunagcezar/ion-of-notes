@@ -67,7 +67,7 @@ Close the three remaining live performance residuals from R15/R16:
 
 Store types and PostgreSQL adapters: `src/store.rs`,
 `src/store/postgres/{snapshots,workspace,cluster_documents}.rs`,
-`src/model/block.rs`. Server marker/delta logic:
+`crates/ion-model/src/block.rs`. Server marker/delta logic:
 `src/server/{cluster.rs,persistence.rs,server.rs}`. CRDT state:
 `src/server/crdt.rs`. Benchmark instrumentation: `tests/postgres_perf.rs`.
 

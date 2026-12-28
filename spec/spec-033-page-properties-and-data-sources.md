@@ -52,7 +52,7 @@ Out of scope:
 - `docs/public-api-analysis.md` §8–9.
 
 Current code: `src/model.rs` `TableRow`, `Page.rows`; `src/ui/render/database.rs`;
-`src/model/seed.rs`; `src/collab/export.rs`.
+`crates/ion-model/src/seed.rs`; `src/collab/export.rs`.
 
 ## Acceptance criteria
 

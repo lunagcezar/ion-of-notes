@@ -27,8 +27,8 @@ the external JSON/API contract unchanged. One family per commit/slice.
   `model/dto/` with their conversions; page/database/view/file/user DTOs
   remain in their domain modules. Move the next family when its wire shape
   changes."
-- `src/model/dto/block.rs` and `src/model/dto/comment.rs` show the existing
-  pattern; `src/model/page.rs`, `database.rs`, `view.rs`, `file.rs`, `user.rs`
+- `crates/ion-model/src/dto/block.rs` and `crates/ion-model/src/dto/comment.rs` show the existing
+  pattern; `crates/ion-model/src/page.rs`, `database.rs`, `view.rs`, `file.rs`, `user.rs`
   hold current shapes; `docs/data-model.md` and `docs/api-contract.md` define
   wire contracts.
 - `tests/model.rs`, `tests/contract.rs`, `tests/web.rs`, `tests/pages.rs` (or

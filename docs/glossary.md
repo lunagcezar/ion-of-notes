@@ -49,7 +49,7 @@ definition.
 | **Read snapshot** | The immutable state a read path uses; a write publishes a new one instead of mutating a shared document. | `spec-150`, `spec-151` |
 | **Single-use ticket** | Short-lived WebSocket credential (`?ticket=`) exchanged from a bearer session; removed on first use. | `spec-148` |
 | **Session cache** | 30 s, 1024-entry cache of resolved bearer sessions, invalidated on logout/revocation. | `spec-145` |
-| **Block index** | Derived `block_id -> page_id` map with a verified scan fallback. | `src/model/index.rs` |
+| **Block index** | Derived `block_id -> page_id` map with a verified scan fallback. | `crates/ion-model/src/index.rs` |
 | **Fenwick height index** | Binary-indexed tree of block heights for logarithmic visible-window lookup. | `src/ui/render/content/heights.rs` |
 | **PageWindow** | Offset/limit slice of view or data-source rows materialized for one request. | `src/server/pagination.rs` |
 | **DeepWiki review** | External wiki reading used as an independent architectural cross-check; reconciled in `docs/wiki-findings.md`. | `docs/wiki-findings.md` |
@@ -73,21 +73,21 @@ definition.
 
 | Term | Meaning | Where |
 | ---- | ------- | ----- |
-| **Workspace** | The whole document: name, settings, pages, version. | `src/model/workspace.rs` |
-| **Page** | A titled node with an icon, optional parent, blocks, optional table rows, flags and comments. | `src/model/page.rs` |
-| **Block** | One editable unit of page content (paragraph, heading, list, to-do, quote, callout, code, divider). | `src/model/block.rs` |
-| **BlockKind** | The enum of block variants. | `src/model/block.rs` |
-| **TableRow** | One row of the inline database (name, status, assignee, due). | `src/model/database.rs` |
-| **Comment** | A page-level discussion message. | `src/model/comment.rs` |
-| **WorkspaceSettings** | Persisted workspace-level preferences (icon, landing page, domains, toggles). | `src/model/settings.rs` |
-| **PageDraft** | The create-page request body (`title`, `icon`, `parent`). | `src/model/page.rs` |
-| **PageSummary** | The sidebar/list view of a page. | `src/model/page.rs` |
-| **PageDiff** | Pure difference between two workspaces: changed, added, removed, reordered, settings changed. | `src/model/diff.rs` |
-| **WorkspaceIndex** | Derived id/parent lookup structure; skipped by serde and rebuilt on mutation. | `src/model/index.rs` |
-| **Seed** | The neutral demo workspace created on first start. | `src/model/seed.rs` |
-| **Archive** | A page flag that hides a page from normal views while keeping it in the Library Archive view. | `src/model/page.rs` |
-| **Lock** | A page flag that disables editing. | `src/model/page.rs` |
-| **Offline** | A page flag that marks a page for the offline list. | `src/model/page.rs` |
+| **Workspace** | The whole document: name, settings, pages, version. | `crates/ion-model/src/workspace.rs` |
+| **Page** | A titled node with an icon, optional parent, blocks, optional table rows, flags and comments. | `crates/ion-model/src/page.rs` |
+| **Block** | One editable unit of page content (paragraph, heading, list, to-do, quote, callout, code, divider). | `crates/ion-model/src/block.rs` |
+| **BlockKind** | The enum of block variants. | `crates/ion-model/src/block.rs` |
+| **TableRow** | One row of the inline database (name, status, assignee, due). | `crates/ion-model/src/database.rs` |
+| **Comment** | A page-level discussion message. | `crates/ion-model/src/comment.rs` |
+| **WorkspaceSettings** | Persisted workspace-level preferences (icon, landing page, domains, toggles). | `crates/ion-model/src/settings.rs` |
+| **PageDraft** | The create-page request body (`title`, `icon`, `parent`). | `crates/ion-model/src/page.rs` |
+| **PageSummary** | The sidebar/list view of a page. | `crates/ion-model/src/page.rs` |
+| **PageDiff** | Pure difference between two workspaces: changed, added, removed, reordered, settings changed. | `crates/ion-model/src/diff.rs` |
+| **WorkspaceIndex** | Derived id/parent lookup structure; skipped by serde and rebuilt on mutation. | `crates/ion-model/src/index.rs` |
+| **Seed** | The neutral demo workspace created on first start. | `crates/ion-model/src/seed.rs` |
+| **Archive** | A page flag that hides a page from normal views while keeping it in the Library Archive view. | `crates/ion-model/src/page.rs` |
+| **Lock** | A page flag that disables editing. | `crates/ion-model/src/page.rs` |
+| **Offline** | A page flag that marks a page for the offline list. | `crates/ion-model/src/page.rs` |
 
 ## 4. Collaboration
 

@@ -137,7 +137,7 @@ impl Workspace {
 
     /// Rebuild a workspace from the normalized SQLite parts (spec-114).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn from_stored_parts(
+    pub fn from_stored_parts(
         name: String,
         pages: Vec<Page>,
         version: u64,

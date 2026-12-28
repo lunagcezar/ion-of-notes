@@ -596,6 +596,11 @@ capabilities) is implemented; the rest are planned.
   after creating byte-preserving `.pre-sqlite.bak` backups; failures remove a
   newly created database and preserve the originals (implemented in
   `spec-594`).
+- FR-168: The domain model is an independent workspace crate (`ion-model`)
+  with infrastructure/UI dependencies excluded by compilation and an
+  architecture test, while `ion_of_notes::model` remains a stable re-export
+  facade for the root crate and integration tests (implemented in
+  `spec-595`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

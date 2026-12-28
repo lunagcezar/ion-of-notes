@@ -60,7 +60,7 @@ Out of scope:
 
 ## Design
 
-- `model::PageDiff` (in `src/model/diff.rs`):
+- `model::PageDiff` (in `crates/ion-model/src/diff.rs`):
   - `changed: Vec<String>`, `added`, `removed`, `reordered: bool`;
   - `is_empty()` and `requires_full_replace()`.
 - `ui::edit_queue`:

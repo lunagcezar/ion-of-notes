@@ -43,7 +43,7 @@ Current code seams:
 | ---- | ---- |
 | Settings dialog and rail | `src/ui/dialogs/settings.rs` |
 | Preferences rows | `src/ui/dialogs/settings_pages/preferences.rs` |
-| Settings model | `src/model/settings.rs` |
+| Settings model | `crates/ion-model/src/settings.rs` |
 | Library and version dates | `src/ui/render/library.rs`, `src/ui/dialogs/page_actions.rs` |
 | Offline dates and comments | `src/ui/dialogs/settings_pages/offline.rs`, `src/ui/render/content/page.rs` |
 | Settings search | `src/ui/settings_search.rs` |
