@@ -8,7 +8,7 @@ services:
   ion-of-notes:
     build:
       context: .
-    image: ion-of-notes-server:local
+    image: ${ION_OF_NOTES_IMAGE:-ion-of-notes-server:local}
     restart: unless-stopped
     init: true
     ports:

@@ -524,7 +524,7 @@ and the desktop reconciles from the server snapshot if the local view diverges.
 | `ION_OF_NOTES_VAPID_KEY_FILE`         | unset                               | Owner-readable Base64URL VAPID private key; enables browser Web Push                                    |
 | `ION_OF_NOTES_VAPID_SUBJECT`          | unset                               | Operator contact (for example `mailto:admin@example.com`) for Web Push                                   |
 | `ION_OF_NOTES_DOMAIN`                 | unset                               | Public hostname for `compose.prod.yml` / Caddy                                                           |
-| `ION_OF_NOTES_IMAGE`                  | `ion-of-notes-server:local`         | Image used by `compose.prod.yml`                                                                         |
+| `ION_OF_NOTES_IMAGE`                  | `ion-of-notes-server:local`         | Image used by `compose.yml` and `compose.prod.yml` (for example a pinned `ghcr.io/...` release)            |
 | `ION_OF_NOTES_CADDYFILE`              | `./deploy/Caddyfile`                | Caddyfile mounted by `compose.prod.yml`                                                                  |
 | `ION_OF_NOTES_BACKUP_RETENTION_DAYS`  | `7`                                 | Backup archive retention for the `backup` profile                                                        |
 | `OLLAMA_HOST`                         | `127.0.0.1:11434`                   | Ollama service host and port                                                                             |
@@ -624,9 +624,13 @@ uses `.gitlab-ci.yml` on a pinned Linux Rust image and runs the same
 `scripts/quality.ps1` gate. On `v*` tags, `.github/workflows/release.yml`
 builds Linux server and Windows desktop/server assets only after Linux and
 Windows assurance jobs (server contracts, Unix session permissions, Windows
-session ACL, desktop recovery/UI and a release-server restart smoke) and
-publishes `SHA256SUMS`. Actions and base images are pinned; Renovate proposes
-dependency updates.
+session ACL, desktop recovery/UI and a release-server restart smoke),
+publishes `SHA256SUMS`, and pushes multi-architecture
+(`linux/amd64`, `linux/arm64`) server images to GHCR with provenance and SBOM
+attestations. Use `ION_OF_NOTES_IMAGE=ghcr.io/<owner>/ion-of-notes:v0.1.0`
+with `docker compose pull && docker compose up -d --no-build`; the deployment
+guide documents the local release fallback when GitHub Actions is unavailable.
+Actions and base images are pinned; Renovate proposes dependency updates.
 
 ## Project layout
 

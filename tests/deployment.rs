@@ -83,6 +83,26 @@ fn docker_recovery_rehearses_complete_bundles_before_release() {
 }
 
 #[test]
+fn release_publishes_multi_arch_container_image_to_ghcr() {
+    let release = read(".github/workflows/release.yml");
+    assert!(
+        release.contains("packages: write"),
+        "release workflow must be allowed to publish container packages"
+    );
+    assert!(release.contains("ghcr.io"));
+    assert!(release.contains("docker/login-action"));
+    assert!(release.contains("docker/setup-qemu-action"));
+    assert!(release.contains("docker/build-push-action"));
+    assert!(release.contains("linux/amd64,linux/arm64"));
+    assert!(release.contains("provenance: true") || release.contains("provenance=true"));
+    assert!(release.contains("sbom: true") || release.contains("sbom=true"));
+    let deployment = read("docs/deployment.md");
+    assert!(deployment.contains("ghcr.io/"));
+    let production = read(".env.prod.example");
+    assert!(production.contains("ion-of-notes"));
+}
+
+#[test]
 fn development_compose_keeps_the_hardening_and_data_volume() {
     let compose = read("compose.yml");
     assert!(compose.contains("read_only: true"));

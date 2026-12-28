@@ -40,6 +40,39 @@ loopback. Do not publish port 8787 directly to the internet.
 
 ## 2. Quick start
 
+### 2.0 Prebuilt container image (GHCR)
+
+Tagged releases publish a multi-architecture server image to GitHub Container
+Registry for `linux/amd64` and `linux/arm64`, with OCI provenance and SBOM
+attestations. Pin the release tag or digest instead of tracking `latest`:
+
+```sh
+cp secrets/owner_password.txt.example secrets/owner_password.txt
+# edit secrets/owner_password.txt and set a strong password
+export ION_OF_NOTES_IMAGE="ghcr.io/<owner>/ion-of-notes:v0.1.0"
+docker compose pull
+docker compose up -d --no-build
+curl http://127.0.0.1:8787/health
+curl http://127.0.0.1:8787/ready
+```
+
+For the production Caddy stack, put the same `ION_OF_NOTES_IMAGE` value in
+`.env.prod` and run `docker compose -f compose.prod.yml --env-file .env.prod up -d --no-build`.
+If GitHub Actions is unavailable, generate the release locally after
+`sh scripts/quality.sh` and the Docker smoke tests:
+
+```sh
+docker buildx build --platform linux/amd64,linux/arm64 \
+  -t ghcr.io/<owner>/ion-of-notes:v0.1.0 --push .
+gh release create v0.1.0 --generate-notes
+```
+
+The existing release workflow records the pushed image digest in its run
+summary. A local build should also attach `SHA256SUMS` and the platform
+archives from `.github/workflows/release.yml`.
+
+### 2.1 Build locally
+
 ```sh
 cp secrets/owner_password.txt.example secrets/owner_password.txt
 # edit secrets/owner_password.txt and set a strong password
@@ -80,7 +113,7 @@ ION_OF_NOTES_PORT=8787
 
 Only do this behind a firewall or a TLS proxy.
 
-### 2.1 Production Compose with Caddy
+### 2.2 Production Compose with Caddy
 
 ```sh
 cp .env.prod.example .env.prod
