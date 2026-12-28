@@ -2,7 +2,7 @@
 //! calendar and list rendering (specs 578-580).
 
 use crate::model::{
-    DataSource, DateValue, OptionRef, Page, PageRef, Property, PropertyConfig, PropertyType,
+    DataSource, DateValue, Decimal, OptionRef, Page, PageRef, Property, PropertyConfig, PropertyType,
     PropertyValue, RichText, View, ViewConfig, ViewGroup, ViewType, Workspace,
 };
 use std::collections::HashMap;
@@ -198,7 +198,7 @@ fn text_value(kind: PropertyType, text: String) -> PropertyValue {
         PropertyType::Number => PropertyValue::Number(if text.trim().is_empty() {
             None
         } else {
-            text.trim().parse::<i64>().ok()
+            Decimal::parse(text.trim())
         }),
         PropertyType::Date => PropertyValue::Date(if text.trim().is_empty() {
             None

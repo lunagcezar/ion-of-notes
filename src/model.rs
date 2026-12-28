@@ -14,6 +14,7 @@ mod catalog;
 mod comment;
 mod database;
 mod database_ops;
+mod decimal;
 mod diff;
 mod dto;
 mod file;
@@ -38,6 +39,7 @@ pub use database::{
     DataSource, DataSourceInput, DataSourceRef, Database, DatabaseInput, PagePropertiesInput,
     TableRow,
 };
+pub use decimal::Decimal;
 pub use diff::{PageDiff, WorkspaceChanges};
 pub use dto::{
     AttachmentInput, BlockChildrenRequest, BlockDto, BlockInput, CommentAnchor,

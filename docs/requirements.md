@@ -533,6 +533,9 @@ capabilities) is implemented; the rest are planned.
   owning page's typed database; legacy `TableRow` data migrates idempotently
   into typed property values and survives a JSON/SQLite round-trip
   (implemented in `spec-577`).
+- FR-154: Number properties, formula/rollup results, numeric filters and sorts
+  use exact decimals with up to nine fractional digits; JSON numbers with a
+  fractional part round-trip without truncation (implemented in `spec-581`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

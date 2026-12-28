@@ -368,7 +368,7 @@ erDiagram
 | `RichText` | `type`, text/mention/equation, `annotations`, `plain_text`, `href` | 032 |
 | `Block` | `object`, `id`, `parent`, timestamps, users, `in_trash`, `has_children`, typed payload | 032 |
 | `Property` | `id`, `name`, `type`, type-specific config | 033 |
-| `PropertyValue` | typed value (title, rich_text, number, select, status, date, relation, formula, …) | 033 |
+| `PropertyValue` | typed value (title, rich_text, exact decimal number, select, status, date, relation, formula, …) | 033, 581 |
 | `DataSource` | `id`, `title`, `properties`, `parent`, `database_parent` | 033 |
 | `Database` | `id`, `title`, `data_sources`, `parent`, `is_inline` | 033 |
 | `View` | `id`, `data_source_id`, `name`, `type`, `filter`, `sorts`, `configuration` | 034 |

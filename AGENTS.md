@@ -250,6 +250,7 @@ src/
     comment.rs   comments and display-name rules
     database.rs   databases, data sources and rows
     database_ops.rs   typed schema, row, cell, option and view editing operations
+    decimal.rs   exact fixed-point decimal values for numbers and formulas
     diff.rs   page diff for change planning
     dto.rs   v2 DTO facade
     file.rs   file uploads and attachments

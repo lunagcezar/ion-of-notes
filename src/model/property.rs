@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::database::DataSource;
+use super::decimal::Decimal;
 use super::page::Page;
 use super::rich_text::RichText;
 use super::user::UserRef;
@@ -197,7 +198,7 @@ pub struct FileRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FormulaResult {
     String(Option<String>),
-    Number(Option<i64>),
+    Number(Option<Decimal>),
     Boolean(bool),
     Date(Option<DateValue>),
     Unsupported,
@@ -205,7 +206,7 @@ pub enum FormulaResult {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RollupResult {
-    Number(Option<i64>),
+    Number(Option<Decimal>),
     Date(Option<DateValue>),
     Array(Vec<PropertyValue>),
     Unsupported,
@@ -215,7 +216,7 @@ pub enum RollupResult {
 pub enum PropertyValue {
     Title(Vec<RichText>),
     RichText(Vec<RichText>),
-    Number(Option<i64>),
+    Number(Option<Decimal>),
     Select(Option<OptionRef>),
     MultiSelect(Vec<OptionRef>),
     Status(Option<OptionRef>),
@@ -418,12 +419,12 @@ pub(super) fn value_is_empty(value: &PropertyValue) -> bool {
     }
 }
 
-pub(super) fn value_as_number(value: &PropertyValue) -> Option<i64> {
+pub(super) fn value_as_number(value: &PropertyValue) -> Option<Decimal> {
     match value {
         PropertyValue::Number(value) => *value,
         PropertyValue::Formula(FormulaResult::Number(value)) => *value,
         PropertyValue::Rollup(RollupResult::Number(value)) => *value,
-        PropertyValue::UniqueId { number, .. } => i64::try_from(*number).ok(),
+        PropertyValue::UniqueId { number, .. } => i64::try_from(*number).ok().map(Decimal::from),
         _ => value_as_string(value).parse().ok(),
     }
 }

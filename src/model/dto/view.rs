@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::super::page::Page;
+use super::super::decimal::Decimal;
 use super::super::user::UserRef;
 use super::block::ParentDto;
 
@@ -55,8 +56,8 @@ pub enum Filter {
     Contains { property: String, value: String },
     IsEmpty { property: String },
     IsNotEmpty { property: String },
-    GreaterThan { property: String, value: i64 },
-    LessThan { property: String, value: i64 },
+    GreaterThan { property: String, value: Decimal },
+    LessThan { property: String, value: Decimal },
     Checked { property: String, value: bool },
 }
 

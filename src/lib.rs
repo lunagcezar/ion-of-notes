@@ -80,7 +80,7 @@ pub use model::{
     Annotations, AttachmentInput, Block, BlockChildrenRequest, BlockDto, BlockInput, BlockKind,
     BlockReaction, Bot, BotOwner, Comment, CommentAttachment, CommentDisplayName,
     CommentDisplayNameDto, CommentDto, CommentInput, DataSource, DataSourceInput, DataSourceRef,
-    Database, DatabaseInput, DateValue, Equation, FileObject, FileRef, FileUpload, FileUploadInput,
+    Database, DatabaseInput, DateValue, Decimal, Equation, FileObject, FileRef, FileUpload, FileUploadInput,
     FormulaResult, Mention, OptionRef, Page, PageDiff, PageDraft, PagePropertiesInput,
     PageProperty, PageRef, PageSummary, ParentDto, Person, Property, PropertyConfig, PropertyType,
     PropertyValue, RichText, RollupResult, SearchResult, SelectOption, StatusGroup, TableRow,

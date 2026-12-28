@@ -91,6 +91,56 @@ fn typed_views_are_created_from_data_source_schema_and_query_typed_rows() {
 }
 
 #[test]
+fn view_filters_and_sorts_support_fractional_numbers() {
+    use ion_of_notes::model::{Decimal, PropertyType, PropertyValue};
+    let mut workspace = Workspace::seed("x");
+    workspace.ensure_data_sources();
+    workspace.ensure_views();
+    let score = workspace
+        .add_data_source_property("ds-p-tasks", "Score", PropertyType::Number)
+        .expect("number property");
+    assert!(workspace.set_database_cell(
+        "row-r1",
+        &score.id,
+        PropertyValue::Number(Some(Decimal::parse("12.5").unwrap())),
+    ));
+    assert!(workspace.set_database_cell(
+        "row-r2",
+        &score.id,
+        PropertyValue::Number(Some(Decimal::parse("3.25").unwrap())),
+    ));
+    let view = workspace
+        .add_database_view("ds-p-tasks", ViewType::Table)
+        .expect("view");
+    let filtered = workspace.query_view_rows(
+        &view,
+        Some(&Filter::GreaterThan {
+            property: score.id.clone(),
+            value: Decimal::parse("10").unwrap(),
+        }),
+        None,
+    );
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].id, "row-r1");
+    let sorted = workspace.query_view_rows(
+        &view,
+        None,
+        Some(&[Sort::new(score.id.clone(), SortDirection::Descending)]),
+    );
+    let scores: Vec<String> = sorted
+        .iter()
+        .map(|row| {
+            row.properties
+                .get(&score.id)
+                .map(|property| property.value.display_text())
+                .unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(scores[0], "12.5");
+    assert!(scores.iter().any(|value| value == "3.25"));
+}
+
+#[test]
 fn v2_lists_views() {
     let mut server = WorkspaceServer::new(Workspace::seed("x"));
     let response = server.handle(&v2_request(Method::Get, "/api/v2/views", None));

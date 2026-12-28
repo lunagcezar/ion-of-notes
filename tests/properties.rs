@@ -5,7 +5,7 @@ mod common;
 use common::{data, list_data, v2_request};
 use ion_of_notes::client::Client;
 use ion_of_notes::model::{
-    DataSource, DataSourceInput, Database, DatabaseInput, DateValue, OptionRef, Page,
+    DataSource, DataSourceInput, Database, DatabaseInput, DateValue, Decimal, OptionRef, Page,
     PagePropertiesInput, PageProperty, Property, PropertyConfig, PropertyType, PropertyValue,
     RichText, SelectOption, StatusGroup, Workspace,
 };
@@ -61,7 +61,7 @@ fn page_property_values_roundtrip() {
         PageProperty::new(
             "number",
             PropertyType::Number,
-            PropertyValue::Number(Some(8)),
+            PropertyValue::Number(Some(Decimal::from(8))),
         ),
         PageProperty::new(
             "select",
@@ -87,6 +87,49 @@ fn page_property_values_roundtrip() {
         let json = serde_json::to_string(&value).unwrap();
         assert_eq!(serde_json::from_str::<PageProperty>(&json).unwrap(), value);
     }
+}
+
+#[test]
+fn decimal_numbers_roundtrip_and_keep_exact_arithmetic() {
+    let value = Decimal::parse("12.5").expect("decimal");
+    assert_eq!(value.to_string(), "12.5");
+    assert_eq!(Decimal::parse("12.50").map(|v| v.to_string()), Some("12.5".to_string()));
+    assert_eq!(Decimal::parse("-0.125").map(|v| v.to_string()), Some("-0.125".to_string()));
+    assert_eq!(Decimal::parse("not a number"), None);
+
+    let sum = Decimal::parse("0.1")
+        .unwrap()
+        .checked_add(Decimal::parse("0.2").unwrap())
+        .unwrap();
+    assert_eq!(sum.to_string(), "0.3");
+    let product = Decimal::parse("2.5")
+        .unwrap()
+        .checked_mul(Decimal::parse("4").unwrap())
+        .unwrap();
+    assert_eq!(product.to_string(), "10");
+    let quotient = Decimal::parse("1")
+        .unwrap()
+        .checked_div(Decimal::parse("8").unwrap())
+        .unwrap();
+    assert_eq!(quotient.to_string(), "0.125");
+
+    let property = PageProperty::new(
+        "price",
+        PropertyType::Number,
+        PropertyValue::Number(Some(value)),
+    );
+    let json = serde_json::to_string(&property).unwrap();
+    assert!(json.contains("12.5"), "decimal must serialize as a JSON number: {json}");
+    let back: PageProperty = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, property);
+    let from_json: PageProperty = serde_json::from_str(
+        r#"{"id":"price","type":"number","value":{"Number":12.5}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        from_json.value,
+        PropertyValue::Number(Some(Decimal::parse("12.5").unwrap()))
+    );
 }
 
 #[test]
