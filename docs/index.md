@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-27)
 
-- **Specs:** `spec-001` .. `spec-588` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-589` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -274,6 +274,7 @@ flowchart TD
 | `docs/upload-security.md` | maintainers, reviewers | Custom emoji/upload/paste threat model and dependency gate |
 | `docs/data-model.md` | contributors, agents | Entities, fields, relationships, invariants, persistence shape |
 | `docs/api-contract.md` | client/server contributors | In-process and Axum routes, legacy and v2 DTOs, capabilities and status codes |
+| [`sdk/README.md`](../sdk/README.md) | integrators | Zero-dependency TypeScript/Python clients, scoped tokens and n8n workflow |
 | `docs/api-observations.md` | clean-room researchers | UI/public evidence inventory and unknown server behavior |
 | `docs/public-api-analysis.md` | architects, API contributors | B4 public Notion API analysis, comparison and roadmap |
 | `docs/clean-room.md` | everyone | Allowed sources, observation levels, stop conditions, Wireshark guidance |

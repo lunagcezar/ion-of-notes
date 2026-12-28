@@ -567,6 +567,10 @@ capabilities) is implemented; the rest are planned.
   only hashes are stored, scopes are validated and intersected with the
   member role, expiry and revocation are enforced, and tokens cannot manage
   tokens (implemented in `spec-588`).
+- FR-162: Zero-dependency TypeScript/JavaScript and Python clients plus an
+  importable n8n workflow cover the v2 contract with the version/Bearer
+  headers, envelope decoding, pagination and scoped integration tokens
+  (implemented in `spec-589`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

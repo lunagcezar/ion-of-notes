@@ -637,6 +637,9 @@ Implemented v2 routes:
 | `POST` | `/api/v2/realtime/ticket` | read content (single-use socket ticket) |
 | `GET` | `/api/v2/openapi.json` | read content (OpenAPI 3.1 document generated from the route policy table) |
 
+Client SDKs and integration examples live in [`sdk/README.md`](../sdk/README.md)
+(TypeScript, Python and n8n).
+
 `GET /api/v2/openapi.json` returns the versioned OpenAPI 3.1 contract in the
 standard data envelope. It is generated from the same policy table used for
 capability, owner-only and page-scoped enforcement, so `tests/openapi.rs`
