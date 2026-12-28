@@ -31,12 +31,14 @@ impl IonOfNotesApp {
         workspace: Workspace,
         storage_mode: DesktopStorageMode,
     ) {
+        self.remember_navigation();
+        self.remote_navigation_scope = None;
         if storage_mode == DesktopStorageMode::Persistent {
             DesktopSession::prepare(&mut client);
         }
         self.session =
             SessionOwnership::Available(Box::new(DesktopSessionHandles { client, catalog }));
-        self.activate_session(workspace, storage_mode);
+        self.activate_session(workspace, storage_mode, false);
     }
 
     pub(super) fn replace_client(
@@ -44,7 +46,11 @@ impl IonOfNotesApp {
         mut client: Client<DesktopApi>,
         workspace: Workspace,
         storage_mode: DesktopStorageMode,
+        navigation_scope: Option<String>,
+        restore: bool,
     ) {
+        self.remember_navigation();
+        self.remote_navigation_scope = navigation_scope;
         if storage_mode == DesktopStorageMode::Persistent {
             DesktopSession::prepare(&mut client);
         }
@@ -61,43 +67,62 @@ impl IonOfNotesApp {
                 }));
             }
         }
-        self.activate_session(workspace, storage_mode);
+        self.activate_session(workspace, storage_mode, restore);
     }
 
-    fn activate_session(&mut self, workspace: Workspace, storage_mode: DesktopStorageMode) {
+    fn activate_session(
+        &mut self,
+        workspace: Workspace,
+        storage_mode: DesktopStorageMode,
+        restore: bool,
+    ) {
         let keep_server_settings = self.settings.open && self.settings.page == "Server";
         self.recovery_baseline =
             matches!(storage_mode, DesktopStorageMode::Temporary { .. }).then(|| workspace.clone());
         self.recovery_message = None;
         self.storage_mode = storage_mode;
         self.remote = RemoteState::for_client(self.session.client());
-        self.show_workspace(workspace);
-        self.settings.open = keep_server_settings;
+        self.show_workspace(workspace, restore);
+        if keep_server_settings {
+            self.settings.open = true;
+            self.settings.page = "Server".to_string();
+        }
     }
 
-    pub(in crate::ui) fn show_workspace(&mut self, workspace: Workspace) {
+    pub(in crate::ui) fn show_workspace(&mut self, workspace: Workspace, restore: bool) {
         self.close_overlays();
         self.workspace = workspace;
         self.last_committed = self.workspace.clone();
         self.saves = Default::default();
-        self.reset_session_editor();
+        self.reset_session_editor(restore);
         self.reset_session_account();
         self.reset_session_collaboration();
         self.refresh_sidebar_shares();
     }
 
-    fn reset_session_editor(&mut self) {
+    fn reset_session_editor(&mut self, restore: bool) {
         self.comments.borrow_mut().invalidate();
         *self.sidebar_rows.borrow_mut() = Default::default();
-        self.current_page = self.settings.device.default_page(&self.workspace, None);
-        self.tabs = if self.current_page.is_empty() {
-            Vec::new()
-        } else {
-            vec![self.current_page.clone()]
-        };
-        self.active_tab = 0;
+        let landing = self.settings.device.landing(
+            &self.workspace,
+            None,
+            restore,
+            self.navigation_key().as_deref(),
+        );
+        self.current_page = landing
+            .pages
+            .get(landing.active)
+            .cloned()
+            .unwrap_or_default();
+        self.tabs = landing.pages;
+        self.active_tab = landing.active;
         self.closed_tabs.clear();
-        self.nav_history.clone_from(&self.tabs);
+        self.nav_history = self
+            .tabs
+            .get(self.active_tab)
+            .cloned()
+            .into_iter()
+            .collect();
         self.nav_pos = 0;
         self.pending_edits = PendingEdits::typing();
         self.pending_reload = false;
@@ -130,6 +155,7 @@ impl IonOfNotesApp {
         self.page_status = None;
         self.versions = Default::default();
         self.version_selected = 0;
+        self.open_default_surface(landing.surface);
     }
 
     fn reset_session_account(&mut self) {
@@ -141,6 +167,11 @@ impl IonOfNotesApp {
         self.settings.imported_batches.clear();
         self.notifications = Default::default();
         self.ai.clear_result();
+        self.ai_chat = super::super::ai_chat::AiChat {
+            open: self.ai_chat.open,
+            focus_input: self.ai_chat.open,
+            ..Default::default()
+        };
         self.server.credentials = Default::default();
         self.server.register = false;
         self.invalidate_connection_request();

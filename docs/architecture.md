@@ -838,3 +838,13 @@ carry the editor session ID, which changes when a workspace is reopened.
 AI provider probes and generated output use replaceable channels bound to
 the current provider configuration. Page permission results additionally
 check the selected page before publishing.
+## Native desktop shell
+
+The Windows and Linux trays deliver OS events through the native tray adapter.
+The client maps those events to workspace activation, command search or the
+assistant. Floating viewports use the current desktop session and the same
+search filters and assistant state as the main window.
+
+The server binary can opt into the native tray feature independently of the
+desktop UI. It composes the regular Axum server on a worker thread and uses
+the listener's graceful shutdown signal to stop and rebind on restart.

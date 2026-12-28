@@ -50,6 +50,8 @@ fn capture_native_desktop_visual_matrix() {
         .join(std::process::id().to_string());
     for (locale, surface) in [
         ("en", "empty-block"),
+        ("pt-BR", "settings"),
+        ("en", "assistant-chat"),
         ("pt-BR", "settings-general"),
         ("eo", "iconpicker"),
         ("en", "customize-sidebar"),

@@ -6,6 +6,12 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 571. Add native Windows and Linux server tray controls for opening local administration, restarting the listener, and shutting down.
+- Spec 570. Add a desktop tray, login launch preferences, global shortcuts, and floating workspace search and assistant windows.
+- Spec 569. Share Enter behavior across desktop composers and enforce workspace approval preferences when saving assistant answers as pages.
+- Spec 568. Restore desktop tabs on startup and support last visited, top sidebar page, Library, and assistant destinations.
+- Spec 567. Use XDG and AppData profile paths, preserve explicit overrides, and keep existing Linux profiles accessible.
+
 - Spec 566. Rebase offline local block text edits onto checkpoint reset snapshots and dispatch them with the new generation across desktop reset and stale-update recovery paths.
 
 - Spec 565. Add page-marker delta projection support to the deterministic cluster harness and cover marker-opt-out coherent fallback explicitly.

@@ -165,7 +165,19 @@ impl IonOfNotesApp {
         *self.sidebar_rows.borrow_mut() = Default::default();
         self.collaboration.page.clear();
         if self.workspace.page(&self.current_page).is_none() {
-            self.current_page = self.settings.device.default_page(&self.workspace, None);
+            self.current_page = self
+                .settings
+                .device
+                .landing(
+                    &self.workspace,
+                    None,
+                    false,
+                    self.navigation_key().as_deref(),
+                )
+                .pages
+                .into_iter()
+                .next()
+                .unwrap_or_default();
             self.tabs = if self.current_page.is_empty() {
                 Vec::new()
             } else {

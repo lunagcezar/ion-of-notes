@@ -194,7 +194,9 @@ src/
   app/
     desktop_session.rs   desktop profile, remote session and catalog publication
     media_staging.rs   private temporary video staging and cleanup
+    native_tray.rs   Windows and Linux notification-area adapter
     platform.rs   desktop/Android capability matrix, lifecycle policy and data directory
+    server_tray.rs   optional native server tray and listener lifecycle
   bin/
     ion-of-notes-server.rs   server-only entry point (no desktop feature)
   client/
@@ -438,14 +440,17 @@ src/
       surfaces.rs   shared surfaces and headers
     account.rs   account form controller and actions
     account_operations.rs   background account operation controller, immutable submissions and view projection
+    ai_chat.rs   shared assistant surface and workspace approval policy
     app.rs   IonOfNotesApp state and eframe shell
     apply.rs   command application facade
+    autostart.rs   per-user desktop login registration
     autoscroll.rs
     block_ops.rs   pure block text/geometry operations
     block_selection.rs   select-all and formatting toggles
     calendar.rs   calendar ordering helpers
     commands.rs   Command enum and pure builders
     comments.rs   cached comment projection
+    composer.rs   keyboard submit behavior for desktop composers
     constants.rs   layout metrics and design tokens
     cover.rs   cover module facade
     crdt.rs   client Yrs session and projection
@@ -468,6 +473,7 @@ src/
     link_preview.rs   link preview requests
     local_save.rs   local save feedback and durability confirmation
     media_operation.rs   worker-owned video upload/playback operations
+    native_launcher.rs   desktop tray, global shortcuts and launcher viewports
     notifications.rs   notifications and save feedback rendering
     page_icon.rs   page icon feature renderer
     palette.rs   colors, fonts and theming
@@ -485,6 +491,7 @@ src/
     temporary_workspace.rs   temporary workspace recovery UI
     undo.rs   undo/redo stack capture
     video_viewer.rs   video viewer overlay
+    wayland_shortcuts.rs   desktop portal global shortcut adapter
     view.rs   render view-model snapshot
     widgets.rs   shared widget facade
     workspace_operation.rs   off-thread workspace operations and catalog changes

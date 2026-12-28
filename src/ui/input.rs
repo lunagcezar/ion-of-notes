@@ -84,6 +84,7 @@ fn key_name(key: egui::Key) -> &'static str {
 pub(super) fn collect_shortcuts(
     ctx: &egui::Context,
     switcher_open: bool,
+    search_open: bool,
     block_editor_focused: bool,
 ) -> (Vec<Action>, Vec<(egui::Key, egui::Modifiers)>) {
     // Read the frame's trusted input context together with the events. A key
@@ -137,10 +138,11 @@ pub(super) fn collect_shortcuts(
         let name = key_name(key);
         // Search and new-tab switchers own global row navigation. Other
         // surfaces leave these keys to their focused controls.
-        let popup_only = matches!(name, "enter" | "arrowup" | "arrowdown")
-            && !modifiers.ctrl
-            && !modifiers.shift
-            && !modifiers.alt;
+        let popup_only = name == "enter"
+            || (matches!(name, "arrowup" | "arrowdown")
+                && !modifiers.ctrl
+                && !modifiers.shift
+                && !modifiers.alt);
         if popup_only && !switcher_open {
             continue;
         }
@@ -156,6 +158,9 @@ pub(super) fn collect_shortcuts(
             continue;
         }
         let combo = Combo::new(modifiers.ctrl, modifiers.shift, modifiers.alt, name);
+        if search_open && name == "l" && modifiers.ctrl && !modifiers.shift && !modifiers.alt {
+            continue;
+        }
         if let Some(action) = shortcuts::lookup(combo) {
             actions.push(action);
             consumed.push((key, modifiers));

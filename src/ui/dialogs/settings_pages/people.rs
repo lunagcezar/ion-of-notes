@@ -645,16 +645,18 @@ fn invite_form(
     ui.add_space(SPACE_12);
     ui.label(crate::i18n::ui_text("Message"));
     ui.add_space(SPACE_6);
-    changed |= ui
-        .add(
-            egui::TextEdit::multiline(&mut draft.message)
-                .hint_text(crate::i18n::ui_text("Add a note to your invite"))
-                .desired_width(width)
-                .margin(margin)
-                .desired_rows(3)
-                .char_limit(1000),
-        )
-        .changed();
+    let enter_new_line = view.settings.device.enter_new_line;
+    let message = ui.add(
+        egui::TextEdit::multiline(&mut draft.message)
+            .return_key(crate::ui::composer::composer_return_key(enter_new_line))
+            .hint_text(crate::i18n::ui_text("Add a note to your invite"))
+            .desired_width(width)
+            .margin(margin)
+            .desired_rows(3)
+            .char_limit(1000),
+    );
+    changed |= message.changed();
+    let send_with_key = crate::ui::composer::submit_pressed(&message, enter_new_line);
     if changed {
         commands.push(Command::People(PeopleAction::Open(PeopleDialog::Invite(
             draft.clone(),
@@ -662,7 +664,7 @@ fn invite_form(
     }
     ui.add_space(SPACE_16);
     let inputs = draft.invitations();
-    if ui
+    if (ui
         .add_enabled_ui(inputs.is_some(), |ui| {
             primary_button(
                 ui,
@@ -673,6 +675,7 @@ fn invite_form(
         })
         .inner
         .clicked()
+        || send_with_key)
         && let Some(inputs) = inputs
     {
         commands.push(Command::People(PeopleAction::Run(PeopleOperation::Invite(

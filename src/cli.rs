@@ -44,6 +44,8 @@ pub struct Args {
     pub server: Option<String>,
     /// Bearer token paired with `--server`.
     pub token: Option<String>,
+    pub tray: bool,
+    pub login_start: bool,
 }
 
 impl Args {
@@ -53,10 +55,14 @@ impl Args {
         let mut database = None;
         let mut server = None;
         let mut token = None;
+        let mut tray = false;
+        let mut login_start = false;
         let mut args = iter.into_iter();
         args.next();
         while let Some(arg) = args.next() {
             match arg.as_str() {
+                "--tray" => tray = true,
+                "--login-start" => login_start = true,
                 "--screenshot" => {
                     if let Some(path) = args.next() {
                         mode = Mode::Desktop {
@@ -130,6 +136,8 @@ impl Args {
             database,
             server,
             token,
+            tray,
+            login_start,
         }
     }
 }

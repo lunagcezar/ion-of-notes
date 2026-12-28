@@ -16,13 +16,16 @@ impl IonOfNotesApp {
             Command::OpenNewTab => {
                 self.close_overlays();
                 if !self.settings.device.new_tab_search {
-                    let page = self
-                        .settings
-                        .device
-                        .default_page(&self.workspace, Some(&self.current_page));
-                    if !page.is_empty() {
+                    let landing = self.settings.device.landing(
+                        &self.workspace,
+                        Some(&self.current_page),
+                        false,
+                        self.navigation_key().as_deref(),
+                    );
+                    if let Some(page) = landing.pages.into_iter().next() {
                         self.open_in_tab(page);
                     }
+                    self.open_default_surface(landing.surface);
                     return;
                 }
                 self.refresh_members();
@@ -132,6 +135,19 @@ impl IonOfNotesApp {
                 }
             }
             other => debug_assert!(false, "unexpected tabs command: {other:?}"),
+        }
+    }
+
+    pub(in crate::ui) fn open_default_surface(
+        &mut self,
+        surface: Option<crate::ui::DefaultDestination>,
+    ) {
+        match surface {
+            Some(crate::ui::DefaultDestination::Library) => self.library_open = true,
+            Some(crate::ui::DefaultDestination::Assistant) => {
+                self.apply_ai(crate::ui::commands::AiCommand::OpenAiChat);
+            }
+            _ => {}
         }
     }
 }

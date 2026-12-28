@@ -14,3 +14,9 @@
   See the [Unicode data license](src/ui/emoji_data/LICENSE-unicode).
 
 Rust dependencies retain their upstream licenses.
+
+- [tray-icon](https://crates.io/crates/tray-icon) and [global-hotkey](https://crates.io/crates/global-hotkey)
+  are distributed under MIT or Apache-2.0. Linux tray integration uses
+  [ksni](https://crates.io/crates/ksni), distributed under the Unlicense.
+- [ashpd](https://crates.io/crates/ashpd), used for Wayland global shortcuts,
+  is distributed under MIT.

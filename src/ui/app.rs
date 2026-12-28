@@ -201,6 +201,10 @@ impl Default for SearchState {
 }
 
 pub struct IonOfNotesApp {
+    #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+    pub(super) launcher: Option<super::native_launcher::NativeLauncher>,
+    #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+    pub(super) launcher_panel: Option<super::native_launcher::LauncherPanel>,
     pub(super) session: SessionOwnership,
     pub(super) workspace: Workspace,
     pub(super) last_committed: Workspace,
@@ -213,6 +217,9 @@ pub struct IonOfNotesApp {
     pub(super) current_page: String,
     pub(super) tabs: Vec<String>,
     pub(super) active_tab: usize,
+    pub(super) remote_navigation_scope: Option<String>,
+    pub(super) restore_remote_tabs: bool,
+    pub(super) ai_chat: super::ai_chat::AiChat,
     pub(super) closed_tabs: Vec<String>,
     pub(super) sidebar_open: bool,
     pub(super) expanded: Arc<HashSet<String>>,
@@ -522,7 +529,14 @@ impl IonOfNotesApp {
         if storage_mode == DesktopStorageMode::Persistent {
             DesktopSession::prepare(&mut client);
         }
-        let current_page = device.default_page(&workspace, None);
+        let initial_key = matches!(storage_mode, DesktopStorageMode::Persistent)
+            .then_some(workspace.settings.id.as_str());
+        let mut landing = device.landing(&workspace, None, true, initial_key);
+        let current_page = landing
+            .pages
+            .get(landing.active)
+            .cloned()
+            .unwrap_or_default();
         let dark = device.theme.is_dark(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx, dark, device.high_contrast);
         // A harmless demo hook: with ION_OF_NOTES_SHOW set, one of the opened
@@ -855,8 +869,18 @@ impl IonOfNotesApp {
         } else {
             PeekMode::default()
         };
+        if demo_current_page != current_page {
+            landing.pages = vec![demo_current_page.clone()];
+            landing.active = 0;
+        }
+        let default_assistant = landing.surface == Some(super::DefaultDestination::Assistant)
+            || demo == "assistant-chat";
         let (spelling, spelling_error) = device.dictionaries.load();
         Self {
+            #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+            launcher: None,
+            #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+            launcher_panel: None,
             session: SessionOwnership::Available(Box::new(DesktopSessionHandles {
                 client,
                 catalog: DesktopCatalog::with_writer(catalog, catalog_path, catalog_writer),
@@ -898,8 +922,10 @@ impl IonOfNotesApp {
                 slot: Arc::new(Mutex::new(None)),
                 account_operations: Default::default(),
             },
-            tabs: vec![demo_current_page],
-            active_tab: 0,
+            tabs: landing.pages,
+            active_tab: landing.active,
+            remote_navigation_scope: None,
+            restore_remote_tabs: false,
             closed_tabs: Vec::new(),
             sidebar_open: demo != "appbar-closed",
             expanded: Arc::new(HashSet::new()),
@@ -972,10 +998,16 @@ impl IonOfNotesApp {
                 zoom_dirty: false,
             },
             onboarding_open,
+            ai_chat: super::ai_chat::AiChat {
+                open: default_assistant,
+                focus_input: default_assistant,
+                ..Default::default()
+            },
             first_run_setup: false,
             sign_in_step: Default::default(),
             templates_open,
-            library_open: demo == "library"
+            library_open: landing.surface == Some(super::DefaultDestination::Library)
+                || demo == "library"
                 || demo == "library-peek"
                 || demo == "library-center"
                 || demo == "rename",
@@ -1193,6 +1225,11 @@ impl IonOfNotesApp {
 }
 
 impl eframe::App for IonOfNotesApp {
+    #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_launcher(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         super::image_drop::sample_pointer(&ctx, frame);
@@ -1294,8 +1331,9 @@ impl eframe::App for IonOfNotesApp {
             data.get_temp::<bool>(egui::Id::unique("block_editor_focused"))
                 .unwrap_or(false)
         });
-        let switcher_open = self.new_tab_open || self.search.open;
-        let (actions, consumed) = collect_shortcuts(&ctx, switcher_open, block_editor_focused);
+        let switcher_open = self.new_tab_open;
+        let (actions, consumed) =
+            collect_shortcuts(&ctx, switcher_open, self.search.open, block_editor_focused);
         if !consumed.is_empty() {
             ctx.input_mut(|i| {
                 i.events.retain(|event| match event {
@@ -1340,6 +1378,7 @@ impl eframe::App for IonOfNotesApp {
         // must not deep-clone the workspace just to discover that nothing
         // changed (spec-101).
         let overlay_open = popup_open
+            || self.ai_chat.open
             || self.settings.open
             || self.sharing.open
             || self.inbox_open
@@ -1533,7 +1572,11 @@ impl eframe::App for IonOfNotesApp {
             });
         }
 
-        if view.search.open {
+        #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+        let floating = self.render_launcher(&ctx, &view, &palette, &mut commands);
+        #[cfg(not(all(feature = "desktop", any(windows, target_os = "linux"))))]
+        let floating = false;
+        if view.search.open && !floating {
             render_search(&ctx, &self.workspace, &view, &palette, &mut commands);
         }
         if view.settings.open {
@@ -1543,6 +1586,18 @@ impl eframe::App for IonOfNotesApp {
                 &view,
                 &mut self.server.credentials,
                 &super::view::AiView::from(&self.ai),
+                &palette,
+                &mut commands,
+            );
+        }
+        if self.ai_chat.open && !floating {
+            let mode = self.ai_approval_mode();
+            super::ai_chat::render_assistant(
+                &ctx,
+                &mut self.ai_chat,
+                &self.ai,
+                mode,
+                self.settings.device.enter_new_line,
                 &palette,
                 &mut commands,
             );
@@ -1677,18 +1732,36 @@ impl eframe::App for IonOfNotesApp {
         if self.gallery.is_some() {
             return;
         }
-        // The viewport close handshake finishes saves before eframe exits.
+        self.remember_navigation();
+    }
+}
+
+impl IonOfNotesApp {
+    pub(super) fn navigation_key(&self) -> Option<String> {
+        match &self.storage_mode {
+            DesktopStorageMode::Persistent => Some(self.workspace.settings.id.clone()),
+            DesktopStorageMode::Remote => self
+                .remote_navigation_scope
+                .as_ref()
+                .map(|scope| format!("{scope}:{}", self.workspace.settings.id)),
+            DesktopStorageMode::Temporary { .. } => None,
+        }
+    }
+
+    pub(super) fn remember_navigation(&mut self) {
         if self.screenshot.is_none()
-            && !self.remote.is_remote()
             && self.settings.device.remember_last_page
-            && self.settings.device.start_page == super::device_preferences::StartPage::LastVisited
+            && let Some(key) = self.navigation_key()
         {
-            self.settings.device.last_page = Some((
-                self.workspace.settings.id.clone(),
-                self.current_page.clone(),
-            ));
+            self.settings.device.saved_tabs.insert(
+                key,
+                super::SavedTabs {
+                    pages: self.tabs.clone(),
+                    active: self.active_tab,
+                },
+            );
             if let Err(error) = self.settings.device.save() {
-                tracing::warn!(%error, "could not remember the last visited page");
+                tracing::warn!(%error, "could not remember the desktop tabs");
             }
         }
     }

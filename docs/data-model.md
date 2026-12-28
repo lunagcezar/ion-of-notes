@@ -530,3 +530,13 @@ loaded from earlier profiles keep their stored string.
 
 PostgreSQL stores page history in normalized `collab_versions` rows (`page_id, version, title, actor, updated_at, snapshot`) with a unique `(page_id, version)` key; the `collab` JSON row keeps only metadata and non-history state. Legacy inline history migrates into rows on the next save, conflicts/duplicates are rejected atomically and retention pruning deletes rows in the same transaction (spec-366).
 
+## Device navigation and assistant preferences
+
+`desktop-preferences.json` holds startup and default destination choices,
+the Enter behavior and the tray and login settings. The optional saved
+tab lists contain page IDs in display order and the active index. Local
+lists are scoped to the workspace ID. Remote lists and saved approval modes
+are scoped to the endpoint origin, account and workspace when that account
+is known. Session credentials use the dedicated credential store. Assistant
+conversation history lives in memory.
+

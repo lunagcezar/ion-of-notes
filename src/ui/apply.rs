@@ -305,7 +305,8 @@ impl IonOfNotesApp {
         self.workspace.page_mut(&id)
     }
 
-    fn close_overlays(&mut self) {
+    pub(super) fn close_overlays(&mut self) {
+        self.ai_chat.open = false;
         self.search.open = false;
         self.settings.open = false;
         self.child_page_draft = None;

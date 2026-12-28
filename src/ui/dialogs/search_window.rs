@@ -189,6 +189,11 @@ fn switcher_spec<'a>(
         has_comments: view.search.has_comments,
         members: view.sharing.members.as_slice(),
         directory_status: &view.sharing.directory_status,
+        launcher_shortcut: view
+            .settings
+            .device
+            .quick_search
+            .then_some(view.settings.device.command_shortcut.as_str()),
         mode,
         ws,
     }
@@ -224,15 +229,61 @@ pub(crate) fn render_search(
     commands: &mut Vec<Command>,
 ) {
     let rows = build_search_rows(ws, view);
+    let selected = search_keyboard(ctx, &rows, view.search.selected, commands);
     let spec = switcher_spec(
         "quick_search",
         "Search...",
         &view.search.query,
         &rows,
-        view.search.selected,
+        selected,
         SwitcherMode::Search,
         ws,
         view,
     );
     render_switcher(ctx, &spec, palette, commands);
+}
+
+fn search_keyboard(
+    ctx: &egui::Context,
+    rows: &[SwitcherRow],
+    selected: usize,
+    commands: &mut Vec<Command>,
+) -> usize {
+    use crate::ui::commands::SearchCommand;
+    use egui::{Key, Modifiers};
+    if !ctx.input(|input| input.focused) || egui::Popup::is_any_open(ctx) {
+        return selected;
+    }
+    let (delta, activate, open_tab, close, copy) = ctx.input_mut(|input| {
+        let down = i32::from(input.consume_key(Modifiers::NONE, Key::ArrowDown));
+        let up = i32::from(input.consume_key(Modifiers::NONE, Key::ArrowUp));
+        let open_tab = input.consume_key(Modifiers::COMMAND, Key::Enter);
+        let activate = input.consume_key(Modifiers::NONE, Key::Enter);
+        let close = input.consume_key(Modifiers::NONE, Key::Escape);
+        let copy = input.consume_key(Modifiers::COMMAND, Key::L);
+        (down - up, activate, open_tab, close, copy)
+    });
+    if close {
+        commands.push(Command::Search(SearchCommand::CloseSearch));
+        return selected;
+    }
+    if rows.is_empty() {
+        return 0;
+    }
+    let next = (selected.min(rows.len() - 1) as i32 + delta).rem_euclid(rows.len() as i32) as usize;
+    if next != selected {
+        commands.push(Command::Search(SearchCommand::SetSearchSelected(next)));
+    }
+    if copy {
+        commands.push(Command::CopyPageLink(rows[next].id.clone()));
+    }
+    if open_tab {
+        commands.push(Command::ActivateNewTab(NewTabChoice::Page(
+            rows[next].id.clone(),
+        )));
+    } else if activate {
+        commands.push(Command::SelectPage(rows[next].id.clone()));
+        commands.push(Command::Search(SearchCommand::CloseSearch));
+    }
+    next
 }

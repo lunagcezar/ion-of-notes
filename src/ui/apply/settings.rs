@@ -588,7 +588,7 @@ impl IonOfNotesApp {
         }
     }
 
-    pub(super) fn set_device_preferences(
+    pub(in crate::ui) fn set_device_preferences(
         &mut self,
         device: super::super::device_preferences::DevicePreferences,
     ) {
@@ -602,9 +602,36 @@ impl IonOfNotesApp {
         device: super::super::device_preferences::DevicePreferences,
         spelling: Option<(SpellChecker, Option<String>)>,
     ) -> Result<(), String> {
+        #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+        let login_changed = if self.screenshot.is_none() && self.launcher.is_some() {
+            if device.command_shortcut != self.settings.device.command_shortcut
+                || device.assistant_shortcut != self.settings.device.assistant_shortcut
+            {
+                let search = crate::ui::native_launcher::parse_shortcut(&device.command_shortcut)?;
+                let assistant =
+                    crate::ui::native_launcher::parse_shortcut(&device.assistant_shortcut)?;
+                if search == assistant {
+                    return Err(i18n::ui_text(
+                        "Choose different shortcuts for search and the assistant.",
+                    ));
+                }
+            }
+            let changed = device.open_at_login != self.settings.device.open_at_login;
+            if changed {
+                crate::ui::autostart::set_enabled(device.open_at_login)
+                    .map_err(|error| format!("Could not change login startup. {error}"))?;
+            }
+            changed
+        } else {
+            false
+        };
         if self.screenshot.is_none()
             && let Err(error) = device.save()
         {
+            #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+            if login_changed {
+                let _ = crate::ui::autostart::set_enabled(self.settings.device.open_at_login);
+            }
             return Err(format!("Could not save preferences. {error}"));
         }
         if device.language != self.settings.device.language {

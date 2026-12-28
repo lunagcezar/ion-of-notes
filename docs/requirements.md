@@ -522,6 +522,27 @@ capabilities) is implemented; the rest are planned.
   profile and eligible for bounded cleanup after their retention period
   (spec-388).
 
+### Desktop startup, input and native integration (specs 567–571)
+
+- Linux profiles use the XDG configuration and data directories. Windows
+  profiles use Roaming AppData for preferences and Local AppData for data.
+  Explicit data-root overrides apply to both paths. Existing Linux data is
+  opened from the legacy location when the new data directory is absent.
+- Desktop startup can restore open tabs or use the default destination.
+  Default destinations include the last visited page, the first sidebar
+  page, Library and the workspace assistant. New tabs can open search first.
+- Comment and assistant composers share the Enter preference. Ctrl+Enter
+  submits and Shift+Enter inserts a line break. The editor keeps its native
+  block operations.
+- The tray opens the workspace or the floating assistant according to the
+  quick search preference. Global shortcuts open search and the assistant
+  with the existing workspace search filters and assistant state.
+- Assistant approval mode is saved per workspace. Generating text has no
+  workspace write privileges. Exporting the answer as a workspace page is
+  a typed action and follows the selected approval policy.
+- Native server tray builds expose loopback administration and manage
+  listener restart and shutdown. Headless deployments keep the same CLI.
+
 ## 2. Non-functional requirements
 
 - NFR-01: `cargo build` succeeds on stable Rust with no manual steps.

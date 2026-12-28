@@ -9,7 +9,7 @@ use super::super::app::IonOfNotesApp;
 use super::super::commands::SearchCommand;
 
 impl IonOfNotesApp {
-    pub(super) fn apply_search(&mut self, command: SearchCommand) {
+    pub(in crate::ui) fn apply_search(&mut self, command: SearchCommand) {
         match command {
             SearchCommand::OpenSearch => {
                 self.close_overlays();

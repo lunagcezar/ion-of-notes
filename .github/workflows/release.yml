@@ -75,15 +75,15 @@ jobs:
       - name: Cache Rust
         uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
 
-      - name: Build headless server
-        run: cargo build --release --locked --no-default-features --bin ion-of-notes-server
+      - name: Build native server
+        run: cargo build --release --locked --no-default-features --features native-tray --bin ion-of-notes-server
 
       - name: Package
         run: |
           set -euo pipefail
           strip target/release/ion-of-notes-server
           tar -czf "ion-of-notes-server-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.tar.gz" \
-            -C target/release ion-of-notes-server -C ../.. LICENSE
+            -C target/release ion-of-notes-server -C ../.. LICENSE THIRD_PARTY_NOTICES.md
 
       - name: Publish release asset
         env:
@@ -114,7 +114,7 @@ jobs:
       - name: Build desktop and server
         run: |
           cargo build --release --locked
-          cargo build --release --locked --no-default-features --bin ion-of-notes-server
+          cargo build --release --locked --no-default-features --features native-tray --bin ion-of-notes-server
 
       - name: Package desktop
         shell: pwsh
@@ -125,7 +125,7 @@ jobs:
       - name: Package server
         shell: pwsh
         run: |
-          Compress-Archive -Path target/release/ion-of-notes-server.exe, LICENSE `
+          Compress-Archive -Path target/release/ion-of-notes-server.exe, LICENSE, THIRD_PARTY_NOTICES.md `
             -DestinationPath "ion-of-notes-server-${env:GITHUB_REF_NAME}-x86_64-pc-windows-msvc.zip" -Force
 
       - name: Publish release assets

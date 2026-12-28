@@ -112,14 +112,10 @@ pub(super) fn render_comment_composer(
             + 1; // mentions
         let icons_width = icons as f32 * SPACE_32 + SPACE_8;
         let width = (ui.available_width() - icons_width - SPACE_12).max(COMMENT_COMPOSER_MIN_WIDTH);
-        let newline = if view.settings.device.enter_new_line {
-            egui::Modifiers::NONE
-        } else {
-            egui::Modifiers::SHIFT
-        };
+        let enter_new_line = view.settings.device.enter_new_line;
         let edit = ui.add(
             egui::TextEdit::multiline(&mut input)
-                .return_key(egui::KeyboardShortcut::new(newline, egui::Key::Enter))
+                .return_key(crate::ui::composer::composer_return_key(enter_new_line))
                 .desired_rows(1)
                 .desired_width(width)
                 .hint_text(context.hint())
@@ -131,12 +127,7 @@ pub(super) fn render_comment_composer(
         if edit.changed() {
             commands.push(set_input(input));
         }
-        let send_with_key = edit.has_focus()
-            && ui.input_mut(|input| {
-                input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)
-                    || (!view.settings.device.enter_new_line
-                        && input.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
-            });
+        let send_with_key = crate::ui::composer::submit_pressed(&edit, enter_new_line);
         if send_with_key && has_text {
             commands.push(send.clone());
         }
@@ -544,17 +535,18 @@ fn render_comment_row(
                         .as_ref()
                         .map(|(_, text)| text.clone())
                         .unwrap_or_default();
-                    if ui
-                        .add(
-                            egui::TextEdit::multiline(&mut draft)
-                                .desired_width(ui.available_width())
-                                .desired_rows(2)
-                                .text_color(palette.text),
-                        )
-                        .changed()
-                    {
+                    let enter_new_line = view.settings.device.enter_new_line;
+                    let edit = ui.add(
+                        egui::TextEdit::multiline(&mut draft)
+                            .return_key(crate::ui::composer::composer_return_key(enter_new_line))
+                            .desired_width(ui.available_width())
+                            .desired_rows(2)
+                            .text_color(palette.text),
+                    );
+                    if edit.changed() {
                         commands.push(Command::SetEditCommentInput(draft));
                     }
+                    let save_with_key = crate::ui::composer::submit_pressed(&edit, enter_new_line);
                     ui.horizontal(|ui| {
                         if super::super::super::widgets::secondary_button(
                             ui,
@@ -571,6 +563,7 @@ fn render_comment_row(
                                 palette,
                             ))
                             .clicked()
+                            || save_with_key
                         {
                             commands.push(Command::SaveCommentEdit);
                         }

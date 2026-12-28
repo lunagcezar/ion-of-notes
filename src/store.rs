@@ -30,11 +30,70 @@ use std::path::{Path, PathBuf};
 
 /// Base directory selected for local application data.
 pub fn data_base() -> PathBuf {
-    std::env::var_os("ION_OF_NOTES_DATA_DIR")
+    if let Some(root) = profile_override() {
+        return root;
+    }
+    #[cfg(windows)]
+    {
+        absolute_env_path("LOCALAPPDATA")
+            .or_else(|| absolute_env_path("USERPROFILE").map(|home| home.join("AppData/Local")))
+            .unwrap_or_else(std::env::temp_dir)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(preferred) = absolute_env_path("XDG_DATA_HOME") {
+            return preferred;
+        }
+        let home = absolute_env_path("HOME");
+        let preferred = home
+            .as_ref()
+            .map(|home| home.join(".local/share"))
+            .unwrap_or_else(std::env::temp_dir);
+        if matches!(preferred.join("ion-of-notes").symlink_metadata(), Err(error) if error.kind() == io::ErrorKind::NotFound)
+            && let Some(home) = home
+            && [
+                "workspace.json",
+                "workspaces.json",
+                "collab.json",
+                "remote-session.json",
+                "uploads",
+            ]
+            .iter()
+            .any(|name| home.join("ion-of-notes").join(name).exists())
+        {
+            return home;
+        }
+        preferred
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    absolute_env_path("HOME").unwrap_or_else(std::env::temp_dir)
+}
+
+fn profile_override() -> Option<PathBuf> {
+    std::env::var_os("ION_OF_NOTES_DATA_DIR").map(PathBuf::from)
+}
+
+fn absolute_env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-        .unwrap_or_else(std::env::temp_dir)
+        .filter(|path| path.is_absolute())
+}
+
+/// Directory for desktop configuration. Credentials and workspace content
+/// stay in the application data directory.
+pub fn config_directory() -> PathBuf {
+    let base = profile_override().unwrap_or_else(|| {
+        #[cfg(windows)]
+        let config = absolute_env_path("APPDATA")
+            .or_else(|| absolute_env_path("USERPROFILE").map(|home| home.join("AppData/Roaming")));
+        #[cfg(target_os = "linux")]
+        let config = absolute_env_path("XDG_CONFIG_HOME")
+            .or_else(|| absolute_env_path("HOME").map(|home| home.join(".config")));
+        #[cfg(not(any(windows, target_os = "linux")))]
+        let config = None;
+        config.unwrap_or_else(data_base)
+    });
+    base.join("ion-of-notes")
 }
 
 /// Directory holding the local profile and upload bodies.

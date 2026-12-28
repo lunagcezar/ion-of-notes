@@ -27,7 +27,11 @@ use std::sync::mpsc::Receiver;
 
 pub mod desktop_session;
 pub mod media_staging;
+#[cfg(all(feature = "native-tray", any(windows, target_os = "linux")))]
+pub mod native_tray;
 pub mod platform;
+#[cfg(all(feature = "native-tray", any(windows, target_os = "linux")))]
+pub mod server_tray;
 pub use desktop_session::transition_local_workspace;
 
 /// The desktop transport: local in-process server or remote HTTP/WebSocket.
@@ -298,6 +302,10 @@ pub fn build_server_at_paths(
 /// The desktop binary and the server-only binary share this wiring, so the
 /// JSON/SQLite choice and the listener startup exist once.
 pub fn serve(addr: &str, database: Option<PathBuf>) -> io::Result<()> {
+    crate::server::serve_axum(addr, compose_http_server(database)?)
+}
+
+pub(crate) fn compose_http_server(database: Option<PathBuf>) -> io::Result<WorkspaceServer> {
     let vars: std::collections::BTreeMap<String, String> = std::env::vars().collect();
     let config = crate::cluster::deployment_from_env(&vars).map_err(invalid_configuration)?;
     let resolved = crate::cluster::resolve_runtime_backend(
@@ -348,7 +356,7 @@ pub fn serve(addr: &str, database: Option<PathBuf>) -> io::Result<()> {
     };
     configure_redis(&mut server, resolved.redis_url.as_deref())?;
     server.validate_readiness()?;
-    crate::server::serve_axum(addr, server)
+    Ok(server)
 }
 
 fn invalid_configuration(errors: Vec<crate::cluster::DeploymentError>) -> io::Error {

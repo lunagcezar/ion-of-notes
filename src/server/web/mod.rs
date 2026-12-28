@@ -153,6 +153,16 @@ pub fn router_with_server(server: Arc<Mutex<WorkspaceServer>>) -> Router {
 /// Liveness probe. Kept separate from `/ready` so healthchecks do not count as
 /// API traffic in `/metrics`.
 pub fn serve_axum(addr: &str, server: WorkspaceServer) -> std::io::Result<()> {
+    serve_axum_until(addr, server, |_| {}, shutdown_signal(), false)
+}
+
+pub(crate) fn serve_axum_until(
+    addr: &str,
+    server: WorkspaceServer,
+    listening: impl FnOnce(std::net::SocketAddr),
+    stop: impl Future<Output = ()> + Send + 'static,
+    local_admin: bool,
+) -> std::io::Result<()> {
     ensure_bind_is_safe(addr, server.requires_auth())?;
     init_tracing();
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -167,14 +177,29 @@ pub fn serve_axum(addr: &str, server: WorkspaceServer) -> std::io::Result<()> {
         super::email_notifications::configure_email(&shared);
         super::browser_push::configure(&shared);
         spawn_webhook_worker(Arc::clone(&shared));
+        let mut app = router_with_server(shared);
+        if local_admin {
+            app = app.route("/admin", axum::routing::get(local_administration));
+        }
+        listening(local);
         axum::serve(
             listener,
-            router_with_server(shared)
-                .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
         )
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(stop)
         .await
     })
+}
+
+async fn local_administration(
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+) -> Result<axum::response::Html<&'static str>, StatusCode> {
+    if !peer.ip().is_loopback() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(axum::response::Html(include_str!(
+        "server-administration.html"
+    )))
 }
 
 /// Poll shared cluster events and publish them to local realtime subscribers.
@@ -430,7 +455,7 @@ fn init_tracing() {
     let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
 }
 
-async fn shutdown_signal() {
+pub(crate) async fn shutdown_signal() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};

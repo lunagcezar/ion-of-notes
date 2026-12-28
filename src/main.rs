@@ -29,16 +29,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             let creator: eframe::AppCreator<'_> =
                 Box::new(move |cc: &eframe::CreationContext<'_>| {
-                    let app: Box<dyn eframe::App> = match (server.as_deref(), token.as_deref()) {
+                    let mut app = match (server.as_deref(), token.as_deref()) {
                         (Some(server), Some(token)) => {
                             let mut app = IonOfNotesApp::new(cc, screenshot);
                             app.connect_server_with_token(server.to_string(), token.to_string());
-                            Box::new(app)
+                            app
                         }
                         (Some(server), None) => {
                             let mut app = IonOfNotesApp::new(cc, screenshot);
                             app.restore_server_session(server.to_string());
-                            Box::new(app)
+                            app
                         }
                         (None, Some(_)) => {
                             return Err(std::io::Error::other("--token requires --server").into());
@@ -49,10 +49,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             if resume {
                                 app.resume_saved_server();
                             }
-                            Box::new(app)
+                            app
                         }
                     };
-                    Ok(app)
+                    #[cfg(any(windows, target_os = "linux"))]
+                    app.attach_native_launcher(&cc.egui_ctx, args.login_start);
+                    Ok(Box::new(app))
                 });
             eframe::run_native("ion-of-notes", options, creator)?;
             Ok(())

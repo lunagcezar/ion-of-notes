@@ -3,7 +3,7 @@
 use crate::model::{NumberFormat, TimeFormat};
 
 use super::super::super::commands::Command;
-use super::super::super::device_preferences::{StartPage, ThemeChoice};
+use super::super::super::device_preferences::{DefaultDestination, Startup, ThemeChoice};
 use super::super::super::format::{DateStyle, DisplayTimeZone};
 use super::super::super::palette::Palette;
 use super::super::super::settings_search::SettingsRow;
@@ -154,14 +154,26 @@ pub(in crate::ui::dialogs) fn render_preferences(
                 });
             }
             "new_tab_search" => toggle(ui, row, &mut device.new_tab_search, palette),
+            #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+            "quick_search" => toggle(ui, row, &mut device.quick_search, palette),
+            #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+            "command_shortcut" => shortcut_field(ui, row, &mut device.command_shortcut),
+            #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+            "assistant_shortcut" => shortcut_field(ui, row, &mut device.assistant_shortcut),
+            #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+            "open_at_login" => toggle(ui, row, &mut device.open_at_login, palette),
+            #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+            "background_at_login" => toggle(ui, row, &mut device.background_at_login, palette),
             "auto_hide_tabs" => toggle(ui, row, &mut device.auto_hide_tabs, palette),
             "default_page" => pick(
                 ui,
                 row,
                 &mut device.tab_page,
                 &[
-                    (StartPage::WorkspaceHome, "Workspace home"),
-                    (StartPage::LastVisited, "Current page"),
+                    (DefaultDestination::LastVisited, "Last visited page"),
+                    (DefaultDestination::TopPage, "Top page in sidebar"),
+                    (DefaultDestination::Library, "Library"),
+                    (DefaultDestination::Assistant, "AI assistant"),
                 ],
                 palette,
             ),
@@ -170,8 +182,8 @@ pub(in crate::ui::dialogs) fn render_preferences(
                 row,
                 &mut device.start_page,
                 &[
-                    (StartPage::WorkspaceHome, "Workspace home"),
-                    (StartPage::LastVisited, "Last visited page"),
+                    (Startup::RestoreTabs, "Continue where I left off"),
+                    (Startup::DefaultPage, "My default page"),
                 ],
                 palette,
             ),
@@ -179,6 +191,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                 toggle(ui, row, &mut device.remember_last_page, palette);
                 if !device.remember_last_page {
                     device.last_page = None;
+                    device.saved_tabs.clear();
                 }
             }
             "mobile" | "text_direction" => {
@@ -200,6 +213,27 @@ pub(in crate::ui::dialogs) fn render_preferences(
     }
     if device != settings.device {
         commands.push(Command::SetDevicePreferences(device));
+    }
+}
+
+#[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+fn shortcut_field(ui: &mut egui::Ui, row: &SettingsRow, value: &mut String) {
+    let id = egui::Id::unique(("shortcut", row.id));
+    let mut draft = ui
+        .ctx()
+        .data_mut(|data| data.get_temp::<String>(id))
+        .unwrap_or_else(|| value.clone());
+    let field = ui.add(
+        egui::TextEdit::singleline(&mut draft)
+            .id(id.with("field"))
+            .desired_width(ui.available_width())
+            .char_limit(48),
+    );
+    if field.lost_focus() {
+        *value = draft.trim().to_owned();
+        ui.ctx().data_mut(|data| data.remove::<String>(id));
+    } else if field.changed() {
+        ui.ctx().data_mut(|data| data.insert_temp(id, draft));
     }
 }
 

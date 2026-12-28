@@ -83,9 +83,9 @@ const PREFERENCES_ROWS: &[SettingsRow] = &[
     },
     SettingsRow {
         id: "enter_new_line",
-        section: "Input",
+        section: "Input options",
         title: "Use Enter to add a new line",
-        description: "Use Ctrl+Enter to send a comment.",
+        description: "Applies to messages and comments. Press Ctrl+Enter to submit or Shift+Enter for a new line.",
     },
     SettingsRow {
         id: "language",
@@ -147,6 +147,41 @@ const PREFERENCES_ROWS: &[SettingsRow] = &[
         title: "Search in new tabs",
         description: "Open the page picker when you add a tab.",
     },
+    #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+    SettingsRow {
+        id: "quick_search",
+        section: "Desktop app",
+        title: "Quick search",
+        description: "Open workspace search and the assistant with global shortcuts.",
+    },
+    #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+    SettingsRow {
+        id: "command_shortcut",
+        section: "Desktop app",
+        title: "Command search shortcut",
+        description: "Set the key combination for the floating search window.",
+    },
+    #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+    SettingsRow {
+        id: "assistant_shortcut",
+        section: "Desktop app",
+        title: "Assistant shortcut",
+        description: "Set the key combination for the floating assistant window.",
+    },
+    #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+    SettingsRow {
+        id: "open_at_login",
+        section: "Desktop app",
+        title: "Open at login",
+        description: "Start ion-of-notes when you sign in to this device.",
+    },
+    #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+    SettingsRow {
+        id: "background_at_login",
+        section: "Desktop app",
+        title: "Start in the background",
+        description: "Keep the workspace window hidden when opening at login.",
+    },
     SettingsRow {
         id: "auto_hide_tabs",
         section: "Desktop app",
@@ -157,13 +192,13 @@ const PREFERENCES_ROWS: &[SettingsRow] = &[
         id: "default_page",
         section: "Desktop app",
         title: "Default page",
-        description: "Choose what a new tab opens when tab search is off.",
+        description: "Choose what opens in a new tab, when switching workspaces, or when starting without restored tabs.",
     },
     SettingsRow {
         id: "on_startup",
         section: "Desktop app",
         title: "On startup",
-        description: "Choose the first page opened when the local desktop workspace starts.",
+        description: "Restore your tabs or open your default page when the desktop app starts.",
     },
     SettingsRow {
         id: "mobile",

@@ -47,6 +47,7 @@ impl IonOfNotesApp {
     }
 
     pub(in crate::ui) fn invalidate_connection_request(&mut self) {
+        self.restore_remote_tabs = false;
         self.server.slot = Default::default();
         self.server.account_operations.discard();
         self.server.busy = false;
@@ -55,6 +56,7 @@ impl IonOfNotesApp {
     /// Connect with an explicit bearer token without blocking startup.
     pub fn connect_server_with_token(&mut self, server: String, token: String) {
         self.invalidate_connection_request();
+        self.restore_remote_tabs = true;
         self.server.url = server.clone();
         self.start_server_connect(server, self.server.email.clone(), None, Some(token), None);
     }
@@ -66,6 +68,7 @@ impl IonOfNotesApp {
         self.server.url = server.clone();
         match self.desktop_session.read_remembered(&server) {
             Ok(Some(session)) => {
+                self.restore_remote_tabs = true;
                 self.server.email = session.email;
                 self.start_server_connect(
                     server,
@@ -86,6 +89,7 @@ impl IonOfNotesApp {
     pub fn resume_saved_server(&mut self) {
         match self.desktop_session.startup_session() {
             Ok(Some(remembered)) => {
+                self.restore_remote_tabs = true;
                 let session = remembered.session;
                 self.server.url = session.base_url;
                 self.server.email = session.email;
@@ -457,6 +461,7 @@ impl IonOfNotesApp {
     ) {
         match transition {
             ClientTransition::Connect(connection) => {
+                let restore = std::mem::take(&mut self.restore_remote_tabs);
                 let remembered = self
                     .desktop_session
                     .remember(&connection)
@@ -466,6 +471,8 @@ impl IonOfNotesApp {
                     connection.client,
                     connection.workspace,
                     DesktopStorageMode::Remote,
+                    connection.navigation_scope,
+                    restore,
                 );
                 self.server.connected = true;
                 self.first_run_setup = false;
@@ -500,6 +507,8 @@ impl IonOfNotesApp {
             DesktopStorageMode::Temporary {
                 reason: crate::i18n::ui_text("Signed out"),
             },
+            None,
+            false,
         );
         self.server.connected = false;
         self.server.register = false;

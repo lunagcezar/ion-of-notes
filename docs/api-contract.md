@@ -910,3 +910,10 @@ Sync after cursor 4:
 
 The first awareness update for a newly joined session sends a full `awareness` snapshot. Later cursor/selection updates send `awareness_delta { updated, removed }`; rapid updates can coalesce per session to the latest cursor and leave emits a delta removal. The server filters updated entries by page access per connection and the desktop client merges deltas into its remote awareness map.
 
+## Native server administration
+
+`GET /admin` is enabled in native tray mode. It serves a local operations
+page linking to the browser workspace, health, readiness and metrics. The
+page is limited to loopback clients. Restart and shutdown are native tray
+commands rather than HTTP endpoints.
+

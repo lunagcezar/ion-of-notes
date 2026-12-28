@@ -94,7 +94,8 @@ impl WorkspaceOperation {
             Ok(WorkspaceOutcome::Imported(pages)) => app.finish_import(Ok(pages)),
             Ok(WorkspaceOutcome::CatalogChanged(workspace)) => {
                 if workspace.settings.id != app.workspace.settings.id {
-                    app.show_workspace(*workspace);
+                    app.remember_navigation();
+                    app.show_workspace(*workspace, false);
                 } else {
                     app.last_committed = (*workspace).clone();
                     app.workspace = *workspace;

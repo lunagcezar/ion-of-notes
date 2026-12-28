@@ -7,6 +7,72 @@ use ion_of_notes::model::{Workspace, WorkspaceCatalog};
 use ion_of_notes::store;
 
 #[test]
+fn platform_profile_directories() {
+    let expected = std::env::var_os("ION_TEST_EXPECTED_DATA");
+    if let Some(expected) = expected {
+        assert_eq!(store::data_directory(), std::path::PathBuf::from(expected));
+        assert_eq!(
+            store::config_directory(),
+            std::path::PathBuf::from(std::env::var_os("ION_TEST_EXPECTED_CONFIG").unwrap())
+        );
+        return;
+    }
+
+    let root = common::temp_dir("platform-profile-paths");
+    let run = |data: &str, config: &str, override_root: Option<&str>, xdg: Option<&str>| {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args(["--exact", "platform_profile_directories"])
+            .env_remove("ION_OF_NOTES_DATA_DIR")
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("XDG_CONFIG_HOME")
+            .env("HOME", &root)
+            .env("USERPROFILE", &root)
+            .env("LOCALAPPDATA", root.join("Local"))
+            .env("APPDATA", root.join("Roaming"))
+            .env(
+                "ION_TEST_EXPECTED_DATA",
+                root.join(data).join("ion-of-notes"),
+            )
+            .env(
+                "ION_TEST_EXPECTED_CONFIG",
+                root.join(config).join("ion-of-notes"),
+            );
+        if let Some(path) = override_root {
+            child.env("ION_OF_NOTES_DATA_DIR", root.join(path));
+        }
+        if let Some(path) = xdg {
+            child
+                .env("XDG_DATA_HOME", path)
+                .env("XDG_CONFIG_HOME", path);
+        }
+        let output = child.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    };
+
+    run("override", "override", Some("override"), None);
+    #[cfg(windows)]
+    run("Local", "Roaming", None, None);
+    #[cfg(target_os = "linux")]
+    {
+        run(".local/share", ".config", None, Some("relative"));
+        let xdg = root.join("xdg");
+        run("xdg", "xdg", None, xdg.to_str());
+        let legacy = root.join("ion-of-notes");
+        std::fs::create_dir(&legacy).unwrap();
+        store::save(&legacy.join("workspace.json"), &Workspace::seed("legacy")).unwrap();
+        run("", ".config", None, None);
+        std::fs::create_dir_all(root.join(".local/share/ion-of-notes")).unwrap();
+        run(".local/share", ".config", None, None);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn upload_directory_validation_creates_and_rejects_non_directories() {
     let root = common::temp_dir("upload-directory-validation");
     let uploads = root.join("ion-of-notes").join("uploads");

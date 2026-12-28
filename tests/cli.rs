@@ -4,6 +4,18 @@ use ion_of_notes::cli::{Args, Mode};
 use std::path::PathBuf;
 
 #[test]
+fn cli_parses_native_launch_options() {
+    let args = Args::parse(
+        ["ion-of-notes-server", "--serve", "127.0.0.1:8787", "--tray"].map(str::to_owned),
+    );
+    assert!(args.tray);
+    assert!(!args.login_start);
+    let desktop = Args::parse(["ion-of-notes", "--login-start"].map(str::to_owned));
+    assert!(desktop.login_start);
+    assert!(!desktop.tray);
+}
+
+#[test]
 fn cli_parses_screenshot_path() {
     let args = Args::parse(vec![
         "ion-of-notes".to_string(),

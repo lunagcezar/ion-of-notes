@@ -1,7 +1,7 @@
 //! Server-only entry point for containers and headless deployments.
 //!
-//! Build it with `--no-default-features` to omit eframe/egui/wgpu:
-//! `cargo build --release --no-default-features --bin ion-of-notes-server`.
+//! Build with `--no-default-features` to omit eframe/egui/wgpu. On Windows
+//! and Linux, `--features native-tray` adds the optional `--tray` mode.
 
 use ion_of_notes::app;
 use ion_of_notes::cli::{Args, Mode};
@@ -9,6 +9,21 @@ use ion_of_notes::ops;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse(std::env::args());
+    if args.tray {
+        let Mode::Serve { addr } = &args.mode else {
+            return Err(std::io::Error::other("--tray requires --serve").into());
+        };
+        #[cfg(all(feature = "native-tray", any(windows, target_os = "linux")))]
+        return app::server_tray::run(addr, args.database).map_err(Into::into);
+        #[cfg(not(all(feature = "native-tray", any(windows, target_os = "linux"))))]
+        {
+            let _ = addr;
+            return Err(std::io::Error::other(
+                "--tray requires a Windows or Linux native-tray build",
+            )
+            .into());
+        }
+    }
     match args.mode {
         Mode::Serve { addr } => app::serve(&addr, args.database)?,
         Mode::Preflight => {
@@ -53,7 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         other => {
             eprintln!(
-                "usage: ion-of-notes-server --serve <addr> [--database <path>]\n\
+                "usage: ion-of-notes-server --serve <addr> [--database <path>] [--tray]\n\
                  \x20      ion-of-notes-server --preflight\n\
                  \x20      ion-of-notes-server --backup <source.sqlite3> <destination.sqlite3>\n\
                  \x20      ion-of-notes-server --restore <backup.sqlite3> <fresh-target.sqlite3>\n\

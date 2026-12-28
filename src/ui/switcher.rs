@@ -49,6 +49,7 @@ pub(super) struct SwitcherSpec<'a> {
     pub has_comments: bool,
     pub members: &'a [crate::collab::Member],
     pub directory_status: &'a super::people::DirectoryStatus,
+    pub launcher_shortcut: Option<&'a str>,
     pub mode: SwitcherMode,
     pub ws: &'a Workspace,
 }
@@ -69,21 +70,21 @@ fn group_label(ui: &mut egui::Ui, text: &str, palette: &Palette) {
 }
 
 /// The footer hint strip shared by both windows.
-fn switcher_footer(ui: &mut egui::Ui, palette: &Palette) {
+fn switcher_footer(ui: &mut egui::Ui, launcher_shortcut: Option<&str>, palette: &Palette) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = metrics::SECTION_GAP;
-        for (keys, label) in [
-            ("Ctrl+↵", "Open in new tab"),
-            ("Ctrl+L", "Copy link"),
-            ("Shift+Ctrl+K", "Command Search"),
-        ] {
+        let hints = [("Ctrl+↵", "Open in new tab"), ("Ctrl+L", "Copy link")];
+        for (keys, label) in hints
+            .into_iter()
+            .chain(launcher_shortcut.map(|keys| (keys, "Command search")))
+        {
             ui.label(
                 egui::RichText::new(keys)
                     .size(metrics::FONT_MICRO)
                     .color(palette.muted),
             );
             ui.label(
-                egui::RichText::new(label)
+                egui::RichText::new(crate::i18n::ui_text(label))
                     .size(metrics::FONT_MICRO)
                     .color(palette.muted),
             );
@@ -505,7 +506,7 @@ pub(super) fn render_switcher(
             ui.add_space(metrics::SPACE_8);
             ui.separator();
             ui.add_space(metrics::SPACE_6);
-            switcher_footer(ui, palette);
+            switcher_footer(ui, spec.launcher_shortcut, palette);
         });
     if let Some(inner) = resp {
         let rect = inner.response.rect;

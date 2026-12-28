@@ -490,6 +490,7 @@ pub(crate) struct ServerConnection {
     pub client: Client<DesktopApi>,
     pub workspace: Workspace,
     pub url: String,
+    pub navigation_scope: Option<String>,
     pub remembered_warning: Option<io::Error>,
     remember: Option<RemoteSession>,
 }
@@ -615,7 +616,15 @@ impl DesktopSession {
                 (remote::login(&url, &email, &password)?.token, true)
             }
         };
-        let (client, workspace) = build_remote_desktop(&url, &token)?;
+        let (mut client, workspace) = build_remote_desktop(&url, &token)?;
+        let navigation_scope = url::Url::parse(url.trim()).ok().and_then(|endpoint| {
+            let profile = client.account_profile().ok()?;
+            Some(format!(
+                "remote:{}:{}",
+                endpoint.origin().ascii_serialization(),
+                profile.user_id
+            ))
+        });
         let remember = remember.then(|| RemoteSession {
             base_url: url.clone(),
             email,
@@ -625,6 +634,7 @@ impl DesktopSession {
             client,
             workspace,
             url,
+            navigation_scope,
             remembered_warning,
             remember,
         })

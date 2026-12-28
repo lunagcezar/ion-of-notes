@@ -592,3 +592,20 @@ The operational checklist and its manual/automated status:
 | PostgreSQL amplification matrix | opt-in benchmark (`ION_OF_NOTES_POSTGRES_PERF=1`) | `tests/postgres_perf.rs` (spec 495) |
 | Rolling migration rehearsal | opt-in (Docker + previous git revision) | `scripts/smoke-rolling-migration.ps1` (specs 474, 496, 501, 538, 556, 557; last recorded schema 6→16 on 2026-12-27, commit `850af42`, PostgreSQL 16.16, Redis 7.4.12, `target/rolling-migration/summary.json`) |
 
+## Native Windows and Linux server
+
+Build a native server on its target OS with
+`cargo build --locked --release --no-default-features --features native-tray --bin ion-of-notes-server`.
+Start it with `ion-of-notes-server --serve 127.0.0.1:8787 --tray`.
+The tray offers server administration, restart and shutdown. Administration
+opens a local page with links to the workspace, health, readiness and metrics.
+The server drains the HTTP listener on shutdown and binds again on restart.
+Linux requires a session D-Bus and a StatusNotifierItem tray host.
+Native release packages include tray support. The same packages run as
+services when started without `--tray`.
+
+For a headless server, omit the `--tray` flag and the `native-tray` build
+feature. Explicit `ION_OF_NOTES_DATA_DIR` settings remain suitable for
+services, containers and portable installs. The app uses an `ion-of-notes`
+subdirectory under that root.
+

@@ -10,14 +10,18 @@
 
 mod account;
 mod account_operations;
+mod ai_chat;
 mod app;
 mod apply;
 mod autoscroll;
+#[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+mod autostart;
 mod block_ops;
 mod block_selection;
 mod calendar;
 mod commands;
 mod comments;
+mod composer;
 mod constants;
 mod cover;
 mod crdt;
@@ -40,6 +44,8 @@ mod library_filter;
 mod link_preview;
 mod local_save;
 mod media_operation;
+#[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
+mod native_launcher;
 mod notifications;
 mod page_icon;
 mod palette;
@@ -59,9 +65,12 @@ mod transition;
 mod undo;
 mod video_viewer;
 mod view;
+#[cfg(all(feature = "desktop", target_os = "linux"))]
+mod wayland_shortcuts;
 mod widgets;
 mod workspace_operation;
 
+pub use ai_chat::{AiActionKind, AiApprovalMode};
 pub use app::IonOfNotesApp;
 pub use block_ops::{
     backspace_target, block_outside_viewport, drop_index, estimate_block_height, split_index,
@@ -84,8 +93,10 @@ pub use comments::{
     inline_comment_input, inline_threads, ordered_comments, page_comment_views,
     toggle_user_reaction,
 };
+pub use composer::composer_submits;
 pub use cover::{cover_crop, drag_cover_focus};
 pub use crdt::{CrdtRebasedEdit, CrdtResetRebase, CrdtSession};
+pub use device_preferences::{DefaultDestination, DesktopLanding, SavedTabs, desktop_landing};
 pub use dialogs::search_window::page_matches as search_page_matches;
 pub use edit_queue::{
     CommitFailure, CommitOutcome, CommitPlan, MAX_PENDING_HOLD_SECS, PendingEdits,

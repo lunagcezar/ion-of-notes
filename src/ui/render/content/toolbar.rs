@@ -785,16 +785,20 @@ fn render_comment_panel(
         TOOLBAR_COMMENT_PANEL_HEIGHT,
         palette,
         |ui| {
-            let has_text = !view.inline_comment_input.trim().is_empty();
             let mut value = view.inline_comment_input.clone();
+            let enter_new_line = view.settings.device.enter_new_line;
             let field = ui.add(
                 egui::TextEdit::multiline(&mut value)
+                    .return_key(crate::ui::composer::composer_return_key(enter_new_line))
                     .desired_width(f32::INFINITY)
                     .desired_rows(2)
                     .hint_text("Add a comment…")
                     .font(FontId::proportional(FONT_ROW))
                     .text_color(palette.text),
             );
+            let has_text = !value.trim().is_empty();
+            let send_with_key =
+                has_text && crate::ui::composer::submit_pressed(&field, enter_new_line);
             if field.changed() {
                 commands.push(Command::SetInlineCommentInput(value));
             }
@@ -815,7 +819,9 @@ fn render_comment_panel(
                     commands.push(Command::ToggleInlineCommentMentions);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if send_button(ui, SELECTION_BUTTON_SIZE, palette, has_text).clicked() {
+                    if send_button(ui, SELECTION_BUTTON_SIZE, palette, has_text).clicked()
+                        || send_with_key
+                    {
                         // Re-publish the target in the same batch: the panel
                         // can outlive a click that cleared the stored inline
                         // selection, and the send must still know its range.
