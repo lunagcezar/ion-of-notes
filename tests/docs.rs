@@ -186,6 +186,39 @@ fn documentation_links_tables_and_mermaid_are_consistent() {
 }
 
 #[test]
+fn dogfooding_guide_covers_single_node_backup_restore_export_and_triage() {
+    let guide = fs::read_to_string(root().join("docs/dogfooding.md")).unwrap();
+    for required in [
+        "single-node",
+        "ION_OF_NOTES_IMAGE",
+        "--backup-workspace",
+        "--restore-workspace",
+        "fresh",
+        "upload",
+        "export",
+        "disposable",
+        "Projeto Conlang",
+        "Week 1",
+        "Week 2",
+        "Week 3",
+        "Week 4",
+        "triage",
+    ] {
+        assert!(
+            guide
+                .to_lowercase()
+                .contains(&required.to_lowercase()),
+            "dogfooding runbook is missing {required}"
+        );
+    }
+    let deployment = fs::read_to_string(root().join("docs/deployment.md")).unwrap();
+    assert!(deployment.contains("--backup-workspace"));
+    assert!(deployment.contains("--restore-workspace"));
+    let index = fs::read_to_string(root().join("docs/index.md")).unwrap();
+    assert!(index.contains("dogfooding.md"));
+}
+
+#[test]
 fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
     let guide = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
     let guide_lower = guide.to_lowercase();

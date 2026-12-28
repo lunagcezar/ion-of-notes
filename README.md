@@ -719,6 +719,7 @@ eframe, JSON files or sockets.
 | [`docs/architecture.md`](docs/architecture.md)                   | Layers, modules, request/persistence flows               |
 | [`docs/technical-study-guide.md`](docs/technical-study-guide.md) | Didactic study path through architecture, CRDT and egui |
 | [`docs/deployment.md`](docs/deployment.md)                       | Container deployment, TLS, backups, secrets and upgrades |
+| [`docs/dogfooding.md`](docs/dogfooding.md)                       | Daily-use trial setup, complete backup/restore drill and conlang workspace |
 | [`docs/contributor-guide.md`](docs/contributor-guide.md)         | SDD/TDD workflow and where code belongs                  |
 | [`docs/ui-guidelines.md`](docs/ui-guidelines.md)                 | Alignment, spacing and design constants                  |
 | [`docs/security-hardening.md`](docs/security-hardening.md)       | Auth boundary, sessions, login limits and webhook egress |

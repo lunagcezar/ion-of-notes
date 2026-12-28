@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-27)
 
-- **Specs:** `spec-001` .. `spec-575` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-576` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -255,6 +255,7 @@ flowchart TD
 | `docs/architecture.md` | contributors, agents | System context, layers, modules, request/persistence flows, diagrams |
 | `docs/technical-study-guide.md` | developers studying the codebase | Didactic map of Rust, architecture, CRDT, realtime, persistence, egui and text-anchor concepts with reading paths and exercises |
 | `docs/deployment.md` | operators | Container deployment, TLS/reverse proxy, backups, secrets, upgrades and hardening |
+| `docs/dogfooding.md` | users, maintainers | Single-node trial setup, complete backup/restore/export drill, conlang workspace and weekly triage |
 | `docs/contributor-guide.md` | contributors, agents | Step-by-step SDD/TDD workflow and how to add features |
 | `docs/ui-guidelines.md` | UI contributors, agents | Alignment, margins, padding, design constants and how to add new UI tokens |
 | `docs/security-hardening.md` | operators, contributors | Auth boundary, owner password, login limits, sessions, request bounds and webhook egress |

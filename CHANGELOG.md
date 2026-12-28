@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 576. Add the single-node dogfooding runbook with complete workspace backup/restore, Markdown export, disposable-workspace rules, the conlang workspace and the four-week triage cycle.
 - Spec 575. Publish multi-architecture server images to GHCR with provenance and SBOM attestations on release tags, honor `ION_OF_NOTES_IMAGE` in both Compose stacks, and document the prebuilt-image quick start and local fallback.
 - Spec 574. Reconcile the README multi-node limitation with the spec 461 fix and bring the documentation status range and spec catalog through spec 573.
 - Spec 572. Redirect browser visits at the server root to the workspace at `/app`.
