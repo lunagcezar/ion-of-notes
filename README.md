@@ -762,6 +762,10 @@ eframe, JSON files or sockets.
 - CRDT covers page title, block text, block structure, page properties and
   database row registers. Other resources (files, comments, views and webhook
   metadata) remain REST-owned.
+- The optional E2EE vault (`/api/v2/e2ee/vault`, spec 596) stores opaque
+  client-encrypted workspace/page snapshots without receiving the passphrase;
+  it does not transparently encrypt the collaborative plaintext workspace,
+  server-side search, exports or webhooks.
 - Registration is invite-first. Email verification and self-service reset
   require configured delivery for account links.
 - Android tablet editing and reconnection have emulator coverage. Physical
