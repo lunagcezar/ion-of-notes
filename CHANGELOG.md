@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 583. Add rollup evaluation over relation targets with decimal aggregates, date/array modes, cycle detection, formula integration and desktop rollup configuration.
 - Spec 582. Add a safe typed formula engine with decimal arithmetic, property/function evaluation, recursive references, cycle detection, automatic recomputation and desktop expression editing.
 - Spec 581. Store number properties, formula/rollup results and numeric view filters as exact decimals with fractional JSON round-trip and desktop cell parsing.
 - Spec 580. Add relation property creation, validated single/multi relation assignment, target resolution, backlinks and desktop relation cells.

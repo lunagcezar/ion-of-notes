@@ -260,6 +260,7 @@ src/
     page.rs   pages, drafts and errors
     property.rs   typed properties and values
     rich_text.rs   rich text, mentions and equations
+    rollup.rs   relation rollup aggregation and cycle detection
     search.rs   ranked search and excerpts
     seed.rs   neutral demo workspace seed
     settings.rs   workspace settings

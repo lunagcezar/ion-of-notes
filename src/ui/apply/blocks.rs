@@ -382,6 +382,21 @@ impl IonOfNotesApp {
                     &expression,
                 );
             }
+            Command::SetRollupConfig {
+                data_source_id,
+                property_id,
+                relation_property_id,
+                rollup_property_id,
+                function,
+            } => {
+                self.workspace.set_rollup_config(
+                    &data_source_id,
+                    &property_id,
+                    &relation_property_id,
+                    &rollup_property_id,
+                    &function,
+                );
+            }
             Command::CreateDatabaseView {
                 data_source_id,
                 kind,

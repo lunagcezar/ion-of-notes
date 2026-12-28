@@ -541,6 +541,10 @@ capabilities) is implemented; the rest are planned.
   operators, `if`, aggregation/math/text helpers), evaluate recursively with
   cycle detection on row changes and expose `<Unsupported>` for invalid
   expressions (implemented in `spec-582`).
+- FR-156: Rollup properties follow a relation to related rows and aggregate a
+  target property with count, sum, average, min, max or show-original;
+  invalid configurations and cycles resolve to `Unsupported` (implemented in
+  `spec-583`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

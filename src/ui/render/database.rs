@@ -26,6 +26,8 @@ pub(super) struct DatabaseView {
     pub(super) groups: Vec<ViewGroup>,
     /// Related row labels by relation property id.
     pub(super) relation_targets: HashMap<String, Vec<(String, String)>>,
+    /// Target properties by relation property id (for rollup configuration).
+    pub(super) relation_properties: HashMap<String, Vec<(String, String)>>,
     /// Other data sources offered as relation targets.
     pub(super) available_targets: Vec<(String, String)>,
 }
@@ -75,6 +77,7 @@ pub(super) fn snapshot(
         (data_source.rows.clone(), Vec::new())
     };
     let mut relation_targets = HashMap::new();
+    let mut relation_properties = HashMap::new();
     for property in data_source.properties.values() {
         if property.r#type != PropertyType::Relation {
             continue;
@@ -90,6 +93,17 @@ pub(super) fn snapshot(
             })
             .unwrap_or_default();
         relation_targets.insert(property.id.clone(), targets);
+        let target_properties = workspace
+            .relation_targets(&data_source.id, &property.id)
+            .map(|target| {
+                target
+                    .properties
+                    .values()
+                    .map(|property| (property.id.clone(), property.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        relation_properties.insert(property.id.clone(), target_properties);
     }
     let available_targets = workspace
         .data_sources
@@ -113,6 +127,7 @@ pub(super) fn snapshot(
         rows,
         groups,
         relation_targets,
+        relation_properties,
         available_targets,
     })
 }
@@ -143,7 +158,7 @@ fn property_type_label(kind: PropertyType) -> &'static str {
     }
 }
 
-fn creatable_property_types() -> [PropertyType; 11] {
+fn creatable_property_types() -> [PropertyType; 12] {
     [
         PropertyType::RichText,
         PropertyType::Number,
@@ -156,6 +171,7 @@ fn creatable_property_types() -> [PropertyType; 11] {
         PropertyType::Email,
         PropertyType::Relation,
         PropertyType::Formula,
+        PropertyType::Rollup,
     ]
 }
 
@@ -416,6 +432,15 @@ fn render_schema(
                             );
                         });
                     }
+                    if property.r#type == PropertyType::Rollup {
+                        render_rollup_config(
+                            ui,
+                            database,
+                            &property,
+                            palette,
+                            commands,
+                        );
+                    }
                     if matches!(
                         property.config,
                         PropertyConfig::Select { .. }
@@ -547,6 +572,124 @@ fn render_schema(
                 data.insert_temp(single_key, single);
             });
         });
+}
+
+fn render_rollup_config(
+    ui: &mut egui::Ui,
+    database: &DatabaseView,
+    property: &Property,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+) {
+    let data_source = &database.data_source;
+    let (mut relation_id, mut target_property_id, mut function) =
+        match &property.config {
+            PropertyConfig::Rollup {
+                relation_property_id,
+                rollup_property_id,
+                function,
+            } => (
+                relation_property_id.clone(),
+                rollup_property_id.clone(),
+                function.clone(),
+            ),
+            _ => (String::new(), String::new(), "count".to_string()),
+        };
+    let relations: Vec<(String, String)> = data_source
+        .properties
+        .values()
+        .filter(|property| property.r#type == PropertyType::Relation)
+        .map(|property| (property.id.clone(), property.name.clone()))
+        .collect();
+    if relation_id.is_empty() && !relations.is_empty() {
+        relation_id = relations[0].0.clone();
+    }
+    let target_properties = database
+        .relation_properties
+        .get(&relation_id)
+        .cloned()
+        .unwrap_or_default();
+    let functions = [
+        ("count", "Count"),
+        ("sum", "Sum"),
+        ("average", "Average"),
+        ("min", "Min"),
+        ("max", "Max"),
+        ("show_original", "Show original"),
+    ];
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new("Relation")
+                .size(metrics::FONT_CAPTION)
+                .color(palette.muted),
+        );
+        let relation_label = relations
+            .iter()
+            .find(|(id, _)| id == &relation_id)
+            .map(|(_, name)| name.clone())
+            .unwrap_or_else(|| "None".to_string());
+        egui::ComboBox::from_id_salt(("rollup_relation", &data_source.id, &property.id))
+            .selected_text(relation_label)
+            .show_ui(ui, |ui| {
+                for (id, name) in &relations {
+                    if ui
+                        .selectable_value(&mut relation_id, id.clone(), name)
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                }
+            });
+        ui.label(
+            egui::RichText::new("Property")
+                .size(metrics::FONT_CAPTION)
+                .color(palette.muted),
+        );
+        let target_label = target_properties
+            .iter()
+            .find(|(id, _)| id == &target_property_id)
+            .map(|(_, name)| name.clone())
+            .unwrap_or_else(|| "None".to_string());
+        egui::ComboBox::from_id_salt(("rollup_target", &data_source.id, &property.id))
+            .selected_text(target_label)
+            .show_ui(ui, |ui| {
+                for (id, name) in &target_properties {
+                    if ui
+                        .selectable_value(&mut target_property_id, id.clone(), name)
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                }
+            });
+        let function_label = functions
+            .iter()
+            .find(|(id, _)| *id == function)
+            .map(|(_, label)| *label)
+            .unwrap_or(function.as_str());
+        egui::ComboBox::from_id_salt(("rollup_function", &data_source.id, &property.id))
+            .selected_text(function_label)
+            .show_ui(ui, |ui| {
+                for (id, label) in functions {
+                    if ui
+                        .selectable_value(&mut function, id.to_string(), label)
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                }
+            });
+    });
+    if changed {
+        commands.push(Command::SetRollupConfig {
+            data_source_id: data_source.id.clone(),
+            property_id: property.id.clone(),
+            relation_property_id: relation_id,
+            rollup_property_id: target_property_id,
+            function,
+        });
+    }
 }
 
 fn render_table(

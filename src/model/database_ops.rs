@@ -535,9 +535,112 @@ impl Workspace {
         true
     }
 
-    /// Recompute formula property values for every data-source row, detecting
-    /// cycles and clearing invalid expressions to `Unsupported`.
+    /// Add a rollup property over a relation property and recompute rows.
+    pub fn add_rollup_property(
+        &mut self,
+        data_source_id: &str,
+        name: &str,
+        relation_property_id: &str,
+        rollup_property_id: &str,
+        function: &str,
+    ) -> Option<Property> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let source = self.data_source(data_source_id)?.clone();
+        let relation = source
+            .properties
+            .values()
+            .find(|property| property.id == relation_property_id || property.name == relation_property_id)?;
+        if relation.r#type != PropertyType::Relation {
+            return None;
+        }
+        let PropertyConfig::Relation {
+            data_source_id: target_source_id,
+            ..
+        } = relation.config.clone()
+        else {
+            return None;
+        };
+        if !rollup_property_id.trim().is_empty() {
+            let target = self.data_source(&target_source_id)?;
+            super::property::resolve_property(target, rollup_property_id)?;
+        }
+        let id = format!("prop-{}", Uuid::new_v4());
+        let property = Property::new(
+            id.clone(),
+            name,
+            PropertyType::Rollup,
+            PropertyConfig::Rollup {
+                relation_property_id: relation.id.clone(),
+                rollup_property_id: rollup_property_id.to_string(),
+                function: if function.trim().is_empty() {
+                    "count".to_string()
+                } else {
+                    function.trim().to_string()
+                },
+            },
+        );
+        let data_source = self.data_source_mut(data_source_id)?;
+        for row in &mut data_source.rows {
+            row.properties.insert(
+                id.clone(),
+                PageProperty::new(
+                    id.clone(),
+                    PropertyType::Rollup,
+                    PropertyValue::Rollup(super::property::RollupResult::Unsupported),
+                ),
+            );
+        }
+        data_source.properties.insert(id, property.clone());
+        data_source.last_edited_time = now_iso();
+        self.recompute_database_formulas();
+        Some(property)
+    }
+
+    /// Replace a rollup property's configuration and recompute rows.
+    pub fn set_rollup_config(
+        &mut self,
+        data_source_id: &str,
+        property_id: &str,
+        relation_property_id: &str,
+        rollup_property_id: &str,
+        function: &str,
+    ) -> bool {
+        let Some(data_source) = self.data_source_mut(data_source_id) else {
+            return false;
+        };
+        let Some(property) = data_source
+            .properties
+            .values_mut()
+            .find(|property| property.id == property_id)
+        else {
+            return false;
+        };
+        if property.r#type != PropertyType::Rollup {
+            return false;
+        }
+        property.config = PropertyConfig::Rollup {
+            relation_property_id: relation_property_id.to_string(),
+            rollup_property_id: rollup_property_id.to_string(),
+            function: if function.trim().is_empty() {
+                "count".to_string()
+            } else {
+                function.trim().to_string()
+            },
+        };
+        data_source.last_edited_time = now_iso();
+        self.recompute_database_formulas();
+        true
+    }
+
+    /// Recompute rollup and formula property values for every data-source row,
+    /// detecting cycles and clearing invalid expressions to `Unsupported`.
     pub fn recompute_database_formulas(&mut self) {
+        // Pass 1: rollups over existing row values.
+        self.recompute_rollup_pass();
+        // Pass 2: formulas (which may read rollup values).
         for index in 0..self.data_sources.len() {
             let source = self.data_sources[index].clone();
             let formula_properties: Vec<Property> = source
@@ -549,7 +652,7 @@ impl Workspace {
             if formula_properties.is_empty() {
                 continue;
             }
-            let mut updates: Vec<(usize, String, PropertyType, PropertyValue)> = Vec::new();
+            let mut updates: Vec<(usize, String, PropertyValue)> = Vec::new();
             for (row_index, row) in source.rows.iter().enumerate() {
                 for property in &formula_properties {
                     let result = super::formula::evaluate_property(&source, row, &property.id)
@@ -557,20 +660,85 @@ impl Workspace {
                     updates.push((
                         row_index,
                         property.id.clone(),
-                        property.r#type,
                         PropertyValue::Formula(result),
                     ));
                 }
             }
-            for (row_index, property_id, kind, value) in updates {
+            for (row_index, property_id, value) in updates {
                 if let Some(row) = self.data_sources[index].rows.get_mut(row_index) {
                     row.properties.insert(
                         property_id.clone(),
-                        PageProperty::new(property_id, kind, value),
+                        PageProperty::new(property_id, PropertyType::Formula, value),
                     );
                 }
             }
         }
+        // Pass 3: rollups over formulas that changed in pass 2.
+        self.recompute_rollup_pass();
+    }
+
+    fn recompute_rollup_pass(&mut self) {
+        let updates = {
+            let workspace: &Workspace = self;
+            let mut updates: Vec<(usize, usize, String, PropertyValue)> = Vec::new();
+            for (source_index, source) in workspace.data_sources.iter().enumerate() {
+                let rollup_properties: Vec<Property> = source
+                    .properties
+                    .values()
+                    .filter(|property| property.r#type == PropertyType::Rollup)
+                    .cloned()
+                    .collect();
+                if rollup_properties.is_empty() {
+                    continue;
+                }
+                for (row_index, row) in source.rows.iter().enumerate() {
+                    for property in &rollup_properties {
+                        let PropertyConfig::Rollup {
+                            relation_property_id,
+                            rollup_property_id,
+                            function,
+                        } = &property.config
+                        else {
+                            continue;
+                        };
+                        let result = super::rollup::evaluate(
+                            workspace,
+                            source,
+                            row,
+                            relation_property_id,
+                            rollup_property_id,
+                            function,
+                            &property.id,
+                        )
+                        .unwrap_or(super::property::RollupResult::Unsupported);
+                        updates.push((
+                            source_index,
+                            row_index,
+                            property.id.clone(),
+                            PropertyValue::Rollup(result),
+                        ));
+                    }
+                }
+            }
+            updates
+        };
+        for (source_index, row_index, property_id, value) in updates {
+            if let Some(row) = self
+                .data_sources
+                .get_mut(source_index)
+                .and_then(|source| source.rows.get_mut(row_index))
+            {
+                row.properties.insert(
+                    property_id.clone(),
+                    PageProperty::new(property_id, PropertyType::Rollup, value),
+                );
+            }
+        }
+    }
+
+    /// Alias for callers that specifically recompute computed database values.
+    pub fn recompute_database_values(&mut self) {
+        self.recompute_database_formulas();
     }
 
     /// Delete a row page from its data source.

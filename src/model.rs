@@ -24,6 +24,7 @@ mod index;
 mod page;
 mod property;
 mod rich_text;
+mod rollup;
 mod search;
 mod seed;
 mod settings;
@@ -45,6 +46,7 @@ pub use diff::{PageDiff, WorkspaceChanges};
 pub use formula::{
     FormulaError, evaluate as evaluate_formula, evaluate_property as evaluate_formula_property,
 };
+pub use rollup::rollup_result_text;
 pub use dto::{
     AttachmentInput, BlockChildrenRequest, BlockDto, BlockInput, CommentAnchor,
     CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, CommentReactionToggle,

@@ -432,6 +432,13 @@ pub(super) enum Command {
         property_id: String,
         expression: String,
     },
+    SetRollupConfig {
+        data_source_id: String,
+        property_id: String,
+        relation_property_id: String,
+        rollup_property_id: String,
+        function: String,
+    },
     CreateDatabaseView {
         data_source_id: String,
         kind: ViewType,
@@ -690,6 +697,7 @@ impl Command {
                 | Command::AddDatabaseOption { .. }
                 | Command::AddRelationProperty { .. }
                 | Command::SetFormulaExpression { .. }
+                | Command::SetRollupConfig { .. }
                 | Command::CreateDatabaseView { .. }
                 | Command::DeletePage(_)
                 | Command::MovePage { .. }
@@ -767,6 +775,7 @@ impl Command {
                 | Command::AddDatabaseOption { .. }
                 | Command::AddRelationProperty { .. }
                 | Command::SetFormulaExpression { .. }
+                | Command::SetRollupConfig { .. }
                 | Command::CreateDatabaseView { .. }
                 | Command::SetPageIcon(_)
                 | Command::DuplicatePage
@@ -898,6 +907,7 @@ impl Command {
             | Command::AddDatabaseOption { .. }
             | Command::AddRelationProperty { .. }
             | Command::SetFormulaExpression { .. }
+            | Command::SetRollupConfig { .. }
             | Command::CreateDatabaseView { .. } => Blocks,
             Command::ResetWorkspace
             | Command::Undo
