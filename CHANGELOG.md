@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 574. Reconcile the README multi-node limitation with the spec 461 fix and bring the documentation status range and spec catalog through spec 573.
 - Spec 572. Redirect browser visits at the server root to the workspace at `/app`.
 - Spec 571. Add native Windows and Linux server tray controls for opening local administration, restarting the listener, and shutting down.
 - Spec 570. Add a desktop tray, login launch preferences, global shortcuts, and floating workspace search and assistant windows.

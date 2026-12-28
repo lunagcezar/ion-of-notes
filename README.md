@@ -735,10 +735,13 @@ eframe, JSON files or sockets.
 
 ## Current limitations
 
-- Use **single-node** deployment for hosted workspaces. The multi-node
-  harness has a [known editing defect](docs/review-response.md#current-open-findings).
-  Combining a REST replacement and a collaborative edit can duplicate text
-  that a peer later saves. PostgreSQL and Redis alone do not enable clustering.
+- Use **single-node** deployment as the default for hosted workspaces.
+  Multi-node deployment is supported with the documented PostgreSQL, Redis,
+  shared-content and node-id prerequisites; see
+  [the multi-node guide](docs/multi-node.md). The earlier missing-origin
+  REST/CRDT duplication defect was fixed in spec 461 with immediate, delayed
+  and paused-node replay regressions. PostgreSQL and Redis alone do not enable
+  clustering.
 - For SQLite disaster recovery, [back up the full workspace](docs/deployment.md)
   with `--backup-workspace`. A database copy excludes uploaded file bodies.
 - Login, the initial workspace fetch, CRUD, member directories, imports,
