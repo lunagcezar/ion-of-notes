@@ -8,7 +8,7 @@ use crate::model::{
 use std::collections::HashMap;
 
 use crate::ui::constants as metrics;
-use egui::{Color32, CornerRadius, Margin, Vec2};
+use egui::{Color32, CornerRadius, Margin, Rect, Vec2};
 
 use super::super::commands::{Command, DatabaseDisplay};
 use super::super::format::format_number;
@@ -300,15 +300,22 @@ pub(super) fn render_database(
             (ViewType::Board, "+ Board"),
             (ViewType::Calendar, "+ Calendar"),
             (ViewType::List, "+ List"),
+            (ViewType::Gallery, "+ Gallery"),
+            (ViewType::Timeline, "+ Timeline"),
+            (ViewType::Chart, "+ Chart"),
         ] {
             let supported = match kind {
                 ViewType::Board => data_source.properties.values().any(|property| {
                     matches!(property.r#type, PropertyType::Status | PropertyType::Select)
                 }),
-                ViewType::Calendar => data_source
+                ViewType::Calendar | ViewType::Timeline => data_source
                     .properties
                     .values()
                     .any(|property| property.r#type == PropertyType::Date),
+                ViewType::Chart => data_source
+                    .properties
+                    .values()
+                    .any(|property| property.r#type == PropertyType::Number),
                 _ => true,
             };
             if supported
@@ -349,6 +356,24 @@ pub(super) fn render_database(
             );
         }
         ViewType::List => render_list(ui, database, palette),
+        ViewType::Gallery => render_gallery(ui, database, width, palette),
+        ViewType::Timeline => {
+            let today = view
+                .settings
+                .device
+                .time_zone
+                .convert(jiff::Timestamp::now())
+                .date();
+            crate::ui::calendar::render_groups(
+                ui,
+                &database.page_id,
+                &database.groups,
+                today,
+                view.settings.device.monday_first,
+                palette,
+            );
+        }
+        ViewType::Chart => render_chart(ui, database, width, palette),
         _ => render_table(ui, database, width, palette, commands),
     }
 }
@@ -1027,6 +1052,102 @@ fn render_board(ui: &mut egui::Ui, database: &DatabaseView, width: f32, palette:
             }
         }
     });
+}
+
+fn render_gallery(ui: &mut egui::Ui, database: &DatabaseView, width: f32, palette: &Palette) {
+    if database.rows.is_empty() {
+        ui.label(
+            egui::RichText::new("No cards yet")
+                .size(metrics::FONT_CAPTION)
+                .color(palette.muted),
+        );
+        return;
+    }
+    let columns = ((width / 180.0).floor() as usize).clamp(1, 4);
+    let card_width = (width - 12.0 * (columns.saturating_sub(1)) as f32) / columns as f32;
+    let rows = database.rows.chunks(columns);
+    for row in rows {
+        ui.horizontal(|ui| {
+            for page in row {
+                egui::Frame::NONE
+                    .fill(palette.callout)
+                    .corner_radius(CornerRadius::same(metrics::ROW_RADIUS))
+                    .inner_margin(Margin::same(metrics::SPACE_10 as i8))
+                    .show(ui, |ui| {
+                        ui.set_width(card_width);
+                        ui.set_min_height(64.0);
+                        ui.label(egui::RichText::new(&page.title).color(palette.text));
+                        for property in database.data_source.properties.values() {
+                            if property.r#type == PropertyType::Title {
+                                continue;
+                            }
+                            if let Some(value) = page.properties.get(&property.id) {
+                                let text = value.value.display_text();
+                                if !text.is_empty() {
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "{}: {text}",
+                                            property.name
+                                        ))
+                                        .size(metrics::FONT_CAPTION)
+                                        .color(palette.muted),
+                                    );
+                                }
+                            }
+                        }
+                    });
+                ui.add_space(metrics::SPACE_12);
+            }
+        });
+        ui.add_space(metrics::SPACE_12);
+    }
+}
+
+fn render_chart(ui: &mut egui::Ui, database: &DatabaseView, width: f32, palette: &Palette) {
+    let groups = if database.groups.is_empty() {
+        database
+            .rows
+            .iter()
+            .map(|row| (row.title.clone(), 1usize))
+            .collect::<Vec<_>>()
+    } else {
+        database
+            .groups
+            .iter()
+            .map(|group| (group.name.clone(), group.pages.len()))
+            .collect::<Vec<_>>()
+    };
+    if groups.is_empty() {
+        ui.label(
+            egui::RichText::new("No chart data")
+                .size(metrics::FONT_CAPTION)
+                .color(palette.muted),
+        );
+        return;
+    }
+    let max = groups.iter().map(|(_, count)| *count).max().unwrap_or(1).max(1) as f32;
+    let label_width = 140.0;
+    let bar_width = (width - label_width - 60.0).max(40.0);
+    for (label, count) in groups {
+        ui.horizontal(|ui| {
+            ui.add_sized(
+                Vec2::new(label_width, 22.0),
+                egui::Label::new(egui::RichText::new(&label).size(metrics::FONT_CAPTION)),
+            );
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(bar_width, 16.0), egui::Sense::hover());
+            let filled = bar_width * (count as f32 / max);
+            ui.painter().rect_filled(
+                Rect::from_min_size(rect.min, Vec2::new(filled, 16.0)),
+                CornerRadius::same(metrics::ICON_RADIUS),
+                palette.accent,
+            );
+            ui.label(
+                egui::RichText::new(count.to_string())
+                    .size(metrics::FONT_CAPTION)
+                    .color(palette.muted),
+            );
+        });
+    }
 }
 
 fn render_list(ui: &mut egui::Ui, database: &DatabaseView, palette: &Palette) {

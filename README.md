@@ -733,6 +733,7 @@ eframe, JSON files or sockets.
 | [`docs/glossary.md`](docs/glossary.md)                           | Shared vocabulary                                        |
 | [`docs/api-contract.md`](docs/api-contract.md)                   | Implemented v1/v2 routes and WebSocket messages          |
 | [`docs/public-api-analysis.md`](docs/public-api-analysis.md)     | Public API analysis and v2 roadmap                       |
+| [`sdk/README.md`](sdk/README.md)                                 | TypeScript/Python SDKs, scoped tokens and n8n integration |
 | [`docs/clean-room.md`](docs/clean-room.md)                       | Allowed sources, evidence levels, stop conditions        |
 | [`docs/review-findings.md`](docs/review-findings.md)             | Review findings and follow-ups                           |
 | [`spec/README.md`](spec/README.md)                               | Spec index and status                                    |

@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 590. Add Gallery, Timeline and grouped Chart views with typed grouping and desktop renderers, keeping Form/Map/Dashboard explicitly unsupported; link the SDK overview from README.
 - Spec 589. Add zero-dependency TypeScript and Python v2 SDKs, an importable n8n pages workflow with scoped bearer auth, and SDK contract drift tests.
 - Spec 588. Add scoped integration tokens with hashed storage, role-intersected capabilities, create/list/revoke routes, expiry checks, token-management isolation and SQLite schema v5 persistence.
 - Spec 587. Publish a generated OpenAPI 3.1 contract at `/api/v2/openapi.json` with policy-backed paths, methods, security, version header and DTO schemas plus conformance tests.

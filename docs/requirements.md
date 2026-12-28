@@ -53,8 +53,9 @@
   source schema; legacy fixed-column rows migrate into typed rows
   (implemented in `spec-577`, `spec-578`).
 - FR-20: The desktop renders the typed data source as a table and persisted
-  views, with columns derived from the schema in title-first order
-  (implemented in `spec-578`, `spec-579`).
+  table/board/calendar/list/gallery/timeline/chart views, with columns derived
+  from the schema in title-first order (implemented in `spec-578`, `spec-579`,
+  `spec-590`).
 - FR-21: The user can add and delete rows, edit cells according to property
   type, and add, rename or remove properties (except the required title
   property) in the schema editor (implemented in `spec-578`).
@@ -571,6 +572,10 @@ capabilities) is implemented; the rest are planned.
   importable n8n workflow cover the v2 contract with the version/Bearer
   headers, envelope decoding, pagination and scoped integration tokens
   (implemented in `spec-589`).
+- FR-163: Persisted database views additionally support Gallery cards,
+  Timeline date grouping and Chart grouping by a typed x property with a
+  numeric y property; Form, Map and Dashboard remain explicitly unsupported
+  (implemented in `spec-590`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

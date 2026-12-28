@@ -333,6 +333,56 @@ impl Workspace {
                 }
             }
             ViewType::List => ViewConfig::List,
+            ViewType::Gallery => {
+                let cover = data_source
+                    .properties
+                    .values()
+                    .find(|property| {
+                        matches!(property.r#type, PropertyType::Files | PropertyType::Url)
+                    })
+                    .map(|property| property.id.clone())
+                    .unwrap_or_default();
+                ViewConfig::Gallery {
+                    cover_property: cover,
+                }
+            }
+            ViewType::Timeline => {
+                let property = data_source
+                    .properties
+                    .values()
+                    .find(|property| property.r#type == PropertyType::Date)?;
+                ViewConfig::Timeline {
+                    date_property: property.id.clone(),
+                }
+            }
+            ViewType::Chart => {
+                let x_property = data_source
+                    .properties
+                    .values()
+                    .find(|property| {
+                        matches!(
+                            property.r#type,
+                            PropertyType::Select
+                                | PropertyType::Status
+                                | PropertyType::Date
+                                | PropertyType::Checkbox
+                        )
+                    })
+                    .or_else(|| data_source.properties.values().next())?
+                    .id
+                    .clone();
+                let y_property = data_source
+                    .properties
+                    .values()
+                    .find(|property| property.r#type == PropertyType::Number)?
+                    .id
+                    .clone();
+                ViewConfig::Chart {
+                    x_property,
+                    y_property,
+                    chart_type: "bar".to_string(),
+                }
+            }
             _ => return None,
         };
         let name = match kind {
@@ -340,6 +390,9 @@ impl Workspace {
             ViewType::Board => "Board",
             ViewType::Calendar => "Calendar",
             ViewType::List => "List",
+            ViewType::Gallery => "Gallery",
+            ViewType::Timeline => "Timeline",
+            ViewType::Chart => "Chart",
             _ => "View",
         };
         let view = View {

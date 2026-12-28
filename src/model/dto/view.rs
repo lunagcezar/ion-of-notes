@@ -72,6 +72,17 @@ pub enum ViewConfig {
         date_property: String,
     },
     List,
+    Gallery {
+        cover_property: String,
+    },
+    Timeline {
+        date_property: String,
+    },
+    Chart {
+        x_property: String,
+        y_property: String,
+        chart_type: String,
+    },
     Unsupported,
 }
 

@@ -534,7 +534,10 @@ impl Workspace {
         };
         let property_name = match config {
             ViewConfig::Board { group_by } => group_by,
-            ViewConfig::Calendar { date_property } => date_property,
+            ViewConfig::Calendar { date_property } | ViewConfig::Timeline { date_property } => {
+                date_property
+            }
+            ViewConfig::Chart { x_property, .. } => x_property,
             _ => return Vec::new(),
         };
         let Some(property) = resolve_property(data_source, property_name) else {

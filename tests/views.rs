@@ -5,8 +5,8 @@ mod common;
 use common::{data, v2_request};
 use ion_of_notes::client::Client;
 use ion_of_notes::model::{
-    Filter, Page, Sort, SortDirection, View, ViewConfig, ViewInput, ViewQueryInput,
-    ViewQueryResult, ViewType, Workspace,
+    Decimal, Filter, Page, PropertyType, PropertyValue, Sort, SortDirection, View, ViewConfig,
+    ViewInput, ViewQueryInput, ViewQueryResult, ViewType, Workspace,
 };
 use ion_of_notes::server::{Method, RequestTransport, WorkspaceServer};
 
@@ -82,17 +82,41 @@ fn typed_views_are_created_from_data_source_schema_and_query_typed_rows() {
         .expect("list view");
     assert_eq!(list.r#type, ViewType::List);
     assert_eq!(list.data_source_id.as_deref(), Some("ds-p-tasks"));
-    assert!(
-        workspace
-            .add_database_view("ds-p-tasks", ViewType::Gallery)
-            .is_none(),
-        "only implemented layouts are created from the desktop"
+    let gallery = workspace
+        .add_database_view("ds-p-tasks", ViewType::Gallery)
+        .expect("gallery view");
+    assert!(matches!(gallery.configuration, Some(ViewConfig::Gallery { .. })));
+    let timeline = workspace
+        .add_database_view("ds-p-tasks", ViewType::Timeline)
+        .expect("timeline view");
+    assert!(matches!(
+        timeline.configuration,
+        Some(ViewConfig::Timeline { .. })
+    ));
+    assert!(!workspace.group_view_rows(&timeline, &calendar_rows).is_empty());
+
+    let score = workspace
+        .add_data_source_property("ds-p-tasks", "Score", PropertyType::Number)
+        .expect("number property");
+    workspace.set_database_cell(
+        "row-r1",
+        &score.id,
+        PropertyValue::Number(Some(Decimal::parse("4").unwrap())),
     );
+    let chart = workspace
+        .add_database_view("ds-p-tasks", ViewType::Chart)
+        .expect("chart view");
+    assert!(matches!(chart.configuration, Some(ViewConfig::Chart { .. })));
+    let chart_rows = workspace.query_view_rows(&chart, None, None);
+    let chart_groups = workspace.group_view_rows(&chart, &chart_rows);
+    assert!(!chart_groups.is_empty());
+    for unsupported in [ViewType::Form, ViewType::Map, ViewType::Dashboard] {
+        assert!(workspace.add_database_view("ds-p-tasks", unsupported).is_none());
+    }
 }
 
 #[test]
 fn view_filters_and_sorts_support_fractional_numbers() {
-    use ion_of_notes::model::{Decimal, PropertyType, PropertyValue};
     let mut workspace = Workspace::seed("x");
     workspace.ensure_data_sources();
     workspace.ensure_views();
