@@ -545,6 +545,10 @@ capabilities) is implemented; the rest are planned.
   target property with count, sum, average, min, max or show-original;
   invalid configurations and cycles resolve to `Unsupported` (implemented in
   `spec-583`).
+- FR-157: A checkpoint generation reset rebases offline edits with a
+  non-overlapping three-way text merge, preserves local property and
+  structural changes and exposes overlapping or divergent edits as explicit
+  conflict records with both copies (implemented in `spec-584`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

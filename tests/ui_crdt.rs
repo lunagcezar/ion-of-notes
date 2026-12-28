@@ -305,6 +305,262 @@ fn tracked_edit_reports_the_character_delta_for_anchor_rebasing() {
 }
 
 #[test]
+fn checkpoint_reset_merges_non_overlapping_remote_and_offline_text() {
+    use ion_of_notes::server::{ApiRequest, Method, OWNER_TOKEN, RequestTransport};
+
+    let base_text = "A reunião será amanhã.";
+    let local_text = "A reunião será sexta-feira.";
+    let remote_text = "A reunião será amanhã, às 14h.";
+    let mut workspace = Workspace::seed("ui-crdt-merge-example");
+    let block_id = workspace.page("p-home").unwrap().blocks[0].id.clone();
+    workspace
+        .page_mut("p-home")
+        .unwrap()
+        .blocks[0]
+        .apply_plain_text(base_text);
+    let base_page = workspace.page("p-home").unwrap().clone();
+    let mut server = WorkspaceServer::new(workspace.clone());
+    let initial = server
+        .crdt_sync_with_generation("p-home", None, None)
+        .expect("initial sync");
+    let mut session = CrdtSession::new();
+    session.open_empty("p-home");
+    session.set_generation(initial.generation);
+    session.apply_update(&initial.update).expect("seed");
+    session.baseline_page(&base_page);
+
+    let update = session
+        .local_text(&block_id, local_text)
+        .expect("local edit")
+        .expect("changed");
+    assert!(!update.is_empty());
+    let mut local_page = base_page.clone();
+    local_page.blocks[0].apply_plain_text(local_text);
+
+    server.set_crdt_checkpoint_history_ops(0);
+    let mut changed = base_page.clone();
+    changed.blocks[0].apply_plain_text(remote_text);
+    let response = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            "/api/pages/p-home",
+            Some(serde_json::to_string(&changed).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+    let stale = server
+        .crdt_sync_with_generation(
+            "p-home",
+            Some(&session.state_vector()),
+            Some(initial.generation),
+        )
+        .expect("stale sync");
+    let rebase = session
+        .rebase_after_reset(&stale.update, stale.generation, &base_page, &local_page)
+        .expect("rebased");
+    assert_eq!(
+        rebase.page.blocks[0].text,
+        "A reunião será sexta-feira, às 14h."
+    );
+    assert!(rebase.conflicts.is_empty());
+
+    server.set_crdt_checkpoint_history_ops(usize::MAX);
+    for edit in &rebase.edits {
+        server
+            .apply_crdt_update_with_generation(
+                "p-home",
+                &edit.update,
+                "m-owner",
+                Some(stale.generation),
+            )
+            .expect("apply rebased");
+    }
+    if let Some(update) = &rebase.other_update {
+        server
+            .apply_crdt_update_with_generation(
+                "p-home",
+                update,
+                "m-owner",
+                Some(stale.generation),
+            )
+            .expect("apply rebased metadata");
+    }
+    assert_eq!(
+        server.workspace.page("p-home").unwrap().blocks[0].text,
+        "A reunião será sexta-feira, às 14h."
+    );
+}
+
+#[test]
+fn checkpoint_reset_preserves_overlapping_text_as_explicit_conflict() {
+    use ion_of_notes::server::{ApiRequest, Method, OWNER_TOKEN, RequestTransport};
+
+    let mut workspace = Workspace::seed("ui-crdt-overlap");
+    let block_id = workspace.page("p-home").unwrap().blocks[0].id.clone();
+    workspace
+        .page_mut("p-home")
+        .unwrap()
+        .blocks[0]
+        .apply_plain_text("Hello");
+    let base_page = workspace.page("p-home").unwrap().clone();
+    let mut server = WorkspaceServer::new(workspace.clone());
+    let initial = server
+        .crdt_sync_with_generation("p-home", None, None)
+        .expect("initial sync");
+    let mut session = CrdtSession::new();
+    session.open_empty("p-home");
+    session.set_generation(initial.generation);
+    session.apply_update(&initial.update).expect("seed");
+    session.baseline_page(&base_page);
+    session
+        .local_text(&block_id, "Hello local")
+        .expect("local")
+        .expect("changed");
+    let mut local_page = base_page.clone();
+    local_page.blocks[0].apply_plain_text("Hello local");
+
+    server.set_crdt_checkpoint_history_ops(0);
+    let mut changed = base_page.clone();
+    changed.blocks[0].apply_plain_text("Hello remote");
+    let response = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            "/api/pages/p-home",
+            Some(serde_json::to_string(&changed).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200);
+    let stale = server
+        .crdt_sync_with_generation(
+            "p-home",
+            Some(&session.state_vector()),
+            Some(initial.generation),
+        )
+        .expect("stale sync");
+    let rebase = session
+        .rebase_after_reset(&stale.update, stale.generation, &base_page, &local_page)
+        .expect("rebased");
+    assert_eq!(rebase.page.blocks[0].text, "Hello local");
+    assert_eq!(rebase.conflicts.len(), 1);
+    assert_eq!(rebase.conflicts[0].remote, "Hello remote");
+    assert_eq!(rebase.conflicts[0].local, "Hello local");
+    assert!(rebase.conflicts[0].target.starts_with("block:"));
+}
+
+#[test]
+fn checkpoint_reset_preserves_offline_properties_and_new_blocks() {
+    use ion_of_notes::model::ParentDto;
+    use ion_of_notes::server::{ApiRequest, Method, OWNER_TOKEN, RequestTransport};
+
+    let mut workspace = Workspace::seed("ui-crdt-metadata");
+    let property = PageProperty::new(
+        "priority",
+        PropertyType::RichText,
+        PropertyValue::RichText(vec![RichText::text("Low")]),
+    );
+    workspace
+        .page_mut("p-home")
+        .unwrap()
+        .properties
+        .insert("priority".to_string(), property.clone());
+    let base_page = workspace.page("p-home").unwrap().clone();
+    let mut server = WorkspaceServer::new(workspace.clone());
+    let initial = server
+        .crdt_sync_with_generation("p-home", None, None)
+        .expect("initial sync");
+    let mut session = CrdtSession::new();
+    session.open_empty("p-home");
+    session.set_generation(initial.generation);
+    session.apply_update(&initial.update).expect("seed");
+    session.baseline_page(&base_page);
+
+    let mut local_page = base_page.clone();
+    local_page.properties.insert(
+        "priority".to_string(),
+        PageProperty::new(
+            "priority",
+            PropertyType::RichText,
+            PropertyValue::RichText(vec![RichText::text("High")]),
+        ),
+    );
+    let mut new_block = Block::new("offline-new", BlockKind::Paragraph, "Offline new block");
+    new_block.parent_block = None;
+    local_page.blocks.push(new_block.clone());
+    let _ = ParentDto::Page {
+        page_id: "p-home".to_string(),
+    };
+
+    server.set_crdt_checkpoint_history_ops(0);
+    let mut changed = base_page.clone();
+    changed.title = "Remote title".to_string();
+    let response = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            "/api/pages/p-home",
+            Some(serde_json::to_string(&changed).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200);
+    let stale = server
+        .crdt_sync_with_generation(
+            "p-home",
+            Some(&session.state_vector()),
+            Some(initial.generation),
+        )
+        .expect("stale sync");
+    let rebase = session
+        .rebase_after_reset(&stale.update, stale.generation, &base_page, &local_page)
+        .expect("rebased");
+    assert_eq!(rebase.page.title, "Remote title");
+    assert_eq!(
+        rebase.page.properties.get("priority"),
+        local_page.properties.get("priority")
+    );
+    assert!(
+        rebase
+            .page
+            .blocks
+            .iter()
+            .any(|block| block.id == "offline-new" && block.text == "Offline new block")
+    );
+    assert!(rebase.other_update.is_some());
+
+    server.set_crdt_checkpoint_history_ops(usize::MAX);
+    for edit in &rebase.edits {
+        server
+            .apply_crdt_update_with_generation(
+                "p-home",
+                &edit.update,
+                "m-owner",
+                Some(stale.generation),
+            )
+            .expect("apply text");
+    }
+    if let Some(update) = &rebase.other_update {
+        server
+            .apply_crdt_update_with_generation(
+                "p-home",
+                update,
+                "m-owner",
+                Some(stale.generation),
+            )
+            .expect("apply metadata");
+    }
+    let page = server.workspace.page("p-home").expect("page");
+    assert_eq!(page.title, "Remote title");
+    assert_eq!(
+        page.properties.get("priority").map(|property| &property.value),
+        Some(&PropertyValue::RichText(vec![RichText::text("High")]))
+    );
+    assert!(page.blocks.iter().any(|block| {
+        block.id == "offline-new" && block.text == "Offline new block"
+    }));
+}
+
+#[test]
 fn stale_generation_client_rebases_offline_edit_after_checkpoint_reset() {
     use ion_of_notes::server::{ApiRequest, Method, OWNER_TOKEN, RequestTransport};
 

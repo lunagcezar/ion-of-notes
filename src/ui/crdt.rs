@@ -5,7 +5,7 @@
 //! update for the server. Remote updates are applied back and projected into
 //! the page.
 
-use crate::model::{Block, Page, TextEdit, Workspace};
+use crate::model::{Block, Page, PageProperty, TextEdit, Workspace};
 use std::collections::{BTreeMap, HashSet};
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
@@ -31,12 +31,27 @@ pub struct CrdtRebasedEdit {
     pub update: Vec<u8>,
 }
 
-/// Result of rebasing local offline text edits across a generation reset.
+/// One local/remote divergence that could not be merged automatically.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrdtConflict {
+    /// `title`, `block:<id>` or `property:<key>`.
+    pub target: String,
+    pub base: String,
+    pub local: String,
+    pub remote: String,
+    pub resolution: String,
+}
+
+/// Result of rebasing local offline edits across a generation reset.
 #[derive(Debug, Clone)]
 pub struct CrdtResetRebase {
     pub server_page: Page,
     pub page: Page,
     pub edits: Vec<CrdtRebasedEdit>,
+    /// Additional document update for merged title/properties/structure.
+    pub other_update: Option<Vec<u8>>,
+    /// Divergences preserved with an explicit resolution and source copies.
+    pub conflicts: Vec<CrdtConflict>,
 }
 
 #[derive(Default)]
@@ -226,9 +241,10 @@ impl CrdtSession {
         Ok(txn.encode_update_v1())
     }
 
-    /// Rebuild from a checkpoint reset while preserving local block text edits
-    /// made against the retired generation. Conflicts on the same block use
-    /// the local text so an offline edit is not silently lost (spec 566).
+    /// Rebuild from a checkpoint reset while preserving local offline edits
+    /// made against the retired generation (specs 566, 584). Non-overlapping
+    /// text edits merge in three ways; overlapping text, structural or property
+    /// conflicts keep the local choice and record the remote copy explicitly.
     pub fn rebase_after_reset(
         &mut self,
         server_update: &[u8],
@@ -252,56 +268,117 @@ impl CrdtSession {
 
         let mut server_page = local_page.clone();
         self.project_page(&mut server_page)?;
-        self.baseline_page(&server_page);
         let server_texts = flatten_block_texts(&server_page.blocks);
-        let base_texts = flatten_block_texts(&base_page.blocks);
-        let local_texts = flatten_block_texts(&local_page.blocks);
         let mut merged_page = server_page.clone();
+        let mut conflicts = Vec::new();
+
+        let (merged_title, title_conflict) =
+            merge_text_three_way(&base_page.title, &local_page.title, &server_page.title);
+        if title_conflict {
+            conflicts.push(CrdtConflict {
+                target: "title".to_string(),
+                base: base_page.title.clone(),
+                local: local_page.title.clone(),
+                remote: server_page.title.clone(),
+                resolution: "kept local title".to_string(),
+            });
+        }
+        merged_page.title = merged_title;
+        merged_page.blocks = merge_block_lists(
+            &base_page.blocks,
+            &server_page.blocks,
+            &local_page.blocks,
+            &mut conflicts,
+        );
+        merged_page.properties = merge_page_properties(
+            &base_page.properties,
+            &server_page.properties,
+            &local_page.properties,
+            &mut conflicts,
+        );
+
+        let merged_texts = flatten_block_texts(&merged_page.blocks);
         let mut edits = Vec::new();
-        for (block_id, remote_text) in &server_texts {
-            let Some(base_text) = base_texts.get(block_id) else {
-                continue;
-            };
-            let Some(local_text) = local_texts.get(block_id) else {
-                continue;
-            };
-            if local_text == base_text {
-                continue;
-            }
-            // Local changed the block relative to the acknowledged baseline;
-            // preserve the offline text over the reset snapshot (local wins
-            // for same-block conflicts, remote unchanged blocks keep remote).
-            let merged = local_text.clone();
-            if &merged == remote_text {
+        for (block_id, merged_text) in &merged_texts {
+            let remote_text = server_texts.get(block_id).cloned().unwrap_or_default();
+            if merged_text == &remote_text && server_texts.contains_key(block_id) {
                 continue;
             }
             let before = self.doc.transact().state_vector();
             let text_ref = self.doc.get_or_insert_text(format!("block:{block_id}"));
             let current = text_ref.get_string(&self.doc.transact());
-            if current != merged {
+            if current != *merged_text {
                 let mut txn = self.doc.transact_mut();
                 if !current.is_empty() {
                     text_ref.remove_range(&mut txn, 0, current.len() as u32);
                 }
-                if !merged.is_empty() {
-                    text_ref.insert(&mut txn, 0, &merged);
+                if !merged_text.is_empty() {
+                    text_ref.insert(&mut txn, 0, merged_text);
                 }
             }
             let update = self.doc.transact().encode_diff_v1(&before);
-            set_block_text_recursive(&mut merged_page.blocks, block_id, &merged);
-            self.last_text.insert(block_id.clone(), merged.clone());
-            self.last_chars
-                .insert(block_id.clone(), merged.chars().count());
-            edits.push(CrdtRebasedEdit {
-                block_id: block_id.clone(),
-                text: merged,
-                update,
-            });
+            if !update.is_empty() {
+                edits.push(CrdtRebasedEdit {
+                    block_id: block_id.clone(),
+                    text: merged_text.clone(),
+                    update,
+                });
+            }
         }
+
+        let before_other = self.doc.transact().state_vector();
+        if merged_page.title != server_page.title {
+            let title = self.doc.get_or_insert_text("title");
+            let current = title.get_string(&self.doc.transact());
+            if current != merged_page.title {
+                let mut txn = self.doc.transact_mut();
+                if !current.is_empty() {
+                    title.remove_range(&mut txn, 0, current.len() as u32);
+                }
+                if !merged_page.title.is_empty() {
+                    title.insert(&mut txn, 0, &merged_page.title);
+                }
+            }
+        }
+        for (key, property) in &merged_page.properties {
+            if server_page.properties.get(key) != Some(property) {
+                crate::server::crdt::set_property(&self.doc, key, property)?;
+            }
+        }
+        for key in server_page.properties.keys() {
+            if !merged_page.properties.contains_key(key) {
+                crate::server::crdt::remove_property(&self.doc, key);
+            }
+        }
+        let server_structure = block_structure_map(&server_page.blocks);
+        let merged_structure = block_structure_map(&merged_page.blocks);
+        for (id, entry) in &merged_structure {
+            if server_structure.get(id) != Some(entry) {
+                let (parent, position, block) = entry;
+                crate::server::crdt::set_structure(
+                    &self.doc,
+                    block,
+                    parent.as_deref(),
+                    *position,
+                )?;
+            }
+        }
+        for id in server_structure.keys() {
+            if !merged_structure.contains_key(id) {
+                crate::server::crdt::remove_structure(&self.doc, id);
+            }
+        }
+        let other_update = {
+            let update = self.doc.transact().encode_diff_v1(&before_other);
+            (!update.is_empty()).then_some(update)
+        };
+        self.baseline_page(&merged_page);
         Ok(CrdtResetRebase {
             server_page,
             page: merged_page,
             edits,
+            other_update,
+            conflicts,
         })
     }
 
@@ -369,19 +446,6 @@ fn flatten_block_texts(blocks: &[Block]) -> BTreeMap<String, String> {
     texts
 }
 
-fn set_block_text_recursive(blocks: &mut [Block], block_id: &str, text: &str) -> bool {
-    for block in blocks {
-        if block.id == block_id {
-            block.apply_plain_text(text);
-            return true;
-        }
-        if set_block_text_recursive(&mut block.children, block_id, text) {
-            return true;
-        }
-    }
-    false
-}
-
 fn byte_index_for_char(text: &str, char_index: usize) -> usize {
     if char_index == 0 {
         return 0;
@@ -411,4 +475,294 @@ fn collect_missing_blocks<'a>(
         }
         collect_missing_blocks(&block.children, Some(&block.id), known, out);
     }
+}
+
+#[derive(Debug, Clone)]
+struct CharEdit {
+    start: usize,
+    end: usize,
+    insert: Vec<char>,
+}
+
+impl CharEdit {
+    fn from_text_edit(edit: TextEdit) -> Self {
+        Self {
+            start: edit.at,
+            end: edit.at + edit.delete,
+            insert: edit.insert.chars().collect(),
+        }
+    }
+
+    fn is_insert(&self) -> bool {
+        self.start == self.end
+    }
+}
+
+fn char_edit(base: &str, target: &str) -> Option<CharEdit> {
+    TextEdit::between(base, target).map(CharEdit::from_text_edit)
+}
+
+fn merge_text_three_way(base: &str, local: &str, remote: &str) -> (String, bool) {
+    if local == base {
+        return (remote.to_string(), false);
+    }
+    if remote == base {
+        return (local.to_string(), false);
+    }
+    if local == remote {
+        return (local.to_string(), false);
+    }
+    let base_chars: Vec<char> = base.chars().collect();
+    let (Some(left), Some(right)) = (char_edit(base, local), char_edit(base, remote)) else {
+        return (local.to_string(), true);
+    };
+    if left.is_insert() && right.is_insert() && left.start == right.start {
+        return (local.to_string(), true);
+    }
+    let (left, right) = if left.start < right.start {
+        (left, right)
+    } else if right.start < left.start {
+        (right, left)
+    } else if left.is_insert() && !right.is_insert() {
+        (left, right)
+    } else if right.is_insert() && !left.is_insert() {
+        (right, left)
+    } else {
+        return (local.to_string(), true);
+    };
+    if left.end > right.start {
+        // A true overlap (or an insertion strictly inside a replacement) has
+        // no lossless single-string merge: keep the offline local text and
+        // report the conflict with the remote copy preserved by the caller.
+        return (local.to_string(), true);
+    }
+    let mut merged = Vec::with_capacity(base_chars.len() + left.insert.len() + right.insert.len());
+    merged.extend_from_slice(&base_chars[..left.start.min(base_chars.len())]);
+    merged.extend_from_slice(&left.insert);
+    let between_start = left.end.min(base_chars.len());
+    let between_end = right.start.min(base_chars.len()).max(between_start);
+    merged.extend_from_slice(&base_chars[between_start..between_end]);
+    merged.extend_from_slice(&right.insert);
+    if right.end < base_chars.len() {
+        merged.extend_from_slice(&base_chars[right.end..]);
+    }
+    (merged.into_iter().collect(), false)
+}
+
+fn block_shape(block: &Block) -> Block {
+    let mut shape = block.clone();
+    shape.text.clear();
+    shape.rich_text.clear();
+    shape.children.clear();
+    shape.last_edited_time.clear();
+    shape.last_edited_by.take();
+    shape
+}
+
+fn block_structure_shape(block: &Block) -> Block {
+    let mut shape = block_shape(block);
+    shape.created_time.clear();
+    shape
+}
+
+fn find_block<'a>(blocks: &'a [Block], id: &str) -> Option<&'a Block> {
+    for block in blocks {
+        if block.id == id {
+            return Some(block);
+        }
+        if let Some(found) = find_block(&block.children, id) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn conflict_text(block: &Block) -> String {
+    serde_json::to_string(&block_shape(block)).unwrap_or_else(|_| block.text.clone())
+}
+
+fn merge_block_lists(
+    base: &[Block],
+    server: &[Block],
+    local: &[Block],
+    conflicts: &mut Vec<CrdtConflict>,
+) -> Vec<Block> {
+    let mut merged = Vec::new();
+    for server_block in server {
+        let base_block = find_block(base, &server_block.id);
+        let local_block = find_block(local, &server_block.id);
+        match (base_block, local_block) {
+            (Some(base_block), Some(local_block)) => {
+                let (text, text_conflict) = merge_text_three_way(
+                    &base_block.text,
+                    &local_block.text,
+                    &server_block.text,
+                );
+                if text_conflict {
+                    conflicts.push(CrdtConflict {
+                        target: format!("block:{}", server_block.id),
+                        base: base_block.text.clone(),
+                        local: local_block.text.clone(),
+                        remote: server_block.text.clone(),
+                        resolution: "kept local text".to_string(),
+                    });
+                }
+                let base_shape = block_shape(base_block);
+                let server_shape = block_shape(server_block);
+                let local_shape = block_shape(local_block);
+                let mut merged_block = if local_shape != base_shape {
+                    if server_shape != base_shape && local_shape != server_shape {
+                        conflicts.push(CrdtConflict {
+                            target: format!("block:{}", server_block.id),
+                            base: conflict_text(base_block),
+                            local: conflict_text(local_block),
+                            remote: conflict_text(server_block),
+                            resolution: "kept local block properties".to_string(),
+                        });
+                    }
+                    local_block.clone()
+                } else {
+                    server_block.clone()
+                };
+                if merged_block.text != text {
+                    merged_block.apply_plain_text(&text);
+                }
+                merged_block.children = merge_block_lists(
+                    &base_block.children,
+                    &server_block.children,
+                    &local_block.children,
+                    conflicts,
+                );
+                merged.push(merged_block);
+            }
+            (None, Some(local_block)) => {
+                // Both sides independently have a block with the same id.
+                merged.push(local_block.clone());
+            }
+            (None, None) => merged.push(server_block.clone()),
+            (Some(base_block), None) => {
+                // Local deleted this block. Respect the deletion if remote did
+                // not change it; otherwise preserve the remote block and record
+                // the divergence.
+                if block_shape(base_block) == block_shape(server_block)
+                    && base_block.text == server_block.text
+                {
+                    continue;
+                }
+                conflicts.push(CrdtConflict {
+                    target: format!("block:{}", server_block.id),
+                    base: conflict_text(base_block),
+                    local: String::new(),
+                    remote: conflict_text(server_block),
+                    resolution: "kept remote block".to_string(),
+                });
+                merged.push(server_block.clone());
+            }
+        }
+    }
+    for local_block in local {
+        if find_block(server, &local_block.id).is_some() {
+            continue;
+        }
+        match find_block(base, &local_block.id) {
+            Some(base_block) => {
+                if block_shape(base_block) == block_shape(local_block)
+                    && base_block.text == local_block.text
+                {
+                    continue;
+                }
+                conflicts.push(CrdtConflict {
+                    target: format!("block:{}", local_block.id),
+                    base: conflict_text(base_block),
+                    local: conflict_text(local_block),
+                    remote: String::new(),
+                    resolution: "restored local block".to_string(),
+                });
+                merged.push(local_block.clone());
+            }
+            None => merged.push(local_block.clone()),
+        }
+    }
+    merged
+}
+
+fn property_text(property: Option<&PageProperty>) -> String {
+    property
+        .and_then(|property| serde_json::to_string(property).ok())
+        .unwrap_or_default()
+}
+
+fn merge_page_properties(
+    base: &BTreeMap<String, PageProperty>,
+    server: &BTreeMap<String, PageProperty>,
+    local: &BTreeMap<String, PageProperty>,
+    conflicts: &mut Vec<CrdtConflict>,
+) -> BTreeMap<String, PageProperty> {
+    let mut merged = server.clone();
+    for (key, local_value) in local {
+        let base_value = base.get(key);
+        if base_value == Some(local_value) {
+            continue;
+        }
+        let server_value = server.get(key);
+        if server_value == Some(local_value) {
+            continue;
+        }
+        if server_value == base_value {
+            merged.insert(key.clone(), local_value.clone());
+        } else {
+            conflicts.push(CrdtConflict {
+                target: format!("property:{key}"),
+                base: property_text(base_value),
+                local: property_text(Some(local_value)),
+                remote: property_text(server_value),
+                resolution: "kept local property".to_string(),
+            });
+            merged.insert(key.clone(), local_value.clone());
+        }
+    }
+    for (key, base_value) in base {
+        if local.contains_key(key) || !server.contains_key(key) {
+            continue;
+        }
+        let server_value = server.get(key);
+        if server_value == Some(base_value) {
+            merged.remove(key);
+        } else {
+            conflicts.push(CrdtConflict {
+                target: format!("property:{key}"),
+                base: property_text(Some(base_value)),
+                local: String::new(),
+                remote: property_text(server_value),
+                resolution: "kept remote property".to_string(),
+            });
+        }
+    }
+    merged
+}
+
+fn collect_block_structure(
+    blocks: &[Block],
+    parent: Option<&str>,
+    out: &mut BTreeMap<String, (Option<String>, u32, Block)>,
+) {
+    for (position, block) in blocks.iter().enumerate() {
+        out.insert(
+            block.id.clone(),
+            (
+                parent.map(str::to_string),
+                position as u32,
+                block_structure_shape(block),
+            ),
+        );
+        collect_block_structure(&block.children, Some(&block.id), out);
+    }
+}
+
+fn block_structure_map(
+    blocks: &[Block],
+) -> BTreeMap<String, (Option<String>, u32, Block)> {
+    let mut map = BTreeMap::new();
+    collect_block_structure(blocks, None, &mut map);
+    map
 }

@@ -936,6 +936,22 @@ impl IonOfNotesApp {
                 generation,
             );
         }
+        if let Some(update) = rebase.other_update {
+            self.dispatch_crdt_update(
+                page_id.to_string(),
+                String::new(),
+                String::new(),
+                update,
+                generation,
+            );
+        }
+        if !rebase.conflicts.is_empty() {
+            tracing::warn!(
+                page = page_id,
+                conflicts = rebase.conflicts.len(),
+                "offline edits merged with explicit conflicts"
+            );
+        }
         true
     }
 
