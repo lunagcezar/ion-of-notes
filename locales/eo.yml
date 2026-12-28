@@ -1,4 +1,5 @@
 eo:
+  ui_shortcut_already_in_use_choose_a_different_combination: "Fulmklavo jam uzata. Elektu alian kombinon."
   ui_generating_an_answer: "Generante respondon…"
   ui_use_at_least_one_modifier_for_a_global_shortcut: "Uzu almenaŭ unu modifklavon por tutmonda fulmklavo."
   ui_ai_assistant: "AI-asistanto"

@@ -137,20 +137,31 @@ pub(super) fn render_switcher(
     commands: &mut Vec<Command>,
 ) {
     let screen = ctx.viewport_rect();
-    let width = (if spec.highlight {
+    let detached = ctx.viewport_id() != egui::ViewportId::ROOT;
+    let width = (if detached {
+        screen.width() - 32.0
+    } else if spec.highlight {
         metrics::SWITCHER_WIDTH_WIDE
     } else {
         metrics::SWITCHER_WIDTH
     })
     .min(screen.width() - metrics::SWITCHER_MARGIN);
-    let height = metrics::SWITCHER_MAX_HEIGHT
-        .min(screen.height() - metrics::SPACE_120)
-        .max(metrics::SWITCHER_MIN_HEIGHT);
+    let height = if detached {
+        screen.height() - 32.0
+    } else {
+        metrics::SWITCHER_MAX_HEIGHT
+            .min(screen.height() - metrics::SPACE_120)
+            .max(metrics::SWITCHER_MIN_HEIGHT)
+    };
     let size = Vec2::new(width, height);
-    let pos = Pos2::new(
-        screen.left() + ((screen.width() - size.x) / 2.0).max(0.0),
-        screen.top() + metrics::SWITCHER_TOP,
-    );
+    let pos = if detached {
+        screen.min
+    } else {
+        Pos2::new(
+            screen.left() + ((screen.width() - size.x) / 2.0).max(0.0),
+            screen.top() + metrics::SWITCHER_TOP,
+        )
+    };
     let resp = egui::Window::new(spec.id)
         .title_bar(false)
         .collapsible(false)
@@ -160,7 +171,7 @@ pub(super) fn render_switcher(
         .frame(
             egui::Frame::NONE
                 .fill(palette.content)
-                .corner_radius(CornerRadius::same(10))
+                .corner_radius(CornerRadius::same(if detached { 0 } else { 10 }))
                 .inner_margin(Margin::same(16))
                 .stroke(Stroke::new(metrics::STROKE_HAIRLINE, palette.border)),
         )
@@ -508,7 +519,7 @@ pub(super) fn render_switcher(
             ui.add_space(metrics::SPACE_6);
             switcher_footer(ui, spec.launcher_shortcut, palette);
         });
-    if let Some(inner) = resp {
+    if let Some(inner) = resp.filter(|_| !detached) {
         let rect = inner.response.rect;
         if crate::ui::widgets::clicked_outside(ctx, rect) {
             match spec.mode {

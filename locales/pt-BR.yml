@@ -1,4 +1,5 @@
 pt-BR:
+  ui_shortcut_already_in_use_choose_a_different_combination: "Atalho já em uso. Escolha outra combinação."
   ui_generating_an_answer: "Gerando uma resposta…"
   ui_use_at_least_one_modifier_for_a_global_shortcut: "Use pelo menos uma tecla modificadora no atalho global."
   ui_ai_assistant: "Assistente de IA"

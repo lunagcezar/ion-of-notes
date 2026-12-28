@@ -1,4 +1,5 @@
 en:
+  ui_shortcut_already_in_use_choose_a_different_combination: "Shortcut already in use. Choose a different combination."
   ui_generating_an_answer: "Generating an answer…"
   ui_use_at_least_one_modifier_for_a_global_shortcut: "Use at least one modifier for a global shortcut."
   ui_ai_assistant: "AI assistant"

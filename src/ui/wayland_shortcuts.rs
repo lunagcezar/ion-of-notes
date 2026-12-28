@@ -34,7 +34,7 @@ impl WaylandShortcuts {
             .spawn(move || {
                 let publish = |event| {
                     let _ = send.send(event);
-                    ctx.request_repaint();
+                    ctx.request_repaint_of(egui::ViewportId::ROOT);
                 };
                 let result = tokio::runtime::Builder::new_current_thread()
                     .enable_all()

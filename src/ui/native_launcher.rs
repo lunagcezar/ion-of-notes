@@ -1,21 +1,114 @@
-//! Native launcher entry points and immediate viewports.
+//! Native launcher entry points and deferred viewports.
 
-use std::{io, sync::mpsc};
+use std::{
+    io,
+    sync::{Mutex, mpsc},
+};
 
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
 use crate::app::native_tray::{ACTIVATE, NativeTray};
 use crate::i18n::ui_text;
+use crate::lock::LockExt;
 use crate::ui::commands::{AiCommand, Command, SearchCommand};
 use crate::ui::device_preferences::DevicePreferences;
 
-use super::{app::IonOfNotesApp, palette::Palette, view::ViewState};
+use super::{
+    ai_chat::{AiChat, AssistantStatus},
+    app::IonOfNotesApp,
+    palette::Palette,
+    view::ViewState,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum LauncherPanel {
     Search,
     Assistant,
+}
+
+pub(super) struct LauncherWindow {
+    panel: LauncherPanel,
+    id: egui::ViewportId,
+    send: mpsc::Sender<LauncherInput>,
+    receive: mpsc::Receiver<LauncherInput>,
+}
+
+impl LauncherWindow {
+    fn new(panel: LauncherPanel) -> Self {
+        let (send, receive) = mpsc::channel();
+        Self {
+            panel,
+            id: egui::ViewportId::from_hash_of(uuid::Uuid::new_v4()),
+            send,
+            receive,
+        }
+    }
+}
+
+#[derive(Default)]
+struct LauncherInput {
+    close: bool,
+    draft: Option<String>,
+    consumed_focus: bool,
+    commands: Vec<Command>,
+}
+
+enum LauncherContent {
+    Search {
+        workspace: crate::model::Workspace,
+        view: Box<ViewState>,
+    },
+    Assistant {
+        chat: Mutex<AiChat>,
+        status: AssistantStatus,
+        mode: super::AiApprovalMode,
+        enter_new_line: bool,
+    },
+}
+
+impl LauncherContent {
+    fn render(&self, ui: &mut egui::Ui, palette: &Palette) -> LauncherInput {
+        let ctx = ui.ctx();
+        if ctx.input(|input| input.viewport().close_requested()) {
+            return LauncherInput {
+                close: true,
+                ..Default::default()
+            };
+        }
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, palette.content);
+        let mut input = LauncherInput::default();
+        match self {
+            Self::Search { workspace, view } => {
+                super::dialogs::render_search(ctx, workspace, view, palette, &mut input.commands);
+            }
+            Self::Assistant {
+                chat,
+                status,
+                mode,
+                enter_new_line,
+            } => {
+                let mut chat = chat.lock_or_log();
+                let draft = chat.draft.clone();
+                let focus = chat.focus_input;
+                super::ai_chat::render_assistant(
+                    ctx,
+                    &mut chat,
+                    status,
+                    *mode,
+                    *enter_new_line,
+                    palette,
+                    &mut input.commands,
+                );
+                if draft != chat.draft {
+                    input.draft = Some(chat.draft.clone());
+                }
+                input.consumed_focus = focus && !chat.focus_input;
+            }
+        }
+        input
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -63,7 +156,9 @@ impl NativeLauncher {
     fn new(ctx: &egui::Context, device: &DevicePreferences) -> (Self, Option<io::Error>) {
         let wake = ctx.clone();
         let (tray, error) = match client_menu(&device.into()).and_then(|menu| {
-            NativeTray::new("ion-of-notes", false, menu, move || wake.request_repaint())
+            NativeTray::new("ion-of-notes", false, menu, move || {
+                wake.request_repaint_of(egui::ViewportId::ROOT)
+            })
         }) {
             Ok(tray) => (Some(tray), None),
             Err(error) => (None, Some(error)),
@@ -72,7 +167,7 @@ impl NativeLauncher {
         let (send, events) = mpsc::channel();
         GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
             if event.state == HotKeyState::Pressed && send.send(event.id).is_ok() {
-                wake.request_repaint();
+                wake.request_repaint_of(egui::ViewportId::ROOT);
             }
         }));
         (
@@ -144,9 +239,12 @@ impl NativeLauncher {
             .zip([next.search, next.assistant])
         {
             let result = parse_shortcut(&text).and_then(|hotkey| {
-                manager
-                    .register(hotkey)
-                    .map_err(|error| error.to_string())?;
+                manager.register(hotkey).map_err(|error| match error {
+                    global_hotkey::Error::AlreadyRegistered(_) => {
+                        ui_text("Shortcut already in use. Choose a different combination.")
+                    }
+                    _ => error.to_string(),
+                })?;
                 Ok(hotkey)
             });
             match result {
@@ -347,7 +445,11 @@ impl IonOfNotesApp {
             self.show_main_viewport(ctx);
             return;
         }
-        if self.launcher_panel == Some(panel) {
+        if self
+            .launcher_panel
+            .as_ref()
+            .is_some_and(|window| window.panel == panel)
+        {
             self.close_launcher();
         } else {
             match panel {
@@ -356,13 +458,13 @@ impl IonOfNotesApp {
                 }
                 LauncherPanel::Assistant => self.apply_ai(AiCommand::OpenAiChat),
             }
-            self.launcher_panel = Some(panel);
+            self.launcher_panel = Some(LauncherWindow::new(panel));
         }
         ctx.request_repaint();
     }
 
     fn close_launcher(&mut self) {
-        match self.launcher_panel.take() {
+        match self.launcher_panel.take().map(|window| window.panel) {
             Some(LauncherPanel::Search) => self.search.open = false,
             Some(LauncherPanel::Assistant) => self.ai_chat.open = false,
             None => {}
@@ -376,9 +478,10 @@ impl IonOfNotesApp {
         palette: &Palette,
         commands: &mut Vec<Command>,
     ) -> bool {
-        let Some(panel) = self.launcher_panel else {
+        let Some(window) = &self.launcher_panel else {
             return false;
         };
+        let panel = window.panel;
         if !self.settings.device.quick_search
             || match panel {
                 LauncherPanel::Search => !self.search.open,
@@ -388,7 +491,42 @@ impl IonOfNotesApp {
             self.close_launcher();
             return false;
         }
-        let id = egui::ViewportId::from_hash_of("ion-floating-launcher");
+        let updates: Vec<_> = window.receive.try_iter().collect();
+        for input in updates {
+            if input.close {
+                self.close_launcher();
+                return true;
+            }
+            if let Some(draft) = input.draft {
+                self.ai_chat.draft = draft;
+            }
+            if input.consumed_focus {
+                self.ai_chat.focus_input = false;
+            }
+            let navigate = input.commands.iter().any(|command| {
+                matches!(
+                    command,
+                    Command::SelectPage(_)
+                        | Command::ActivateNewTab(_)
+                        | Command::ActivateSelectedNewTab
+                        | Command::Ai(AiCommand::OpenAiSettings | AiCommand::ResolveAction(true))
+                )
+            });
+            let save_directly = !self
+                .ai_approval_mode()
+                .requires_approval(super::AiActionKind::Write)
+                && input
+                    .commands
+                    .iter()
+                    .any(|command| matches!(command, Command::Ai(AiCommand::ProposeAnswerPage)));
+            if navigate || save_directly {
+                self.show_main_viewport(ctx);
+            }
+            commands.extend(input.commands);
+        }
+        let Some(window) = &self.launcher_panel else {
+            return true;
+        };
         let title = match panel {
             LauncherPanel::Search => ui_text("Command search"),
             LauncherPanel::Assistant => ui_text("Workspace assistant"),
@@ -399,56 +537,31 @@ impl IonOfNotesApp {
             .with_min_inner_size([620.0, 460.0])
             .with_active(true)
             .with_always_on_top();
-        let mode = self.ai_approval_mode();
-        let mut launcher_commands = Vec::new();
-        let closed = ctx.show_viewport_immediate(id, builder, |ui, _| {
-            let child = ui.ctx();
-            if child.input(|input| input.viewport().close_requested()) {
-                return true;
+        let content = match panel {
+            LauncherPanel::Search => LauncherContent::Search {
+                workspace: self.workspace.clone(),
+                view: Box::new(view.clone()),
+            },
+            LauncherPanel::Assistant => LauncherContent::Assistant {
+                chat: Mutex::new(self.ai_chat.clone()),
+                status: AssistantStatus::from(&self.ai),
+                mode: self.ai_approval_mode(),
+                enter_new_line: self.settings.device.enter_new_line,
+            },
+        };
+        let send = window.send.clone();
+        let palette = palette.clone();
+        ctx.show_viewport_deferred(window.id, builder, move |ui, _| {
+            let input = content.render(ui, &palette);
+            if (input.close
+                || input.consumed_focus
+                || input.draft.is_some()
+                || !input.commands.is_empty())
+                && send.send(input).is_ok()
+            {
+                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
             }
-            match panel {
-                LauncherPanel::Search => super::dialogs::render_search(
-                    child,
-                    &self.workspace,
-                    view,
-                    palette,
-                    &mut launcher_commands,
-                ),
-                LauncherPanel::Assistant => super::ai_chat::render_assistant(
-                    child,
-                    &mut self.ai_chat,
-                    &self.ai,
-                    mode,
-                    self.settings.device.enter_new_line,
-                    palette,
-                    &mut launcher_commands,
-                ),
-            }
-            false
         });
-        let navigate = launcher_commands.iter().any(|command| {
-            matches!(
-                command,
-                Command::SelectPage(_)
-                    | Command::ActivateNewTab(_)
-                    | Command::ActivateSelectedNewTab
-                    | Command::Ai(AiCommand::OpenAiSettings | AiCommand::ResolveAction(true))
-            )
-        });
-        let save_directly = !mode.requires_approval(super::AiActionKind::Write)
-            && launcher_commands
-                .iter()
-                .any(|command| matches!(command, Command::Ai(AiCommand::ProposeAnswerPage)));
-        if navigate || save_directly {
-            self.show_main_viewport(ctx);
-        }
-        if closed {
-            self.close_launcher();
-        }
-        if !launcher_commands.is_empty() {
-            commands.extend(launcher_commands);
-            ctx.request_repaint();
-        }
         true
     }
 }

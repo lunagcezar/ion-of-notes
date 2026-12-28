@@ -204,7 +204,7 @@ pub struct IonOfNotesApp {
     #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
     pub(super) launcher: Option<super::native_launcher::NativeLauncher>,
     #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
-    pub(super) launcher_panel: Option<super::native_launcher::LauncherPanel>,
+    pub(super) launcher_panel: Option<super::native_launcher::LauncherWindow>,
     pub(super) session: SessionOwnership,
     pub(super) workspace: Workspace,
     pub(super) last_committed: Workspace,
@@ -1595,7 +1595,7 @@ impl eframe::App for IonOfNotesApp {
             super::ai_chat::render_assistant(
                 &ctx,
                 &mut self.ai_chat,
-                &self.ai,
+                &super::ai_chat::AssistantStatus::from(&self.ai),
                 mode,
                 self.settings.device.enter_new_line,
                 &palette,
