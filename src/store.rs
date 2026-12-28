@@ -109,6 +109,11 @@ pub fn data_path() -> PathBuf {
     data_directory().join("workspace.json")
 }
 
+/// The default local desktop SQLite database.
+pub fn desktop_database_path() -> PathBuf {
+    data_directory().join("ion-of-notes.sqlite3")
+}
+
 /// The default upload body directory, derived from the same data root.
 pub fn uploads_dir() -> PathBuf {
     data_directory().join("uploads")

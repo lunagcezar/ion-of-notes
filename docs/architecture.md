@@ -329,11 +329,14 @@ single workspace mutex (`spec-143`, `spec-150`, `spec-151`).
 
 ## 5. Persistence and write path
 
-JSON mode stores the workspace, collaboration and local desktop catalog as
-separate documents. SQLite normalizes pages and blocks into rows, keeps
-collaboration metadata and workspace metadata as JSON, and stores page history
-revisions incrementally in `collab_versions` (`spec-039`, `spec-133`,
-`spec-286`). PostgreSQL mirrors the SQLite schema (`spec-137`).
+The default desktop profile and the SQLite server both normalize pages and
+blocks into rows, keep collaboration metadata and workspace metadata as JSON,
+store page history revisions incrementally in `collab_versions`, and store
+desktop catalog metadata/inactive workspace snapshots in
+`desktop_catalog`/`desktop_workspace_snapshots` (schema v6). Legacy JSON mode
+stores the workspace, collaboration and local desktop catalog as separate
+documents behind the same ports (`spec-039`, `spec-133`, `spec-286`,
+`spec-594`). PostgreSQL mirrors the workspace SQLite schema (`spec-137`).
 
 ```mermaid
 flowchart LR

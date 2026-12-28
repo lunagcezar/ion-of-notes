@@ -3,7 +3,8 @@
 #[cfg(any(feature = "desktop", feature = "android"))]
 use super::build_remote_desktop;
 use super::{
-    Client, DesktopApi, Workspace, build_desktop_catalog_at_paths, fallback_desktop, io, store,
+    Client, DesktopApi, Workspace, build_desktop_catalog_at_paths,
+    build_desktop_catalog_sqlite_at_paths, fallback_desktop, io, store,
 };
 use crate::model::{WorkspaceCatalog, WorkspaceSummary};
 #[cfg(any(feature = "desktop", feature = "android"))]
@@ -16,6 +17,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 pub struct DesktopSession {
     workspace_path: PathBuf,
     collab_path: PathBuf,
+    sqlite_database: Option<PathBuf>,
 }
 
 pub struct LocalSession {
@@ -57,6 +59,28 @@ pub struct JsonCatalogWriter;
 
 impl CatalogWriter for JsonCatalogWriter {
     fn write(&self, path: &Path, catalog: &WorkspaceCatalog) -> io::Result<()> {
+        store::save_catalog(path, catalog)
+    }
+}
+
+struct SqliteCatalogWriter {
+    database: PathBuf,
+}
+
+impl CatalogWriter for SqliteCatalogWriter {
+    fn write(&self, _path: &Path, catalog: &WorkspaceCatalog) -> io::Result<()> {
+        store::SqliteStore::open(&self.database)?.save_desktop_catalog(catalog)
+    }
+}
+
+fn is_sqlite_catalog_path(path: &Path) -> bool {
+    path.extension().and_then(|extension| extension.to_str()) == Some("sqlite3")
+}
+
+fn save_catalog_target(path: &Path, catalog: &WorkspaceCatalog) -> io::Result<()> {
+    if is_sqlite_catalog_path(path) {
+        store::SqliteStore::open(path)?.save_desktop_catalog(catalog)
+    } else {
         store::save_catalog(path, catalog)
     }
 }
@@ -117,7 +141,13 @@ impl CatalogPublication {
 
 impl DesktopCatalog {
     pub fn new(published: WorkspaceCatalog, path: Option<PathBuf>) -> Self {
-        Self::with_writer(published, path, Arc::new(JsonCatalogWriter))
+        let writer: Arc<dyn CatalogWriter> = match &path {
+            Some(path) if is_sqlite_catalog_path(path) => Arc::new(SqliteCatalogWriter {
+                database: path.clone(),
+            }),
+            _ => Arc::new(JsonCatalogWriter),
+        };
+        Self::with_writer(published, path, writer)
     }
 
     /// Create a catalog that writes through an injected persistence adapter.
@@ -497,36 +527,68 @@ pub(crate) struct ServerConnection {
 
 impl Default for DesktopSession {
     fn default() -> Self {
-        Self::new(store::data_path(), store::collab_path())
+        Self::new_sqlite(
+            store::data_path(),
+            store::collab_path(),
+            store::desktop_database_path(),
+        )
     }
 }
 
 impl DesktopSession {
+    /// JSON profile session used by explicit-path callers and compatibility
+    /// tests. Production defaults use [`Self::default`] (SQLite).
     pub fn new(workspace_path: PathBuf, collab_path: PathBuf) -> Self {
         Self {
             workspace_path,
             collab_path,
+            sqlite_database: None,
+        }
+    }
+
+    /// SQLite desktop profile session with the default local database.
+    pub fn new_sqlite(
+        workspace_path: PathBuf,
+        collab_path: PathBuf,
+        database_path: PathBuf,
+    ) -> Self {
+        Self {
+            workspace_path,
+            collab_path,
+            sqlite_database: Some(database_path),
         }
     }
 
     pub fn open_local(&self) -> LocalSession {
-        let (mut client, workspace, catalog, catalog_path, error) =
-            match build_desktop_catalog_at_paths(
+        let loaded = if let Some(database) = &self.sqlite_database {
+            build_desktop_catalog_sqlite_at_paths(
                 self.workspace_path.clone(),
                 self.collab_path.clone(),
-            ) {
-                Ok((client, workspace, catalog)) => (
-                    client,
-                    workspace,
-                    catalog,
-                    Some(self.workspace_path.with_file_name("workspaces.json")),
-                    None,
-                ),
-                Err(error) => {
-                    let (client, workspace, catalog) = fallback_desktop();
-                    (client, workspace, catalog, None, Some(error))
-                }
-            };
+                database.clone(),
+            )
+            .map(|(client, workspace, catalog)| {
+                (client, workspace, catalog, Some(database.clone()))
+            })
+        } else {
+            build_desktop_catalog_at_paths(self.workspace_path.clone(), self.collab_path.clone())
+                .map(|(client, workspace, catalog)| {
+                    (
+                        client,
+                        workspace,
+                        catalog,
+                        Some(self.workspace_path.with_file_name("workspaces.json")),
+                    )
+                })
+        };
+        let (mut client, workspace, catalog, catalog_path, error) = match loaded {
+            Ok((client, workspace, catalog, catalog_path)) => {
+                (client, workspace, catalog, catalog_path, None)
+            }
+            Err(error) => {
+                let (client, workspace, catalog) = fallback_desktop();
+                (client, workspace, catalog, None, Some(error))
+            }
+        };
         if error.is_none() {
             Self::prepare(&mut client);
         }
@@ -541,13 +603,15 @@ impl DesktopSession {
 
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn is_new_profile(&self) -> bool {
-        [
+        let mut paths = vec![
             self.workspace_path.clone(),
             self.collab_path.clone(),
             self.workspace_path.with_file_name("workspaces.json"),
-        ]
-        .iter()
-        .all(|path| {
+        ];
+        if let Some(database) = &self.sqlite_database {
+            paths.push(database.clone());
+        }
+        paths.iter().all(|path| {
             std::fs::symlink_metadata(path)
                 .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
         })
@@ -727,7 +791,7 @@ pub fn transition_local_workspace<A: RequestTransport>(
         let mut checkpoint = catalog.clone();
         checkpoint.active_id.clone_from(&previous.settings.id);
         checkpoint.replace(previous.clone());
-        store::save_catalog(path, &checkpoint)?;
+        save_catalog_target(path, &checkpoint)?;
         *catalog = checkpoint;
     }
 
@@ -760,7 +824,7 @@ pub fn transition_local_workspace<A: RequestTransport>(
     }
 
     if let Some(path) = catalog_path
-        && let Err(error) = store::save_catalog(path, &proposed)
+        && let Err(error) = save_catalog_target(path, &proposed)
     {
         let rollback = if changed {
             client.replace_workspace(&previous).map(drop)

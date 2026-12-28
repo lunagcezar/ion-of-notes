@@ -192,22 +192,26 @@ directory under `share/ion-of-notes/dictionaries/` in the installation prefix.
 
 ### Desktop data locations
 
-- Windows: `%LOCALAPPDATA%\ion-of-notes\workspace.json`, `collab.json` and
-  `workspaces.json` (the local workspace catalog)
-- macOS/Linux: `$HOME/ion-of-notes/workspace.json`, `collab.json` and
-  `workspaces.json`
+- Default desktop profile: one SQLite database, `ion-of-notes.sqlite3`, under
+  the platform data directory (`%LOCALAPPDATA%\ion-of-notes` on Windows;
+  `$HOME/.local/share/ion-of-notes` or the legacy `$HOME/ion-of-notes` on
+  Linux). Schema v6 holds normalized pages/blocks, collaboration state,
+  page versions and desktop catalog metadata/inactive workspace snapshots.
+- Legacy JSON profiles (`workspace.json`, `collab.json`, `workspaces.json`)
+  are still readable. On first SQLite open they are migrated after creating
+  byte-preserving `<name>.pre-sqlite.bak` backups; the originals are not
+  overwritten and migration failures remove only the newly created database.
 - Remote mode keeps server and account metadata in `remote-session.json`.
   The desktop prefers Windows Credential Manager, macOS Keychain or Secret
   Service on Linux/BSD. A private file can hold the token if native storage
   is disabled or unavailable. Use **Disconnect** to clear the saved session.
-- SQLite server mode (`--database`): one SQLite file holds workspace metadata,
-  pages/blocks, collaboration state and page versions, accounts and sessions.
+- SQLite server mode (`--database`): the same SQLite schema stores workspace
+  metadata, pages/blocks, collaboration state, page versions, accounts,
+  sessions and integration tokens.
 
-`workspace.json` and `collab.json` are separate documents, so a corrupt
-collaboration file cannot destroy pages. If a local profile cannot be opened,
-the desktop opens an explicit temporary workspace in memory instead of
-overwriting the files; edits can be exported to a recovery copy or retried
-against local storage.
+If a local profile cannot be opened, the desktop opens an explicit temporary
+workspace in memory instead of overwriting the files; edits can be exported to
+a recovery copy or retried against local storage.
 
 ### Set up spell checking
 

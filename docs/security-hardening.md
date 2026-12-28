@@ -54,8 +54,8 @@ Supported scopes are `content:read`, `content:write`, `comments:read`,
 (`/api/v2/auth/tokens`) is refused to token-authenticated connections so a
 compromised integration token cannot mint more credentials. Revocation is
 immediate; tokens are not stored in the resolved-session cache. API token
-rows live in SQLite schema v5 (`api_tokens`) and are removed with their
-account.
+rows live in SQLite (`api_tokens`, introduced in schema v5; current schema v6
+adds desktop catalog metadata) and are removed with their account.
 
 ## 2. Sessions and passwords
 

@@ -409,16 +409,25 @@ erDiagram
   `created_by`/`rich_text`.
 - `Member` keeps `name`/`email`/`role`; the v2 `User` adds `type`, avatar and
   bot fields.
-- `workspace.json` and `collab.json` remain the default documents; data
-  sources and views live on the workspace, and webhook subscriptions and
-  delivery records persist in `collab.json` behind the existing `CollabStore`
-  port. No separate webhook file is introduced.
-- `--database` selects SQLite. The database stores workspace metadata in
-  `workspace_meta`, normalized pages/blocks in `workspace_pages` and
-  `workspace_blocks`, collaboration metadata in `collab`, page history
-  revisions in `collab_versions`, plus `accounts`, `sessions` and
-  `rate_limits`. An empty database imports the JSON documents once (spec-039,
-  spec-133, spec-286).
+- The default desktop profile uses SQLite (`ion-of-notes.sqlite3`) for the
+  active workspace, collaboration, sessions, API tokens and the desktop catalog
+  metadata/inactive workspace snapshots (`desktop_catalog`,
+  `desktop_workspace_snapshots`, schema v6). Legacy JSON profiles
+  (`workspace.json`, `collab.json`, `workspaces.json` and optional
+  `collab.history`) are backed up as `.pre-sqlite.bak` siblings before a
+  one-time migration; they remain untouched for rollback. `--database` selects
+  the same SQLite schema for the standalone server.
+- `workspace.json` and `collab.json` remain supported explicit JSON documents
+  for legacy profiles and tests; data sources and views live on the workspace,
+  and webhook subscriptions and delivery records persist in the collaboration
+  document behind the existing `CollabStore` port. No separate webhook file is
+  introduced.
+- SQLite stores workspace metadata in `workspace_meta`, normalized pages/blocks
+  in `workspace_pages` and `workspace_blocks`, collaboration metadata in
+  `collab`, page history revisions in `collab_versions`, desktop catalog state
+  in `desktop_catalog`/`desktop_workspace_snapshots`, plus `accounts`,
+  `sessions`, `api_tokens` and `rate_limits`. An empty server database imports
+  JSON documents once (spec-039, spec-133, spec-286).
 
 ## Cluster publication records
 

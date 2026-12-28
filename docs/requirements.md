@@ -590,6 +590,12 @@ capabilities) is implemented; the rest are planned.
   end-to-end encryption remain explicitly deferred until their migration,
   rollback, compatibility and measurement/threat-model criteria are met
   (implemented as ADR-028 in `spec-593`); no E2EE capability is implied.
+- FR-167: The default desktop profile stores the active workspace and
+  collaboration state in SQLite (`ion-of-notes.sqlite3`), keeps catalog
+  metadata and inactive snapshots in schema v6 and migrates legacy JSON only
+  after creating byte-preserving `.pre-sqlite.bak` backups; failures remove a
+  newly created database and preserve the originals (implemented in
+  `spec-594`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

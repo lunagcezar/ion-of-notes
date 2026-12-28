@@ -59,6 +59,18 @@ page title belong to one acknowledged writer (spec-425).
 
 ### 2.1 Local background writes (spec-183)
 
+The default desktop profile uses SQLite (`ion-of-notes.sqlite3`) with the same
+ordered background persistence worker and atomic `SnapshotStore` path as the
+server. SQLite schema v6 adds `desktop_catalog` (active id and workspace order)
+and `desktop_workspace_snapshots` (inactive workspace JSON); the active
+workspace lives in the normalized workspace tables. Legacy JSON profiles are
+migrated on first open only after copying `workspace.json`, `collab.json`,
+`workspaces.json` (and `collab.history` when present) to
+`<name>.pre-sqlite.bak` siblings; the original JSON files are never modified by
+migration. If opening/migrating fails, a newly created database and its `-wal`/
+`-shm` sidecars are removed and the original files are preserved. Explicit
+JSON-path constructors remain available for legacy profiles and tests.
+
 The desktop app enables one bounded background persistence worker for its
 local in-process transport. Closing while a debounced edit is still in memory
 forces the edit to be submitted immediately and waits for the durable
@@ -117,8 +129,10 @@ delivery. Delivery is therefore at-least-once.
 
 The SQLite adapter stores workspace metadata in `workspace_meta`, pages in
 `workspace_pages`, blocks in `workspace_blocks`, collaboration state in
-`collab`, page history revisions in `collab_versions`, and accounts/sessions/
-rate limits in their own tables. WAL mode, foreign keys and a busy timeout
+`collab`, page history revisions in `collab_versions`, desktop catalog metadata
+in `desktop_catalog`, inactive desktop workspaces in
+`desktop_workspace_snapshots`, and accounts/sessions/API tokens/rate limits in
+their own tables (current schema v6). WAL mode, foreign keys and a busy timeout
 are enabled; the connection is guarded by a process mutex.
 
 - Page rows carry metadata only; block rows carry `page_id`, `parent_id`,

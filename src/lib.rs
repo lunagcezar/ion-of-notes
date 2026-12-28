@@ -60,8 +60,9 @@ pub mod workspace_import;
 
 pub use app::{
     DesktopApi, build_desktop, build_desktop_at, build_desktop_at_paths, build_desktop_catalog,
-    build_desktop_catalog_at_paths, build_remote_desktop, build_server, build_server_at,
-    build_server_at_paths, build_server_sqlite, build_server_sqlite_at, serve,
+    build_desktop_catalog_at_paths, build_desktop_catalog_sqlite_at_paths, build_remote_desktop,
+    build_server, build_server_at, build_server_at_paths, build_server_sqlite,
+    build_server_sqlite_at, serve,
 };
 pub use auth::{
     API_TOKEN_SCOPES, Account, ApiToken, ApiTokenCreated, ApiTokenInfo, ApiTokenInput, AuthStore,

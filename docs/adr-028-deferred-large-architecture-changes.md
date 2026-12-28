@@ -10,6 +10,12 @@
 
 ### Desktop SQLite default
 
+**Resolved by spec 594 (2026-12-28):** the default desktop profile now uses
+SQLite with pre-migration `.pre-sqlite.bak` backups, rollback cleanup,
+schema-v6 catalog persistence and recovery tests, while explicit JSON-path
+profiles remain supported. The decision below is preserved as historical
+context.
+
 Keep the local desktop profile on its JSON documents for now. The server's
 SQLite adapter already has measured wins and the complete workspace
 backup/restore path; switching the desktop needs an automatic migration with a

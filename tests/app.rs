@@ -455,6 +455,209 @@ fn desktop_snapshot_submission_returns_before_storage_acknowledges_it() {
 }
 
 #[test]
+fn desktop_sqlite_migrates_legacy_json_with_backup_and_round_trips() {
+    use ion_of_notes::app::{DesktopApi, build_desktop_catalog_sqlite_at_paths};
+
+    let directory = common::temp_dir("desktop-sqlite-migration");
+    let workspace_path = directory.join("workspace.json");
+    let collab_path = directory.join("collab.json");
+    let catalog_path = directory.join("workspaces.json");
+    let database = directory.join("ion-of-notes.sqlite3");
+
+    let (mut legacy, _, _) =
+        build_desktop_catalog_at_paths(workspace_path.clone(), collab_path.clone())
+            .expect("legacy json profile");
+    let mut page = legacy.get_page("p-home").unwrap();
+    page.title = "Legacy edit".into();
+    legacy.update_page(&page).unwrap();
+    drop(legacy);
+    assert!(legacy_persisted_title(
+        &workspace_path,
+        &page.id,
+        "Legacy edit"
+    ));
+
+    let original_workspace = std::fs::read(&workspace_path).unwrap();
+    let original_collab = std::fs::read(&collab_path).unwrap();
+    let original_catalog = std::fs::read(&catalog_path).unwrap();
+
+    let (mut client, migrated, catalog) = build_desktop_catalog_sqlite_at_paths(
+        workspace_path.clone(),
+        collab_path.clone(),
+        database.clone(),
+    )
+    .expect("sqlite migration");
+    assert!(database.exists());
+    assert_eq!(migrated.page("p-home").unwrap().title, "Legacy edit");
+    assert_eq!(
+        catalog.active().unwrap().page("p-home").unwrap().title,
+        "Legacy edit"
+    );
+    for (path, original) in [
+        (workspace_path.clone(), original_workspace.as_slice()),
+        (collab_path.clone(), original_collab.as_slice()),
+        (catalog_path.clone(), original_catalog.as_slice()),
+    ] {
+        let backup = directory.join(format!(
+            "{}.pre-sqlite.bak",
+            path.file_name().unwrap().to_string_lossy()
+        ));
+        assert_eq!(
+            std::fs::read(&backup).expect("pre-migration backup"),
+            original,
+            "backup must preserve the original {}",
+            path.display()
+        );
+        assert_eq!(
+            std::fs::read(&path).expect("original legacy file"),
+            original,
+            "migration must not overwrite {}",
+            path.display()
+        );
+    }
+
+    page.title = "SQLite edit".into();
+    client.update_page(&page).unwrap();
+    if let DesktopApi::Local(server) = client.api_mut() {
+        server.flush_persistence().unwrap();
+    }
+    drop(client);
+
+    let (mut reopened, workspace, reopened_catalog) = build_desktop_catalog_sqlite_at_paths(
+        workspace_path.clone(),
+        collab_path.clone(),
+        database.clone(),
+    )
+    .expect("reopen sqlite profile");
+    assert_eq!(workspace.page("p-home").unwrap().title, "SQLite edit");
+    assert_eq!(
+        reopened_catalog
+            .active()
+            .unwrap()
+            .page("p-home")
+            .unwrap()
+            .title,
+        "SQLite edit"
+    );
+    let _ = reopened.get_page("p-home").unwrap();
+
+    for path in [
+        database.clone(),
+        directory.join("ion-of-notes.sqlite3-wal"),
+        directory.join("ion-of-notes.sqlite3-shm"),
+        workspace_path,
+        collab_path,
+        catalog_path,
+        directory.join("workspace.json.pre-sqlite.bak"),
+        directory.join("collab.json.pre-sqlite.bak"),
+        directory.join("workspaces.json.pre-sqlite.bak"),
+    ] {
+        let _ = std::fs::remove_file(path);
+    }
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+fn legacy_persisted_title(workspace_path: &std::path::Path, page_id: &str, title: &str) -> bool {
+    ion_of_notes::store::load(workspace_path)
+        .ok()
+        .and_then(|workspace| workspace.page(page_id).map(|page| page.title == title))
+        .unwrap_or(false)
+}
+
+#[test]
+fn desktop_sqlite_migration_failure_keeps_legacy_files_and_removes_new_database() {
+    use ion_of_notes::app::build_desktop_catalog_sqlite_at_paths;
+
+    let directory = common::temp_dir("desktop-sqlite-rollback");
+    let workspace_path = directory.join("workspace.json");
+    let collab_path = directory.join("collab.json");
+    let database = directory.join("ion-of-notes.sqlite3");
+    std::fs::write(&workspace_path, b"unreadable legacy profile").unwrap();
+    let result = build_desktop_catalog_sqlite_at_paths(
+        workspace_path.clone(),
+        collab_path.clone(),
+        database.clone(),
+    );
+    assert!(result.is_err());
+    assert!(
+        !database.exists(),
+        "failed migration must remove new database"
+    );
+    assert_eq!(
+        std::fs::read(&workspace_path).unwrap(),
+        b"unreadable legacy profile"
+    );
+    let backup = directory.join("workspace.json.pre-sqlite.bak");
+    assert_eq!(
+        std::fs::read(&backup).unwrap(),
+        b"unreadable legacy profile"
+    );
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[cfg(feature = "desktop")]
+#[test]
+fn desktop_sqlite_session_persists_and_recovers_after_reopen() {
+    use ion_of_notes::app::desktop_session::{DesktopSession, DesktopStorageMode};
+    use ion_of_notes::model::PageDraft;
+
+    let directory = common::temp_dir("desktop-sqlite-session");
+    let workspace_path = directory.join("workspace.json");
+    let collab_path = directory.join("collab.json");
+    let database = directory.join("ion-of-notes.sqlite3");
+    let session = DesktopSession::new_sqlite(
+        workspace_path.clone(),
+        collab_path.clone(),
+        database.clone(),
+    );
+    let mut local = session.open_local();
+    assert!(local.error.is_none(), "{:?}", local.error);
+    assert_eq!(local.storage_mode(), DesktopStorageMode::Persistent);
+    assert_eq!(local.catalog_path.as_deref(), Some(database.as_path()));
+    let page = local
+        .client
+        .create_page_v2(&PageDraft {
+            title: "SQLite session note".into(),
+            icon: "S".into(),
+            parent: None,
+        })
+        .unwrap();
+    if let ion_of_notes::app::DesktopApi::Local(server) = local.client.api_mut() {
+        server.flush_persistence().unwrap();
+    }
+    let page_id = page.id.clone();
+    drop(local);
+    assert!(database.exists());
+
+    let reopened =
+        DesktopSession::new_sqlite(workspace_path, collab_path, database.clone()).open_local();
+    assert!(reopened.error.is_none());
+    assert_eq!(
+        reopened.workspace.page(&page_id).unwrap().title,
+        "SQLite session note"
+    );
+    drop(reopened);
+
+    std::fs::write(&database, b"corrupt sqlite database").unwrap();
+    let corrupt = DesktopSession::new_sqlite(
+        directory.join("workspace.json"),
+        directory.join("collab.json"),
+        database.clone(),
+    )
+    .open_local();
+    assert!(corrupt.error.is_some());
+    assert!(matches!(
+        corrupt.storage_mode(),
+        DesktopStorageMode::Temporary { .. }
+    ));
+    assert_eq!(
+        std::fs::read(&database).unwrap(),
+        b"corrupt sqlite database"
+    );
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
 fn synchronous_workspace_replace_reports_a_failed_full_write() {
     use ion_of_notes::client::Client;
     use ion_of_notes::model::Workspace;

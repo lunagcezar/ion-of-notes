@@ -20,6 +20,52 @@ fn sqlite_obeys_collaboration_history_contract() {
 }
 
 #[test]
+fn sqlite_desktop_catalog_roundtrips_active_and_inactive_workspaces() {
+    use ion_of_notes::model::WorkspaceCatalog;
+
+    let path = common::temp_path("sqlite-desktop-catalog", "sqlite3");
+    let store = SqliteStore::open(&path).unwrap();
+    let mut active = Workspace::seed("Active desktop workspace");
+    active.settings.id = "active-desktop".into();
+    let mut inactive = Workspace::seed("Inactive desktop workspace");
+    inactive.settings.id = "inactive-desktop".into();
+    inactive.page_mut("p-home").unwrap().title = "Inactive preserved".into();
+
+    let collab = CollabState::new();
+    store.persist_workspace(&active).unwrap();
+    store.persist_collab(&collab).unwrap();
+    let mut catalog = WorkspaceCatalog::new(active.clone());
+    assert!(catalog.add(inactive.clone()));
+    assert!(catalog.switch("active-desktop"));
+    store.save_desktop_catalog(&catalog).unwrap();
+
+    let loaded = store
+        .load_desktop_catalog()
+        .unwrap()
+        .expect("desktop catalog");
+    assert_eq!(loaded.active_id, "active-desktop");
+    assert_eq!(loaded.active(), Some(&active));
+    assert!(loaded.workspaces.contains(&inactive));
+
+    store.persist_workspace(&inactive).unwrap();
+    assert!(catalog.switch("inactive-desktop"));
+    store.save_desktop_catalog(&catalog).unwrap();
+    let switched = store
+        .load_desktop_catalog()
+        .unwrap()
+        .expect("switched catalog");
+    assert_eq!(switched.active_id, "inactive-desktop");
+    assert_eq!(
+        switched.active().unwrap().page("p-home").unwrap().title,
+        "Inactive preserved"
+    );
+    assert!(switched.workspaces.contains(&active));
+
+    drop(store);
+    common::remove(&path);
+}
+
+#[test]
 fn sqlite_incremental_writer_reconciles_history_after_another_connection_commits() {
     let path = common::temp_path("sqlite-external-history-commit", "sqlite3");
     let first_writer = SqliteStore::open(&path).unwrap();

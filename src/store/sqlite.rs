@@ -10,8 +10,8 @@ use crate::cluster::{ClusterMutationOutcome, ClusterPublication};
 use crate::collab::{CollabState, PageSnapshot, PageVersion};
 use crate::lock::LockExt;
 use crate::model::{
-    Block, CommentDto, DataSource, Database, FileUpload, Page, View, Workspace, WorkspaceSettings,
-    now_iso,
+    Block, CommentDto, DataSource, Database, FileUpload, Page, View, Workspace, WorkspaceCatalog,
+    WorkspaceSettings, now_iso,
 };
 use crate::store::{
     ClusterCrdtChanges, ClusterDocumentStore, CollabStore, HistoryDelta, RateLimitHit,
@@ -33,7 +33,8 @@ const CLUSTER_PUBLICATION_SCHEMA_VERSION: u32 = 2;
 const CLUSTER_MUTATION_SCHEMA_VERSION: u32 = 3;
 const CLUSTER_CRDT_SCHEMA_VERSION: u32 = 4;
 const API_TOKEN_SCHEMA_VERSION: u32 = 5;
-const LATEST_SCHEMA_VERSION: u32 = API_TOKEN_SCHEMA_VERSION;
+const DESKTOP_CATALOG_SCHEMA_VERSION: u32 = 6;
+const LATEST_SCHEMA_VERSION: u32 = DESKTOP_CATALOG_SCHEMA_VERSION;
 
 /// SQLite adapter implementing all three persistence ports.
 #[derive(Clone)]
@@ -1077,6 +1078,24 @@ fn initialize_schema(connection: &Connection) -> io::Result<()> {
                 CREATE INDEX IF NOT EXISTS api_tokens_member ON api_tokens(member_id);
                 CREATE INDEX IF NOT EXISTS api_tokens_hash ON api_tokens(token_hash);",
             ),
+            (
+                DESKTOP_CATALOG_SCHEMA_VERSION,
+                "desktop catalog metadata and inactive workspace snapshots",
+                "CREATE TABLE IF NOT EXISTS desktop_catalog (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    active_id TEXT NOT NULL,
+                    workspace_order TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS desktop_workspace_snapshots (
+                    id TEXT PRIMARY KEY,
+                    position INTEGER NOT NULL,
+                    json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS desktop_workspace_snapshots_position
+                    ON desktop_workspace_snapshots(position);",
+            ),
         ],
     )
 }
@@ -1180,6 +1199,162 @@ impl SqliteStore {
     /// Persist a collaboration snapshot (disambiguated inherent helper).
     pub fn persist_collab(&self, state: &CollabState) -> io::Result<()> {
         <Self as CollabStore>::persist(self, state)
+    }
+
+    /// Persist desktop catalog metadata plus inactive workspace snapshots. The
+    /// active workspace itself lives in the normalized workspace tables.
+    pub fn save_desktop_catalog(&self, catalog: &WorkspaceCatalog) -> io::Result<()> {
+        let active_id = catalog
+            .active()
+            .map(|workspace| workspace.settings.id.clone())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "catalog is empty"))?;
+        let order: Vec<String> = catalog
+            .workspaces
+            .iter()
+            .map(|workspace| workspace.settings.id.clone())
+            .collect();
+        let order_json = serde_json::to_string(&order).map_err(io::Error::other)?;
+        let now = now_iso();
+        self.with_connection_mut(|connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            transaction.execute(
+                "INSERT INTO desktop_catalog (id, active_id, workspace_order, updated_at)
+                 VALUES (1, ?1, ?2, ?3)
+                 ON CONFLICT(id) DO UPDATE SET
+                    active_id = excluded.active_id,
+                    workspace_order = excluded.workspace_order,
+                    updated_at = excluded.updated_at",
+                params![active_id, order_json, now],
+            )?;
+            let mut inactive = HashSet::new();
+            for (position, workspace) in catalog.workspaces.iter().enumerate() {
+                if workspace.settings.id == active_id {
+                    continue;
+                }
+                inactive.insert(workspace.settings.id.clone());
+                let json = serde_json::to_string(workspace)
+                    .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+                let existing: Option<(i64, String)> = transaction
+                    .query_row(
+                        "SELECT position, json FROM desktop_workspace_snapshots WHERE id = ?1",
+                        params![workspace.settings.id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?;
+                let unchanged = existing
+                    .as_ref()
+                    .is_some_and(|(stored_position, stored_json)| {
+                        *stored_position == position as i64 && stored_json == &json
+                    });
+                if !unchanged {
+                    transaction.execute(
+                        "INSERT INTO desktop_workspace_snapshots
+                            (id, position, json, updated_at)
+                         VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT(id) DO UPDATE SET
+                            position = excluded.position,
+                            json = excluded.json,
+                            updated_at = excluded.updated_at",
+                        params![workspace.settings.id, position as i64, json, now],
+                    )?;
+                }
+            }
+            let stored_ids: Vec<String> = {
+                let mut statement =
+                    transaction.prepare("SELECT id FROM desktop_workspace_snapshots")?;
+                statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?
+            };
+            for id in stored_ids {
+                if !inactive.contains(&id) {
+                    transaction.execute(
+                        "DELETE FROM desktop_workspace_snapshots WHERE id = ?1",
+                        params![id],
+                    )?;
+                }
+            }
+            transaction.commit()
+        })
+    }
+
+    /// Load the desktop catalog: active workspace from normalized tables and
+    /// inactive workspaces from stored snapshots.
+    pub fn load_desktop_catalog(&self) -> io::Result<Option<WorkspaceCatalog>> {
+        let header: Option<(String, String)> = self.with_connection(|connection| {
+            connection
+                .query_row(
+                    "SELECT active_id, workspace_order FROM desktop_catalog WHERE id = 1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+        })?;
+        let Some((active_id, order_json)) = header else {
+            return Ok(None);
+        };
+        let order: Vec<String> = serde_json::from_str(&order_json)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let active = self.load_workspace()?.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "desktop catalog references an active workspace that is missing",
+            )
+        })?;
+        if active.settings.id != active_id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "desktop catalog active id {active_id} does not match stored workspace {}",
+                    active.settings.id
+                ),
+            ));
+        }
+        let mut snapshots: HashMap<String, Workspace> = self.with_connection(|connection| {
+            let mut statement = connection.prepare(
+                "SELECT id, json FROM desktop_workspace_snapshots ORDER BY position, id",
+            )?;
+            let rows = statement.query_map([], |row| {
+                let id: String = row.get(0)?;
+                let json: String = row.get(1)?;
+                Ok((id, json))
+            })?;
+            let mut map = HashMap::new();
+            for row in rows {
+                let (id, json) = row?;
+                let workspace: Workspace = serde_json::from_str(&json).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        0,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })?;
+                map.insert(id, workspace);
+            }
+            Ok(map)
+        })?;
+        let mut workspaces = Vec::new();
+        for id in order {
+            if id == active_id {
+                workspaces.push(active.clone());
+            } else if let Some(workspace) = snapshots.remove(&id) {
+                workspaces.push(workspace);
+            }
+        }
+        if !workspaces
+            .iter()
+            .any(|workspace| workspace.settings.id == active_id)
+        {
+            workspaces.insert(0, active);
+        }
+        for (_, workspace) in snapshots {
+            workspaces.push(workspace);
+        }
+        Ok(Some(WorkspaceCatalog {
+            active_id,
+            workspaces,
+        }))
     }
 
     /// Load the workspace document, if present, from one read transaction so
