@@ -542,6 +542,8 @@ capabilities) is implemented; the rest are planned.
   a typed action and follows the selected approval policy.
 - Native server tray builds expose loopback administration and manage
   listener restart and shutdown. Headless deployments keep the same CLI.
+- The Axum listener redirects browser visits at the server root to the
+  workspace at `/app`.
 
 ## 2. Non-functional requirements
 

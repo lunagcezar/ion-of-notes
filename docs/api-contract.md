@@ -912,6 +912,8 @@ The first awareness update for a newly joined session sends a full `awareness` s
 
 ## Native server administration
 
+The Axum server redirects browser visits at `/` to the workspace at `/app`.
+
 `GET /admin` is enabled in native tray mode. It serves a local operations
 page linking to the browser workspace, health, readiness and metrics. The
 page is limited to loopback clients. Restart and shutdown are native tray

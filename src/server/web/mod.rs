@@ -128,6 +128,10 @@ pub fn router_with_server(server: Arc<Mutex<WorkspaceServer>>) -> Router {
         requests: Arc::new(AtomicU64::new(0)),
     };
     Router::new()
+        .route(
+            "/",
+            get(|| async { axum::response::Redirect::temporary("/app") }),
+        )
         .route("/health", get(health))
         .route("/ready", get(ready))
         .route("/metrics", get(metrics))

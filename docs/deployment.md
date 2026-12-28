@@ -594,6 +594,8 @@ The operational checklist and its manual/automated status:
 
 ## Native Windows and Linux server
 
+Opening the server address in a browser redirects to the workspace at `/app`.
+
 Build a native server on its target OS with
 `cargo build --locked --release --no-default-features --features native-tray --bin ion-of-notes-server`.
 Start it with `ion-of-notes-server --serve 127.0.0.1:8787 --tray`.

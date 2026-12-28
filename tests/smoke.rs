@@ -38,7 +38,15 @@ async fn real_listener_serves_operational_and_v2_endpoints() {
     assert_eq!(status, 200);
     assert!(body.contains("ion_of_notes_up 1"));
 
-    let (status, headers, body) = get(&format!("{base}/app"));
+    let no_redirect = ureq::Agent::config_builder().max_redirects(0).build();
+    let entry = ureq::Agent::new_with_config(no_redirect)
+        .get(format!("{base}/"))
+        .call()
+        .expect("browser entry point");
+    assert_eq!(entry.status(), 307);
+    assert_eq!(entry.headers().get("location").unwrap(), "/app");
+
+    let (status, headers, body) = get(&format!("{base}/"));
     assert_eq!(status, 200);
     assert!(
         headers
