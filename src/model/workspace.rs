@@ -367,6 +367,40 @@ impl Workspace {
             .find(|data_source| data_source.id == id)
     }
 
+    /// The non-trashed inline database whose parent is `page_id`.
+    pub fn database_for_page(&self, page_id: &str) -> Option<&Database> {
+        self.databases.iter().find(|database| {
+            !database.in_trash
+                && matches!(
+                    &database.parent,
+                    ParentDto::Page { page_id: parent } if parent == page_id
+                )
+        })
+    }
+
+    /// The first active data source behind the database inline on `page_id`.
+    pub fn data_source_for_page(&self, page_id: &str) -> Option<&DataSource> {
+        let database = self.database_for_page(page_id)?;
+        database.data_sources.iter().find_map(|reference| {
+            self.data_source(&reference.id)
+                .filter(|source| !source.in_trash)
+        })
+    }
+
+    /// Mutable access to the first active data source behind `page_id`.
+    pub fn data_source_for_page_mut(&mut self, page_id: &str) -> Option<&mut DataSource> {
+        let data_source_id = self
+            .database_for_page(page_id)?
+            .data_sources
+            .iter()
+            .map(|reference| reference.id.clone())
+            .find(|id| {
+                self.data_source(id)
+                    .is_some_and(|source| !source.in_trash)
+            })?;
+        self.data_source_mut(&data_source_id)
+    }
+
     pub fn view(&self, id: &str) -> Option<&View> {
         self.views.iter().find(|view| view.id == id)
     }

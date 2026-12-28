@@ -147,6 +147,52 @@ fn default_data_source_migrates_table_rows() {
 }
 
 #[test]
+fn typed_database_helpers_resolve_legacy_pages_and_preserve_values() {
+    let mut workspace = Workspace::seed("x");
+    workspace.ensure_data_sources();
+    workspace.ensure_views();
+
+    let database = workspace
+        .database_for_page("p-tasks")
+        .expect("legacy page database");
+    assert_eq!(database.id, "db-p-tasks");
+    let source = workspace
+        .data_source_for_page("p-tasks")
+        .expect("legacy page data source");
+    assert_eq!(source.id, "ds-p-tasks");
+    assert_eq!(source.rows.len(), 5);
+
+    let in_progress = source
+        .rows
+        .iter()
+        .find(|row| row.id == "row-r1")
+        .expect("first migrated row");
+    let status = in_progress
+        .properties
+        .get("status")
+        .and_then(|property| match &property.value {
+            PropertyValue::Status(Some(option)) => Some(option.name.as_str()),
+            _ => None,
+        });
+    assert_eq!(status, Some("In progress"));
+    let due = in_progress
+        .properties
+        .get("due")
+        .and_then(|property| match &property.value {
+            PropertyValue::Date(Some(date)) => Some(date.start.as_str()),
+            _ => None,
+        });
+    assert_eq!(due, Some("Nov 06"));
+
+    let json = serde_json::to_string(&workspace).unwrap();
+    let back: Workspace = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        back.data_source_for_page("p-tasks").map(|source| source.rows.len()),
+        Some(5)
+    );
+}
+
+#[test]
 fn v2_lists_databases_and_data_sources() {
     let mut server = WorkspaceServer::new(Workspace::seed("x"));
     let response = server.handle(&v2_request(Method::Get, "/api/v2/databases", None));

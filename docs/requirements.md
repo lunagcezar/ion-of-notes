@@ -521,6 +521,10 @@ capabilities) is implemented; the rest are planned.
   record from the server (spec-387). Playback files are private to the local
   profile and eligible for bounded cleanup after their retention period
   (spec-388).
+- FR-153: An inline database and its active data source resolve from the
+  owning page's typed database; legacy `TableRow` data migrates idempotently
+  into typed property values and survives a JSON/SQLite round-trip
+  (implemented in `spec-577`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 
