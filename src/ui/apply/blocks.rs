@@ -371,6 +371,17 @@ impl IonOfNotesApp {
                     single_property,
                 );
             }
+            Command::SetFormulaExpression {
+                data_source_id,
+                property_id,
+                expression,
+            } => {
+                self.workspace.set_formula_expression(
+                    &data_source_id,
+                    &property_id,
+                    &expression,
+                );
+            }
             Command::CreateDatabaseView {
                 data_source_id,
                 kind,

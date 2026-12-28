@@ -536,6 +536,11 @@ capabilities) is implemented; the rest are planned.
 - FR-154: Number properties, formula/rollup results, numeric filters and sorts
   use exact decimals with up to nine fractional digits; JSON numbers with a
   fractional part round-trip without truncation (implemented in `spec-581`).
+- FR-155: Formula properties parse a safe expression language (literals,
+  property references by name/id/`prop()`, arithmetic/comparison/logical
+  operators, `if`, aggregation/math/text helpers), evaluate recursively with
+  cycle detection on row changes and expose `<Unsupported>` for invalid
+  expressions (implemented in `spec-582`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

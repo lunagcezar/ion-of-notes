@@ -766,6 +766,7 @@ impl Workspace {
                 in_trash: false,
             });
         }
+        self.recompute_database_formulas();
     }
 
     pub fn add_page(&mut self, page: Page) -> Result<(), WorkspaceError> {

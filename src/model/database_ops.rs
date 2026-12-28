@@ -104,6 +104,7 @@ impl Workspace {
         }
         data_source.properties.insert(id.clone(), property.clone());
         data_source.last_edited_time = now_iso();
+        self.recompute_database_formulas();
         Some(property)
     }
 
@@ -156,6 +157,7 @@ impl Workspace {
                 .retain(|id, value| id != &key && property.id != *id && property.id != value.id);
         }
         data_source.last_edited_time = now_iso();
+        self.recompute_database_formulas();
         true
     }
 
@@ -239,6 +241,7 @@ impl Workspace {
         );
         row.updated_at = now_iso();
         data_source.last_edited_time = now_label();
+        self.recompute_database_formulas();
         true
     }
 
@@ -301,6 +304,7 @@ impl Workspace {
         }
         data_source.rows.push(row.clone());
         data_source.last_edited_time = now;
+        self.recompute_database_formulas();
         Some(row)
     }
 
@@ -398,6 +402,7 @@ impl Workspace {
         }
         data_source.properties.insert(id, property.clone());
         data_source.last_edited_time = now_iso();
+        self.recompute_database_formulas();
         Some(property)
     }
 
@@ -502,6 +507,72 @@ impl Workspace {
         links
     }
 
+    /// Set a formula property's expression and recompute affected rows.
+    pub fn set_formula_expression(
+        &mut self,
+        data_source_id: &str,
+        property_id: &str,
+        expression: &str,
+    ) -> bool {
+        let Some(data_source) = self.data_source_mut(data_source_id) else {
+            return false;
+        };
+        let Some(property) = data_source
+            .properties
+            .values_mut()
+            .find(|property| property.id == property_id)
+        else {
+            return false;
+        };
+        if property.r#type != PropertyType::Formula {
+            return false;
+        }
+        property.config = PropertyConfig::Formula {
+            expression: expression.to_string(),
+        };
+        data_source.last_edited_time = now_iso();
+        self.recompute_database_formulas();
+        true
+    }
+
+    /// Recompute formula property values for every data-source row, detecting
+    /// cycles and clearing invalid expressions to `Unsupported`.
+    pub fn recompute_database_formulas(&mut self) {
+        for index in 0..self.data_sources.len() {
+            let source = self.data_sources[index].clone();
+            let formula_properties: Vec<Property> = source
+                .properties
+                .values()
+                .filter(|property| property.r#type == PropertyType::Formula)
+                .cloned()
+                .collect();
+            if formula_properties.is_empty() {
+                continue;
+            }
+            let mut updates: Vec<(usize, String, PropertyType, PropertyValue)> = Vec::new();
+            for (row_index, row) in source.rows.iter().enumerate() {
+                for property in &formula_properties {
+                    let result = super::formula::evaluate_property(&source, row, &property.id)
+                        .unwrap_or(super::property::FormulaResult::Unsupported);
+                    updates.push((
+                        row_index,
+                        property.id.clone(),
+                        property.r#type,
+                        PropertyValue::Formula(result),
+                    ));
+                }
+            }
+            for (row_index, property_id, kind, value) in updates {
+                if let Some(row) = self.data_sources[index].rows.get_mut(row_index) {
+                    row.properties.insert(
+                        property_id.clone(),
+                        PageProperty::new(property_id, kind, value),
+                    );
+                }
+            }
+        }
+    }
+
     /// Delete a row page from its data source.
     pub fn delete_database_row(&mut self, data_source_id: &str, row_id: &str) -> bool {
         let Some(data_source) = self.data_source_mut(data_source_id) else {
@@ -513,6 +584,7 @@ impl Workspace {
             return false;
         }
         data_source.last_edited_time = now_iso();
+        self.recompute_database_formulas();
         true
     }
 

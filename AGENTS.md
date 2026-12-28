@@ -254,6 +254,7 @@ src/
     diff.rs   page diff for change planning
     dto.rs   v2 DTO facade
     file.rs   file uploads and attachments
+    formula.rs   safe formula expression parser/evaluator and cycle detection
     image_asset.rs   validated image assets and block media
     index.rs   derived page/block lookup index
     page.rs   pages, drafts and errors

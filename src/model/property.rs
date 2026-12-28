@@ -325,6 +325,10 @@ pub(super) fn resolve_property<'a>(data_source: &'a DataSource, key: &str) -> Op
             .properties
             .values()
             .find(|property| property.id == key)
+    }).or_else(|| {
+        data_source.properties.values().find(|property| {
+            property.name.eq_ignore_ascii_case(key)
+        })
     })
 }
 

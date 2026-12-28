@@ -427,6 +427,11 @@ pub(super) enum Command {
         target_data_source_id: String,
         single_property: bool,
     },
+    SetFormulaExpression {
+        data_source_id: String,
+        property_id: String,
+        expression: String,
+    },
     CreateDatabaseView {
         data_source_id: String,
         kind: ViewType,
@@ -684,6 +689,7 @@ impl Command {
                 | Command::DeleteDatabaseProperty { .. }
                 | Command::AddDatabaseOption { .. }
                 | Command::AddRelationProperty { .. }
+                | Command::SetFormulaExpression { .. }
                 | Command::CreateDatabaseView { .. }
                 | Command::DeletePage(_)
                 | Command::MovePage { .. }
@@ -760,6 +766,7 @@ impl Command {
                 | Command::DeleteDatabaseProperty { .. }
                 | Command::AddDatabaseOption { .. }
                 | Command::AddRelationProperty { .. }
+                | Command::SetFormulaExpression { .. }
                 | Command::CreateDatabaseView { .. }
                 | Command::SetPageIcon(_)
                 | Command::DuplicatePage
@@ -890,6 +897,7 @@ impl Command {
             | Command::DeleteDatabaseProperty { .. }
             | Command::AddDatabaseOption { .. }
             | Command::AddRelationProperty { .. }
+            | Command::SetFormulaExpression { .. }
             | Command::CreateDatabaseView { .. } => Blocks,
             Command::ResetWorkspace
             | Command::Undo

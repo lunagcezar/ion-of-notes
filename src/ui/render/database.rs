@@ -143,7 +143,7 @@ fn property_type_label(kind: PropertyType) -> &'static str {
     }
 }
 
-fn creatable_property_types() -> [PropertyType; 10] {
+fn creatable_property_types() -> [PropertyType; 11] {
     [
         PropertyType::RichText,
         PropertyType::Number,
@@ -155,6 +155,7 @@ fn creatable_property_types() -> [PropertyType; 10] {
         PropertyType::Url,
         PropertyType::Email,
         PropertyType::Relation,
+        PropertyType::Formula,
     ]
 }
 
@@ -379,6 +380,42 @@ fn render_schema(
                             });
                         }
                     });
+                    if property.r#type == PropertyType::Formula {
+                        let expression = match &property.config {
+                            PropertyConfig::Formula { expression } => expression.clone(),
+                            _ => String::new(),
+                        };
+                        let mut draft = ui.data(|data| {
+                            data.get_temp::<String>(egui::Id::unique((
+                                "formula_expression_draft",
+                                &data_source.id,
+                                &property.id,
+                            )))
+                            .unwrap_or(expression)
+                        });
+                        let response = ui.add(
+                            egui::TextEdit::singleline(&mut draft)
+                                .desired_width(metrics::SPACE_40 * 7.0)
+                                .hint_text("Formula, e.g. Price * Quantity"),
+                        );
+                        if response.changed() {
+                            commands.push(Command::SetFormulaExpression {
+                                data_source_id: data_source.id.clone(),
+                                property_id: property.id.clone(),
+                                expression: draft.clone(),
+                            });
+                        }
+                        ui.data_mut(|data| {
+                            data.insert_temp(
+                                egui::Id::unique((
+                                    "formula_expression_draft",
+                                    &data_source.id,
+                                    &property.id,
+                                )),
+                                draft,
+                            );
+                        });
+                    }
                     if matches!(
                         property.config,
                         PropertyConfig::Select { .. }

@@ -145,6 +145,13 @@ impl Decimal {
         })
     }
 
+    pub fn checked_abs(self) -> Option<Self> {
+        Some(Self {
+            mantissa: self.mantissa.checked_abs()?,
+            scale: self.scale,
+        })
+    }
+
     pub fn checked_add(self, other: Self) -> Option<Self> {
         let (left, right, scale) = self.aligned(other)?;
         Some(

@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 582. Add a safe typed formula engine with decimal arithmetic, property/function evaluation, recursive references, cycle detection, automatic recomputation and desktop expression editing.
 - Spec 581. Store number properties, formula/rollup results and numeric view filters as exact decimals with fractional JSON round-trip and desktop cell parsing.
 - Spec 580. Add relation property creation, validated single/multi relation assignment, target resolution, backlinks and desktop relation cells.
 - Spec 579. Render and create persisted typed database views (table, board, calendar, list) from the desktop, with schema-derived grouping and typed calendar groups.

@@ -17,6 +17,7 @@ mod database_ops;
 mod decimal;
 mod diff;
 mod dto;
+mod formula;
 mod file;
 mod image_asset;
 mod index;
@@ -41,6 +42,9 @@ pub use database::{
 };
 pub use decimal::Decimal;
 pub use diff::{PageDiff, WorkspaceChanges};
+pub use formula::{
+    FormulaError, evaluate as evaluate_formula, evaluate_property as evaluate_formula_property,
+};
 pub use dto::{
     AttachmentInput, BlockChildrenRequest, BlockDto, BlockInput, CommentAnchor,
     CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, CommentReactionToggle,
