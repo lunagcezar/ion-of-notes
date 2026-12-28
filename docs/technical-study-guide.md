@@ -201,13 +201,18 @@ data is durable.
 
 ### Mechanism
 
-**Files and catalog.** By default a local profile has `workspace.json`,
-`collab.json` and `workspaces.json` (the local catalog of multiple
-workspaces). The catalog is owned by the desktop session layer
-([`src/app/desktop_session.rs`](../src/app/desktop_session.rs)); the UI only
-submits a snapshot or proposed selection and observes publication status.
-`CatalogWriter` abstracts the write target so tests can pause/fail catalog
-writes without real filesystem tricks.
+**Files and catalog.** The default local profile is SQLite
+(`ion-of-notes.sqlite3`, schema v6): normalized workspace pages/blocks,
+collaboration state, history, API tokens and desktop catalog metadata/inactive
+workspace snapshots. Legacy JSON profiles (`workspace.json`, `collab.json`,
+`workspaces.json` and optional `collab.history`) are migrated on first open
+only after byte-preserving `.pre-sqlite.bak` backups are created; a failed
+migration removes the new database and keeps the originals. Explicit JSON
+paths remain supported for compatibility and tests. The catalog is owned by
+the desktop session layer ([`src/app/desktop_session.rs`](../src/app/desktop_session.rs));
+the UI only submits a snapshot or proposed selection and observes publication
+status. `CatalogWriter` abstracts the write target so tests can pause/fail
+catalog writes without real filesystem tricks.
 
 **SQLite shape.** `SqliteStore` in [`src/store/sqlite.rs`](../src/store/sqlite.rs)
 normalizes pages and blocks into `workspace_pages`/`workspace_blocks`, stores
@@ -264,9 +269,9 @@ unexported temporary edits requires an explicit discard.
 - JSON persistence rewrites full documents. The SQLite history table is
   incremental, but the JSON collaboration adapter still writes all history in
   one document.
-- SQLite is single-node in practice; PostgreSQL/Redis adapters exist behind
-  features. The [multi-node harness](multi-node.md) exercises shared-state
-  contracts. The shipped CLI lacks production cluster wiring.
+- The desktop default and standalone SQLite server are single-node; optional
+  PostgreSQL/Redis adapters and cluster wiring implement the multi-node
+  deployment described in the [multi-node guide](multi-node.md).
 - A failed page write stays visible until a full snapshot recovers it; the UI
   must show this state honestly.
 
@@ -560,9 +565,10 @@ check what keeps a reset pending after a failed reload.
 - CRDT documents are cached in memory per page; persistence is via the
   projected snapshot/version history. A server restart rebuilds documents from
   the durable workspace snapshot when a page is first touched.
-- The browser UI currently covers REST/UIs and push; desktop remote editing
-  uses the worker for CRDT REST calls and the background WebSocket for
-  realtime updates.
+- The browser UI (`/app`) connects to the WebSocket change feed/presence with
+ticket authentication, dirty-edit deferral and conflict-safe REST block saves;
+full browser CRDT editing remains desktop-only (the desktop uses REST/WS CRDT
+worker paths).
 
 ### Exercises
 
@@ -1506,8 +1512,480 @@ Compare specs 559-566.
 | How are recovery/transitions modeled? | [`src/ui/transition/`](../src/ui/transition/mod.rs), [`tests/ui.rs`](../tests/ui.rs) |
 | How are anchors/comments rebased? | [`crates/ion-model/src/text_edit.rs`](../crates/ion-model/src/text_edit.rs), [`tests/comments.rs`](../tests/comments.rs) |
 | How is history stored and persisted? | [`src/collab/page_snapshot.rs`](../src/collab/page_snapshot.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [`docs/performance-roadmap.md`](performance-roadmap.md) |
+| How does the domain crate boundary work? | [`crates/ion-model/Cargo.toml`](../crates/ion-model/Cargo.toml), [`src/model.rs`](../src/model.rs), [spec 595](../spec/spec-595-cargo-workspace-model-crate.md) |
+| How is the default desktop profile migrated to SQLite? | [`src/app.rs`](../src/app.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [spec 594](../spec/spec-594-sqlite-default-desktop.md) |
+| How does the optional E2EE vault work? | [`crates/ion-model/src/crypto.rs`](../crates/ion-model/src/crypto.rs), [`tests/crypto.rs`](../tests/crypto.rs), [spec 596](../spec/spec-596-e2ee-vault.md) |
+| How do I prepare for interviews using this project? | [Section 23](#23-from-portfolio-project-to-demonstrated-engineering-knowledge) |
 | How is the process documented and reviewed? | [`AGENTS.md`](../AGENTS.md), [`spec/README.md`](../spec/README.md), [`docs/review-response.md`](review-response.md) |
 
 Keep this guide close to the code: when a design changes, update the spec,
 the test and the corresponding section here alongside
 [`docs/architecture.md`](architecture.md).
+
+## 23. From portfolio project to demonstrated engineering knowledge
+
+This chapter turns the project into a study programme for interviews and
+professional growth. The point is not to memorise the roughly 90,000 lines of
+Rust: it is to be able to explain why the main mechanisms exist, reproduce
+their evidence, diagnose failures and choose among alternatives without
+leaning on an AI assistant. Use the chapters above for mechanisms and this
+chapter for the learning process.
+
+### 23.1 A growth narrative across three projects
+
+A portfolio is more convincing when it shows expanding scope rather than three
+unrelated applications:
+
+| Project | Stack | What it demonstrates |
+| --- | --- | --- |
+| Mood Tracker | React Native, Expo, TypeScript | Mobile development, reusable components, local persistence and data visualisation |
+| TCG Matchmaker | Vue, Quasar, Hono, Supabase, PostgreSQL | Full-stack business rules, geolocation, infrastructure and early Spec-Driven Development |
+| Ion of Notes | Rust, egui, Axum, Yrs, PostgreSQL, Redis | Systems architecture, concurrency, communication protocols, distributed consistency and reliability engineering |
+
+The narrative is: frontend and product experience first, then full-stack
+ownership, then systems engineering. Do not erase the earlier frontend work to
+start over as a "Rust developer". The combination of UX/frontend, backend and
+increasingly deep systems knowledge is the differentiator.
+
+### 23.2 Five levels of learning
+
+Use these levels honestly for each topic. A project can be large while some
+topics remain at level 1 or 2; the goal is to move the important ones to
+levels 3–5.
+
+| Level | Capability | Evidence |
+| --- | --- | --- |
+| 1 | Recognise (Reconhecer) | Identify the concept in the code and name the file/flow |
+| 2 | Explain (Explicar) | Explain why it was used, its inputs/outputs and trade-offs |
+| 3 | Apply (Aplicar) | Implement a similar solution from scratch in a small exercise |
+| 4 | Diagnose (Diagnosticar) | Investigate a failure without relying on AI, form a hypothesis and verify it with tests/logs |
+| 5 | Design (Projetar) | Compare alternatives, choose one and justify the trade-off and failure modes |
+
+For interviews, levels 3–5 matter most. Being able to say "I used `Arc<Mutex<_>>`"
+is level 1. Explaining why the lock is held for only one mutation and why the
+persistence worker is outside it, then writing a contention test, is level 4.
+Choosing between a lease, a fencing check and a database unique constraint with
+explicit failure modes is level 5.
+
+Use AI as reviewer and pair, not as a substitute for understanding: write an
+exercise yourself first, then ask the assistant to critique it and write
+regression tests.
+
+### 23.3 Self-assessment: eighteen interview questions
+
+Mark each question as "can explain without consulting the AI, using examples
+from this repository". A blank checkbox is a study queue item, not a verdict.
+
+- [ ] Why Ports and Adapters?
+- [ ] Why a modular monolith instead of microservices?
+- [ ] How does an edit in the UI reach the database?
+- [ ] When to use `Arc`, `Mutex` and `RwLock`?
+- [ ] How do ownership and borrowing influence the architecture?
+- [ ] Why must network operations not block the UI thread?
+- [ ] What problem does a CRDT solve?
+- [ ] Why does Ion use Yrs and also an event log?
+- [ ] What happens if two nodes try to persist the same workspace?
+- [ ] What is the difference between a lease and a fencing token?
+- [ ] How do you avoid split-brain?
+- [ ] Why offer both SQLite and PostgreSQL?
+- [ ] How do you guarantee atomicity in an operation?
+- [ ] Why can copying an open SQLite file be insufficient?
+- [ ] What is the difference between p50, p95 and p99?
+- [ ] How would you identify lock contention?
+- [ ] Why use Argon2id instead of SHA-256 for passwords?
+- [ ] How do you protect webhooks against SSRF?
+
+The checklist is a personal curriculum. It is not necessary to know every
+module; it is necessary to reason correctly about the flows you claim to know.
+
+### 23.4 Answers with project evidence
+
+#### 1. Why Ports and Adapters?
+
+Because the same application must run in-process (desktop local), over HTTP
+and WebSocket (self-hosted remote), in tests without a window or listener, and
+against multiple persistence adapters. The domain lives in `ion-model` and
+knows nothing about egui, SQLite, sockets or HTTP. `Client<A: WorkspaceApi>`
+depends on small transport traits; `WorkspaceServer` implements the contract
+once for direct and HTTP calls; `WorkspaceStore`, `CollabStore`,
+`SnapshotStore`, `AuthStore`, `RateLimitStore` and `WebhookSender` are ports.
+The composition root (`src/app.rs`) is the only place that chooses concrete
+adapters. `tests/architecture.rs` enforces the direction so the compiler and
+tests keep the boundary honest.
+
+#### 2. Why a modular monolith instead of microservices?
+
+Ion has one bounded context: a workspace. A modular monolith gives one
+transaction for workspace + collaboration + history, one deployment for a
+homelab, and no network failure modes between modules that do not need them.
+The modules are split by responsibility (`src/server/`, `src/store/`,
+`src/ui/transition/`, `crates/ion-model/`) and architecture tests enforce
+dependencies. Microservices would multiply operational complexity (service
+discovery, distributed transactions, tracing) before there are independent
+scaling or team-ownership needs. The staged Cargo workspace extraction of
+`ion-model` shows the growth path: extract a module only when a real boundary
+or independent versioning justifies it.
+
+#### 3. How does an edit in the UI reach the database?
+
+A frame renders widgets and collects `Command`s. `apply_commands` routes the
+command to its family handler, which calls `Client<A>`. The client encodes a
+typed request and invokes `WorkspaceApi` (local `WorkspaceServer` or
+`RemoteApi`). The server validates, authorizes, mutates the workspace or a
+clustered candidate, records a change/CRDT update, and commits through
+`commit_write`/`SnapshotStore` or the ordered persistence worker. Durability is
+reported separately: queue admission, worker acknowledgment and catalog
+publication are distinct states; `DesktopCatalog` publishes only after the
+durable revision is confirmed. The trace is covered in sections 3, 4 and 5.
+
+#### 4. When to use `Arc`, `Mutex` and `RwLock`?
+
+`Arc` shares immutable ownership across threads and snapshots. `Page` and
+`Block` wrap `Arc` payloads so cloning is cheap and edits use `Arc::make_mut`
+to copy only shared payloads. `Mutex` gives exclusive mutable access to shared
+state (the server state, the SQLite connection, session/rate-limit caches);
+hold it for short critical sections and never across slow network I/O or UI
+work. `RwLock` allows concurrent readers when reads dominate (the versioned
+HTTP read snapshot). Prefer ownership transfer or channels over shared locks
+when a worker can own its job; the persistence worker, workspace-operation
+threads and remote worker follow that pattern. Locks order and bounded waits
+matter in the cluster adapters, where row locks and timeouts are part of the
+correctness contract.
+
+#### 5. How do ownership and borrowing influence the architecture?
+
+Ownership makes data races and dangling references compile-time errors, but it
+also shapes module boundaries. Generic `Client<A>` is statically dispatched and
+has no hidden global state; ports are traits, and concrete adapters are
+injected. Copy-on-write values (`Arc::make_mut`) avoid cloning large snapshots
+during undo, history and speculative writes. Long-lived UI state is explicitly
+owned by `IonOfNotesApp`, while worker threads receive owned handles and return
+them through channels; the compiler helps enforce that a workspace operation
+temporarily takes exclusive client/catalog ownership (`SessionOwnership`).
+Borrowing encourages read-only projections (for example `ViewState` and
+`ReadView`) instead of passing `&mut Workspace` through rendering code.
+
+#### 6. Why must network operations not block the UI thread?
+
+egui runs an immediate-mode frame loop; a blocking HTTP call or DNS lookup
+would freeze rendering, input, accessibility and cancellation. Ion therefore
+polls result channels once per frame. `remote_worker` runs blocking `ureq`
+REST/CRDT calls on a bounded queue; the WebSocket client runs its own Tokio
+runtime; imports parse files off-thread; persistence commits on a background
+worker; account jobs return through slots. When a queue is full, work is
+queued or deferred (for example pending CRDT updates) instead of blocking the
+frame. The tests in `tests/ui.rs` pause storage and assert frames remain
+responsive, and the transition coordinator shows waiting/recovery UI while
+work finishes.
+
+#### 7. What problem does a CRDT solve?
+
+A CRDT (Conflict-free Replicated Data Type) lets replicas apply concurrent
+updates in any order and still converge without a lock per keystroke. Yrs
+implements Yjs data structures in Rust. In Ion a page document contains
+Y.Text for title/block text (character insertions merge) and Y.Map registers
+for block structure, page properties and database rows (per-key conflict
+resolution plus explicit row tombstones). A state vector tells which operations
+a replica already has; a missing diff is applied idempotently. CRDTs solve
+convergence of edits, not authorization, durable ordering, backup or business
+invariants — which is why the rest of the system still exists.
+
+#### 8. Why use Yrs and also an event log?
+
+They solve different problems. Yrs merges document state; the change log
+(`CollabState.changes`, sequence numbers, WebSocket `?since=`, cluster event
+log) orders and delivers changes, supports reconnect/resume, invalidation and
+cluster publication. A Yrs **state vector** is not a sequence cursor: one says
+which CRDT operations a document has, the other says which committed changes a
+client has seen. `tests/realtime.rs` and `tests/crdt.rs` separate the two
+notions. Checkpoints and generations add a third lifecycle concern: old
+generations are retired and stale clients receive a reset plus rebase.
+
+#### 9. What happens if two nodes try to persist the same workspace?
+
+The PostgreSQL multi-node path allows only the holder of the active workspace
+lease to commit. Every write validates the lease token, expected workspace
+revision and expected collaboration revision inside the transaction with row
+locks; a stale owner, expired lease or same-lease concurrent writer is rejected
+and must reload/retry. A rejected mutation is built on a cloned candidate and
+never installed in memory, and failed/uncertain persistence triggers mandatory
+recovery. SQLite is the single-node/single-writer adapter: its immediate
+transaction and WAL make transactions atomic at the file level. The
+deterministic tests are in `tests/multi_node_postgres/` and `tests/cluster.rs`.
+
+#### 10. What is the difference between a lease and a fencing token?
+
+A lease is a time-bounded claim: "node A owns workspace W until T". A lease can
+expire while a paused process still thinks it owns the resource. A fencing
+token (or ownership generation/token plus expected revisions) is checked by
+the resource at commit time so any write carrying an old token is rejected even
+if the old process wakes up after T. In Ion: workspace leases carry a token and
+expected revisions; worker leases carry generation plus `renewal_revision`;
+the database validates them inside the committing transaction. Time is read
+from the authoritative database clock after lock waits and post-commit
+validation stays inside the caller deadline. See section 16 and
+`src/cluster/postgres/ownership.rs`.
+
+#### 11. How do you avoid split-brain?
+
+Split-brain means two components both believe they are the single writer and
+produce conflicting durable state. Ion avoids multi-master writes: a workspace
+has one lease owner at a time in shared PostgreSQL, and every mutation is
+fenced and revision-checked by the database. Network partitions cause stale
+nodes to lose ownership or fail closed rather than continue writing. The event
+log is the shared ordering channel and projections are reloaded coherently when
+revisions or markers change. This is not a Raft/Paxos quorum system: the
+database is the single source of truth and availability depends on it. Be
+explicit about that trade-off in an interview; "avoid split-brain" does not
+mean "we implemented consensus".
+
+#### 12. Why offer SQLite and PostgreSQL?
+
+SQLite is embedded, zero-ops and fast for local/single-node self-hosting; it
+runs inside the same binary and needs only a file/volume. PostgreSQL is for
+multi-node deployments and heavier concurrent workloads, providing row locks,
+repeatable-read snapshots, advisory locks and COPY staging. Both implement the
+same ports, so server use cases do not change. SQLite is now the default
+desktop profile as well, with legacy JSON migration and backups. The adapters
+are not identical internally: PostgreSQL supports shared coordination/fencing,
+while SQLite provides transaction-local content markers and deltas.
+
+#### 13. How do you guarantee atomicity in an operation?
+
+Choose the adapter boundary around the whole operation. `SnapshotStore` writes
+workspace and collaboration state in one SQLite transaction (and updates the
+ordered page/block rows, history and catalog metadata as needed); failures roll
+back and the server reloads durable state. PostgreSQL uses transactions with
+row locks, expected revisions, fencing and optional COPY staging inside the
+same transaction. JSON files use temp-file + rename per document, so a single
+document is atomic but two documents are not; that is why JSON is limited to
+local single-process use and why the complete workspace bundle includes both
+SQLite and uploads. Read `src/store/sqlite.rs::persist_snapshots` and
+`src/server/persistence.rs` with the failure tests in `tests/persistence.rs`.
+
+#### 14. Why can copying an open SQLite file be insufficient?
+
+A live SQLite database in WAL mode may have committed pages in the `-wal`
+file, not yet checkpointed into the main `.db` file; copying only the main file
+(or copying while a writer commits) can miss transactions or produce an
+inconsistent file. Use SQLite's online backup API or quiesce/checkpoint
+correctly, verify the backup's integrity, and include uploaded media in a
+separate complete workspace bundle. Ion's `--backup`/`--backup-workspace` and
+restore verification (`tests/release.rs`, `scripts/smoke_backup_restore.py`)
+exercise this; a database copy alone still excludes uploaded files.
+
+#### 15. What is the difference between p50, p95 and p99?
+
+They are latency percentiles: p50 is the median, p95 means 95% of requests are
+at or below that latency, and p99 looks at the slowest 1%. Tail percentiles
+expose queueing, lock waits, GC/allocator spikes and cold loads that averages
+hide. Ion's benchmark tooling reports nearest-rank percentiles and requires a
+meaningful sample count (at least 20 in the clustered matrix); historical runs
+on the same host are compared, not cross-host numbers. In `tests/bench_report.rs`
+and `src/benchmark.rs`, read how environment compatibility, fixture
+cardinality and allocation bytes are checked separately from latency.
+
+#### 16. How would you identify lock contention?
+
+Measure request time, mutex wait and lock hold separately, then correlate tails
+with waiting threads and database row-lock waits. Instrument spans and metrics;
+run a gated test that holds a lock/gate while another operation attempts to
+enter; inspect `pg_stat_activity`/`wait_event_type = 'Lock'` for blocked SQL;
+and use the opt-in `worker_lock`/write-coordination benchmarks. In this repo,
+worker lease claim/renew/release moved outside the shared server mutex, the
+`worker_lock` benchmark measured waiter blocking, and bounded cleanup deadlines
+prevent a cleanup lock wait from masking the primary error. Compare the normal
+p50/p95 against contended runs rather than assuming a lock is "fast enough".
+
+#### 17. Why use Argon2id instead of SHA-256 for passwords?
+
+SHA-256 is a fast general-purpose hash; an attacker with a password database
+can test billions of guesses per second on GPUs/ASICs. Password storage needs a
+slow, salted, memory-hard key-derivation function. Argon2id resists parallel
+GPU cracking and side-channel trade-offs, and each password gets a random salt
+(encoded in the PHC string). Ion uses Argon2id for passwords, while opaque
+high-entropy session/API tokens are random values whose SHA-256 hash is stored
+so a leaked database does not expose the raw tokens. Fast hashing is
+appropriate for high-entropy random tokens, not for low-entropy user passwords.
+
+#### 18. How do you protect webhooks against SSRF?
+
+Treat the destination URL as untrusted input. Require HTTPS (with an explicit
+development override only when configured), reject credentials in URLs, reject
+private/loopback/link-local/multicast and otherwise unsafe address classes,
+resolve the hostname and validate every resolved address before connecting
+(DNS rebinding protection), forbid redirects in the HTTP client, use timeouts
+and response-size limits, and optionally apply an allowlist. Ion's webhook
+validation, sender and tests are in `src/webhooks.rs`,
+`src/server/webhook_sender.rs` and `tests/webhook_allowlist.rs`; the webhook
+guidance in `docs/security-hardening.md` explains the operator boundary.
+
+### 23.5 A learning laboratory: independent experiments
+
+Small experiments are stronger evidence than re-reading a large codebase. Do
+each without AI first, then ask an AI to review and test it.
+
+| Experiment | Knowledge demonstrated | Suggested starting point |
+| --- | --- | --- |
+| Implement a CRDT counter | Convergence and replication | Implement increment-only G-counter and PN-counter with per-replica counters; merge by max per replica; compare with Yrs `Y.Map`/`Y.Text` in `tests/crdt.rs` |
+| Build a WebSocket server in Rust | Async communication | Axum/Tokio echo + broadcast room with reconnect/cursor, inspired by `src/server/web/websocket.rs` and `tests/realtime.rs` |
+| Two threads modifying state | Concurrency and synchronization | Compare `Arc<Mutex<_>>`, channels and `RwLock`; write a test where a lock is held across a delay and explain why that is a bug |
+| Persistent event queue | Durability and recovery | Write events + ack state in one SQLite transaction; restart and resume from an idempotency key; compare `cluster_publications` and `tests/cluster.rs` |
+| Expired lease between processes | Distributed coordination | Two local processes claim a lease row; expire/pause the first on a row lock; prove its late write is rejected by a fencing token, not only by time |
+| Simple egui editor | Immediate-mode GUI | Text buffer + focus ID + keyboard events + headless `egui::Context` test; compare `src/ui/app.rs` and `tests/ui.rs` |
+| JSON vs SQLite writes | Performance engineering | Persist the same page revisions with full JSON rewrite vs normalized SQLite; measure p50/p95 and allocated bytes separately from disk size |
+| Failure during a transaction | Atomicity | Inject an error after the first write in one transaction and verify rollback; compare `tests/persistence.rs` and SQLite `persist_snapshots` |
+
+For every experiment, write down: the invariant, the failure you injected, the
+measurement before/after and what you would change at 100x scale.
+
+### 23.6 Public evidence: write and explain
+
+Publishing a large repository is less persuasive than documenting concrete
+investigations. Each article below can be built from specs, tests and the
+study guide:
+
+| Article | Competence demonstrated | Evidence to link |
+| --- | --- | --- |
+| How I built a collaborative workspace in Rust | Architecture, ports/adapters, composition root | `docs/adr-002`, `docs/architecture.md`, `tests/architecture.rs` |
+| How two users edit the same page simultaneously | CRDTs, state vectors, convergence | `tests/crdt.rs`, `tests/ui_crdt.rs`, `src/server/crdt.rs` |
+| What I learned implementing failover and fencing tokens | Distributed systems, leases, clocks, transactions | `src/cluster/postgres/`, `tests/multi_node_postgres/`, sections 16–20 |
+| How I reduced write amplification in PostgreSQL | Performance engineering, measurement method | sections 17 and 22, `docs/performance-roadmap.md`, `tests/postgres_perf.rs` |
+| Why I chose egui instead of Electron | Product engineering and trade-offs | V1 constraints, `docs/adr-001`/`adr-002`, `docs/ui-guidelines.md`, `tests/visual_matrix.rs` |
+| How I use SDD and TDD with AI agents | Engineering methodology | `spec/`, `tests/`, `docs/contributor-guide.md`, `AGENTS.md`, review ledger |
+| What I discovered dogfooding a conlang | Quality, UX, real user feedback | `docs/dogfooding.md`, `docs/android-physical-validation.md`, incident write-ups |
+
+#### Reproducing the large-workspace benchmark case study
+
+A strong portfolio example is not "3,134 ms became 426 ms"; it is explaining
+how the number can be trusted and what changed.
+
+The recorded diagnostic comparison in `docs/performance-roadmap.md` (sections
+14/21.2) uses the `large` fixture (1,000 pages, 50,000 blocks), PostgreSQL 16
+on Windows, debug profile, baseline `full_workspace_replace`:
+
+- Before (spec 495): **3,134.60 ms**, **280.63 MB** allocated, 5,079 heap blocks.
+- After baseline COPY reuse (specs 562/564, recorded with spec 560): **426.93 ms**,
+  **11.64 MB** allocated — about **7.3× faster** and **95.9% fewer allocated
+  bytes** in that diagnostic run.
+
+Why the improvement happened: old full-scope replacement serialized/staged
+every block row; the optimized path passes the last persisted workspace as a
+baseline, detects unchanged copy-on-write blocks (`shares_payload`/
+`same_stored_payload`), stages `NULL` JSON for them and lets PostgreSQL join
+the existing `workspace_blocks` row, preserving stored bytes and updating only
+location columns when needed. Truly changed/new blocks still serialize once.
+The workload asserts fixture cardinality (1,000 × 50,000, not a mistaken
+`pages * blocks_per_page`), exact applied/final stored text, and row-change
+counts (for example `1/3/0` inserts/updates/deletes for the replace), so the
+comparison is equivalent rather than a fixture accident.
+
+Limits to state when presenting it: the numbers are debug-profile diagnostics
+from a recorded Windows host, allocation is not resident memory, snapshot
+hydration still allocates roughly 286–292 MB at 50,000 blocks, and the result
+does not prove Ion is faster than other applications. To make a professional
+claim: rerun the exact fixture on the same hardware in release mode with
+alternating runs, publish the artifacts and environment, and use the
+[benchmark protocol](benchmarking.md). Alternatives considered were scoped page
+writes (already flat), server-side row diff, COPY staging, and baseline byte
+reuse; the trade-off is that changed blocks still pay one serialization and
+full history reconstruction still costs a complete projection when recovery
+requires it.
+
+### 23.7 Dogfooding as real engineering experience
+
+The conlang workspace is not just a demo: it is an environment where another
+person discovers real failures. When something breaks, write an incident
+record instead of only fixing it:
+
+1. How the problem was reproduced (steps, client, server version, data).
+2. How the sync/persistence flow was investigated (logs, tests, snapshots).
+3. The root cause, stated as an invariant that was violated.
+4. Alternatives considered and the trade-off accepted.
+5. The regression test that fails before the fix and passes after it.
+6. How the fix was verified with the real user/device.
+7. What documentation, spec or review-ledger entry changed.
+
+Tie the work back to the repository's SDD/TDD loop: a bug becomes a test and a
+spec; a design trade-off becomes an ADR; a benchmark becomes a reproducible
+artifact. This is closer to professional engineering than adding features
+without operational evidence. The operational safety rules (single-node,
+SQLite, complete backups including uploads, independent Markdown exports,
+disposable workspaces for destructive tests) are in
+[the dogfooding runbook](dogfooding.md).
+
+### 23.8 Job targets and honest AI collaboration
+
+| Area | Recommendation |
+| --- | --- |
+| Frontend Engineer | High priority |
+| Full-stack Engineer | High priority |
+| Software Engineer | High priority |
+| AI-assisted Software Engineer | High priority |
+| Rust Developer | In development |
+| Backend Engineer | In development |
+| Platform Engineer | Future goal |
+| Distributed Systems Engineer | Future goal |
+
+Do not discard frontend experience to restart as a Rust-only candidate. The
+differentiator is the combination of design/UX, frontend, backend and growing
+systems architecture experience.
+
+Be transparent about AI collaboration. Prefer a statement like: "I developed a
+collaborative Rust workspace using an AI-assisted, spec-driven engineering
+process with regression tests, architectural decisions, code review and
+reproducible benchmarks." Avoid "I asked an AI to make a Notion alternative."
+Do not claim manual authorship of agent-generated code; demonstrate what you
+can specify, understand, evaluate, correct and maintain. In interviews, bring a
+small diagram, a failed test, a benchmark artifact and a trade-off decision you
+can defend without the assistant.
+
+### 23.9 Twelve-week study plan
+
+Use this as a discipline of reading code, hands-on experiments and oral
+explanation. The existing eight-week plan in section 14 is a shorter variant;
+this one goes deeper into concurrency and distributed systems.
+
+| Weeks | Focus | Practical output | Read first |
+| --- | --- | --- | --- |
+| 1–2 | Rust ownership, borrowing, traits, errors | Scratch CoW page/block type, generic client, custom error enum and tests | `crates/ion-model/src/page.rs`, `block.rs`, `src/client/mod.rs`, `src/auth.rs` |
+| 3–4 | Hexagonal architecture and client/server flow | Trace one edit end-to-end on paper; add an in-memory store adapter in a scratch branch and explain which layers changed | `src/app.rs`, `src/server.rs`, `src/store.rs`, `docs/architecture.md` |
+| 5–6 | Tokio, WebSocket and concurrency | Echo/broadcast WebSocket server with reconnect and cursor; measure a blocked lock vs a channel handoff | `src/server/web/websocket.rs`, `src/server/web/mod.rs`, `src/remote/realtime.rs`, `src/ui/remote_worker.rs` |
+| 7–8 | CRDTs, Yrs and eventual consistency | Counter or text convergence exercise; trace state vector vs event cursor vs checkpoint generation | `src/server/crdt.rs`, `src/ui/crdt.rs`, `tests/crdt.rs`, `tests/ui_crdt.rs`, `spec/spec-042-*`, `spec/spec-563-*` |
+| 9–10 | PostgreSQL, transactions, locks and coordination | Two-process lease/fencing experiment; inspect row locks and bounded cleanup; run opt-in cluster tests if Docker/PostgreSQL is available | `src/store/postgres/`, `src/cluster/postgres/`, `tests/multi_node_postgres/`, sections 16–21 |
+| 11–12 | Performance, observability and security | Reproduce a benchmark scenario and write a protocol-compliant report; audit a webhook URL against SSRF; exercise Argon2id and E2EE vault errors | `docs/benchmarking.md`, `docs/performance-roadmap.md`, `docs/security-hardening.md`, `src/webhooks.rs`, `crates/ion-model/src/crypto.rs` |
+
+For every week, finish with a 10-minute explanation without consulting the AI
+and one small test or artifact you wrote yourself.
+
+### 23.10 How to use the guide while studying
+
+For each feature or review round, write six answers before opening the AI:
+
+1. What problem does it solve?
+2. Why was this design chosen?
+3. What alternatives existed and why were they rejected?
+4. What are the limits and failure modes?
+5. How is it tested and proven?
+6. Which invariant breaks first if I change it carelessly?
+
+Then use the AI to challenge your answers, look for counterexamples and propose
+regression tests. This keeps the tool in the reviewer/accelerator role while the
+understanding, decisions and diagnosis remain yours.
+
+### 23.11 Recent architecture additions and where to read them
+
+- **Default desktop SQLite and migration:** `src/app.rs`,
+  `src/app/desktop_session.rs`, `src/store/sqlite.rs` schema v6,
+  `tests/app.rs`, `tests/sqlite_store.rs`, `spec/spec-594-sqlite-default-desktop.md`.
+- **Independent domain crate:** `crates/ion-model/Cargo.toml`,
+  `crates/ion-model/src/`, `src/model.rs` facade, `tests/architecture.rs`,
+  `spec/spec-595-cargo-workspace-model-crate.md`.
+- **End-to-end encrypted vault:** `crates/ion-model/src/crypto.rs`,
+  `tests/crypto.rs`, `src/server/handlers/shared.rs`,
+  `src/server/routes/policy.rs`, `spec/spec-596-e2ee-vault.md`; remember that
+  collaborative plaintext search/CRDT features are separate from the opaque
+  encrypted snapshot mode.
+- **Typed databases, formulas, rollups, OpenAPI, tokens and SDKs:** specs
+  574–593 and the corresponding sections in `docs/architecture.md`,
+  `docs/api-contract.md`, `docs/security-hardening.md` and `sdk/README.md`.

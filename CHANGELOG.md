@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 597. Expand the technical study guide with learning levels, 18 answered interview questions, lab experiments, public-evidence articles, the benchmark case study, dogfooding incident records, career/AI guidance, a 12-week plan and current SQLite/domain-crate/E2EE architecture.
 - Spec 596. Add client-side Argon2id/AES-256-GCM E2EE workspace/page envelopes, the opaque `/api/v2/e2ee/vault` server endpoint with structural validation, SDK methods and tamper/AAD/limit/API tests.
 - Spec 595. Extract the pure domain model into the `crates/ion-model` Cargo workspace crate behind a stable `src/model.rs` facade, with compiler-enforced dependency boundaries, Dockerfile copy, updated docs links and architecture tests.
 - Spec 594. Make SQLite the default desktop profile with schema v6 catalog tables, byte-preserving `.pre-sqlite.bak` migration backups, rollback cleanup, legacy JSON compatibility and reopen/recovery tests.

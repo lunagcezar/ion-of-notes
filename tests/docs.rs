@@ -186,6 +186,45 @@ fn documentation_links_tables_and_mermaid_are_consistent() {
 }
 
 #[test]
+fn technical_study_guide_covers_learning_levels_interview_questions_and_experiments() {
+    let guide = fs::read_to_string(root().join("docs/technical-study-guide.md")).unwrap();
+    for required in [
+        "Five levels of learning",
+        "Reconhecer",
+        "Explicar",
+        "Aplicar",
+        "Diagnosticar",
+        "Projetar",
+        "Self-assessment: eighteen interview questions",
+        "Why Ports and Adapters?",
+        "When to use `Arc`, `Mutex` and `RwLock`?",
+        "What problem does a CRDT solve?",
+        "What is the difference between a lease and a fencing token?",
+        "How do you avoid split-brain?",
+        "Why can copying an open SQLite file be insufficient?",
+        "Why use Argon2id instead of SHA-256 for passwords?",
+        "How do you protect webhooks against SSRF?",
+        "A learning laboratory: independent experiments",
+        "Implement a CRDT counter",
+        "Public evidence: write and explain",
+        "Reproducing the large-workspace benchmark case study",
+        "3,134.60 ms",
+        "426.93 ms",
+        "Dogfooding as real engineering experience",
+        "Job targets and honest AI collaboration",
+        "Twelve-week study plan",
+        "default local profile is SQLite",
+        "End-to-end encrypted vault",
+        "ion-model",
+    ] {
+        assert!(
+            guide.contains(required),
+            "technical study guide is missing {required}"
+        );
+    }
+}
+
+#[test]
 fn dogfooding_guide_covers_single_node_backup_restore_export_and_triage() {
     let guide = fs::read_to_string(root().join("docs/dogfooding.md")).unwrap();
     for required in [

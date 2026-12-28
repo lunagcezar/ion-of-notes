@@ -607,6 +607,12 @@ capabilities) is implemented; the rest are planned.
   opaque vault through `/api/v2/e2ee/vault`; the server validates structure
   and stores ciphertext without keys, while plaintext collaborative features
   remain explicitly separate (implemented in `spec-596`).
+- FR-170: The technical study guide provides the learning-level self
+  assessment, 18 answered interview questions, independent lab experiments,
+  public article topics, benchmark case-study analysis, dogfooding incident
+  template, career/AI-transparency guidance and 12-week plan, and reflects
+  current desktop SQLite, domain-crate and E2EE architecture
+  (implemented in `spec-597`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 
