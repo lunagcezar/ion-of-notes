@@ -3,8 +3,8 @@
 #[cfg(any(feature = "desktop", feature = "android"))]
 use super::build_remote_desktop;
 use super::{
-    Client, DesktopApi, Workspace, build_desktop_catalog_at_paths,
-    build_desktop_catalog_sqlite_at_paths, fallback_desktop, io, store,
+    Client, DesktopApi, Workspace, build_desktop_catalog_at_paths, build_desktop_catalog_sqlite_at,
+    fallback_desktop, io, store,
 };
 use crate::model::{WorkspaceCatalog, WorkspaceSummary};
 #[cfg(any(feature = "desktop", feature = "android"))]
@@ -561,12 +561,7 @@ impl DesktopSession {
 
     pub fn open_local(&self) -> LocalSession {
         let loaded = if let Some(database) = &self.sqlite_database {
-            build_desktop_catalog_sqlite_at_paths(
-                self.workspace_path.clone(),
-                self.collab_path.clone(),
-                database.clone(),
-            )
-            .map(|(client, workspace, catalog)| {
+            build_desktop_catalog_sqlite_at(database.clone()).map(|(client, workspace, catalog)| {
                 (client, workspace, catalog, Some(database.clone()))
             })
         } else {

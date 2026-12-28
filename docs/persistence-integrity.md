@@ -63,13 +63,12 @@ The default desktop profile uses SQLite (`ion-of-notes.sqlite3`) with the same
 ordered background persistence worker and atomic `SnapshotStore` path as the
 server. SQLite schema v6 adds `desktop_catalog` (active id and workspace order)
 and `desktop_workspace_snapshots` (inactive workspace JSON); the active
-workspace lives in the normalized workspace tables. Legacy JSON profiles are
-migrated on first open only after copying `workspace.json`, `collab.json`,
-`workspaces.json` (and `collab.history` when present) to
-`<name>.pre-sqlite.bak` siblings; the original JSON files are never modified by
-migration. If opening/migrating fails, a newly created database and its `-wal`/
-`-shm` sidecars are removed and the original files are preserved. Explicit
-JSON-path constructors remain available for legacy profiles and tests.
+workspace lives in the normalized workspace tables. A fresh database is seeded
+directly with the neutral workspace; there is no legacy desktop JSON profile
+importer, and unrelated JSON files are never touched. If opening fails, a
+newly created database and its `-wal`/`-shm` sidecars are removed, while a
+pre-existing database or path is preserved. Explicit JSON-path constructors
+remain available for tests and compatible embedding.
 
 The desktop app enables one bounded background persistence worker for its
 local in-process transport. Closing while a debounced edit is still in memory

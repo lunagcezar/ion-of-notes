@@ -455,67 +455,32 @@ fn desktop_snapshot_submission_returns_before_storage_acknowledges_it() {
 }
 
 #[test]
-fn desktop_sqlite_migrates_legacy_json_with_backup_and_round_trips() {
-    use ion_of_notes::app::{DesktopApi, build_desktop_catalog_sqlite_at_paths};
+fn desktop_sqlite_seeds_round_trips_and_ignores_legacy_json_files() {
+    use ion_of_notes::app::{DesktopApi, build_desktop_catalog_sqlite_at};
 
-    let directory = common::temp_dir("desktop-sqlite-migration");
-    let workspace_path = directory.join("workspace.json");
-    let collab_path = directory.join("collab.json");
-    let catalog_path = directory.join("workspaces.json");
+    let directory = common::temp_dir("desktop-sqlite-fresh");
     let database = directory.join("ion-of-notes.sqlite3");
+    // Even if an old JSON file happens to be present, the SQLite default does
+    // not import it; the new profile is seeded independently.
+    let legacy_json = directory.join("workspace.json");
+    std::fs::write(&legacy_json, b"{\"name\":\"legacy\",\"pages\":[]}").unwrap();
 
-    let (mut legacy, _, _) =
-        build_desktop_catalog_at_paths(workspace_path.clone(), collab_path.clone())
-            .expect("legacy json profile");
-    let mut page = legacy.get_page("p-home").unwrap();
-    page.title = "Legacy edit".into();
-    legacy.update_page(&page).unwrap();
-    drop(legacy);
-    assert!(legacy_persisted_title(
-        &workspace_path,
-        &page.id,
-        "Legacy edit"
-    ));
-
-    let original_workspace = std::fs::read(&workspace_path).unwrap();
-    let original_collab = std::fs::read(&collab_path).unwrap();
-    let original_catalog = std::fs::read(&catalog_path).unwrap();
-
-    let (mut client, migrated, catalog) = build_desktop_catalog_sqlite_at_paths(
-        workspace_path.clone(),
-        collab_path.clone(),
-        database.clone(),
-    )
-    .expect("sqlite migration");
+    let (mut client, workspace, catalog) =
+        build_desktop_catalog_sqlite_at(database.clone()).expect("SQLite profile");
     assert!(database.exists());
-    assert_eq!(migrated.page("p-home").unwrap().title, "Legacy edit");
-    assert_eq!(
-        catalog.active().unwrap().page("p-home").unwrap().title,
-        "Legacy edit"
+    assert!(
+        !workspace.pages.is_empty(),
+        "neutral demo workspace is seeded"
     );
-    for (path, original) in [
-        (workspace_path.clone(), original_workspace.as_slice()),
-        (collab_path.clone(), original_collab.as_slice()),
-        (catalog_path.clone(), original_catalog.as_slice()),
-    ] {
-        let backup = directory.join(format!(
-            "{}.pre-sqlite.bak",
-            path.file_name().unwrap().to_string_lossy()
-        ));
-        assert_eq!(
-            std::fs::read(&backup).expect("pre-migration backup"),
-            original,
-            "backup must preserve the original {}",
-            path.display()
-        );
-        assert_eq!(
-            std::fs::read(&path).expect("original legacy file"),
-            original,
-            "migration must not overwrite {}",
-            path.display()
-        );
-    }
+    assert_eq!(catalog.active(), Some(&workspace));
+    assert_eq!(
+        std::fs::read(&legacy_json).unwrap(),
+        b"{\"name\":\"legacy\",\"pages\":[]}",
+        "SQLite startup must not touch unrelated JSON files"
+    );
 
+    let original_title = workspace.page("p-home").unwrap().title.clone();
+    let mut page = client.get_page("p-home").unwrap();
     page.title = "SQLite edit".into();
     client.update_page(&page).unwrap();
     if let DesktopApi::Local(server) = client.api_mut() {
@@ -523,12 +488,9 @@ fn desktop_sqlite_migrates_legacy_json_with_backup_and_round_trips() {
     }
     drop(client);
 
-    let (mut reopened, workspace, reopened_catalog) = build_desktop_catalog_sqlite_at_paths(
-        workspace_path.clone(),
-        collab_path.clone(),
-        database.clone(),
-    )
-    .expect("reopen sqlite profile");
+    let (mut reopened, workspace, reopened_catalog) =
+        build_desktop_catalog_sqlite_at(database.clone()).expect("reopen SQLite profile");
+    assert_ne!(original_title, "SQLite edit");
     assert_eq!(workspace.page("p-home").unwrap().title, "SQLite edit");
     assert_eq!(
         reopened_catalog
@@ -540,57 +502,43 @@ fn desktop_sqlite_migrates_legacy_json_with_backup_and_round_trips() {
         "SQLite edit"
     );
     let _ = reopened.get_page("p-home").unwrap();
+    assert_eq!(
+        std::fs::read(&legacy_json).unwrap(),
+        b"{\"name\":\"legacy\",\"pages\":[]}"
+    );
 
     for path in [
-        database.clone(),
+        database,
         directory.join("ion-of-notes.sqlite3-wal"),
         directory.join("ion-of-notes.sqlite3-shm"),
-        workspace_path,
-        collab_path,
-        catalog_path,
-        directory.join("workspace.json.pre-sqlite.bak"),
-        directory.join("collab.json.pre-sqlite.bak"),
-        directory.join("workspaces.json.pre-sqlite.bak"),
+        legacy_json,
     ] {
         let _ = std::fs::remove_file(path);
     }
     let _ = std::fs::remove_dir_all(directory);
 }
 
-fn legacy_persisted_title(workspace_path: &std::path::Path, page_id: &str, title: &str) -> bool {
-    ion_of_notes::store::load(workspace_path)
-        .ok()
-        .and_then(|workspace| workspace.page(page_id).map(|page| page.title == title))
-        .unwrap_or(false)
-}
-
 #[test]
-fn desktop_sqlite_migration_failure_keeps_legacy_files_and_removes_new_database() {
-    use ion_of_notes::app::build_desktop_catalog_sqlite_at_paths;
+fn desktop_sqlite_initialization_failure_removes_new_database() {
+    use ion_of_notes::app::build_desktop_catalog_sqlite_at;
 
     let directory = common::temp_dir("desktop-sqlite-rollback");
-    let workspace_path = directory.join("workspace.json");
-    let collab_path = directory.join("collab.json");
+    // A directory at the database path forces SQLite open to fail.
     let database = directory.join("ion-of-notes.sqlite3");
-    std::fs::write(&workspace_path, b"unreadable legacy profile").unwrap();
-    let result = build_desktop_catalog_sqlite_at_paths(
-        workspace_path.clone(),
-        collab_path.clone(),
-        database.clone(),
-    );
+    std::fs::create_dir(&database).unwrap();
+    let result = build_desktop_catalog_sqlite_at(database.clone());
     assert!(result.is_err());
-    assert!(
-        !database.exists(),
-        "failed migration must remove new database"
-    );
+    assert!(database.is_dir(), "pre-existing path must be preserved");
+
+    let directory = common::temp_dir("desktop-sqlite-rollback-file");
+    let database = directory.join("ion-of-notes.sqlite3");
+    std::fs::write(&database, b"corrupt existing database").unwrap();
+    let result = build_desktop_catalog_sqlite_at(database.clone());
+    assert!(result.is_err());
     assert_eq!(
-        std::fs::read(&workspace_path).unwrap(),
-        b"unreadable legacy profile"
-    );
-    let backup = directory.join("workspace.json.pre-sqlite.bak");
-    assert_eq!(
-        std::fs::read(&backup).unwrap(),
-        b"unreadable legacy profile"
+        std::fs::read(&database).unwrap(),
+        b"corrupt existing database",
+        "an existing database is never deleted on open failure"
     );
     let _ = std::fs::remove_dir_all(directory);
 }

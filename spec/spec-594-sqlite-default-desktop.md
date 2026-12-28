@@ -9,6 +9,12 @@ now stores the active workspace and collaboration state in SQLite
 workspace snapshots in SQLite schema v6 while preserving explicit JSON-path
 constructors for compatibility tests.
 
+> **2026-12-28 follow-up (spec 598):** legacy desktop JSON profile migration
+> and `.pre-sqlite.bak` backups were removed because no legacy desktop JSON
+> profiles exist in use. A fresh SQLite profile is seeded directly and
+> unrelated JSON files are left untouched; the historical migration clauses
+> below are retained for context.
+
 ## Acceptance and tests
 
 - Given a fresh default desktop profile, then `DesktopSession::default` and

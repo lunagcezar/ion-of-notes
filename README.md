@@ -197,10 +197,9 @@ directory under `share/ion-of-notes/dictionaries/` in the installation prefix.
   `$HOME/.local/share/ion-of-notes` or the legacy `$HOME/ion-of-notes` on
   Linux). Schema v6 holds normalized pages/blocks, collaboration state,
   page versions and desktop catalog metadata/inactive workspace snapshots.
-- Legacy JSON profiles (`workspace.json`, `collab.json`, `workspaces.json`)
-  are still readable. On first SQLite open they are migrated after creating
-  byte-preserving `<name>.pre-sqlite.bak` backups; the originals are not
-  overwritten and migration failures remove only the newly created database.
+- Explicit JSON-path constructors remain available for tests and compatible
+  embedding. The SQLite default seeds fresh profiles directly and never imports
+  or modifies unrelated JSON files.
 - Remote mode keeps server and account metadata in `remote-session.json`.
   The desktop prefers Windows Credential Manager, macOS Keychain or Secret
   Service on Linux/BSD. A private file can hold the token if native storage

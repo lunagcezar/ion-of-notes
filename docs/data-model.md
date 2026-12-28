@@ -414,11 +414,9 @@ erDiagram
 - The default desktop profile uses SQLite (`ion-of-notes.sqlite3`) for the
   active workspace, collaboration, sessions, API tokens and the desktop catalog
   metadata/inactive workspace snapshots (`desktop_catalog`,
-  `desktop_workspace_snapshots`, schema v6). Legacy JSON profiles
-  (`workspace.json`, `collab.json`, `workspaces.json` and optional
-  `collab.history`) are backed up as `.pre-sqlite.bak` siblings before a
-  one-time migration; they remain untouched for rollback. `--database` selects
-  the same SQLite schema for the standalone server.
+  `desktop_workspace_snapshots`, schema v6). Fresh profiles are seeded directly
+  in SQLite; unrelated JSON files are not imported or modified. `--database`
+  selects the same SQLite schema for the standalone server.
 - `workspace.json` and `collab.json` remain supported explicit JSON documents
   for legacy profiles and tests; data sources and views live on the workspace,
   and webhook subscriptions and delivery records persist in the collaboration

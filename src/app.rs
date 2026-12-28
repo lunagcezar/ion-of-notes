@@ -587,52 +587,7 @@ pub fn build_desktop_catalog() -> io::Result<(
     Workspace,
     crate::model::WorkspaceCatalog,
 )> {
-    build_desktop_catalog_sqlite_at_paths(
-        store::data_path(),
-        store::collab_path(),
-        store::desktop_database_path(),
-    )
-}
-
-fn legacy_backup_path(path: &Path) -> PathBuf {
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_else(|| "profile".to_string());
-    path.with_file_name(format!("{name}.pre-sqlite.bak"))
-}
-
-fn copy_directory(source: &Path, destination: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(destination)?;
-    for entry in std::fs::read_dir(source)? {
-        let entry = entry?;
-        let target = destination.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_directory(&entry.path(), &target)?;
-        } else {
-            std::fs::copy(entry.path(), target)?;
-        }
-    }
-    Ok(())
-}
-
-fn backup_legacy_profile(
-    workspace_path: &Path,
-    collab_path: &Path,
-    catalog_path: &Path,
-) -> io::Result<()> {
-    for path in [workspace_path, collab_path, catalog_path] {
-        if path.exists() {
-            std::fs::copy(path, legacy_backup_path(path))?;
-        }
-    }
-    let history = collab_path.with_extension("history");
-    if history.is_dir() {
-        let backup = legacy_backup_path(&history);
-        let _ = std::fs::remove_dir_all(&backup);
-        copy_directory(&history, &backup)?;
-    }
-    Ok(())
+    build_desktop_catalog_sqlite_at(store::desktop_database_path())
 }
 
 fn remove_sqlite_database(path: &Path) {
@@ -662,19 +617,13 @@ fn sqlite_desktop_server(
     server
 }
 
-/// Compose the default desktop client from SQLite, migrating legacy JSON
-/// profiles with a pre-migration backup when the database does not exist yet.
-pub fn build_desktop_catalog_sqlite_at_paths(
-    workspace_path: PathBuf,
-    collab_path: PathBuf,
+/// Compose the default desktop client from SQLite. A missing or empty
+/// database is seeded with the neutral demo workspace; no legacy JSON profile
+/// migration is performed.
+pub fn build_desktop_catalog_sqlite_at(
     database_path: PathBuf,
 ) -> io::Result<(Client<DesktopApi>, Workspace, WorkspaceCatalog)> {
-    let catalog_path = workspace_path.with_file_name("workspaces.json");
-    let legacy_present = workspace_path.exists() || collab_path.exists() || catalog_path.exists();
     let database_existed = database_path.exists();
-    if !database_existed && legacy_present {
-        backup_legacy_profile(&workspace_path, &collab_path, &catalog_path)?;
-    }
     let result = (|| -> io::Result<(Client<DesktopApi>, Workspace, WorkspaceCatalog)> {
         let sqlite = SqliteStore::open(&database_path)?;
         if let Some(catalog) = sqlite.load_desktop_catalog()? {
@@ -687,40 +636,22 @@ pub fn build_desktop_catalog_sqlite_at_paths(
             let workspace = client.workspace().unwrap_or(active);
             return Ok((client, workspace, catalog));
         }
-        let (mut catalog, collab) = if legacy_present {
-            let mut catalog = store::load_catalog_or_seed(&catalog_path, &workspace_path)?;
-            let selected = catalog.active().cloned().ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidData, "workspace catalog is empty")
-            })?;
-            let active = match store::load(&workspace_path) {
-                Ok(durable)
-                    if durable.settings.id == selected.settings.id
-                        && durable.version > selected.version =>
-                {
-                    durable
-                }
-                _ => selected,
-            };
-            catalog.replace(active);
-            let collab = store::load_collab_or_seed(&collab_path)?;
-            (catalog, collab)
-        } else {
-            (
-                WorkspaceCatalog::new(Workspace::seed("ion-of-notes")),
-                CollabState::new(),
-            )
-        };
-        let active = catalog.active().cloned().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "workspace catalog is empty")
-        })?;
-        catalog.replace(active.clone());
-        sqlite.persist_workspace(&active)?;
+        if sqlite.load_workspace()?.is_some() || sqlite.load_collab()?.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "desktop database exists without catalog metadata",
+            ));
+        }
+        let workspace = Workspace::seed("ion-of-notes");
+        let catalog = WorkspaceCatalog::new(workspace.clone());
+        let collab = CollabState::new();
+        sqlite.persist_workspace(&workspace)?;
         sqlite.persist_collab(&collab)?;
         sqlite.save_desktop_catalog(&catalog)?;
-        let server = sqlite_desktop_server(active.clone(), collab, sqlite);
+        let server = sqlite_desktop_server(workspace.clone(), collab, sqlite);
         let mut client = Client::new(DesktopApi::Local(Box::new(server)));
-        let workspace = client.workspace().unwrap_or(active);
-        Ok((client, workspace, catalog))
+        let active = client.workspace().unwrap_or(workspace);
+        Ok((client, active, catalog))
     })();
     match result {
         Ok(value) => Ok(value),

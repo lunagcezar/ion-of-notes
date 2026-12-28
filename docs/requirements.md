@@ -591,11 +591,11 @@ capabilities) is implemented; the rest are planned.
   rollback, compatibility and measurement/threat-model criteria are met
   (implemented as ADR-028 in `spec-593`); no E2EE capability is implied.
 - FR-167: The default desktop profile stores the active workspace and
-  collaboration state in SQLite (`ion-of-notes.sqlite3`), keeps catalog
-  metadata and inactive snapshots in schema v6 and migrates legacy JSON only
-  after creating byte-preserving `.pre-sqlite.bak` backups; failures remove a
-  newly created database and preserve the originals (implemented in
-  `spec-594`).
+  collaboration state in SQLite (`ion-of-notes.sqlite3`) and keeps catalog
+  metadata and inactive snapshots in schema v6. Fresh profiles are seeded
+  directly; there is no legacy desktop JSON profile migration, and failures
+  remove only a newly created database while preserving pre-existing paths
+  (implemented in `spec-594`; migration removed in `spec-598`).
 - FR-168: The domain model is an independent workspace crate (`ion-model`)
   with infrastructure/UI dependencies excluded by compilation and an
   architecture test, while `ion_of_notes::model` remains a stable re-export
@@ -613,6 +613,10 @@ capabilities) is implemented; the rest are planned.
   template, career/AI-transparency guidance and 12-week plan, and reflects
   current desktop SQLite, domain-crate and E2EE architecture
   (implemented in `spec-597`).
+- FR-171: Desktop SQLite initialization seeds fresh profiles directly without
+  importing legacy JSON files; unrelated JSON files remain untouched, and a
+  failed open preserves pre-existing paths while removing only a newly created
+  database (implemented in `spec-598`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

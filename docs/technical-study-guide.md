@@ -204,15 +204,14 @@ data is durable.
 **Files and catalog.** The default local profile is SQLite
 (`ion-of-notes.sqlite3`, schema v6): normalized workspace pages/blocks,
 collaboration state, history, API tokens and desktop catalog metadata/inactive
-workspace snapshots. Legacy JSON profiles (`workspace.json`, `collab.json`,
-`workspaces.json` and optional `collab.history`) are migrated on first open
-only after byte-preserving `.pre-sqlite.bak` backups are created; a failed
-migration removes the new database and keeps the originals. Explicit JSON
-paths remain supported for compatibility and tests. The catalog is owned by
-the desktop session layer ([`src/app/desktop_session.rs`](../src/app/desktop_session.rs));
-the UI only submits a snapshot or proposed selection and observes publication
-status. `CatalogWriter` abstracts the write target so tests can pause/fail
-catalog writes without real filesystem tricks.
+workspace snapshots. A fresh profile is seeded directly in SQLite; there is no
+legacy desktop JSON profile importer, and unrelated JSON files are never
+touched. Explicit JSON paths remain supported for compatibility and tests. The
+catalog is owned by the desktop session layer
+([`src/app/desktop_session.rs`](../src/app/desktop_session.rs)); the UI only
+submits a snapshot or proposed selection and observes publication status.
+`CatalogWriter` abstracts the write target so tests can pause/fail catalog
+writes without real filesystem tricks.
 
 **SQLite shape.** `SqliteStore` in [`src/store/sqlite.rs`](../src/store/sqlite.rs)
 normalizes pages and blocks into `workspace_pages`/`workspace_blocks`, stores
@@ -1513,7 +1512,7 @@ Compare specs 559-566.
 | How are anchors/comments rebased? | [`crates/ion-model/src/text_edit.rs`](../crates/ion-model/src/text_edit.rs), [`tests/comments.rs`](../tests/comments.rs) |
 | How is history stored and persisted? | [`src/collab/page_snapshot.rs`](../src/collab/page_snapshot.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [`docs/performance-roadmap.md`](performance-roadmap.md) |
 | How does the domain crate boundary work? | [`crates/ion-model/Cargo.toml`](../crates/ion-model/Cargo.toml), [`src/model.rs`](../src/model.rs), [spec 595](../spec/spec-595-cargo-workspace-model-crate.md) |
-| How is the default desktop profile migrated to SQLite? | [`src/app.rs`](../src/app.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [spec 594](../spec/spec-594-sqlite-default-desktop.md) |
+| How is the default desktop profile stored in SQLite? | [`src/app.rs`](../src/app.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [spec 594](../spec/spec-594-sqlite-default-desktop.md), [spec 598](../spec/spec-598-remove-legacy-desktop-json-migration.md) |
 | How does the optional E2EE vault work? | [`crates/ion-model/src/crypto.rs`](../crates/ion-model/src/crypto.rs), [`tests/crypto.rs`](../tests/crypto.rs), [spec 596](../spec/spec-596-e2ee-vault.md) |
 | How do I prepare for interviews using this project? | [Section 23](#23-from-portfolio-project-to-demonstrated-engineering-knowledge) |
 | How is the process documented and reviewed? | [`AGENTS.md`](../AGENTS.md), [`spec/README.md`](../spec/README.md), [`docs/review-response.md`](review-response.md) |
@@ -1746,7 +1745,8 @@ runs inside the same binary and needs only a file/volume. PostgreSQL is for
 multi-node deployments and heavier concurrent workloads, providing row locks,
 repeatable-read snapshots, advisory locks and COPY staging. Both implement the
 same ports, so server use cases do not change. SQLite is now the default
-desktop profile as well, with legacy JSON migration and backups. The adapters
+desktop profile as well; fresh profiles are seeded directly without legacy JSON
+migration. The adapters
 are not identical internally: PostgreSQL supports shared coordination/fencing,
 while SQLite provides transaction-local content markers and deltas.
 
