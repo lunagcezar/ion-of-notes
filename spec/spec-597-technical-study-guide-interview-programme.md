@@ -1,5 +1,9 @@
 # Spec 597 — Technical study guide: learning levels, interviews and labs
 
+> **2026-12-28 follow-up (spec 599):** the interview/job/portfolio framing was
+> removed and the duplicate study-plan/reading-method/article lists were
+> consolidated. The 18 questions remain as self-study topics under chapter 23.
+
 ## Scope and evidence
 
 The user asked for a detailed update to `docs/technical-study-guide.md`

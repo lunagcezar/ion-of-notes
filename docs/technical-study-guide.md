@@ -816,51 +816,10 @@ A useful exercise is to pick one v2 resource and write a compatibility matrix:
 request payload, response shape, pagination behavior, error taxonomy, auth and
 rate-limit behavior; then verify each entry against those tests.
 
-## 14. Suggested eight-week study plan
+## 14. Study plan
 
-This is a suggestion; adapt it to your background. For each week, build a
-small artifact or write an explanation without AI assistance.
-
-| Week | Focus | Practical exercise | Read first |
-| ---- | ----- | ------------------ | ---------- |
-| 1 | Rust ownership, borrowing, traits, errors | Reimplement a tiny `Page`/`Block`-like copy-on-write type and a trait-based client in a scratch crate | `model/page.rs`, `model/block.rs`, `client/mod.rs` |
-| 2 | Architecture and dependency inversion | Add a new in-memory store adapter in a branch and wire it via tests; write down which layers stayed unchanged | `app.rs`, `store.rs`, `docs/architecture.md`, `tests/architecture.rs` |
-| 3 | Concurrency and async | Add a test proving a paused worker keeps the frame responsive; explain `mpsc`, `SyncSender`, `tokio::spawn_blocking` | `server/persistence.rs`, `ui/remote_worker.rs`, `tests/persistence.rs` |
-| 4 | CRDT fundamentals | Create two independent `yrs::Doc`s, sync state vectors, apply concurrent edits and assert convergence | `tests/crdt.rs`, `src/server/crdt.rs`, `spec/spec-042-*`, `spec/spec-134-*` |
-| 5 | Distributed systems behavior | Simulate disconnect/resync, duplicate messages and out-of-order updates in a small test or scratch project | `server/realtime.rs`, `remote/realtime.rs`, `tests/realtime.rs` |
-| 6 | egui immediate mode | Build a custom egui widget with state, keyboard focus, accessibility and a headless test | `ui/app.rs`, `ui/widgets/`, `tests/visual_matrix.rs`, `docs/ui-guidelines.md` |
-| 7 | Text editing and anchors | Extend `TextEdit`/anchor tests with Unicode combining marks or emoji; explain the chosen policy | `model/text_edit.rs`, `tests/comments.rs`, `ui/crdt.rs` |
-| 8 | API contract and release engineering | Build a small compatibility matrix for one resource; run `scripts/quality.ps1` and trace a release workflow job | `docs/api-contract.md`, `.github/workflows/release.yml`, `docs/deployment.md` |
-
-### A reusable reading method for any feature
-
-For each feature you study, write six short answers:
-
-1. What problem does it solve?
-2. Why was this design chosen?
-3. What alternatives exist (and why not)?
-4. What are its limits and failure modes?
-5. How is it tested and proven?
-6. Which invariant would break first if I changed it carelessly?
-
-### Good article/teaching topics discoverable in this code
-
-- “Same app, with and without a server”: `Client<A: WorkspaceApi>` and
-  `WorkspaceServer` behind local/remote adapters.
-- “Why an immediate-mode desktop app still needs an architecture”: `ViewState`
-  + `Command` + `apply` + pure rendering.
-- “CRDTs are not just text”: Y.Text vs Y.Map registers for structure,
-  properties and database rows.
-- “Two notions of time in a collaborative app”: REST `?since=` sequence cursor
-  vs Yrs state vector.
-- “Comments that survive edits”: `TextEdit` and anchor rebasing, including
-  Unicode caveats.
-- “Durability is a UI problem”: durability barriers, save status, catalog
-  publication, temporary workspace recovery and stopped workers.
-- “Backpressure without freezing the frame”: bounded queues, pending CRDT
-  updates and admission slots.
-- "How architectural tests keep a growing codebase honest": `tests/architecture.rs`
-  and spec-driven review loops.
+The consolidated twelve-week plan, reading method and writing topics live in
+[Section 23](#23-study-programme-and-engineering-practice).
 
 ## 16. Distributed correctness lessons (thirteenth review)
 
@@ -1514,39 +1473,22 @@ Compare specs 559-566.
 | How does the domain crate boundary work? | [`crates/ion-model/Cargo.toml`](../crates/ion-model/Cargo.toml), [`src/model.rs`](../src/model.rs), [spec 595](../spec/spec-595-cargo-workspace-model-crate.md) |
 | How is the default desktop profile stored in SQLite? | [`src/app.rs`](../src/app.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [spec 594](../spec/spec-594-sqlite-default-desktop.md), [spec 598](../spec/spec-598-remove-legacy-desktop-json-migration.md) |
 | How does the optional E2EE vault work? | [`crates/ion-model/src/crypto.rs`](../crates/ion-model/src/crypto.rs), [`tests/crypto.rs`](../tests/crypto.rs), [spec 596](../spec/spec-596-e2ee-vault.md) |
-| How do I prepare for interviews using this project? | [Section 23](#23-from-portfolio-project-to-demonstrated-engineering-knowledge) |
+| How do I build a study programme around this project? | [Section 23](#23-study-programme-and-engineering-practice) |
 | How is the process documented and reviewed? | [`AGENTS.md`](../AGENTS.md), [`spec/README.md`](../spec/README.md), [`docs/review-response.md`](review-response.md) |
 
 Keep this guide close to the code: when a design changes, update the spec,
 the test and the corresponding section here alongside
 [`docs/architecture.md`](architecture.md).
 
-## 23. From portfolio project to demonstrated engineering knowledge
+## 23. Study programme and engineering practice
 
-This chapter turns the project into a study programme for interviews and
-professional growth. The point is not to memorise the roughly 90,000 lines of
-Rust: it is to be able to explain why the main mechanisms exist, reproduce
-their evidence, diagnose failures and choose among alternatives without
-leaning on an AI assistant. Use the chapters above for mechanisms and this
-chapter for the learning process.
+This chapter treats the project as a study programme: the goal is to explain
+why the main mechanisms exist, reproduce their evidence, diagnose failures and
+compare alternatives without leaning on an AI assistant. Use the earlier
+chapters for mechanisms and this chapter for learning levels, questions,
+experiments and a study plan.
 
-### 23.1 A growth narrative across three projects
-
-A portfolio is more convincing when it shows expanding scope rather than three
-unrelated applications:
-
-| Project | Stack | What it demonstrates |
-| --- | --- | --- |
-| Mood Tracker | React Native, Expo, TypeScript | Mobile development, reusable components, local persistence and data visualisation |
-| TCG Matchmaker | Vue, Quasar, Hono, Supabase, PostgreSQL | Full-stack business rules, geolocation, infrastructure and early Spec-Driven Development |
-| Ion of Notes | Rust, egui, Axum, Yrs, PostgreSQL, Redis | Systems architecture, concurrency, communication protocols, distributed consistency and reliability engineering |
-
-The narrative is: frontend and product experience first, then full-stack
-ownership, then systems engineering. Do not erase the earlier frontend work to
-start over as a "Rust developer". The combination of UX/frontend, backend and
-increasingly deep systems knowledge is the differentiator.
-
-### 23.2 Five levels of learning
+### 23.1 Five levels of learning
 
 Use these levels honestly for each topic. A project can be large while some
 topics remain at level 1 or 2; the goal is to move the important ones to
@@ -1560,7 +1502,7 @@ levels 3–5.
 | 4 | Diagnose (Diagnosticar) | Investigate a failure without relying on AI, form a hypothesis and verify it with tests/logs |
 | 5 | Design (Projetar) | Compare alternatives, choose one and justify the trade-off and failure modes |
 
-For interviews, levels 3–5 matter most. Being able to say "I used `Arc<Mutex<_>>`"
+Levels 3–5 are the working target. Being able to say "I used `Arc<Mutex<_>>`"
 is level 1. Explaining why the lock is held for only one mutation and why the
 persistence worker is outside it, then writing a contention test, is level 4.
 Choosing between a lease, a fencing check and a database unique constraint with
@@ -1570,7 +1512,7 @@ Use AI as reviewer and pair, not as a substitute for understanding: write an
 exercise yourself first, then ask the assistant to critique it and write
 regression tests.
 
-### 23.3 Self-assessment: eighteen interview questions
+### 23.2 Self-assessment: eighteen study questions
 
 Mark each question as "can explain without consulting the AI, using examples
 from this repository". A blank checkbox is a study queue item, not a verdict.
@@ -1597,7 +1539,7 @@ from this repository". A blank checkbox is a study queue item, not a verdict.
 The checklist is a personal curriculum. It is not necessary to know every
 module; it is necessary to reason correctly about the flows you claim to know.
 
-### 23.4 Answers with project evidence
+### 23.3 Answers with project evidence
 
 #### 1. Why Ports and Adapters?
 
@@ -1735,8 +1677,8 @@ nodes to lose ownership or fail closed rather than continue writing. The event
 log is the shared ordering channel and projections are reloaded coherently when
 revisions or markers change. This is not a Raft/Paxos quorum system: the
 database is the single source of truth and availability depends on it. Be
-explicit about that trade-off in an interview; "avoid split-brain" does not
-mean "we implemented consensus".
+explicit about that trade-off when explaining the design; "avoid split-brain"
+does not mean "we implemented consensus".
 
 #### 12. Why offer SQLite and PostgreSQL?
 
@@ -1820,7 +1762,7 @@ validation, sender and tests are in `src/webhooks.rs`,
 `src/server/webhook_sender.rs` and `tests/webhook_allowlist.rs`; the webhook
 guidance in `docs/security-hardening.md` explains the operator boundary.
 
-### 23.5 A learning laboratory: independent experiments
+### 23.4 A learning laboratory: independent experiments
 
 Small experiments are stronger evidence than re-reading a large codebase. Do
 each without AI first, then ask an AI to review and test it.
@@ -1839,11 +1781,10 @@ each without AI first, then ask an AI to review and test it.
 For every experiment, write down: the invariant, the failure you injected, the
 measurement before/after and what you would change at 100x scale.
 
-### 23.6 Public evidence: write and explain
+### 23.5 Writing and teaching topics
 
-Publishing a large repository is less persuasive than documenting concrete
-investigations. Each article below can be built from specs, tests and the
-study guide:
+A large repository is easier to understand when concrete investigations are
+written down. Each topic below can be built from specs, tests and this guide:
 
 | Article | Competence demonstrated | Evidence to link |
 | --- | --- | --- |
@@ -1857,8 +1798,8 @@ study guide:
 
 #### Reproducing the large-workspace benchmark case study
 
-A strong portfolio example is not "3,134 ms became 426 ms"; it is explaining
-how the number can be trusted and what changed.
+A useful engineering case study is not "3,134 ms became 426 ms"; it is
+explaining how the number can be trusted and what changed.
 
 The recorded diagnostic comparison in `docs/performance-roadmap.md` (sections
 14/21.2) uses the `large` fixture (1,000 pages, 50,000 blocks), PostgreSQL 16
@@ -1880,10 +1821,10 @@ The workload asserts fixture cardinality (1,000 × 50,000, not a mistaken
 counts (for example `1/3/0` inserts/updates/deletes for the replace), so the
 comparison is equivalent rather than a fixture accident.
 
-Limits to state when presenting it: the numbers are debug-profile diagnostics
+Limits to state when reporting it: the numbers are debug-profile diagnostics
 from a recorded Windows host, allocation is not resident memory, snapshot
 hydration still allocates roughly 286–292 MB at 50,000 blocks, and the result
-does not prove Ion is faster than other applications. To make a professional
+does not prove Ion is faster than other applications. To make a defensible
 claim: rerun the exact fixture on the same hardware in release mode with
 alternating runs, publish the artifacts and environment, and use the
 [benchmark protocol](benchmarking.md). Alternatives considered were scoped page
@@ -1892,7 +1833,7 @@ reuse; the trade-off is that changed blocks still pay one serialization and
 full history reconstruction still costs a complete projection when recovery
 requires it.
 
-### 23.7 Dogfooding as real engineering experience
+### 23.6 Dogfooding and incident records
 
 The conlang workspace is not just a demo: it is an environment where another
 person discovers real failures. When something breaks, write an incident
@@ -1908,57 +1849,31 @@ record instead of only fixing it:
 
 Tie the work back to the repository's SDD/TDD loop: a bug becomes a test and a
 spec; a design trade-off becomes an ADR; a benchmark becomes a reproducible
-artifact. This is closer to professional engineering than adding features
+artifact. This is closer to disciplined engineering practice than adding features
 without operational evidence. The operational safety rules (single-node,
 SQLite, complete backups including uploads, independent Markdown exports,
 disposable workspaces for destructive tests) are in
 [the dogfooding runbook](dogfooding.md).
 
-### 23.8 Job targets and honest AI collaboration
-
-| Area | Recommendation |
-| --- | --- |
-| Frontend Engineer | High priority |
-| Full-stack Engineer | High priority |
-| Software Engineer | High priority |
-| AI-assisted Software Engineer | High priority |
-| Rust Developer | In development |
-| Backend Engineer | In development |
-| Platform Engineer | Future goal |
-| Distributed Systems Engineer | Future goal |
-
-Do not discard frontend experience to restart as a Rust-only candidate. The
-differentiator is the combination of design/UX, frontend, backend and growing
-systems architecture experience.
-
-Be transparent about AI collaboration. Prefer a statement like: "I developed a
-collaborative Rust workspace using an AI-assisted, spec-driven engineering
-process with regression tests, architectural decisions, code review and
-reproducible benchmarks." Avoid "I asked an AI to make a Notion alternative."
-Do not claim manual authorship of agent-generated code; demonstrate what you
-can specify, understand, evaluate, correct and maintain. In interviews, bring a
-small diagram, a failed test, a benchmark artifact and a trade-off decision you
-can defend without the assistant.
-
-### 23.9 Twelve-week study plan
+### 23.7 Twelve-week study plan
 
 Use this as a discipline of reading code, hands-on experiments and oral
-explanation. The existing eight-week plan in section 14 is a shorter variant;
-this one goes deeper into concurrency and distributed systems.
+explanation. The plan covers the foundational topics and goes deeper into
+concurrency, distributed systems and production concerns.
 
 | Weeks | Focus | Practical output | Read first |
 | --- | --- | --- | --- |
-| 1–2 | Rust ownership, borrowing, traits, errors | Scratch CoW page/block type, generic client, custom error enum and tests | `crates/ion-model/src/page.rs`, `block.rs`, `src/client/mod.rs`, `src/auth.rs` |
-| 3–4 | Hexagonal architecture and client/server flow | Trace one edit end-to-end on paper; add an in-memory store adapter in a scratch branch and explain which layers changed | `src/app.rs`, `src/server.rs`, `src/store.rs`, `docs/architecture.md` |
-| 5–6 | Tokio, WebSocket and concurrency | Echo/broadcast WebSocket server with reconnect and cursor; measure a blocked lock vs a channel handoff | `src/server/web/websocket.rs`, `src/server/web/mod.rs`, `src/remote/realtime.rs`, `src/ui/remote_worker.rs` |
-| 7–8 | CRDTs, Yrs and eventual consistency | Counter or text convergence exercise; trace state vector vs event cursor vs checkpoint generation | `src/server/crdt.rs`, `src/ui/crdt.rs`, `tests/crdt.rs`, `tests/ui_crdt.rs`, `spec/spec-042-*`, `spec/spec-563-*` |
+| 1–2 | Rust ownership, borrowing, traits, errors | Scratch copy-on-write page/block type, generic client, custom error enum and tests | `crates/ion-model/src/page.rs`, `block.rs`, `src/client/mod.rs`, `src/auth.rs` |
+| 3–4 | Hexagonal architecture, client/server flow and UI boundaries | Trace one edit end-to-end on paper; add an in-memory store adapter in a scratch branch and explain which layers changed; build a custom egui widget with keyboard focus, accessibility and a headless test | `src/app.rs`, `src/server.rs`, `src/store.rs`, `src/ui/app.rs`, `src/ui/widgets/`, `tests/visual_matrix.rs` |
+| 5–6 | Tokio, WebSocket and concurrency | Echo/broadcast WebSocket server with reconnect and cursor; measure a blocked lock vs a channel handoff; prove a paused persistence worker keeps a frame responsive | `src/server/web/websocket.rs`, `src/server/web/mod.rs`, `src/server/persistence.rs`, `src/remote/realtime.rs`, `src/ui/remote_worker.rs`, `tests/persistence.rs` |
+| 7–8 | CRDTs, Yrs, anchors and eventual consistency | Counter or text convergence exercise; trace state vector vs event cursor vs checkpoint generation; extend text/anchor tests with Unicode combining marks or emoji | `src/server/crdt.rs`, `src/ui/crdt.rs`, `crates/ion-model/src/text_edit.rs`, `tests/crdt.rs`, `tests/ui_crdt.rs`, `tests/comments.rs`, `spec/spec-042-*`, `spec/spec-563-*` |
 | 9–10 | PostgreSQL, transactions, locks and coordination | Two-process lease/fencing experiment; inspect row locks and bounded cleanup; run opt-in cluster tests if Docker/PostgreSQL is available | `src/store/postgres/`, `src/cluster/postgres/`, `tests/multi_node_postgres/`, sections 16–21 |
-| 11–12 | Performance, observability and security | Reproduce a benchmark scenario and write a protocol-compliant report; audit a webhook URL against SSRF; exercise Argon2id and E2EE vault errors | `docs/benchmarking.md`, `docs/performance-roadmap.md`, `docs/security-hardening.md`, `src/webhooks.rs`, `crates/ion-model/src/crypto.rs` |
+| 11–12 | Performance, observability, security and release engineering | Reproduce a benchmark scenario and write a protocol-compliant report; audit a webhook URL against SSRF; exercise Argon2id and E2EE vault errors; write a one-resource API compatibility matrix and trace a release workflow job | `docs/benchmarking.md`, `docs/performance-roadmap.md`, `docs/security-hardening.md`, `src/webhooks.rs`, `crates/ion-model/src/crypto.rs`, `docs/api-contract.md`, `.github/workflows/release.yml`, `docs/deployment.md` |
 
 For every week, finish with a 10-minute explanation without consulting the AI
 and one small test or artifact you wrote yourself.
 
-### 23.10 How to use the guide while studying
+### 23.8 How to use this guide while studying
 
 For each feature or review round, write six answers before opening the AI:
 
@@ -1971,13 +1886,17 @@ For each feature or review round, write six answers before opening the AI:
 
 Then use the AI to challenge your answers, look for counterexamples and propose
 regression tests. This keeps the tool in the reviewer/accelerator role while the
-understanding, decisions and diagnosis remain yours.
+understanding, decisions and diagnosis remain yours. Be explicit about which
+parts were produced with an assistant and make sure you can explain, test and
+change every part you rely on.
 
-### 23.11 Recent architecture additions and where to read them
+### 23.9 Recent architecture additions and where to read them
 
-- **Default desktop SQLite and migration:** `src/app.rs`,
+- **Default desktop SQLite:** `src/app.rs`,
   `src/app/desktop_session.rs`, `src/store/sqlite.rs` schema v6,
-  `tests/app.rs`, `tests/sqlite_store.rs`, `spec/spec-594-sqlite-default-desktop.md`.
+  `tests/app.rs`, `tests/sqlite_store.rs`,
+  `spec/spec-594-sqlite-default-desktop.md`; fresh profiles seed directly
+  (legacy desktop JSON import was removed by `spec/spec-598-remove-legacy-desktop-json-migration.md`).
 - **Independent domain crate:** `crates/ion-model/Cargo.toml`,
   `crates/ion-model/src/`, `src/model.rs` facade, `tests/architecture.rs`,
   `spec/spec-595-cargo-workspace-model-crate.md`.

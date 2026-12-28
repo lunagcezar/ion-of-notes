@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 599. Streamline the technical study guide: remove duplicate study-plan/reading-method/article sections and neutral job/interview framing while keeping the levels, 18 study questions and answers, experiments, benchmark case study, dogfooding template and consolidated 12-week plan.
 - Spec 598. Remove the unused legacy desktop JSON profile migration and `.pre-sqlite.bak` backups; fresh SQLite profiles seed directly and leave unrelated JSON files untouched.
 - Spec 597. Expand the technical study guide with learning levels, 18 answered interview questions, lab experiments, public-evidence articles, the benchmark case study, dogfooding incident records, career/AI guidance, a 12-week plan and current SQLite/domain-crate/E2EE architecture.
 - Spec 596. Add client-side Argon2id/AES-256-GCM E2EE workspace/page envelopes, the opaque `/api/v2/e2ee/vault` server endpoint with structural validation, SDK methods and tamper/AAD/limit/API tests.

@@ -186,7 +186,7 @@ fn documentation_links_tables_and_mermaid_are_consistent() {
 }
 
 #[test]
-fn technical_study_guide_covers_learning_levels_interview_questions_and_experiments() {
+fn technical_study_guide_covers_learning_levels_questions_and_experiments() {
     let guide = fs::read_to_string(root().join("docs/technical-study-guide.md")).unwrap();
     for required in [
         "Five levels of learning",
@@ -195,7 +195,7 @@ fn technical_study_guide_covers_learning_levels_interview_questions_and_experime
         "Aplicar",
         "Diagnosticar",
         "Projetar",
-        "Self-assessment: eighteen interview questions",
+        "Self-assessment: eighteen study questions",
         "Why Ports and Adapters?",
         "When to use `Arc`, `Mutex` and `RwLock`?",
         "What problem does a CRDT solve?",
@@ -206,20 +206,37 @@ fn technical_study_guide_covers_learning_levels_interview_questions_and_experime
         "How do you protect webhooks against SSRF?",
         "A learning laboratory: independent experiments",
         "Implement a CRDT counter",
-        "Public evidence: write and explain",
+        "Writing and teaching topics",
         "Reproducing the large-workspace benchmark case study",
         "3,134.60 ms",
         "426.93 ms",
-        "Dogfooding as real engineering experience",
-        "Job targets and honest AI collaboration",
+        "Dogfooding and incident records",
         "Twelve-week study plan",
+        "How to use this guide while studying",
         "default local profile is SQLite",
+        "fresh profile is seeded directly in SQLite",
         "End-to-end encrypted vault",
         "ion-model",
+        "spec-598-remove-legacy-desktop-json-migration.md",
     ] {
         assert!(
             guide.contains(required),
             "technical study guide is missing {required}"
+        );
+    }
+    for forbidden in [
+        "interview",
+        "Interview",
+        "Job targets",
+        "job target",
+        "portfolio",
+        "Portfolio",
+        "pre-sqlite.bak",
+        "Suggested eight-week study plan",
+    ] {
+        assert!(
+            !guide.contains(forbidden),
+            "technical study guide should not contain {forbidden}"
         );
     }
 }

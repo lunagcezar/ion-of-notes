@@ -608,11 +608,11 @@ capabilities) is implemented; the rest are planned.
   and stores ciphertext without keys, while plaintext collaborative features
   remain explicitly separate (implemented in `spec-596`).
 - FR-170: The technical study guide provides the learning-level self
-  assessment, 18 answered interview questions, independent lab experiments,
-  public article topics, benchmark case-study analysis, dogfooding incident
-  template, career/AI-transparency guidance and 12-week plan, and reflects
+  assessment, 18 answered study questions, independent lab experiments, writing
+  topics, benchmark case-study analysis, dogfooding incident template, neutral
+  AI-assisted study guidance and a consolidated 12-week plan, and reflects
   current desktop SQLite, domain-crate and E2EE architecture
-  (implemented in `spec-597`).
+  (implemented in `spec-597`; streamlined in `spec-599`).
 - FR-171: Desktop SQLite initialization seeds fresh profiles directly without
   importing legacy JSON files; unrelated JSON files remain untouched, and a
   failed open preserves pre-existing paths while removing only a newly created
