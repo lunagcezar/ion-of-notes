@@ -358,6 +358,19 @@ impl IonOfNotesApp {
                 self.workspace
                     .add_property_option(&data_source_id, &property_id, &name);
             }
+            Command::AddRelationProperty {
+                data_source_id,
+                name,
+                target_data_source_id,
+                single_property,
+            } => {
+                self.workspace.add_relation_property(
+                    &data_source_id,
+                    &name,
+                    &target_data_source_id,
+                    single_property,
+                );
+            }
             Command::CreateDatabaseView {
                 data_source_id,
                 kind,

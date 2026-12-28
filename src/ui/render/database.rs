@@ -2,9 +2,10 @@
 //! calendar and list rendering (specs 578-580).
 
 use crate::model::{
-    DataSource, DateValue, OptionRef, Page, Property, PropertyConfig, PropertyType, PropertyValue,
-    RichText, View, ViewConfig, ViewGroup, ViewType, Workspace,
+    DataSource, DateValue, OptionRef, Page, PageRef, Property, PropertyConfig, PropertyType,
+    PropertyValue, RichText, View, ViewConfig, ViewGroup, ViewType, Workspace,
 };
+use std::collections::HashMap;
 
 use crate::ui::constants as metrics;
 use egui::{Color32, CornerRadius, Margin, Vec2};
@@ -23,6 +24,10 @@ pub(super) struct DatabaseView {
     pub(super) active_view: Option<View>,
     pub(super) rows: Vec<Page>,
     pub(super) groups: Vec<ViewGroup>,
+    /// Related row labels by relation property id.
+    pub(super) relation_targets: HashMap<String, Vec<(String, String)>>,
+    /// Other data sources offered as relation targets.
+    pub(super) available_targets: Vec<(String, String)>,
 }
 
 /// Stable egui key for the selected view of a page's inline database.
@@ -69,6 +74,37 @@ pub(super) fn snapshot(
     } else {
         (data_source.rows.clone(), Vec::new())
     };
+    let mut relation_targets = HashMap::new();
+    for property in data_source.properties.values() {
+        if property.r#type != PropertyType::Relation {
+            continue;
+        }
+        let targets = workspace
+            .relation_targets(&data_source.id, &property.id)
+            .map(|target| {
+                target
+                    .rows
+                    .iter()
+                    .map(|row| (row.id.clone(), row.title.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        relation_targets.insert(property.id.clone(), targets);
+    }
+    let available_targets = workspace
+        .data_sources
+        .iter()
+        .filter(|source| !source.in_trash)
+        .map(|source| {
+            let title = source
+                .title
+                .iter()
+                .map(RichText::plain_text)
+                .collect::<Vec<_>>()
+                .join("");
+            (source.id.clone(), title)
+        })
+        .collect();
     Some(DatabaseView {
         page_id: page_id.to_string(),
         data_source,
@@ -76,6 +112,8 @@ pub(super) fn snapshot(
         active_view,
         rows,
         groups,
+        relation_targets,
+        available_targets,
     })
 }
 
@@ -105,7 +143,7 @@ fn property_type_label(kind: PropertyType) -> &'static str {
     }
 }
 
-fn creatable_property_types() -> [PropertyType; 9] {
+fn creatable_property_types() -> [PropertyType; 10] {
     [
         PropertyType::RichText,
         PropertyType::Number,
@@ -116,6 +154,7 @@ fn creatable_property_types() -> [PropertyType; 9] {
         PropertyType::Checkbox,
         PropertyType::Url,
         PropertyType::Email,
+        PropertyType::Relation,
     ]
 }
 
@@ -402,6 +441,14 @@ fn render_schema(
                     data.get_temp::<PropertyType>(kind_key)
                         .unwrap_or(PropertyType::RichText)
                 });
+            let target_key = egui::Id::unique(("new_relation_target", &data_source.id));
+            let single_key = egui::Id::unique(("new_relation_single", &data_source.id));
+            let mut target = ui.data(|data| {
+                data.get_temp::<String>(target_key)
+                    .or_else(|| database.available_targets.first().map(|(id, _)| id.clone()))
+                    .unwrap_or_default()
+            });
+            let mut single = ui.data(|data| data.get_temp::<bool>(single_key).unwrap_or(true));
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut name)
@@ -419,20 +466,48 @@ fn render_schema(
                             );
                         }
                     });
+                if kind == PropertyType::Relation {
+                    let target_label = database
+                        .available_targets
+                        .iter()
+                        .find(|(id, _)| id == &target)
+                        .map(|(_, name)| name.clone())
+                        .unwrap_or_else(|| "Choose source".to_string());
+                    egui::ComboBox::from_id_salt(("relation_target_combo", &data_source.id))
+                        .selected_text(target_label)
+                        .show_ui(ui, |ui| {
+                            for (id, title) in &database.available_targets {
+                                ui.selectable_value(&mut target, id.clone(), title);
+                            }
+                        });
+                    ui.checkbox(&mut single, "Single");
+                }
                 if action_button(ui, "Add field", ButtonStyle::Small, None, palette).clicked()
                     && !name.trim().is_empty()
+                    && (kind != PropertyType::Relation || !target.is_empty())
                 {
-                    commands.push(Command::AddDatabaseProperty {
-                        data_source_id: data_source.id.clone(),
-                        name: name.trim().to_string(),
-                        kind,
-                    });
+                    if kind == PropertyType::Relation {
+                        commands.push(Command::AddRelationProperty {
+                            data_source_id: data_source.id.clone(),
+                            name: name.trim().to_string(),
+                            target_data_source_id: target.clone(),
+                            single_property: single,
+                        });
+                    } else {
+                        commands.push(Command::AddDatabaseProperty {
+                            data_source_id: data_source.id.clone(),
+                            name: name.trim().to_string(),
+                            kind,
+                        });
+                    }
                     name.clear();
                 }
             });
             ui.data_mut(|data| {
                 data.insert_temp(name_key, name);
                 data.insert_temp(kind_key, kind);
+                data.insert_temp(target_key, target);
+                data.insert_temp(single_key, single);
             });
         });
 }
@@ -485,6 +560,7 @@ fn render_table(
                                         property,
                                         col_width,
                                         palette,
+                                        database,
                                         commands,
                                     );
                                 });
@@ -526,6 +602,7 @@ fn render_cell(
     property: &Property,
     width: f32,
     palette: &Palette,
+    database: &DatabaseView,
     commands: &mut Vec<Command>,
 ) {
     let value = cell_value(row, property);
@@ -601,6 +678,71 @@ fn render_cell(
                                     }
                                     _ => PropertyValue::Select(Some(option.clone())),
                                 },
+                            });
+                        }
+                    }
+                });
+        }
+        PropertyType::Relation => {
+            let current_ids: Vec<String> = match &value {
+                PropertyValue::Relation(targets) => {
+                    targets.iter().map(|target| target.id.clone()).collect()
+                }
+                _ => Vec::new(),
+            };
+            let targets = database
+                .relation_targets
+                .get(&property.id)
+                .cloned()
+                .unwrap_or_default();
+            let label = if current_ids.is_empty() {
+                "Empty".to_string()
+            } else {
+                current_ids
+                    .iter()
+                    .map(|id| {
+                        targets
+                            .iter()
+                            .find(|(target_id, _)| target_id == id)
+                            .map(|(_, title)| title.clone())
+                            .unwrap_or_else(|| id.clone())
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let single = matches!(
+                property.config,
+                PropertyConfig::Relation {
+                    single_property: true,
+                    ..
+                }
+            );
+            egui::ComboBox::from_id_salt(("database_relation", row_id, &property.id))
+                .width(width)
+                .selected_text(label)
+                .show_ui(ui, |ui| {
+                    for (target_id, title) in &targets {
+                        let selected = current_ids.contains(target_id);
+                        if ui.selectable_label(selected, title).clicked() {
+                            let mut next = if single {
+                                Vec::new()
+                            } else {
+                                current_ids.clone()
+                            };
+                            if selected {
+                                next.retain(|id| id != target_id);
+                            } else {
+                                if single {
+                                    next.clear();
+                                }
+                                next.push(target_id.clone());
+                            }
+                            commands.push(Command::SetDatabaseCell {
+                                row_id: row_id.to_string(),
+                                property_id: property.id.clone(),
+                                value: PropertyValue::Relation(
+                                    next.into_iter().map(|id| PageRef { id }).collect(),
+                                ),
                             });
                         }
                     }

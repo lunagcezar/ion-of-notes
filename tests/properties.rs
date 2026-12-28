@@ -294,6 +294,62 @@ fn database_schema_rows_and_cells_are_editable_through_workspace() {
 }
 
 #[test]
+fn relation_properties_link_rows_and_report_backlinks() {
+    let mut workspace = Workspace::seed("x");
+    workspace.ensure_data_sources();
+    workspace.ensure_views();
+
+    let relation = workspace
+        .add_relation_property("ds-p-tasks", "Depends on", "ds-p-tasks", true)
+        .expect("relation property");
+    assert_eq!(relation.r#type, PropertyType::Relation);
+    assert!(matches!(
+        relation.config,
+        PropertyConfig::Relation {
+            ref data_source_id,
+            single_property: true
+        } if data_source_id == "ds-p-tasks"
+    ));
+    assert!(
+        workspace
+            .add_relation_property("ds-p-tasks", "Broken", "missing", false)
+            .is_none()
+    );
+
+    assert!(workspace.set_relation_cell("row-r1", &relation.id, &["row-r2".to_string()]));
+    let row = workspace
+        .data_source("ds-p-tasks")
+        .and_then(|source| source.rows.iter().find(|row| row.id == "row-r1"))
+        .expect("source row");
+    assert_eq!(
+        row.properties.get(&relation.id).map(|property| &property.value),
+        Some(&PropertyValue::Relation(vec![
+            ion_of_notes::model::PageRef {
+                id: "row-r2".to_string()
+            }
+        ]))
+    );
+    assert!(
+        !workspace.set_relation_cell(
+            "row-r1",
+            &relation.id,
+            &["row-r2".to_string(), "row-r3".to_string()]
+        ),
+        "single relations reject more than one target"
+    );
+    assert!(
+        !workspace.set_relation_cell("row-r1", &relation.id, &["missing".to_string()]),
+        "targets must exist in the related data source"
+    );
+    let targets = workspace
+        .relation_targets("ds-p-tasks", &relation.id)
+        .expect("relation targets");
+    assert!(targets.rows.iter().any(|row| row.id == "row-r2"));
+    let backlinks = workspace.relation_backlinks("row-r2");
+    assert!(backlinks.contains(&("row-r1".to_string(), relation.id.clone())));
+}
+
+#[test]
 fn v2_lists_databases_and_data_sources() {
     let mut server = WorkspaceServer::new(Workspace::seed("x"));
     let response = server.handle(&v2_request(Method::Get, "/api/v2/databases", None));

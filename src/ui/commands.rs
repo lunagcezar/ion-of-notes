@@ -421,6 +421,12 @@ pub(super) enum Command {
         property_id: String,
         name: String,
     },
+    AddRelationProperty {
+        data_source_id: String,
+        name: String,
+        target_data_source_id: String,
+        single_property: bool,
+    },
     CreateDatabaseView {
         data_source_id: String,
         kind: ViewType,
@@ -677,6 +683,7 @@ impl Command {
                 | Command::RenameDatabaseProperty { .. }
                 | Command::DeleteDatabaseProperty { .. }
                 | Command::AddDatabaseOption { .. }
+                | Command::AddRelationProperty { .. }
                 | Command::CreateDatabaseView { .. }
                 | Command::DeletePage(_)
                 | Command::MovePage { .. }
@@ -752,6 +759,7 @@ impl Command {
                 | Command::RenameDatabaseProperty { .. }
                 | Command::DeleteDatabaseProperty { .. }
                 | Command::AddDatabaseOption { .. }
+                | Command::AddRelationProperty { .. }
                 | Command::CreateDatabaseView { .. }
                 | Command::SetPageIcon(_)
                 | Command::DuplicatePage
@@ -881,6 +889,7 @@ impl Command {
             | Command::RenameDatabaseProperty { .. }
             | Command::DeleteDatabaseProperty { .. }
             | Command::AddDatabaseOption { .. }
+            | Command::AddRelationProperty { .. }
             | Command::CreateDatabaseView { .. } => Blocks,
             Command::ResetWorkspace
             | Command::Undo

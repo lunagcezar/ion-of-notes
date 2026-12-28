@@ -9,10 +9,11 @@ use std::collections::BTreeMap;
 
 use uuid::Uuid;
 
+use super::database::DataSource;
 use super::page::Page;
 use super::property::{
-    OptionRef, PageProperty, Property, PropertyConfig, PropertyType, PropertyValue, SelectOption,
-    value_as_string,
+    OptionRef, PageProperty, PageRef, Property, PropertyConfig, PropertyType, PropertyValue,
+    SelectOption, value_as_string,
 };
 use super::rich_text::RichText;
 use super::view::{View, ViewConfig, ViewType};
@@ -354,6 +355,151 @@ impl Workspace {
         };
         self.views.push(view.clone());
         Some(view)
+    }
+
+    /// Add a relation property pointing at another data source. The target must
+    /// exist; the source data source must exist and have a non-empty name.
+    pub fn add_relation_property(
+        &mut self,
+        data_source_id: &str,
+        name: &str,
+        target_data_source_id: &str,
+        single_property: bool,
+    ) -> Option<Property> {
+        if !self.data_sources.iter().any(|source| {
+            source.id == target_data_source_id && !source.in_trash
+        }) {
+            return None;
+        }
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let data_source = self.data_source_mut(data_source_id)?;
+        let id = format!("prop-{}", Uuid::new_v4());
+        let property = Property::new(
+            id.clone(),
+            name,
+            PropertyType::Relation,
+            PropertyConfig::Relation {
+                data_source_id: target_data_source_id.to_string(),
+                single_property,
+            },
+        );
+        for row in &mut data_source.rows {
+            row.properties.insert(
+                id.clone(),
+                PageProperty::new(
+                    id.clone(),
+                    PropertyType::Relation,
+                    PropertyValue::Relation(Vec::new()),
+                ),
+            );
+        }
+        data_source.properties.insert(id, property.clone());
+        data_source.last_edited_time = now_iso();
+        Some(property)
+    }
+
+    /// Replace the relation targets of a row, validating target existence and
+    /// the single/multi cardinality declared by the property configuration.
+    pub fn set_relation_cell(
+        &mut self,
+        row_id: &str,
+        property_id: &str,
+        target_row_ids: &[String],
+    ) -> bool {
+        let Some(data_source) = self
+            .data_sources
+            .iter()
+            .find(|source| source.rows.iter().any(|row| row.id == row_id))
+            .cloned()
+        else {
+            return false;
+        };
+        let Some(property) = data_source
+            .properties
+            .values()
+            .find(|property| property.id == property_id)
+            .cloned()
+        else {
+            return false;
+        };
+        let PropertyConfig::Relation {
+            data_source_id: target_data_source_id,
+            single_property,
+        } = property.config.clone()
+        else {
+            return false;
+        };
+        if single_property && target_row_ids.len() > 1 {
+            return false;
+        }
+        let Some(target_source) = self.data_source(&target_data_source_id) else {
+            return false;
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        let mut targets = Vec::new();
+        for target_id in target_row_ids {
+            if !seen.insert(target_id.clone())
+                || !target_source.rows.iter().any(|row| row.id == *target_id)
+            {
+                return false;
+            }
+            targets.push(PageRef {
+                id: target_id.clone(),
+            });
+        }
+        self.set_database_cell(
+            row_id,
+            &property.id,
+            PropertyValue::Relation(targets),
+        )
+    }
+
+    /// Resolve the data source a relation property points at.
+    pub fn relation_targets(
+        &self,
+        data_source_id: &str,
+        property_id: &str,
+    ) -> Option<&DataSource> {
+        let source = self.data_source(data_source_id)?;
+        let property = source
+            .properties
+            .values()
+            .find(|property| property.id == property_id)?;
+        let PropertyConfig::Relation { data_source_id, .. } = &property.config else {
+            return None;
+        };
+        self.data_source(data_source_id)
+    }
+
+    /// Rows and properties that link to `target_row_id`.
+    pub fn relation_backlinks(&self, target_row_id: &str) -> Vec<(String, String)> {
+        let mut links = Vec::new();
+        for source in &self.data_sources {
+            for row in &source.rows {
+                for property in source.properties.values() {
+                    let PropertyConfig::Relation { .. } = property.config else {
+                        continue;
+                    };
+                    if row
+                        .properties
+                        .get(&property.id)
+                        .is_some_and(|value| {
+                            matches!(
+                                &value.value,
+                                PropertyValue::Relation(targets)
+                                    if targets.iter().any(|target| target.id == target_row_id)
+                            )
+                        })
+                    {
+                        links.push((row.id.clone(), property.id.clone()));
+                    }
+                }
+            }
+        }
+        links
     }
 
     /// Delete a row page from its data source.

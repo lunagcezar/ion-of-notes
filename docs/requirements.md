@@ -59,8 +59,9 @@
   type, and add, rename or remove properties (except the required title
   property) in the schema editor (implemented in `spec-578`).
 - FR-22: Select, multi-select and status options can be added and assigned as
-  canonical option references; cells with unsupported computed or relation
-  types stay read-only (implemented in `spec-578`).
+  canonical option references; relation properties target another data source,
+  validate target rows and cardinality, display target titles and expose
+  backlinks (implemented in `spec-578`, `spec-580`).
 
 ### 1.4 Search and navigation
 

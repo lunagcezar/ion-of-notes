@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 580. Add relation property creation, validated single/multi relation assignment, target resolution, backlinks and desktop relation cells.
 - Spec 579. Render and create persisted typed database views (table, board, calendar, list) from the desktop, with schema-derived grouping and typed calendar groups.
 - Spec 578. Replace the desktop fixed-column database with a typed schema editor and typed table cells, add pure property/option/row/cell operations, and persist typed database edits through workspace diffs.
 - Spec 577. Resolve an owning page's inline database and active data source from the typed model, with legacy table-row migration, round-trip and idempotency coverage.
