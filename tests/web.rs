@@ -673,6 +673,20 @@ async fn browser_app_is_served_with_a_restrictive_csp() {
     let (_, _, html) = send(&app, request("GET", "/app", None)).await;
     assert!(html.contains("video-file"));
     assert!(html.contains("page-videos"));
+    assert!(html.contains("id=\"presence\""));
+    let (_, _, js) = send(&app, request("GET", "/app.js", None)).await;
+    for marker in [
+        "WebSocket",
+        "/api/v2/realtime/ticket",
+        "presence",
+        "reconnect",
+        "type === \"change\"",
+    ] {
+        assert!(
+            js.contains(marker),
+            "browser realtime client is missing {marker}"
+        );
+    }
 }
 
 #[tokio::test]

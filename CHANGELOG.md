@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 585. Connect the browser workspace to ticket-authenticated WebSocket change feeds and presence with reconnect, ping, dirty-edit deferral and conflict-safe block saves.
 - Spec 584. Rebase offline edits across checkpoint resets with three-way text merging, title/property/block-structure preservation, additional metadata updates and explicit conflict records.
 - Spec 583. Add rollup evaluation over relation targets with decimal aggregates, date/array modes, cycle detection, formula integration and desktop rollup configuration.
 - Spec 582. Add a safe typed formula engine with decimal arithmetic, property/function evaluation, recursive references, cycle detection, automatic recomputation and desktop expression editing.

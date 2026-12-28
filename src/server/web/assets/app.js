@@ -5,7 +5,18 @@
 
   const VERSION = "2026-11-08";
   const $ = (id) => document.getElementById(id);
-  const state = { token: sessionStorage.getItem("ion-token") || "", page: null };
+  const state = {
+    token: sessionStorage.getItem("ion-token") || "",
+    page: null,
+    workspaceId: null,
+    socket: null,
+    socketSeq: 0,
+    reconnectTimer: null,
+    pingTimer: null,
+    reconnectDelay: 1000,
+    dirtyBlocks: new Set(),
+    pendingRemoteReload: false,
+  };
   let searchTimer = null;
   let searchController = null;
   let searchSeq = 0;
@@ -232,6 +243,158 @@
     $("logout").classList.remove("hidden");
     setupPush();
     loadEmailSettings();
+    connectRealtime();
+  }
+
+  function realtimeUrl(ticket) {
+    const base = baseUrl();
+    const socketBase = base.startsWith("https:")
+      ? `wss://${base.slice(6)}`
+      : base.startsWith("http:")
+        ? `ws://${base.slice(5)}`
+        : base;
+    return `${socketBase}/ws/workspace/${encodeURIComponent(state.workspaceId)}?ticket=${encodeURIComponent(ticket)}&since=${state.socketSeq}`;
+  }
+
+  async function ensureWorkspaceId() {
+    if (state.workspaceId) return;
+    const workspace = await api("/api/v2/workspace");
+    state.workspaceId = workspace && workspace.settings ? workspace.settings.id : null;
+    if (!state.workspaceId) throw new Error("workspace id is unavailable");
+  }
+
+  function stopPing() {
+    if (state.pingTimer) clearInterval(state.pingTimer);
+    state.pingTimer = null;
+  }
+
+  function startPing(socket) {
+    stopPing();
+    state.pingTimer = setInterval(() => {
+      if (state.socket === socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "ping" }));
+      }
+    }, 25000);
+  }
+
+  function disconnectRealtime() {
+    if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = null;
+    stopPing();
+    const socket = state.socket;
+    state.socket = null;
+    if (socket) socket.close();
+    state.dirtyBlocks.clear();
+    state.pendingRemoteReload = false;
+    $("presence").textContent = "";
+    status("", "realtime-status");
+  }
+
+  function scheduleReconnect() {
+    if (!state.token || state.reconnectTimer) return;
+    const delay = state.reconnectDelay;
+    state.reconnectDelay = Math.min(15000, Math.max(1000, delay * 2));
+    state.reconnectTimer = setTimeout(() => {
+      state.reconnectTimer = null;
+      connectRealtime();
+    }, delay);
+  }
+
+  async function connectRealtime() {
+    if (!state.token || state.socket) return;
+    const token = state.token;
+    try {
+      await ensureWorkspaceId();
+      const ticket = await api("/api/v2/realtime/ticket", { method: "POST" });
+      if (state.token !== token) return;
+      const socket = new WebSocket(realtimeUrl(ticket.ticket));
+      state.socket = socket;
+      socket.addEventListener("open", () => {
+        if (state.socket !== socket) return;
+        state.reconnectDelay = 1000;
+        status("Live.", "realtime-status");
+        startPing(socket);
+      });
+      socket.addEventListener("message", (event) => {
+        if (state.socket !== socket) return;
+        let message;
+        try { message = JSON.parse(event.data); } catch { return; }
+        handleRealtimeMessage(message);
+      });
+      socket.addEventListener("close", () => {
+        if (state.socket !== socket) return;
+        state.socket = null;
+        stopPing();
+        status("Reconnecting…", "realtime-status");
+        scheduleReconnect();
+      });
+      socket.addEventListener("error", () => {
+        if (state.socket === socket) status("Realtime connection error; retrying…", "realtime-status");
+      });
+    } catch (error) {
+      state.socket = null;
+      status("Realtime unavailable; reconnecting…", "realtime-status");
+      scheduleReconnect();
+    }
+  }
+
+  function handleRealtimeMessage(message) {
+    if (!message || typeof message !== "object") return;
+    if (message.type === "ready") {
+      state.socketSeq = message.seq || 0;
+      status("Live.", "realtime-status");
+      if (message.reset_required) refreshFromServer();
+      return;
+    }
+    if (message.type === "change") {
+      const change = message.change || {};
+      if (change.seq) state.socketSeq = Math.max(state.socketSeq, change.seq);
+      const pageId = change.page_id || change.pageId;
+      if (state.page && pageId === state.page.id) {
+        if (state.dirtyBlocks.size) {
+          state.pendingRemoteReload = true;
+        } else {
+          refreshCurrentPage();
+        }
+      } else {
+        loadPages();
+      }
+      return;
+    }
+    if (message.type === "presence") {
+      const names = (message.members || [])
+        .map((member) => member.name || member.member_id)
+        .filter(Boolean);
+      $("presence").textContent = names.length ? `Active: ${names.join(", ")}` : "";
+      return;
+    }
+    if (message.type === "resync") {
+      status(message.reason || "Reloading workspace.", "realtime-status");
+      refreshFromServer();
+      return;
+    }
+    if (message.type === "error") {
+      status(message.message || message.code || "Realtime error.", "realtime-status");
+    }
+  }
+
+  async function refreshCurrentPage() {
+    if (!state.page || state.dirtyBlocks.size) return;
+    await openPage(state.page.id);
+  }
+
+  async function refreshFromServer() {
+    await loadPages();
+    if (state.page) await openPage(state.page.id);
+  }
+
+  function findBlock(blocks, id) {
+    for (const block of blocks || []) {
+      if (block.id === id) return block;
+      const found = findBlock(block.children, id);
+      if (found) return found;
+    }
+    return null;
   }
 
   async function signIn() {
@@ -265,8 +428,11 @@
     if (state.token) {
       try { await api("/api/v2/auth/logout", { method: "POST" }); } catch { /* best effort */ }
     }
+    disconnectRealtime();
     sessionStorage.removeItem("ion-token");
     state.token = "";
+    state.workspaceId = null;
+    state.socketSeq = 0;
     clearTimeout(emailPoll);
     pushBrowser = null;
     state.page = null;
@@ -479,20 +645,38 @@
     area.dir = preferences.direction;
     area.value = block.text || "";
     area.rows = Math.max(1, Math.ceil((block.text || "").length / 70));
-    area.addEventListener("blur", () => saveBlock(block, area.value));
+    const pageId = state.page ? state.page.id : "";
+    area.addEventListener("input", () => state.dirtyBlocks.add(block.id));
+    area.addEventListener("blur", () => saveBlock(pageId, block, area.value));
     row.append(kind, area);
     host.appendChild(row);
   }
 
-  async function saveBlock(block, text) {
-    if (text === (block.text || "")) return;
+  async function saveBlock(pageId, block, text) {
+    if (text === (block.text || "")) {
+      state.dirtyBlocks.delete(block.id);
+      return;
+    }
     try {
+      const latest = pageId
+        ? await api(`/api/v2/pages/${encodeURIComponent(pageId)}`)
+        : null;
+      const latestBlock = latest ? findBlock(latest.blocks, block.id) : null;
+      if (latestBlock && latestBlock.text !== (block.text || "") && latestBlock.text !== text) {
+        status("Remote edit conflict: your local text was kept here. Copy it before reloading.", "page-status");
+        return;
+      }
       await api(`/api/v2/blocks/${encodeURIComponent(block.id)}`, {
         method: "PATCH",
         body: JSON.stringify({ text }),
       });
       block.text = text;
+      state.dirtyBlocks.delete(block.id);
       status("Saved.");
+      if (!state.dirtyBlocks.size && state.pendingRemoteReload) {
+        state.pendingRemoteReload = false;
+        await refreshCurrentPage();
+      }
     } catch (error) {
       status(error.message);
     }

@@ -549,6 +549,10 @@ capabilities) is implemented; the rest are planned.
   non-overlapping three-way text merge, preserves local property and
   structural changes and exposes overlapping or divergent edits as explicit
   conflict records with both copies (implemented in `spec-584`).
+- FR-158: The browser UI connects to the ticket-authenticated WebSocket change
+  feed and presence channel, refreshes pages on remote changes unless local
+  edits are dirty, refuses to overwrite remotely changed block text, and
+  reconnects with bounded backoff (implemented in `spec-585`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

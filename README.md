@@ -762,8 +762,9 @@ eframe, JSON files or sockets.
 - Android tablet editing and reconnection have emulator coverage. Physical
   devices, IME composition and accessibility still need [validation](docs/android-release-readiness.md).
 - The browser UI at `/app` covers login/register, pages, block text, search,
-  account/password management, mobile preferences and browser push; it does
-  not wire real-time WebSockets yet.
+  account/password management, mobile preferences and browser push. It uses
+  ticket-authenticated WebSocket change feeds and presence with conflict-safe
+  REST block saves; full CRDT editing remains desktop-only.
 - The JSON adapter still writes the full collaboration history document;
   SQLite stores page versions incrementally in `collab_versions`.
 - A development Compose stack and a production `compose.prod.yml` with Caddy
