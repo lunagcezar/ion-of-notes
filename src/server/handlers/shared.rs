@@ -9,7 +9,7 @@ use super::super::usecases::{
 };
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use crate::collab::MemberDraft;
-use crate::model::{Page, PageDraft, Workspace};
+use crate::model::{EncryptedVault, EncryptedVaultInput, Page, PageDraft, Workspace, now_iso};
 
 impl WorkspaceServer {
     /// v2 shared routes that are not cursor-paginated lists.
@@ -21,6 +21,41 @@ impl WorkspaceServer {
         connection: &Connection,
     ) -> HandlerResult<Option<ApiResponse>> {
         match (request.method, path) {
+            (Method::Get, "/api/v2/e2ee/vault") => {
+                let Some(vault) = self.collab.encrypted_vault.clone() else {
+                    return Err(HandlerError::not_found("encrypted vault is not configured"));
+                };
+                ok(json(200, Envelope::ok(vault)))
+            }
+            (Method::Put, "/api/v2/e2ee/vault") => {
+                let input: EncryptedVaultInput = body(request)?;
+                input
+                    .envelope
+                    .validate_structure()
+                    .map_err(|error| HandlerError::validation(error.to_string()))?;
+                let vault = EncryptedVault {
+                    envelope: input.envelope,
+                    updated_at: now_iso(),
+                    updated_by: connection.member_id.clone(),
+                };
+                let mut candidate = self.collab.clone();
+                candidate.encrypted_vault = Some(vault.clone());
+                let event = self.access_changed_event("encrypted vault updated");
+                self.commit_collab_candidate(candidate, event)
+                    .map_err(|error| HandlerError::internal(error.to_string()))?;
+                ok(json(200, Envelope::ok(vault)))
+            }
+            (Method::Delete, "/api/v2/e2ee/vault") => {
+                if self.collab.encrypted_vault.is_none() {
+                    return Err(HandlerError::not_found("encrypted vault is not configured"));
+                }
+                let mut candidate = self.collab.clone();
+                candidate.encrypted_vault = None;
+                let event = self.access_changed_event("encrypted vault removed");
+                self.commit_collab_candidate(candidate, event)
+                    .map_err(|error| HandlerError::internal(error.to_string()))?;
+                ok(json(200, Envelope::ok("deleted".to_string())))
+            }
             (Method::Get, "/api/v2/workspace") => Ok(Some(json(
                 200,
                 Envelope::ok(self.project_workspace(connection)),

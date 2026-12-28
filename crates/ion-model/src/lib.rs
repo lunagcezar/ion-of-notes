@@ -12,6 +12,7 @@ use jiff::{Timestamp, tz::Offset};
 mod block;
 mod catalog;
 mod comment;
+mod crypto;
 mod database;
 mod database_ops;
 mod decimal;
@@ -37,6 +38,11 @@ pub use block::{Block, BlockColors, BlockKind, BlockReaction};
 pub use block::{walk_blocks, walk_blocks_mut};
 pub use catalog::{WorkspaceCatalog, WorkspaceSummary};
 pub use comment::{Comment, CommentDisplayName};
+pub use crypto::{
+    CryptoError, DEFAULT_KDF_ITERATIONS, DEFAULT_KDF_MEMORY_KIB, DEFAULT_KDF_PARALLELISM,
+    ENVELOPE_VERSION, EncryptedEnvelope, EncryptedVault, EncryptedVaultInput, KdfParams,
+    decrypt_page, decrypt_workspace, encrypt_page, encrypt_workspace, workspace_associated_data,
+};
 pub use database::{
     DataSource, DataSourceInput, DataSourceRef, Database, DatabaseInput, PagePropertiesInput,
     TableRow,

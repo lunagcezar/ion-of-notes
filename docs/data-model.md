@@ -385,6 +385,8 @@ erDiagram
 | `Account` | `id`, `member_id`, `email`, `password_hash` (Argon2id PHC), `created_at` | 039 |
 | `Session` | `token_hash` (SHA-256), `member_id`, `created_at`, `expires_at` | 039 |
 | `ApiToken` | `id`, `member_id`, `name`, `token_hash` (SHA-256), `scopes`, `created_at`, `expires_at` | 588 |
+| `EncryptedVault` | opaque `EncryptedEnvelope` (version, Argon2id `KdfParams`, nonce, ciphertext) + `updated_at`/`updated_by` | 596 |
+| `EncryptedEnvelope` | client-side AES-256-GCM authenticated ciphertext; server never receives the passphrase | 596 |
 | `EmailToken` | `token_hash` (SHA-256), `email`, `purpose` (`verify_email`/`reset_password`), `created_at`, `expires_at`, `consumed_at` | 347, 348 |
 | `email_verified` | verified email row keyed by address | 348 |
 | `RateLimitEntry` | `key`, `window_start`, `count` (SQLite `rate_limits`) | 041 |

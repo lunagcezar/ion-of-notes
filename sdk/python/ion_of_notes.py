@@ -207,3 +207,12 @@ class Client:
         return self.request(
             "DELETE", f"/api/v2/auth/tokens/{urllib.parse.quote(token_id, safe='')}"
         )
+
+    def get_encrypted_vault(self) -> Dict[str, Any]:
+        return self.request("GET", "/api/v2/e2ee/vault")
+
+    def put_encrypted_vault(self, envelope: Mapping[str, Any]) -> Dict[str, Any]:
+        return self.request("PUT", "/api/v2/e2ee/vault", body={"envelope": envelope})
+
+    def delete_encrypted_vault(self) -> str:
+        return self.request("DELETE", "/api/v2/e2ee/vault")

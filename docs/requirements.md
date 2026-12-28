@@ -601,6 +601,12 @@ capabilities) is implemented; the rest are planned.
   architecture test, while `ion_of_notes::model` remains a stable re-export
   facade for the root crate and integration tests (implemented in
   `spec-595`).
+- FR-169: Clients can encrypt workspace/page snapshots end-to-end with
+  Argon2id-derived AES-256-GCM envelopes (fresh salt/nonce, AAD binding
+  workspace/page ids, bounded KDF parameters) and upload/download/delete the
+  opaque vault through `/api/v2/e2ee/vault`; the server validates structure
+  and stores ciphertext without keys, while plaintext collaborative features
+  remain explicitly separate (implemented in `spec-596`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

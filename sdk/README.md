@@ -45,4 +45,6 @@ For least privilege, create a token with only the needed scopes (for example
 `content:read` or `content:write`) and an expiry. Integration tokens cannot
 manage other tokens. The TypeScript and Python clients cover the OpenAPI
 document endpoint, workspace reads, pages, search, views, databases/data
-sources and token lifecycle.
+sources, token lifecycle and opaque E2EE vault upload/download. The vault
+endpoints carry only ciphertext envelopes; passphrases and key derivation stay
+in the client.

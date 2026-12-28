@@ -2763,7 +2763,10 @@ dependencies = [
 name = "ion-model"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
+ "argon2",
  "base64 0.23.1",
+ "getrandom 0.3.4",
  "jiff",
  "serde",
  "serde_json",

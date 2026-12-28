@@ -41,6 +41,16 @@ feature-by-feature rather than creating layer-only crates.
 
 ### End-to-end encryption
 
+**Resolved in part by spec 596 (2026-12-28):** `ion-model` now provides
+Argon2id + AES-256-GCM client-side envelopes for workspace/page snapshots and
+the server exposes an opaque `/api/v2/e2ee/vault` storage endpoint with no key
+or decryption capability. Transparent server-side search/CRDT/export on
+encrypted content is deliberately not claimed: those collaborative features
+still require a plaintext workspace, so the encrypted mode is an opaque vault
+container. Key recovery/sharing UX for that vault remains explicit future
+work. The original deferral rationale is preserved below as historical
+context.
+
 Do not claim or implement E2EE in this cycle. The current model is a
 self-hosted server whose operator controls the data root; SQLite/server-side
 search, CRDT merge and webhooks require plaintext access. Revisit only with an

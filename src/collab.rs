@@ -344,6 +344,10 @@ pub struct CollabState {
     /// Durable cross-store membership/account reconciliation state (spec 463).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub membership_recoveries: Vec<MembershipRecovery>,
+    /// Optional opaque client-encrypted workspace vault (spec 596). The
+    /// server stores ciphertext and metadata only; it never receives the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encrypted_vault: Option<crate::model::EncryptedVault>,
 }
 
 /// Pending reconciliation between the roster and the auth store.
@@ -437,6 +441,7 @@ impl CollabState {
             page_update_digests: Default::default(),
             page_follows: Default::default(),
             membership_recoveries: Vec::new(),
+            encrypted_vault: None,
         }
     }
 

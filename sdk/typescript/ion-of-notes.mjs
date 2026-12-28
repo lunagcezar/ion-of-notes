@@ -171,6 +171,18 @@ export class Client {
   deleteToken(id) {
     return this.request("DELETE", `/api/v2/auth/tokens/${encodeURIComponent(id)}`);
   }
+
+  getEncryptedVault() {
+    return this.request("GET", "/api/v2/e2ee/vault");
+  }
+
+  putEncryptedVault(envelope) {
+    return this.request("PUT", "/api/v2/e2ee/vault", { body: { envelope } });
+  }
+
+  deleteEncryptedVault() {
+    return this.request("DELETE", "/api/v2/e2ee/vault");
+  }
 }
 
 export default Client;

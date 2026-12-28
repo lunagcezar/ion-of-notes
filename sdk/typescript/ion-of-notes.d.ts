@@ -42,4 +42,7 @@ export class Client {
   createToken(input: { name: string; scopes: string[]; expiresInDays?: number }): Promise<Record<string, unknown>>;
   listTokens(): Promise<Array<Record<string, unknown>>>;
   deleteToken(id: string): Promise<string>;
+  getEncryptedVault(): Promise<Record<string, unknown>>;
+  putEncryptedVault(envelope: Record<string, unknown>): Promise<Record<string, unknown>>;
+  deleteEncryptedVault(): Promise<string>;
 }

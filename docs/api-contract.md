@@ -495,6 +495,14 @@ v1 routes stay stable.
   member's role.
 - `DELETE /api/v2/auth/tokens/{id}` revokes one of the caller's tokens.
   Tokens cannot manage tokens and expired/revoked tokens are rejected.
+- `GET /api/v2/e2ee/vault` returns the workspace's opaque encrypted vault
+  envelope and update metadata (`updated_at`, `updated_by`), or `404` when not
+  configured. `PUT /api/v2/e2ee/vault` takes `{ "envelope": ... }`, validates
+  only envelope structure/limits, and persists ciphertext without any key.
+  `DELETE /api/v2/e2ee/vault` removes it. The server never sees the
+  passphrase and cannot decrypt the envelope; collaborative search/CRDT
+  features operate on the plaintext workspace and are separate from this
+  encrypted snapshot mode.
 - Passwords are Argon2id PHC strings; only the SHA-256 hash of a session token
   is stored. Sessions last 30 days and survive a server restart.
 - The demo `owner-token` remains available when no auth store is configured
@@ -596,6 +604,7 @@ Implemented v2 routes:
 | `GET` / `POST` | `/api/v2/auth/tokens` | read / insert content |
 | `DELETE` | `/api/v2/auth/tokens/{id}` | update content |
 | `GET` / `PUT` | `/api/v2/workspace` | read / update content |
+| `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/vault` | read / update opaque encrypted vault |
 | `GET` / `POST` | `/api/v2/pages` | read / insert content |
 | `GET` / `PATCH` / `DELETE` | `/api/v2/pages/{id}` | read / update content |
 | `GET` | `/api/v2/pages/{id}/versions` | read content |
