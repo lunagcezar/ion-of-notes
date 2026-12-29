@@ -161,6 +161,16 @@ pub const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         methods: &[Method::Get],
+        path: "/api/v2/e2ee/devices/",
+        kind: MatchKind::Prefix,
+        suffix: Some("/revocation-impact"),
+        capability: Capability::ReadContent,
+        block_limit: BlockLimit::None,
+        owner_only: false,
+        page_scoped: false,
+    },
+    RoutePolicy {
+        methods: &[Method::Get],
         path: "/api/v2/e2ee/verifications",
         kind: MatchKind::Exact,
         suffix: None,

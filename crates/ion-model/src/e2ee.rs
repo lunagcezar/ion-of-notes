@@ -102,6 +102,15 @@ pub struct DeviceEnrollmentInput {
     pub key_envelope: Option<HpkeEnvelope>,
 }
 
+/// Preflight impact of revoking one device on shared MLS pages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceRevocationImpact {
+    pub device_id: String,
+    pub affected_pages: usize,
+    pub auto_updatable_pages: usize,
+    pub pages_losing_last_administrator: Vec<String>,
+}
+
 /// Signed revocation request for another active device.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceRevocationInput {

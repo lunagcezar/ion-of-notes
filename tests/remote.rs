@@ -1042,15 +1042,23 @@ fn render_remote_frame<'a>(
     time: &'a std::cell::Cell<f64>,
 ) -> impl FnMut(&mut ion_of_notes::ui::IonOfNotesApp, Vec<egui::Event>, bool) -> egui::FullOutput + 'a
 {
+    render_remote_frame_sized(ctx, frame, time, egui::vec2(1060.0, 700.0))
+}
+
+#[cfg(feature = "desktop")]
+fn render_remote_frame_sized<'a>(
+    ctx: &'a egui::Context,
+    frame: &'a mut eframe::Frame,
+    time: &'a std::cell::Cell<f64>,
+    size: egui::Vec2,
+) -> impl FnMut(&mut ion_of_notes::ui::IonOfNotesApp, Vec<egui::Event>, bool) -> egui::FullOutput + 'a
+{
     move |desktop, events, close| {
         // Simulated application time is controlled explicitly by the test;
         // rendering a frame must not advance timers while real network work
         // is still pending (spec 491).
         let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1060.0, 700.0),
-            )),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
             time: Some(time.get()),
             events,
             ..Default::default()
@@ -2904,6 +2912,138 @@ async fn encrypted_sharing_requires_a_saved_confirmed_revision() {
         let owner_device = load_mls_device(credentials.as_ref(), owner_identity).unwrap();
         let shared_page = owner_device.open_group_page(&shared[0].page).unwrap();
         assert_eq!(shared_page.title, "Share base draft");
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn device_revocation_shows_impact_and_allows_emergency_confirmation() {
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::initialize_e2ee_workspace;
+    use ion_of_notes::e2ee::sharing::MlsGroupState;
+    use ion_of_notes::model::{DeviceIdentity, DeviceRecord, now_iso};
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    const WORKSPACE: &str = "remote-revoke-impact";
+    let mut workspace = Workspace::default();
+    workspace.settings.id = WORKSPACE.into();
+    workspace.settings.onboarding_completed = true;
+    let server =
+        WorkspaceServer::with_stores(workspace, CollabState::new(), NoStore, NoCollabStore);
+    let mut local = Client::new(DesktopApi::Local(Box::new(server)));
+    let credentials = Arc::new(MemoryCredentialStore::default());
+    initialize_e2ee_workspace(&mut local, WORKSPACE, "m-owner", credentials.as_ref()).unwrap();
+    let identity =
+        DeviceIdentity::generate(WORKSPACE, "m-owner", "owner-group", "Owner group").unwrap();
+    let enrollment = identity.enrollment(None).unwrap();
+    let DesktopApi::Local(mut server) = local.into_inner() else {
+        unreachable!()
+    };
+    server.collab.e2ee_devices.push(DeviceRecord {
+        workspace_id: WORKSPACE.into(),
+        member_id: "m-owner".into(),
+        device_id: enrollment.device_id.clone(),
+        label: "Owner group".into(),
+        signing_key: enrollment.signing_key,
+        hpke_key: enrollment.hpke_key,
+        self_signature: enrollment.self_signature,
+        created_at: now_iso(),
+        approved_by: None,
+        approval_signature: None,
+        revoked_at: None,
+        revoked_by: None,
+        revocation_signature: None,
+        key_envelope: None,
+        trusted_at: Some(now_iso()),
+        trusted_by: Some(enrollment.device_id),
+    });
+    server.collab.mls_pages.insert(
+        "p-losing".into(),
+        MlsGroupState {
+            epoch: 1,
+            grants: BTreeMap::from([("m-owner".into(), Access::Full)]),
+            devices: BTreeSet::from(["owner-group".into()]),
+            transitions: Vec::new(),
+            save_receipts: Vec::new(),
+        },
+    );
+    let workspace = server.workspace.clone();
+    let (base, server) = start_router(router(*server)).await;
+    let desktop_credentials: Arc<dyn CredentialStore> = credentials;
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        desktop.set_e2ee_credential_store(desktop_credentials);
+        desktop.open_encryption_settings();
+        let mut frame = eframe::Frame::_new_kittest();
+        let time = std::cell::Cell::new(1.);
+        let mut render =
+            render_remote_frame_sized(&ctx, &mut frame, &time, egui::vec2(1322.0, 861.0));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            let texts = frame_texts(&screen);
+            if texts.iter().any(|text| text.contains("Owner group"))
+                && frame_shows(&screen, "Revoke device")
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "device list did not load: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        click_desktop(&mut render, &mut desktop, "Revoke device");
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            let texts = frame_texts(&screen);
+            if texts
+                .iter()
+                .any(|text| text.contains("1 will lose the only administering device"))
+                && frame_shows(&screen, "Confirm device revocation")
+            {
+                assert!(texts.iter().any(|text| {
+                    text.contains("Revoking this device affects 1 shared encrypted pages")
+                }));
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "revocation impact missing: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        click_desktop(&mut render, &mut desktop, "Confirm device revocation");
+        loop {
+            let _ = render(&mut desktop, vec![], false);
+            std::thread::sleep(Duration::from_millis(200));
+            let devices = remote_client(&base).list_e2ee_devices_v2().unwrap();
+            if devices
+                .iter()
+                .find(|device| device.device_id == "owner-group")
+                .is_some_and(|device| device.revoked_at.is_some())
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "emergency revocation did not complete"
+            );
+        }
     })
     .await;
     server.abort();

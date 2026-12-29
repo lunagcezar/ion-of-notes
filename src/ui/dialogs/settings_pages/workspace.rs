@@ -1163,6 +1163,15 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
                         commands.push(Command::RefreshE2eeDevices);
                     }
                 });
+                if let Some(target) = view.e2ee.revoke_target.as_deref()
+                    && view.e2ee.devices.iter().any(|device| {
+                        device.device_id == target
+                            && device.member_id == view.e2ee.member_id
+                            && device.revoked_at.is_none()
+                    })
+                {
+                    render_device_revocation_details(ui, &view.e2ee, target, palette, commands);
+                }
                 if view.e2ee.device_trusted {
                     let mut input = view.e2ee.pairing_request.clone();
                     if ui
@@ -1273,10 +1282,12 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
                             && view.e2ee.device_trusted
                             && device.member_id == view.e2ee.member_id
                         {
-                            render_device_revocation(
+                            let confirming = view.e2ee.revoke_target.as_deref()
+                                == Some(device.device_id.as_str());
+                            render_device_revocation_button(
                                 ui,
-                                &view.e2ee,
                                 &device.device_id,
+                                confirming,
                                 palette,
                                 commands,
                             );
@@ -1361,35 +1372,77 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
     }
 }
 
-fn render_device_revocation(
+fn render_device_revocation_button(
     ui: &mut egui::Ui,
-    state: &crate::ui::view::E2eeView,
     device: &str,
+    _confirming: bool,
     palette: &crate::ui::palette::Palette,
     commands: &mut Vec<crate::ui::commands::Command>,
 ) {
-    let confirming = state.revoke_target.as_deref() == Some(device);
-    let label = if confirming {
-        crate::i18n::ui_text("Confirm device revocation")
-    } else {
-        crate::i18n::ui_text("Revoke device")
-    };
     if crate::ui::widgets::action_button(
         ui,
-        &label,
+        &crate::i18n::ui_text("Revoke device"),
         crate::ui::widgets::ButtonStyle::Small,
         None,
         palette,
     )
     .clicked()
     {
-        commands.push(if confirming {
-            crate::ui::commands::Command::ConfirmE2eeRevocation(device.to_owned())
-        } else {
-            crate::ui::commands::Command::SelectE2eeRevocation(Some(device.to_owned()))
-        });
+        commands.push(crate::ui::commands::Command::SelectE2eeRevocation(Some(
+            device.to_owned(),
+        )));
     }
-    if confirming && ui.button(crate::i18n::t("cancel")).clicked() {
-        commands.push(crate::ui::commands::Command::SelectE2eeRevocation(None));
+}
+
+fn render_device_revocation_details(
+    ui: &mut egui::Ui,
+    state: &crate::ui::view::E2eeView,
+    device: &str,
+    palette: &crate::ui::palette::Palette,
+    commands: &mut Vec<crate::ui::commands::Command>,
+) {
+    if let Some(impact) = state
+        .revocation_impact
+        .as_ref()
+        .filter(|impact| impact.device_id == device)
+    {
+        ui.label(crate::i18n::ui_text(&format!(
+            "Revoking this device affects {} shared encrypted pages; {} can update automatically.",
+            impact.affected_pages, impact.auto_updatable_pages
+        )));
+        let losing = impact.pages_losing_last_administrator.len();
+        if losing > 0 {
+            ui.label(crate::i18n::ui_text(&format!(
+                "{losing} will lose the only administering device; admit another full-access device first, or continue emergency revocation."
+            )));
+        }
+    } else {
+        ui.label(crate::i18n::ui_text("Checking affected encrypted pages…"));
     }
+    ui.horizontal_wrapped(|ui| {
+        if crate::ui::widgets::action_button(
+            ui,
+            &crate::i18n::ui_text("Confirm device revocation"),
+            crate::ui::widgets::ButtonStyle::Small,
+            None,
+            palette,
+        )
+        .clicked()
+        {
+            commands.push(crate::ui::commands::Command::ConfirmE2eeRevocation(
+                device.to_owned(),
+            ));
+        }
+        if crate::ui::widgets::action_button(
+            ui,
+            &crate::i18n::t("cancel"),
+            crate::ui::widgets::ButtonStyle::Small,
+            None,
+            palette,
+        )
+        .clicked()
+        {
+            commands.push(crate::ui::commands::Command::SelectE2eeRevocation(None));
+        }
+    });
 }

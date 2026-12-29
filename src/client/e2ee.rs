@@ -2,10 +2,10 @@
 
 use super::*;
 use crate::model::{
-    DeviceEnrollmentInput, DeviceRecord, DeviceVerificationChallenge, DeviceVerificationComplete,
-    DeviceVerificationConfirmInput, DeviceVerificationCreateInput, E2eeModeInput,
-    EncryptedE2eePage, EncryptedE2eePageInput, EncryptedRecoveryInput, EncryptedRecoveryRecord,
-    WorkspaceContentMode,
+    DeviceEnrollmentInput, DeviceRecord, DeviceRevocationImpact, DeviceVerificationChallenge,
+    DeviceVerificationComplete, DeviceVerificationConfirmInput, DeviceVerificationCreateInput,
+    E2eeModeInput, EncryptedE2eePage, EncryptedE2eePageInput, EncryptedRecoveryInput,
+    EncryptedRecoveryRecord, WorkspaceContentMode,
 };
 
 impl<A: RequestTransport> Client<A> {
@@ -56,6 +56,15 @@ impl<A: RequestTransport> Client<A> {
 
     pub fn list_e2ee_devices_v2(&mut self) -> Result<Vec<DeviceRecord>, ClientError> {
         let request = self.v2_request(Method::Get, "/api/v2/e2ee/devices", None)?;
+        self.call_v2(request)
+    }
+
+    pub fn revocation_impact_e2ee_device_v2(
+        &mut self,
+        id: &str,
+    ) -> Result<DeviceRevocationImpact, ClientError> {
+        let path = format!("/api/v2/e2ee/devices/{}/revocation-impact", url_encode(id));
+        let request = self.v2_request(Method::Get, path, None)?;
         self.call_v2(request)
     }
 

@@ -31,7 +31,12 @@ pub(super) fn execute(
             for (name, value) in headers {
                 builder = builder.header(name, value);
             }
-            builder.call()
+            if payload.is_empty() {
+                builder.call()
+            } else {
+                // Device revocation sends its signed payload in a DELETE body.
+                builder.force_send_body().send(payload)
+            }
         }
         Method::Post => {
             let mut builder = agent.post(url);

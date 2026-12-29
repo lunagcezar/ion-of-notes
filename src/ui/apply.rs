@@ -237,6 +237,7 @@ impl IonOfNotesApp {
                 device_trusted: self.e2ee.device_trusted,
                 member_id: current_member_id.clone(),
                 revoke_target: self.e2ee.revoke_target.clone(),
+                revocation_impact: self.e2ee.revocation_impact.clone(),
                 verifications: Arc::clone(&self.e2ee.verifications),
             },
             workspace_create_e2ee: self.workspace_create_e2ee,

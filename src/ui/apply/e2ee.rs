@@ -45,6 +45,11 @@ impl Operation {
                 ack_e2ee_verification(client, workspace, member, &id, store)?;
                 Effect::Status("Verification code confirmed. Waiting for the other device.")
             }
+            Self::Impact(id) => Effect::RevocationImpact(
+                client
+                    .revocation_impact_e2ee_device_v2(&id)
+                    .map_err(|error| error.to_string())?,
+            ),
             Self::Revoke(id) => {
                 let identity = load_active_device_identity(store, workspace, member)
                     .map_err(|error| error.to_string())?
@@ -207,6 +212,10 @@ impl IonOfNotesApp {
                 return;
             }
             Effect::Status(text) => text,
+            Effect::RevocationImpact(impact) => {
+                self.e2ee.revocation_impact = Some(impact);
+                return;
+            }
             Effect::Unlocked(unlocked, trusted) => {
                 self.e2ee.content_key = Some(unlocked.content_key);
                 self.e2ee.device_id = unlocked.device_id;
@@ -383,10 +392,17 @@ impl IonOfNotesApp {
             Command::StartE2eeVerification(id) => self.run_encryption(Operation::Start(id)),
             Command::AckE2eeVerification(id) => self.run_encryption(Operation::Ack(id)),
             Command::ConfirmE2eeVerification(id) => self.run_encryption(Operation::Confirm(id)),
-            Command::SelectE2eeRevocation(target) => self.e2ee.revoke_target = target,
+            Command::SelectE2eeRevocation(target) => {
+                self.e2ee.revoke_target = target.clone();
+                self.e2ee.revocation_impact = None;
+                if let Some(id) = target {
+                    self.run_encryption(Operation::Impact(id));
+                }
+            }
             Command::ConfirmE2eeRevocation(id) => {
                 if self.e2ee.device_trusted && self.e2ee.revoke_target.as_deref() == Some(&id) {
                     self.e2ee.revoke_target = None;
+                    self.e2ee.revocation_impact = None;
                     self.run_encryption(Operation::Revoke(id));
                 }
             }

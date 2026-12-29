@@ -58,6 +58,7 @@ pub(super) struct E2eeView {
     pub(super) device_trusted: bool,
     pub(super) member_id: String,
     pub(super) revoke_target: Option<String>,
+    pub(super) revocation_impact: Option<crate::model::DeviceRevocationImpact>,
     pub(super) verifications: Arc<Vec<E2eeVerificationView>>,
 }
 

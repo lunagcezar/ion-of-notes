@@ -763,6 +763,7 @@ Where the code goes and why.
 | [0647](spec-0647-mls-save-confirmation.md) | Reconcile repeated MLS saves | implemented | Bounded save receipts and durable client retry of the same signed mutation |
 | [0648](spec-0648-editor-conflict-resolution.md) | Resolve encrypted editor conflicts | implemented | Compare, save draft as new page and confirmed reload of the remote version |
 | [0649](spec-0649-share-confirmed-revision.md) | Share only a confirmed encrypted revision | implemented | Access panel shows confirmed revision and blocks drafts/conflicts |
+| [0650](spec-0650-revocation-impact.md) | Assess device revocation impact | implemented | Pre-confirmation impact diagnostic, emergency path and HTTP DELETE body fix |
 
 ## 5. Rules
 

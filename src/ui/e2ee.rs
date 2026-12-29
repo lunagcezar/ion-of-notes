@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::credential_store::CredentialStore;
 use crate::e2ee::{load_active_device_id, load_device_identity, load_workspace_key};
-use crate::model::{DeviceRecord, Workspace, WorkspaceContentMode};
+use crate::model::{DeviceRecord, DeviceRevocationImpact, Workspace, WorkspaceContentMode};
 
 use super::view::E2eeVerificationView;
 
@@ -18,6 +18,7 @@ pub(super) struct E2eeState {
     pub(super) shared_access: bool,
     pub(super) shared_member: Option<String>,
     pub(super) revoke_target: Option<String>,
+    pub(super) revocation_impact: Option<DeviceRevocationImpact>,
     pub(super) recovery_key: Option<String>,
     pub(super) device_id: Option<String>,
     pub(super) device_public_key: Option<String>,
@@ -40,6 +41,7 @@ impl Default for E2eeState {
             shared_access: false,
             shared_member: None,
             revoke_target: None,
+            revocation_impact: None,
             recovery_key: None,
             device_id: None,
             device_public_key: None,
@@ -99,6 +101,7 @@ pub(super) enum Operation {
     Start(String),
     Ack(String),
     Confirm(String),
+    Impact(String),
     Revoke(String),
 }
 pub(super) struct Directory {
@@ -110,6 +113,7 @@ pub(super) enum Effect {
     Setup(crate::e2ee::E2eeWorkspaceSetup),
     Unlocked(crate::e2ee::E2eeUnlockedWorkspace, bool),
     Status(&'static str),
+    RevocationImpact(DeviceRevocationImpact),
 }
 pub(super) struct Completion {
     pub workspace: String,

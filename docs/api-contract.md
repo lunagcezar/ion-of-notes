@@ -515,7 +515,10 @@ v1 routes stay stable.
   enrollment; later approved devices remain pending until code verification.
   `DELETE /api/v2/e2ee/devices/{id}` accepts `{signed_by, signature}` and
   revokes only when signed by another active device of the member. No private
-  key ever reaches the server.
+  key ever reaches the server. `GET /api/v2/e2ee/devices/{id}/revocation-impact`
+  returns `{device_id, affected_pages, auto_updatable_pages,
+  pages_losing_last_administrator}` for a device of the authenticated member;
+  it is diagnostic and never blocks an emergency revocation.
 - `GET /api/v2/e2ee/verifications` lists pending code-confirmed device
   verification challenges for the authenticated member. `POST
   /api/v2/e2ee/verifications` accepts `{challenge_id, initiator_device_id,
@@ -676,6 +679,7 @@ Implemented v2 routes:
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/vault` | read / update opaque encrypted vault |
 | `GET` / `POST` | `/api/v2/e2ee/devices` | read / update signed E2EE device records |
 | `DELETE` | `/api/v2/e2ee/devices/{id}` | update content (signed device revocation) |
+| `GET` | `/api/v2/e2ee/devices/{id}/revocation-impact` | read content (revocation impact diagnostic) |
 | `GET` / `POST` | `/api/v2/e2ee/verifications` | read / update code-confirmed device verification challenges |
 | `POST` | `/api/v2/e2ee/verifications/{id}/ack` | update content (target device acknowledgement) |
 | `POST` | `/api/v2/e2ee/verifications/{id}/confirm` | update content (trusted initiator confirmation) |

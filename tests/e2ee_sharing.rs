@@ -1231,6 +1231,134 @@ fn mls_refresh_isolates_invalid_pages_and_persists_valid_progress() {
 }
 
 #[test]
+fn device_revocation_impact_reports_losing_administrators_without_blocking_revocation() {
+    use ion_of_notes::e2ee::sharing::MlsGroupState;
+    use ion_of_notes::model::{
+        DeviceIdentity, DeviceRecord, DeviceRevocationImpact, DeviceRevocationInput,
+        device_revocation_payload, now_iso,
+    };
+    use std::collections::{BTreeMap, BTreeSet};
+
+    const WORKSPACE: &str = "ws-sharing";
+    let mut server = sharing_server();
+    let owner = login(&mut server, "owner@workspace.local");
+    let record = |identity: &DeviceIdentity, member: &str, label: &str| {
+        let input = identity.enrollment(None).unwrap();
+        DeviceRecord {
+            workspace_id: WORKSPACE.into(),
+            member_id: member.into(),
+            device_id: input.device_id,
+            label: label.into(),
+            signing_key: input.signing_key,
+            hpke_key: input.hpke_key,
+            self_signature: input.self_signature,
+            created_at: now_iso(),
+            approved_by: None,
+            approval_signature: None,
+            revoked_at: None,
+            revoked_by: None,
+            revocation_signature: None,
+            key_envelope: None,
+            trusted_at: Some(now_iso()),
+            trusted_by: Some("self".into()),
+        }
+    };
+    let owner_group =
+        DeviceIdentity::generate(WORKSPACE, "m-owner", "owner-group", "Group").unwrap();
+    let owner_admin =
+        DeviceIdentity::generate(WORKSPACE, "m-owner", "owner-admin", "Admin").unwrap();
+    let editor_device =
+        DeviceIdentity::generate(WORKSPACE, "m-editor", "editor-group", "Editor").unwrap();
+    server
+        .collab
+        .e2ee_devices
+        .push(record(&owner_group, "m-owner", "Owner group"));
+    server
+        .collab
+        .e2ee_devices
+        .push(record(&owner_admin, "m-owner", "Owner admin"));
+    server
+        .collab
+        .e2ee_devices
+        .push(record(&editor_device, "m-editor", "Editor group"));
+    let group = |devices: &[&str], grants: &[(&str, Access)]| MlsGroupState {
+        epoch: 1,
+        grants: grants
+            .iter()
+            .map(|(member, access)| ((*member).into(), *access))
+            .collect::<BTreeMap<_, _>>(),
+        devices: devices
+            .iter()
+            .map(|device| (*device).into())
+            .collect::<BTreeSet<_>>(),
+        transitions: Vec::new(),
+        save_receipts: Vec::new(),
+    };
+    server.collab.mls_pages.insert(
+        "p-losing".into(),
+        group(
+            &["owner-group", "editor-group"],
+            &[("m-owner", Access::Full), ("m-editor", Access::View)],
+        ),
+    );
+    server.collab.mls_pages.insert(
+        "p-auto".into(),
+        group(
+            &["owner-group", "editor-group"],
+            &[("m-owner", Access::Full), ("m-editor", Access::Full)],
+        ),
+    );
+    server.collab.mls_pages.insert(
+        "p-single".into(),
+        group(&["owner-group"], &[("m-owner", Access::Full)]),
+    );
+    let response = server.handle(&v2_auth(
+        &owner,
+        Method::Get,
+        "/api/v2/e2ee/devices/owner-group/revocation-impact",
+        None,
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let impact: DeviceRevocationImpact = data(&response);
+    assert_eq!(impact.device_id, "owner-group");
+    assert_eq!(impact.affected_pages, 3);
+    assert_eq!(impact.auto_updatable_pages, 1);
+    assert_eq!(
+        impact.pages_losing_last_administrator,
+        vec!["p-losing".to_string(), "p-single".to_string()]
+    );
+    // Emergency revocation is never silently blocked by the diagnostic.
+    let revocation = DeviceRevocationInput {
+        signed_by: "owner-admin".into(),
+        signature: owner_admin
+            .sign(&device_revocation_payload(
+                WORKSPACE,
+                "m-owner",
+                "owner-group",
+                "owner-admin",
+            ))
+            .unwrap(),
+    };
+    let response = server.handle(&v2_auth(
+        &owner,
+        Method::Delete,
+        "/api/v2/e2ee/devices/owner-group",
+        Some(serde_json::to_string(&revocation).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    assert!(
+        server
+            .collab
+            .e2ee_devices
+            .iter()
+            .find(|device| device.device_id == "owner-group")
+            .unwrap()
+            .revoked_at
+            .is_some()
+    );
+}
+
+#[test]
 fn mls_only_reader_pairs_another_trusted_device_without_the_workspace_key() {
     use ion_of_notes::client::Client;
     use ion_of_notes::credential_store::MemoryCredentialStore;

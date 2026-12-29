@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0650. Show MLS revocation impact before confirming device revocation, keep emergency revocation available and send signed DELETE payloads over HTTP.
+
 - Spec 0649. Require a saved, conflict-free encrypted revision before changing page access and show the revision being shared.
 
 - Spec 0648. Resolve encrypted editor conflicts by comparing local/remote versions, saving the draft as a new encrypted page or reloading remote after confirmation.

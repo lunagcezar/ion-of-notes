@@ -1321,3 +1321,6 @@ versions from the same read transaction.
 
 
 - Spec 649 (R19-07). Encrypted page access changes require a saved and confirmed revision and never publish an active local draft.
+
+
+- Spec 650 (R19-06). Device revocation reports affected MLS pages and pages losing the only administering device before confirmation, without blocking emergency revocation.

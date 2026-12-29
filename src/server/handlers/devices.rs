@@ -2,11 +2,13 @@
 use super::super::error::{HandlerError, HandlerResult, body, ok};
 use super::super::response::json;
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
+use crate::collab::Access;
 use crate::model::{
-    DeviceEnrollmentInput, DeviceRecord, DeviceRevocationInput, DeviceVerificationChallenge,
-    DeviceVerificationComplete, DeviceVerificationConfirmInput, DeviceVerificationCreateInput,
-    now_iso, verify_device_approval, verify_device_revocation, verify_device_self_enrollment,
-    verify_device_verification_ack, verify_device_verification_create,
+    DeviceEnrollmentInput, DeviceRecord, DeviceRevocationImpact, DeviceRevocationInput,
+    DeviceVerificationChallenge, DeviceVerificationComplete, DeviceVerificationConfirmInput,
+    DeviceVerificationCreateInput, now_iso, verify_device_approval, verify_device_revocation,
+    verify_device_self_enrollment, verify_device_verification_ack,
+    verify_device_verification_create,
 };
 impl WorkspaceServer {
     pub(super) fn handle_device_request(
@@ -102,6 +104,70 @@ impl WorkspaceServer {
                 self.commit_collab_candidate(candidate, event)
                     .map_err(|error| HandlerError::internal(error.to_string()))?;
                 ok(json(201, Envelope::ok(record)))
+            }
+            (Method::Get, path)
+                if path.starts_with("/api/v2/e2ee/devices/")
+                    && path.ends_with("/revocation-impact") =>
+            {
+                let target_id = path
+                    .trim_start_matches("/api/v2/e2ee/devices/")
+                    .trim_end_matches("/revocation-impact");
+                if target_id.is_empty() || target_id.contains('/') {
+                    return Ok(None);
+                }
+                let workspace_id = self.workspace.settings.id.clone();
+                let member_id = connection.member_id.clone();
+                if !self.collab.e2ee_devices.iter().any(|device| {
+                    device.workspace_id == workspace_id
+                        && device.member_id == member_id
+                        && device.device_id == target_id
+                }) {
+                    return Err(HandlerError::not_found("device not found"));
+                }
+                let mut affected_pages = 0;
+                let mut auto_updatable_pages = 0;
+                let mut pages_losing_last_administrator = Vec::new();
+                for (page_id, group) in &self.collab.mls_pages {
+                    if !group.devices.contains(target_id) {
+                        continue;
+                    }
+                    affected_pages += 1;
+                    let remaining_administrator = group.devices.iter().any(|device_id| {
+                        if device_id == target_id {
+                            return false;
+                        }
+                        self.collab
+                            .e2ee_devices
+                            .iter()
+                            .find(|record| {
+                                record.workspace_id == workspace_id
+                                    && record.device_id == *device_id
+                                    && record.is_trusted()
+                                    && self
+                                        .collab
+                                        .members
+                                        .iter()
+                                        .any(|member| member.id == record.member_id)
+                            })
+                            .is_some_and(|record| {
+                                group.grants.get(&record.member_id) == Some(&Access::Full)
+                            })
+                    });
+                    if remaining_administrator {
+                        auto_updatable_pages += 1;
+                    } else {
+                        pages_losing_last_administrator.push(page_id.clone());
+                    }
+                }
+                ok(json(
+                    200,
+                    Envelope::ok(DeviceRevocationImpact {
+                        device_id: target_id.to_owned(),
+                        affected_pages,
+                        auto_updatable_pages,
+                        pages_losing_last_administrator,
+                    }),
+                ))
             }
             (Method::Delete, _) if path.starts_with("/api/v2/e2ee/devices/") => {
                 let target_id = path.trim_start_matches("/api/v2/e2ee/devices/");
