@@ -1259,3 +1259,5 @@ versions from the same read transaction.
 - Spec 630 (R18-07). Disable conventional sharing in encrypted desktop workspaces until group changes are integrated.
 
 - Spec 631 (R18-11, R18-15). Refresh visible device state and count only trusted devices for this member.
+
+- Spec 632 (R18-16). Run remote encryption operations off the frame thread and bind results to the active session.

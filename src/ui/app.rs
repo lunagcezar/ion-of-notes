@@ -454,7 +454,6 @@ impl IonOfNotesApp {
         self.settings.query.clear();
         self.settings.status = None;
         self.refresh_e2ee_devices();
-        self.refresh_e2ee_verifications();
     }
 
     /// Open the isolated design-system examples in development builds.
@@ -1345,6 +1344,9 @@ impl eframe::App for IonOfNotesApp {
         self.poll_cover(&ctx);
         let now = ctx.input(|i| i.time);
         self.poll_remote(now);
+        if self.session.available().is_some() {
+            self.poll_encryption();
+        }
         if self.workspace_is_encrypted()
             && self.session.available().is_some()
             && (self.sharing.open || (self.settings.open && self.settings.page == "Encryption"))
@@ -1352,7 +1354,6 @@ impl eframe::App for IonOfNotesApp {
             if now >= self.e2ee.next_refresh {
                 self.e2ee.next_refresh = now + 2.;
                 self.refresh_e2ee_devices();
-                self.refresh_e2ee_verifications();
             }
             ctx.request_repaint_after(std::time::Duration::from_secs(2));
         } else {

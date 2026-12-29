@@ -741,6 +741,7 @@ Where the code goes and why.
 | [627](spec-627-recoverable-pg-restore.md) | Publish verified media before database restore with a resumable marker | targeted tests passed |
 | [630](spec-630-encrypted-share-boundary.md) | Encrypted sharing boundary | targeted tests passed |
 | [631](spec-631-device-refresh.md) | Refresh visible device state and count only trusted devices for this member | targeted tests passed |
+| [632](spec-632-remote-encryption-jobs.md) | Run remote encryption operations off the frame thread and bind results to the active session | targeted tests passed |
 
 ## 5. Rules
 

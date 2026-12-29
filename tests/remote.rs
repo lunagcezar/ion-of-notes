@@ -1979,3 +1979,56 @@ async fn connecting_during_local_write(close: bool) {
     server.abort();
     desktop.unwrap();
 }
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_directory_does_not_block_desktop() {
+    use axum::{extract::Request, middleware::Next};
+    use std::sync::Arc;
+    use tokio::sync::{Notify, oneshot};
+    let mut w = Workspace::default();
+    w.settings.id = "remote-encrypted".into();
+    w.settings.content_mode = ion_of_notes::model::WorkspaceContentMode::E2ee;
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let (start, gate) = (entered.clone(), release.clone());
+    let app = router(WorkspaceServer::new(w.clone())).layer(axum::middleware::from_fn(
+        move |req: Request, next: Next| {
+            let (start, gate) = (start.clone(), gate.clone());
+            async move {
+                if req.uri().path() == "/api/v2/e2ee/devices" {
+                    start.notify_one();
+                    gate.notified().await;
+                }
+                next.run(req).await
+            }
+        },
+    ));
+    let (base, server) = start_router(app).await;
+    let (send, recv) = oneshot::channel();
+    let (finish, wait) = std::sync::mpsc::channel();
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut desktop =
+            ion_of_notes::ui::IonOfNotesApp::with_client(&creation, None, remote_client(&base), w);
+        desktop.open_encryption_settings();
+        let mut frame = eframe::Frame::_new_kittest();
+        let time = std::cell::Cell::new(1.);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        render(&mut desktop, vec![], false);
+        let _ = send.send(());
+        let _ = wait.recv_timeout(Duration::from_secs(5));
+    });
+    tokio::time::timeout(Duration::from_secs(10), entered.notified())
+        .await
+        .unwrap();
+    let returned = tokio::time::timeout(Duration::from_secs(2), recv).await;
+    release.notify_one();
+    let _ = finish.send(());
+    desktop.await.unwrap();
+    server.abort();
+    returned
+        .expect("frame blocked on device directory")
+        .unwrap();
+}

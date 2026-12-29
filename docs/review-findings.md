@@ -577,3 +577,5 @@ probe demonstrated a SQLite full-snapshot contract gap.
 - R18-07 — [Spec 630](../spec/spec-630-encrypted-share-boundary.md). Disable conventional sharing in encrypted desktop workspaces until group changes are integrated. See verification limits in the spec.
 
 - R18-11, R18-15 — [Spec 631](../spec/spec-631-device-refresh.md). Refresh visible device state and count only trusted devices for this member. See verification limits in the spec.
+
+- R18-16 — [Spec 632](../spec/spec-632-remote-encryption-jobs.md). Run remote encryption operations off the frame thread and bind results to the active session. See verification limits in the spec.

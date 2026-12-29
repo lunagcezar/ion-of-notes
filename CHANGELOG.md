@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 632. Run remote encryption operations off the frame thread and bind results to the active session.
 - Spec 631. Refresh visible device state and count only trusted devices for this member.
 - Spec 630. Disable conventional sharing in encrypted desktop workspaces until group changes are integrated.
 - Spec 627. Publish verified media before database restore with a resumable marker.

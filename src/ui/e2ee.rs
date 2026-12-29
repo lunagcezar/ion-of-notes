@@ -10,6 +10,7 @@ use super::view::E2eeVerificationView;
 
 /// Session state for the active workspace's client-side encryption keys.
 pub(super) struct E2eeState {
+    pub(super) pending: Option<Pending>,
     pub(super) content_key: Option<String>,
     pub(super) recovery_key: Option<String>,
     pub(super) device_id: Option<String>,
@@ -34,6 +35,7 @@ impl Default for E2eeState {
             device_public_key: None,
             unlock_input: String::new(),
             next_refresh: 0.,
+            pending: None,
             pending_setup: false,
             recovery_unlock: false,
             status: None,
@@ -74,4 +76,33 @@ impl E2eeState {
                     .is_some()
             });
     }
+}
+
+pub(super) enum Operation {
+    Refresh,
+    Enable,
+    Recover(String),
+    Device,
+    Start(String),
+    Ack(String),
+    Confirm(String),
+}
+pub(super) struct Directory {
+    pub devices: Vec<DeviceRecord>,
+    pub prompts: Vec<E2eeVerificationView>,
+}
+pub(super) enum Effect {
+    Directory(Directory),
+    Setup(crate::e2ee::E2eeWorkspaceSetup),
+    Unlocked(crate::e2ee::E2eeUnlockedWorkspace, bool),
+    Status(&'static str),
+}
+pub(super) struct Completion {
+    pub workspace: String,
+    pub member: String,
+    pub result: Result<Effect, String>,
+}
+pub(super) struct Pending {
+    pub refresh: bool,
+    pub receiver: std::sync::mpsc::Receiver<Completion>,
 }

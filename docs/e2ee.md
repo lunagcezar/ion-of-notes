@@ -210,3 +210,5 @@ Setup stages the identity, content and recovery material in a private Credential
 The initiator tracks pending challenge IDs locally. Replacement and successful refresh reconcile removed challenges. Revocation retires pending challenges involving that device. Failed cleanup is retried at refresh.
 
 While Encryption or Share is visible the desktop refreshes devices and pending challenges every two seconds. The count is scoped to active trusted devices of the current workspace member.
+
+Remote desktop setup, unlock, verification and directory requests use detached jobs. Each active session owns its completion channel. A session reset abandons that channel, and results must match the selected workspace and account. Local in-process operations remain synchronous.
