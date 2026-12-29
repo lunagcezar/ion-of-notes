@@ -128,3 +128,12 @@ button.secondary { background: transparent; color: var(--accent); }
   .block { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .block textarea, input, select { font-size: 16px; }
 }
+
+.notice {
+  margin: 0;
+  padding: 10px 14px;
+  background: #fff4d6;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+}

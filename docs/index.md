@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-27)
 
-- **Specs:** `spec-001` .. `spec-603` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-604` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -259,6 +259,7 @@ flowchart TD
 | `docs/contributor-guide.md` | contributors, agents | Step-by-step SDD/TDD workflow and how to add features |
 | `docs/ui-guidelines.md` | UI contributors, agents | Alignment, margins, padding, design constants and how to add new UI tokens |
 | `docs/security-hardening.md` | operators, contributors | Auth boundary, owner password, login limits, sessions, request bounds and webhook egress |
+| `docs/e2ee.md` | operators, contributors | E2EE threat model, modes, MLS/HPKE protocol decision and reduced-trust web warning |
 | `docs/authorization.md` | server contributors | Roles, capabilities, page access resolution and nested-resource gaps |
 | `docs/persistence-integrity.md` | operators, contributors | Atomic snapshots, failure reload, JSON limits and backup/restore |
 | `docs/performance-roadmap.md` | contributors | Deferred performance/scale work and the measurement plan |
@@ -286,7 +287,7 @@ flowchart TD
 | [android-release-readiness.md](android-release-readiness.md) | contributors | Separate emulator evidence from physical-device and IME checks |
 | [multi-node.md](multi-node.md) | contributors | Coordination harness, deployment prerequisites and convergence limitations |
 | [graphify.md](graphify.md) | contributors | Repository graph setup and freshness checks |
-| `docs/adr-001..028` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android, multi-node, collaborative-generation, publication-identity-retention, [extension-model](adr-027-extension-model.md) and [deferred large changes](adr-028-deferred-large-architecture-changes.md) decisions |
+| `docs/adr-001..029` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android, multi-node, collaborative-generation, publication-identity-retention, [extension-model](adr-027-extension-model.md) [deferred large changes](adr-028-deferred-large-architecture-changes.md) and [E2EE protocol](adr-029-e2ee-protocol.md) decisions |
 | `docs/benchmarking.md` | maintainers, reviewers | Reproducible local and cross-application benchmark protocol and artifact requirements |
 | `scripts/README.md` | contributors, agents | Reusable link/Mermaid/table/test/quality checks |
 | `spec/README.md` | everyone | Spec index, status, and the SDD lifecycle |

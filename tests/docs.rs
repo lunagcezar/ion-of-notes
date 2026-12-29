@@ -1083,3 +1083,45 @@ fn specification_status_and_readiness_documents_are_consistent() {
         "docs/index.md current spec range ends at spec-{claimed}, latest file is spec-{latest}"
     );
 }
+
+#[test]
+fn e2ee_threat_model_and_protocol_decision_are_documented() {
+    let e2ee = fs::read_to_string(root().join("docs/e2ee.md")).expect("docs/e2ee.md exists");
+    let lower = e2ee.to_lowercase();
+    for required in [
+        "conventional",
+        "e2ee",
+        "mls",
+        "openmls",
+        "hpke",
+        "rfc 9420",
+        "rfc 9180",
+        "reduced trust",
+        "web",
+        "metadata",
+        "device compromise",
+        "recovery key",
+        "rollback",
+        "equivocation",
+        "granular",
+    ] {
+        assert!(
+            lower.contains(required),
+            "E2EE threat model is missing {required}"
+        );
+    }
+    let adr =
+        fs::read_to_string(root().join("docs/adr-029-e2ee-protocol.md")).expect("ADR-029 exists");
+    for required in ["OpenMLS", "HPKE", "RFC 9420", "RFC 9180", "reduced trust"] {
+        assert!(adr.contains(required), "ADR-029 missing {required}");
+    }
+    let index = fs::read_to_string(root().join("docs/index.md")).unwrap();
+    assert!(index.contains("docs/e2ee.md"));
+    assert!(index.contains("adr-029-e2ee-protocol.md"));
+    let warning = fs::read_to_string(root().join("src/server/web/assets/app.html")).unwrap();
+    assert!(
+        warning.to_lowercase().contains("reduced trust")
+            || warning.to_lowercase().contains("confiança reduzida"),
+        "web UI must show the reduced-trust notice"
+    );
+}

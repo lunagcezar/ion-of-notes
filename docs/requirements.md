@@ -638,6 +638,11 @@ capabilities) is implemented; the rest are planned.
   cleans all temporary paths and atomically writes a JSON status plus
   Prometheus success/duration/timestamp metrics with non-zero exit on failure
   (implemented in `spec-603`).
+- FR-176: Optional E2EE workspaces use a documented threat model and the
+  OpenMLS (RFC 9420) + HPKE (RFC 9180) protocol decision, page-permission-aware
+  groups, recovery/device approval, signed rollback protection and a persistent
+  reduced-trust warning in the web client; no E2EE guarantee is claimed for the
+  web client (implemented in `spec-604`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

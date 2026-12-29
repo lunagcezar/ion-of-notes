@@ -1,0 +1,121 @@
+# End-to-end encryption model and threat model
+
+This document is the security contract for optional end-to-end encrypted (E2EE)
+workspaces described by ADR-029. It separates the existing opaque vault
+(spec 596) from the future transparent encrypted workspace mode and records the
+limits before implementation.
+
+## Modes
+
+| Capability | Conventional workspace | E2EE workspace |
+| --- | --- | --- |
+| Search | Server or client | Client-only local index |
+| Real-time collaboration | Server merges CRDT, client renders | Clients merge CRDT; server relays ciphertext |
+| History | Server snapshots | Encrypted versions restored by clients |
+| Attachments | Conventional server validation/media | Client-encrypted chunks; opaque blobs on server |
+| Local Ollama AI | Supported | Supported on the client |
+| Server-side AI | Supported | Disabled unless the user explicitly discloses plaintext |
+| Webhooks | Content events | Metadata-only events or encrypted payloads |
+| Export | Server or client | Client-only decryption/export |
+| Workspace administrator | Can read stored plaintext | Cannot read content unless explicit recovery escrow exists |
+| Access recovery | Password/account recovery | Requires recovery key or a trusted authorized device |
+
+The default remains the conventional workspace. E2EE is an explicit per
+workspace creation choice; converting an existing workspace in place requires
+export/import and server-side plaintext purging, so it is not automatic.
+
+## Protected assets and adversaries
+
+E2EE protects page titles, block text, databases, comments, history, file names
+and attachment bytes from:
+
+- a curious or compromised server operator and a stolen server database;
+- an offsite copy of server data without client keys;
+- a network or storage provider observing server data;
+- a workspace member without a page permission who tries to use server data.
+
+The following are **not** protected and must be documented to users:
+
+- metadata leaks: workspace/page identifiers needed for routing, membership,
+  timestamps, sizes, edit frequency, number of pages and access patterns;
+- device compromise, malware, keyloggers, screenshots, clipboard capture and
+  plaintext in memory while a workspace is unlocked;
+- a malicious collaborator who has legitimate access and exports content;
+- loss of all authorized devices and the recovery key;
+- a compromised browser client: the server delivers the web JavaScript, so a
+  malicious server can alter the client and steal keys. The desktop Rust client
+  is the trusted client for E2EE. The web UI is limited to conventional
+  workspaces or explicitly marked **reduced trust** and must display that
+  warning to the user; no full E2EE guarantee is claimed there;
+- server-side search, server-side export, content webhooks or server AI if an
+  operator explicitly enables plaintext disclosure for a request;
+- rollback or equivocation by a malicious server unless clients verify
+  checkpoints, hash chains and peer state as described below.
+
+## Cryptographic protocol decision
+
+ADR-029 selects **MLS (RFC 9420) via OpenMLS** for group membership, epoch key
+schedule and member add/remove/update, and **HPKE (RFC 9180)** for hybrid
+public-key envelopes used to protect key packages, recovery/device key bundles
+and per-object keys. Additional primitives come from the same vetted ecosystem:
+
+- AEAD: AES-256-GCM (already used by the opaque vault) for page/update/object
+  payloads; HPKE's standard ciphersuite is used for recipient envelopes;
+- Argon2id: only for local passphrase-based protection/unlocking of device key
+  material and recovery bundles, not as a group key agreement protocol;
+- Ed25519: device/credential signatures and signed directory/checkpoint records;
+- random keys and nonces: OS CSPRNG; no custom cryptographic construction.
+
+MLS is used per page group (or an explicitly chosen page subtree), not as one
+workspace-wide key handed to every member, so granular page permissions remain
+enforced: only devices of members with access to that page are added to the
+page's MLS group. Leaving/removal triggers an MLS commit that rotates the epoch.
+HPKE protects key packages/envelopes and recovery material. Libraries must be
+pinned, audited and reviewed before production; spec 611 is the release gate.
+
+## Key hierarchy
+
+1. Each device has a long-term identity/signature key and is registered with a
+   signed binding to its member; new devices require approval by an existing
+   trusted device or recovery key.
+2. A workspace has metadata visible to the server and encrypted page content;
+   a separate recovery key wraps the user's identity/key backup outside the
+   server. The recovery key is high entropy, never sent to the server, and is
+   itself protected locally.
+3. Each page has an MLS group and per-epoch exporter secret. Page snapshots,
+   CRDT updates, history versions and attachment manifests/keys are encrypted
+   with keys derived from that epoch; AAD binds workspace, page, generation and
+   key epoch.
+4. Sharing adds the recipient's device KeyPackage to the page group; revocation
+   removes it and commits a new epoch. Historical data already downloaded by a
+   removed member is not erased cryptographically.
+5. Authentication passwords remain separate from encryption keys: changing or
+   resetting a server login password does not rotate page keys; local
+   passphrase/OS credential storage protects device keys; optional
+   organization escrow is an explicit policy decision.
+
+## Integrity, rollback and equivocation
+
+A server-controlled ciphertext log can omit, reorder or present an older view.
+Clients therefore sign updates and checkpoints, maintain a local last-seen
+trusted checkpoint per page/device, verify hash chains or Merkle consistency
+proofs across epochs, and exchange signed checkpoint heads opportunistically
+with peer devices to detect split views. A reset to an older generation is
+rejected unless explicitly authorized by the user/recovery flow; withholding
+is detected when a peer or later checkpoint advances past the local head.
+
+## Web client warning
+
+The web client served from `/app` displays a persistent notice that E2EE
+workspaces require the desktop app and that the browser client has reduced
+trust because the server delivers its code. A server able to modify that
+JavaScript can defeat browser-side encryption; the warning is part of the
+security boundary, not just UI copy.
+
+## Implementation sequence
+
+Specs 604-611 implement this in stages: threat model/ADR; device identity and
+recovery; optional encrypted workspace/local persistence; encrypted
+attachments; permission-aware sharing/rotation; encrypted CRDT sync with
+rollback detection; local search/history/export/AI/webhooks plus the web
+notice; and security verification/recovery gates before any production claim.
