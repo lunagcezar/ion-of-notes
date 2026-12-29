@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0645. Re-admit removed MLS devices with lifecycle-aware Welcome replacement and persistent checkpoint ordering.
+
 - Spec 0644. Preserve active encrypted editor drafts across in-flight remote refreshes and record genuine remote conflicts.
 
 - Spec 0643. Verify additional MLS-only devices without a legacy key envelope and restrict legacy recovery to workspace owners.

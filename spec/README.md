@@ -758,6 +758,7 @@ Where the code goes and why.
 | [0642](spec-0642-desktop-mls-revocation.md) | Desktop revocation and MLS rotation | implemented | Confirmed device revocation and explicit OpenMLS rekey |
 | [0643](spec-0643-mls-recipient-pairing.md) | MLS recipient pairing and recovery ownership | implemented | Multi-device verification without a legacy content key and owner-only recovery |
 | [0644](spec-0644-preserve-drafts-during-refresh.md) | Preserve encrypted drafts during remote refresh | implemented | Remote snapshot merged with active local draft and edit generation |
+| [0645](spec-0645-mls-readmission.md) | Re-admit removed MLS devices | implemented | Lifecycle-aware OpenMLS Welcome replacement after removal |
 
 ## 5. Rules
 

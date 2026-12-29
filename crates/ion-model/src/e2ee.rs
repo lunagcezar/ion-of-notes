@@ -1517,6 +1517,17 @@ pub enum MlsProcessed {
     Commit,
 }
 
+/// Local lifecycle of one page's MLS group on this device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MlsGroupLifecycle {
+    /// No local group state exists for the page.
+    Absent,
+    /// Group state exists and accepts application messages.
+    Active,
+    /// The device was removed from the group; a new Welcome may replace it.
+    Removed,
+}
+
 /// Client-side MLS device with OpenMLS provider state and page groups.
 pub struct MlsDevice {
     identity: DeviceIdentity,
@@ -1656,11 +1667,18 @@ impl MlsDevice {
             }
         };
         let config = mls_group_config();
-        let group =
-            StagedWelcome::new_from_welcome(&self.provider, config.join_config(), welcome, None)
+        // A removed device keeps its old group checkpoint until a new Welcome
+        // is fully staged. OpenMLS validates the Welcome first and only then
+        // replaces the stored group with the same id (re-admission lifecycle).
+        let staged =
+            StagedWelcome::build_from_welcome(&self.provider, config.join_config(), welcome)
                 .map_err(|error| CryptoError::Mls(format!("stage welcome: {error:?}")))?
-                .into_group(&self.provider)
-                .map_err(|error| CryptoError::Mls(format!("join group: {error:?}")))?;
+                .replace_old_group()
+                .build()
+                .map_err(|error| CryptoError::Mls(format!("stage welcome: {error:?}")))?;
+        let group = staged
+            .into_group(&self.provider)
+            .map_err(|error| CryptoError::Mls(format!("join group: {error:?}")))?;
         if group.group_id().as_slice() != expected_group_id.as_slice() {
             return Err(CryptoError::Mls(
                 "welcome belongs to a different page group".to_string(),
@@ -1844,6 +1862,14 @@ impl MlsDevice {
 
     pub fn is_active(&self, page_id: &str) -> bool {
         self.groups.get(page_id).is_some_and(MlsGroup::is_active)
+    }
+
+    pub fn page_lifecycle(&self, page_id: &str) -> MlsGroupLifecycle {
+        match self.groups.get(page_id) {
+            None => MlsGroupLifecycle::Absent,
+            Some(group) if group.is_active() => MlsGroupLifecycle::Active,
+            Some(_) => MlsGroupLifecycle::Removed,
+        }
     }
 
     fn check_workspace_page(&self, workspace_id: &str, page_id: &str) -> Result<(), CryptoError> {

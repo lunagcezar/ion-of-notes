@@ -442,7 +442,40 @@ fn mls_checkpoint_preserves_pending_welcome_and_current_group_across_reopen() {
         .process_page_message("ws-checkpoint", "page", &removal)
         .unwrap();
     assert!(!reopened.is_active("page"));
+    assert_eq!(
+        reopened.page_lifecycle("page"),
+        ion_of_notes::model::MlsGroupLifecycle::Removed
+    );
     assert!(reopened.epoch_key("ws-checkpoint", "page").is_err());
+    store_mls_device(&store, &reopened).unwrap();
+    drop(reopened);
+
+    // Re-admission replaces the removed local group only after the new
+    // Welcome is valid and the persisted checkpoint is reopened.
+    let mut reopened =
+        load_mls_device(&store, serde_json::from_str(&recipient_serialized).unwrap()).unwrap();
+    assert_eq!(
+        reopened.page_lifecycle("page"),
+        ion_of_notes::model::MlsGroupLifecycle::Removed
+    );
+    let readmit_package = reopened.generate_key_package().unwrap();
+    let readmit = owner
+        .add_device_to_page("ws-checkpoint", "page", &readmit_package)
+        .unwrap();
+    reopened
+        .join_page_group("ws-checkpoint", "page", &readmit)
+        .unwrap();
+    assert_eq!(
+        reopened.page_lifecycle("page"),
+        ion_of_notes::model::MlsGroupLifecycle::Active
+    );
+    store_mls_device(&store, &reopened).unwrap();
+    let reopened =
+        load_mls_device(&store, serde_json::from_str(&recipient_serialized).unwrap()).unwrap();
+    assert_eq!(
+        owner.epoch_key("ws-checkpoint", "page").unwrap(),
+        reopened.epoch_key("ws-checkpoint", "page").unwrap()
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -826,6 +859,7 @@ fn mls_client_recovers_after_restart_and_rotates_shared_content() {
     let recipient = login(&mut server, "editor@workspace.local");
     let owner_store = MemoryCredentialStore::default();
     let recipient_store = MemoryCredentialStore::default();
+    let owner_token = owner.clone();
     let mut client = Client::with_token(
         DropFirstAdvance {
             server,
@@ -853,6 +887,10 @@ fn mls_client_recovers_after_restart_and_rotates_shared_content() {
     let mut client = Client::with_token(client.into_inner(), recipient.clone());
     let mut reader = SharingSession::new(&mut client, &recipient_store, WORKSPACE, "m-editor");
     reader.enable().unwrap();
+    let recipient_device = load_active_device_identity(&recipient_store, WORKSPACE, "m-editor")
+        .unwrap()
+        .unwrap()
+        .device_id;
     assert!(reader.refresh().unwrap().pages.is_empty());
 
     let mut client = Client::with_token(client.into_inner(), owner.clone());
@@ -922,10 +960,39 @@ fn mls_client_recovers_after_restart_and_rotates_shared_content() {
     assert_eq!(revoked.group.epoch, 3);
     assert_eq!(revoked.page.revision, 5);
 
-    let mut client = Client::with_token(client.into_inner(), recipient);
+    let mut client = Client::with_token(client.into_inner(), recipient.clone());
     let mut reader = SharingSession::new(&mut client, &recipient_store, WORKSPACE, "m-editor");
     assert!(reader.refresh().unwrap().pages.is_empty());
     assert!(reader.save(&edited, 3, 1).is_err());
+
+    // Readmission: the removed device publishes a fresh KeyPackage, the owner
+    // grants access again and the same device joins the page group again.
+    let mut client = Client::with_token(client.into_inner(), owner_token);
+    let mut manager = SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner");
+    let readmitted = manager
+        .set_permission(
+            &edited,
+            5,
+            PermissionChange::Set {
+                member_id: "m-editor".into(),
+                access: Access::Edit,
+            },
+        )
+        .expect("readmitting a removed recipient");
+    assert_eq!(readmitted.group.epoch, 4);
+    assert_eq!(readmitted.page.revision, 6);
+    assert!(readmitted.group.devices.contains(&recipient_device));
+
+    let mut client = Client::with_token(client.into_inner(), recipient);
+    let mut reader = SharingSession::new(&mut client, &recipient_store, WORKSPACE, "m-editor");
+    let reopened = reader.refresh().expect("removed device rejoins");
+    assert_eq!(reopened.pages.len(), 1);
+    assert_eq!(reopened.pages[0].page.title, "Edited by the recipient");
+    assert_eq!(reopened.pages[0].shared.group.epoch, 4);
+    let mut after_readmit = reopened.pages[0].page.clone();
+    after_readmit.title = "Edited after readmission".into();
+    let saved = reader.save(&after_readmit, 6, 4).unwrap();
+    assert_eq!(saved.page.revision, 7);
 }
 
 #[test]

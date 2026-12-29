@@ -1306,3 +1306,6 @@ versions from the same read transaction.
 
 
 - Spec 644 (R19-01). Preserve active encrypted editor drafts when remote refreshes complete; merge remote snapshots and record conflicts when both sides changed.
+
+
+- Spec 645 (R19-02). Removed MLS devices can rejoin the same page group after fresh access; local lifecycle exposes absent, active and removed states.
