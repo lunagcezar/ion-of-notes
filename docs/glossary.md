@@ -11,15 +11,15 @@ definition.
 | ---- | ------- | ----- |
 | **SDD** | Spec-Driven Development: every feature starts with a numbered spec before code. | `AGENTS.md`, `spec/` |
 | **TDD** | Test-Driven Development: red → green → refactor for every feature and bug fix. | `AGENTS.md`, `docs/testing.md` |
-| **Spec** | One working session's boundary: purpose, evidence, acceptance criteria, test scenarios, plan. | `spec/spec-NNN-*.md` |
-| **ADR** | Architecture Decision Record: a durable decision with context, alternatives and consequences. | `docs/adr-NNN-*.md` |
+| **Spec** | One working session's boundary: purpose, evidence, acceptance criteria, test scenarios, plan. | `spec/spec-NNNN-*.md` |
+| **ADR** | Architecture Decision Record: a durable decision with context, alternatives and consequences. | `docs/adr/adr-NNN-*.md` |
 | **FR / NFR** | Functional requirement / non-functional requirement. | `docs/requirements.md` |
 | **Given / When / Then** | Acceptance-criteria form: precondition, action, observable result. | specs |
 | **Red / Green / Refactor** | Observe a failing test, make it pass minimally, then improve without behavior change. | `docs/testing.md` |
 | **Definition of done** | Tests, lint, format, screenshot, docs and commit all complete. | `docs/testing.md` §10 |
 | **Preview hook** | `ION_OF_NOTES_SHOW=<state>` opens one pictured state for `--screenshot`. | `AGENTS.md`, `ui/app.rs` |
-| **Clean room** | Reconstruct only from public behavior; never read, run or decompile the original. | `docs/clean-room.md` |
-| **Evidence level** | `UI-observed`, `Inferred`, `Decided` or `Unknown`; prevents an inference from becoming a false fact. | `docs/api-observations.md` |
+| **Clean room** | Reconstruct only from public behavior; never read, run or decompile the original. | `docs/research/clean-room.md` |
+| **Evidence level** | `UI-observed`, `Inferred`, `Decided` or `Unknown`; prevents an inference from becoming a false fact. | `docs/research/api-observations.md` |
 | **B1 … B8** | The clean-room observation phases in `spec-016` (scope gate, inventory, capture, contract, mock, tooling, log, stop). | `spec/spec-016-*` |
 
 ## 2. Architecture
@@ -41,7 +41,7 @@ definition.
 | **Null object** | `NoStore` / `NoCollabStore` implement a port by doing nothing. | `src/store.rs` |
 | **Server-only binary** | `ion-of-notes-server`, built with `--no-default-features`; serves the API without eframe/egui/wgpu. | `src/bin/ion-of-notes-server.rs` |
 | **Compose stack** | `compose.yml` service with the `ion-data` volume, healthcheck and required owner password. | `compose.yml`, `Dockerfile` |
-| **Hardened stack** | Loopback bind, read-only root, `/tmp` tmpfs, dropped capabilities, `no-new-privileges`, `init`, stop grace period and log rotation. | `compose.yml`, `docs/deployment.md` |
+| **Hardened stack** | Loopback bind, read-only root, `/tmp` tmpfs, dropped capabilities, `no-new-privileges`, `init`, stop grace period and log rotation. | `compose.yml`, `docs/operations/deployment.md` |
 | **Caddy example** | Reverse proxy and automatic TLS configuration for the server. | `deploy/Caddyfile.example` |
 | **CommandFamily** | Routing classification for `Command` into the `ui/apply/*` family modules. | `src/ui/commands.rs` |
 | **ReadView** | Borrowed `Workspace` + `CollabState` used to authorize/project a read after the server lock is released. | `src/server/authorization.rs` |
@@ -52,7 +52,7 @@ definition.
 | **Block index** | Derived `block_id -> page_id` map with a verified scan fallback. | `crates/ion-model/src/index.rs` |
 | **Fenwick height index** | Binary-indexed tree of block heights for logarithmic visible-window lookup. | `src/ui/render/content/heights.rs` |
 | **PageWindow** | Offset/limit slice of view or data-source rows materialized for one request. | `src/server/pagination.rs` |
-| **DeepWiki review** | External wiki reading used as an independent architectural cross-check; reconciled in `docs/wiki-findings.md`. | `docs/wiki-findings.md` |
+| **DeepWiki review** | External wiki reading used as an independent architectural cross-check; reconciled in `docs/research/wiki-findings.md`. | `docs/research/wiki-findings.md` |
 | **Readiness probe** | `GET /ready`; reports that the router is serving, distinct from the `/health` liveness probe. | `src/server/web/mod.rs` |
 | **Prometheus metrics** | `GET /metrics` text with up, uptime and API request count. | `src/server/web/mod.rs` |
 | **Docker secret** | `secrets/owner_password.txt`, mounted at `/run/secrets/owner_password` and read through `ION_OF_NOTES_OWNER_PASSWORD_FILE`. | `compose.yml`, `src/auth.rs` |
@@ -150,21 +150,21 @@ definition.
 
 | Term | Meaning | Where |
 | ---- | ------- | ----- |
-| **UI-observed** | Visible in the reference pictures or normal product behavior. | `docs/api-observations.md` |
-| **Inferred** | A reasonable server implication not confirmed by public docs. | `docs/api-observations.md` |
-| **Decided** | Our own contract (ADR-003); not a claim about the original. | `docs/api-observations.md` |
-| **Unknown** | Needs public documentation or a future authorized source. | `docs/api-observations.md` |
-| **HAR** | HTTP Archive; **not authorized** under the strict B1 scope. | `docs/clean-room.md` |
+| **UI-observed** | Visible in the reference pictures or normal product behavior. | `docs/research/api-observations.md` |
+| **Inferred** | A reasonable server implication not confirmed by public docs. | `docs/research/api-observations.md` |
+| **Decided** | Our own contract (ADR-003); not a claim about the original. | `docs/research/api-observations.md` |
+| **Unknown** | Needs public documentation or a future authorized source. | `docs/research/api-observations.md` |
+| **HAR** | HTTP Archive; **not authorized** under the strict B1 scope. | `docs/research/clean-room.md` |
 | **Interception proxy** | `mitmproxy` / Charles; only for traffic we control. | ADR-005 |
 | **Wireshark** | Packet analyzer; not the primary discovery tool. | ADR-005 |
-| **Stop condition** | A source or action that would cross the clean-room line; stop and ask. | `docs/clean-room.md` |
+| **Stop condition** | A source or action that would cross the clean-room line; stop and ask. | `docs/research/clean-room.md` |
 
 ## 8. Public API alignment (planned v2)
 
 | Term | Meaning | Where |
 | ---- | ------- | ----- |
-| **B4** | The public-documentation review phase; public developer docs are allowed. | `docs/clean-room.md` |
-| **Observed (public docs)** | A fact stated by a public Notion developer page. | `docs/api-observations.md` |
+| **B4** | The public-documentation review phase; public developer docs are allowed. | `docs/research/clean-room.md` |
+| **Observed (public docs)** | A fact stated by a public Notion developer page. | `docs/research/api-observations.md` |
 | **Ion-Of-Notes-Version** | Our own required version header for `/api/v2`; not `Notion-Version`. | spec-030 |
 | **ApiError** | Structured error object with `status`, `code`, `message`, `request_id`, `additional_data`. | spec-030 |
 | **Capability** | A connection right: content read/update/insert, comment read/insert, user-info level. | spec-030 |
@@ -219,7 +219,7 @@ definition.
 
 ## 9. Naming rules
 
-- Specs: `spec-NNN-kebab-case-title.md`, numbered sequentially.
+- Specs: `spec-NNNN-kebab-case-title.md`, numbered sequentially.
 - ADRs: `adr-NNN-kebab-case-title.md`, numbered sequentially.
 - Test files: named after the module they exercise.
 - Commands and DTOs: `PascalCase`; functions and fields: `snake_case`.

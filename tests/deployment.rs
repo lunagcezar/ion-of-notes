@@ -96,7 +96,7 @@ fn release_publishes_multi_arch_container_image_to_ghcr() {
     assert!(release.contains("linux/amd64,linux/arm64"));
     assert!(release.contains("provenance: true") || release.contains("provenance=true"));
     assert!(release.contains("sbom: true") || release.contains("sbom=true"));
-    let deployment = read("docs/deployment.md");
+    let deployment = read("docs/operations/deployment.md");
     assert!(deployment.contains("ghcr.io/"));
     let production = read(".env.prod.example");
     assert!(production.contains("ion-of-notes"));
@@ -171,7 +171,7 @@ fn multi_node_rehearsal_script_covers_the_operational_matrix() {
             "multi-node rehearsal is missing {required}"
         );
     }
-    let guide = read("docs/multi-node.md");
+    let guide = read("docs/operations/multi-node.md");
     assert!(guide.contains("scripts/smoke-multi-node.ps1"));
     assert!(guide.contains("2026-12-21"));
 }
@@ -229,7 +229,7 @@ fn rolling_migration_rehearsal_script_covers_mixed_versions() {
             "rolling migration rehearsal retains obsolete label {obsolete}"
         );
     }
-    let guide = read("docs/multi-node.md");
+    let guide = read("docs/operations/multi-node.md");
     assert!(guide.contains("scripts/smoke-rolling-migration.ps1"));
     assert!(guide.contains("cross-version"));
 }

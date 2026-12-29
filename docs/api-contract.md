@@ -8,7 +8,7 @@ This document is the reference for the **implemented** loopback API and the
 > WebSocket/CRDT, account/password lifecycle, webhooks, browser UI and the
 > Axum adapter are implemented. Optional PostgreSQL and Redis adapters exist
 > behind features. Older "decided, not built" wording below is historical; see
-> `docs/security-hardening.md`, `docs/authorization.md` and
+> `docs/security/security-hardening.md`, `docs/security/authorization.md` and
 > `docs/review-response.md` for current security and implementation status.
 
 - **Implemented:** the in-process `WorkspaceApi`, optional `--serve` HTTP
@@ -16,12 +16,12 @@ This document is the reference for the **implemented** loopback API and the
   authorization middleware, SQLite/PostgreSQL/Redis adapters, WebSocket/CRDT
   and optional email/browser-push delivery.
 - **Deployment scope:** the shipped server runs single-node. See the
-  [multi-node harness](multi-node.md) and [Android tablet runtime](android-release-readiness.md)
+  [multi-node harness](operations/multi-node.md) and [Android tablet runtime](operations/android-release-readiness.md)
   for separate verification limits. External message queues and private
   CA/mTLS webhook setup remain out of scope.
 
 Nothing here is a claim about the original product's private API. The
-clean-room inventory is `docs/api-observations.md`.
+clean-room inventory is `docs/research/api-observations.md`.
 
 ### Personal account settings (v2)
 
@@ -107,7 +107,7 @@ or, on failure:
 missing capability); v1 has no auth middleware and does not produce them. The
 v2 operational contract adds `409 conflict_error`, `429 rate_limited`,
 `503 service_unavailable` and `529 service_overload`; see §8.8,
-`docs/public-api-analysis.md` §3 and spec-037.
+`docs/research/public-api-analysis.md` §3 and spec-037.
 
 ## 3. Implemented routes
 
@@ -355,13 +355,13 @@ sequenceDiagram
 | --- | --- |
 | Pages, members, shares, history and search | In-process or Axum HTTP, with legacy `/api/...` and versioned `/api/v2/...` routes |
 | Authentication | Argon2id, bearer sessions and invite-first registration on authenticated servers |
-| Realtime | WebSocket change feed and Yrs page updates. See [cluster limits](multi-node.md). |
+| Realtime | WebSocket change feed and Yrs page updates. See [cluster limits](operations/multi-node.md). |
 | Storage | JSON for local workspaces, SQLite and optional PostgreSQL. Redis supports shared rate limits. |
 | Lists | V2 cursor pagination and resource-specific filters. Legacy snapshots remain available. |
 
 ## 8. Public API alignment (v2 foundation implemented)
 
-The B4 review of the public Notion API (`docs/public-api-analysis.md`,
+The B4 review of the public Notion API (`docs/research/public-api-analysis.md`,
 ADR-006) found patterns we should adopt without cloning the service. The
 **foundation** is implemented in `/api/v2` (spec-030); the current `/api/...`
 v1 routes stay stable.
@@ -744,7 +744,7 @@ resource (block, comment, database, data source, view) resolves its owning page
 and requires read or write access to it. `GET /api/v2/workspace`,
 `/api/v2/pages`, `/api/v2/search` and `/api/v2/sync` return principal-aware
 projections. Workspace-level databases are owner-only. See
-`docs/authorization.md`.
+`docs/security/authorization.md`.
 
 Moving a view to a data source or a database to a page requires write access to
 the **destination** page. File uploads carry `created_by` and an optional

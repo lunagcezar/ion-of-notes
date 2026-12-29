@@ -5,6 +5,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 `AGENTS.md`: spec → plan → tests (red) → code (green) → changelog → docs.
 
 ## [Unreleased]
+- Spec 0637. Adopt four-digit spec filenames, group documentation by topic and consolidate the R18 evidence in the review ledger.
 
 - Spec 636. Record the E2EE release boundary and require independent deployment evidence.
 - Spec 635. Exercise deployment images, SFTP transport and PostgreSQL restore with disposable resources.
@@ -1434,7 +1435,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ### Documentation - spec-154 DeepWiki review
 
-- Added `docs/wiki-findings.md` with the wiki page map, adopted findings, stale-claim reconciliation and open limitations.
+- Added `docs/research/wiki-findings.md` with the wiki page map, adopted findings, stale-claim reconciliation and open limitations.
 - Enriched the architecture ports/adapters table, composition root, refactoring status, performance tracing spans and glossary.
 - Corrected the normalized-SQLite, read-snapshot, WebSocket-ticket and account/browser claims.
 
@@ -1616,7 +1617,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Decomposed `render_sidebar` into a shell plus customize, default and bottom
   functions.
 - Documented the implemented refactors and the deferred server/client/UI work
-  in `docs/refactoring-roadmap.md`.
+  in `docs/engineering/refactoring-roadmap.md`.
 
 ### Changed - spec-073..077 review hardening
 
@@ -1631,9 +1632,9 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   DNS resolution guard.
 - Added principal-aware authorization: role capabilities, direct/general page
   share resolution, owner-only management routes and v1/v2 page checks.
-- Documented the response in `docs/security-hardening.md`,
-  `docs/authorization.md`, `docs/persistence-integrity.md`,
-  `docs/performance-roadmap.md` and `docs/review-response.md`; updated AGENTS,
+- Documented the response in `docs/security/security-hardening.md`,
+  `docs/security/authorization.md`, `docs/security/persistence-integrity.md`,
+  `docs/engineering/performance-roadmap.md` and `docs/review-response.md`; updated AGENTS,
   README and the docs index. Suite: 305 tests.
 
 ### Changed - spec-072 centralized UI metrics
@@ -1959,7 +1960,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   `no-new-privileges`, `init`, a 15-second stop grace period, a PID limit and
   rotated `json-file` logs.
 - Added `deploy/Caddyfile.example` for a TLS reverse proxy and
-  `docs/deployment.md` covering TLS, volume permissions, cold/hot backups,
+  `docs/operations/deployment.md` covering TLS, volume permissions, cold/hot backups,
   restore, secrets, upgrades, health/logs, troubleshooting, multi-arch builds
   and a security checklist.
 - Updated `README.md`, `AGENTS.md`, `docs/index.md`, architecture, testing,
@@ -2067,7 +2068,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   without `--server` errors.
 - The password is cleared after a successful connect.
 - Tests: remote login success/failure; the suite is 252 tests.
-- Added `docs/adr-014-server-login-settings-ui.md`.
+- Added `docs/adr/adr-014-server-login-settings-ui.md`.
 
 ### Added — spec-044 remote WebSocket client transport
 
@@ -2080,7 +2081,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Added `--server` and `--token`; remote mode requires both.
 - Remote changes and awareness use the same broadcast receiver as local mode.
 - Tests: 2 in `tests/remote.rs` plus CLI parsing; the suite is 251 tests.
-- Added `docs/adr-013-remote-websocket-client.md`.
+- Added `docs/adr/adr-013-remote-websocket-client.md`.
 
 ### Added — spec-043 client-side Yrs and awareness
 
@@ -2097,7 +2098,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Local CRDT edits mark committed block text so the REST debounce does not reset
   the server document.
 - Tests: 4 in `tests/ui_crdt.rs` plus a hub-awareness test; the suite is 248
-  tests. Added `docs/adr-012-client-yrs-and-awareness.md`.
+  tests. Added `docs/adr/adr-012-client-yrs-and-awareness.md`.
 
 ### Added — spec-042 Yrs CRDT text merge
 
@@ -2109,7 +2110,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   updates broadcast to subscribers.
 - REST writes reset the page CRDT document so structure stays REST-owned.
 - Added `tests/crdt.rs`: 3 tests for convergence, projection and WebSocket sync.
-- Added `docs/adr-011-yrs-crdt-merge.md`; the suite is 243 tests.
+- Added `docs/adr/adr-011-yrs-crdt-merge.md`; the suite is 243 tests.
 
 ### Added — spec-041 TLS webhooks and shared rate limits
 
@@ -2124,7 +2125,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   workspace budget across server instances using the same SQLite file.
 - Added `tests/shared_limits.rs` (2 tests) and an injected-sender webhook test;
   the suite is 240 tests.
-- Added `docs/adr-010-webhook-delivery-and-shared-limits.md`.
+- Added `docs/adr/adr-010-webhook-delivery-and-shared-limits.md`.
 
 ### Added — spec-040 real-time WebSocket change feed
 
@@ -2138,7 +2139,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Updated `RealtimeContract` with the socket URL, resume cursor, message names
   and staged CRDT note.
 - Added `tests/realtime.rs`: 6 tests; the suite is 237 tests.
-- Added `docs/adr-009-realtime-transport.md`.
+- Added `docs/adr/adr-009-realtime-transport.md`.
 - Full Yrs/Automerge merge remains staged.
 
 ### Added — spec-039 sessions, Argon2id and SQLite storage
@@ -2153,7 +2154,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   `GET /api/v2/auth/session`; sessions survive server restarts.
 - The owner account is seeded from `ION_OF_NOTES_OWNER_PASSWORD` (with a
   documented development default).
-- Added `docs/adr-008-sessions-and-sqlite.md`.
+- Added `docs/adr/adr-008-sessions-and-sqlite.md`.
 - Tests: 5 in `tests/auth.rs`, 3 in `tests/sqlite_store.rs` and one CLI test;
   the suite is 231 tests. Docs updated.
 
@@ -2169,7 +2170,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Added `tests/web.rs`: 9 contract tests for health, v1 pages, v2
   version/auth, request IDs, `Retry-After`, 501 KB validation, query strings,
   pagination, webhooks and structured 404s.
-- Added `docs/adr-007-production-web-server.md`.
+- Added `docs/adr/adr-007-production-web-server.md`.
 - B5 from spec-016 is complete; the suite is 221 tests. Docs updated.
 
 ### Changed — project rename to ion-of-notes
@@ -2337,18 +2338,18 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   property items, database, data source, property object, view, comments,
   attachments, display name, file object/upload, user, parent, emoji/icon,
   unfurl). No capture or private source was used.
-- Added `docs/public-api-analysis.md`: conventions, errors, pagination,
+- Added `docs/research/public-api-analysis.md`: conventions, errors, pagination,
   capabilities, blocks/rich text, pages/properties, data sources/views,
   comments/users/files, webhooks, limits, comparison, decisions and roadmap.
-- Added `docs/adr-006-public-api-alignment.md`: adopt compatible patterns
+- Added `docs/adr/adr-006-public-api-alignment.md`: adopt compatible patterns
   behind our own `/api/v2`; keep v1 stable; do not clone Notion.
 - Added specs 030–037: v2 foundation, pagination, rich text/blocks, page
   properties/data sources, views, comments/users/files, webhooks, limits.
-- Updated `docs/api-observations.md` with the **Observed (public docs)**
+- Updated `docs/research/api-observations.md` with the **Observed (public docs)**
   evidence level and the B4 summary; updated `docs/api-contract.md`,
   `docs/requirements.md`, `docs/data-model.md`, `docs/architecture.md`,
-  `docs/glossary.md`, `docs/testing.md`, `docs/clean-room.md`,
-  `docs/reverse-engineering-log.md`, `docs/index.md`, `docs/review-findings.md`,
+  `docs/glossary.md`, `docs/testing.md`, `docs/research/clean-room.md`,
+  `docs/research/reverse-engineering-log.md`, `docs/index.md`, `docs/review-findings.md`,
   `AGENTS.md` and `spec/README.md`.
 - No production code changed. Verification: 115 tests green, clippy and
   `cargo fmt --check` clean.
@@ -2364,7 +2365,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Added `docs/testing.md` (17 test crates, 115 tests, fakes, determinism,
   visual checks), `docs/glossary.md`, `docs/review-findings.md`,
   `docs/api-contract.md` (implemented loopback API vs decided `/api/v1`), and
-  `docs/clean-room.md` (allowed sources, evidence levels, B1–B8, stop
+  `docs/research/clean-room.md` (allowed sources, evidence levels, B1–B8, stop
   conditions).
 - Added `spec/README.md` (spec index, lifecycle, open work) and this spec.
 - Fixed documentation drift: NFR-10..15 moved to §2; FR-02/57/68/71 statuses
@@ -2390,7 +2391,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Added `ION_OF_NOTES_SHOW=onboarding|templates` previews.
 - Red: template catalog/page-builder and onboarding-purpose tests were written
   first.
-- Docs: added `spec/spec-027-onboarding-and-templates.md`; updated
+- Docs: added `spec/spec-0027-onboarding-and-templates.md`; updated
   requirements, data model, README and `AGENTS.md`.
 
 ### Changed — spec-028-i18n-coverage
@@ -2403,7 +2404,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Count-bearing status messages use `%{count}` placeholders.
 - Added `tests/i18n.rs`: key completeness across locales, locale switching and
   unknown-locale fallback to English.
-- Docs: added `spec/spec-028-i18n-coverage.md`; updated requirements and
+- Docs: added `spec/spec-0028-i18n-coverage.md`; updated requirements and
   `AGENTS.md`.
 
 ### Added — spec-026-page-actions-and-comments
@@ -2419,7 +2420,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Added `ION_OF_NOTES_SHOW=discussions` for the TOC/comments preview.
 - Red: page flags/comments round-trip, heading filtering, archived
   favorites/search and Library archive tests were written first.
-- Docs: added `spec/spec-026-page-actions-and-comments.md`; updated
+- Docs: added `spec/spec-0026-page-actions-and-comments.md`; updated
   requirements, data model, README and `AGENTS.md`.
 
 ### Added — spec-025-settings-pages
@@ -2440,7 +2441,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   previews.
 - Red: `WorkspaceSettings` round-trip and settings-diff tests were written
   first.
-- Docs: added `spec/spec-025-settings-pages.md`; updated requirements, data
+- Docs: added `spec/spec-0025-settings-pages.md`; updated requirements, data
   model, README and `AGENTS.md`.
 
 ### Changed — spec-024-library-views
@@ -2456,7 +2457,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - `OpenLibrary` refreshes shares/members; `ION_OF_NOTES_SHOW=library` populates
   the preview.
 - Added pure `ui/library_filter.rs` and its tests.
-- Docs: added `spec/spec-024-library-views.md`; updated requirements, README
+- Docs: added `spec/spec-0024-library-views.md`; updated requirements, README
   and `AGENTS.md`.
 
 ### Added — spec-023-add-members-sharing-dialog
@@ -2472,7 +2473,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Added `ION_OF_NOTES_SHOW=share` population for screenshot previews.
 - Red: new invite-helper tests in `tests/ui.rs` and the general-access test in
   `tests/collab.rs` were written first and observed failing.
-- Docs: added `spec/spec-023-add-members-sharing-dialog.md`; updated
+- Docs: added `spec/spec-0023-add-members-sharing-dialog.md`; updated
   requirements, README and `AGENTS.md`.
 
 ### Changed — spec-022-workspace-index-and-version-retention
@@ -2488,7 +2489,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   oldest snapshots for the same page and leaves other pages untouched.
 - Red: new index tests in `tests/model.rs` and the retention test in
   `tests/collab.rs` were written first and observed failing.
-- Docs: added `spec/spec-022-workspace-index-and-version-retention.md`; updated
+- Docs: added `spec/spec-0022-workspace-index-and-version-retention.md`; updated
   requirements, data model, README and `AGENTS.md`.
 
 ### Changed — spec-021-quality-and-concurrency-baseline
@@ -2507,7 +2508,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   separately.
 - Added `.github/workflows/ci.yml` for Windows: formatting, clippy, tests and a
   release build.
-- Docs: added `spec/spec-021-quality-and-concurrency-baseline.md`; updated
+- Docs: added `spec/spec-0021-quality-and-concurrency-baseline.md`; updated
   requirements and `AGENTS.md`.
 
 ### Changed — spec-020-per-page-writes-and-debounce
@@ -2525,7 +2526,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   `on_exit` also flushes when the OS closes the window.
 - Red: new `tests/model.rs` diff tests and `tests/ui.rs` planning/debounce/
   execute-plan tests were written first and observed failing.
-- Docs: added `spec/spec-020-per-page-writes-and-debounce.md`; updated
+- Docs: added `spec/spec-0020-per-page-writes-and-debounce.md`; updated
   requirements, README and `AGENTS.md`.
 
 ### Added — spec-019-collaboration-persistence
@@ -2546,7 +2547,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Red: six tests in `tests/collab_store.rs` were written first and observed
   failing (missing `CollabStore`, `JsonCollabStore`, `NoCollabStore`,
   `save_collab`, `load_collab`, `load_collab_or_seed`, `with_paths`).
-- Docs: added `spec/spec-019-collaboration-persistence.md`; updated
+- Docs: added `spec/spec-0019-collaboration-persistence.md`; updated
   requirements, data model, README and `AGENTS.md`.
 
 ### Changed — spec-018-domain-and-infrastructure-modularization
@@ -2565,7 +2566,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - `AGENTS.md` and `README.md` document the new tree.
 - `cargo build`, `cargo test --all-targets` (85 tests), clippy, rustfmt and the
   default screenshot are unchanged and green.
-- Added `spec/spec-018-domain-and-infrastructure-modularization.md`.
+- Added `spec/spec-0018-domain-and-infrastructure-modularization.md`.
 
 ### Changed — spec-017-ui-modularization
 
@@ -2584,23 +2585,23 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - `ui.rs` stays the facade; `AGENTS.md` and `README.md` document the new tree.
 - `cargo build`, `cargo test --all-targets` (85 tests), clippy and the default
   screenshot are unchanged and green.
-- Added `spec/spec-017-ui-modularization.md`.
+- Added `spec/spec-0017-ui-modularization.md`.
 
 ### Planned — spec-016-architecture-follow-up-and-observation
 
-- Added `spec/spec-016-architecture-follow-up-and-observation.md`: phased
+- Added `spec/spec-0016-architecture-follow-up-and-observation.md`: phased
   follow-up work for collaboration persistence, per-page writes and debounce,
   a workspace index, version retention, the `ui/app.rs` split, localization
   coverage, explicit client encode errors, a concurrent loopback listener,
   settings row filtering, and a `cargo fmt --check` baseline.
-- Added `docs/adr-005-clean-room-server-observation.md`: public documentation,
+- Added `docs/adr/adr-005-clean-room-server-observation.md`: public documentation,
   own-account HAR captures, exports and a derived mock contract are the primary
   discovery sources; Wireshark/mitmproxy are only for traffic we control, with
   redaction and a clean-room log. This is a plan, not an implementation yet.
 - **B1/B2 done under the strict scope:** the person chose **public behavior
-  only** (no HAR/proxy/Wireshark). `docs/api-observations.md` now holds the
+  only** (no HAR/proxy/Wireshark). `docs/research/api-observations.md` now holds the
   first inventory, marked UI-observed / inferred / decided / unknown, and
-  `docs/reverse-engineering-log.md` records the decision. B3 is intentionally
+  `docs/research/reverse-engineering-log.md` records the decision. B3 is intentionally
   blocked unless the scope changes.
 - **Visual reference inventory:** reviewed the 72 pictures in `screenshots/`
   (a later UI build) and recorded their surfaces in
@@ -2636,8 +2637,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Red: new tests in `tests/ui.rs` (settings matcher, search cache),
   `tests/client.rs` (version order), `tests/store.rs` (atomic save) and
   `tests/store_port.rs` (failing store → 500) were written first.
-- Docs: added `spec/spec-015-hardening-and-performance.md`, updated
-  `docs/requirements.md`, `docs/unknowns.md`, `README.md` and the module tree
+- Docs: added `spec/spec-0015-hardening-and-performance.md`, updated
+  `docs/requirements.md`, `docs/research/unknowns.md`, `README.md` and the module tree
   in `AGENTS.md`.
 
 ### Added — spec-014-bug-fixes-and-improvements
@@ -2652,7 +2653,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - **Internationalization:** Added `rust-i18n` with `en`, `pt-BR`, and `eo` locale files and an `i18n` module; locale can be changed from Preferences.
 - **Page state:** `Page` gained `locked` and `available_offline` fields (serde defaults) reflected in UI toggles and persisted.
 - **Version history (server):** Added `PageVersion` snapshots in `CollabState`, `/api/pages/{id}/versions`, and snapshot recording on page create/update and workspace replace.
-- **Docs:** Added `spec/spec-014-bug-fixes-and-improvements.md`.
+- **Docs:** Added `spec/spec-0014-bug-fixes-and-improvements.md`.
 
 ### Added — spec-001-project-foundation
 
@@ -2724,7 +2725,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   "Plans & access" section in Settings listing every feature with its `Free`
   tier. Added `LICENSE` and `license = "MIT"` to `Cargo.toml`.
 - With 29 dark-theme reference pictures now available, the window defaults to
-  the dark theme (light is still a toggle); `docs/unknowns.md` U-01 resolved.
+  the dark theme (light is still a toggle); `docs/research/unknowns.md` U-01 resolved.
 
 ### Changed — spec-008-modular-architecture
 
@@ -2747,7 +2748,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   green: the port, adapters, and server change were implemented.
 - Researched Rust Book ch. 11/12 and Rust API Guidelines; recorded the
   architectural patterns in `AGENTS.md` and the evaluation of the suggested
-  library list in `docs/adr-001-stack-evaluation.md` (agree: Rust, Serde;
+  library list in `docs/adr/adr-001-stack-evaluation.md` (agree: Rust, Serde;
   defer: Axum, PostgreSQL, SQLx, WebSocket, Yrs behind the trait seams;
   decline: Slint, Tauri, OAuth2 for this scope). No new dependencies.
 - `cargo build` and `cargo test` are clean and green; a fresh `--screenshot`
@@ -2786,7 +2787,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   demo page). Green: `palette.rs`, `icons.rs`, `app.rs`, `render.rs`,
   `dialogs.rs`, `model.rs` and `main.rs` were implemented.
 - Updated `docs/requirements.md` (FR-37..FR-42, NFR-03),
-  `docs/unknowns.md`, `AGENTS.md` and `README.md`.
+  `docs/research/unknowns.md`, `AGENTS.md` and `README.md`.
 
 ### Changed — spec-010-architecture-guidelines
 
@@ -2810,8 +2811,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Red: two tests in `tests/app.rs` were written first and observed failing
   (unresolved `ion_of_notes::app`); green: the composition root and its wiring
   were implemented. `cargo build` and `cargo test` are clean and green.
-- Recorded the decision in `docs/adr-002-architecture-guidelines.md` and this
-  session in `spec/spec-010-architecture-guidelines.md`.
+- Recorded the decision in `docs/adr/adr-002-architecture-guidelines.md` and this
+  session in `spec/spec-0010-architecture-guidelines.md`.
 - Pure refactor: no behavior, API, or visual change; a fresh `--screenshot`
   was compared with all 29 reference pictures.
 
@@ -2824,11 +2825,11 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   "Plans & access" feature-tier list. The sidebar card is now "Invite members"
   and Settings has a neutral "Workspace & sync" section; the demo callout
   describes the self-hosted, syncing, collaborative server.
-- **Decided the API** in `docs/adr-003-self-hosted-collaborative-api.md`:
+- **Decided the API** in `docs/adr/adr-003-self-hosted-collaborative-api.md`:
   REST/JSON (`/api/v1`, accounts/sessions, envelopes) plus a WebSocket CRDT
   real-time channel, a versioned sync log, sharing/permissions DTOs, and the
   Notion-style export tree. `docs/adr-001-*` is annotated as superseded by this
-  decision; `docs/unknowns.md` U-03/U-07 resolved.
+  decision; `docs/research/unknowns.md` U-03/U-07 resolved.
 - Red: ten tests in `tests/collab.rs` were written first and observed failing;
   green: a new `src/collab.rs` domain module (members/roles, shares/access,
   sync `Change`/`SyncBatch`, `RealtimeContract`, `ExportFile`, `CollabState`),
@@ -2844,7 +2845,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   folder with `People.md`, `People_all.csv` and one membership file per person.
 - Updated `AGENTS.md` (overview, module tree, API contract table, references),
   `README.md`, `LICENSE`, `docs/requirements.md` (FR-34..FR-36, FR-43,
-  NFR-04, out-of-scope notes), `docs/data-model.md`, `docs/unknowns.md`.
+  NFR-04, out-of-scope notes), `docs/data-model.md`, `docs/research/unknowns.md`.
   Emphasized DRY / Clean Code / SOLID / modularization.
 - `cargo build` clean, `cargo test` green; a fresh `--screenshot` was compared
   with all 29 reference pictures.
@@ -2855,7 +2856,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   Ollama, remove the duplicated native window frame, fix the misplaced `×`,
   implement the app-menu + help-site keyboard shortcuts, and give the tab-strip
   `+` the behaviour shown in the two attachments. Scope, evidence and
-  Given/When/Then criteria are in `spec/spec-012-interaction-polish.md`.
+  Given/When/Then criteria are in `spec/spec-0012-interaction-polish.md`.
 - **Frameless window:** `main.rs` now builds the viewport with
   `.with_decorations(false)`; the Rust-drawn tab strip is the only frame and
   starts a window drag (`ViewportCommand::StartDrag`) when dragged.
@@ -2894,7 +2895,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ### Added — spec-013-interaction-polish-and-modularity
 
-- **Architecture answer** (`docs/adr-004-modularization-decision.md` and
+- **Architecture answer** (`docs/adr/adr-004-modularization-decision.md` and
   `AGENTS.md`): the `tcg-matchmaker` worker tree is feature-first
   modularization (vertical slices), not DDD. The decision stays the pragmatic
   Modular Monolith of ADR-002: split a file when it holds more than one
@@ -2946,7 +2947,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 - Visual design now follows the 29 reference pictures (dark theme, tab strip,
   sidebar, centered page column, and the Library / Share / Inbox / Settings
-  opened states); see `docs/unknowns.md`.
+  opened states); see `docs/research/unknowns.md`.
 - No code, assets, or text were taken from the original program (clean room).
 - 78 tests pass (all in `tests/`, plus one end-to-end scenario); the red step
   for each spec was observed before implementation. `cargo build` and

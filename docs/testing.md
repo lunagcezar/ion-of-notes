@@ -261,7 +261,7 @@ show `127.0.0.1:8787:8787`, `read_only: true`, `cap_drop: [ALL]`,
 `no-new-privileges` and the `owner_password` secret in `docker compose config`.
 For the production manifest, `compose.prod.yml` must show Caddy on 80/443 and
 no host port on the app; the `--profile backup` config must include the backup
-service. See `docs/deployment.md` for backups, TLS and upgrade checks.
+service. See `docs/operations/deployment.md` for backups, TLS and upgrade checks.
 
 ### 3.3 Supply-chain checks
 

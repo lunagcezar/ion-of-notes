@@ -628,7 +628,8 @@ fn bundle_publication_syncs_files_before_writing_the_completion_marker() {
 #[test]
 fn bundle_authenticity_is_documented_as_integrity_only() {
     let docs = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/persistence-integrity.md"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("docs/security/persistence-integrity.md"),
     )
     .unwrap();
     let lower = docs.to_lowercase();

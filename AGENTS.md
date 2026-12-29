@@ -16,7 +16,7 @@ The system has two sides, as requested:
   All state lives on the server; the client never mutates server state directly.
   The decided target is a **self-hosted** server with **accounts, document
   synchronization, sharing and real-time editing**; v1 keeps the same contract
-  in-process behind the seam (see `docs/adr-003-self-hosted-collaborative-api.md`).
+  in-process behind the seam (see `docs/adr/adr-003-self-hosted-collaborative-api.md`).
 
 All human-readable documentation and all source code are written in **English**.
 The working name of the application is **ion-of-notes**.
@@ -28,7 +28,7 @@ or plan/feature-tier list. Because the product is now a self-hosted
 client/server system **with accounts**, the earlier "no accounts" framing
 (`spec-007`) is retired. The person also repeatedly emphasizes **DRY, Clean
 Code, SOLID and modularization**: the standing guidelines are collected below
-and in `docs/adr-002-architecture-guidelines.md`.
+and in `docs/adr/adr-002-architecture-guidelines.md`.
 
 ## Tech Stack
 
@@ -63,7 +63,7 @@ optional Resend or authenticated SMTP delivery and account links (specs 347–34
 
 ### Current deployment and review boundaries
 
-- Use [the deployment guide](docs/deployment.md) for single-node operation.
+- Use [the deployment guide](docs/operations/deployment.md) for single-node operation.
   The cluster harness exercises ADR-023, ADR-024 and ADR-025 with shared adapters.
   Read the [current open findings](docs/review-response.md#current-open-findings) before
   changing replay, membership or webhook retry behavior.
@@ -75,6 +75,17 @@ optional Resend or authenticated SMTP delivery and account links (specs 347–34
   [study guide](docs/technical-study-guide.md) when teaching examples change.
 - Keep dated decisions and historical verification results in context.
   Use [the documentation index](docs/index.md) for current status.
+
+## Documentation layout
+
+Use [the documentation index](docs/index.md) to locate the core contracts,
+review records and topic guides. Store decisions in [docs/adr](docs/adr/),
+operational guides in [docs/operations](docs/operations/), security guides in
+[docs/security](docs/security/), research in [docs/research](docs/research/)
+and engineering roadmaps in [docs/engineering](docs/engineering/).
+Record findings in [review-findings.md](docs/review-findings.md) and their
+dispositions, verification and release evidence in
+[review-response.md](docs/review-response.md).
 
 ## Project Skills
 
@@ -147,7 +158,7 @@ Every feature starts with a spec. The order of work is:
 1. `AGENTS.md` — architecture, technologies, conventions (this file).
 2. `docs/requirements.md` — functional and non-functional requirements.
 3. `docs/data-model.md` — entities and relationships.
-4. `spec/spec-NNN-purpose.md` — one numbered spec per feature, with:
+4. `spec/spec-NNNN-purpose.md` — one numbered spec per feature, with:
    - purpose and scope,
    - evidence used (what the reference pictures show),
    - acceptance criteria in **Given / When / Then** form,
@@ -158,7 +169,7 @@ Every feature starts with a spec. The order of work is:
 7. `AGENTS.md` and `docs/requirements.md` — revisited whenever the foundations
    change.
 
-Specs live in `spec/` and are numbered sequentially (`001`, `002`, ... `009`).
+Specs live in `spec/` and are numbered sequentially with four digits (`0001`, `0002`, … `1000`).
 One spec bounds one implementation cycle. A batch runs successive cycles
 within the same request. Reference example for this workflow: `tcg-matchmaker`.
 Reference pictures are supplied with the task prompt. Review the supplied
@@ -599,9 +610,9 @@ Error Handling" (`main.rs` wiring, `lib.rs` logic, one task per function); the
 [Rust API Guidelines](https://github.com/rust-lang/api-guidelines) (traits for
 flexibility, small documented public interfaces, future-proofing); and the
 2026-11-05 architecture review (recorded in
-`docs/adr-002-architecture-guidelines.md` and
-`spec/spec-010-architecture-guidelines.md`). The evaluation of a suggested
-external library list is in `docs/adr-001-stack-evaluation.md`.
+`docs/adr/adr-002-architecture-guidelines.md` and
+`spec/spec-0010-architecture-guidelines.md`). The evaluation of a suggested
+external library list is in `docs/adr/adr-001-stack-evaluation.md`.
 
 ### Improved architecture guidelines (review, 2026-11-05)
 
@@ -799,7 +810,7 @@ The `tcg-matchmaker` worker tree (`auth/`, `events/`, `stores/`, … each with
 (vertical slices), not DDD: there is no `domain/`, no aggregates and no
 bounded-context language. It is a good *code-modularization* alternative for a
 many-feature backend and is kept as the growth path. Full decision, all
-alternatives and references: `docs/adr-004-modularization-decision.md`.
+alternatives and references: `docs/adr/adr-004-modularization-decision.md`.
 
 - **Do not adopt DDD as a file-splitting strategy.** DDD is chosen by domain
   complexity (real invariants, several bounded contexts), not by file length;
@@ -848,8 +859,8 @@ enveloped as `{ "data": ..., "error": null | "message" }`. Status codes follow
 standard REST (`200`, `201`, `400`, `404`, `500` on a storage failure). The
 loopback server exposes these unversioned routes today; the full production
 contract (`/api/v1`, sessions, `WS /ws/workspace/{id}`) is **decided** in
-`docs/adr-003-self-hosted-collaborative-api.md` and scoped by
-`spec/spec-011-collaborative-server.md`. The DTOs live in `src/collab.rs`.
+`docs/adr/adr-003-self-hosted-collaborative-api.md` and scoped by
+`spec/spec-0011-collaborative-server.md`. The DTOs live in `src/collab.rs`.
 The complete implemented-vs-decided reference is `docs/api-contract.md`.
 
 **Public API alignment (B4, 2026-11-08):** the public Notion developer docs were
@@ -866,7 +877,7 @@ delivery and the operational rate/size/block contract with retry guidance. A
 comment's resolve/read/mute/reaction/edit state uses
 `PATCH /api/v2/comments/{id}/state`, and the reaction owner is always the
 authenticated connection (spec-182). v1 routes stay stable. Full analysis:
-`docs/public-api-analysis.md`.
+`docs/research/public-api-analysis.md`.
 
 ## Code Conventions
 
@@ -932,10 +943,10 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
   `server::authorization`; global reads return a principal-aware projection.
   New page-scoped routes must call `can_read_page` / `can_write_page`, and new
   nested resources must use the `page_for_*` helpers. See
-  `docs/authorization.md`.
+  `docs/security/authorization.md`.
 - **Persistence:** mutations commit workspace and collaboration state through
   `SnapshotStore` when available; SQLite uses one transaction and a failed
-  write reloads the durable state. See `docs/persistence-integrity.md`.
+  write reloads the durable state. See `docs/security/persistence-integrity.md`.
 - **Dependency advisory exceptions:** `.cargo/audit.toml` temporarily ignores
   informational unmaintained advisories tracked upstream:
   `RUSTSEC-2026-0215` (`smallstr`, pulled by Yrs; issue
@@ -945,7 +956,7 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
   <https://github.com/AccessKit/accesskit/issues/881>, also ignored upstream
   in PR 834). Remove each entry when its upstream dependency migrates.
 - **Webhooks:** reject private/loopback/link-local HTTPS targets and resolve
-  the destination before delivery. See `docs/security-hardening.md`.
+  the destination before delivery. See `docs/security/security-hardening.md`.
 - **Review response:** `docs/review-response.md` maps every review finding
   (including the 2026-11-24 Kimi/ChatGPT convergence) to its spec, status and
   evidence. Update it when a finding is fixed or explicitly deferred.
@@ -953,7 +964,7 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
   block-limit, owner-only and page-scoped policy. Shared CRDT text logic lives
   in `crate::crdt_text`; do not add a third copy. Refactor one resource family
   at a time and keep the behavior-preserving test gate green. See
-  `docs/refactoring-roadmap.md`.
+  `docs/engineering/refactoring-roadmap.md`.
 
 ## Graphify MCP
 
@@ -983,7 +994,7 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
   - `/reload` if the server does not appear
   - `https://app.graphify.com` to monitor indexing
 - Do not run `opencode mcp auth` from the shell; the interactive flow must be completed through the `/mcps` interface.
-- Operational documentation: `README.md` and `docs/graphify.md`.
+- Operational documentation: `README.md` and `docs/engineering/graphify.md`.
 
 ## Serena MCP
 
@@ -1081,30 +1092,30 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
 - UI layout, alignment, spacing or design-token change → update
   `docs/ui-guidelines.md` and the relevant spec.
 - Authentication, authorization, persistence-integrity or webhook-egress change
-  → update `docs/security-hardening.md`, `docs/authorization.md`,
-  `docs/persistence-integrity.md` or `docs/review-response.md` as applicable.
-- Performance/scale proposal → update `docs/performance-roadmap.md` with the
+  → update `docs/security/security-hardening.md`, `docs/security/authorization.md`,
+  `docs/security/persistence-integrity.md` or `docs/review-response.md` as applicable.
+- Performance/scale proposal → update `docs/engineering/performance-roadmap.md` with the
   measurement plan.
 - Refactoring or module-boundary change → update
-  `docs/refactoring-roadmap.md` and `docs/architecture.md`.
+  `docs/engineering/refactoring-roadmap.md` and `docs/architecture.md`.
 - New term → update `docs/glossary.md`.
 - Each implemented spec → add a `CHANGELOG.md` entry and update
   `spec/README.md`.
 - Foundation change → update `AGENTS.md`.
 - Architecture review / improved guidelines → **always add the improved
   project guidelines in `AGENTS.md`** (this file) and record the decision as
-  an ADR under `docs/adr-NNN-*.md`.
-- Stack/library decision → add an ADR under `docs/adr-NNN-*.md`.
-- Clean-room observation → update `docs/api-observations.md` and append a dated
-  entry to `docs/reverse-engineering-log.md`; never add a capture under the
+  an ADR under `docs/adr/adr-NNN-*.md`.
+- Stack/library decision → add an ADR under `docs/adr/adr-NNN-*.md`.
+- Clean-room observation → update `docs/research/api-observations.md` and append a dated
+  entry to `docs/research/reverse-engineering-log.md`; never add a capture under the
   current B1 scope.
-- Public API review → update `docs/public-api-analysis.md`,
-  `docs/api-observations.md` (mark **Observed (public docs)**), the relevant
+- Public API review → update `docs/research/public-api-analysis.md`,
+  `docs/research/api-observations.md` (mark **Observed (public docs)**), the relevant
   ADR, and the specs; do not claim wire compatibility with Notion.
-- External wiki (DeepWiki) review → update `docs/wiki-findings.md` with the
+- External wiki (DeepWiki) review → update `docs/research/wiki-findings.md` with the
   source URL, base commit/date, adopted findings, stale claims and remaining
   limitations; move adopted material into the owning document.
-- Keep `docs/unknowns.md` in sync with open questions about the reconstruction.
+- Keep `docs/research/unknowns.md` in sync with open questions about the reconstruction.
 - Keep `docs/review-findings.md` current when a review finds drift; resolve it
   in a spec rather than silently editing history.
 - Retired or historical specs keep a dated status note; do not rewrite them as
@@ -1117,31 +1128,31 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
 - UI layout, alignment and design constants: `docs/ui-guidelines.md`
   (constants use `SCREAMING_SNAKE_CASE` per the Rust API Guidelines / RFC 430).
 - Security hardening, authorization, persistence integrity and the 2026-11-12
-  review response: `docs/security-hardening.md`, `docs/authorization.md`,
-  `docs/persistence-integrity.md`, `docs/review-response.md`.
-- General refactoring roadmap: `docs/refactoring-roadmap.md`.
+  review response: `docs/security/security-hardening.md`, `docs/security/authorization.md`,
+  `docs/security/persistence-integrity.md`, `docs/review-response.md`.
+- General refactoring roadmap: `docs/engineering/refactoring-roadmap.md`.
 - The Rust Programming Language, ch. 7 "Managing Growing Projects with
   Packages, Crates, and Modules":
   https://doc.rust-lang.org/book/ch07-00-managing-growing-projects-with-packages-crates-and-modules.html
 - 2026-11-05 architecture review (Modular Monolith + Clean Architecture +
   selective DDD, feature-based growth path, visibility rules, bootstrap layer):
-  recorded in `docs/adr-002-architecture-guidelines.md` and
-  `spec/spec-010-architecture-guidelines.md`.
+  recorded in `docs/adr/adr-002-architecture-guidelines.md` and
+  `spec/spec-0010-architecture-guidelines.md`.
 - 2026-11-06 modularization decision (the `tcg-matchmaker` worker tree is
   feature-first, not DDD; split by responsibility, not line count; Rust Book
-  ch. 7 / ch. 14, Rust API Guidelines): `docs/adr-004-modularization-decision.md`
-  and `spec/spec-013-interaction-polish-and-modularity.md`.
+  ch. 7 / ch. 14, Rust API Guidelines): `docs/adr/adr-004-modularization-decision.md`
+  and `spec/spec-0013-interaction-polish-and-modularity.md`.
 - 2026-11-07 clean-room server observation (public docs + own-account HAR +
   mock contract; Wireshark only for traffic we control; redaction and a
-  clean-room log): `docs/adr-005-clean-room-server-observation.md` and
-  `spec/spec-016-architecture-follow-up-and-observation.md`.
+  clean-room log): `docs/adr/adr-005-clean-room-server-observation.md` and
+  `spec/spec-0016-architecture-follow-up-and-observation.md`.
 - Spec Driven Development: https://www.ibm.com/think/topics/spec-driven-development
 - Self-hosted collaborative API decision (accounts, sync, sharing, real-time,
-  and the workspace export tree): `docs/adr-003-self-hosted-collaborative-api.md`
-  and `spec/spec-011-collaborative-server.md`.
+  and the workspace export tree): `docs/adr/adr-003-self-hosted-collaborative-api.md`
+  and `spec/spec-0011-collaborative-server.md`.
 - Keyboard shortcuts: the application menu shown in the supplied reference
   pictures and <https://www.notion.com/help/keyboard-shortcuts> (implemented in
-  `shortcuts.rs`, `spec/spec-012-interaction-polish.md`).
+  `shortcuts.rs`, `spec/spec-0012-interaction-polish.md`).
 - AI assistant transport: Ollama — the `ollama` CLI in `PATH` or the service at
   a network `host:port` (`OLLAMA_HOST`, default `127.0.0.1:11434`). See
   `src/ollama.rs` and the Settings → AI assistant page.
@@ -1151,13 +1162,13 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
   deliberately not implemented.
 - Documentation hub, architecture, deployment, testing, glossary, review
   findings, API contract and clean-room guide: `docs/index.md`,
-  `docs/architecture.md`, `docs/deployment.md`, `docs/testing.md`,
+  `docs/architecture.md`, `docs/operations/deployment.md`, `docs/testing.md`,
   `docs/glossary.md`, `docs/review-findings.md`, `docs/api-contract.md`,
-  `docs/clean-room.md` (spec-029, spec-051).
-- Clean-room evidence levels and phases: `docs/api-observations.md`,
-  `docs/reverse-engineering-log.md`, `docs/unknowns.md`.
-- Public Notion API alignment (B4): `docs/public-api-analysis.md`,
-  `docs/adr-006-public-api-alignment.md`, and specs 030–038. The public
+  `docs/research/clean-room.md` (spec-029, spec-051).
+- Clean-room evidence levels and phases: `docs/research/api-observations.md`,
+  `docs/research/reverse-engineering-log.md`, `docs/research/unknowns.md`.
+- Public Notion API alignment (B4): `docs/research/public-api-analysis.md`,
+  `docs/adr/adr-006-public-api-alignment.md`, and specs 030–038. The public
   developer docs are allowed evidence; captures are not.
 - Public API reference: <https://developers.notion.com/reference/intro>,
   <https://developers.notion.com/reference/pagination>,
@@ -1260,4 +1271,4 @@ source-of-truth rules. `spec/README.md` owns the spec index and status.
 
 - Test snapshot round trips after reopening, including repeated revision keys.
   Distinguish identical retries from conflicting content. Exercise concurrent
-  reads across normalized tables. See the proposal in docs/adr-019-history-consistency.md.
+  reads across normalized tables. See the proposal in docs/adr/adr-019-history-consistency.md.

@@ -523,7 +523,7 @@ for rendering and visual comparison with the evidence inventory.
 
 ## 7. Related documents
 
-- `spec/spec-072-centralized-ui-metrics.md` - the spec that introduced the
+- `spec/spec-0072-centralized-ui-metrics.md` - the spec that introduced the
   constants module.
 - `docs/architecture.md` - where `ui/constants.rs` sits in the module tree.
 - `docs/requirements.md` - NFR-06 (colors, fonts and layout metrics).

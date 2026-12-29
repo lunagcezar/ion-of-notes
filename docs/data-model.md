@@ -3,7 +3,7 @@
 The JSON adapter separates workspace data (`workspace.json`) from collaboration
 state (`collab.json`, spec-019). SQLite and optional PostgreSQL use their own
 storage layouts. Upload metadata can reference external file bodies. For
-SQLite recovery use a [workspace bundle](persistence-integrity.md).
+SQLite recovery use a [workspace bundle](security/persistence-integrity.md).
 The domain has no egui dependency.
 
 The stored page is a projection of collaborative edits. Its visible text does
@@ -331,7 +331,7 @@ flowchart TD
 
 ## Target data model (v2, implemented)
 
-The B4 public API review (`docs/public-api-analysis.md`, ADR-006) adds a richer
+The B4 public API review (`docs/research/public-api-analysis.md`, ADR-006) adds a richer
 target model. It is scheduled across specs 030–039; the v1 entities above
 remain the compatibility projection. The rich text/block side (spec-032),
 properties/data sources (spec-033), views (spec-034), comments/users/files

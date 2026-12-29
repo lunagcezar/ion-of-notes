@@ -17,18 +17,18 @@ toolchain, release evidence and spec history stay here.
 | New contributor | `README.md` → `docs/architecture.md` → `docs/contributor-guide.md` → `docs/testing.md` → `docs/glossary.md` |
 | Studying the codebase | `README.md` → `docs/technical-study-guide.md` → `docs/architecture.md` → the linked tests and specs |
 | Agent starting a task | `AGENTS.md` → `spec/README.md` → `docs/backlog.md` → `docs/architecture.md` → the relevant spec → [current open findings](review-response.md#current-open-findings) |
-| Working on the server/API | `docs/api-contract.md` → `docs/security-hardening.md` → `docs/authorization.md` → `docs/public-api-analysis.md` → `docs/api-observations.md` → `docs/clean-room.md` → ADR-003/ADR-006/ADR-007/ADR-008/ADR-009/ADR-010/ADR-011/ADR-012/ADR-013/ADR-014/ADR-015/ADR-016 |
-| Reviewing a security finding | `docs/review-response.md` → `docs/security-hardening.md` → `docs/authorization.md` → the relevant spec |
-| Deploying the server | `docs/deployment.md` → `compose.yml` → `Dockerfile` → `spec-050`/`spec-051` |
-| Reviewing quality | [Current open findings](review-response.md#current-open-findings) → `docs/review-findings.md` → `docs/wiki-findings.md` → `docs/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
+| Working on the server/API | `docs/api-contract.md` → `docs/security/security-hardening.md` → `docs/security/authorization.md` → `docs/research/public-api-analysis.md` → `docs/research/api-observations.md` → `docs/research/clean-room.md` → ADR-003/ADR-006/ADR-007/ADR-008/ADR-009/ADR-010/ADR-011/ADR-012/ADR-013/ADR-014/ADR-015/ADR-016 |
+| Reviewing a security finding | `docs/review-response.md` → `docs/security/security-hardening.md` → `docs/security/authorization.md` → the relevant spec |
+| Deploying the server | `docs/operations/deployment.md` → `compose.yml` → `Dockerfile` → `spec-050`/`spec-051` |
+| Reviewing quality | [Current open findings](review-response.md#current-open-findings) → `docs/review-findings.md` → `docs/research/wiki-findings.md` → `docs/engineering/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
 | Working on visuals | `docs/ui-guidelines.md` → the relevant spec; review the pictures supplied with the task prompt |
 
 ## Current status (2026-12-27)
 
-- **Specs:** `spec-001` .. `spec-636` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-0001` .. `spec-0637` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
-  Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
+  Spec 461 implements [ADR-025](adr/adr-025-authoritative-collaborative-generations.md)
   with authoritative persisted cluster CRDT generations and missing-origin
   replay convergence regressions. Spec 462 reports webhook retry persistence
   outcomes explicitly and reconciles uncertain commit acknowledgments. Spec 463
@@ -160,13 +160,13 @@ toolchain, release evidence and spec history stay here.
   density/rotation changes and sign-in plus peer-edit reconnection after a
   server restart (evidence in `target/android/review6-evidence/`). Physical
   device validation, IME preedit and device accessibility remain pending. See
-  `docs/android-build.md` and the
-  [Android release readiness matrix](android-release-readiness.md).
+  `docs/operations/android-build.md` and the
+  [Android release readiness matrix](operations/android-release-readiness.md).
 - **Deployment:** `ion-of-notes-server` builds without the desktop stack;
   `Dockerfile`, `compose.yml`, `compose.prod.yml` (Caddy TLS) and the optional
   email/browser-push configuration run it with the `ion-data` volume, loopback
   binding, read-only root, dropped capabilities and `/health`/`/ready`/
-  `/metrics`. See `docs/deployment.md`.
+  `/metrics`. See `docs/operations/deployment.md`.
 - **Collaboration:** members, groups, shares, sync log and page snapshots
   persist in `collab.json` or SQLite. `/ws/workspace/{id}` uses single-use
   tickets and streams changes with presence and resume; Yrs CRDT merges page
@@ -177,7 +177,7 @@ toolchain, release evidence and spec history stay here.
   deployment-mode validation, workspace revision leases, shared content storage,
   clustered event distribution, fenced worker ownership and cross-node
   session/access invalidation, verified by a two-node HTTP/WebSocket harness.
-  [ADR-024](adr-024-authoritative-mutation-and-delivery.md) defines durable
+  [ADR-024](adr/adr-024-authoritative-mutation-and-delivery.md) defines durable
   document mutation acceptance and the distributed delivery contract.
   Production PostgreSQL shared adapters and startup wiring (spec 472) are
   **Runtime verified** and **Operationally verified** by the independent
@@ -196,19 +196,28 @@ toolchain, release evidence and spec history stay here.
   CRDT updates with checkpoint generation/reset protocol and offline edit
   rebasing, plus server-lock measurement with PostgreSQL regression/benchmark
   tests (specs 475-566). Current schema v16 is PostgreSQL
-  integration and Docker rolling rehearsal verified. See [multi-node operations](multi-node.md).
+  integration and Docker rolling rehearsal verified. See [multi-node operations](operations/multi-node.md).
 - **Desktop recovery:** explicit temporary workspace mode, recovery-copy export,
   ordered background catalog and workspace operations, delayed/stopped-worker
   recovery views, explicit session ownership and the separated `ui/transition`
   coordinator/presentation modules (specs 260-290).
 - **Clean room:** strict public-behavior-only observation. No capture, proxy,
   Wireshark, source maps or decompilation. B3 is blocked; **B4 public docs were
-  reviewed on 2026-11-08** (`docs/public-api-analysis.md`). B5 is done.
+  reviewed on 2026-11-08** (`docs/research/public-api-analysis.md`). B5 is done.
 - **Localization:** English, Brazilian Portuguese and Esperanto; the i18n
   suite enforces locale keys for desktop `ui_text` literals and dynamic
   plural/parameter messages.
 - **Visual review:** reference pictures are supplied with the task prompt and
   reviewed there; compare UI changes against them using `--screenshot`.
+
+## Directory layout
+
+- [Architecture decisions](adr/) keeps the ADR series together.
+- [Operations](operations/) covers deployment, recovery drills and Android releases.
+- [Security](security/) covers authorization, encryption and persistence safeguards.
+- [Research](research/) preserves clean-room observations and design research.
+- [Engineering](engineering/) covers benchmarking and maintenance roadmaps.
+- The documentation root holds the core contracts, contributor guides and review records.
 
 ## Documentation map
 
@@ -219,24 +228,24 @@ flowchart TD
     INDEX --> ARCH[docs/architecture.md]
     INDEX --> GUIDE[docs/contributor-guide.md]
     INDEX --> UIGUIDE[docs/ui-guidelines.md]
-    INDEX --> SEC[docs/security-hardening.md]
-    INDEX --> AUTHZ[docs/authorization.md]
-    INDEX --> PERSIST[docs/persistence-integrity.md]
-    INDEX --> PERF[docs/performance-roadmap.md]
+    INDEX --> SEC[docs/security/security-hardening.md]
+    INDEX --> AUTHZ[docs/security/authorization.md]
+    INDEX --> PERSIST[docs/security/persistence-integrity.md]
+    INDEX --> PERF[docs/engineering/performance-roadmap.md]
     INDEX --> REVIEWRESP[docs/review-response.md]
-    INDEX --> REFACTOR[docs/refactoring-roadmap.md]
+    INDEX --> REFACTOR[docs/engineering/refactoring-roadmap.md]
     INDEX --> TEST[docs/testing.md]
     INDEX --> GLOSS[docs/glossary.md]
     INDEX --> REVIEW[docs/review-findings.md]
-    INDEX --> WIKI[docs/wiki-findings.md]
+    INDEX --> WIKI[docs/research/wiki-findings.md]
     INDEX --> API[docs/api-contract.md]
-    INDEX --> PUBLIC[docs/public-api-analysis.md]
+    INDEX --> PUBLIC[docs/research/public-api-analysis.md]
     API --> PUBLIC
-    INDEX --> CLEAN[docs/clean-room.md]
+    INDEX --> CLEAN[docs/research/clean-room.md]
     INDEX --> REQ[docs/requirements.md]
     INDEX --> DATA[docs/data-model.md]
-    INDEX --> UNK[docs/unknowns.md]
-    INDEX --> DEPLOY[docs/deployment.md]
+    INDEX --> UNK[docs/research/unknowns.md]
+    INDEX --> DEPLOY[docs/operations/deployment.md]
     INDEX --> ADR[docs/adr-*.md]
     INDEX --> SPECS[spec/README.md]
     AGENTS[AGENTS.md] --> INDEX
@@ -254,42 +263,42 @@ flowchart TD
 | `docs/index.md` | everyone | Reading order and documentation map |
 | `docs/architecture.md` | contributors, agents | System context, layers, modules, request/persistence flows, diagrams |
 | `docs/technical-study-guide.md` | developers studying the codebase | Didactic map of Rust, architecture, CRDT, realtime, persistence, egui and text-anchor concepts with reading paths and exercises |
-| `docs/deployment.md` | operators | Container deployment, TLS/reverse proxy, backups, secrets, upgrades and hardening |
-| `docs/dogfooding.md` | users, maintainers | Single-node trial setup, complete backup/restore/export drill, conlang workspace and weekly triage |
+| `docs/operations/deployment.md` | operators | Container deployment, TLS/reverse proxy, backups, secrets, upgrades and hardening |
+| `docs/operations/dogfooding.md` | users, maintainers | Single-node trial setup, complete backup/restore/export drill, conlang workspace and weekly triage |
 | `docs/contributor-guide.md` | contributors, agents | Step-by-step SDD/TDD workflow and how to add features |
 | `docs/ui-guidelines.md` | UI contributors, agents | Alignment, margins, padding, design constants and how to add new UI tokens |
-| `docs/security-hardening.md` | operators, contributors | Auth boundary, owner password, login limits, sessions, request bounds and webhook egress |
-| `docs/e2ee.md` | operators, contributors | E2EE threat model, modes, MLS/HPKE protocol decision and reduced-trust web warning |
-| [R18 verification](r18-verification.md) | operators, contributors | Finding dispositions, drills and remaining production evidence |
-| `docs/authorization.md` | server contributors | Roles, capabilities, page access resolution and nested-resource gaps |
-| `docs/persistence-integrity.md` | operators, contributors | Atomic snapshots, failure reload, JSON limits and backup/restore |
-| `docs/performance-roadmap.md` | contributors | Deferred performance/scale work and the measurement plan |
-| `docs/performance-improvements.md` | contributors | 2026-11-12 performance pass: what changed and what is staged |
+| `docs/security/security-hardening.md` | operators, contributors | Auth boundary, owner password, login limits, sessions, request bounds and webhook egress |
+| `docs/security/e2ee.md` | operators, contributors | E2EE threat model, modes, MLS/HPKE protocol decision and reduced-trust web warning |
+| [R18 verification](review-response.md#r18-verification-and-release-decision) | operators, contributors | Finding dispositions, drills and remaining production evidence |
+| `docs/security/authorization.md` | server contributors | Roles, capabilities, page access resolution and nested-resource gaps |
+| `docs/security/persistence-integrity.md` | operators, contributors | Atomic snapshots, failure reload, JSON limits and backup/restore |
+| `docs/engineering/performance-roadmap.md` | contributors | Deferred performance/scale work and the measurement plan |
+| `docs/engineering/performance-improvements.md` | contributors | 2026-11-12 performance pass: what changed and what is staged |
 | `docs/review-response.md` | reviewers, maintainers | Consolidated findings ledger and finding → response → spec/evidence/commit map across all review rounds |
-| `docs/refactoring-roadmap.md` | contributors | Implemented general refactors and the risk-ordered deferred work |
+| `docs/engineering/refactoring-roadmap.md` | contributors | Implemented general refactors and the risk-ordered deferred work |
 | `docs/testing.md` | contributors, agents | Test strategy, test crates, fakes, red/green discipline |
 | `docs/glossary.md` | everyone | Shared vocabulary (domain, ports, adapters, DTOs, CRDT, clean room, …) |
 | `docs/review-findings.md` | maintainers, reviewers | Findings from the architecture/performance review and their resolution |
-| `docs/wiki-findings.md` | maintainers, reviewers | DeepWiki source/commit, page map, adopted findings and stale-claim reconciliation |
+| `docs/research/wiki-findings.md` | maintainers, reviewers | DeepWiki source/commit, page map, adopted findings and stale-claim reconciliation |
 | `docs/requirements.md` | everyone | Functional and non-functional requirements, requirement → spec map |
 | `docs/backlog.md` | maintainers, agents | Ordered work that is planned but not started; each item becomes a spec |
-| `docs/upload-security.md` | maintainers, reviewers | Custom emoji/upload/paste threat model and dependency gate |
+| `docs/security/upload-security.md` | maintainers, reviewers | Custom emoji/upload/paste threat model and dependency gate |
 | `docs/data-model.md` | contributors, agents | Entities, fields, relationships, invariants, persistence shape |
 | `docs/api-contract.md` | client/server contributors | In-process and Axum routes, legacy and v2 DTOs, capabilities and status codes |
 | [`sdk/README.md`](../sdk/README.md) | integrators | Zero-dependency TypeScript/Python clients, scoped tokens and n8n workflow |
-| `docs/api-observations.md` | clean-room researchers | UI/public evidence inventory and unknown server behavior |
-| `docs/public-api-analysis.md` | architects, API contributors | B4 public Notion API analysis, comparison and roadmap |
-| `docs/clean-room.md` | everyone | Allowed sources, observation levels, stop conditions, Wireshark guidance |
-| `docs/reverse-engineering-log.md` | reviewers, agents | Auditable clean-room log of observations vs inferences |
-| `docs/unknowns.md` | everyone | Open reconstruction questions and their status |
-| `docs/security-assurance.md` | maintainers, operators | Security/privacy assurance register and release gate evidence |
-| `docs/research-spellcheck-and-email.md` | contributors | Spellcheck engine and Resend research notes and follow-ups |
-| [android-build.md](android-build.md) | contributors | Build the NativeActivity tablet target and run emulator checks |
-| [android-release-readiness.md](android-release-readiness.md) | contributors | Separate emulator evidence from physical-device and IME checks |
-| [multi-node.md](multi-node.md) | contributors | Coordination harness, deployment prerequisites and convergence limitations |
-| [graphify.md](graphify.md) | contributors | Repository graph setup and freshness checks |
-| `docs/adr-001..029` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android, multi-node, collaborative-generation, publication-identity-retention, [extension-model](adr-027-extension-model.md) [deferred large changes](adr-028-deferred-large-architecture-changes.md) and [E2EE protocol](adr-029-e2ee-protocol.md) decisions |
-| `docs/benchmarking.md` | maintainers, reviewers | Reproducible local and cross-application benchmark protocol and artifact requirements |
+| `docs/research/api-observations.md` | clean-room researchers | UI/public evidence inventory and unknown server behavior |
+| `docs/research/public-api-analysis.md` | architects, API contributors | B4 public Notion API analysis, comparison and roadmap |
+| `docs/research/clean-room.md` | everyone | Allowed sources, observation levels, stop conditions, Wireshark guidance |
+| `docs/research/reverse-engineering-log.md` | reviewers, agents | Auditable clean-room log of observations vs inferences |
+| `docs/research/unknowns.md` | everyone | Open reconstruction questions and their status |
+| `docs/security/security-assurance.md` | maintainers, operators | Security/privacy assurance register and release gate evidence |
+| `docs/research/research-spellcheck-and-email.md` | contributors | Spellcheck engine and Resend research notes and follow-ups |
+| [android-build.md](operations/android-build.md) | contributors | Build the NativeActivity tablet target and run emulator checks |
+| [android-release-readiness.md](operations/android-release-readiness.md) | contributors | Separate emulator evidence from physical-device and IME checks |
+| [multi-node.md](operations/multi-node.md) | contributors | Coordination harness, deployment prerequisites and convergence limitations |
+| [graphify.md](engineering/graphify.md) | contributors | Repository graph setup and freshness checks |
+| `docs/adr/adr-001..029` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android, multi-node, collaborative-generation, publication-identity-retention, [extension-model](adr/adr-027-extension-model.md) [deferred large changes](adr/adr-028-deferred-large-architecture-changes.md) and [E2EE protocol](adr/adr-029-e2ee-protocol.md) decisions |
+| `docs/engineering/benchmarking.md` | maintainers, reviewers | Reproducible local and cross-application benchmark protocol and artifact requirements |
 | `scripts/README.md` | contributors, agents | Reusable link/Mermaid/table/test/quality checks |
 | `spec/README.md` | everyone | Spec index, status, and the SDD lifecycle |
 | `CHANGELOG.md` | everyone | What changed, in what spec, with verification notes |
@@ -308,10 +317,10 @@ flowchart TD
    executable values are in `src/ui/constants.rs`.
 6. **Visual evidence** comes from the reference pictures supplied with the
    task prompt; the review happens in the prompt.
-7. **Clean-room evidence** is `docs/api-observations.md` and
-   `docs/reverse-engineering-log.md`; no capture is authorized under B1.
-8. **Public API evidence** is `docs/public-api-analysis.md` plus the
-   **Observed (public docs)** rows in `docs/api-observations.md`. It describes
+7. **Clean-room evidence** is `docs/research/api-observations.md` and
+   `docs/research/reverse-engineering-log.md`; no capture is authorized under B1.
+8. **Public API evidence** is `docs/research/public-api-analysis.md` plus the
+   **Observed (public docs)** rows in `docs/research/api-observations.md`. It describes
    the public integration contract, not the original private server.
 
 ## Keeping docs current

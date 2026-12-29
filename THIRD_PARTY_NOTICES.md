@@ -7,7 +7,7 @@
   [dictionary manifest](vendor/dictionaries/manifest.json).
 - Material Symbols are distributed under the Apache License 2.0. The
   `egui_material_icons` wrapper is distributed under MIT. See the
-  [icon dependency record](docs/adr-017-icon-package.md).
+  [icon dependency record](docs/adr/adr-017-icon-package.md).
 - Emoji groups and annotations are from the Unicode 13.1 and CLDR data
   distributed with [emoji-rs 0.2.1](https://crates.io/crates/emoji/0.2.1).
   The local table keeps the glyph, group and English and Portuguese names.

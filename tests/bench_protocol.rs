@@ -12,7 +12,7 @@ fn read(path: &str) -> String {
 
 #[test]
 fn benchmark_protocol_requires_reproducible_environment_fixtures_and_artifacts() {
-    let protocol = read("docs/benchmarking.md");
+    let protocol = read("docs/engineering/benchmarking.md");
     for marker in [
         "target/bench/artifact.json",
         "ION_OF_NOTES_PERF=1",
@@ -30,14 +30,14 @@ fn benchmark_protocol_requires_reproducible_environment_fixtures_and_artifacts()
         "not measured",
         "resident memory",
         "not a performance result",
-        "docs/performance-roadmap.md",
+        "docs/engineering/performance-roadmap.md",
     ] {
         assert!(
             protocol.to_lowercase().contains(&marker.to_lowercase()),
             "benchmark protocol is missing {marker}"
         );
     }
-    let roadmap = read("docs/performance-roadmap.md");
+    let roadmap = read("docs/engineering/performance-roadmap.md");
     assert!(roadmap.contains("benchmarking.md"));
     assert!(root().join("tests/bench_report.rs").exists());
     assert!(root().join("tests/bench_compare.rs").exists());

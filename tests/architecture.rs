@@ -221,10 +221,10 @@ fn browser_ui_stays_dom_based_and_server_web_is_desktop_free() {
     for line in html.lines().filter(|line| line.contains("<script")) {
         assert!(line.contains("src=\"/"), "inline script in /app: {line}");
     }
-    let adr = std::fs::read_to_string(root.join("docs/adr-020-web-ui-strategy.md")).unwrap();
+    let adr = std::fs::read_to_string(root.join("docs/adr/adr-020-web-ui-strategy.md")).unwrap();
     assert!(adr.contains("DOM-based client"));
     let index = std::fs::read_to_string(root.join("docs/index.md")).unwrap();
-    let max_adr = std::fs::read_dir(root.join("docs"))
+    let max_adr = std::fs::read_dir(root.join("docs/adr"))
         .unwrap()
         .filter_map(Result::ok)
         .filter_map(|entry| {
@@ -235,7 +235,7 @@ fn browser_ui_stays_dom_based_and_server_web_is_desktop_free() {
         })
         .max()
         .expect("at least one ADR");
-    let expected_range = format!("docs/adr-001..{max_adr:03}");
+    let expected_range = format!("docs/adr/adr-001..{max_adr:03}");
     assert!(
         index.contains(&expected_range),
         "docs/index.md must list all ADR files through {expected_range}"
@@ -295,7 +295,8 @@ fn android_spike_documents_toolchain_and_does_not_touch_default_build() {
     let script = std::fs::read_to_string(root.join("scripts/android-spike.ps1")).unwrap();
     assert!(script.contains("ANDROID_NDK_HOME"));
     assert!(script.contains("aarch64-linux-android"));
-    let adr = std::fs::read_to_string(root.join("docs/adr-022-android-eframe-spike.md")).unwrap();
+    let adr =
+        std::fs::read_to_string(root.join("docs/adr/adr-022-android-eframe-spike.md")).unwrap();
     assert!(adr.contains("spike") && adr.contains("NDK"));
     let cargo = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
     assert!(!cargo.contains("android-activity"));

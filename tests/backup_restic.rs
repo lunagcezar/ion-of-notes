@@ -63,7 +63,7 @@ fn backup_image_and_profile_document_external_restic_job() {
             "restic profile missing {required}"
         );
     }
-    let docs = fs::read_to_string(root.join("docs/deployment.md")).unwrap();
+    let docs = fs::read_to_string(root.join("docs/operations/deployment.md")).unwrap();
     for required in [
         "restic",
         "RESTIC_REPOSITORY",
@@ -580,7 +580,7 @@ fn restic_scripts_separate_snapshot_and_maintenance_credentials() {
     }
     let dockerfile = fs::read_to_string(root.join("Dockerfile")).unwrap();
     assert!(dockerfile.contains("backup-restic-maintenance"));
-    let docs = fs::read_to_string(root.join("docs/deployment.md")).unwrap();
+    let docs = fs::read_to_string(root.join("docs/operations/deployment.md")).unwrap();
     let lower = docs.to_lowercase();
     for required in [
         "rest-server --append-only",
@@ -866,8 +866,10 @@ fn restore_drill_cli_reports_success_and_missing_snapshot_failure() {
 
 #[test]
 fn restore_drill_docs_cover_metrics_alerts_and_weekly_schedule() {
-    let docs = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/deployment.md"))
-        .unwrap();
+    let docs = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/operations/deployment.md"),
+    )
+    .unwrap();
     for required in [
         "--verify-restic-backup",
         "ION_OF_NOTES_BACKUP_STATUS_FILE",
@@ -988,8 +990,10 @@ printf '%s\n' "$@" >> "$FAKE_RESTIC_LOG"
             "scripts missing extended config {required}"
         );
     }
-    let docs = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/deployment.md"))
-        .unwrap();
+    let docs = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/operations/deployment.md"),
+    )
+    .unwrap();
     for required in [
         "ION_OF_NOTES_BACKUP_TAG",
         "ION_OF_NOTES_BACKUP_KEEP_HOURLY",

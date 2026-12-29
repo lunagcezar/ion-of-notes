@@ -41,7 +41,7 @@ proposes updates.
 
 ```mermaid
 flowchart TD
-    IDEA[Feature or bug] --> SPEC[Write spec/spec-NNN-*.md]
+    IDEA[Feature or bug] --> SPEC[Write spec/spec-NNNN-*.md]
     SPEC --> TESTS[Write failing tests in tests/]
     TESTS --> RED[cargo test: observe red]
     RED --> IMPL[Implement the smallest green change]
@@ -69,7 +69,7 @@ Rules:
 ## 4. Spec template
 
 ```markdown
-# spec-NNN — Short title
+# spec-NNNN — Short title
 
 ## Purpose and scope
 What this session changes, and what it deliberately does not.
@@ -173,7 +173,7 @@ flowchart LR
 
 ### 6.5 Public API v2 work
 
-1. Read `docs/public-api-analysis.md` and the relevant spec (030–038).
+1. Read `docs/research/public-api-analysis.md` and the relevant spec (030–038).
 2. Add v2 DTOs behind the existing ports; do not change v1 routes.
 3. Put pure logic in a new `crates/ion-model/src/*` or `src/server/*` module, not in a
    render function.
@@ -247,7 +247,7 @@ Normal runs never set these variables.
   page.
 - **Locale keys:** missing keys fail `tests/i18n.rs`; add all three locales.
 - **Clean room:** do not add captured traffic, proprietary assets or copied
-  text. See `docs/clean-room.md`.
+  text. See `docs/research/clean-room.md`.
 
 ## 11. Commit checklist
 

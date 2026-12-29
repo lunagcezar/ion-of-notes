@@ -1,7 +1,7 @@
 # Review findings — ion-of-notes
 
 **Historical assessment.** Statements below describe the reviewed revision.
-For current email and reset support see [authorization](authorization.md).
+For current email and reset support see [authorization](security/authorization.md).
 For later corrections and remaining issues see the [current open findings](review-response.md#current-open-findings).
 
 This document records the findings of the full documentation and architecture
@@ -10,7 +10,7 @@ finding is a gap between what the project claims and what it actually does, or
 between two documents that disagree.
 
 Findings about the **original product** are not here; they belong in
-`docs/api-observations.md` and `docs/unknowns.md`, with an evidence level. This
+`docs/research/api-observations.md` and `docs/research/unknowns.md`, with an evidence level. This
 file is about **our** repository.
 
 ## 1. Method
@@ -105,7 +105,7 @@ listed in §5; they are planned in specs 030–038.
 ### RF-D05 — API observations used an outdated requirement range
 
 - **Severity:** medium
-- **Evidence:** `docs/api-observations.md` cited "FR-01..FR-71"; the
+- **Evidence:** `docs/research/api-observations.md` cited "FR-01..FR-71"; the
   requirements now run to FR-77, and the implementation status of members,
   shares, versions and collaboration persistence changed.
 - **Impact:** the inventory looked older than the code.
@@ -115,7 +115,7 @@ listed in §5; they are planned in specs 030–038.
 ### RF-D06 — Unknowns ledger reported "65 tests" and stale U-06 progress
 
 - **Severity:** medium
-- **Evidence:** `docs/unknowns.md` ended with "65 tests"; the suite now has 252.
+- **Evidence:** `docs/research/unknowns.md` ended with "65 tests"; the suite now has 252.
   U-06 still said version history was only planned, while spec-015 implemented
   it and spec-026 added archive/discussions.
 - **Impact:** a reader could not tell which page actions are real.
@@ -227,7 +227,7 @@ listed in §5; they are planned in specs 030–038.
 - **Impact:** onboarding depended on reading everything.
 - **Resolution:** added `docs/index.md`, `docs/architecture.md`,
   `docs/contributor-guide.md`, `docs/testing.md`, `docs/glossary.md`,
-  `docs/api-contract.md`, `docs/clean-room.md`, `spec/README.md` and this file.
+  `docs/api-contract.md`, `docs/research/clean-room.md`, `spec/README.md` and this file.
 
 ### RF-D18 — Visual evidence was undercounted as "29 pictures"
 
@@ -264,7 +264,7 @@ documentation pass; each needs its own spec.
 
 ## 5. Public API gap analysis (B4)
 
-The public Notion API review (`docs/public-api-analysis.md`, ADR-006) found
+The public Notion API review (`docs/research/public-api-analysis.md`, ADR-006) found
 gaps between our v1 contract and a mature workspace API. These are **planned**,
 not documentation bugs; each has a spec.
 
@@ -449,7 +449,7 @@ introduced by the new module declarations.
 
 An independent DeepWiki pass described the repository at commit
 `75a4587ddaeff0fd2cb4cd0d9c22410c4d03dbc5`. Its page map, adopted findings,
-stale claims and open limitations are reconciled in `docs/wiki-findings.md`.
+stale claims and open limitations are reconciled in `docs/research/wiki-findings.md`.
 
 - **Adopted:** ports/adapters table, composition-root responsibilities,
   refactoring status, tracing span list and glossary terms.
@@ -465,7 +465,7 @@ documentation pass.
 
 ## Follow-up review of 0c0a480
 
-Open findings from static inspection. See [ADR-018](adr-018-desktop-lifecycle.md).
+Open findings from static inspection. See [ADR-018](adr/adr-018-desktop-lifecycle.md).
 
 - Remote close. Hold a page save, edit again and request close. Verify both
   revisions reach the server before exit. The busy return in ui/apply.rs
@@ -498,7 +498,7 @@ Open findings from source inspection, in priority order
 4. Full snapshot acknowledgments still wait synchronously. Pause storage
    during a structural edit and verify frames and close deadlines advance.
 
-See [ADR-018](adr-018-desktop-lifecycle.md) for the proposed lifecycle rules.
+See [ADR-018](adr/adr-018-desktop-lifecycle.md) for the proposed lifecycle rules.
 
 ## Fourth review at 808b987
 
@@ -543,7 +543,7 @@ probe demonstrated a SQLite full-snapshot contract gap.
   versions vector, record page-a again with title new, persist and reopen.
   Both writes succeeded. The loaded title was old. The ordinary append path
   assigns increasing numbers and was not shown to produce this collision.
-  See src/store/sqlite.rs lines 252–278 and [ADR-019](adr-019-history-consistency.md).
+  See src/store/sqlite.rs lines 252–278 and [ADR-019](adr/adr-019-history-consistency.md).
 - load_collab reads metadata and versions under two different connection
   locks. Exercise a commit between reads and require one coherent snapshot.
   This is a static finding, not a reproduced concurrent failure.
@@ -552,42 +552,6 @@ probe demonstrated a SQLite full-snapshot contract gap.
 - The proposed spec 287 expanded WebSocket workload was absent from this
   checkout. Track separately from the completed HTTP benchmark.
 
-- R18-01 — [Spec 617](../spec/spec-617-encrypted-write-boundary.md). Reject conventional editor writes in encrypted workspaces. See verification limits in the spec.
+## Eighteenth review at d690366
 
-- R18-02 — [Spec 618](../spec/spec-618-catalog-encryption.md). Keep encrypted collaboration records separate across local catalog transitions. See verification limits in the spec.
-
-- R18-03 — [Spec 619](../spec/spec-619-default-server-image.md). Build the server runtime by default and pin container targets. See verification limits in the spec.
-
-- R18-04 — [Spec 620](../spec/spec-620-stable-retention.md). Group temporary Restic paths by stable host and tag for retention. See verification limits in the spec.
-
-- R18-05 — [Spec 621](../spec/spec-621-backup-cycle-lock.md). Release the Restic job lock before sleeping between backup cycles. See verification limits in the spec.
-
-- R18-06 — [Spec 622](../spec/spec-622-revoked-recovery.md). Detach revoked device identity during explicit recovery. See verification limits in the spec.
-
-- R18-08 — [Spec 623](../spec/spec-623-resume-encryption.md). Resume interrupted desktop setup from private credentials. See verification limits in the spec.
-
-- R18-09 — [Spec 624](../spec/spec-624-legacy-enrollment.md). Migrate only eligible legacy first-device records on snapshot load. See verification limits in the spec.
-
-- R18-10 — [Spec 625](../spec/spec-625-pending-code-cleanup.md). Reconcile local verification codes when challenges are replaced or retired. See verification limits in the spec.
-
-- R18-12, R18-13 — [Spec 626](../spec/spec-626-restore-smoke.md). Initialize disposable Restic repositories and prepare container lock volumes. See verification limits in the spec.
-
-- R18-14 — [Spec 627](../spec/spec-627-recoverable-pg-restore.md). Publish verified media before database restore with a resumable marker. See verification limits in the spec.
-
-- R18-07 — [Spec 630](../spec/spec-630-encrypted-share-boundary.md). Disable conventional sharing in encrypted desktop workspaces until group changes are integrated. See verification limits in the spec.
-
-- R18-11, R18-15 — [Spec 631](../spec/spec-631-device-refresh.md). Refresh visible device state and count only trusted devices for this member. See verification limits in the spec.
-
-- R18-16 — [Spec 632](../spec/spec-632-remote-encryption-jobs.md). Run remote encryption operations off the frame thread and bind results to the active session. See verification limits in the spec.
-
-- R18-07, R18-16 — [Spec 633](../spec/spec-633-device-module-boundaries.md). Separate enrollment and verification handlers from workspace routing. See verification limits in the spec.
-
-- R18-11, R18-17 — [Spec 628](../spec/spec-628-device-pairing.md). Pair a new desktop through a signed public request before code confirmation. See verification limits in the spec.
-
-- R18-11, R18-17 — [Spec 629](../spec/spec-629-verified-envelope.md). Deliver an opaque device envelope with a signed final verification. See verification limits in the spec.
-
-- R18-17 — [Spec 634](../spec/spec-634-desktop-recovery-drill.md). Exercise desktop encrypted writes through SQLite, backup CLI and clean profile recovery. See verification limits in the spec.
-
-- R18-03, R18-12, R18-13, R18-14 — [Spec 635](../spec/spec-635-deployment-rehearsal.md). Exercise deployment images, SFTP transport and PostgreSQL restore with disposable resources. See verification limits in the spec.
-
-- R18-17 — [Spec 636](../spec/spec-636-release-evidence.md). Record the E2EE release boundary and require independent deployment evidence. See verification limits in the spec.
+See the [R18 evidence and disposition ledger](review-response.md#r18-verification-and-release-decision) for findings R18-01 through R18-17, the local verification and the outstanding production evidence.

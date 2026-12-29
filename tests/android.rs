@@ -34,7 +34,7 @@ fn android_smoke_script_requires_emulator_and_captures_evidence() {
     assert!(manifest.contains("package=\"com.ionofnotes.app\""));
     assert!(manifest.contains("android.app.NativeActivity"));
     assert!(manifest.contains("sensorLandscape"));
-    let docs = std::fs::read_to_string(root.join("docs/android-build.md")).unwrap();
+    let docs = std::fs::read_to_string(root.join("docs/operations/android-build.md")).unwrap();
     assert!(docs.contains("scripts/smoke-android.ps1"));
     assert!(
         docs.contains("Runtime verified") || docs.contains("runtime verification remains pending")
@@ -99,7 +99,7 @@ fn platform_capabilities_separate_desktop_and_android() {
 #[test]
 fn android_capability_table_matches_platform_capabilities() {
     let docs = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/android-build.md"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/operations/android-build.md"),
     )
     .unwrap();
     let section = docs
@@ -245,7 +245,8 @@ fn android_lifecycle_policy_requires_flush_before_background_or_termination() {
 fn physical_device_validation_protocol_covers_release_blockers() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let protocol =
-        std::fs::read_to_string(root.join("docs/android-physical-validation.md")).unwrap();
+        std::fs::read_to_string(root.join("docs/operations/android-physical-validation.md"))
+            .unwrap();
     let lower = protocol.to_lowercase();
     for required in [
         "physical tablet",
@@ -274,8 +275,9 @@ fn physical_device_validation_protocol_covers_release_blockers() {
             "physical Android validation protocol is missing {required}"
         );
     }
-    assert!(protocol.contains("docs/android-release-readiness.md"));
-    let matrix = std::fs::read_to_string(root.join("docs/android-release-readiness.md")).unwrap();
+    assert!(protocol.contains("docs/operations/android-release-readiness.md"));
+    let matrix =
+        std::fs::read_to_string(root.join("docs/operations/android-release-readiness.md")).unwrap();
     assert!(matrix.contains("android-physical-validation.md"));
     assert!(matrix.contains("**Deferred**"));
 }
@@ -283,7 +285,8 @@ fn physical_device_validation_protocol_covers_release_blockers() {
 #[test]
 fn android_release_readiness_matrix_keeps_runtime_pending_honest() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let matrix = std::fs::read_to_string(root.join("docs/android-release-readiness.md")).unwrap();
+    let matrix =
+        std::fs::read_to_string(root.join("docs/operations/android-release-readiness.md")).unwrap();
     let matrix_lower = matrix.to_lowercase();
     for phrase in ["build verified", "runtime verified", "pending"] {
         assert!(
@@ -319,7 +322,7 @@ fn android_release_readiness_matrix_keeps_runtime_pending_honest() {
         );
     }
     assert!(matrix.contains("Android release approval remains pending."));
-    let build = std::fs::read_to_string(root.join("docs/android-build.md")).unwrap();
+    let build = std::fs::read_to_string(root.join("docs/operations/android-build.md")).unwrap();
     assert!(build.contains("android-release-readiness.md"));
 }
 

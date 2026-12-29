@@ -100,7 +100,7 @@
   server** and **accounts**. It provides a People directory (`Member`, `Role`),
   sharing with permissions (`Share`, `Access`), a versioned document
   synchronization log (`Change`, `SyncBatch`), and real-time collaboration.
-- FR-36: The API is **decided** in `docs/adr-003-*`: REST/JSON resources under
+- FR-36: The API is **decided** in `docs/adr/adr-003-*`: REST/JSON resources under
   `/api/v1` (loopback unversioned equivalents today) plus a WebSocket CRDT
   channel. The UI shows an "Invite members" card and a "Workspace & sync"
   Settings section, matching the pictured accounts/sharing surfaces.
@@ -280,7 +280,7 @@
 ### 1.18 Public API alignment (specs 030–038; implemented)
 
 These requirements come from the B4 public-documentation review
-(`docs/public-api-analysis.md`, ADR-006). Spec-030 (versioning, errors,
+(`docs/research/public-api-analysis.md`, ADR-006). Spec-030 (versioning, errors,
 capabilities) is implemented; the rest are planned.
 
 - FR-78: `/api/v2` requires a `Ion-Of-Notes-Version` header and returns a
@@ -467,7 +467,7 @@ capabilities) is implemented; the rest are planned.
   is sanitized and kept as SVG, fetching is SSRF-safe, and asset names follow
   the standardized workspace-page-date pattern (implemented in `spec-169`;
   limits in `spec-342`; media pipeline in `spec-346`; review in
-  `docs/upload-security.md`).
+  `docs/security/upload-security.md`).
 - FR-136: Empty pages offer Add icon/cover/comment; comments support reactions,
   resolve/read/edit/copy/mute/delete; page comments open a Discussion side peek;
   the sidebar distinguishes blank and filled documents (implemented in
@@ -781,7 +781,7 @@ capabilities) is implemented; the rest are planned.
   entity/module change updates that document in the same spec (spec-029).
 - NFR-17: Public API alignment is evidence-based: only public documentation,
   UI observation or our own decision is used; no private endpoint, capture or
-  decompiled behavior is claimed as fact (ADR-006, `docs/public-api-analysis.md`).
+  decompiled behavior is claimed as fact (ADR-006, `docs/research/public-api-analysis.md`).
 - NFR-18: v2 limits are explicit and testable: request size, rate, block and
   schema limits return stable codes and retry guidance (implemented in
   `spec-037`).
@@ -937,7 +937,7 @@ capabilities) is implemented; the rest are planned.
   (spec-050).
 - NFR-33: The Compose stack binds loopback by default, runs with a read-only
   root, a `/tmp` tmpfs, dropped capabilities, `no-new-privileges`, `init`, a
-  stop grace period and bounded logs. `docs/deployment.md` covers TLS/reverse
+  stop grace period and bounded logs. `docs/operations/deployment.md` covers TLS/reverse
   proxy, backups/restore, secrets, upgrades, health/logs and multi-arch builds
   (spec-051).
 - NFR-34: The server exposes `/ready` and Prometheus `/metrics`, accepts the
@@ -966,106 +966,106 @@ capabilities) is implemented; the rest are planned.
 
 | Requirement                    | Spec                                  |
 | ------------------------------ | ------------------------------------- |
-| R-00..R-05, NFR-01, NFR-02    | `spec-001-project-foundation.md`      |
-| FR-01..FR-10                  | `spec-002-domain-model.md`            |
-| FR-27..FR-31                  | `spec-003-workspace-server.md`        |
-| FR-27, FR-30                  | `spec-004-client-layer.md`            |
-| FR-11..FR-26, NFR-03, NFR-06  | `spec-005-desktop-ui.md`              |
-| FR-32, FR-33                  | `spec-006-screenshot-mode.md`         |
-| FR-34..FR-36, FR-43           | `spec-011-collaborative-server.md`    |
-| R-05, NFR-02, NFR-08, NFR-09  | `spec-008-modular-architecture.md`    |
-| FR-37..FR-42, NFR-03, NFR-06  | `spec-009-visual-fidelity.md`         |
-| FR-44..FR-51                  | `spec-012-interaction-polish.md`      |
-| FR-52..FR-60, NFR-10          | `spec-013-interaction-polish-and-modularity.md` |
-| FR-61, FR-62, NFR-11, NFR-12  | `spec-015-hardening-and-performance.md` |
-| FR-63..FR-71, NFR-13..NFR-15  | `spec-016-architecture-follow-up-and-observation.md` |
-| FR-68 (implemented)           | `spec-028-i18n-coverage.md` |
-| FR-71                         | `spec-016-architecture-follow-up-and-observation.md` A9 |
-| NFR-16 (documentation)        | `spec-029-documentation-and-contributor-guide.md` |
-| FR-78, FR-79, FR-91, FR-94, NFR-17, NFR-19 | `spec-030-api-v2-foundation.md` |
-| FR-80, NFR-19                 | `spec-031-pagination.md` |
-| FR-81, FR-82, FR-92, FR-93, FR-94, NFR-20 | `spec-032-rich-text-and-blocks.md` |
-| FR-83, FR-84, NFR-20          | `spec-033-page-properties-and-data-sources.md` |
-| FR-85, FR-92                  | `spec-034-views-and-database-layouts.md` |
-| FR-86..FR-88, FR-93           | `spec-035-comments-users-and-files.md` |
-| FR-89                         | `spec-036-webhooks-and-event-delivery.md` |
-| FR-90, NFR-18                 | `spec-037-limits-and-operations.md` |
-| FR-95, NFR-21                 | `spec-038-axum-web-server-and-contract-suite.md` |
-| FR-96, FR-97, NFR-22, NFR-23  | `spec-039-sessions-and-sqlite-storage.md` |
-| FR-98, NFR-24                 | `spec-040-realtime-websocket-change-feed.md` |
-| FR-99, FR-100, NFR-25, NFR-26 | `spec-041-tls-webhooks-and-shared-limits.md` |
-| FR-101, NFR-27                | `spec-042-yrs-crdt-merge.md` |
-| FR-102, NFR-28                | `spec-043-client-yrs-and-awareness.md` |
-| FR-103, NFR-29                | `spec-044-remote-websocket-client.md` |
-| FR-104, NFR-30                | `spec-045-server-login-settings-ui.md` |
-| NFR-31                        | `spec-048-build-performance-and-desktop-feature-seam.md` |
-| NFR-32                        | `spec-050-server-container-and-compose.md` |
-| NFR-33                        | `spec-051-container-hardening-and-deployment-operations.md` |
-| NFR-34                        | `spec-052-deployment-hardening-ii.md` |
-| NFR-35                        | `spec-053-supply-chain-and-tooling.md` |
-| NFR-36                        | `spec-054-webhook-reliability.md` |
-| NFR-37                        | `spec-055-remote-mode-ux.md` |
-| NFR-38                        | `spec-056-production-compose-and-tls.md` |
-| FR-67 (implemented)           | `spec-017-ui-modularization.md` |
-| FR-63 (implemented)           | `spec-019-collaboration-persistence.md` |
-| FR-64 (implemented)           | `spec-020-per-page-writes-and-debounce.md` |
-| FR-69, FR-70 (implemented)    | `spec-021-quality-and-concurrency-baseline.md` |
-| FR-65, FR-66 (implemented)    | `spec-022-workspace-index-and-version-retention.md` |
-| FR-72 (implemented)           | `spec-023-add-members-sharing-dialog.md` |
-| FR-73 (implemented)           | `spec-024-library-views.md` |
-| FR-74 (implemented)           | `spec-025-settings-pages.md` |
-| FR-75 (implemented)           | `spec-026-page-actions-and-comments.md` |
-| FR-76 (implemented)           | `spec-028-i18n-coverage.md` |
-| FR-77 (implemented)           | `spec-027-onboarding-and-templates.md` |
-| FR-105 (implemented)          | `spec-115-resource-scoped-authorization.md` |
-| FR-106 (implemented)          | `spec-137-postgres-and-redis.md` |
-| FR-107 (implemented)          | `spec-138-resource-moves-and-uploads.md` |
-| FR-108 (implemented)          | `spec-139-collaboration-durability.md` |
-| FR-109 (implemented)          | `spec-140-awareness-ssrf-and-ws-budget.md` |
-| FR-110 (implemented)          | `spec-141-typing-and-overlay-latency.md` |
-| FR-111 (implemented)          | `spec-142-actor-identity-and-session-errors.md` |
-| FR-112 (implemented)          | `spec-143-read-view-outside-lock.md` |
-| FR-113 (implemented)          | `spec-144-block-page-index.md` |
-| FR-114 (implemented)          | `spec-145-session-cache.md` |
-| FR-115 (implemented)          | `spec-146-patch-based-undo.md` |
-| FR-116 (implemented)          | `spec-147-sidebar-virtualization.md` |
-| FR-117 (implemented)          | `spec-148-websocket-tickets.md` |
-| FR-118 (implemented)          | `spec-149-release-checksums.md` |
-| FR-119 (implemented)          | `spec-150-v2-snapshot-reads.md` |
-| FR-120 (implemented)          | `spec-151-publish-snapshot-on-write.md` |
-| FR-121 (implemented)          | `spec-152-account-lifecycle.md` |
-| FR-122 (implemented)          | `spec-153-browser-ui.md` |
-| FR-123 (implemented)          | `spec-157-block-selection-toolbar.md` |
-| FR-124 (implemented)          | `spec-158-rich-inline-toolbar.md` |
-| FR-125 (implemented)          | `spec-159-icon-centering.md` |
-| FR-126 (implemented)          | `spec-160-ui-magic-numbers.md` |
-| FR-127 (implemented)          | `spec-161-sidebar-invite-gap.md` |
-| FR-128 (implemented)          | `spec-162-stable-toolbar-anchor.md` |
-| FR-129 (implemented)          | `spec-163-inline-vs-block-formatting-and-emoji-variants.md` |
-| FR-130 (implemented)          | `spec-164-material-icon-package.md` |
-| FR-131 (implemented)          | `spec-165-subpage-lists-and-trash.md` |
-| FR-132 (implemented)          | `spec-166-library-peek-modes.md` |
-| FR-133 (implemented)          | `spec-167-library-context-menu.md` |
-| FR-134 (implemented)          | `spec-168-emoji-categories-and-localization.md` |
-| FR-135 (implemented)          | `spec-169-custom-emoji-upload.md` |
-| FR-136 (implemented)          | `spec-170-page-header-comments-and-sidebar-icons.md` |
-| FR-137 (implemented)          | `spec-171-character-anchored-comments-and-counters.md` |
-| FR-138 (implemented)          | `spec-172-comment-markers-and-sidebar-crash.md` |
-| FR-139 (implemented)          | `spec-173-replies-in-side-peek-and-comment-spacing.md` |
-| FR-140 (implemented)          | `spec-174-inline-comment-send-from-toolbar.md` |
-| FR-141 (implemented)          | `spec-175-local-v2-authentication.md` |
-| FR-142 (implemented)          | `spec-176-per-block-comment-lists.md` |
-| FR-143 (implemented)          | `spec-177-toolbar-and-notion-comment-polish.md` |
-| FR-144 (implemented)          | `spec-178-shared-emoji-filter-and-comment-chrome.md` |
-| FR-145 (implemented)          | `spec-179-reaction-chips-and-picker-reuse.md` |
-| FR-146 (implemented)          | `spec-180-picker-components-and-reaction-polish.md` |
-| FR-147 (implemented)          | `spec-181-inline-comment-focus-and-picker-parity.md` |
-| FR-148 (implemented)          | `spec-182-comment-persistence-and-frame-cost.md` |
-| FR-149 (implemented)          | `spec-182-comment-persistence-and-frame-cost.md` |
-| FR-150 (implemented)          | `spec-183-anchor-rebase-block-undo-and-async-persistence.md` |
-| FR-151 (implemented)          | `spec-183-anchor-rebase-block-undo-and-async-persistence.md` |
+| R-00..R-05, NFR-01, NFR-02    | `spec-0001-project-foundation.md`      |
+| FR-01..FR-10                  | `spec-0002-domain-model.md`            |
+| FR-27..FR-31                  | `spec-0003-workspace-server.md`        |
+| FR-27, FR-30                  | `spec-0004-client-layer.md`            |
+| FR-11..FR-26, NFR-03, NFR-06  | `spec-0005-desktop-ui.md`              |
+| FR-32, FR-33                  | `spec-0006-screenshot-mode.md`         |
+| FR-34..FR-36, FR-43           | `spec-0011-collaborative-server.md`    |
+| R-05, NFR-02, NFR-08, NFR-09  | `spec-0008-modular-architecture.md`    |
+| FR-37..FR-42, NFR-03, NFR-06  | `spec-0009-visual-fidelity.md`         |
+| FR-44..FR-51                  | `spec-0012-interaction-polish.md`      |
+| FR-52..FR-60, NFR-10          | `spec-0013-interaction-polish-and-modularity.md` |
+| FR-61, FR-62, NFR-11, NFR-12  | `spec-0015-hardening-and-performance.md` |
+| FR-63..FR-71, NFR-13..NFR-15  | `spec-0016-architecture-follow-up-and-observation.md` |
+| FR-68 (implemented)           | `spec-0028-i18n-coverage.md` |
+| FR-71                         | `spec-0016-architecture-follow-up-and-observation.md` A9 |
+| NFR-16 (documentation)        | `spec-0029-documentation-and-contributor-guide.md` |
+| FR-78, FR-79, FR-91, FR-94, NFR-17, NFR-19 | `spec-0030-api-v2-foundation.md` |
+| FR-80, NFR-19                 | `spec-0031-pagination.md` |
+| FR-81, FR-82, FR-92, FR-93, FR-94, NFR-20 | `spec-0032-rich-text-and-blocks.md` |
+| FR-83, FR-84, NFR-20          | `spec-0033-page-properties-and-data-sources.md` |
+| FR-85, FR-92                  | `spec-0034-views-and-database-layouts.md` |
+| FR-86..FR-88, FR-93           | `spec-0035-comments-users-and-files.md` |
+| FR-89                         | `spec-0036-webhooks-and-event-delivery.md` |
+| FR-90, NFR-18                 | `spec-0037-limits-and-operations.md` |
+| FR-95, NFR-21                 | `spec-0038-axum-web-server-and-contract-suite.md` |
+| FR-96, FR-97, NFR-22, NFR-23  | `spec-0039-sessions-and-sqlite-storage.md` |
+| FR-98, NFR-24                 | `spec-0040-realtime-websocket-change-feed.md` |
+| FR-99, FR-100, NFR-25, NFR-26 | `spec-0041-tls-webhooks-and-shared-limits.md` |
+| FR-101, NFR-27                | `spec-0042-yrs-crdt-merge.md` |
+| FR-102, NFR-28                | `spec-0043-client-yrs-and-awareness.md` |
+| FR-103, NFR-29                | `spec-0044-remote-websocket-client.md` |
+| FR-104, NFR-30                | `spec-0045-server-login-settings-ui.md` |
+| NFR-31                        | `spec-0048-build-performance-and-desktop-feature-seam.md` |
+| NFR-32                        | `spec-0050-server-container-and-compose.md` |
+| NFR-33                        | `spec-0051-container-hardening-and-deployment-operations.md` |
+| NFR-34                        | `spec-0052-deployment-hardening-ii.md` |
+| NFR-35                        | `spec-0053-supply-chain-and-tooling.md` |
+| NFR-36                        | `spec-0054-webhook-reliability.md` |
+| NFR-37                        | `spec-0055-remote-mode-ux.md` |
+| NFR-38                        | `spec-0056-production-compose-and-tls.md` |
+| FR-67 (implemented)           | `spec-0017-ui-modularization.md` |
+| FR-63 (implemented)           | `spec-0019-collaboration-persistence.md` |
+| FR-64 (implemented)           | `spec-0020-per-page-writes-and-debounce.md` |
+| FR-69, FR-70 (implemented)    | `spec-0021-quality-and-concurrency-baseline.md` |
+| FR-65, FR-66 (implemented)    | `spec-0022-workspace-index-and-version-retention.md` |
+| FR-72 (implemented)           | `spec-0023-add-members-sharing-dialog.md` |
+| FR-73 (implemented)           | `spec-0024-library-views.md` |
+| FR-74 (implemented)           | `spec-0025-settings-pages.md` |
+| FR-75 (implemented)           | `spec-0026-page-actions-and-comments.md` |
+| FR-76 (implemented)           | `spec-0028-i18n-coverage.md` |
+| FR-77 (implemented)           | `spec-0027-onboarding-and-templates.md` |
+| FR-105 (implemented)          | `spec-0115-resource-scoped-authorization.md` |
+| FR-106 (implemented)          | `spec-0137-postgres-and-redis.md` |
+| FR-107 (implemented)          | `spec-0138-resource-moves-and-uploads.md` |
+| FR-108 (implemented)          | `spec-0139-collaboration-durability.md` |
+| FR-109 (implemented)          | `spec-0140-awareness-ssrf-and-ws-budget.md` |
+| FR-110 (implemented)          | `spec-0141-typing-and-overlay-latency.md` |
+| FR-111 (implemented)          | `spec-0142-actor-identity-and-session-errors.md` |
+| FR-112 (implemented)          | `spec-0143-read-view-outside-lock.md` |
+| FR-113 (implemented)          | `spec-0144-block-page-index.md` |
+| FR-114 (implemented)          | `spec-0145-session-cache.md` |
+| FR-115 (implemented)          | `spec-0146-patch-based-undo.md` |
+| FR-116 (implemented)          | `spec-0147-sidebar-virtualization.md` |
+| FR-117 (implemented)          | `spec-0148-websocket-tickets.md` |
+| FR-118 (implemented)          | `spec-0149-release-checksums.md` |
+| FR-119 (implemented)          | `spec-0150-v2-snapshot-reads.md` |
+| FR-120 (implemented)          | `spec-0151-publish-snapshot-on-write.md` |
+| FR-121 (implemented)          | `spec-0152-account-lifecycle.md` |
+| FR-122 (implemented)          | `spec-0153-browser-ui.md` |
+| FR-123 (implemented)          | `spec-0157-block-selection-toolbar.md` |
+| FR-124 (implemented)          | `spec-0158-rich-inline-toolbar.md` |
+| FR-125 (implemented)          | `spec-0159-icon-centering.md` |
+| FR-126 (implemented)          | `spec-0160-ui-magic-numbers.md` |
+| FR-127 (implemented)          | `spec-0161-sidebar-invite-gap.md` |
+| FR-128 (implemented)          | `spec-0162-stable-toolbar-anchor.md` |
+| FR-129 (implemented)          | `spec-0163-inline-vs-block-formatting-and-emoji-variants.md` |
+| FR-130 (implemented)          | `spec-0164-material-icon-package.md` |
+| FR-131 (implemented)          | `spec-0165-subpage-lists-and-trash.md` |
+| FR-132 (implemented)          | `spec-0166-library-peek-modes.md` |
+| FR-133 (implemented)          | `spec-0167-library-context-menu.md` |
+| FR-134 (implemented)          | `spec-0168-emoji-categories-and-localization.md` |
+| FR-135 (implemented)          | `spec-0169-custom-emoji-upload.md` |
+| FR-136 (implemented)          | `spec-0170-page-header-comments-and-sidebar-icons.md` |
+| FR-137 (implemented)          | `spec-0171-character-anchored-comments-and-counters.md` |
+| FR-138 (implemented)          | `spec-0172-comment-markers-and-sidebar-crash.md` |
+| FR-139 (implemented)          | `spec-0173-replies-in-side-peek-and-comment-spacing.md` |
+| FR-140 (implemented)          | `spec-0174-inline-comment-send-from-toolbar.md` |
+| FR-141 (implemented)          | `spec-0175-local-v2-authentication.md` |
+| FR-142 (implemented)          | `spec-0176-per-block-comment-lists.md` |
+| FR-143 (implemented)          | `spec-0177-toolbar-and-notion-comment-polish.md` |
+| FR-144 (implemented)          | `spec-0178-shared-emoji-filter-and-comment-chrome.md` |
+| FR-145 (implemented)          | `spec-0179-reaction-chips-and-picker-reuse.md` |
+| FR-146 (implemented)          | `spec-0180-picker-components-and-reaction-polish.md` |
+| FR-147 (implemented)          | `spec-0181-inline-comment-focus-and-picker-parity.md` |
+| FR-148 (implemented)          | `spec-0182-comment-persistence-and-frame-cost.md` |
+| FR-149 (implemented)          | `spec-0182-comment-persistence-and-frame-cost.md` |
+| FR-150 (implemented)          | `spec-0183-anchor-rebase-block-undo-and-async-persistence.md` |
+| FR-151 (implemented)          | `spec-0183-anchor-rebase-block-undo-and-async-persistence.md` |
 
-## 4. Scope notes (see `docs/unknowns.md` and ADR-003)
+## 4. Scope notes (see `docs/research/unknowns.md` and ADR-003)
 
 - **Decided direction (ADR-003, implemented):** accounts, a self-hosted server,
   document sync, sharing/permissions and real-time co-editing are implemented

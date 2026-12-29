@@ -311,7 +311,7 @@ workspace and collaboration state across container recreation.
 password is mounted as a Docker secret, not exposed in the environment. The
 container runs as a non-root user, binds to loopback by default, uses a
 read-only root filesystem, drops capabilities, rotates logs and uses the image
-healthcheck. See [`docs/deployment.md`](docs/deployment.md) for TLS,
+healthcheck. See [`docs/operations/deployment.md`](docs/operations/deployment.md) for TLS,
 backups/restore, secrets, readiness/metrics, upgrades and multi-arch builds.
 
 Health and readiness:
@@ -436,10 +436,10 @@ You can also connect from **Settings → Server** by entering the server URL,
 email and password. Login/connect runs in the background, so the window keeps
 rendering. Starting with `--server` can restore a remembered session for
 that server. The desktop never persists the password. See the
-[credential storage policy](docs/security-hardening.md) for fallback behavior.
+[credential storage policy](docs/security/security-hardening.md) for fallback behavior.
 
 For authenticated SMTP, verification links and password reset, see the
-[email deployment instructions](docs/deployment.md). Set
+[email deployment instructions](docs/operations/deployment.md). Set
 `ION_OF_NOTES_PUBLIC_URL` to the public HTTPS origin for actionable links.
 
 ## Set up email notifications with Resend
@@ -481,7 +481,7 @@ types in **Settings → Workspace → General → Email policy**.
 For a server started directly with `--serve`, set
 `ION_OF_NOTES_EMAIL_FROM` and either `RESEND_API_KEY_FILE` or
 `RESEND_API_KEY` in the server environment, then restart the authenticated
-server. See [optional email notifications](docs/deployment.md#13-optional-email-notifications)
+server. See [optional email notifications](docs/operations/deployment.md#13-optional-email-notifications)
 for sender restrictions, digest timing and deployment details.
 
 ### Optional browser push
@@ -490,7 +490,7 @@ Set `ION_OF_NOTES_VAPID_KEY_FILE` to an owner-readable Base64URL VAPID private
 key and `ION_OF_NOTES_VAPID_SUBJECT` to an operator contact (`mailto:...`).
 On HTTPS, sign in at `/app` and enable **Browser push** in browser
 preferences. Subscriptions are tied to the session and page access; revoking a
-session stops future sends. See [browser push](docs/deployment.md#14-optional-browser-push).
+session stops future sends. See [browser push](docs/operations/deployment.md#14-optional-browser-push).
 
 ## Import and export workspace content
 
@@ -520,7 +520,7 @@ and the desktop reconciles from the server snapshot if the local view diverges.
 | `ION_OF_NOTES_LOCALE`                 | `en`                                | Initial locale (`en`, `pt-BR`, `eo`)                                                                     |
 | `ION_OF_NOTES_OLLAMA_MODEL`           | `llama3.2` / detected               | Preferred Ollama model                                                                                   |
 | `ION_OF_NOTES_WEBHOOK_INTERVAL_SECS`  | `30`                                | Webhook flush/retry worker interval                                                                      |
-| `ION_OF_NOTES_EMAIL_PROVIDER` | See [deployment](docs/deployment.md) | Select `resend` or `smtp` for email delivery |
+| `ION_OF_NOTES_EMAIL_PROVIDER` | See [deployment](docs/operations/deployment.md) | Select `resend` or `smtp` for email delivery |
 | `ION_OF_NOTES_EMAIL_FROM`             | unset                               | Sender address for Resend or SMTP                                                        |
 | `RESEND_API_KEY_FILE`                 | unset                               | Path to the Resend API key file, including the Compose secret                                            |
 | `RESEND_API_KEY`                      | unset                               | Optional direct Resend API key on the server, with precedence over the file                              |
@@ -716,28 +716,30 @@ eframe, JSON files or sockets.
 
 ## Documentation
 
+Architecture decisions and topic guides are listed in the [documentation index](docs/index.md). Numbered specifications use [four-digit filenames](spec/README.md).
+
 | Read                                                             | Why                                                      |
 | ---------------------------------------------------------------- | -------------------------------------------------------- |
 | [`docs/index.md`](docs/index.md)                                 | Reading order and source-of-truth rules                  |
 | [`docs/architecture.md`](docs/architecture.md)                   | Layers, modules, request/persistence flows               |
 | [`docs/technical-study-guide.md`](docs/technical-study-guide.md) | Didactic study path through architecture, CRDT and egui |
-| [`docs/deployment.md`](docs/deployment.md)                       | Container deployment, TLS, backups, secrets and upgrades |
-| [`docs/dogfooding.md`](docs/dogfooding.md)                       | Daily-use trial setup, complete backup/restore drill and conlang workspace |
+| [`docs/operations/deployment.md`](docs/operations/deployment.md)                       | Container deployment, TLS, backups, secrets and upgrades |
+| [`docs/operations/dogfooding.md`](docs/operations/dogfooding.md)                       | Daily-use trial setup, complete backup/restore drill and conlang workspace |
 | [`docs/contributor-guide.md`](docs/contributor-guide.md)         | SDD/TDD workflow and where code belongs                  |
 | [`docs/ui-guidelines.md`](docs/ui-guidelines.md)                 | Alignment, spacing and design constants                  |
-| [`docs/security-hardening.md`](docs/security-hardening.md)       | Auth boundary, sessions, login limits and webhook egress |
-| [`docs/authorization.md`](docs/authorization.md)                 | Roles, capabilities and page access                      |
-| [`docs/persistence-integrity.md`](docs/persistence-integrity.md) | Atomic snapshots, failure reload and backup/restore      |
-| [`docs/performance-roadmap.md`](docs/performance-roadmap.md)     | Deferred performance/scale work and measurements         |
+| [`docs/security/security-hardening.md`](docs/security/security-hardening.md)       | Auth boundary, sessions, login limits and webhook egress |
+| [`docs/security/authorization.md`](docs/security/authorization.md)                 | Roles, capabilities and page access                      |
+| [`docs/security/persistence-integrity.md`](docs/security/persistence-integrity.md) | Atomic snapshots, failure reload and backup/restore      |
+| [`docs/engineering/performance-roadmap.md`](docs/engineering/performance-roadmap.md)     | Deferred performance/scale work and measurements         |
 | [`docs/review-response.md`](docs/review-response.md)             | Consolidated findings ledger and commit/evidence map      |
-| [`docs/security-assurance.md`](docs/security-assurance.md)       | Security/privacy assurance register and release evidence |
-| [`docs/refactoring-roadmap.md`](docs/refactoring-roadmap.md)     | Implemented and deferred general refactors               |
+| [`docs/security/security-assurance.md`](docs/security/security-assurance.md)       | Security/privacy assurance register and release evidence |
+| [`docs/engineering/refactoring-roadmap.md`](docs/engineering/refactoring-roadmap.md)     | Implemented and deferred general refactors               |
 | [`docs/testing.md`](docs/testing.md)                             | Test strategy, crates and fakes                          |
 | [`docs/glossary.md`](docs/glossary.md)                           | Shared vocabulary                                        |
 | [`docs/api-contract.md`](docs/api-contract.md)                   | Implemented v1/v2 routes and WebSocket messages          |
-| [`docs/public-api-analysis.md`](docs/public-api-analysis.md)     | Public API analysis and v2 roadmap                       |
+| [`docs/research/public-api-analysis.md`](docs/research/public-api-analysis.md)     | Public API analysis and v2 roadmap                       |
 | [`sdk/README.md`](sdk/README.md)                                 | TypeScript/Python SDKs, scoped tokens and n8n integration |
-| [`docs/clean-room.md`](docs/clean-room.md)                       | Allowed sources, evidence levels, stop conditions        |
+| [`docs/research/clean-room.md`](docs/research/clean-room.md)                       | Allowed sources, evidence levels, stop conditions        |
 | [`docs/review-findings.md`](docs/review-findings.md)             | Review findings and follow-ups                           |
 | [`spec/README.md`](spec/README.md)                               | Spec index and status                                    |
 | [`AGENTS.md`](AGENTS.md)                                         | Working rules for agents and contributors                |
@@ -747,11 +749,11 @@ eframe, JSON files or sockets.
 - Use **single-node** deployment as the default for hosted workspaces.
   Multi-node deployment is supported with the documented PostgreSQL, Redis,
   shared-content and node-id prerequisites; see
-  [the multi-node guide](docs/multi-node.md). The earlier missing-origin
+  [the multi-node guide](docs/operations/multi-node.md). The earlier missing-origin
   REST/CRDT duplication defect was fixed in spec 461 with immediate, delayed
   and paused-node replay regressions. PostgreSQL and Redis alone do not enable
   clustering.
-- For SQLite disaster recovery, [back up the full workspace](docs/deployment.md)
+- For SQLite disaster recovery, [back up the full workspace](docs/operations/deployment.md)
   with `--backup-workspace`. A database copy excludes uploaded file bodies.
 - Login, the initial workspace fetch, CRUD, member directories, imports,
   catalog transitions and workspace operations run in the background with
@@ -768,7 +770,7 @@ eframe, JSON files or sockets.
 - Registration is invite-first. Email verification and self-service reset
   require configured delivery for account links.
 - Android tablet editing and reconnection have emulator coverage. Physical
-  devices, IME composition and accessibility still need [validation](docs/android-release-readiness.md).
+  devices, IME composition and accessibility still need [validation](docs/operations/android-release-readiness.md).
 - The browser UI at `/app` covers login/register, pages, block text, search,
   account/password management, mobile preferences and browser push. It uses
   ticket-authenticated WebSocket change feeds and presence with conflict-safe
@@ -777,7 +779,7 @@ eframe, JSON files or sockets.
   SQLite stores page versions incrementally in `collab_versions`.
 - A development Compose stack and a production `compose.prod.yml` with Caddy
   TLS are included; automatic backups are optional via the `backup` profile.
-  See `docs/deployment.md` for DNS, secrets, backups and upgrades.
+  See `docs/operations/deployment.md` for DNS, secrets, backups and upgrades.
 - Webhooks use a persistent outbox, background retry worker and dead-letter
   store; an external queue and private CA/mTLS setup are not included.
 - B3 own-account capture remains blocked by the strict clean-room scope.
@@ -813,8 +815,8 @@ pictures are supplied with the task prompt and reviewed there. No original
 program, file, asset, traffic capture, source map or decompiled code is read,
 run or copied. This is an independent reimplementation; it does **not** claim
 wire compatibility with any third-party service. See
-[`docs/clean-room.md`](docs/clean-room.md) and
-[`docs/reverse-engineering-log.md`](docs/reverse-engineering-log.md).
+[`docs/research/clean-room.md`](docs/research/clean-room.md) and
+[`docs/research/reverse-engineering-log.md`](docs/research/reverse-engineering-log.md).
 
 ### AI-assisted development
 

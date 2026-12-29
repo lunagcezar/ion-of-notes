@@ -47,7 +47,7 @@ fn postgres_backup_scripts_and_docs_ship_the_contract() {
             "restore script missing {required}"
         );
     }
-    let docs = fs::read_to_string(root.join("docs/multi-node.md")).unwrap();
+    let docs = fs::read_to_string(root.join("docs/operations/multi-node.md")).unwrap();
     for required in [
         "backup-postgres.sh",
         "restore-postgres.sh",

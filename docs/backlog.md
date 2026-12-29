@@ -37,7 +37,7 @@ blocks, in-place CRDT updates with checkpoint generation reset/compaction
 protocol and larger benchmark reruns. Production multi-node adapters, the
 two-container rehearsal and the recorded rolling migration (schema 6→16,
 2026-12-27, commit `850af42`) passed (specs 472-501, 538, 556-557; see the
-[multi-node guide](multi-node.md)). Proposed numbers from reviews are
+[multi-node guide](operations/multi-node.md)). Proposed numbers from reviews are
 provisional. Check the [spec index](../spec/README.md) before allocating a
 number.
 
@@ -46,7 +46,7 @@ numbered spec in `spec/` before implementation; the spec owns the Given/When/The
 criteria and the test list. The order below is the intended sequence unless the
 person changes it.
 
-Status: historical backlog (2026-11-30). Items implemented by specs 027, 168-169, 346, 349-350, 354-357 are retained as history; remaining pending work is tracked by specs 364-379 and `docs/adr-020`/`adr-021`/`adr-022`.
+Status: historical backlog (2026-11-30). Items implemented by specs 027, 168-169, 346, 349-350, 354-357 are retained as history; remaining pending work is tracked by specs 364-379 and `docs/adr/adr-020`/`adr-021`/`adr-022`.
 
 ## 1. Page subpage lists and Library follow-ups
 

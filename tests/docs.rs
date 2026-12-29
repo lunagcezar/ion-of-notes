@@ -217,7 +217,7 @@ fn technical_study_guide_covers_learning_levels_questions_and_experiments() {
         "fresh profile is seeded directly in SQLite",
         "End-to-end encrypted vault",
         "ion-model",
-        "spec-598-remove-legacy-desktop-json-migration.md",
+        "spec-0598-remove-legacy-desktop-json-migration.md",
     ] {
         assert!(
             guide.contains(required),
@@ -243,7 +243,7 @@ fn technical_study_guide_covers_learning_levels_questions_and_experiments() {
 
 #[test]
 fn dogfooding_guide_covers_single_node_backup_restore_export_and_triage() {
-    let guide = fs::read_to_string(root().join("docs/dogfooding.md")).unwrap();
+    let guide = fs::read_to_string(root().join("docs/operations/dogfooding.md")).unwrap();
     for required in [
         "single-node",
         "ION_OF_NOTES_IMAGE",
@@ -265,7 +265,7 @@ fn dogfooding_guide_covers_single_node_backup_restore_export_and_triage() {
             "dogfooding runbook is missing {required}"
         );
     }
-    let deployment = fs::read_to_string(root().join("docs/deployment.md")).unwrap();
+    let deployment = fs::read_to_string(root().join("docs/operations/deployment.md")).unwrap();
     assert!(deployment.contains("--backup-workspace"));
     assert!(deployment.contains("--restore-workspace"));
     let index = fs::read_to_string(root().join("docs/index.md")).unwrap();
@@ -274,7 +274,7 @@ fn dogfooding_guide_covers_single_node_backup_restore_export_and_triage() {
 
 #[test]
 fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
-    let guide = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
+    let guide = fs::read_to_string(root().join("docs/operations/multi-node.md")).unwrap();
     let guide_lower = guide.to_lowercase();
     for required in [
         "local-desktop",
@@ -308,7 +308,7 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
         !guide.contains("cross-version N→N+1 migration rehearsal is still future work"),
         "cross-version rolling rehearsal must replace the old pending limitation"
     );
-    let deployment = fs::read_to_string(root().join("docs/deployment.md")).unwrap();
+    let deployment = fs::read_to_string(root().join("docs/operations/deployment.md")).unwrap();
     assert!(deployment.contains("multi-node.md"));
     let index = fs::read_to_string(root().join("docs/index.md")).unwrap();
     assert!(index.contains("multi-node.md"));
@@ -331,7 +331,7 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
             .lines()
             .find(|line| line.trim_start().starts_with(&format!("| {id} |")))
             .unwrap_or_else(|| panic!("review-response.md is missing {id}"));
-        let spec = format!("../spec/spec-{number}-");
+        let spec = format!("../spec/spec-{number:04}-");
         assert!(line.contains(&spec), "{id} must link spec {number}: {line}");
     }
     for (index, number) in [
@@ -353,7 +353,7 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
             .lines()
             .find(|line| line.trim_start().starts_with(&format!("| {id} |")))
             .unwrap_or_else(|| panic!("review-response.md is missing {id}"));
-        let spec = format!("../spec/spec-{number}-");
+        let spec = format!("../spec/spec-{number:04}-");
         assert!(line.contains(&spec), "{id} must link spec {number}: {line}");
         for number in [
             485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498,
@@ -361,7 +361,7 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
             let file = fs::read_dir(root().join("spec"))
                 .unwrap()
                 .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().to_string()))
-                .find(|name| name.starts_with(&format!("spec-{number}-")))
+                .find(|name| name.starts_with(&format!("spec-{number:04}-")))
                 .unwrap_or_else(|| panic!("missing spec {number}"));
             assert!(file.ends_with(".md"));
         }
@@ -378,7 +378,7 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
     let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
     assert!(testing.contains("tests/postgres_perf.rs"));
     assert!(testing.contains("explicit clock") || testing.contains("explicit clocks"));
-    let guide = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
+    let guide = fs::read_to_string(root().join("docs/operations/multi-node.md")).unwrap();
     assert!(guide.contains("schema 6→14"));
     assert!(guide.contains("target/review16-77547382/summary.json"));
     assert!(guide.contains("blocked-write-during-replacement"));
@@ -407,7 +407,7 @@ fn sixteenth_review_ledger_and_spec_index_are_complete() {
         );
     }
     for spec in 524..=538 {
-        let name = format!("spec-{spec}-");
+        let name = format!("spec-{spec:04}-");
         assert!(
             fs::read_dir(root().join("spec"))
                 .unwrap()
@@ -416,11 +416,11 @@ fn sixteenth_review_ledger_and_spec_index_are_complete() {
             "missing sixteenth-review spec {spec}"
         );
         assert!(
-            spec_index.contains(&format!("[{spec}]")),
+            spec_index.contains(&format!("[{spec:04}]")),
             "spec index is missing spec {spec}"
         );
     }
-    assert!(docs_index.contains("`spec-001` .. `spec-"));
+    assert!(docs_index.contains("`spec-0001` .. `spec-"));
     assert!(spec_index.contains("Specs 420-"));
     assert!(docs_index.contains("schema 6→14"));
     assert!(docs_index.contains("target/review16-77547382/summary.json"));
@@ -449,7 +449,7 @@ fn seventeenth_review_ledger_and_spec_index_are_complete() {
         );
     }
     for spec in 539..=554 {
-        let name = format!("spec-{spec}-");
+        let name = format!("spec-{spec:04}-");
         assert!(
             fs::read_dir(root().join("spec"))
                 .unwrap()
@@ -458,16 +458,16 @@ fn seventeenth_review_ledger_and_spec_index_are_complete() {
             "missing seventeenth-review spec {spec}"
         );
         assert!(
-            spec_index.contains(&format!("[{spec}]")),
+            spec_index.contains(&format!("[{spec:04}]")),
             "spec index is missing spec {spec}"
         );
     }
-    assert!(docs_index.contains("`spec-001` .. `spec-"));
+    assert!(docs_index.contains("`spec-0001` .. `spec-"));
     assert!(spec_index.contains("Specs 420-"));
     assert!(docs_index.contains("schema v16"));
     assert!(review.contains("schema v15"));
     assert!(review.contains("schema v16"));
-    assert!(review.contains("spec-551-"));
+    assert!(review.contains("spec-0551-"));
     assert!(docs_index.contains("seventeenth-review"));
     let study = fs::read_to_string(root().join("docs/technical-study-guide.md")).unwrap();
     assert!(study.contains(
@@ -476,7 +476,7 @@ fn seventeenth_review_ledger_and_spec_index_are_complete() {
     let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
     assert!(testing.contains("`tests/multi_node_postgres/` | opt-in (53)"));
     assert!(testing.contains("worker_lock"));
-    let multi_node = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
+    let multi_node = fs::read_to_string(root().join("docs/operations/multi-node.md")).unwrap();
     assert!(multi_node.contains("current v6→v16"));
     assert!(multi_node.contains("last recorded Docker rehearsal v6→v16"));
     assert!(multi_node.contains("`tests/multi_node_postgres/`"));
@@ -493,12 +493,12 @@ fn residual_closure_and_schema_16_reconciliation_are_complete() {
     let docs_index = fs::read_to_string(root().join("docs/index.md")).unwrap();
     let study = fs::read_to_string(root().join("docs/technical-study-guide.md")).unwrap();
     let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
-    let multi_node = fs::read_to_string(root().join("docs/multi-node.md")).unwrap();
-    let deployment = fs::read_to_string(root().join("docs/deployment.md")).unwrap();
+    let multi_node = fs::read_to_string(root().join("docs/operations/multi-node.md")).unwrap();
+    let deployment = fs::read_to_string(root().join("docs/operations/deployment.md")).unwrap();
     let data_model = fs::read_to_string(root().join("docs/data-model.md")).unwrap();
     let requirements = fs::read_to_string(root().join("docs/requirements.md")).unwrap();
     for number in 555..=558 {
-        let name = format!("spec-{number}-");
+        let name = format!("spec-{number:04}-");
         assert!(
             fs::read_dir(root().join("spec"))
                 .unwrap()
@@ -507,11 +507,11 @@ fn residual_closure_and_schema_16_reconciliation_are_complete() {
             "missing residual-closure spec {number}"
         );
         assert!(
-            spec_index.contains(&format!("[{number}]")),
+            spec_index.contains(&format!("[{number:04}]")),
             "spec index is missing spec {number}"
         );
     }
-    assert!(docs_index.contains("`spec-001` .. `spec-"));
+    assert!(docs_index.contains("`spec-0001` .. `spec-"));
     assert!(spec_index.contains("Specs 420-"));
     assert!(review.contains("| R17 residual closure"));
     assert!(review.contains("target/rolling-migration/summary.json"));
@@ -546,10 +546,11 @@ fn performance_and_fallback_closure_are_documented() {
     let spec_index = fs::read_to_string(root().join("spec/README.md")).unwrap();
     let docs_index = fs::read_to_string(root().join("docs/index.md")).unwrap();
     let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
-    let roadmap = fs::read_to_string(root().join("docs/performance-roadmap.md")).unwrap();
+    let roadmap =
+        fs::read_to_string(root().join("docs/engineering/performance-roadmap.md")).unwrap();
     let study = fs::read_to_string(root().join("docs/technical-study-guide.md")).unwrap();
     for number in 559..=563 {
-        let name = format!("spec-{number}-");
+        let name = format!("spec-{number:04}-");
         assert!(
             fs::read_dir(root().join("spec"))
                 .unwrap()
@@ -558,7 +559,7 @@ fn performance_and_fallback_closure_are_documented() {
             "missing performance residual spec {number}"
         );
         assert!(
-            spec_index.contains(&format!("[{number}]")),
+            spec_index.contains(&format!("[{number:04}]")),
             "spec index is missing spec {number}"
         );
     }
@@ -731,7 +732,7 @@ fn agents_module_tree_matches_the_source_filesystem() {
 #[test]
 fn documentation_index_and_work_status_are_consistent_with_files() {
     let docs_index = fs::read_to_string(root().join("docs/index.md")).unwrap();
-    let max_adr = fs::read_dir(root().join("docs"))
+    let max_adr = fs::read_dir(root().join("docs/adr"))
         .unwrap()
         .filter_map(Result::ok)
         .filter_map(|entry| {
@@ -743,7 +744,7 @@ fn documentation_index_and_work_status_are_consistent_with_files() {
         .max()
         .expect("at least one ADR");
     assert!(
-        docs_index.contains(&format!("docs/adr-001..{max_adr:03}")),
+        docs_index.contains(&format!("docs/adr/adr-001..{max_adr:03}")),
         "docs/index.md ADR range is stale (max ADR {max_adr:03})"
     );
     assert!(
@@ -810,7 +811,7 @@ fn eighth_and_ninth_review_ledgers_match_implemented_specs() {
         );
     }
     assert!(
-        docs_index.contains(&format!("`spec-001` .. `spec-{latest:03}`")),
+        docs_index.contains(&format!("`spec-0001` .. `spec-{latest:04}`")),
         "docs/index.md latest spec range is stale"
     );
     assert!(
@@ -1067,7 +1068,7 @@ fn specification_status_and_readiness_documents_are_consistent() {
         );
     }
     let docs_index = fs::read_to_string(root().join("docs/index.md")).unwrap();
-    let marker = "spec-001` .. `spec-";
+    let marker = "spec-0001` .. `spec-";
     let start = docs_index
         .find(marker)
         .expect("docs/index.md current spec range")
@@ -1086,7 +1087,8 @@ fn specification_status_and_readiness_documents_are_consistent() {
 
 #[test]
 fn e2ee_threat_model_and_protocol_decision_are_documented() {
-    let e2ee = fs::read_to_string(root().join("docs/e2ee.md")).expect("docs/e2ee.md exists");
+    let e2ee = fs::read_to_string(root().join("docs/security/e2ee.md"))
+        .expect("docs/security/e2ee.md exists");
     let lower = e2ee.to_lowercase();
     for required in [
         "conventional",
@@ -1110,13 +1112,13 @@ fn e2ee_threat_model_and_protocol_decision_are_documented() {
             "E2EE threat model is missing {required}"
         );
     }
-    let adr =
-        fs::read_to_string(root().join("docs/adr-029-e2ee-protocol.md")).expect("ADR-029 exists");
+    let adr = fs::read_to_string(root().join("docs/adr/adr-029-e2ee-protocol.md"))
+        .expect("ADR-029 exists");
     for required in ["OpenMLS", "HPKE", "RFC 9420", "RFC 9180", "reduced trust"] {
         assert!(adr.contains(required), "ADR-029 missing {required}");
     }
     let index = fs::read_to_string(root().join("docs/index.md")).unwrap();
-    assert!(index.contains("docs/e2ee.md"));
+    assert!(index.contains("docs/security/e2ee.md"));
     assert!(index.contains("adr-029-e2ee-protocol.md"));
     let warning = fs::read_to_string(root().join("src/server/web/assets/app.html")).unwrap();
     assert!(
@@ -1124,4 +1126,40 @@ fn e2ee_threat_model_and_protocol_decision_are_documented() {
             || warning.to_lowercase().contains("confiança reduzida"),
         "web UI must show the reduced-trust notice"
     );
+}
+
+#[test]
+fn documentation_layout_uses_four_digit_specs_and_one_r18_ledger() {
+    let root = root();
+    for entry in fs::read_dir(root.join("spec")).unwrap() {
+        let name = entry.unwrap().file_name();
+        if let Some(rest) = name.to_str().unwrap().strip_prefix("spec-") {
+            let number = rest.split('-').next().unwrap();
+            assert_eq!(number.len(), 4, "wrong identifier width in {name:?}");
+            assert!(number.bytes().all(|byte| byte.is_ascii_digit()));
+        }
+    }
+    assert!(root.join("docs/adr/adr-029-e2ee-protocol.md").is_file());
+    for entry in fs::read_dir(root.join("docs")).unwrap() {
+        let name = entry.unwrap().file_name();
+        assert!(!name.to_str().unwrap().starts_with("adr-"));
+    }
+    assert!(!root.join("docs/r18-verification.md").exists());
+    let findings = fs::read_to_string(root.join("docs/review-findings.md")).unwrap();
+    assert!(findings.contains("review-response.md#r18-verification-and-release-decision"));
+    let threat_model = fs::read_to_string(root.join("docs/security/e2ee.md")).unwrap();
+    assert!(threat_model.contains("../review-response.md#r18-verification-and-release-decision"));
+    let ledger = fs::read_to_string(root.join("docs/review-response.md")).unwrap();
+    for number in 1..=17 {
+        assert_eq!(ledger.matches(&format!("| R18-{number:02} |")).count(), 1);
+    }
+    for evidence in [
+        "Production gate remains blocked",
+        "Independent cryptographic review",
+        "Rollout evidence",
+        "smoke-recovery.sh",
+        "smoke-images.sh",
+    ] {
+        assert!(ledger.contains(evidence));
+    }
 }

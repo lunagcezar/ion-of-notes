@@ -33,7 +33,7 @@ The desktop session controller handles local profile recovery and remote
 connection lifecycle. The server persistence coordinator owns adapter selection,
 ordered writes and durability barriers. The desktop keeps its edit baseline
 and retains pending changes when a client write fails.
-See [Persistence integrity](persistence-integrity.md) for the guarantees
+See [Persistence integrity](security/persistence-integrity.md) for the guarantees
 and [Review response](review-response.md) for the verification record.
 
 ## 2. Layers and dependency direction
@@ -475,12 +475,12 @@ shared".
 - The demo `owner-token` connection is registered only for `NoAuthStore`.
 - Session capabilities are derived from the member role, and page access is
   resolved by `WorkspaceServer::page_access` (owner, direct share,
-  page-general, workspace-general). See `docs/authorization.md`.
+  page-general, workspace-general). See `docs/security/authorization.md`.
 - Workspace and collaboration snapshots commit through `SnapshotStore`; SQLite
   uses one transaction and a failed write reloads the durable state. See
-  `docs/persistence-integrity.md`.
+  `docs/security/persistence-integrity.md`.
 - Webhook targets reject private/loopback/link-local hosts and are resolved
-  again before delivery. See `docs/security-hardening.md`.
+  again before delivery. See `docs/security/security-hardening.md`.
 
 ### Clean Architecture
 
@@ -503,7 +503,7 @@ Adapters implement the ports; the composition root wires them.
 
 ## 10. Public API alignment roadmap
 
-The B4 review (`docs/public-api-analysis.md`, ADR-006) compares our v1 contract
+The B4 review (`docs/research/public-api-analysis.md`, ADR-006) compares our v1 contract
 with the public Notion API and schedules the gaps as specs 030-038. The
 architecture stays the same: new adapters and DTOs sit behind the existing
 ports; v1 routes remain stable.
@@ -560,7 +560,7 @@ new stores and delivery workers.
   shutdown (spec-050). The Compose stack binds loopback by default, uses a
   read-only root, drops capabilities and keeps `no-new-privileges`; TLS,
   backups and upgrades are operator concerns documented in
-  `docs/deployment.md` (spec-051).
+  `docs/operations/deployment.md` (spec-051).
 - The Library More menu and page-action placeholders still contain
   presentation-only views.
 - Inline comments render block-anchored threads and can create/delete them from
@@ -585,7 +585,7 @@ per-block SQLite persistence and the read snapshot.
 `AuthService` owns the authentication store and `WebhookService` owns the
 delivery runtime (spec 374). Webhook-producing writes use `DomainEvent`
 (spec 375). The server coordinates persistence. Follow the
-[service boundaries](refactoring-roadmap.md) and check the
+[service boundaries](engineering/refactoring-roadmap.md) and check the
 [manual retry durability limitation](review-response.md#twelfth-review)
 when adding operations that acknowledge a persistent change.
 
@@ -595,21 +595,21 @@ when adding operations that acknowledge a persistent change.
 - `docs/ui-guidelines.md` — alignment, spacing and design constants.
 - `docs/testing.md` — test strategy.
 - `docs/api-contract.md` — current and decided API.
-- `docs/adr-002-architecture-guidelines.md` — guidelines.
-- `docs/adr-003-self-hosted-collaborative-api.md` — API decision.
-- `docs/adr-004-modularization-decision.md` - modularization decision.
-- `docs/adr-007-production-web-server.md` - Axum/Tokio/Tower server decision.
-- `docs/adr-008-sessions-and-sqlite.md` - sessions, Argon2id and SQLite decision.
-- `docs/adr-009-realtime-transport.md` - WebSocket change feed and staged CRDT.
-- `docs/adr-010-webhook-delivery-and-shared-limits.md` - ureq/rustls and SQLite rate limits.
-- `docs/adr-011-yrs-crdt-merge.md` - Yrs per-page text CRDT and projection.
-- `docs/adr-012-client-yrs-and-awareness.md` - client session and carets.
-- `docs/adr-013-remote-websocket-client.md` - remote REST/WebSocket transport.
-- `docs/adr-014-server-login-settings-ui.md` - server login/settings page.
-- `docs/adr-017-icon-package.md` - Material Symbols icon package decision.
-- `docs/adr-023-multi-node-consistency.md` - multi-node coordination foundation.
-- `docs/adr-024-authoritative-mutation-and-delivery.md` - atomic document mutation acceptance.
-- `docs/adr-025-authoritative-collaborative-generations.md` - persisted authoritative Yrs document generations.
+- `docs/adr/adr-002-architecture-guidelines.md` — guidelines.
+- `docs/adr/adr-003-self-hosted-collaborative-api.md` — API decision.
+- `docs/adr/adr-004-modularization-decision.md` - modularization decision.
+- `docs/adr/adr-007-production-web-server.md` - Axum/Tokio/Tower server decision.
+- `docs/adr/adr-008-sessions-and-sqlite.md` - sessions, Argon2id and SQLite decision.
+- `docs/adr/adr-009-realtime-transport.md` - WebSocket change feed and staged CRDT.
+- `docs/adr/adr-010-webhook-delivery-and-shared-limits.md` - ureq/rustls and SQLite rate limits.
+- `docs/adr/adr-011-yrs-crdt-merge.md` - Yrs per-page text CRDT and projection.
+- `docs/adr/adr-012-client-yrs-and-awareness.md` - client session and carets.
+- `docs/adr/adr-013-remote-websocket-client.md` - remote REST/WebSocket transport.
+- `docs/adr/adr-014-server-login-settings-ui.md` - server login/settings page.
+- `docs/adr/adr-017-icon-package.md` - Material Symbols icon package decision.
+- `docs/adr/adr-023-multi-node-consistency.md` - multi-node coordination foundation.
+- `docs/adr/adr-024-authoritative-mutation-and-delivery.md` - atomic document mutation acceptance.
+- `docs/adr/adr-025-authoritative-collaborative-generations.md` - persisted authoritative Yrs document generations.
 
 
 ### Desktop session transitions
@@ -717,17 +717,17 @@ v12-v14 add timestamp defaults/repair, identity trigger and retention index,
 v15 adds worker renewal operation identity and v16 adds durable deferred
 ownership cleanup), pending-publication recovery and content-size metadata.
 See
-[multi-node operations](../docs/multi-node.md) for configuration,
+[multi-node operations](operations/multi-node.md) for configuration,
 backup/restore with shared media, failure handling and recorded readiness
 gates. The [mixed-edit example](technical-study-guide.md#8-crdt-in-depth-yrsyjs)
 shows why a durable revision alone cannot establish CRDT convergence.
 
-[ADR-024](adr-024-authoritative-mutation-and-delivery.md) defines the database
+[ADR-024](adr/adr-024-authoritative-mutation-and-delivery.md) defines the database
 transaction as the cluster document mutation acceptance point. REST and CRDT
 operations take an exclusive lease, use synchronous atomic document persistence,
 and mirror the resulting durable revision. A later lease holder repairs a
 lagging mirror before applying new changes.
-[ADR-025](adr-025-authoritative-collaborative-generations.md) adds the
+[ADR-025](adr/adr-025-authoritative-collaborative-generations.md) adds the
 authoritative complete Yrs document state per page to that same atomic cluster
 transaction (spec 461); nodes hydrate and replay collaborative edits from the
 shared generation so missing-origin replacement and subsequent edits converge.

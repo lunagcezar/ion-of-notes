@@ -72,7 +72,7 @@ commit grouping take precedence.
 - Put purpose and scope, evidence, acceptance criteria in Given / When / Then
   form, test scenarios written before implementation, a short plan and task
   list, and a verification section in
-  `spec/spec-NNN-<purpose>.md`.
+  `spec/spec-NNNN-<purpose>.md`.
 - Update `docs/requirements.md` first when behavior changes a requirement.
 - For a model handoff, the spec must be self-contained: scope, explicit
   exclusions, acceptance criteria, affected surfaces, verification commands and

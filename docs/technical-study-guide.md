@@ -69,8 +69,8 @@ inside `Arc`:
   `Deref`/`DerefMut`; mutation uses `Arc::make_mut`.
 - [`crates/ion-model/src/block.rs`](../crates/ion-model/src/block.rs) — `Block(Arc<BlockData>)`
   with shared immutable block payloads.
-- [`spec/spec-268-incremental-block-snapshots.md`](../spec/spec-268-incremental-block-snapshots.md)
-  and [`spec/spec-246-copy-on-write-persistence-snapshots.md`](../spec/spec-246-copy-on-write-persistence-snapshots.md)
+- [`spec/spec-0268-incremental-block-snapshots.md`](../spec/spec-0268-incremental-block-snapshots.md)
+  and [`spec/spec-0246-copy-on-write-persistence-snapshots.md`](../spec/spec-0246-copy-on-write-persistence-snapshots.md)
   explain why: snapshots and history retain many versions; copying unchanged
   blocks would waste memory.
 
@@ -166,8 +166,8 @@ client only after durability is confirmed.
   request lifecycle, persistence flow and design constraints.
 - [`AGENTS.md`](../AGENTS.md) — standing architecture rules, visibility,
   naming and docs conventions.
-- [`docs/adr-002-architecture-guidelines.md`](adr-002-architecture-guidelines.md)
-  and [`docs/adr-004-modularization-decision.md`](adr-004-modularization-decision.md)
+- [`docs/adr/adr-002-architecture-guidelines.md`](adr/adr-002-architecture-guidelines.md)
+  and [`docs/adr/adr-004-modularization-decision.md`](adr/adr-004-modularization-decision.md)
   — why the project stays a layered modular monolith rather than splitting
   crates or layers prematurely.
 - [`tests/architecture.rs`](../tests/architecture.rs) — guard tests for
@@ -246,7 +246,7 @@ unexported temporary edits requires an explicit discard.
 
 ### Where to read
 
-- [`docs/persistence-integrity.md`](persistence-integrity.md) — atomic writes,
+- [`docs/security/persistence-integrity.md`](security/persistence-integrity.md) — atomic writes,
   failure reload, SQLite schema and backup/restore.
 - [`src/store.rs`](../src/store.rs) — ports and JSON adapters.
 - [`src/store/sqlite.rs`](../src/store/sqlite.rs) — normalized schema and
@@ -270,7 +270,7 @@ unexported temporary edits requires an explicit discard.
   one document.
 - The desktop default and standalone SQLite server are single-node; optional
   PostgreSQL/Redis adapters and cluster wiring implement the multi-node
-  deployment described in the [multi-node guide](multi-node.md).
+  deployment described in the [multi-node guide](operations/multi-node.md).
 - A failed page write stays visible until a full snapshot recovers it; the UI
   must show this state honestly.
 
@@ -320,7 +320,7 @@ by a test in [`tests/architecture.rs`](../tests/architecture.rs).
 
 ### Where to read
 
-- [`docs/adr-018-desktop-lifecycle.md`](adr-018-desktop-lifecycle.md) — save
+- [`docs/adr/adr-018-desktop-lifecycle.md`](adr/adr-018-desktop-lifecycle.md) — save
   and transition guarantees.
 - [`src/ui/transition/`](../src/ui/transition/mod.rs) — state, coordinator,
   presentation and recovery.
@@ -329,9 +329,9 @@ by a test in [`tests/architecture.rs`](../tests/architecture.rs).
 - [`tests/ui.rs`](../tests/ui.rs) — structural save/close deadlines, failed
   local close, temporary editor, delayed import, held workspace switch,
   stopped worker recovery.
-- [`spec/spec-260-temporary-workspace-recovery.md`](../spec/spec-260-temporary-workspace-recovery.md)
+- [`spec/spec-0260-temporary-workspace-recovery.md`](../spec/spec-0260-temporary-workspace-recovery.md)
   through
-  [`spec/spec-281-transition-coordination-extraction.md`](../spec/spec-281-transition-coordination-extraction.md).
+  [`spec/spec-0281-transition-coordination-extraction.md`](../spec/spec-0281-transition-coordination-extraction.md).
 
 ### Questions
 
@@ -517,10 +517,10 @@ Important details:
   `tracked_edit_reports_the_character_delta_for_anchor_rebasing`.
 - [`src/crdt_text.rs`](../src/crdt_text.rs) — shared Yrs block-text walk and
   projection used by server and client.
-- [`spec/spec-042-yrs-crdt-merge.md`](../spec/spec-042-yrs-crdt-merge.md),
-  [`spec/spec-043-client-yrs-and-awareness.md`](../spec/spec-043-client-yrs-and-awareness.md),
-  [`spec/spec-134-crdt-structure-properties-rows.md`](../spec/spec-134-crdt-structure-properties-rows.md),
-  [`spec/spec-135-desktop-crdt-operations.md`](../spec/spec-135-desktop-crdt-operations.md).
+- [`spec/spec-0042-yrs-crdt-merge.md`](../spec/spec-0042-yrs-crdt-merge.md),
+  [`spec/spec-0043-client-yrs-and-awareness.md`](../spec/spec-0043-client-yrs-and-awareness.md),
+  [`spec/spec-0134-crdt-structure-properties-rows.md`](../spec/spec-0134-crdt-structure-properties-rows.md),
+  [`spec/spec-0135-desktop-crdt-operations.md`](../spec/spec-0135-desktop-crdt-operations.md).
 
 ### Worked example — one page, two histories
 
@@ -546,7 +546,7 @@ B's visible text, sync an old client, prepend `B ` on B, then reload through
 [twelfth review](review-response.md#twelfth-review) observed a duplicated
 suffix in shared storage. These combined cases are open regressions.
 
-[ADR-024](adr-024-authoritative-mutation-and-delivery.md) explains why a
+[ADR-024](adr/adr-024-authoritative-mutation-and-delivery.md) explains why a
 transaction can correctly commit an incorrect projection. Trace the decision
 to accept a mutation separately from the later delivery of its event.
 In [publication](../src/cluster/publication.rs), follow the unpublished
@@ -623,7 +623,7 @@ undo history, comment anchors and concurrent remote updates.
   `comment_anchor_is_validated_against_the_block_text`.
 - [`src/ui/crdt.rs`](../src/ui/crdt.rs) — `track_text`, `local_text`,
   `apply_text_edit`, projection and change planning.
-- [`spec/spec-183-anchor-rebase-block-undo-and-async-persistence.md`](../spec/spec-183-anchor-rebase-block-undo-and-async-persistence.md).
+- [`spec/spec-0183-anchor-rebase-block-undo-and-async-persistence.md`](../spec/spec-0183-anchor-rebase-block-undo-and-async-persistence.md).
 
 ### Questions
 
@@ -690,9 +690,9 @@ Key egui concepts in this code:
   [`src/ui/constants.rs`](../src/ui/constants.rs).
 - [`tests/visual_matrix.rs`](../tests/visual_matrix.rs) and the UI tests in
   [`tests/ui.rs`](../tests/ui.rs).
-- [`spec/spec-257-desktop-visual-regression-matrix.md`](../spec/spec-257-desktop-visual-regression-matrix.md),
-  [`spec/spec-271-development-component-gallery.md`](../spec/spec-271-development-component-gallery.md),
-  [`spec/spec-272-desktop-visual-accessibility-matrix.md`](../spec/spec-272-desktop-visual-accessibility-matrix.md).
+- [`spec/spec-0257-desktop-visual-regression-matrix.md`](../spec/spec-0257-desktop-visual-regression-matrix.md),
+  [`spec/spec-0271-development-component-gallery.md`](../spec/spec-0271-development-component-gallery.md),
+  [`spec/spec-0272-desktop-visual-accessibility-matrix.md`](../spec/spec-0272-desktop-visual-accessibility-matrix.md).
 
 ### Limits and trade-offs
 
@@ -736,9 +736,9 @@ available slots; editor commits keep diffs pending when capacity is reached.
 
 ### Where to read
 
-- [`docs/persistence-integrity.md`](persistence-integrity.md),
-  [`docs/adr-018-desktop-lifecycle.md`](adr-018-desktop-lifecycle.md),
-  [`docs/security-assurance.md`](security-assurance.md).
+- [`docs/security/persistence-integrity.md`](security/persistence-integrity.md),
+  [`docs/adr/adr-018-desktop-lifecycle.md`](adr/adr-018-desktop-lifecycle.md),
+  [`docs/security/security-assurance.md`](security/security-assurance.md).
 - [`tests/persistence.rs`](../tests/persistence.rs),
   [`tests/remote.rs`](../tests/remote.rs),
   [`tests/ui.rs`](../tests/ui.rs) (delayed/held storage and workers).
@@ -750,7 +750,7 @@ available slots; editor commits keep diffs pending when capacity is reached.
 The project treats specifications, tests and documentation as first-class
 artifacts:
 
-- `spec/spec-NNN-*.md` records purpose, evidence, Given/When/Then acceptance
+- `spec/spec-NNNN-*.md` records purpose, evidence, Given/When/Then acceptance
   criteria, planned tests, design and plan checkboxes.
 - Tests live only in `tests/` as integration crates (one per module), with
   shared fixtures in `tests/common/mod.rs`; there are no `#[cfg(test)]`
@@ -766,7 +766,7 @@ artifacts:
   `docs/review-response.md` tracks each finding, status, spec, tests, commit
   and residual risk.
 - Performance work starts with an opt-in benchmark (`tests/perf.rs`) and
-  records current/historical results in `docs/performance-roadmap.md` before
+  records current/historical results in `docs/engineering/performance-roadmap.md` before
   changing data structures.
 - `AGENTS.md` records the working rules for AI/human contributors, including
   “never read the original product”, module boundaries, docs updates and commit
@@ -802,10 +802,10 @@ wire compatibility with any third-party service; v2 is our own contract
 
 To study API design and compatibility:
 
-- [`docs/clean-room.md`](clean-room.md) and
-  [`docs/api-observations.md`](api-observations.md) — evidence levels and
+- [`docs/research/clean-room.md`](research/clean-room.md) and
+  [`docs/research/api-observations.md`](research/api-observations.md) — evidence levels and
   boundaries.
-- [`docs/public-api-analysis.md`](public-api-analysis.md) — public API
+- [`docs/research/public-api-analysis.md`](research/public-api-analysis.md) — public API
   comparison and v2 roadmap, including why v2 is intentionally additive.
 - [`docs/api-contract.md`](api-contract.md) — implemented routes, DTOs,
   status codes, WebSocket messages.
@@ -960,7 +960,7 @@ full structural replacements still scan and serialize the workspace. The
 opt-in PostgreSQL matrix measures WAL, database growth, heap blocks, scans, row
 changes, allocation and latency across small through very-large fixtures so any
 future `WorkspaceChanges` contract has a baseline. Compare
-`tests/postgres_perf.rs` and `docs/performance-roadmap.md` (specs 493, 495).
+`tests/postgres_perf.rs` and `docs/engineering/performance-roadmap.md` (specs 493, 495).
 Later measurements and contracts: copy-on-write `Workspace::changes_since`
 feeds `ClusterWriteScope::Pages` so structural page edits persist only changed
 and removed pages; schema v11 caches `collab_versions.snapshot_sha256` so
@@ -1026,7 +1026,7 @@ look like an optimization target. Compare `replace_page_snapshot` in
   departure tests; [`tests/postgres_perf.rs`](../tests/postgres_perf.rs) —
   amplification matrix.
 - [distributed-systems-correctness skill](../.agents/skills/distributed-systems-correctness/SKILL.md),
-  [ADR-026](adr-026-publication-identity-retention.md) and
+  [ADR-026](adr/adr-026-publication-identity-retention.md) and
   [review ledger](review-response.md#fourteenth-comprehensive-review-r14-01-through-r14-12).
 - Exercise: insert a pending publication with a retained event, upgrade the
   schema, then verify an ordinary HTTP request acknowledges it without
@@ -1268,7 +1268,7 @@ waiter blocked ~112 ms in the diagnostic run). Compare specs 548-551.
   benchmark; [`scripts/check-whitespace.ps1`](../scripts/check-whitespace.ps1)
   and [`tests/docs.rs`](../tests/docs.rs) - committed-range gate checks.
 - [distributed-systems-correctness skill](../.agents/skills/distributed-systems-correctness/SKILL.md),
-  [specs 539-554](../spec/README.md), [performance roadmap section 4.11](performance-roadmap.md)
+  [specs 539-554](../spec/README.md), [performance roadmap section 4.11](engineering/performance-roadmap.md)
   and [review ledger](review-response.md#current-open-findings).
 - Exercise: hold a row lock on a claimed worker lease, trigger a timed-out
   renewal that commits a higher `renewal_revision`, release the lock, verify
@@ -1332,7 +1332,7 @@ late pending-publication recovery, mixed-version writes/media/CRDT,
 blocked-write rollback during replacement and the old-image fail-closed guard
 (`database schema version 16 is newer than supported version 6`). PostgreSQL
 16.16, Redis 7.4.12 and artifact `target/rolling-migration/summary.json`
-record the passing run. Compare specs 558, 496, 501 and `docs/multi-node.md`.
+record the passing run. Compare specs 558, 496, 501 and `docs/operations/multi-node.md`.
 
 ### Where to read and practice
 
@@ -1350,7 +1350,7 @@ record the passing run. Compare specs 558, 496, 501 and `docs/multi-node.md`.
   for gated coordination, scheduler resumption, restart recovery and
   maintenance-slice regressions.
 - [Specs 555-558](../spec/README.md),
-  [performance roadmap section 4.11](performance-roadmap.md) and
+  [performance roadmap section 4.11](engineering/performance-roadmap.md) and
   [current open findings](review-response.md#current-open-findings).
 - Exercise: block a worker renewal in a gated coordinator and observe a
   server request acquire the mutex; then create a deferred cleanup row, drop
@@ -1423,7 +1423,7 @@ delta reads, mandatory recovery full loads, sequential writes, alternating
 writes and incremental/full-state CRDT updates, asserting zero delta/full-load
 mismatches. The amplification matrix demonstrates the large full replacement
 with baseline reuse, while CRDT generation timing shows the in-place path.
-Exact diagnostic runs are recorded in `docs/performance-roadmap.md` section 21.
+Exact diagnostic runs are recorded in `docs/engineering/performance-roadmap.md` section 21.
 PostgreSQL, SQLite and the deterministic cluster harness implement
 page-marker deltas (specs 559, 561, 565); external custom adapters that opt out
 retain a tested coherent-snapshot fallback. Genuinely changed/new blocks still
@@ -1445,7 +1445,7 @@ Compare specs 559-566.
   and [`tests/postgres_perf.rs`](../tests/postgres_perf.rs) for delta/COPY
   regressions and larger benchmark matrices.
 - [Specs 559-560](../spec/README.md),
-  [performance roadmap](performance-roadmap.md) and
+  [performance roadmap](engineering/performance-roadmap.md) and
   [current open findings](review-response.md#current-open-findings).
 - Exercise: edit one page on node B and inspect the delta loaded by node A
   (one changed page, zero full loads); then write a cloned workspace full
@@ -1456,10 +1456,10 @@ Compare specs 559-566.
 | Question | Start here |
 | -------- | ---------- |
 | How are client calls abstracted? | [`src/client/mod.rs`](../src/client/mod.rs), [`src/server.rs`](../src/server.rs) |
-| How do I recover uploads as well as SQLite data? | [Bundle publication](../src/ops/workspace_bundle.rs), [restore tests](../tests/release.rs), [operator commands](deployment.md) |
+| How do I recover uploads as well as SQLite data? | [Bundle publication](../src/ops/workspace_bundle.rs), [restore tests](../tests/release.rs), [operator commands](operations/deployment.md) |
 | How does a desktop session remember its token? | [Session metadata](../src/remote/session.rs), [native and fallback stores](../src/credential_store.rs) |
-| Where are active risks recorded? | [Current open findings](review-response.md#current-open-findings), [multi-node readiness](multi-node.md) |
-| How do cleanup identity, recovery and maintenance budgets work? | [Section 20](#20-seventeenth-review-lessons-compensation-identity-bounded-cleanup-and-maintenance-budgets), [`ownership.rs`](../src/cluster/postgres/ownership.rs), [spec 542](../spec/spec-542-shared-bounded-ownership-cleanup.md) |
+| Where are active risks recorded? | [Current open findings](review-response.md#current-open-findings), [multi-node readiness](operations/multi-node.md) |
+| How do cleanup identity, recovery and maintenance budgets work? | [Section 20](#20-seventeenth-review-lessons-compensation-identity-bounded-cleanup-and-maintenance-budgets), [`ownership.rs`](../src/cluster/postgres/ownership.rs), [spec 542](../spec/spec-0542-shared-bounded-ownership-cleanup.md) |
 | How are the residual coordination, durable cleanup and maintenance items closed? | [Section 21](#21-closing-residuals-lock-free-coordination-durable-compensation-and-scheduled-maintenance), [specs 555-558](../spec/README.md) |
 | How are the live performance residuals (deltas, COPY, CRDT generations) closed? | [Section 22](#22-closing-the-live-performance-residuals-page-deltas-baseline-copy-reuse-and-in-place-crdt-updates), [specs 559-560](../spec/README.md) |
 | How is persistence injected? | [`src/app.rs`](../src/app.rs), [`src/store.rs`](../src/store.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs) |
@@ -1469,10 +1469,10 @@ Compare specs 559-566.
 | How does the desktop render and handle input? | [`src/ui/app.rs`](../src/ui/app.rs), [`src/ui/render/`](../src/ui/render.rs), [`src/ui/apply/`](../src/ui/apply.rs) |
 | How are recovery/transitions modeled? | [`src/ui/transition/`](../src/ui/transition/mod.rs), [`tests/ui.rs`](../tests/ui.rs) |
 | How are anchors/comments rebased? | [`crates/ion-model/src/text_edit.rs`](../crates/ion-model/src/text_edit.rs), [`tests/comments.rs`](../tests/comments.rs) |
-| How is history stored and persisted? | [`src/collab/page_snapshot.rs`](../src/collab/page_snapshot.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [`docs/performance-roadmap.md`](performance-roadmap.md) |
-| How does the domain crate boundary work? | [`crates/ion-model/Cargo.toml`](../crates/ion-model/Cargo.toml), [`src/model.rs`](../src/model.rs), [spec 595](../spec/spec-595-cargo-workspace-model-crate.md) |
-| How is the default desktop profile stored in SQLite? | [`src/app.rs`](../src/app.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [spec 594](../spec/spec-594-sqlite-default-desktop.md), [spec 598](../spec/spec-598-remove-legacy-desktop-json-migration.md) |
-| How does the optional E2EE vault work? | [`crates/ion-model/src/crypto.rs`](../crates/ion-model/src/crypto.rs), [`tests/crypto.rs`](../tests/crypto.rs), [spec 596](../spec/spec-596-e2ee-vault.md) |
+| How is history stored and persisted? | [`src/collab/page_snapshot.rs`](../src/collab/page_snapshot.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [`docs/engineering/performance-roadmap.md`](engineering/performance-roadmap.md) |
+| How does the domain crate boundary work? | [`crates/ion-model/Cargo.toml`](../crates/ion-model/Cargo.toml), [`src/model.rs`](../src/model.rs), [spec 595](../spec/spec-0595-cargo-workspace-model-crate.md) |
+| How is the default desktop profile stored in SQLite? | [`src/app.rs`](../src/app.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [spec 594](../spec/spec-0594-sqlite-default-desktop.md), [spec 598](../spec/spec-0598-remove-legacy-desktop-json-migration.md) |
+| How does the optional E2EE vault work? | [`crates/ion-model/src/crypto.rs`](../crates/ion-model/src/crypto.rs), [`tests/crypto.rs`](../tests/crypto.rs), [spec 596](../spec/spec-0596-e2ee-vault.md) |
 | How do I build a study programme around this project? | [Section 23](#23-study-programme-and-engineering-practice) |
 | How is the process documented and reviewed? | [`AGENTS.md`](../AGENTS.md), [`spec/README.md`](../spec/README.md), [`docs/review-response.md`](review-response.md) |
 
@@ -1760,7 +1760,7 @@ resolve the hostname and validate every resolved address before connecting
 and response-size limits, and optionally apply an allowlist. Ion's webhook
 validation, sender and tests are in `src/webhooks.rs`,
 `src/server/webhook_sender.rs` and `tests/webhook_allowlist.rs`; the webhook
-guidance in `docs/security-hardening.md` explains the operator boundary.
+guidance in `docs/security/security-hardening.md` explains the operator boundary.
 
 ### 23.4 A learning laboratory: independent experiments
 
@@ -1788,20 +1788,20 @@ written down. Each topic below can be built from specs, tests and this guide:
 
 | Article | Competence demonstrated | Evidence to link |
 | --- | --- | --- |
-| How I built a collaborative workspace in Rust | Architecture, ports/adapters, composition root | `docs/adr-002`, `docs/architecture.md`, `tests/architecture.rs` |
+| How I built a collaborative workspace in Rust | Architecture, ports/adapters, composition root | `docs/adr/adr-002`, `docs/architecture.md`, `tests/architecture.rs` |
 | How two users edit the same page simultaneously | CRDTs, state vectors, convergence | `tests/crdt.rs`, `tests/ui_crdt.rs`, `src/server/crdt.rs` |
 | What I learned implementing failover and fencing tokens | Distributed systems, leases, clocks, transactions | `src/cluster/postgres/`, `tests/multi_node_postgres/`, sections 16–20 |
-| How I reduced write amplification in PostgreSQL | Performance engineering, measurement method | sections 17 and 22, `docs/performance-roadmap.md`, `tests/postgres_perf.rs` |
-| Why I chose egui instead of Electron | Product engineering and trade-offs | V1 constraints, `docs/adr-001`/`adr-002`, `docs/ui-guidelines.md`, `tests/visual_matrix.rs` |
+| How I reduced write amplification in PostgreSQL | Performance engineering, measurement method | sections 17 and 22, `docs/engineering/performance-roadmap.md`, `tests/postgres_perf.rs` |
+| Why I chose egui instead of Electron | Product engineering and trade-offs | V1 constraints, `docs/adr/adr-001`/`adr-002`, `docs/ui-guidelines.md`, `tests/visual_matrix.rs` |
 | How I use SDD and TDD with AI agents | Engineering methodology | `spec/`, `tests/`, `docs/contributor-guide.md`, `AGENTS.md`, review ledger |
-| What I discovered dogfooding a conlang | Quality, UX, real user feedback | `docs/dogfooding.md`, `docs/android-physical-validation.md`, incident write-ups |
+| What I discovered dogfooding a conlang | Quality, UX, real user feedback | `docs/operations/dogfooding.md`, `docs/operations/android-physical-validation.md`, incident write-ups |
 
 #### Reproducing the large-workspace benchmark case study
 
 A useful engineering case study is not "3,134 ms became 426 ms"; it is
 explaining how the number can be trusted and what changed.
 
-The recorded diagnostic comparison in `docs/performance-roadmap.md` (sections
+The recorded diagnostic comparison in `docs/engineering/performance-roadmap.md` (sections
 14/21.2) uses the `large` fixture (1,000 pages, 50,000 blocks), PostgreSQL 16
 on Windows, debug profile, baseline `full_workspace_replace`:
 
@@ -1827,7 +1827,7 @@ hydration still allocates roughly 286–292 MB at 50,000 blocks, and the result
 does not prove Ion is faster than other applications. To make a defensible
 claim: rerun the exact fixture on the same hardware in release mode with
 alternating runs, publish the artifacts and environment, and use the
-[benchmark protocol](benchmarking.md). Alternatives considered were scoped page
+[benchmark protocol](engineering/benchmarking.md). Alternatives considered were scoped page
 writes (already flat), server-side row diff, COPY staging, and baseline byte
 reuse; the trade-off is that changed blocks still pay one serialization and
 full history reconstruction still costs a complete projection when recovery
@@ -1853,7 +1853,7 @@ artifact. This is closer to disciplined engineering practice than adding feature
 without operational evidence. The operational safety rules (single-node,
 SQLite, complete backups including uploads, independent Markdown exports,
 disposable workspaces for destructive tests) are in
-[the dogfooding runbook](dogfooding.md).
+[the dogfooding runbook](operations/dogfooding.md).
 
 ### 23.7 Twelve-week study plan
 
@@ -1868,7 +1868,7 @@ concurrency, distributed systems and production concerns.
 | 5–6 | Tokio, WebSocket and concurrency | Echo/broadcast WebSocket server with reconnect and cursor; measure a blocked lock vs a channel handoff; prove a paused persistence worker keeps a frame responsive | `src/server/web/websocket.rs`, `src/server/web/mod.rs`, `src/server/persistence.rs`, `src/remote/realtime.rs`, `src/ui/remote_worker.rs`, `tests/persistence.rs` |
 | 7–8 | CRDTs, Yrs, anchors and eventual consistency | Counter or text convergence exercise; trace state vector vs event cursor vs checkpoint generation; extend text/anchor tests with Unicode combining marks or emoji | `src/server/crdt.rs`, `src/ui/crdt.rs`, `crates/ion-model/src/text_edit.rs`, `tests/crdt.rs`, `tests/ui_crdt.rs`, `tests/comments.rs`, `spec/spec-042-*`, `spec/spec-563-*` |
 | 9–10 | PostgreSQL, transactions, locks and coordination | Two-process lease/fencing experiment; inspect row locks and bounded cleanup; run opt-in cluster tests if Docker/PostgreSQL is available | `src/store/postgres/`, `src/cluster/postgres/`, `tests/multi_node_postgres/`, sections 16–21 |
-| 11–12 | Performance, observability, security and release engineering | Reproduce a benchmark scenario and write a protocol-compliant report; audit a webhook URL against SSRF; exercise Argon2id and E2EE vault errors; write a one-resource API compatibility matrix and trace a release workflow job | `docs/benchmarking.md`, `docs/performance-roadmap.md`, `docs/security-hardening.md`, `src/webhooks.rs`, `crates/ion-model/src/crypto.rs`, `docs/api-contract.md`, `.github/workflows/release.yml`, `docs/deployment.md` |
+| 11–12 | Performance, observability, security and release engineering | Reproduce a benchmark scenario and write a protocol-compliant report; audit a webhook URL against SSRF; exercise Argon2id and E2EE vault errors; write a one-resource API compatibility matrix and trace a release workflow job | `docs/engineering/benchmarking.md`, `docs/engineering/performance-roadmap.md`, `docs/security/security-hardening.md`, `src/webhooks.rs`, `crates/ion-model/src/crypto.rs`, `docs/api-contract.md`, `.github/workflows/release.yml`, `docs/operations/deployment.md` |
 
 For every week, finish with a 10-minute explanation without consulting the AI
 and one small test or artifact you wrote yourself.
@@ -1895,16 +1895,16 @@ change every part you rely on.
 - **Default desktop SQLite:** `src/app.rs`,
   `src/app/desktop_session.rs`, `src/store/sqlite.rs` schema v6,
   `tests/app.rs`, `tests/sqlite_store.rs`,
-  `spec/spec-594-sqlite-default-desktop.md`; fresh profiles seed directly
-  (legacy desktop JSON import was removed by `spec/spec-598-remove-legacy-desktop-json-migration.md`).
+  `spec/spec-0594-sqlite-default-desktop.md`; fresh profiles seed directly
+  (legacy desktop JSON import was removed by `spec/spec-0598-remove-legacy-desktop-json-migration.md`).
 - **Independent domain crate:** `crates/ion-model/Cargo.toml`,
   `crates/ion-model/src/`, `src/model.rs` facade, `tests/architecture.rs`,
-  `spec/spec-595-cargo-workspace-model-crate.md`.
+  `spec/spec-0595-cargo-workspace-model-crate.md`.
 - **End-to-end encrypted vault:** `crates/ion-model/src/crypto.rs`,
   `tests/crypto.rs`, `src/server/handlers/shared.rs`,
-  `src/server/routes/policy.rs`, `spec/spec-596-e2ee-vault.md`; remember that
+  `src/server/routes/policy.rs`, `spec/spec-0596-e2ee-vault.md`; remember that
   collaborative plaintext search/CRDT features are separate from the opaque
   encrypted snapshot mode.
 - **Typed databases, formulas, rollups, OpenAPI, tokens and SDKs:** specs
   574–593 and the corresponding sections in `docs/architecture.md`,
-  `docs/api-contract.md`, `docs/security-hardening.md` and `sdk/README.md`.
+  `docs/api-contract.md`, `docs/security/security-hardening.md` and `sdk/README.md`.

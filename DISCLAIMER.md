@@ -29,8 +29,8 @@ run or copied.
 
 This is an independent reimplementation; it does **not** claim wire
 compatibility with any third-party service. See
-[`docs/clean-room.md`](docs/clean-room.md) and
-[`docs/reverse-engineering-log.md`](docs/reverse-engineering-log.md).
+[`docs/research/clean-room.md`](docs/research/clean-room.md) and
+[`docs/research/reverse-engineering-log.md`](docs/research/reverse-engineering-log.md).
 
 ## No warranty
 

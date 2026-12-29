@@ -1,0 +1,217 @@
+# End-to-end encryption model and threat model
+
+The [R18 verification record](../review-response.md#r18-verification-and-release-decision) describes the experimental desktop implementation. Device setup, verification and recovery are available. Conventional editing, imports and sharing are disabled for encrypted workspaces. The encrypted APIs and MLS building blocks do not yet provide a transparent graphical editor or automatic sharing.
+
+## Target modes under ADR-029
+
+| Capability | Conventional workspace | E2EE workspace |
+| --- | --- | --- |
+| Search | Server or client | Client-only local index |
+| Real-time collaboration | Server merges CRDT, client renders | Clients merge CRDT; server relays ciphertext |
+| History | Server snapshots | Encrypted versions restored by clients |
+| Attachments | Conventional server validation/media | Client-encrypted chunks; opaque blobs on server |
+| Local Ollama AI | Supported | Supported on the client |
+| Server-side AI | Supported | Disabled unless the user explicitly discloses plaintext |
+| Webhooks | Content events | Metadata-only events or encrypted payloads |
+| Export | Server or client | Client-only decryption/export |
+| Workspace administrator | Can read stored plaintext | Cannot read content unless explicit recovery escrow exists |
+| Access recovery | Password/account recovery | Requires recovery key or a trusted authorized device |
+
+The default remains the conventional workspace. E2EE is an explicit per
+workspace creation choice; converting an existing workspace in place requires
+export/import and server-side plaintext purging, so it is not automatic.
+
+## Protected assets and adversaries
+
+E2EE protects page titles, block text, databases, comments, history, file names
+and attachment bytes from:
+
+- a curious or compromised server operator and a stolen server database;
+- an offsite copy of server data without client keys;
+- a network or storage provider observing server data;
+- a workspace member without a page permission who tries to use server data.
+
+The following are **not** protected and must be documented to users:
+
+- metadata leaks: workspace/page identifiers needed for routing, membership,
+  timestamps, sizes, edit frequency, number of pages and access patterns;
+- device compromise, malware, keyloggers, screenshots, clipboard capture and
+  plaintext in memory while a workspace is unlocked;
+- a malicious collaborator who has legitimate access and exports content;
+- loss of all authorized devices and the recovery key;
+- a compromised browser client: the server delivers the web JavaScript, so a
+  malicious server can alter the client and steal keys. The desktop Rust client
+  is the trusted client for E2EE. The web UI is limited to conventional
+  workspaces or explicitly marked **reduced trust** and must display that
+  warning to the user; no full E2EE guarantee is claimed there;
+- server-side search, server-side export, content webhooks or server AI if an
+  operator explicitly enables plaintext disclosure for a request;
+- rollback or equivocation by a malicious server unless clients verify
+  checkpoints, hash chains and peer state as described below.
+
+## Cryptographic protocol decision
+
+ADR-029 selects **MLS (RFC 9420) via OpenMLS** for group membership, epoch key
+schedule and member add/remove/update, and **HPKE (RFC 9180)** for hybrid
+public-key envelopes used to protect key packages, recovery/device key bundles
+and per-object keys. Additional primitives come from the same vetted ecosystem:
+
+- AEAD: AES-256-GCM (already used by the opaque vault) for page/update/object
+  payloads; HPKE's standard ciphersuite is used for recipient envelopes;
+- Argon2id: only for local passphrase-based protection/unlocking of device key
+  material and recovery bundles, not as a group key agreement protocol;
+- Ed25519: device/credential signatures and signed directory/checkpoint records;
+- random keys and nonces: OS CSPRNG; no custom cryptographic construction.
+
+MLS is used per page group (or an explicitly chosen page subtree), not as one
+workspace-wide key handed to every member, so granular page permissions remain
+enforced: only devices of members with access to that page are added to the
+page's MLS group. Leaving/removal triggers an MLS commit that rotates the epoch.
+HPKE protects key packages/envelopes and recovery material. Libraries must be
+pinned, audited and reviewed before production; spec 611 is the release gate.
+
+## Key hierarchy
+
+1. Each device has a long-term identity/signature key and is registered with a
+   signed binding to its member; new devices require approval by an existing
+   trusted device or recovery key.
+2. A workspace has metadata visible to the server and encrypted page content;
+   a separate recovery key wraps the user's identity/key backup outside the
+   server. The recovery key is high entropy, never sent to the server, and is
+   itself protected locally.
+3. Each page has an MLS group and per-epoch exporter secret. Page snapshots,
+   CRDT updates, history versions and attachment manifests/keys are encrypted
+   with keys derived from that epoch; AAD binds workspace, page, generation and
+   key epoch.
+4. Sharing adds the recipient's device KeyPackage to the page group; revocation
+   removes it and commits a new epoch. Historical data already downloaded by a
+   removed member is not erased cryptographically.
+5. Authentication passwords remain separate from encryption keys: changing or
+   resetting a server login password does not rotate page keys; local
+   passphrase/OS credential storage protects device keys; optional
+   organization escrow is an explicit policy decision.
+
+## Integrity, rollback and equivocation
+
+A server-controlled ciphertext log can omit, reorder or present an older view.
+Clients therefore sign updates and checkpoints, maintain a local last-seen
+trusted checkpoint per page/device, verify hash chains or Merkle consistency
+proofs across epochs, and exchange signed checkpoint heads opportunistically
+with peer devices to detect split views. A reset to an older generation is
+rejected unless explicitly authorized by the user/recovery flow; withholding
+is detected when a peer or later checkpoint advances past the local head.
+
+## Web client warning
+
+The web client served from `/app` displays a persistent notice that E2EE
+workspaces require the desktop app and that the browser client has reduced
+trust because the server delivers its code. A server able to modify that
+JavaScript can defeat browser-side encryption; the warning is part of the
+security boundary, not just UI copy.
+
+## Implementation sequence
+
+Specs 604-611 implement this in stages: threat model/ADR; device identity and
+recovery; optional encrypted workspace/local persistence; encrypted
+attachments; permission-aware sharing/rotation; encrypted CRDT sync with
+rollback detection; local search/history/export/AI/webhooks plus the web
+notice; and security verification/recovery gates before any production claim.
+
+## Desktop workspace workflow (spec 614)
+
+The desktop UI exposes the E2EE lifecycle through the existing local catalog
+and command/render architecture:
+
+- **Create:** the workspace dialog has an "End-to-end encrypted workspace"
+  option (also reachable from Workspace → Encryption and the workspace menu).
+  Creation generates a workspace content key, recovery key and desktop device
+  identity; it enrolls the device, uploads the opaque recovery envelope and
+  stores key/device references through `CredentialStore`.
+- **Encrypt empty workspace:** Workspace settings → Encryption can enable E2EE
+  on an empty conventional workspace; non-empty workspaces must use the
+  encrypted workspace creation flow instead of migrating plaintext silently.
+- **Lock/unlock:** Settings → Workspace → Encryption shows the lock state,
+  device id/key fingerprint, trusted devices and the one-time recovery key
+  (Copy / I saved it). Creation seals the workspace content key to the desktop
+  device's HPKE public key (`key_envelope`, spec 615). "Lock workspace" clears
+  the in-memory and locally stored workspace key; on a trusted device, "Unlock
+  on this device" opens that device envelope without the recovery key.
+  "Use recovery key instead" remains the explicit fallback for a new or revoked
+  device: it decrypts the server recovery envelope, validates the content key
+  and restores the unlocked state. See [trusted-device UX](e2ee-device-ux.md).
+- **Device verification:** the first device is trusted when it creates the
+  workspace; later enrolled devices show as "Needs verification" (spec 616). A
+  trusted device starts a challenge, the server stores only an HPKE envelope
+  with a random six-digit comparison code sealed to the pending device, both
+  devices display the code, and both must confirm "They match" with their
+  device signatures before the server records `trusted_at`/`trusted_by`.
+  Pending verification codes live in the local credential store only while the
+  challenge is open and are removed after confirmation.
+- **Visual sharing:** the share popover shows an End-to-end encryption section
+  with lock status, trusted-device count and a "Manage encryption" action. Desktop encrypted page sharing is unavailable until group
+  changes and page authorization are coordinated. The desktop makes no
+  automatic rotation guarantee.
+
+The browser client still shows the reduced-trust notice; this UI is the
+desktop trusted-client path.
+
+## Security verification and release gate (spec 611)
+
+Local implementation evidence includes:
+
+- identity signatures, TL S KeyPackages, HPKE sealing/opening, recovery
+  bundles, per-page/attachment encryption and MLS group add/join/remove/message
+  tests;
+- encrypted backup and restore: a complete SQLite/uploads bundle contains no
+  plaintext title, attachment filename, attachment bytes, workspace key or
+  recovery key; after restore the recovery envelope recovers the workspace key
+  and decrypts page/attachment ciphertext and verifies the restored sync chain;
+- tamper, wrong-key, wrong-AAD, replay/gap, rollback and equivocation checks
+  across page/attachment/MLS/sync/recovery envelopes;
+- local ciphertext caches and status/metrics files use private permissions and
+  never store keys/plaintext; webhook payloads are redacted in E2EE mode.
+
+**Release gate checklist (required before any production-ready claim):**
+
+1. Pin and record versions of OpenMLS (RFC 9420), HPKE (RFC 9180) and the
+   crypto provider; review updates and advisories (`cargo audit` plus lockfile
+   review).
+2. No custom cryptographic primitives/protocols; cryptographic changes receive
+   **independent cryptographic review** by a qualified external reviewer.
+3. Key lifecycle review: device approval/revocation, recovery key custody,
+   lost-key paths, MLS epoch rotation, multi-device and permission changes.
+4. Recovery drills: backup/restore plus cryptographic recovery using test keys
+   must pass; status/metrics alerts must cover failed drills.
+5. No plaintext in server logs, metrics, traces, error messages, temporary
+   files, backups, local caches or webhook payloads; run leak scans on bundle and
+   temp artifacts.
+6. Rollback/equivocation/withholding tests against malicious-server
+   simulations, including peer head comparison and trusted local heads.
+7. Release notes must state residual risks (metadata visibility, compromised
+   endpoints, lost keys, reduced-trust web client, lack of server search/AI)
+   and the scope of the desktop-first E2EE mode.
+
+**Current status:** the local verification gate passes, but independent
+cryptographic review and production rollout evidence are still required; E2EE
+is therefore **not production-ready** and the project makes no production-ready
+claim yet.
+
+### Desktop editing boundary (spec 617)
+
+Encrypted workspaces support setup and opaque APIs. Conventional page editing and imports are unavailable. Existing conventional data needs separate review before use.
+
+Explicit recovery detaches a missing or revoked active device. Recovery restores local content access without granting device trust. Device unlock remains unavailable until a valid device is enrolled.
+
+Setup stages the identity, content and recovery material in a private CredentialStore entry before publication. If interrupted, reopen Encryption on the same profile and retry Enable E2EE. Setup reconciles the original device and envelope before clearing the pending entry. Never discard a pending profile during recovery.
+
+The initiator tracks pending challenge IDs locally. Replacement and successful refresh reconcile removed challenges. Revocation retires pending challenges involving that device. Failed cleanup is retried at refresh.
+
+While Encryption or Share is visible the desktop refreshes devices and pending challenges every two seconds. The count is scoped to active trusted devices of the current workspace member.
+
+Remote desktop setup, unlock, verification and directory requests use detached jobs. Each active session owns its completion channel. A session reset abandons that channel, and results must match the selected workspace and account. Local in-process operations remain synchronous.
+
+On the new desktop open Encryption and copy the public pairing request. Transfer it to a trusted desktop on the same account and workspace. Paste it there and approve pairing. Verify the pending device separately by comparing the codes on both screens.
+
+After target acknowledgement the unlocked initiator confirms the matching code and delivers the sealed key for the pinned recipient. Refresh on the new desktop and use Unlock on this device. This flow still requires independent protocol review before production.
+
+Spec 634 adds a desktop-client recovery drill to tests/e2ee_security.rs. It uses typed encrypted page and attachment calls, a real catalog, SQLite and the shipped backup and restore binaries. Conventional editing remains gated. This verifies recovery through the client API and does not certify the graphical editor.
