@@ -216,3 +216,5 @@ Remote desktop setup, unlock, verification and directory requests use detached j
 On the new desktop open Encryption and copy the public pairing request. Transfer it to a trusted desktop on the same account and workspace. Paste it there and approve pairing. Verify the pending device separately by comparing the codes on both screens.
 
 After target acknowledgement the unlocked initiator confirms the matching code and delivers the sealed key for the pinned recipient. Refresh on the new desktop and use Unlock on this device. This flow still requires independent protocol review before production.
+
+Spec 634 adds a desktop-client recovery drill to tests/e2ee_security.rs. It uses typed encrypted page and attachment calls, a real catalog, SQLite and the shipped backup and restore binaries. Conventional editing remains gated. This verifies recovery through the client API and does not certify the graphical editor.

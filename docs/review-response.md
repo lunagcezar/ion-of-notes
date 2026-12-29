@@ -617,3 +617,5 @@ items keep their residual limitations visible.
 - R18-11, R18-17 — [Spec 628](../spec/spec-628-device-pairing.md). Pair a new desktop through a signed public request before code confirmation. See verification limits in the spec.
 
 - R18-11, R18-17 — [Spec 629](../spec/spec-629-verified-envelope.md). Deliver an opaque device envelope with a signed final verification. See verification limits in the spec.
+
+- R18-17 — [Spec 634](../spec/spec-634-desktop-recovery-drill.md). Exercise desktop encrypted writes through SQLite, backup CLI and clean profile recovery. See verification limits in the spec.

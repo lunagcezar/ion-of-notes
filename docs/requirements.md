@@ -1267,3 +1267,5 @@ versions from the same read transaction.
 - Spec 628 (R18-11, R18-17). Pair a new desktop through a signed public request before code confirmation.
 
 - Spec 629 (R18-11, R18-17). Deliver an opaque device envelope with a signed final verification.
+
+- Spec 634 (R18-17). Exercise desktop encrypted writes through SQLite, backup CLI and clean profile recovery.

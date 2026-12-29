@@ -246,3 +246,138 @@ fn e2ee_release_gate_and_residual_risks_are_documented() {
             .unwrap();
     assert!(index.contains("docs/e2ee.md"));
 }
+
+#[cfg(feature = "desktop")]
+#[test]
+fn desktop_catalog_through_cli_restore_and_fresh_credentials() {
+    use ion_of_notes::{
+        app::{DesktopApi, build_desktop_catalog_sqlite_at, transition_local_workspace},
+        credential_store::MemoryCredentialStore,
+        e2ee::*,
+        model::{EncryptedAttachmentInput, EncryptedE2eePageInput, PageDraft},
+    };
+    use std::process::Command;
+    let root = common::temp_dir("desktop-recovery-drill");
+    let database = root.join("catalog.sqlite3");
+    let uploads = root.join("uploads");
+    std::fs::create_dir(&uploads).unwrap();
+    let (mut client, _, mut catalog) = build_desktop_catalog_sqlite_at(database.clone()).unwrap();
+    let mut proposed = catalog.clone();
+    let id = "desktop-drill";
+    let mut empty = Workspace::default();
+    empty.settings.id = id.into();
+    empty.settings.content_mode = WorkspaceContentMode::E2ee;
+    proposed.add(empty);
+    transition_local_workspace(&mut client, &mut catalog, proposed, Some(&database)).unwrap();
+    let credentials = MemoryCredentialStore::default();
+    let setup = initialize_e2ee_workspace(&mut client, id, "m-owner", &credentials).unwrap();
+    let mut page = Workspace::seed("draft").page("p-home").unwrap().clone();
+    let key = derive_page_key(&setup.content_key, id, &page.id).unwrap();
+    assert!(
+        client
+            .create_page(&PageDraft {
+                title: "Rejected conventional draft".into(),
+                icon: String::new(),
+                parent: None
+            })
+            .is_err()
+    );
+    for (revision, title) in ["Original private title", "Updated private title"]
+        .into_iter()
+        .enumerate()
+    {
+        page.title = title.into();
+        let blob = encrypt_page_content(&page, &key, id).unwrap();
+        let saved = client
+            .put_e2ee_page_v2(
+                &page.id,
+                &EncryptedE2eePageInput {
+                    blob,
+                    expected_revision: Some(revision as u64),
+                },
+            )
+            .unwrap();
+        assert_eq!(saved.revision, revision as u64 + 1);
+    }
+    let metadata = AttachmentMetadata {
+        filename: "private-drill.bin".into(),
+        content_type: "application/octet-stream".into(),
+    };
+    let bytes = b"private attachment drill";
+    let attachment_key = derive_attachment_key(&key, id, "file-1").unwrap();
+    let encrypted = encrypt_attachment(&attachment_key, &metadata, bytes, b"file-1").unwrap();
+    client
+        .put_e2ee_attachment_v2(
+            "file-1",
+            &EncryptedAttachmentInput {
+                page_id: Some(page.id.clone()),
+                encrypted,
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    let DesktopApi::Local(server) = client.api() else {
+        panic!()
+    };
+    server.flush_persistence().unwrap();
+    drop(client);
+    let bundle = root.join("bundle");
+    let restored = root.join("restored");
+    let bin = env!("CARGO_BIN_EXE_ion-of-notes-server");
+    assert!(
+        Command::new(bin)
+            .arg("--backup-workspace")
+            .args([&database, &uploads, &bundle])
+            .status()
+            .unwrap()
+            .success()
+    );
+    scan_bundle(
+        &bundle,
+        &[
+            b"Original private title",
+            b"Updated private title",
+            b"Rejected conventional draft",
+            bytes,
+            metadata.filename.as_bytes(),
+            setup.content_key.as_bytes(),
+            setup.recovery_key.as_bytes(),
+        ],
+    );
+    assert!(
+        Command::new(bin)
+            .arg("--restore-workspace")
+            .args([&bundle, &restored])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (mut fresh, active, _) =
+        build_desktop_catalog_sqlite_at(restored.join("database.sqlite3")).unwrap();
+    assert_eq!(active.settings.id, id);
+    assert!(active.pages.is_empty());
+    let recovered = unlock_e2ee_workspace(
+        &mut fresh,
+        id,
+        "m-owner",
+        &setup.recovery_key,
+        &MemoryCredentialStore::default(),
+    )
+    .unwrap();
+    let recovered_key = derive_page_key(&recovered.content_key, id, &page.id).unwrap();
+    let pages = fresh.list_e2ee_pages_v2().unwrap();
+    assert_eq!(pages.len(), 1);
+    assert_eq!(pages[0].revision, 2);
+    assert_eq!(
+        decrypt_page_content(&pages[0].blob, &recovered_key, id, &page.id).unwrap(),
+        page
+    );
+    let file = fresh.get_e2ee_attachment_v2("file-1").unwrap();
+    let file_key = derive_attachment_key(&recovered_key, id, "file-1").unwrap();
+    assert_eq!(
+        decrypt_attachment(&file_key, &file.encrypted, b"file-1").unwrap(),
+        (metadata, bytes.to_vec())
+    );
+    drop(fresh);
+    std::fs::remove_dir_all(root).unwrap();
+}
