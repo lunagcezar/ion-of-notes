@@ -1255,3 +1255,5 @@ versions from the same read transaction.
 - Spec 626 (R18-12, R18-13). Initialize disposable Restic repositories and prepare container lock volumes.
 
 - Spec 627 (R18-14). Publish verified media before database restore with a resumable marker.
+
+- Spec 630 (R18-07). Disable conventional sharing in encrypted desktop workspaces until group changes are integrated.

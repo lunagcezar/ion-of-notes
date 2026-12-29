@@ -739,6 +739,7 @@ Where the code goes and why.
 | [625](spec-625-pending-code-cleanup.md) | Reconcile local verification codes when challenges are replaced or retired | targeted tests passed |
 | [626](spec-626-restore-smoke.md) | Initialize disposable Restic repositories and prepare container lock volumes | targeted tests passed |
 | [627](spec-627-recoverable-pg-restore.md) | Publish verified media before database restore with a resumable marker | targeted tests passed |
+| [630](spec-630-encrypted-share-boundary.md) | Encrypted sharing boundary | targeted tests passed |
 
 ## 5. Rules
 

@@ -127,11 +127,9 @@ pub(crate) fn render_share(
                     }
                 });
                 ui.label(
-                    egui::RichText::new(i18n::ui_text(
-                        "Page access changes rotate page keys for trusted devices.",
-                    ))
-                    .size(metrics::FONT_MICRO)
-                    .color(palette.muted),
+                    egui::RichText::new(i18n::ui_text("Encrypted page sharing is unavailable."))
+                        .size(metrics::FONT_MICRO)
+                        .color(palette.muted),
                 );
                 ui.label(
                     egui::RichText::new(format!(
@@ -143,7 +141,7 @@ pub(crate) fn render_share(
                     .color(palette.muted),
                 );
                 ui.add_space(metrics::SPACE_10);
-                ui.separator();
+                return;
             }
             ui.add_space(metrics::SPACE_14);
 

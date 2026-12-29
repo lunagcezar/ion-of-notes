@@ -605,3 +605,5 @@ items keep their residual limitations visible.
 - R18-12, R18-13 — [Spec 626](../spec/spec-626-restore-smoke.md). Initialize disposable Restic repositories and prepare container lock volumes. See verification limits in the spec.
 
 - R18-14 — [Spec 627](../spec/spec-627-recoverable-pg-restore.md). Publish verified media before database restore with a resumable marker. See verification limits in the spec.
+
+- R18-07 — [Spec 630](../spec/spec-630-encrypted-share-boundary.md). Disable conventional sharing in encrypted desktop workspaces until group changes are integrated. See verification limits in the spec.

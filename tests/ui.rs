@@ -6545,6 +6545,7 @@ fn share_dialog_shows_e2ee_status_and_links_to_encryption_settings() {
     preview_text(&share_dialog, "Locked on this device");
     preview_text(&share_dialog, "Manage encryption");
     preview_text(&share_dialog, "Trusted devices: 0");
+    preview_text(&share_dialog, "Encrypted page sharing is unavailable.");
     let _ = click_preview(
         &mut render,
         preview_text(&share_dialog, "Manage encryption"),

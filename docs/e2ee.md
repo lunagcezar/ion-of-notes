@@ -151,9 +151,9 @@ and command/render architecture:
   Pending verification codes live in the local credential store only while the
   challenge is open and are removed after confirmation.
 - **Visual sharing:** the share popover shows an End-to-end encryption section
-  with lock status, trusted-device count and a "Manage encryption" action; ACL
-  changes remain the existing share controls and the UI explains that page
-  access changes rotate page keys.
+  with lock status, trusted-device count and a "Manage encryption" action. Desktop encrypted page sharing is unavailable until group
+  changes and page authorization are coordinated. The desktop makes no
+  automatic rotation guarantee.
 
 The browser client still shows the reduced-trust notice; this UI is the
 desktop trusted-client path.

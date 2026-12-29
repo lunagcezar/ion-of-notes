@@ -35,6 +35,7 @@ en:
   ui_locked_on_this_device: "Locked on this device"
   ui_manage_encryption: "Manage encryption"
   ui_trusted_devices: "Trusted devices"
+  ui_encrypted_page_sharing_is_unavailable: "Encrypted page sharing is unavailable."
   ui_end_to_end_encrypted_workspace: "End-to-end encrypted workspace"
   ui_shortcut_already_in_use_choose_a_different_combination: "Shortcut already in use. Choose a different combination."
   ui_generating_an_answer: "Generating an answer…"

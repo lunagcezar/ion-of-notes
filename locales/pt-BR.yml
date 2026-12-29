@@ -35,6 +35,7 @@ pt-BR:
   ui_locked_on_this_device: "Bloqueado neste dispositivo"
   ui_manage_encryption: "Gerenciar criptografia"
   ui_trusted_devices: "Dispositivos confiáveis"
+  ui_encrypted_page_sharing_is_unavailable: "O compartilhamento de páginas criptografadas está indisponível."
   ui_end_to_end_encrypted_workspace: "Workspace criptografado ponta a ponta"
   ui_shortcut_already_in_use_choose_a_different_combination: "Atalho já em uso. Escolha outra combinação."
   ui_generating_an_answer: "Gerando uma resposta…"

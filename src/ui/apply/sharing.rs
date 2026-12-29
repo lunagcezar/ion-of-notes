@@ -9,13 +9,17 @@ use super::super::invite::{is_valid_email, member_name_from_email, parse_invite_
 impl IonOfNotesApp {
     pub(super) fn apply_sharing(&mut self, command: Command) {
         match command {
+            Command::SendInvites | Command::SetGeneralAccess(_)
+                if self.workspace_is_encrypted() => {}
             Command::People(action) => self.apply_people_action(action),
             Command::OpenShare => {
                 self.close_overlays();
                 self.sharing.open = true;
                 self.sharing.invite_error = None;
                 self.sharing.invite_status = None;
-                self.refresh_share();
+                if !self.workspace_is_encrypted() {
+                    self.refresh_share();
+                }
             }
             Command::CloseShare => self.sharing.open = false,
             Command::SetInviteInput(input) => self.sharing.invite_input = input,
