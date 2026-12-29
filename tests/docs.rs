@@ -1086,6 +1086,44 @@ fn specification_status_and_readiness_documents_are_consistent() {
 }
 
 #[test]
+fn client_distribution_and_portal_boundaries_are_documented() {
+    let policy = fs::read_to_string(root().join("docs/operations/client-distribution.md"))
+        .expect("client distribution policy exists");
+    for required in [
+        "native-first",
+        "Windows desktop",
+        "Linux desktop",
+        "Android",
+        "Browser",
+        "administrative portal",
+        "does not",
+        "recovery key",
+        "0667–0668",
+    ] {
+        assert!(
+            policy.contains(required),
+            "client policy missing {required}"
+        );
+    }
+    for path in [
+        "README.md",
+        "docs/architecture.md",
+        "docs/operations/deployment.md",
+        "docs/security/upload-security.md",
+    ] {
+        let text = fs::read_to_string(root().join(path)).unwrap();
+        assert!(
+            !text.contains("enable **Browser push**"),
+            "{path} still describes browser push"
+        );
+        assert!(
+            !text.contains("browser UI at `/app`"),
+            "{path} still describes the retired editor"
+        );
+    }
+}
+
+#[test]
 fn e2ee_status_matrix_is_current_and_non_contradictory() {
     let e2ee = fs::read_to_string(root().join("docs/security/e2ee.md"))
         .expect("docs/security/e2ee.md exists");

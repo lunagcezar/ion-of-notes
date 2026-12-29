@@ -1,7 +1,7 @@
 # Upload and clipboard security review
 
 Status: implemented for the desktop (spec-169/346) and the shared server
-validator/endpoint (spec-349). The `/app` browser UI uses the endpoint in
+validator/endpoint (spec-349). The browser portal does not upload page content;
 spec-350.
 
 This review covers the Custom emoji and Upload tab in the page-icon/emoji
@@ -19,7 +19,7 @@ image or an image link.
 | Path traversal / outside workspace | A local path can point anywhere or a name can escape storage | Store under a generated workspace id, never the original path; canonicalize and verify the destination |
 | Clipboard surprise | Clipboard content may be huge, a URL, or a non-image | Distinguish text vs image; cap length; require an explicit Save; never auto-fetch on focus |
 | Storage exhaustion | Repeated uploads can fill disk | Per-workspace quota and per-file cap; purge unused custom emoji |
-| HTML/browser UI | The same workspace is served at `/app` | Never inject the filename or URL into HTML; serve images as bytes with a safe content type and `Content-Disposition` |
+| Administrative portal | The portal exposes no document upload UI | Never inject filenames or URLs into HTML; media bytes remain a native-client/API surface with safe content type and `Content-Disposition` |
 
 ## Current dependency gate
 
@@ -27,7 +27,7 @@ image or an image link.
   features; AVIF pulls a large encoder stack.
 - SVG needs a rasterizer (`resvg`/`usvg`) plus a sanitizer pass. This is a new
   dependency and a security-sensitive code path.
-- The browser UI has no image upload endpoint; adding one needs the same
+- The browser portal has no page-content upload endpoint; adding one would need the same
   validation on the server, not only in the desktop client.
 - `egui` has no default image loader; local files need `egui_extras` or a manual
   texture loader.
@@ -54,7 +54,7 @@ SVG is accepted after rasterization or rejected. Recommendation:
 - Ctrl+V text and image paths both land in the same validated Save flow.
 - Custom emoji persists through JSON/SQLite restart and is workspace-scoped.
 - No file is left behind on failure; quota and purge work.
-- Browser `/app` upload uses the same validator.
+- Native client and API uploads use the same validator; the browser portal is upload-free (specs 0667–0668).
 
 ## Implemented controls
 
@@ -83,6 +83,6 @@ SVG is accepted after rasterization or rejected. Recommendation:
   (VP8/VP9/Opus) up to 50 MB are sniffed by container signature without frame
   decoding and stored as workspace-scoped blob references, not base64 in the
   snapshot. Playback/streaming is spec 352.
-- The `/app` browser UI provides a page-image upload control using this
+- The historical browser page-image upload control was retired with the web editor (spec 0667); native clients use this
   endpoint, keeps a safe DOM preview/data URL and persists the page icon asset
   reference.

@@ -672,3 +672,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19 browser admin portal requirement | [0666](../spec/spec-0666-admin-portal.md) | Implemented | Minimal portal home/admin tested for account/invite/status/device metadata and absence of editing/key routes |
 | R19 web editor duplication | [0667](../spec/spec-0667-remove-web-editor.md) | Fixed | Editor assets and routes deleted; `/app` redirects to `/admin`; portal-only tests pass |
 | R19 residual PWA/browser push | [0668](../spec/spec-0668-review-pwa-push.md) | Fixed | Manifest, service worker, push API/persistence and webpush dependency removed |
+| R19 client distribution / doc consolidation | [0669](../spec/spec-0669-consolidate-release-evidence.md) | Implemented | Native-first distribution policy and current-doc cleanup; production E2EE remains gated |

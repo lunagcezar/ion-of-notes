@@ -455,8 +455,8 @@ A cold volume archive is simpler and is the supported default.
   `docker run` and local `--serve`; the environment variable takes precedence
   when both are set.
 - Rotating the secret does not change an existing seeded account. Signed-in
-  users can change their password in Account settings/browser UI, and the
-  owner can reset a member password in People settings or the browser UI
+  users can change their password in Account settings or the administrative portal, and the
+  owner can reset a member password in People settings or the administrative portal
   (spec-152); both revoke that member's sessions.
 
 ## 7. Upgrades and rollback
@@ -501,7 +501,7 @@ docker compose logs -f ion-of-notes
 - `GET /` and `/admin` serve the minimal administrative portal (login/register, account/admin; the web document editor was retired in spec 0667)
   search, passwords) from the same origin with `default-src 'self'`. It uses
   Bearer tokens in `sessionStorage`; the proxy needs no extra configuration.
-  Real-time WebSockets are not wired into the browser UI yet.
+  Real-time WebSockets are used by native clients, not the administrative portal.
 
 ## 9. Multi-arch images
 
@@ -680,20 +680,9 @@ to 23 hours with the same [Resend idempotency key](https://resend.com/docs/dashb
 Run the email worker on one server instance per workspace. In a multi-instance
 deployment, set the Resend credentials only on that instance.
 
-## 14. Optional browser push
+## 14. Retired browser push
 
-Generate a VAPID key pair once with a compatible Web Push utility such as
-`npx web-push generate-vapid-keys --json`. Store the private Base64URL key
-in an owner-readable file and point `ION_OF_NOTES_VAPID_KEY_FILE` at it.
-Set `ION_OF_NOTES_VAPID_SUBJECT` to an operator contact such as
-`mailto:admin@example.com`. Keep the same key across restarts.
-
-Browser push and PWA installation were retired with the web editor (spec 0668); use native clients for editing and notifications outside email.
-Use Add to Home Screen on iOS or iPadOS and enable notifications from the
-installed web app. The service worker can display workspace alerts while the
-page is closed, subject to the browser and operating system's permissions.
-Alerts contain generic text and require a live account session. Delivery is
-best effort. [Web Push on iOS and iPadOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+Browser push, service workers and the PWA manifest were retired with the web document editor (specs 0667–0668). Use native clients for editing/notifications or configure email notifications; see `docs/operations/client-distribution.md`.
 
 ## PostgreSQL and Redis connection pools
 

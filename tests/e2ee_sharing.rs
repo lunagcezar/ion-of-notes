@@ -402,7 +402,6 @@ fn mls_history_retention_marks_stale_device_for_recovery_and_readmits_it() {
             .expect("rotate page history");
         revision = rotated.page.revision;
     }
-    drop(manager);
     let shared = client.list_mls_pages_v2().unwrap();
     assert_eq!(shared[0].group.transitions.len(), 64);
     assert!(shared[0].group.history_floor > 1);

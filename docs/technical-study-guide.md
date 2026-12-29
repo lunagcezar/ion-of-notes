@@ -368,7 +368,7 @@ clients.
   return explicit status codes and `Retry-After` guidance.
 - **Webhooks:** subscription verification, HMAC-SHA256 signatures, aggregation,
   persistent outbox, background retry worker and dead-letter/requeue.
-- **Email and browser push:** optional authenticated providers
+- **Email notifications:** optional authenticated providers (browser push retired by spec 0668)
   (`src/server/email_notifications.rs`, `weekly_digest.rs`,
   `email_notifications.rs`); delivery is access-checked and independent of comment
   creation.
@@ -564,7 +564,7 @@ check what keeps a reset pending after a failed reload.
 - CRDT documents are cached in memory per page; persistence is via the
   projected snapshot/version history. A server restart rebuilds documents from
   the durable workspace snapshot when a page is first touched.
-- The browser UI (`/app`) connects to the WebSocket change feed/presence with
+- The administrative portal (`/` and `/admin`) does not edit documents or use WebSockets; native clients connect to the WebSocket change feed/presence with
 ticket authentication, dirty-edit deferral and conflict-safe REST block saves;
 full browser CRDT editing remains desktop-only (the desktop uses REST/WS CRDT
 worker paths).

@@ -305,13 +305,12 @@ impl Editor {
                     egui::Button::new(ui_text("Apply encrypted access")),
                 )
                 .clicked()
+                && let Some(recipient) = self.recipient.clone()
             {
-                if let Some(recipient) = self.recipient.clone() {
-                    intent = Some(PermissionChange::Set {
-                        member_id: recipient,
-                        access: self.access.unwrap_or(Access::View),
-                    });
-                }
+                intent = Some(PermissionChange::Set {
+                    member_id: recipient,
+                    access: self.access.unwrap_or(Access::View),
+                });
             }
         });
         intent

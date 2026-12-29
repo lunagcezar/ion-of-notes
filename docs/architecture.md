@@ -440,11 +440,14 @@ Current state:
   (specs 044/045); it remembers the private session token, connects and runs
   CRUD/member-directory work in the background and restores the session on
   startup (specs 055, 132, 251-252); local mode remains the default;
-- The administrative portal at `/` and `/admin` is a minimal same-origin DOM surface over public account/admin APIs; native clients own document editing/E2EE.
-  `/api/v2` contract and core validation modules (ADR-020); egui is not
-  compiled to WebAssembly and no WebView wrapper is used.
-- email notifications/digests and browser Web Push run on the
-  authenticated server behind explicit configuration (specs 186-208);
+- The administrative portal at `/` and `/admin` is a minimal same-origin DOM
+  surface over public account/admin APIs; native clients own document editing
+  and E2EE. The historical `/app` browser editor was retired by ADR-032
+  (specs 0664–0668); egui is not compiled to WebAssembly and no WebView wrapper
+  is used.
+- email notifications/digests run on the authenticated server behind explicit
+  configuration (specs 186-208); browser push and PWA assets were retired
+  (spec 0668);
 - `GET /api/realtime` returns the realtime contract as data; the embedded
   browser surface is the minimal administrative portal (specs 0664–0668); document editing and E2EE are native-client only
   (specs 153, 189, 190).
@@ -583,7 +586,7 @@ new stores and delivery workers.
   adapter, SQLite-backed accounts/sessions, the WebSocket change feed, TLS
   webhook delivery, shared SQLite/Redis rate limits, Yrs CRDT merge,
   client-side awareness cursors, the remote desktop transport, the server login
-  UI, the browser UI, account lifecycle and the versioned read snapshot.
+  UI, the administrative portal, account lifecycle and the versioned read snapshot.
 
 ### 11.1 Refactoring status
 

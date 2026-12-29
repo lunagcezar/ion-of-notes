@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0669. Consolidate native-first client distribution policy, administrative portal boundaries and R19 documentation/release evidence.
+
 - Spec 0668. Remove PWA manifest, service worker, browser push API/persistence and `webpush` dependency.
 
 - Spec 0667. Remove the browser document editor, page blocks/search and media upload UI; redirect `/app` to the administrative portal.

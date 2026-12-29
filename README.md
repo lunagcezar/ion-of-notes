@@ -54,7 +54,7 @@ spec-first (`spec/`) and test-first (`cargo test`); the documentation hub is
 - Workspace settings: name/icon, landing page, sidebar layout and tab presets,
   People management (invitations, roles, groups), email policy and import/export.
 - Localization: English, Brazilian Portuguese and Esperanto for the desktop
-  and browser UI, including locale-aware dates, numbers and server status.
+  and the administrative portal, including locale-aware dates, numbers and server status.
 - Local, multilingual [spell checking](#set-up-spell-checking) with Spellbook
   and user-provided Hunspell dictionaries, plus spelling marks on pages.
 - Durable local editing: ordered background persistence, visible save status,
@@ -81,7 +81,7 @@ spec-first (`spec/`) and test-first (`cargo test`); the documentation hub is
 - Optional [Resend email notifications](#set-up-email-notifications-with-resend)
   for replies, mentions, weekly workspace digests and followed/authored page
   update digests, with test delivery and workspace email policy.
-- Optional browser Web Push alerts for the embedded `/app` client when VAPID
+- Browser push and PWA support were retired with the web editor (spec 0668);
   keys are configured on the server.
 
 ### API and server
@@ -115,7 +115,7 @@ spec-first (`spec/`) and test-first (`cargo test`); the documentation hub is
 - Settings → Server login form: server URL, email, masked password,
   background connect/disconnect, live local/remote switching and startup
   session restore.
-- Embedded responsive browser UI at `/app`: sign-in/register, pages, block
+- Minimal administrative web portal at `/` and `/admin` (no document editing):
   text, search, passwords, mobile preferences and optional Web Push.
 
 ### AI assistant (optional)
@@ -322,7 +322,7 @@ curl http://127.0.0.1:8787/ready
 curl http://127.0.0.1:8787/metrics
 ```
 
-Open `http://127.0.0.1:8787/app` for the embedded browser UI (sign in/register,
+Open `http://127.0.0.1:8787/` for the minimal administrative portal (sign in/register,
 list and create pages, edit block text, search, manage passwords and reset
 member passwords, responsive mobile preferences and optional browser push). It
 is served from the same origin with a strict CSP and needs no build step.
@@ -469,7 +469,7 @@ Email notifications run on an authenticated server. For Docker Compose:
 
 4. Sign in with an account that uses a real inbox. In the desktop app, open
    **Settings → Notifications → Test email delivery**. In the browser client
-   at `/app`, choose **Send test email**. Provider acceptance confirms that
+   in the admin portal, choose **Send test email**. Provider acceptance confirms that
    Resend accepted the request. Check the inbox to confirm arrival.
 
 Enable **Replies and mentions**, **Workspace digest** or **Page updates** in
@@ -488,7 +488,7 @@ for sender restrictions, digest timing and deployment details.
 
 Set `ION_OF_NOTES_VAPID_KEY_FILE` to an owner-readable Base64URL VAPID private
 key and `ION_OF_NOTES_VAPID_SUBJECT` to an operator contact (`mailto:...`).
-On HTTPS, sign in at `/app` and enable **Browser push** in browser
+Browser push was retired with the web editor (spec 0668); native clients own editing and notifications.
 preferences. Subscriptions are tied to the session and page access; revoking a
 session stops future sends. See [browser push](docs/operations/deployment.md#14-optional-browser-push).
 
@@ -648,7 +648,7 @@ src/
   model/           rich text, blocks, properties, databases, views, files,
                    comments, users, pages, workspace, catalog, seed, search,
                    diff, index, settings, text editing
-  auth.rs          accounts, Argon2id, sessions, browser push subscriptions
+  auth.rs          accounts, Argon2id, sessions and email tokens
   collab.rs        roles, sharing, sync log, versions, realtime DTOs
   collab/          export tree, lazy page snapshots
   crdt_text.rs     shared Yrs text walk/projection
@@ -777,8 +777,10 @@ Architecture decisions and topic guides are listed in the
   require configured delivery for account links.
 - Android tablet editing and reconnection have emulator coverage. Physical
   devices, IME composition and accessibility still need [validation](docs/operations/android-release-readiness.md).
-- The browser UI at `/app` covers login/register, pages, block text, search,
-  account/password management, mobile preferences and browser push. It uses
+- The minimal administrative portal at `/` and `/admin` covers login/register,
+  account/session/password management, invitations, server status and read-only
+  device metadata; document editing, search, uploads, E2EE keys and push were
+  retired (specs 0664–0668). It uses
   ticket-authenticated WebSocket change feeds and presence with conflict-safe
   REST block saves; full CRDT editing remains desktop-only.
 - The JSON adapter still writes the full collaboration history document;

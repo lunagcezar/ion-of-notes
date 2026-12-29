@@ -44,7 +44,7 @@ The following are **not** protected and must be documented to users:
 - loss of all authorized devices and the recovery key;
 - a compromised browser client: the server delivers the web JavaScript, so a
   malicious server can alter the client and steal keys. The desktop Rust client
-  is the trusted client for E2EE. The web UI is limited to conventional
+  is the trusted client for E2EE. The browser portal is administrative only
   workspaces or explicitly marked **reduced trust** and must display that
   warning to the user; no full E2EE guarantee is claimed there;
 - server-side search, server-side export, content webhooks or server AI if an
@@ -104,13 +104,15 @@ with peer devices to detect split views. A reset to an older generation is
 rejected unless explicitly authorized by the user/recovery flow; withholding
 is detected when a peer or later checkpoint advances past the local head.
 
-## Web client warning
+## Administrative portal warning and reduced trust
 
-The web client served from `/app` displays a persistent notice that E2EE
-workspaces require the desktop app and that the browser client has reduced
-trust because the server delivers its code. A server able to modify that
-JavaScript can defeat browser-side encryption; the warning is part of the
-security boundary, not just UI copy.
+The server-served portal at `/` and `/admin` displays a persistent notice that
+document editing and E2EE require native desktop or Android clients and that
+the browser portal is administrative only with reduced trust because the
+server delivers its code. The portal deliberately exposes no document
+editing, private keys, recovery keys, decryption, device approval or MLS
+mutations (specs 0664–0668). A server able to modify portal JavaScript cannot
+break native E2EE keys because those keys never enter the browser.
 
 ## Implementation sequence
 
@@ -275,7 +277,7 @@ operational recovery drills (spec 0611/0636) remain external release gates.
 6. Rollback/equivocation/withholding tests against malicious-server
    simulations, including peer head comparison and trusted local heads.
 7. Release notes must state residual risks (metadata visibility, compromised
-   endpoints, lost keys, reduced-trust web client, lack of server search/AI)
+   endpoints, lost keys, reduced-trust administrative portal, lack of server search/AI)
    and the scope of the desktop-first E2EE mode.
 
 **Current status:** the local verification gate passes, but independent

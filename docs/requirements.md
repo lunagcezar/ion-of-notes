@@ -550,7 +550,7 @@ capabilities) is implemented; the rest are planned.
   non-overlapping three-way text merge, preserves local property and
   structural changes and exposes overlapping or divergent edits as explicit
   conflict records with both copies (implemented in `spec-584`).
-- FR-158: The browser UI connects to the ticket-authenticated WebSocket change
+- FR-158: Native/remote clients connect to the ticket-authenticated WebSocket change
   feed and presence channel, refreshes pages on remote changes unless local
   edits are dirty, refuses to overwrite remotely changed block text, and
   reconnects with bounded backoff (implemented in `spec-585`).
@@ -641,8 +641,8 @@ capabilities) is implemented; the rest are planned.
 - FR-176: Optional E2EE workspaces use a documented threat model and the
   OpenMLS (RFC 9420) + HPKE (RFC 9180) protocol decision, page-permission-aware
   groups, recovery/device approval, signed rollback protection and a persistent
-  reduced-trust warning in the web client; no E2EE guarantee is claimed for the
-  web client (implemented in `spec-604`).
+  reduced-trust warning in the administrative portal; the portal has no document
+  editing or E2EE key access (implemented in specs 0664–0668).
 - FR-177: E2EE devices have signed Ed25519 identities and X25519 HPKE keys,
   require approval by an active same-member device after the first device, use
   signed revocation, store private material only in the OS credential store and
@@ -1101,11 +1101,11 @@ capabilities) is implemented; the rest are planned.
   document sync, sharing/permissions and real-time co-editing are implemented
   across the Axum/Tokio/Tower adapter, SQLite and optional PostgreSQL/Redis
   adapters, WebSocket change feed, Yrs CRDT merge, desktop remote transport and
-  embedded browser UI (specs 030-056, 115-155, 189-190).
+  native clients plus the administrative portal (specs 030-056, 115-155, 189-190, 0664–0669).
 - Rich media uploads and embedded third-party content beyond the validated
   image attachments/covers described above.
-- Native mobile clients; the shared responsive browser UI at `/app` is the
-  mobile surface (spec-189).
+- Native Android client with progressive E2EE support; the browser is the
+  administrative portal only (specs 0664–0669).
 - Pricing, billing, upgrade, trial, or paywall surfaces remain out of scope
   (the app is open source; the retired `spec-007` "free edition" marketing is
   no longer reproduced).
@@ -1116,7 +1116,7 @@ capabilities) is implemented; the rest are planned.
   them under `/api/v2`.
 - **Recent feature passes (specs 184-290):** personal/account/workspace/people
   settings, spellchecking, locale formats, calendar/mobile browser preferences,
-  browser push, Resend digests and page updates, workspace import (184-209);
+  email notifications, Resend digests and page updates, workspace import (184-209; browser push retired in 0668);
   desktop navigation, covers, shared controls, sidebar presets, AI provider
   transport/test progress (210-221); ordered persistence, durability, recovery,
   session isolation and UI/architecture consolidation (222-259); temporary
@@ -1378,3 +1378,6 @@ versions from the same read transaction.
 
 
 - Spec 668 (R19 web residual). Retire PWA manifest, service worker and browser push API/persistence; keep account portal and email notifications.
+
+
+- Spec 669 (R19 consolidation). Document native-first client distribution, browser administrative boundaries and final R19 release/recovery evidence.
