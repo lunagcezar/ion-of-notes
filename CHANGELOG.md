@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0675. Validate the Android client on a physical Galaxy Tab A11+ via ADB, add `smoke-android-physical` scripts/evidence and fix status/navigation safe-area overlap with `IonActivity` window insets.
+
 - Spec 0674. Add multi-endpoint client failover (login/restore/runtime REST/media/WebSocket), remembered last-good endpoint and clearer server-settings failover status.
 
 - Spec 0673. Add bilingual Linux, Android and Windows packaging scripts for the Ion of Notes client and server binaries, manifests, checksums and Docker/cross toolchains.

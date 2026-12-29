@@ -136,7 +136,7 @@ pub(super) fn render_switcher(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let detached = ctx.viewport_id() != egui::ViewportId::ROOT;
     let width = (if detached {
         screen.width() - 32.0

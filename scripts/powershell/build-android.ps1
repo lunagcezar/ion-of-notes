@@ -37,6 +37,11 @@ if (-not $buildTools) { $buildTools = Get-ChildItem (Join-Path $sdk 'build-tools
 $aapt2 = Join-Path $buildTools.FullName ("aapt2$exe")
 $zipalign = Join-Path $buildTools.FullName ("zipalign$exe")
 $apksigner = Join-Path $buildTools.FullName (if ($IsWindows) { 'apksigner.bat' } else { 'apksigner' })
+$d8 = Join-Path $buildTools.FullName (if ($IsWindows) { 'd8.bat' } else { 'd8' })
+$javac = Join-Path $javaHome (if ($IsWindows) { 'bin/javac.exe' } else { 'bin/javac' })
+if (-not (Test-Path $javac)) { $javac = (Get-Command javac -ErrorAction SilentlyContinue).Source }
+if (-not (Test-Path $d8)) { throw "d8 not found at $d8" }
+if (-not $javac) { throw 'javac not found; JDK required' }
 
 $abis = switch ($Abi) {
     'arm64-v8a' { @('arm64-v8a') }
@@ -75,6 +80,15 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 $unsigned = Join-Path $work 'unsigned.apk'
 $aligned = Join-Path $work 'aligned.apk'
 $manifest = Join-Path $root 'android/AndroidManifest.xml'
+$classesDir = Join-Path $work 'classes'
+$dexDir = Join-Path $work 'dex'
+if (Test-Path $classesDir) { Remove-Item -LiteralPath $classesDir -Recurse -Force }
+if (Test-Path $dexDir) { Remove-Item -LiteralPath $dexDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $classesDir, $dexDir | Out-Null
+& $javac -encoding UTF-8 --release 11 -classpath $androidJar -d $classesDir (Join-Path $root 'android/java/com/ionofnotes/app/IonActivity.java')
+if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
+& $d8 --lib $androidJar --min-api 28 --output $dexDir (Join-Path $classesDir 'com/ionofnotes/app/IonActivity.class')
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $dexDir 'classes.dex'))) { throw 'd8 failed' }
 & $aapt2 link -o $unsigned -I $androidJar --manifest $manifest --min-sdk-version 28 --target-sdk-version 36
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link failed' }
 
@@ -90,6 +104,9 @@ try {
             $zip, $libs[$name], $entryName, [System.IO.Compression.CompressionLevel]::NoCompression
         ) | Out-Null
     }
+    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+        $zip, (Join-Path $dexDir 'classes.dex'), 'classes.dex', [System.IO.Compression.CompressionLevel]::Optimal
+    ) | Out-Null
 } finally { $zip.Dispose() }
 
 & $zipalign -f 4 $unsigned $aligned

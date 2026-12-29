@@ -23,7 +23,7 @@ use crate::ui::constants::{
 type AppMenuSection = (&'static str, Vec<(&'static str, &'static str, Command)>);
 
 pub(crate) fn render_app_menu(ctx: &egui::Context, palette: &Palette, commands: &mut Vec<Command>) {
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let sections: Vec<AppMenuSection> = vec![
         (
             "File",
@@ -153,7 +153,7 @@ pub(crate) fn render_compose_menu(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let items: &[(&str, &str, Command)] = &[("New page", "Ctrl+N", Command::NewPage(None))];
     let resp = egui::Window::new("compose_menu")
         .title_bar(false)
@@ -186,7 +186,7 @@ pub(crate) fn render_workspace_menu(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let anchor = ctx
         .data(|data| data.get_temp::<Rect>(egui::Id::unique("sidebar_account_rect")))
         .unwrap_or_else(|| {
@@ -317,7 +317,7 @@ pub(crate) fn render_sidebar_menu(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let anchor = ctx.data(|data| data.get_temp::<Rect>(egui::Id::unique("sidebar_row_anchor")));
     let submenu_open = egui::Popup::is_any_open(ctx);
     let fallback_y = match menu {
@@ -1031,7 +1031,7 @@ pub(crate) fn render_grid_menu(
         ("---", "", Command::NoOp),
         ("Settings", "", Command::OpenSettings),
     ];
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let anchor = ctx
         .data(|data| data.get_temp::<Rect>(egui::Id::unique("sidebar_grid_rect")))
         .unwrap_or_else(|| {

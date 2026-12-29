@@ -119,7 +119,7 @@ pub(super) fn render_assistant(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let size = ctx.viewport_rect().size();
+    let size = ctx.content_rect().size();
     let detached = ctx.viewport_id() != egui::ViewportId::ROOT;
     let mut open = true;
     let window = egui::Window::new(ui_text("Workspace assistant"))
@@ -130,7 +130,7 @@ pub(super) fn render_assistant(
         .resizable(false);
     let window = if detached {
         window
-            .fixed_pos(ctx.viewport_rect().min)
+            .fixed_pos(ctx.content_rect().min)
             .fixed_size((size - Vec2::splat(24.0)).max(Vec2::ZERO))
             .frame(egui::Frame::NONE.fill(palette.content).inner_margin(12))
     } else {

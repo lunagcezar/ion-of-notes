@@ -460,10 +460,10 @@ pub(in crate::ui::dialogs) fn render_people_dialog(
         .frame(popover_frame(palette))
         .show(ctx, |ui| {
             ui.set_width(
-                PEOPLE_DIALOG_WIDTH.min((ctx.viewport_rect().width() - 2.0 * SPACE_24).max(0.0)),
+                PEOPLE_DIALOG_WIDTH.min((ctx.content_rect().width() - 2.0 * SPACE_24).max(0.0)),
             );
             crate::ui::autoscroll::ScrollArea::vertical()
-                .max_height((ctx.viewport_rect().height() - 2.0 * SPACE_24).max(0.0))
+                .max_height((ctx.content_rect().height() - 2.0 * SPACE_24).max(0.0))
                 .show(ui, |ui| {
                     ui.vertical_centered(|ui| {
                         ui.heading(crate::i18n::ui_text(match dialog {

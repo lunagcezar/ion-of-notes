@@ -95,7 +95,7 @@ pub(super) fn render_icon_picker(
     if view.icon_picker_tab == IconTab::Emoji {
         warm_emoji_glyphs(ctx, 48);
     }
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let pos = ctx
         .data(|data| {
             data.get_temp::<Pos2>(egui::Id::unique(("page_icon_anchor", &view.current_page)))

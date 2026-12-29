@@ -84,7 +84,7 @@ pub(in crate::ui) fn form_dialog<R>(
     palette: &Palette,
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::ModalResponse<R> {
-    let width = (ctx.viewport_rect().width() - 2.0 * FORM_DIALOG_INSET).clamp(0.0, preferred_width);
+    let width = (ctx.content_rect().width() - 2.0 * FORM_DIALOG_INSET).clamp(0.0, preferred_width);
     egui::Modal::new(id)
         .frame(popover_frame(palette))
         .show(ctx, |ui| {

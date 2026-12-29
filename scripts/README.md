@@ -46,6 +46,7 @@ root and do not modify tracked files.
 | `android-spike` | Android SDK/NDK preflight check. |
 | `build-android` | Builds a signed NativeActivity APK for Android tablets. |
 | `smoke-android` | Launches the APK in an emulator (or attached device) and captures smoke evidence. |
+| `smoke-android-physical` | Clean-installs and launches the APK on a connected physical ADB tablet, checks process/logcat and records screenshot/summary evidence. |
 
 ## Packaging scripts
 
@@ -85,6 +86,7 @@ bash scripts/bash/backup-postgres.sh
 bash scripts/bash/restore-postgres.sh "$bundle"
 bash scripts/bash/backup-restic.sh --once
 bash scripts/bash/smoke-multi-node.sh --skip-build
+bash scripts/bash/smoke-android-physical.sh --serial <serial>
 bash scripts/bash/package-linux.sh --profile release
 bash scripts/bash/package-android.sh --profile release --abi arm64-v8a
 bash scripts/bash/package-windows.sh --profile release --docker

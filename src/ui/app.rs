@@ -1273,7 +1273,31 @@ impl eframe::App for IonOfNotesApp {
         self.poll_launcher(ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    #[cfg(target_os = "android")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        let scale = raw_input
+            .viewports
+            .get(&egui::ViewportId::ROOT)
+            .and_then(|viewport| viewport.native_pixels_per_point)
+            .unwrap_or_else(|| ctx.pixels_per_point());
+        raw_input.safe_area_insets = Some(crate::android::safe_area_insets(scale));
+    }
+
+    fn ui(&mut self, root_ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        #[cfg(target_os = "android")]
+        let mut inset_ui = {
+            let root_rect = root_ui.max_rect();
+            let safe_rect = root_ui.ctx().content_rect();
+            let fill = root_ui.visuals().panel_fill;
+            root_ui.painter().rect_filled(root_rect, 0.0, fill);
+            let mut child = root_ui.new_child(egui::UiBuilder::new().max_rect(safe_rect));
+            child.set_clip_rect(safe_rect);
+            child
+        };
+        #[cfg(target_os = "android")]
+        let ui = &mut inset_ui;
+        #[cfg(not(target_os = "android"))]
+        let ui = root_ui;
         let ctx = ui.ctx().clone();
         super::image_drop::sample_pointer(&ctx, frame);
         self.poll_video(&ctx);

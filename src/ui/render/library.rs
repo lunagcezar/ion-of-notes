@@ -661,7 +661,7 @@ fn render_center_peek(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let viewport = ui.ctx().viewport_rect();
+    let viewport = ui.ctx().content_rect();
     let width = (viewport.width() - 48.0).clamp(220.0, 720.0);
     let height = (viewport.height() - 96.0).clamp(200.0, 650.0);
     let modal = egui::Modal::new(egui::Id::unique("center_peek")).show(ui.ctx(), |ui| {
@@ -701,7 +701,7 @@ fn render_child_page_draft(
         .data(|data| data.get_temp(title_key))
         .unwrap_or_default();
     let modal = egui::Modal::new(egui::Id::unique("child_page_draft")).show(ctx, |ui| {
-        ui.set_width((ctx.viewport_rect().width() - 48.0).clamp(220.0, 460.0));
+        ui.set_width((ctx.content_rect().width() - 48.0).clamp(220.0, 460.0));
         ui.heading(i18n::ui_text("New subpage"));
         if let Some(parent) = ws.page(&draft.parent) {
             ui.weak(&parent.title);

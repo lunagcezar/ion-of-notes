@@ -38,7 +38,7 @@ pub(crate) fn render_page_actions(
         }
         return;
     }
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let anchor =
         ctx.data(|data| data.get_temp::<egui::Rect>(egui::Id::unique("page_actions_anchor")));
     let position = anchor.map_or(
@@ -513,7 +513,7 @@ pub(in crate::ui) fn render_move_destinations(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let screen = ui.ctx().viewport_rect();
+    let screen = ui.ctx().content_rect();
     run_menu_action(
         ui,
         "Workspace root",

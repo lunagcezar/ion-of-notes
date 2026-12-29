@@ -37,8 +37,12 @@ level-by-level matrix and current release decision.
 
 Runtime smoke was re-verified on 2026-12-21 with the
 `Samsung_Galaxy_Tab_A11_Plus` AVD via `scripts/powershell/smoke-android.ps1`
-(`runtime-smoke-captured`, evidence under `target/android/smoke`). Physical
-device, IME and device accessibility checks remain pending.
+(`runtime-smoke-captured`, evidence under `target/android/smoke`). On
+2026-12-29 a connected Galaxy Tab A11+ Wi-Fi (`SM-X230`, Android 17/API 37)
+passed `scripts/bash/smoke-android-physical.sh` (`physical-smoke-captured`,
+evidence under `target/android/physical`) including tap editing, soft-keyboard
+text input and persistence across force-stop/relaunch. IME preedit, TalkBack
+and the remaining manual checks stay pending.
 
 ## Build
 
@@ -50,14 +54,21 @@ pwsh -File scripts/powershell/build-android.ps1 -Abi x86_64 -Profile debug
 
 The script sets the NDK linker/CC/AR environment, builds the Rust `cdylib`
 with `--no-default-features --features android`, packages
-`lib/<abi>/libion_of_notes.so` with the NativeActivity manifest
+`lib/<abi>/libion_of_notes.so` plus `classes.dex` (the small
+`IonActivity` NativeActivity subclass that forwards Android window insets) with
+the manifest
 (`android/AndroidManifest.xml`), zipaligns and signs a debug APK with
 `aapt2`/`zipalign`/`apksigner` from the installed build-tools.
 
 ## Target shape
 
-- NativeActivity (`android:hasCode="false"`) loads `libion_of_notes.so` and
-  calls `android_main`; there is no Java UI, no WebView and no Gradle project.
+- `IonActivity` (`android:hasCode="true"`,
+  `android/java/com/ionofnotes/app/IonActivity.java`) extends
+  `android.app.NativeActivity` and loads `libion_of_notes.so` via
+  `android_main`; it forwards status/navigation/cutout `WindowInsets` to Rust
+  so edge-to-edge Android 15+ layouts keep app chrome inside the safe area.
+  There is no Java UI, no WebView and no Gradle project; `build-android`
+  compiles the class with `javac` and converts it to `classes.dex` with `d8`.
 - eframe uses `android-native-activity` (accesskit is disabled on Android
   because eframe restricts it to game-activity).
 - Android uses wgpu's OpenGL ES backend. The Vulkan backend on the tested
@@ -136,9 +147,11 @@ and rotation changes. The [document scrolling smoke](../../spec/spec-0435-docume
 verified swipes across block text in an overflowing document. IME preedit and
 device screen-reader behavior remain pending.
 
-Physical-device checks, including IME preedit, TalkBack and unacknowledged
-edit recovery, remain pending and are defined in the
-[Android physical validation protocol](android-physical-validation.md).
+Physical-device smoke (clean install, first frame, touch/soft-keyboard input
+and local persistence across force-stop/relaunch) is recorded in the
+[Android physical validation protocol](android-physical-validation.md)
+(spec 0675). IME preedit, TalkBack accessibility, unacknowledged edit recovery
+and the remaining manual protocol rows stay pending.
 
 ## Emulator smoke test (spec-396)
 

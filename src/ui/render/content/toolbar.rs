@@ -518,7 +518,7 @@ fn panel_area(
 ) -> Option<Rect> {
     let id = egui::Id::unique(("block_toolbar_panel", panel));
     let height_id = id.with("content_height");
-    let viewport = ctx.viewport_rect().shrink(SPACE_8);
+    let viewport = ctx.content_rect().shrink(SPACE_8);
     let frame = 2.0 * (SPACE_6 + STROKE_HAIRLINE);
     let gap = SPACE_6;
     let above = toolbar.top() - gap;

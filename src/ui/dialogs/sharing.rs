@@ -38,7 +38,7 @@ pub(crate) fn render_share(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let resp = egui::Window::new("share")
         .title_bar(false)
         .collapsible(false)
@@ -337,7 +337,7 @@ pub(crate) fn render_inbox(
     palette: &Palette,
     commands: &mut Vec<Command>,
 ) {
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let sidebar = if view.sidebar_open {
         SIDEBAR_WIDTH
     } else {

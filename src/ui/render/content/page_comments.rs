@@ -289,7 +289,7 @@ pub(super) fn render_block_comments_popup(
     commands: &mut Vec<Command>,
     focus: Option<&str>,
 ) {
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let pos = Pos2::new(
         (anchor.right() + SPACE_8)
             .min(screen.right() - COMMENT_POPOVER_SCREEN_RESERVE_X)

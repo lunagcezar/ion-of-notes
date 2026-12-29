@@ -47,9 +47,13 @@ build_tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort | 
 aapt2="$build_tools/aapt2"; [ -x "$aapt2" ] || aapt2="$build_tools/aapt2${ext}"
 zipalign="$build_tools/zipalign"; [ -x "$zipalign" ] || zipalign="$build_tools/zipalign${ext}"
 apksigner="$build_tools/apksigner"; [ -x "$apksigner" ] || apksigner="$build_tools/apksigner${ext}"
-for tool in "$aapt2" "$zipalign" "$apksigner"; do
+d8="$build_tools/d8"; [ -x "$d8" ] || d8="$build_tools/d8${ext}"
+for tool in "$aapt2" "$zipalign" "$apksigner" "$d8"; do
     [ -x "$tool" ] || { echo "Android build tool not found: $tool" >&2; exit 1; }
 done
+javac="$java_home/bin/javac"; [ -x "$javac" ] || javac="$(command -v javac || true)"
+[ -n "$javac" ] && [ -x "$javac" ] || { echo "javac not found; JDK required" >&2; exit 1; }
+export PATH="$java_home/bin:$PATH"
 case "$abi" in
     arm64-v8a) abis=(arm64-v8a) ;;
     x86_64) abis=(x86_64) ;;
@@ -82,26 +86,33 @@ unsigned="$work/unsigned.apk"
 aligned="$work/aligned.apk"
 manifest="$root/android/AndroidManifest.xml"
 rm -f "$unsigned"
+classes_dir="$work/classes"
+dex_dir="$work/dex"
+rm -rf "$classes_dir" "$dex_dir"
+mkdir -p "$classes_dir" "$dex_dir"
+"$javac" -encoding UTF-8 --release 11 -classpath "$android_jar" -d "$classes_dir" \
+    "$root/android/java/com/ionofnotes/app/IonActivity.java"
+"$d8" --lib "$android_jar" --min-api 28 --output "$dex_dir" \
+    "$classes_dir/com/ionofnotes/app/IonActivity.class"
+[ -f "$dex_dir/classes.dex" ] || { echo "d8 did not produce classes.dex" >&2; exit 1; }
 "$aapt2" link -o "$unsigned" -I "$android_jar" --manifest "$manifest" \
     --min-sdk-version 28 --target-sdk-version 36
-# Add an ABI-ordered, uncompressed native library entry for each ABI and profile.
-python3 - "$unsigned" "$root" "$profile" "${abis[@]}" <<'PY'
+# Add an ABI-ordered, uncompressed native library entry for each ABI and profile
+# plus the compiled activity dex.
+python3 - "$unsigned" "$root" "$profile" "$dex_dir/classes.dex" "${abis[@]}" <<'PY'
 import sys, zipfile
 from pathlib import Path
-unsigned, root, profile, *abis = sys.argv[1:]
+unsigned, root, profile, dex_path, *abis = sys.argv[1:]
 root = Path(root)
 with zipfile.ZipFile(unsigned, "a") as zf:
     for name in abis:
         target = "aarch64-linux-android" if name == "arm64-v8a" else "x86_64-linux-android"
         lib = root / "target" / target / profile / "libion_of_notes.so"
         entry = f"lib/{name}/libion_of_notes.so"
-        if entry in zf.namelist():
-            zin = zipfile.ZipFile(unsigned)
-            # Rebuild without the old entry is unnecessary on a fresh aapt2 output.
-            zin.close()
         info = zipfile.ZipInfo(entry)
         info.compress_type = zipfile.ZIP_STORED
         zf.writestr(info, lib.read_bytes())
+    zf.write(dex_path, "classes.dex", compress_type=zipfile.ZIP_DEFLATED)
 PY
 "$zipalign" -f 4 "$unsigned" "$aligned"
 keystore="$HOME/.android/debug.keystore"

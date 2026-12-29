@@ -19,7 +19,7 @@ fn android_smoke_script_requires_emulator_and_captures_evidence() {
         "wait-for-device",
         "sys.boot_completed",
         "adb",
-        "am start -W -n com.ionofnotes.app/android.app.NativeActivity",
+        "am start -W -n com.ionofnotes.app/com.ionofnotes.app.IonActivity",
         "pidof com.ionofnotes.app",
         "screencap",
         "logcat",
@@ -33,13 +33,105 @@ fn android_smoke_script_requires_emulator_and_captures_evidence() {
     }
     let manifest = std::fs::read_to_string(root.join("android/AndroidManifest.xml")).unwrap();
     assert!(manifest.contains("package=\"com.ionofnotes.app\""));
-    assert!(manifest.contains("android.app.NativeActivity"));
+    assert!(manifest.contains("com.ionofnotes.app.IonActivity"));
+    assert!(manifest.contains("android:hasCode=\"true\""));
     assert!(manifest.contains("sensorLandscape"));
     let docs = std::fs::read_to_string(root.join("docs/operations/android-build.md")).unwrap();
     assert!(docs.contains("scripts/powershell/smoke-android.ps1"));
     assert!(
         docs.contains("Runtime verified") || docs.contains("runtime verification remains pending")
     );
+}
+
+#[test]
+fn android_physical_smoke_scripts_and_evidence_contract_are_documented() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for (path, required) in [
+        (
+            "scripts/bash/smoke-android-physical.sh",
+            vec![
+                "devices -l",
+                "KEYCODE_WAKEUP",
+                "dismiss-keyguard",
+                "am start -W -n com.ionofnotes.app/com.ionofnotes.app.IonActivity",
+                "pidof com.ionofnotes.app",
+                "exec-out",
+                "screencap",
+                "summary.json",
+                "first-frame.png",
+            ],
+        ),
+        (
+            "scripts/powershell/smoke-android-physical.ps1",
+            vec![
+                "devices -l",
+                "KEYCODE_WAKEUP",
+                "dismiss-keyguard",
+                "am start -W -n com.ionofnotes.app/com.ionofnotes.app.IonActivity",
+                "pidof com.ionofnotes.app",
+                "screencap",
+                "summary.json",
+                "first-frame.png",
+            ],
+        ),
+    ] {
+        let script = std::fs::read_to_string(root.join(path)).unwrap();
+        for needle in required {
+            assert!(script.contains(needle), "{path} missing {needle}");
+        }
+    }
+    let docs = std::fs::read_to_string(root.join("docs/operations/android-physical-validation.md"))
+        .unwrap();
+    for required in [
+        "spec 0675",
+        "smoke-android-physical.sh",
+        "SM-X230",
+        "physical-smoke-captured",
+        "manual_protocol_pending",
+        "Remaining manual",
+    ] {
+        assert!(
+            docs.contains(required),
+            "android physical docs missing {required}"
+        );
+    }
+    let readiness =
+        std::fs::read_to_string(root.join("docs/operations/android-release-readiness.md")).unwrap();
+    assert!(readiness.contains("spec 0675") || readiness.contains("Spec 0675"));
+    let java =
+        std::fs::read_to_string(root.join("android/java/com/ionofnotes/app/IonActivity.java"))
+            .unwrap();
+    for required in [
+        "extends NativeActivity",
+        "WindowInsets.Type.systemBars()",
+        "WindowInsets.Type.displayCutout()",
+        "onInsetsChanged",
+    ] {
+        assert!(
+            java.contains(required),
+            "IonActivity.java missing {required}"
+        );
+    }
+    let android_rs = std::fs::read_to_string(root.join("src/android.rs")).unwrap();
+    assert!(android_rs.contains("Java_com_ionofnotes_app_IonActivity_onInsetsChanged"));
+    assert!(android_rs.contains("safe_area_insets"));
+    let app = std::fs::read_to_string(root.join("src/ui/app.rs")).unwrap();
+    assert!(app.contains("raw_input_hook") && app.contains("safe_area_insets"));
+    let manifest = std::fs::read_to_string(root.join("android/AndroidManifest.xml")).unwrap();
+    assert!(manifest.contains("com.ionofnotes.app.IonActivity"));
+    assert!(manifest.contains("android:hasCode=\"true\""));
+    for build_script in [
+        "scripts/bash/build-android.sh",
+        "scripts/powershell/build-android.ps1",
+    ] {
+        let script = std::fs::read_to_string(root.join(build_script)).unwrap();
+        for required in ["javac", "classes.dex", "IonActivity.java"] {
+            assert!(
+                script.contains(required),
+                "{build_script} missing {required}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -280,7 +372,10 @@ fn physical_device_validation_protocol_covers_release_blockers() {
     let matrix =
         std::fs::read_to_string(root.join("docs/operations/android-release-readiness.md")).unwrap();
     assert!(matrix.contains("android-physical-validation.md"));
-    assert!(matrix.contains("**Deferred**"));
+    assert!(protocol.contains("docs/operations/android-release-readiness.md"));
+    assert!(
+        matrix.contains("**Partial — physical smoke verified; manual release checks pending**")
+    );
 }
 
 #[test]
@@ -314,7 +409,7 @@ fn android_release_readiness_matrix_keeps_runtime_pending_honest() {
         ),
         (
             "8 | Real-device validation and release approval",
-            "**Deferred**",
+            "**Partial — physical smoke verified; manual release checks pending**",
         ),
     ] {
         assert!(

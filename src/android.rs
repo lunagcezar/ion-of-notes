@@ -6,6 +6,49 @@
 
 use winit::platform::android::activity::AndroidApp;
 
+use std::sync::atomic::{AtomicI32, Ordering};
+
+static INSET_LEFT: AtomicI32 = AtomicI32::new(0);
+static INSET_TOP: AtomicI32 = AtomicI32::new(0);
+static INSET_RIGHT: AtomicI32 = AtomicI32::new(0);
+static INSET_BOTTOM: AtomicI32 = AtomicI32::new(0);
+
+/// Called by the Android `IonActivity` shell with window safe-area insets in
+/// physical pixels. The UI filters these into egui safe-area insets so system
+/// bars and cutouts never cover app chrome (spec 0675).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ionofnotes_app_IonActivity_onInsetsChanged(
+    _env: *mut core::ffi::c_void,
+    _class: *mut core::ffi::c_void,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+) {
+    INSET_LEFT.store(left.max(0), Ordering::Relaxed);
+    INSET_TOP.store(top.max(0), Ordering::Relaxed);
+    INSET_RIGHT.store(right.max(0), Ordering::Relaxed);
+    INSET_BOTTOM.store(bottom.max(0), Ordering::Relaxed);
+}
+
+pub(crate) fn safe_area_insets(pixels_per_point: f32) -> egui::SafeAreaInsets {
+    let scale = if pixels_per_point > 0.0 {
+        pixels_per_point
+    } else {
+        1.0
+    };
+    let left = INSET_LEFT.load(Ordering::Relaxed) as f32 / scale;
+    let right = INSET_RIGHT.load(Ordering::Relaxed) as f32 / scale;
+    let top = INSET_TOP.load(Ordering::Relaxed) as f32 / scale;
+    let bottom = INSET_BOTTOM.load(Ordering::Relaxed) as f32 / scale;
+    egui::SafeAreaInsets(egui::epaint::MarginF32 {
+        left,
+        right,
+        top,
+        bottom,
+    })
+}
+
 /// Android entry point exported from the `cdylib` and called by NativeActivity.
 #[allow(improper_ctypes_definitions)]
 #[unsafe(no_mangle)]

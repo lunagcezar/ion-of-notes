@@ -87,7 +87,7 @@ pub(crate) fn window_resize_target(ctx: &egui::Context) -> Option<egui::ResizeDi
         }
         input.pointer.hover_pos()
     })?;
-    window_resize_direction(ctx.viewport_rect(), pointer)
+    window_resize_direction(ctx.content_rect(), pointer)
 }
 
 pub(crate) fn resize_window_from_edges(ctx: &egui::Context) {

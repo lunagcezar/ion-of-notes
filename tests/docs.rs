@@ -663,6 +663,7 @@ fn scripts_are_grouped_by_language_with_bilingual_counterparts() {
         "android-spike",
         "build-android",
         "smoke-android",
+        "smoke-android-physical",
         "package-linux",
         "package-android",
         "package-windows",

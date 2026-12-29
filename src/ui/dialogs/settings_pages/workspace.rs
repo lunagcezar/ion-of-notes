@@ -337,7 +337,7 @@ fn deletion(
         let modal = egui::Modal::new(id)
             .frame(popover_frame(palette))
             .show(&ctx, |ui| {
-                ui.set_width(340.0_f32.min(ctx.viewport_rect().width() - 28.0));
+                ui.set_width(340.0_f32.min(ctx.content_rect().width() - 28.0));
                 let (rect, _) =
                     ui.allocate_exact_size(egui::Vec2::splat(24.0), egui::Sense::hover());
                 draw_error(ui.painter(), rect, palette.danger);

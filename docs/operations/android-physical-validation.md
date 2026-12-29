@@ -1,10 +1,14 @@
-# Android physical tablet validation protocol (spec 586)
+# Android physical tablet validation protocol (specs 0586 and 0675)
 
-Status: **Deferred** until a physical tablet and the evidence below are
-available. Emulator evidence is recorded in
-[Android release readiness](android-release-readiness.md)
-(`docs/operations/android-release-readiness.md`); this protocol is the release gate that
-cannot be closed from an emulator alone.
+Status: **Automated physical smoke verified** on a connected Samsung Galaxy
+Tab A11+ Wi-Fi (`SM-X230`, `gta11pwifixx`, Android 17 / API 37, 1920x1200
+landscape) via `scripts/bash/smoke-android-physical.sh` and
+`scripts/powershell/smoke-android-physical.ps1` (spec 0675). Clean install,
+NativeActivity first frame, process/logcat checks, soft-keyboard text input,
+touch editing and local persistence across force-stop/relaunch passed. The
+remaining manual protocol rows below (IME preedit, TalkBack, unacknowledged
+edit flush, offline conflict, history restore, export/backup restore) remain
+open release gates and cannot be closed from an ADB smoke alone.
 
 ## Device and build prerequisites
 
@@ -21,6 +25,44 @@ cannot be closed from an emulator alone.
 - Start from a clean install (`adb uninstall com.ionofnotes.app`) so storage
   and first-run behavior are exercised.
 
+## Automated physical smoke (spec 0675)
+
+Run against a USB-connected, unlocked tablet with USB debugging enabled:
+
+```bash
+bash scripts/bash/smoke-android-physical.sh --serial <serial>
+pwsh -File scripts/powershell/smoke-android-physical.ps1 -Serial <serial>
+# reuse an existing APK/install when needed:
+bash scripts/bash/smoke-android-physical.sh --skip-build --keep-data
+```
+
+The script records `devices.txt`, `device.txt`, `apk.sha256`, `install.txt`,
+`launch.txt`, `logcat.txt`, `first-frame.png` and `summary.json` under
+`target/android/physical/`. It fails when no device is attached, install or
+launch fails, the process dies, logcat contains startup/panic errors, or the
+screenshot is empty/black (for example while the tablet is locked). Unlock the
+tablet before running; the script wakes and dismisses the keyguard/swipes
+once, then the caller verifies the first frame is not the lock screen.
+
+Recorded 2026-12-29 evidence (`physical-smoke-captured`) on `SM-X230`
+(`RXGL80HHHSP`, API 37, 1920x1200): debug APK `dist/android-arm64-v8a/ion-of-notes.apk`
+(SHA-256 in `target/android/physical/apk.sha256`) installed cleanly, launched
+NativeActivity (`Status: ok`, PID alive), rendered the Home workspace,
+accepted touch focus and `adb shell input text "PhysicalCheck"` through the
+tablet soft keyboard (`after-edit.png`), and preserved the edit after
+`am force-stop` + cold relaunch (`after-restart.png`). Settings rendered
+Preferences and the Server page with the failover guidance (`settings.png`,
+`server-settings.png`). Logcat showed no `ionofnotes` panic or startup error.
+The initial physical screenshot showed Android status/navigation bars over the
+app chrome because target SDK 36 enforces edge-to-edge. `IonActivity.java`
+now extends `NativeActivity`, reports `WindowInsets` safe-area insets to Rust
+(`Java_com_ionofnotes_app_IonActivity_onInsetsChanged`), and the UI feeds them
+into egui `safe_area_insets` so the title bar, sidebar and dialogs stay below
+the status bar and above the navigation bar. The rebuilt APK was re-verified on
+the same tablet. Remaining manual checks are listed in `summary.json` as
+`manual_protocol_pending` (IME preedit, TalkBack, unacknowledged edit flush,
+offline conflict, history restore and export/backup restore).
+
 ## Evidence collection
 
 Use a fresh `target/android/physical/` directory and keep logs, screenshots
@@ -32,7 +74,7 @@ adb -s <serial> shell getprop ro.product.model > target/android/physical/device.
 adb -s <serial> shell getprop ro.build.version.release >> target/android/physical/device.txt
 adb -s <serial> logcat -c
 adb -s <serial> install -r target/android/ion-of-notes.apk
-adb -s <serial> shell am start -W -n com.ionofnotes.app/android.app.NativeActivity
+adb -s <serial> shell am start -W -n com.ionofnotes.app/com.ionofnotes.app.IonActivity
 adb -s <serial> exec-out screencap -p > target/android/physical/first-frame.png
 adb -s <serial> logcat -d -v threadtime > target/android/physical/logcat.txt
 ```
@@ -128,7 +170,10 @@ record:
 | History restore | | | |
 | Export and complete backup restore | | | |
 
-Release approval remains **Deferred** until every row has physical-device
-evidence and no data-loss or accessibility blocker remains. See
+Automated smoke covers first launch, touch/keyboard entry, local persistence
+and system-bar safe-area layout on the physical tablet (spec 0675); see
+[Android release readiness](android-release-readiness.md) (`docs/operations/android-release-readiness.md`) and
+the manual rows above that still need evidence. Release approval remains **Deferred** until every row has
+physical-device evidence and no data-loss or accessibility blocker remains. See
 [Android release readiness](android-release-readiness.md) for the current
 matrix and [Android build](android-build.md) for build commands.

@@ -109,7 +109,7 @@ try {
     }
     $install = & $adb -s $serial install -r $out 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0 -or $install -notmatch 'Success') { throw "APK install failed: $install" }
-    $launch = & $adb -s $serial shell am start -W -n com.ionofnotes.app/android.app.NativeActivity 2>&1 | Out-String
+    $launch = & $adb -s $serial shell am start -W -n com.ionofnotes.app/com.ionofnotes.app.IonActivity 2>&1 | Out-String
     Set-Content -Path $launchPath -Value $launch -Encoding utf8
     if ($LASTEXITCODE -ne 0 -or $launch -notmatch 'Status: ok') { throw "Activity launch failed: $launch" }
     Start-Sleep -Seconds $SettleSeconds

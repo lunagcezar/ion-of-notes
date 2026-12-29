@@ -344,7 +344,7 @@ pub(super) fn menu_branch_wide(
     let contents = |ui: &mut egui::Ui| {
         ui.set_width(
             width
-                .min(ui.ctx().viewport_rect().width() - SPACE_24)
+                .min(ui.ctx().content_rect().width() - SPACE_24)
                 .max(1.0),
         );
         contents(ui);
@@ -422,7 +422,7 @@ pub(super) fn select_popup<R>(
         .show(|ui| {
             ui.set_width(
                 width
-                    .min(ui.ctx().viewport_rect().width() - SPACE_24)
+                    .min(ui.ctx().content_rect().width() - SPACE_24)
                     .max(1.0),
             );
             contents(ui)

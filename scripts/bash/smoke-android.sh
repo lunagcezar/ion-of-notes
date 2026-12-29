@@ -131,7 +131,7 @@ else
 fi
 install_out="$("$adb" -s "$serial" install -r "$out" 2>&1 || true)"
 if ! printf '%s' "$install_out" | grep -q 'Success'; then error="APK install failed: $install_out"; echo "$error" >&2; exit 1; fi
-launch="$("$adb" -s "$serial" shell am start -W -n com.ionofnotes.app/android.app.NativeActivity 2>&1 || true)"
+launch="$("$adb" -s "$serial" shell am start -W -n com.ionofnotes.app/com.ionofnotes.app.IonActivity 2>&1 || true)"
 printf '%s\n' "$launch" >"$launch_log"
 if ! printf '%s' "$launch" | grep -q 'Status: ok'; then error="Activity launch failed: $launch"; echo "$error" >&2; exit 1; fi
 sleep "$settle"

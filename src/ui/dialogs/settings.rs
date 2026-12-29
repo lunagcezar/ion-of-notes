@@ -222,7 +222,7 @@ pub(crate) fn render_settings(
     commands: &mut Vec<Command>,
 ) {
     let popup_was_open = egui::Popup::is_any_open(ctx);
-    let screen = ctx.viewport_rect();
+    let screen = ctx.content_rect();
     let size = Vec2::new(
         (screen.width() - 2.0 * DIALOG_INSET).clamp(SETTINGS_MIN_WIDTH, SETTINGS_MAX_WIDTH),
         (screen.height() - 2.0 * DIALOG_INSET).clamp(SETTINGS_MIN_HEIGHT, SETTINGS_MAX_HEIGHT),
