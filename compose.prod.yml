@@ -101,6 +101,40 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  restic-backup:
+    # External offsite backup job (spec 601). Configure RESTIC_REPOSITORY,
+    # restic_password and SSH secrets; /data stays read-only and the job shares
+    # the upload-storage lock with the server. Run with --profile restic.
+    build:
+      context: .
+      target: backup
+    image: ${ION_OF_NOTES_BACKUP_IMAGE:-ion-of-notes-backup:local}
+    profiles: ["restic"]
+    restart: unless-stopped
+    entrypoint: ["backup-restic"]
+    command: ["--loop"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    volumes:
+      - ion-data:/data:ro
+      - ion-backup-lock:/data-lock
+      - ./backups:/backups
+      - ${ION_OF_NOTES_RESTIC_SECRETS:-./secrets}:/run/secrets:ro
+    environment:
+      ION_OF_NOTES_DATABASE: /data/ion-of-notes.sqlite3
+      ION_OF_NOTES_UPLOADS: /data/ion-of-notes/uploads
+      ION_OF_NOTES_BACKUP_LOCK_FILE: /data-lock/backup.lock
+      ION_OF_NOTES_BACKUP_STAGING: /backups/restic-staging
+      ION_OF_NOTES_BACKUP_JOB_LOCK_FILE: /backups/.restic-job.lock
+      ION_OF_NOTES_BACKUP_INTERVAL_SECS: ${ION_OF_NOTES_BACKUP_INTERVAL_SECS:-21600}
+      RESTIC_REPOSITORY: ${ION_OF_NOTES_RESTIC_REPOSITORY:-}
+      RESTIC_PASSWORD_FILE: /run/secrets/restic_password
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   ion-data:
     name: ion-of-notes-data

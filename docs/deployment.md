@@ -140,6 +140,63 @@ Compose network. Certificates and Caddy state live in the `caddy-data` and
   the bundle's integrity, not authenticity — protect the destination with
   permissions or encrypt it.
 
+### 2.1 Offsite Restic/SFTP backup (spec 601)
+
+The `backup` profile keeps local bundles. For an offsite copy, use the
+dedicated `backup` Docker target and `restic-backup` service (profile
+`restic`). The backup job runs outside the server process and never receives a
+writable `/data` mount.
+
+1. Create a restricted repository password file and SSH material under
+   `secrets/`:
+
+   ```sh
+   printf '%s' "$(openssl rand -base64 32)" > secrets/restic_password
+   chmod 600 secrets/restic_password
+   cp ~/.ssh/ion_backup_key secrets/restic_ssh_key
+   chmod 600 secrets/restic_ssh_key
+   ssh-keyscan -H backup.example.com > secrets/known_hosts
+   ```
+
+2. Set `ION_OF_NOTES_RESTIC_REPOSITORY` (for example
+   `sftp:backup@backup.example.com:/srv/restic/ion`) and optionally
+   `ION_OF_NOTES_BACKUP_INTERVAL_SECS` (default `21600`, every 6 hours), then
+   start the profile:
+
+   ```sh
+   docker compose -f compose.prod.yml --env-file .env.prod \
+     --profile restic up -d --build restic-backup
+   ```
+
+3. For SFTP, configure the container's OpenSSH client through a mounted
+   `ssh_config` or standard `~/.ssh/config` that pins `IdentityFile`,
+   `UserKnownHostsFile` and `StrictHostKeyChecking yes`. Never use
+   `StrictHostKeyChecking no`. `RESTIC_PASSWORD_FILE` is passed to Restic via
+   environment, must be `chmod 600`, and its content is never printed.
+
+4. The job uses `flock` so two runs cannot overlap, stages a private bundle,
+   verifies `COMMITTED`/`manifest.json`, runs
+   `restic backup --tag ion-of-notes --host <host>` and removes staging on
+   success or failure. A failed loop iteration is logged and retried at the
+   next interval.
+
+For a local script run (with `restic` installed), test the job against a
+temporary repository:
+
+```sh
+export RESTIC_REPOSITORY=/tmp/ion-restic-repo
+export RESTIC_PASSWORD_FILE=$PWD/secrets/restic_password
+ION_OF_NOTES_DATABASE=/tmp/ion/ion-of-notes.sqlite3 \
+ION_OF_NOTES_UPLOADS=/tmp/ion/uploads \
+ION_OF_NOTES_BACKUP_STAGING=/tmp/ion-staging \
+bash scripts/backup-restic.sh --once
+```
+
+SFTP conventional repositories do not enforce immutability: anyone with the
+repository credentials can delete snapshots. Prefer an independent NAS with
+snapshots, `rest-server --append-only`, or object storage with retention locks
+and separate prune credentials (spec 602).
+
 Caddy is the default because it handles ACME and WebSocket upgrades without
 extra configuration. An nginx deployment can use `ion-of-notes:8787` as the
 upstream and reuse the header rules in `deploy/Caddyfile.example`, but it needs

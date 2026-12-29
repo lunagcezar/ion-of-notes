@@ -40,3 +40,27 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 
 ENTRYPOINT ["ion-of-notes-server"]
 CMD ["--serve", "0.0.0.0:8787", "--database", "/data/ion-of-notes.sqlite3"]
+
+# Dedicated external backup image: CLI plus Restic/OpenSSH, no server listener.
+FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS backup
+LABEL org.opencontainers.image.licenses=AGPL-3.0-only
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates openssh-client restic \
+    && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --uid 10001 ion
+
+COPY --from=builder /src/target/release/ion-of-notes-server /usr/local/bin/ion-of-notes-server
+COPY scripts/backup-restic.sh /usr/local/bin/backup-restic
+COPY LICENSE /usr/share/licenses/ion-of-notes/LICENSE
+RUN chmod 0755 /usr/local/bin/backup-restic
+
+RUN mkdir -p /data /tmp && chown ion:ion /data /tmp
+ENV ION_OF_NOTES_DATA_DIR=/data \
+    ION_OF_NOTES_BACKUP_STAGING=/tmp/ion-notes-backup \
+    XDG_CACHE_HOME=/tmp/restic-cache
+USER ion
+VOLUME ["/data"]
+
+ENTRYPOINT ["backup-restic"]
+CMD ["--once"]

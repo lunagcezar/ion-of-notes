@@ -621,6 +621,11 @@ capabilities) is implemented; the rest are planned.
   the immutable, fsynced uploads referenced by that snapshot under a shared
   lock, while physical upload deletion takes an exclusive lock and cannot race
   the backup; failures never publish `COMMITTED` (implemented in `spec-600`).
+- FR-173: An external Restic backup job stages and verifies a complete workspace
+  bundle, pushes it to a configured repository with non-secret environment
+  references, rejects overlapping runs, cleans staging on success/failure and
+  ships in a dedicated non-root backup image/profile; server data stays
+  read-only and credentials are never printed (implemented in `spec-601`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

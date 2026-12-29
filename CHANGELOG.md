@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 601. Add an external Restic/SFTP backup job with staged verified bundles, job locking, secret-file validation, a dedicated non-root backup image/profile and deployment/smoke documentation.
 - Spec 600. Coordinate online workspace backups with upload storage using a shared/exclusive cross-process lock, fsync uploaded bytes and directories before database commit, and wire a writable lock volume into the production Compose backup profile.
 - Spec 599. Streamline the technical study guide: remove duplicate study-plan/reading-method/article sections and neutral job/interview framing while keeping the levels, 18 study questions and answers, experiments, benchmark case study, dogfooding template and consolidated 12-week plan.
 - Spec 598. Remove the unused legacy desktop JSON profile migration and `.pre-sqlite.bak` backups; fresh SQLite profiles seed directly and leave unrelated JSON files untouched.
