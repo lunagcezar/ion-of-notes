@@ -1,0 +1,91 @@
+//! Client calls for optional E2EE workspace management (specs 605-609).
+
+use super::*;
+use crate::model::{
+    DeviceEnrollmentInput, DeviceRecord, E2eeModeInput, EncryptedE2eePage, EncryptedE2eePageInput,
+    EncryptedRecoveryInput, EncryptedRecoveryRecord, WorkspaceContentMode,
+};
+
+impl<A: RequestTransport> Client<A> {
+    fn parse_e2ee_mode(value: serde_json::Value) -> Result<WorkspaceContentMode, ClientError> {
+        match value.get("mode").and_then(|mode| mode.as_str()) {
+            Some("conventional") => Ok(WorkspaceContentMode::Conventional),
+            Some("e2ee") => Ok(WorkspaceContentMode::E2ee),
+            other => Err(ClientError::Decode(format!(
+                "unknown E2EE workspace mode: {other:?}"
+            ))),
+        }
+    }
+
+    pub fn e2ee_mode_v2(&mut self) -> Result<WorkspaceContentMode, ClientError> {
+        let request = self.v2_request(Method::Get, "/api/v2/e2ee/mode", None)?;
+        let value: serde_json::Value = self.call_v2(request)?;
+        Self::parse_e2ee_mode(value)
+    }
+
+    pub fn set_e2ee_mode_v2(
+        &mut self,
+        mode: WorkspaceContentMode,
+    ) -> Result<WorkspaceContentMode, ClientError> {
+        let body = encode_body(&E2eeModeInput { mode })?;
+        let request = self.v2_request(Method::Put, "/api/v2/e2ee/mode", Some(body))?;
+        let value: serde_json::Value = self.call_v2(request)?;
+        Self::parse_e2ee_mode(value)
+    }
+
+    pub fn enroll_e2ee_device_v2(
+        &mut self,
+        input: &DeviceEnrollmentInput,
+    ) -> Result<DeviceRecord, ClientError> {
+        let body = encode_body(input)?;
+        let request = self.v2_request(Method::Post, "/api/v2/e2ee/devices", Some(body))?;
+        self.call_v2(request)
+    }
+
+    pub fn list_e2ee_devices_v2(&mut self) -> Result<Vec<DeviceRecord>, ClientError> {
+        let request = self.v2_request(Method::Get, "/api/v2/e2ee/devices", None)?;
+        self.call_v2(request)
+    }
+
+    pub fn put_e2ee_recovery_v2(
+        &mut self,
+        input: &EncryptedRecoveryInput,
+    ) -> Result<EncryptedRecoveryRecord, ClientError> {
+        let body = encode_body(input)?;
+        let request = self.v2_request(Method::Put, "/api/v2/e2ee/recovery", Some(body))?;
+        self.call_v2(request)
+    }
+
+    pub fn get_e2ee_recovery_v2(&mut self) -> Result<EncryptedRecoveryRecord, ClientError> {
+        let request = self.v2_request(Method::Get, "/api/v2/e2ee/recovery", None)?;
+        self.call_v2(request)
+    }
+
+    pub fn list_e2ee_pages_v2(&mut self) -> Result<Vec<EncryptedE2eePage>, ClientError> {
+        let request = self.v2_request(Method::Get, "/api/v2/e2ee/pages", None)?;
+        self.call_v2(request)
+    }
+
+    pub fn put_e2ee_page_v2(
+        &mut self,
+        page_id: &str,
+        input: &EncryptedE2eePageInput,
+    ) -> Result<EncryptedE2eePage, ClientError> {
+        let body = encode_body(input)?;
+        let request = self.v2_request(
+            Method::Put,
+            format!("/api/v2/e2ee/pages/{}", url_encode(page_id)),
+            Some(body),
+        )?;
+        self.call_v2(request)
+    }
+
+    pub fn delete_e2ee_page_v2(&mut self, page_id: &str) -> Result<String, ClientError> {
+        let request = self.v2_request(
+            Method::Delete,
+            format!("/api/v2/e2ee/pages/{}", url_encode(page_id)),
+            None,
+        )?;
+        self.call_v2(request)
+    }
+}

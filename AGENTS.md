@@ -205,6 +205,7 @@ src/
     collab.rs   sharing, members, sync, CRDT and realtime calls
     comments.rs   comments, users, attachments and uploads calls
     databases.rs   database, data source and property item calls
+    e2ee.rs   E2EE mode, devices, recovery and encrypted page calls
     media.rs   binary video upload/download transport contract
     mod.rs   Client<A: WorkspaceApi> facade: typed requests, headers and envelopes
     pages.rs   page CRUD, versions and search calls
@@ -337,6 +338,7 @@ src/
       blocks.rs   block command handling
       comments.rs   comment command handling
       crdt.rs   CRDT command handling
+      e2ee.rs   E2EE workspace setup, lock and unlock command handling
       library.rs   library command handling
       navigation.rs   navigation command handling
       page_actions.rs   page action commands and images
@@ -433,6 +435,7 @@ src/
     crdt.rs   client Yrs session and projection
     device_preferences.rs   device preferences load/save
     dialogs.rs   dialog facade
+    e2ee.rs   desktop E2EE lock, recovery and device state
     edit_queue.rs   pure commit plan and typing debounce
     emoji_categories.rs   emoji category tables
     emoji_picker.rs   shared emoji picker grid

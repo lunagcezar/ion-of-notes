@@ -6402,3 +6402,145 @@ fn video_viewer_uses_borrowed_rows_and_shared_surfaces() {
     assert!(!viewer.contains(".cloned()"));
     assert!(viewer.contains("filename.as_deref()"));
 }
+
+#[test]
+fn e2ee_settings_page_enables_locks_and_unlocks_empty_workspace() {
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+
+    for id in ["e2ee_status", "e2ee_lock", "e2ee_recovery", "e2ee_devices"] {
+        assert!(
+            rows_for("Encryption").iter().any(|row| row.id == id),
+            "Encryption settings row {id} is missing"
+        );
+    }
+    let mut workspace = Workspace::default();
+    workspace.name = "Encrypted notes".into();
+    workspace.settings.id = "e2ee-ui-enable".into();
+    let (_, mut render, app) = desktop_preview_with_catalog(workspace, 930.0, None);
+    app.borrow_mut()
+        .set_e2ee_credential_store(Arc::new(MemoryCredentialStore::default()));
+    app.borrow_mut().open_encryption_settings();
+    render(vec![]);
+    let screen = render(vec![]);
+    preview_text(&screen, "Enable E2EE");
+    let enable = click_preview(&mut render, preview_text(&screen, "Enable E2EE"));
+    preview_text(&enable, "End-to-end encrypted");
+    preview_text(&enable, "I saved it");
+    let key = enable
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text)
+                if text.galley.text().len() >= 44
+                    && text.galley.text().chars().all(|ch| {
+                        ch.is_ascii_alphanumeric() || ch == '+' || ch == '/' || ch == '='
+                    })
+                    && text.pos.x > 300.0 =>
+            {
+                Some(text.galley.text().to_string())
+            }
+            _ => None,
+        })
+        .expect("recovery key is displayed after enabling E2EE");
+    let dismissed = click_preview(&mut render, preview_text(&enable, "I saved it"));
+    preview_text(&dismissed, "Recovery key hidden.");
+    let locked = click_preview(&mut render, preview_text(&dismissed, "Lock workspace"));
+    preview_text(&locked, "Workspace locked.");
+
+    let hint = preview_text(&locked, "Recovery key");
+    click_preview(&mut render, hint);
+    render(vec![egui::Event::Text(key)]);
+    let ready = render(vec![]);
+    let unlocked = click_preview(&mut render, preview_text(&ready, "Unlock workspace"));
+    preview_text(&unlocked, "Workspace unlocked on this device.");
+    preview_text(&unlocked, "Lock workspace");
+    assert!(app.borrow().workspace_is_encrypted());
+}
+
+#[test]
+fn workspace_dialog_creates_an_end_to_end_encrypted_workspace() {
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+    use std::time::{Duration, Instant};
+
+    let mut workspace = Workspace::seed("Plain workspace");
+    workspace.settings.landing_page = Some("p-home".into());
+    let (_, mut render, app) = desktop_preview_with_catalog(workspace, 930.0, None);
+    app.borrow_mut()
+        .set_e2ee_credential_store(Arc::new(MemoryCredentialStore::default()));
+    app.borrow_mut().open_encryption_settings();
+    render(vec![]);
+    let settings = render(vec![]);
+    preview_text(&settings, "Create encrypted workspace");
+    let _ = click_preview(
+        &mut render,
+        preview_text(&settings, "Create encrypted workspace"),
+    );
+    let dialog = render(vec![]);
+    preview_text(&dialog, "End-to-end encrypted workspace");
+    preview_text(&dialog, "Create");
+    let name_hint = preview_text(&dialog, "Workspace name");
+    click_preview(&mut render, name_hint);
+    render(vec![egui::Event::Text("Encrypted space".into())]);
+    let ready = render(vec![]);
+    click_preview(&mut render, preview_text(&ready, "Create"));
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let created = loop {
+        let output = render(vec![]);
+        if output.shapes.iter().any(|shape| {
+            text_shape(
+                std::iter::once(&shape.shape),
+                "End-to-end encrypted workspace created. Save the recovery key.",
+            )
+            .is_some()
+        }) {
+            break output;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "E2EE workspace creation did not finish"
+        );
+        std::thread::yield_now();
+    };
+    preview_text(&created, "End-to-end encrypted");
+    preview_text(&created, "I saved it");
+    assert!(
+        created.shapes.iter().any(|shape| match &shape.shape {
+            egui::Shape::Text(text) => {
+                text.galley.text().len() >= 44
+                    && text
+                        .galley
+                        .text()
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '+' || ch == '/' || ch == '=')
+            }
+            _ => false,
+        }),
+        "created encrypted workspace should show a recovery key"
+    );
+}
+
+#[test]
+fn share_dialog_shows_e2ee_status_and_links_to_encryption_settings() {
+    let mut workspace = Workspace::seed("Encrypted sharing");
+    workspace.settings.id = "e2ee-share-ui".into();
+    workspace.settings.content_mode = ion_of_notes::model::WorkspaceContentMode::E2ee;
+    workspace.settings.landing_page = Some("p-home".into());
+    let (_, mut render) = desktop_preview(workspace, 930.0);
+    render(vec![]);
+    let frame = render(vec![]);
+    let share = preview_text(&frame, &ion_of_notes::i18n::t("share"));
+    let _ = click_preview(&mut render, share);
+    let share_dialog = render(vec![]);
+    preview_text(&share_dialog, "End-to-end encryption");
+    preview_text(&share_dialog, "Locked on this device");
+    preview_text(&share_dialog, "Manage encryption");
+    preview_text(&share_dialog, "Trusted devices: 0");
+    let _ = click_preview(
+        &mut render,
+        preview_text(&share_dialog, "Manage encryption"),
+    );
+    let settings = render(vec![]);
+    preview_text(&settings, "Recovery key");
+    preview_text(&settings, "Workspace lock");
+}

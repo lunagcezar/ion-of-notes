@@ -365,6 +365,8 @@ pub(crate) const VERSION_DIALOG_WIDTH: f32 = 560.0;
 pub(crate) const VERSION_DIALOG_HEIGHT: f32 = 560.0;
 pub(crate) const SHARE_DIALOG_WIDTH: f32 = 460.0;
 pub(crate) const SHARE_DIALOG_HEIGHT: f32 = 372.0;
+/// Extra share-popover height for the E2EE status, device count and actions.
+pub(crate) const SHARE_E2EE_EXTRA_HEIGHT: f32 = 84.0;
 pub(crate) const SHARE_RIGHT_INSET: f32 = 480.0;
 pub(crate) const SHARE_TOP: f32 = 82.0;
 pub(crate) const SHARE_INVITE_RESERVE: f32 = SPACE_80;

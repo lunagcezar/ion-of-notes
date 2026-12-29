@@ -232,6 +232,7 @@ pub(crate) fn render_workspace_menu(
             ui.add_space(SPACE_2);
             for (label, page, cmd) in [
                 ("Workspace settings", Some("General"), Command::OpenSettings),
+                ("Encryption", Some("Encryption"), Command::OpenSettings),
                 ("Invite members", None, Command::OpenShare),
                 ("Add account", Some("People"), Command::OpenSettings),
             ] {
@@ -265,6 +266,16 @@ pub(crate) fn render_workspace_menu(
             .clicked()
             {
                 commands.push(Command::OpenWorkspaceCreate);
+            }
+            if menu_button(
+                ui,
+                &crate::i18n::ui_text("Create encrypted workspace"),
+                "",
+                palette,
+            )
+            .clicked()
+            {
+                commands.push(Command::OpenE2eeWorkspaceCreate);
             }
             if menu_button(ui, &crate::i18n::ui_text("Rename workspace"), "", palette).clicked() {
                 commands.push(Command::OpenWorkspaceRename);

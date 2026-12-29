@@ -120,6 +120,32 @@ attachments; permission-aware sharing/rotation; encrypted CRDT sync with
 rollback detection; local search/history/export/AI/webhooks plus the web
 notice; and security verification/recovery gates before any production claim.
 
+## Desktop workspace workflow (spec 614)
+
+The desktop UI exposes the E2EE lifecycle through the existing local catalog
+and command/render architecture:
+
+- **Create:** the workspace dialog has an "End-to-end encrypted workspace"
+  option (also reachable from Workspace → Encryption and the workspace menu).
+  Creation generates a workspace content key, recovery key and desktop device
+  identity; it enrolls the device, uploads the opaque recovery envelope and
+  stores key/device references through `CredentialStore`.
+- **Encrypt empty workspace:** Workspace settings → Encryption can enable E2EE
+  on an empty conventional workspace; non-empty workspaces must use the
+  encrypted workspace creation flow instead of migrating plaintext silently.
+- **Lock/unlock:** Settings → Workspace → Encryption shows the lock state,
+  device id/key fingerprint, trusted devices and the one-time recovery key
+  (Copy / I saved it). "Lock workspace" clears the in-memory and locally stored
+  workspace key; "Unlock workspace" decrypts the server recovery envelope with
+  the recovery key, validates the content key and restores the unlocked state.
+- **Visual sharing:** the share popover shows an End-to-end encryption section
+  with lock status, trusted-device count and a "Manage encryption" action; ACL
+  changes remain the existing share controls and the UI explains that page
+  access changes rotate page keys.
+
+The browser client still shows the reduced-trust notice; this UI is the
+desktop trusted-client path.
+
 ## Security verification and release gate (spec 611)
 
 Local implementation evidence includes:

@@ -1,0 +1,58 @@
+//! Desktop E2EE workspace lock and recovery state (specs 605-611 UI wiring).
+
+use std::sync::Arc;
+
+use crate::credential_store::CredentialStore;
+use crate::e2ee::{load_active_device_id, load_workspace_key};
+use crate::model::{DeviceRecord, Workspace, WorkspaceContentMode};
+
+/// Session state for the active workspace's client-side encryption keys.
+pub(super) struct E2eeState {
+    pub(super) content_key: Option<String>,
+    pub(super) recovery_key: Option<String>,
+    pub(super) device_id: Option<String>,
+    pub(super) device_public_key: Option<String>,
+    pub(super) unlock_input: String,
+    pub(super) status: Option<String>,
+    pub(super) error: Option<String>,
+    pub(super) devices: Arc<Vec<DeviceRecord>>,
+}
+
+impl Default for E2eeState {
+    fn default() -> Self {
+        Self {
+            content_key: None,
+            recovery_key: None,
+            device_id: None,
+            device_public_key: None,
+            unlock_input: String::new(),
+            status: None,
+            error: None,
+            devices: Arc::new(Vec::new()),
+        }
+    }
+}
+
+impl E2eeState {
+    pub(super) fn unlocked(&self) -> bool {
+        self.content_key.is_some()
+    }
+
+    /// Rebind lock/device state when switching or reloading a workspace.
+    pub(super) fn reset_for_workspace(
+        &mut self,
+        workspace: &Workspace,
+        member_id: &str,
+        store: &dyn CredentialStore,
+    ) {
+        let workspace_id = workspace.settings.id.clone();
+        *self = Self::default();
+        if workspace.settings.content_mode != WorkspaceContentMode::E2ee {
+            return;
+        }
+        self.content_key = load_workspace_key(store, &workspace_id).ok().flatten();
+        self.device_id = load_active_device_id(store, &workspace_id, member_id)
+            .ok()
+            .flatten();
+    }
+}

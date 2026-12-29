@@ -271,6 +271,33 @@ const NOTIFICATION_ROWS: &[SettingsRow] = &[
     },
 ];
 
+const ENCRYPTION_ROWS: &[SettingsRow] = &[
+    SettingsRow {
+        id: "e2ee_status",
+        section: "End-to-end encryption",
+        title: "Encryption mode",
+        description: "Show whether this workspace is conventional or end-to-end encrypted.",
+    },
+    SettingsRow {
+        id: "e2ee_lock",
+        section: "End-to-end encryption",
+        title: "Workspace lock",
+        description: "Lock or unlock the workspace encryption key on this device.",
+    },
+    SettingsRow {
+        id: "e2ee_recovery",
+        section: "Recovery",
+        title: "Recovery key",
+        description: "Save or use the recovery key to unlock this workspace on a new device.",
+    },
+    SettingsRow {
+        id: "e2ee_devices",
+        section: "Devices",
+        title: "Trusted devices",
+        description: "Review devices registered for encrypted workspace access.",
+    },
+];
+
 const GENERAL_ROWS: &[SettingsRow] = &[
     SettingsRow {
         id: "workspace_name",
@@ -448,6 +475,7 @@ pub fn rows_for(page: &str) -> &'static [SettingsRow] {
         "Preferences" => PREFERENCES_ROWS,
         "Notifications" => NOTIFICATION_ROWS,
         "General" => GENERAL_ROWS,
+        "Encryption" => ENCRYPTION_ROWS,
         "Sidebar" => SIDEBAR_ROWS,
         "Offline" => OFFLINE_ROWS,
         "People" => PEOPLE_ROWS,

@@ -18,7 +18,7 @@ use super::{app::IonOfNotesApp, imports::write_import};
 
 pub(super) enum WorkspaceOperation {
     Import(Vec<Page>),
-    Catalog(CatalogChange),
+    Catalog(Box<CatalogChange>),
     Video(VideoOperation),
 }
 
@@ -29,6 +29,9 @@ pub(super) enum CatalogChange {
         name: String,
         icon: String,
         asset: Option<crate::model::ImageAsset>,
+        e2ee: bool,
+        member_id: String,
+        credential_store: std::sync::Arc<dyn crate::credential_store::CredentialStore>,
     },
     Rename {
         name: String,
@@ -40,7 +43,10 @@ pub(super) enum CatalogChange {
 
 pub(super) enum WorkspaceOutcome {
     Imported(Vec<Page>),
-    CatalogChanged(Box<Workspace>),
+    CatalogChanged {
+        workspace: Box<Workspace>,
+        e2ee_setup: Option<crate::e2ee::E2eeWorkspaceSetup>,
+    },
     CatalogRecovery(Box<LocalSession>),
     Video(VideoOutcome),
 }
@@ -70,7 +76,7 @@ impl WorkspaceOperation {
         let persistent = app.storage_mode == DesktopStorageMode::Persistent;
         let work = match self {
             Self::Import(pages) => Self::Import(std::mem::take(pages)),
-            Self::Catalog(change) => Self::Catalog(change.clone()),
+            Self::Catalog(change) => Self::Catalog(Box::new((**change).clone())),
             Self::Video(operation) => Self::Video(operation.clone()),
         };
         let result =
@@ -92,7 +98,10 @@ impl WorkspaceOperation {
     pub(super) fn finish(self, app: &mut IonOfNotesApp, result: Result<WorkspaceOutcome, String>) {
         match result {
             Ok(WorkspaceOutcome::Imported(pages)) => app.finish_import(Ok(pages)),
-            Ok(WorkspaceOutcome::CatalogChanged(workspace)) => {
+            Ok(WorkspaceOutcome::CatalogChanged {
+                workspace,
+                e2ee_setup,
+            }) => {
                 if workspace.settings.id != app.workspace.settings.id {
                     app.remember_navigation();
                     app.show_workspace(*workspace, false);
@@ -103,6 +112,22 @@ impl WorkspaceOperation {
                     app.workspace_icon_asset = None;
                     app.workspace_menu_open = false;
                     app.page_status = None;
+                }
+                if let Some(setup) = e2ee_setup {
+                    app.e2ee.content_key = Some(setup.content_key);
+                    app.e2ee.recovery_key = Some(setup.recovery_key);
+                    app.e2ee.device_id = Some(setup.device_id);
+                    app.e2ee.device_public_key = Some(setup.device_public_key);
+                    app.e2ee.unlock_input.clear();
+                    app.e2ee.error = None;
+                    app.e2ee.status = Some(crate::i18n::ui_text(
+                        "End-to-end encrypted workspace created. Save the recovery key.",
+                    ));
+                    app.settings.open = true;
+                    app.settings.page = "Encryption".to_string();
+                    app.settings.query.clear();
+                    app.settings.status = None;
+                    app.refresh_e2ee_devices();
                 }
             }
             Ok(WorkspaceOutcome::CatalogRecovery(local)) => app.install_local_session(*local),
@@ -146,6 +171,10 @@ impl CatalogChange {
         let current = server.workspace.clone();
         let collaboration = server.collab().clone();
         let mut proposed = catalog.with_active(&current);
+        let mut e2ee_init: Option<(
+            String,
+            std::sync::Arc<dyn crate::credential_store::CredentialStore>,
+        )> = None;
         match self {
             Self::Select(id) => {
                 if !proposed.switch(&id) {
@@ -154,10 +183,30 @@ impl CatalogChange {
                     ));
                 }
             }
-            Self::Create { name, icon, asset } => {
-                let mut workspace = Workspace::seed(&name);
-                workspace.settings.id = Uuid::new_v4().to_string();
-                workspace.settings.icon = icon;
+            Self::Create {
+                name,
+                icon,
+                asset,
+                e2ee,
+                member_id,
+                credential_store,
+            } => {
+                if e2ee {
+                    e2ee_init = Some((member_id, std::sync::Arc::clone(&credential_store)));
+                }
+                let mut workspace = if e2ee {
+                    let mut workspace = Workspace::default();
+                    workspace.name = name;
+                    workspace.settings.id = Uuid::new_v4().to_string();
+                    workspace.settings.icon = icon;
+                    workspace.settings.content_mode = crate::model::WorkspaceContentMode::E2ee;
+                    workspace
+                } else {
+                    let mut workspace = Workspace::seed(&name);
+                    workspace.settings.id = Uuid::new_v4().to_string();
+                    workspace.settings.icon = icon;
+                    workspace
+                };
                 if let Some(asset) = asset {
                     workspace.upsert_asset(asset);
                 }
@@ -181,7 +230,23 @@ impl CatalogChange {
             }
         }
         match catalog.transition(client, proposed) {
-            Ok(workspace) => Ok(WorkspaceOutcome::CatalogChanged(Box::new(workspace))),
+            Ok(workspace) => {
+                let e2ee_setup = match e2ee_init {
+                    Some((member_id, credential_store)) => {
+                        Some(crate::e2ee::initialize_e2ee_workspace(
+                            client,
+                            &workspace.settings.id,
+                            &member_id,
+                            credential_store.as_ref(),
+                        )?)
+                    }
+                    None => None,
+                };
+                Ok(WorkspaceOutcome::CatalogChanged {
+                    workspace: Box::new(workspace),
+                    e2ee_setup,
+                })
+            }
             Err(error) => {
                 let DesktopApi::Local(server) = client.api() else {
                     return Err(error.to_string());
@@ -245,6 +310,6 @@ impl IonOfNotesApp {
             self.page_status = Some(crate::i18n::ui_text(reason));
             return false;
         }
-        self.begin_workspace_operation(WorkspaceOperation::Catalog(change))
+        self.begin_workspace_operation(WorkspaceOperation::Catalog(Box::new(change)))
     }
 }

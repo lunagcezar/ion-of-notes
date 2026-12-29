@@ -16,9 +16,9 @@ use super::super::view::{AiView, ViewState};
 use super::super::widgets::section_label;
 use super::settings_pages::{
     render_account, render_account_confirmation, render_ai_settings, render_dictionaries,
-    render_dictionary_dialog, render_import, render_notifications, render_offline_settings,
-    render_people_dialog, render_people_settings, render_preferences, render_server_settings,
-    render_workspace_settings,
+    render_dictionary_dialog, render_e2ee_settings, render_import, render_notifications,
+    render_offline_settings, render_people_dialog, render_people_settings, render_preferences,
+    render_server_settings, render_workspace_settings,
 };
 
 use crate::ui::constants::{
@@ -162,6 +162,10 @@ pub(super) const SETTINGS_NAV: &[(&str, &[(&str, &str)])] = &[
         "Workspace",
         &[
             ("General", "Workspace identity, members and data"),
+            (
+                "Encryption",
+                "End-to-end encryption, workspace lock and recovery",
+            ),
             ("Requests", "Workspace access requests"),
             ("People", "Manage who can access this workspace"),
             ("Sidebar", "Workspace shortcuts and navigation"),
@@ -434,6 +438,14 @@ pub(crate) fn render_settings(
                                     ),
                                     "Dictionaries" => render_dictionaries(ui, &view.settings, palette, commands),
                                     "General" | "Sidebar" => render_workspace_settings(
+                                        ui,
+                                        ws,
+                                        view,
+                                        palette,
+                                        commands,
+                                        &rows,
+                                    ),
+                                    "Encryption" => render_e2ee_settings(
                                         ui,
                                         ws,
                                         view,

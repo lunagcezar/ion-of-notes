@@ -45,7 +45,12 @@ pub(crate) fn render_share(
         .resizable(false)
         .fixed_size(Vec2::new(
             metrics::SHARE_DIALOG_WIDTH,
-            metrics::SHARE_DIALOG_HEIGHT,
+            metrics::SHARE_DIALOG_HEIGHT
+                + if view.sharing.e2ee_mode {
+                    metrics::SHARE_E2EE_EXTRA_HEIGHT
+                } else {
+                    0.0
+                },
         ))
         .fixed_pos(Pos2::new(
             screen.right() - metrics::SHARE_RIGHT_INSET,
@@ -91,6 +96,55 @@ pub(crate) fn render_share(
             });
             ui.add_space(metrics::SPACE_10);
             ui.separator();
+            if view.sharing.e2ee_mode {
+                ui.add_space(metrics::SPACE_10);
+                section_label(ui, &i18n::ui_text("End-to-end encryption"), palette);
+                ui.horizontal(|ui| {
+                    let (glyph, _) =
+                        ui.allocate_exact_size(Vec2::splat(metrics::ICON_SIZE), Sense::hover());
+                    draw_lock(ui.painter(), glyph, palette.accent);
+                    ui.label(
+                        egui::RichText::new(if view.sharing.e2ee_unlocked {
+                            i18n::ui_text("Unlocked on this device")
+                        } else {
+                            i18n::ui_text("Locked on this device")
+                        })
+                        .size(metrics::FONT_ROW)
+                        .color(palette.text),
+                    );
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(i18n::ui_text("Manage encryption"))
+                                    .size(metrics::FONT_CAPTION)
+                                    .color(palette.accent),
+                            )
+                            .frame(false),
+                        )
+                        .clicked()
+                    {
+                        commands.push(Command::OpenE2eeSettings);
+                    }
+                });
+                ui.label(
+                    egui::RichText::new(i18n::ui_text(
+                        "Page access changes rotate page keys for trusted devices.",
+                    ))
+                    .size(metrics::FONT_MICRO)
+                    .color(palette.muted),
+                );
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{}: {}",
+                        i18n::ui_text("Trusted devices"),
+                        view.sharing.e2ee_device_count
+                    ))
+                    .size(metrics::FONT_MICRO)
+                    .color(palette.muted),
+                );
+                ui.add_space(metrics::SPACE_10);
+                ui.separator();
+            }
             ui.add_space(metrics::SPACE_14);
 
             // Invite row: the field grows, the accent button keeps its width.

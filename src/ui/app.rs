@@ -28,6 +28,7 @@ use super::dialogs::{
     render_shortcuts, render_sidebar_menu, render_slash, render_templates, render_version_history,
     render_workspace_dialog, render_workspace_menu,
 };
+use super::e2ee::E2eeState;
 use super::edit_queue::PendingEdits;
 use super::page_icon::render_icon_picker;
 use super::palette::{Palette, apply_theme};
@@ -240,6 +241,9 @@ pub struct IonOfNotesApp {
     pub(super) library_shared: Arc<HashSet<String>>,
     pub(super) library_owner: String,
     pub(super) sharing: SharingState,
+    pub(super) e2ee: E2eeState,
+    pub(super) e2ee_store: Arc<dyn crate::credential_store::CredentialStore>,
+    pub(super) workspace_create_e2ee: bool,
     pub(super) inbox_open: bool,
     pub(super) nav_history: Vec<String>,
     pub(super) nav_pos: usize,
@@ -425,6 +429,31 @@ impl IonOfNotesApp {
     /// Use another profile adapter for subsequent recovery and reopen actions.
     pub fn set_desktop_session(&mut self, desktop_session: DesktopSession) {
         self.desktop_session = desktop_session;
+    }
+
+    /// Inject the credential store used by E2EE key/recovery UI (tests and hosts).
+    pub fn set_e2ee_credential_store(
+        &mut self,
+        store: Arc<dyn crate::credential_store::CredentialStore>,
+    ) {
+        self.e2ee_store = store;
+        let member_id = self.current_member_id();
+        self.e2ee
+            .reset_for_workspace(&self.workspace, &member_id, self.e2ee_store.as_ref());
+    }
+
+    /// Whether the active workspace uses end-to-end encryption.
+    pub fn workspace_is_encrypted(&self) -> bool {
+        self.workspace.settings.content_mode == crate::model::WorkspaceContentMode::E2ee
+    }
+
+    /// Open Settings → Encryption (used by the share dialog and tests).
+    pub fn open_encryption_settings(&mut self) {
+        self.settings.open = true;
+        self.settings.page = "Encryption".to_string();
+        self.settings.query.clear();
+        self.settings.status = None;
+        self.refresh_e2ee_devices();
     }
 
     /// Open the isolated design-system examples in development builds.
@@ -877,7 +906,9 @@ impl IonOfNotesApp {
         let default_assistant = landing.surface == Some(super::DefaultDestination::Assistant)
             || demo == "assistant-chat";
         let (spelling, spelling_error) = device.dictionaries.load();
-        Self {
+        let e2ee_store: Arc<dyn crate::credential_store::CredentialStore> =
+            Arc::new(crate::credential_store::SystemCredentialStore::new());
+        let mut app = Self {
             #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
             launcher: None,
             #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
@@ -1035,6 +1066,9 @@ impl IonOfNotesApp {
                 invite_status: None,
                 general_access: share_general_access,
             },
+            e2ee: E2eeState::default(),
+            e2ee_store,
+            workspace_create_e2ee: false,
             inbox_open: demo == "inbox",
             nav_history,
             nav_pos: 0,
@@ -1197,7 +1231,11 @@ impl IonOfNotesApp {
             inline_comment_status: None,
             inline_comment_mention_open: false,
             demo_text_selection,
-        }
+        };
+        let member_id = app.current_member_id();
+        app.e2ee
+            .reset_for_workspace(&app.workspace, &member_id, app.e2ee_store.as_ref());
+        app
     }
 }
 

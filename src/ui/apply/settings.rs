@@ -509,6 +509,7 @@ impl IonOfNotesApp {
             Command::OpenWorkspaceCreate => {
                 self.page_status = None;
                 self.workspace_dialog = Some(WorkspaceDialogMode::Create);
+                self.workspace_create_e2ee = false;
                 self.workspace_name.clear();
                 self.workspace_icon.clear();
                 self.workspace_icon_asset = None;
@@ -524,6 +525,7 @@ impl IonOfNotesApp {
             }
             Command::CloseWorkspaceDialog => {
                 self.workspace_dialog = None;
+                self.workspace_create_e2ee = false;
                 self.workspace_icon_asset = None;
             }
             Command::SetWorkspaceName(name) => self.workspace_name = name,
@@ -538,15 +540,23 @@ impl IonOfNotesApp {
                 if !name.is_empty() {
                     use crate::ui::workspace_operation::CatalogChange;
                     if let Some(change) = match self.workspace_dialog {
-                        Some(WorkspaceDialogMode::Create) => {
-                            Some(CatalogChange::Create { name, icon, asset })
-                        }
+                        Some(WorkspaceDialogMode::Create) => Some(CatalogChange::Create {
+                            name,
+                            icon,
+                            asset,
+                            e2ee: self.workspace_create_e2ee,
+                            member_id: self.current_member_id(),
+                            credential_store: std::sync::Arc::clone(&self.e2ee_store),
+                        }),
                         Some(WorkspaceDialogMode::Rename) => {
                             Some(CatalogChange::Rename { name, icon, asset })
                         }
                         None => None,
                     } {
-                        self.queue_catalog_change(change);
+                        let queued = self.queue_catalog_change(change);
+                        if queued && self.workspace_dialog == Some(WorkspaceDialogMode::Create) {
+                            self.workspace_create_e2ee = false;
+                        }
                     }
                 }
             }

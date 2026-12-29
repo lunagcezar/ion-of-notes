@@ -919,3 +919,256 @@ fn preset_classification(
     );
     selected
 }
+
+/// Render the Workspace → Encryption settings page.
+pub(in crate::ui::dialogs) fn render_e2ee_settings(
+    ui: &mut egui::Ui,
+    ws: &mut Workspace,
+    view: &ViewState,
+    palette: &Palette,
+    commands: &mut Vec<Command>,
+    rows: &[&SettingsRow],
+) {
+    let mut section = "";
+    for row in rows {
+        if row.section != section {
+            section = row.section;
+            section_heading(ui, section, palette);
+        }
+        match row.id {
+            "e2ee_status" => {
+                setting_row(ui, row.title, row.description, palette, |ui| {
+                    if view.e2ee.mode == crate::model::WorkspaceContentMode::E2ee {
+                        ui.label(
+                            egui::RichText::new(crate::i18n::ui_text("End-to-end encrypted"))
+                                .size(crate::ui::constants::FONT_CAPTION)
+                                .color(palette.accent),
+                        );
+                    } else if ws.pages.is_empty()
+                        && ws.comments.is_empty()
+                        && ws.file_uploads.is_empty()
+                        && ws.databases.is_empty()
+                        && ws.assets.is_empty()
+                    {
+                        if crate::ui::widgets::action_button(
+                            ui,
+                            &crate::i18n::ui_text("Enable E2EE"),
+                            crate::ui::widgets::ButtonStyle::Small,
+                            None,
+                            palette,
+                        )
+                        .clicked()
+                        {
+                            commands.push(Command::EnableE2eeWorkspace);
+                        }
+                    } else if crate::ui::widgets::action_button(
+                        ui,
+                        &crate::i18n::ui_text("Create encrypted workspace"),
+                        crate::ui::widgets::ButtonStyle::Small,
+                        None,
+                        palette,
+                    )
+                    .clicked()
+                    {
+                        commands.push(Command::OpenE2eeWorkspaceCreate);
+                    }
+                });
+            }
+            "e2ee_lock" => {
+                let encrypted =
+                    ws.settings.content_mode == crate::model::WorkspaceContentMode::E2ee;
+                if !encrypted {
+                    setting_row(ui, row.title, row.description, palette, |ui| {
+                        ui.label(
+                            egui::RichText::new(crate::i18n::ui_text("Conventional workspace"))
+                                .size(crate::ui::constants::FONT_CAPTION)
+                                .color(palette.muted),
+                        );
+                    });
+                    continue;
+                }
+                if view.e2ee.unlocked {
+                    setting_row(ui, row.title, row.description, palette, |ui| {
+                        if crate::ui::widgets::action_button(
+                            ui,
+                            &crate::i18n::ui_text("Lock workspace"),
+                            crate::ui::widgets::ButtonStyle::Small,
+                            None,
+                            palette,
+                        )
+                        .clicked()
+                        {
+                            commands.push(Command::LockE2ee);
+                        }
+                    });
+                } else {
+                    ui.label(
+                        egui::RichText::new(crate::i18n::ui_text(row.title))
+                            .font(crate::ui::palette::strong_font(
+                                crate::ui::constants::FONT_CAPTION,
+                            ))
+                            .color(palette.text),
+                    );
+                    ui.label(
+                        egui::RichText::new(crate::i18n::ui_text(
+                            "Workspace locked. Enter the recovery key to unlock on this device.",
+                        ))
+                        .size(crate::ui::constants::FONT_CAPTION)
+                        .color(palette.muted),
+                    );
+                    let mut key = view.e2ee.unlock_input.clone();
+                    let edit = ui.add(
+                        crate::ui::widgets::text_field(&mut key)
+                            .hint_text(crate::i18n::ui_text("Recovery key"))
+                            .desired_width(f32::INFINITY),
+                    );
+                    if edit.changed() {
+                        commands.push(Command::SetE2eeUnlockInput(key));
+                    }
+                    if crate::ui::widgets::action_button(
+                        ui,
+                        &crate::i18n::ui_text("Unlock workspace"),
+                        crate::ui::widgets::ButtonStyle::Primary,
+                        None,
+                        palette,
+                    )
+                    .clicked()
+                    {
+                        commands.push(Command::UnlockE2ee);
+                    }
+                    ui.add_space(crate::ui::constants::SPACE_10);
+                }
+            }
+            "e2ee_recovery" => {
+                if ws.settings.content_mode != crate::model::WorkspaceContentMode::E2ee {
+                    setting_row(ui, row.title, row.description, palette, |ui| {
+                        ui.label(
+                            egui::RichText::new(crate::i18n::ui_text(
+                                "Recovery keys are available for encrypted workspaces.",
+                            ))
+                            .size(crate::ui::constants::FONT_CAPTION)
+                            .color(palette.muted),
+                        );
+                    });
+                    continue;
+                }
+                if let Some(key) = &view.e2ee.recovery_key {
+                    setting_row(ui, row.title, row.description, palette, |ui| {
+                        ui.horizontal(|ui| {
+                            if crate::ui::widgets::action_button(
+                                ui,
+                                &crate::i18n::ui_text("Copy recovery key"),
+                                crate::ui::widgets::ButtonStyle::Small,
+                                None,
+                                palette,
+                            )
+                            .clicked()
+                            {
+                                commands.push(Command::CopyE2eeRecoveryKey);
+                            }
+                            if crate::ui::widgets::action_button(
+                                ui,
+                                &crate::i18n::ui_text("I saved it"),
+                                crate::ui::widgets::ButtonStyle::Small,
+                                None,
+                                palette,
+                            )
+                            .clicked()
+                            {
+                                commands.push(Command::DismissE2eeRecoveryKey);
+                            }
+                        });
+                    });
+                    ui.label(
+                        egui::RichText::new(crate::i18n::ui_text(
+                            "Store this recovery key offline. It is shown only after setup and is required to unlock on a new device.",
+                        ))
+                        .size(crate::ui::constants::FONT_MICRO)
+                        .color(palette.danger),
+                    );
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(key)
+                                .monospace()
+                                .size(crate::ui::constants::FONT_CAPTION)
+                                .color(palette.text),
+                        )
+                        .wrap(),
+                    );
+                } else {
+                    setting_row(ui, row.title, row.description, palette, |ui| {
+                        ui.label(
+                            egui::RichText::new(crate::i18n::ui_text(
+                                "Use your saved recovery key to unlock after locking this device.",
+                            ))
+                            .size(crate::ui::constants::FONT_CAPTION)
+                            .color(palette.muted),
+                        );
+                    });
+                }
+            }
+            "e2ee_devices" => {
+                if ws.settings.content_mode != crate::model::WorkspaceContentMode::E2ee {
+                    continue;
+                }
+                setting_row(ui, row.title, row.description, palette, |ui| {
+                    if crate::ui::widgets::action_button(
+                        ui,
+                        &crate::i18n::ui_text("Refresh devices"),
+                        crate::ui::widgets::ButtonStyle::Small,
+                        None,
+                        palette,
+                    )
+                    .clicked()
+                    {
+                        commands.push(Command::RefreshE2eeDevices);
+                    }
+                });
+                if let Some(device_id) = &view.e2ee.device_id {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{}: {device_id}",
+                            crate::i18n::ui_text("This device")
+                        ))
+                        .size(crate::ui::constants::FONT_CAPTION)
+                        .color(palette.muted),
+                    );
+                }
+                if let Some(public_key) = &view.e2ee.device_public_key {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{}: {}…",
+                            crate::i18n::ui_text("Device key"),
+                            public_key.chars().take(16).collect::<String>()
+                        ))
+                        .size(crate::ui::constants::FONT_MICRO)
+                        .color(palette.muted),
+                    );
+                }
+                for device in view.e2ee.devices.iter() {
+                    let revoked = device.revoked_at.is_some();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{} · {}{}",
+                            device.label,
+                            device.device_id,
+                            if revoked { " · revoked" } else { "" }
+                        ))
+                        .size(crate::ui::constants::FONT_CAPTION)
+                        .color(if revoked {
+                            palette.muted
+                        } else {
+                            palette.text
+                        }),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(error) = &view.e2ee.error {
+        ui.colored_label(palette.danger, error);
+    } else if let Some(status) = &view.e2ee.status {
+        ui.colored_label(palette.accent, status);
+    }
+}

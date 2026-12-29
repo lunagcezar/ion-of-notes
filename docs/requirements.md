@@ -688,6 +688,11 @@ capabilities) is implemented; the rest are planned.
   subset/counts, staging/job locks and restore-drill tag selection, with
   validation before invoking Restic and documentation of every knob
   (implemented in `spec-613`).
+- FR-186: The desktop UI can create an empty E2EE workspace through the
+  workspace dialog (with device enrollment, recovery envelope and one-time key
+  display), enable E2EE on an empty workspace, show lock/unlock controls with
+  recovery-key unlock, and expose E2EE status plus trusted-device count and
+  management link in the visual share dialog (implemented in `spec-614`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

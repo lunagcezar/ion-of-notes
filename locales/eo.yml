@@ -1,4 +1,25 @@
 eo:
+  ui_workspace_unlocked_on_this_device: "Labortablo malŝlosita sur ĉi tiu aparato."
+  ui_workspace_locked: "Labortablo ŝlosita."
+  ui_recovery_key_hidden: "Restaŭroŝlosilo kaŝita."
+  ui_recovery_key_copied: "Restaŭroŝlosilo kopiita."
+  ui_create_encrypted_workspace: "Krei ĉifritan labortablon"
+  ui_end_to_end_encrypted: "Ĉifrita per end-to-end"
+  ui_enable_e2ee: "Ebligi E2EE"
+  ui_conventional_workspace: "Konvencia labortablo"
+  ui_lock_workspace: "Ŝlosi labortablon"
+  ui_recovery_key: "Restaŭroŝlosilo"
+  ui_unlock_workspace: "Malŝlosi labortablon"
+  ui_copy_recovery_key: "Kopii restaŭroŝlosilon"
+  ui_i_saved_it: "Mi konservis ĝin"
+  ui_refresh_devices: "Refreŝigi aparatojn"
+  ui_device_key: "Aparata ŝlosilo"
+  ui_end_to_end_encryption: "End-to-end ĉifrado"
+  ui_unlocked_on_this_device: "Malŝlosita sur ĉi tiu aparato"
+  ui_locked_on_this_device: "Ŝlosita sur ĉi tiu aparato"
+  ui_manage_encryption: "Administri ĉifradon"
+  ui_trusted_devices: "Fidataj aparatoj"
+  ui_end_to_end_encrypted_workspace: "End-to-end ĉifrita labortablo"
   ui_shortcut_already_in_use_choose_a_different_combination: "Fulmklavo jam uzata. Elektu alian kombinon."
   ui_generating_an_answer: "Generante respondon…"
   ui_use_at_least_one_modifier_for_a_global_shortcut: "Uzu almenaŭ unu modifklavon por tutmonda fulmklavo."
@@ -849,5 +870,3 @@ eo:
 "Saving before changing workspace…": "Konservante antaŭ ŝanĝi laborspacon…"
 
 "Changing workspace…": "Ŝanĝante laborspacon…"
-
-

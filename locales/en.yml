@@ -1,4 +1,25 @@
 en:
+  ui_workspace_unlocked_on_this_device: "Workspace unlocked on this device."
+  ui_workspace_locked: "Workspace locked."
+  ui_recovery_key_hidden: "Recovery key hidden."
+  ui_recovery_key_copied: "Recovery key copied."
+  ui_create_encrypted_workspace: "Create encrypted workspace"
+  ui_end_to_end_encrypted: "End-to-end encrypted"
+  ui_enable_e2ee: "Enable E2EE"
+  ui_conventional_workspace: "Conventional workspace"
+  ui_lock_workspace: "Lock workspace"
+  ui_recovery_key: "Recovery key"
+  ui_unlock_workspace: "Unlock workspace"
+  ui_copy_recovery_key: "Copy recovery key"
+  ui_i_saved_it: "I saved it"
+  ui_refresh_devices: "Refresh devices"
+  ui_device_key: "Device key"
+  ui_end_to_end_encryption: "End-to-end encryption"
+  ui_unlocked_on_this_device: "Unlocked on this device"
+  ui_locked_on_this_device: "Locked on this device"
+  ui_manage_encryption: "Manage encryption"
+  ui_trusted_devices: "Trusted devices"
+  ui_end_to_end_encrypted_workspace: "End-to-end encrypted workspace"
   ui_shortcut_already_in_use_choose_a_different_combination: "Shortcut already in use. Choose a different combination."
   ui_generating_an_answer: "Generating an answer…"
   ui_use_at_least_one_modifier_for_a_global_shortcut: "Use at least one modifier for a global shortcut."
@@ -849,5 +870,3 @@ en:
 "Saving before changing workspace…": "Saving before changing workspace…"
 
 "Changing workspace…": "Changing workspace…"
-
-

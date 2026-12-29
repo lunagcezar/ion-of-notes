@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 614. Wire the desktop UI to E2EE workspace creation, lock/unlock with recovery key, trusted-device display and visual sharing status/management.
 - Spec 613. Make Restic backup/retention tags, optional hourly and keep-within windows, dry-run maintenance and restore-drill tag selection configurable with validation.
 - Spec 612. Add verified PostgreSQL multi-node backup/restore bundle scripts with optional shared-content archive, SHA-256 manifest, secret-safe connection handling and PITR/consistency documentation.
 - Spec 611. Add E2EE encrypted backup/restore/key-recovery verification, bundle plaintext leak scans, tamper matrix and the documented release gate requiring independent cryptographic review.

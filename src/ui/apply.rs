@@ -24,6 +24,7 @@ mod ai;
 mod blocks;
 mod comments;
 mod crdt;
+mod e2ee;
 mod library;
 mod navigation;
 mod page_actions;
@@ -201,7 +202,23 @@ impl IonOfNotesApp {
                 invite_error: self.sharing.invite_error.clone(),
                 invite_status: self.sharing.invite_status.clone(),
                 general_access: self.sharing.general_access,
+                e2ee_mode: self.workspace.settings.content_mode
+                    == crate::model::WorkspaceContentMode::E2ee,
+                e2ee_unlocked: self.e2ee.unlocked(),
+                e2ee_device_count: self.e2ee.devices.len(),
             },
+            e2ee: super::view::E2eeView {
+                mode: self.workspace.settings.content_mode,
+                unlocked: self.e2ee.unlocked(),
+                recovery_key: self.e2ee.recovery_key.clone(),
+                device_id: self.e2ee.device_id.clone(),
+                device_public_key: self.e2ee.device_public_key.clone(),
+                unlock_input: self.e2ee.unlock_input.clone(),
+                status: self.e2ee.status.clone(),
+                error: self.e2ee.error.clone(),
+                devices: Arc::clone(&self.e2ee.devices),
+            },
+            workspace_create_e2ee: self.workspace_create_e2ee,
             inbox_open: self.inbox_open,
             inbox_unread: self
                 .workspace
@@ -1039,6 +1056,7 @@ impl IonOfNotesApp {
                     self.apply_search(command);
                 }
                 CommandFamily::Settings => self.apply_settings(command),
+                CommandFamily::E2ee => self.apply_e2ee(command, ctx),
                 CommandFamily::PageActions => self.apply_page_actions(command, ctx),
                 CommandFamily::Crdt => self.apply_crdt(command),
                 CommandFamily::Server => {

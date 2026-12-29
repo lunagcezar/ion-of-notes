@@ -27,6 +27,7 @@ mod cover;
 mod crdt;
 mod device_preferences;
 mod dialogs;
+mod e2ee;
 mod edit_queue;
 mod emoji_categories;
 mod emoji_picker;

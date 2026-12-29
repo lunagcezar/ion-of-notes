@@ -1,4 +1,25 @@
 pt-BR:
+  ui_workspace_unlocked_on_this_device: "Workspace desbloqueado neste dispositivo."
+  ui_workspace_locked: "Workspace bloqueado."
+  ui_recovery_key_hidden: "Chave de recuperação ocultada."
+  ui_recovery_key_copied: "Chave de recuperação copiada."
+  ui_create_encrypted_workspace: "Criar workspace criptografado"
+  ui_end_to_end_encrypted: "Criptografado ponta a ponta"
+  ui_enable_e2ee: "Ativar E2EE"
+  ui_conventional_workspace: "Workspace convencional"
+  ui_lock_workspace: "Bloquear workspace"
+  ui_recovery_key: "Chave de recuperação"
+  ui_unlock_workspace: "Desbloquear workspace"
+  ui_copy_recovery_key: "Copiar chave de recuperação"
+  ui_i_saved_it: "Eu salvei"
+  ui_refresh_devices: "Atualizar dispositivos"
+  ui_device_key: "Chave do dispositivo"
+  ui_end_to_end_encryption: "Criptografia ponta a ponta"
+  ui_unlocked_on_this_device: "Desbloqueado neste dispositivo"
+  ui_locked_on_this_device: "Bloqueado neste dispositivo"
+  ui_manage_encryption: "Gerenciar criptografia"
+  ui_trusted_devices: "Dispositivos confiáveis"
+  ui_end_to_end_encrypted_workspace: "Workspace criptografado ponta a ponta"
   ui_shortcut_already_in_use_choose_a_different_combination: "Atalho já em uso. Escolha outra combinação."
   ui_generating_an_answer: "Gerando uma resposta…"
   ui_use_at_least_one_modifier_for_a_global_shortcut: "Use pelo menos uma tecla modificadora no atalho global."
@@ -849,5 +870,3 @@ pt-BR:
 "Saving before changing workspace…": "Salvando antes de trocar de workspace…"
 
 "Changing workspace…": "Trocando de workspace…"
-
-

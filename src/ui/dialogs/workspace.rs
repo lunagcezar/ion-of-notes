@@ -166,6 +166,26 @@ pub(crate) fn render_workspace_dialog(
                     commands.push(Command::SetWorkspaceIcon(icon));
                 }
             });
+            if matches!(mode, WorkspaceDialogMode::Create) {
+                let mut encrypted = view.workspace_create_e2ee;
+                if crate::ui::widgets::checkbox(
+                    ui,
+                    &mut encrypted,
+                    &crate::i18n::ui_text("End-to-end encrypted workspace"),
+                    palette,
+                )
+                .changed()
+                {
+                    commands.push(Command::SetWorkspaceCreateE2ee(encrypted));
+                }
+                ui.label(
+                    egui::RichText::new(crate::i18n::ui_text(
+                        "Desktop-only encryption; the recovery key is shown once after creation.",
+                    ))
+                    .size(metrics::FONT_MICRO)
+                    .color(palette.muted),
+                );
+            }
             if let Some(error) = &view.page_status {
                 ui.colored_label(palette.danger, error);
             }

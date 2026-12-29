@@ -35,6 +35,23 @@ pub(super) struct SharingView {
     pub(super) invite_error: Option<String>,
     pub(super) invite_status: Option<String>,
     pub(super) general_access: Access,
+    pub(super) e2ee_mode: bool,
+    pub(super) e2ee_unlocked: bool,
+    pub(super) e2ee_device_count: usize,
+}
+
+/// E2EE workspace lock, recovery and device presentation data.
+#[derive(Clone)]
+pub(super) struct E2eeView {
+    pub(super) mode: crate::model::WorkspaceContentMode,
+    pub(super) unlocked: bool,
+    pub(super) recovery_key: Option<String>,
+    pub(super) device_id: Option<String>,
+    pub(super) device_public_key: Option<String>,
+    pub(super) unlock_input: String,
+    pub(super) status: Option<String>,
+    pub(super) error: Option<String>,
+    pub(super) devices: Arc<Vec<crate::model::DeviceRecord>>,
 }
 
 /// Borrowed projection used only by the AI assistant settings page.
@@ -166,6 +183,8 @@ pub(super) struct ViewState {
     pub(super) library_shared: Arc<HashSet<String>>,
     pub(super) library_owner: String,
     pub(super) sharing: SharingView,
+    pub(super) e2ee: E2eeView,
+    pub(super) workspace_create_e2ee: bool,
     pub(super) inbox_open: bool,
     pub(super) inbox_unread: usize,
     pub(super) slash_for: Option<String>,

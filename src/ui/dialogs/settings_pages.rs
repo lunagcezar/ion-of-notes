@@ -26,6 +26,6 @@ pub(super) use offline::render_offline_settings;
 pub(super) use people::{render_people_dialog, render_people_settings};
 pub(super) use preferences::render_preferences;
 pub(super) use server::render_server_settings;
-pub(super) use workspace::render_workspace_settings;
+pub(super) use workspace::{render_e2ee_settings, render_workspace_settings};
 
 pub(super) use super::super::widgets::section_heading;

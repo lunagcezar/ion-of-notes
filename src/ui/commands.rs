@@ -136,6 +136,7 @@ pub(super) enum CommandFamily {
     Ai,
     Search,
     Settings,
+    E2ee,
     PageActions,
     Crdt,
     Server,
@@ -233,6 +234,16 @@ pub(super) enum Command {
     SetInviteMessage(String),
     SendInvites,
     SetGeneralAccess(Access),
+    SetWorkspaceCreateE2ee(bool),
+    OpenE2eeSettings,
+    OpenE2eeWorkspaceCreate,
+    SetE2eeUnlockInput(String),
+    UnlockE2ee,
+    LockE2ee,
+    EnableE2eeWorkspace,
+    DismissE2eeRecoveryKey,
+    CopyE2eeRecoveryKey,
+    RefreshE2eeDevices,
     OpenInbox,
     CloseInbox,
     GoBack,
@@ -640,6 +651,7 @@ impl Command {
                 | Command::DeletePage(_)
                 | Command::RestorePage(_)
                 | Command::ConfirmWorkspaceDialog
+                | Command::EnableE2eeWorkspace
                 | Command::SwitchWorkspace(_)
                 | Command::DeleteWorkspace(..)
                 | Command::ResetWorkspace
@@ -838,6 +850,16 @@ impl Command {
             | Command::SetGeneralAccess(_)
             | Command::OpenInbox
             | Command::CloseInbox => Sharing,
+            Command::SetWorkspaceCreateE2ee(_)
+            | Command::OpenE2eeSettings
+            | Command::OpenE2eeWorkspaceCreate
+            | Command::SetE2eeUnlockInput(_)
+            | Command::UnlockE2ee
+            | Command::LockE2ee
+            | Command::EnableE2eeWorkspace
+            | Command::DismissE2eeRecoveryKey
+            | Command::CopyE2eeRecoveryKey
+            | Command::RefreshE2eeDevices => E2ee,
             Command::OpenSlash { .. }
             | Command::CloseSlash
             | Command::ClearSlashDismissed

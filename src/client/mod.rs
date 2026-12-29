@@ -77,6 +77,7 @@ mod blocks;
 mod collab;
 mod comments;
 mod databases;
+mod e2ee;
 mod media;
 mod pages;
 mod sharing;
