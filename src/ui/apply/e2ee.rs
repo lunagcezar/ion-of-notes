@@ -33,6 +33,10 @@ impl Operation {
                 unlock_e2ee_workspace_with_device(client, workspace, member, store)?,
                 true,
             ),
+            Self::Approve(request) => {
+                approve_pairing(client, store, workspace, member, &request)?;
+                Effect::Status("Needs verification")
+            }
             Self::Start(id) => {
                 start_device_verification(client, workspace, member, &id, store)?;
                 Effect::Status("Verification started. Compare the code on both devices.")
@@ -235,6 +239,29 @@ impl IonOfNotesApp {
     }
     pub(super) fn apply_e2ee(&mut self, command: Command, ctx: &egui::Context) {
         match command {
+            Command::SetPairingRequest(value) => self.e2ee.pairing_request = value,
+            Command::CopyPairingRequest => {
+                let store = self.e2ee_store.as_ref();
+                let workspace = &self.workspace.settings.id;
+                let member = self.current_member_id();
+                match pairing_request(store, workspace, &member) {
+                    Ok(request) => {
+                        ctx.copy_text(request);
+                        self.e2ee.device_id = load_active_device_id(store, workspace, &member)
+                            .ok()
+                            .flatten();
+                        self.e2ee.status = Some(i18n::ui_text("Pairing request copied."));
+                    }
+                    Err(error) => self.e2ee.error = Some(error),
+                }
+            }
+            Command::ApprovePairing => {
+                if self.e2ee.device_trusted {
+                    self.run_encryption(Operation::Approve(
+                        self.e2ee.pairing_request.trim().to_owned(),
+                    ));
+                }
+            }
             Command::SetWorkspaceCreateE2ee(enabled) => {
                 self.workspace_create_e2ee = enabled;
             }

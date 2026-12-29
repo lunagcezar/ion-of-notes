@@ -781,3 +781,25 @@ fn old_directory_recovers_only_original_enrollment() {
         assert!(!loaded.e2ee_devices[0].is_trusted());
     }
 }
+
+#[test]
+fn e2ee_pairing_between_separate_profiles() {
+    use ion_of_notes::{client::Client, e2ee::*};
+    let mut w = Workspace::default();
+    w.settings.id = "pair".into();
+    let mut c = Client::new(WorkspaceServer::new(w));
+    let first = MemoryCredentialStore::default();
+    let second = MemoryCredentialStore::default();
+    let setup = initialize_e2ee_workspace(&mut c, "pair", "m-owner", &first).unwrap();
+    let request = pairing_request(&second, "pair", "m-owner").unwrap();
+    assert!(!request.contains("private"));
+    assert!(!request.contains(&setup.content_key));
+    let pending = approve_pairing(&mut c, &first, "pair", "m-owner", &request).unwrap();
+    assert!(!pending.is_trusted());
+    assert!(pending.key_envelope.is_none());
+    assert_eq!(
+        load_active_device_id(&second, "pair", "m-owner").unwrap(),
+        Some(pending.device_id.clone())
+    );
+    assert!(unlock_e2ee_workspace_with_device(&mut c, "pair", "m-owner", &second).is_err());
+}

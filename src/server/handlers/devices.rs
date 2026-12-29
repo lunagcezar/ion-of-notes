@@ -69,7 +69,7 @@ impl WorkspaceServer {
                     })?;
                     let approver = active_same_member
                         .iter()
-                        .find(|device| device.device_id == approver_id)
+                        .find(|device| device.device_id == approver_id && device.is_trusted())
                         .ok_or_else(|| {
                             HandlerError::validation(
                                 "approver is not an active device of this member",

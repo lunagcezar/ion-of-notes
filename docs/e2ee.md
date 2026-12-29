@@ -212,3 +212,5 @@ The initiator tracks pending challenge IDs locally. Replacement and successful r
 While Encryption or Share is visible the desktop refreshes devices and pending challenges every two seconds. The count is scoped to active trusted devices of the current workspace member.
 
 Remote desktop setup, unlock, verification and directory requests use detached jobs. Each active session owns its completion channel. A session reset abandons that channel, and results must match the selected workspace and account. Local in-process operations remain synchronous.
+
+On the new desktop open Encryption and copy the public pairing request. Transfer it to a trusted desktop on the same account and workspace. Paste it there and approve pairing. Verify the pending device separately by comparing the codes on both screens.

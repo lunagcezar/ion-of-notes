@@ -246,6 +246,9 @@ pub(super) enum Command {
     DismissE2eeRecoveryKey,
     CopyE2eeRecoveryKey,
     RefreshE2eeDevices,
+    CopyPairingRequest,
+    SetPairingRequest(String),
+    ApprovePairing,
     StartE2eeVerification(String),
     AckE2eeVerification(String),
     ConfirmE2eeVerification(String),
@@ -867,6 +870,9 @@ impl Command {
             | Command::DismissE2eeRecoveryKey
             | Command::CopyE2eeRecoveryKey
             | Command::RefreshE2eeDevices
+            | Command::CopyPairingRequest
+            | Command::SetPairingRequest(_)
+            | Command::ApprovePairing
             | Command::StartE2eeVerification(_)
             | Command::AckE2eeVerification(_)
             | Command::ConfirmE2eeVerification(_) => E2ee,

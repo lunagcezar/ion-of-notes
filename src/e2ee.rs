@@ -75,8 +75,8 @@ pub fn load_active_device_identity(
 
 mod verification;
 pub use verification::{
-    ack_e2ee_verification, confirm_e2ee_verification, load_verification_code,
-    reconcile_verification_codes, start_device_verification,
+    ack_e2ee_verification, approve_pairing, confirm_e2ee_verification, load_verification_code,
+    pairing_request, reconcile_verification_codes, start_device_verification,
 };
 
 /// Remove a locally stored device identity.

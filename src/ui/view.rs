@@ -49,6 +49,7 @@ pub(super) struct E2eeView {
     pub(super) device_id: Option<String>,
     pub(super) device_public_key: Option<String>,
     pub(super) unlock_input: String,
+    pub(super) pairing_request: String,
     pub(super) pending_setup: bool,
     pub(super) recovery_unlock: bool,
     pub(super) status: Option<String>,

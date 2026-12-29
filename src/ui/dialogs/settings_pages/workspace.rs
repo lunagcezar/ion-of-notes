@@ -1163,6 +1163,40 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
                         commands.push(Command::RefreshE2eeDevices);
                     }
                 });
+                if view.e2ee.device_trusted {
+                    let mut input = view.e2ee.pairing_request.clone();
+                    if ui
+                        .add(
+                            crate::ui::widgets::text_field(&mut input)
+                                .hint_text(crate::i18n::ui_text("Paste pairing request")),
+                        )
+                        .changed()
+                    {
+                        commands.push(Command::SetPairingRequest(input));
+                    }
+                    if !view.e2ee.pairing_request.is_empty()
+                        && crate::ui::widgets::action_button(
+                            ui,
+                            &crate::i18n::ui_text("Approve pairing"),
+                            crate::ui::widgets::ButtonStyle::Small,
+                            None,
+                            palette,
+                        )
+                        .clicked()
+                    {
+                        commands.push(Command::ApprovePairing);
+                    }
+                } else if crate::ui::widgets::action_button(
+                    ui,
+                    &crate::i18n::ui_text("Copy pairing request"),
+                    crate::ui::widgets::ButtonStyle::Small,
+                    None,
+                    palette,
+                )
+                .clicked()
+                {
+                    commands.push(Command::CopyPairingRequest);
+                }
                 if let Some(device_id) = &view.e2ee.device_id {
                     ui.label(
                         egui::RichText::new(format!(

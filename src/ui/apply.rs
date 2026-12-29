@@ -225,6 +225,7 @@ impl IonOfNotesApp {
                 device_id: self.e2ee.device_id.clone(),
                 device_public_key: self.e2ee.device_public_key.clone(),
                 unlock_input: self.e2ee.unlock_input.clone(),
+                pairing_request: self.e2ee.pairing_request.clone(),
                 pending_setup: self.e2ee.pending_setup,
                 recovery_unlock: self.e2ee.recovery_unlock,
                 status: self.e2ee.status.clone(),

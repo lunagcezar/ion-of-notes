@@ -264,3 +264,61 @@ pub fn confirm_e2ee_verification<A: RequestTransport>(
         .map_err(|error| error.to_string())?;
     Ok(complete)
 }
+
+/// Copy only the public enrollment. Repeating a request reuses this profile's identity.
+pub fn pairing_request(
+    store: &dyn CredentialStore,
+    workspace: &str,
+    member: &str,
+) -> Result<String, String> {
+    let identity =
+        match load_active_device_identity(store, workspace, member).map_err(|e| e.to_string())? {
+            Some(identity) => identity,
+            None => {
+                let id = format!("desktop-{}", uuid::Uuid::new_v4().simple());
+                let identity = DeviceIdentity::generate(workspace, member, &id, "Desktop")
+                    .map_err(|e| e.to_string())?;
+                store_device_identity(store, &identity).map_err(|e| e.to_string())?;
+                store_active_device_id(store, workspace, member, &id).map_err(|e| e.to_string())?;
+                identity
+            }
+        };
+    serde_json::to_string(&identity.enrollment(None).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())
+}
+
+/// Approve enrollment only. The separate two-screen confirmation establishes trust.
+pub fn approve_pairing<A: RequestTransport>(
+    client: &mut Client<A>,
+    store: &dyn CredentialStore,
+    workspace: &str,
+    member: &str,
+    request: &str,
+) -> Result<crate::model::DeviceRecord, String> {
+    use crate::model::{
+        DeviceEnrollmentInput, device_approval_payload, verify_device_self_enrollment,
+    };
+    let mut input: DeviceEnrollmentInput =
+        serde_json::from_str(request).map_err(|_| "Invalid pairing request.")?;
+    if input.approved_by.is_some()
+        || input.approval_signature.is_some()
+        || input.key_envelope.is_some()
+    {
+        return Err("Expected an unapproved pairing request.".into());
+    }
+    verify_device_self_enrollment(&input, workspace, member).map_err(|e| e.to_string())?;
+    let approver = load_identity_for_unlock(store, workspace, member)?;
+    let payload = device_approval_payload(
+        workspace,
+        member,
+        &approver.device_id,
+        &input.device_id,
+        &input.signing_key,
+        &input.hpke_key,
+    );
+    input.approval_signature = Some(approver.sign(&payload).map_err(|e| e.to_string())?);
+    input.approved_by = Some(approver.device_id);
+    client
+        .enroll_e2ee_device_v2(&input)
+        .map_err(|e| e.to_string())
+}

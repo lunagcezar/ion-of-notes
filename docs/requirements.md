@@ -1263,3 +1263,5 @@ versions from the same read transaction.
 - Spec 632 (R18-16). Run remote encryption operations off the frame thread and bind results to the active session.
 
 - Spec 633 (R18-07, R18-16). Separate enrollment and verification handlers from workspace routing.
+
+- Spec 628 (R18-11, R18-17). Pair a new desktop through a signed public request before code confirmation.
