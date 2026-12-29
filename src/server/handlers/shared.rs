@@ -2,14 +2,16 @@
 
 use super::super::authorization::ResourceAccess;
 use super::super::error::{HandlerError, HandlerResult, body, ok};
-use super::super::response::json;
+use super::super::response::{json, query_value};
 use super::super::usecases::{
     self, UseCaseError, create_page, delete_page, get_page, invite_member, issue_invite,
     replace_workspace, set_share,
 };
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use super::encrypted_pages::write_encrypted_page;
+use super::mls::{group_readable, shared_page};
 use crate::collab::MemberDraft;
+use crate::e2ee::catalog::EncryptedCatalogDelta;
 use crate::model::{
     E2eeModeInput, EncryptedE2eePage, EncryptedE2eePageInput, EncryptedRecoveryInput, Page,
     PageDraft, Workspace, WorkspaceContentMode, recovery_record,
@@ -21,7 +23,7 @@ impl WorkspaceServer {
         &mut self,
         request: &ApiRequest,
         path: &str,
-        _query: &str,
+        query: &str,
         request_id: &str,
         connection: &Connection,
     ) -> HandlerResult<Option<ApiResponse>> {
@@ -29,6 +31,53 @@ impl WorkspaceServer {
             return self.handle_mls_request(request, path, connection);
         }
         match (request.method, path) {
+            (Method::Get, "/api/v2/e2ee/catalog") => {
+                require_e2ee_workspace(self)?;
+                let since_value = query_value(query, "since");
+                let since = if since_value.is_empty() {
+                    0
+                } else {
+                    since_value.parse::<u64>().map_err(|_| {
+                        HandlerError::validation("since must be a non-negative integer")
+                    })?
+                };
+                let workspace = self.workspace.settings.id.clone();
+                let (cursor, reset_required, ids) = self.collab.encrypted_catalog_since(since);
+                let mut delta = EncryptedCatalogDelta {
+                    cursor,
+                    reset_required,
+                    changed_pages: Vec::new(),
+                    mls_pages: Vec::new(),
+                    removed_pages: Vec::new(),
+                };
+                if !reset_required {
+                    for page_id in ids {
+                        if let Some(group) = self.collab.mls_pages.get(&page_id) {
+                            if group_readable(
+                                &self.collab,
+                                &workspace,
+                                group,
+                                &connection.member_id,
+                            ) {
+                                if let Some(shared) = shared_page(&self.collab, &page_id) {
+                                    delta.mls_pages.push(shared);
+                                }
+                            } else {
+                                delta.removed_pages.push(page_id);
+                            }
+                        } else if let Some(page) = self.collab.e2ee_pages.get(&page_id) {
+                            if self.can_read_page(connection, &page_id) {
+                                delta.changed_pages.push(page.clone());
+                            } else {
+                                delta.removed_pages.push(page_id);
+                            }
+                        } else {
+                            delta.removed_pages.push(page_id);
+                        }
+                    }
+                }
+                ok(json(200, Envelope::ok(delta)))
+            }
             (_, _)
                 if path.starts_with("/api/v2/e2ee/devices")
                     || path.starts_with("/api/v2/e2ee/verifications") =>

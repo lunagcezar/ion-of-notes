@@ -83,10 +83,19 @@ impl Entry {
 
 enum Outcome {
     Loaded {
+        cursor: u64,
         pages: Vec<Entry>,
         issues: Vec<SharedPageIssue>,
         members: Vec<Member>,
         devices: Vec<DeviceRecord>,
+    },
+    CatalogUnchanged {
+        cursor: u64,
+    },
+    CatalogDelta {
+        cursor: u64,
+        entries: Vec<Entry>,
+        removed_pages: Vec<String>,
     },
     Saved(Entry),
     SharingEnrollment {
@@ -140,6 +149,7 @@ pub(in crate::ui) struct Editor {
     job: Option<Job>,
     error: Option<Failure>,
     next_refresh: f64,
+    catalog_cursor: Option<u64>,
     issues: Vec<SharedPageIssue>,
     members: Vec<Member>,
     devices: Vec<DeviceRecord>,
@@ -219,6 +229,54 @@ impl SessionInputs {
     }
 }
 
+fn load_full_catalog(
+    client: &mut Client<DesktopApi>,
+    input: &SessionInputs,
+    shared: bool,
+    key: Option<String>,
+) -> Result<Outcome, Failure> {
+    let mut pages = Vec::new();
+    let mut issues = Vec::new();
+    if let Some(key) = key {
+        let records = client.list_e2ee_pages_v2().map_err(Failure::save)?;
+        let decrypted = decrypt_workspace_pages(&key, &input.workspace, &records)
+            .map_err(|_| Failure::Message(ui_text("Could not decrypt the workspace pages.")))?;
+        pages.extend(
+            decrypted
+                .into_iter()
+                .zip(records)
+                .map(|(page, record)| Entry::private(page, record.revision)),
+        );
+    }
+    let (members, devices) = if shared {
+        let sharing = input.sharing(client).refresh().map_err(Failure::sharing)?;
+        pages.extend(
+            sharing
+                .pages
+                .into_iter()
+                .map(|record| Entry::managed(record.page, record.shared, &input.member)),
+        );
+        issues = sharing.issues;
+        (sharing.members, sharing.devices)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    pages.sort_by(|left, right| {
+        (&left.page.title, &left.page.id).cmp(&(&right.page.title, &right.page.id))
+    });
+    let cursor = client
+        .encrypted_catalog_delta(0)
+        .map_err(Failure::save)?
+        .cursor;
+    Ok(Outcome::Loaded {
+        cursor,
+        pages,
+        issues,
+        members,
+        devices,
+    })
+}
+
 impl IonOfNotesApp {
     pub(in crate::ui) fn encrypted_pages_verified(&self) -> bool {
         self.e2ee.device_id.is_none() || self.e2ee.device_trusted
@@ -259,7 +317,12 @@ impl IonOfNotesApp {
             return;
         }
         self.e2ee.editor.next_refresh = now + SHARED_REFRESH;
-        self.start_catalog_job(shared, key);
+        let cursor = self.e2ee.editor.catalog_cursor;
+        if !explicit && let Some(cursor) = cursor {
+            self.start_incremental_catalog_job(cursor, shared, key);
+        } else {
+            self.start_catalog_job(shared, key);
+        }
     }
 
     fn refresh_encrypted_pages_after_conflict(&mut self) {
@@ -282,42 +345,47 @@ impl IonOfNotesApp {
         let input = SessionInputs::new(self);
         let generation = self.e2ee.editor.edit_generation;
         self.run_editor_job(false, generation, move |client| {
-            let mut pages = Vec::new();
-            let mut issues = Vec::new();
-            if let Some(key) = key {
-                let records = client.list_e2ee_pages_v2().map_err(Failure::save)?;
-                let decrypted =
-                    decrypt_workspace_pages(&key, &input.workspace, &records).map_err(|_| {
-                        Failure::Message(ui_text("Could not decrypt the workspace pages."))
-                    })?;
-                pages.extend(
-                    decrypted
-                        .into_iter()
-                        .zip(records)
-                        .map(|(page, record)| Entry::private(page, record.revision)),
-                );
+            load_full_catalog(client, &input, shared, key)
+        });
+    }
+
+    fn start_incremental_catalog_job(&mut self, since: u64, shared: bool, key: Option<String>) {
+        let input = SessionInputs::new(self);
+        let generation = self.e2ee.editor.edit_generation;
+        self.run_editor_job(false, generation, move |client| {
+            let delta = client
+                .encrypted_catalog_delta(since)
+                .map_err(Failure::save)?;
+            if delta.reset_required || !delta.mls_pages.is_empty() {
+                return load_full_catalog(client, &input, shared, key);
             }
-            let (members, devices) = if shared {
-                let sharing = input.sharing(client).refresh().map_err(Failure::sharing)?;
-                pages.extend(
-                    sharing
-                        .pages
-                        .into_iter()
-                        .map(|record| Entry::managed(record.page, record.shared, &input.member)),
-                );
-                issues = sharing.issues;
-                (sharing.members, sharing.devices)
-            } else {
-                (Vec::new(), Vec::new())
-            };
-            pages.sort_by(|left, right| {
-                (&left.page.title, &left.page.id).cmp(&(&right.page.title, &right.page.id))
-            });
-            Ok(Outcome::Loaded {
-                pages,
-                issues,
-                members,
-                devices,
+            if delta.changed_pages.is_empty() && delta.removed_pages.is_empty() {
+                return Ok(Outcome::CatalogUnchanged {
+                    cursor: delta.cursor,
+                });
+            }
+            if delta.changed_pages.is_empty() {
+                return Ok(Outcome::CatalogDelta {
+                    cursor: delta.cursor,
+                    entries: Vec::new(),
+                    removed_pages: delta.removed_pages,
+                });
+            }
+            let key = key.ok_or_else(|| {
+                Failure::Message(ui_text("Unlock this workspace to open encrypted pages."))
+            })?;
+            let records = delta.changed_pages;
+            let decrypted = decrypt_workspace_pages(&key, &input.workspace, &records)
+                .map_err(|_| Failure::Message(ui_text("Could not decrypt the workspace pages.")))?;
+            let entries = decrypted
+                .into_iter()
+                .zip(records)
+                .map(|(page, record)| Entry::private(page, record.revision))
+                .collect();
+            Ok(Outcome::CatalogDelta {
+                cursor: delta.cursor,
+                entries,
+                removed_pages: delta.removed_pages,
             })
         });
     }
@@ -452,11 +520,13 @@ impl IonOfNotesApp {
         let mut request_conflict_refresh = false;
         match result {
             Ok(Outcome::Loaded {
+                cursor,
                 pages,
                 issues,
                 members,
                 devices,
             }) => {
+                editor.catalog_cursor = Some(cursor);
                 let selected = editor
                     .pages
                     .as_ref()
@@ -515,6 +585,72 @@ impl IonOfNotesApp {
                     editor.error = Some(Failure::Conflict);
                 }
             }
+            Ok(Outcome::CatalogUnchanged { cursor }) => {
+                editor.catalog_cursor = Some(cursor);
+            }
+            Ok(Outcome::CatalogDelta {
+                cursor,
+                entries,
+                removed_pages,
+            }) => {
+                editor.catalog_cursor = Some(cursor);
+                let selected = editor
+                    .pages
+                    .as_ref()
+                    .and_then(|pages| pages.get(editor.selected))
+                    .map(|entry| entry.page.id.clone());
+                let previous = editor.pages.take().unwrap_or_default();
+                let mut conflict = false;
+                let mut merged: Vec<Entry> = previous
+                    .into_iter()
+                    .filter_map(|old| {
+                        if removed_pages.contains(&old.page.id) {
+                            if old.has_draft() {
+                                conflict = true;
+                                Some(old)
+                            } else {
+                                None
+                            }
+                        } else {
+                            Some(old)
+                        }
+                    })
+                    .collect();
+                for loaded in entries {
+                    if let Some(existing) = merged
+                        .iter_mut()
+                        .find(|entry| entry.page.id == loaded.page.id)
+                    {
+                        if existing.has_draft() {
+                            if existing.remote != loaded.remote {
+                                conflict = true;
+                            }
+                            existing.remote = loaded.remote;
+                            existing.revision = loaded.revision;
+                            existing.group = loaded.group;
+                            existing.access = loaded.access;
+                        } else {
+                            *existing = loaded;
+                        }
+                    } else {
+                        merged.push(loaded);
+                    }
+                }
+                merged.sort_by(|left, right| {
+                    (&left.page.title, &left.page.id).cmp(&(&right.page.title, &right.page.id))
+                });
+                editor.selected = selected
+                    .as_ref()
+                    .and_then(|selected| merged.iter().position(|entry| &entry.page.id == selected))
+                    .unwrap_or_default();
+                if merged.get(editor.selected).map(|entry| &entry.page.id) != selected.as_ref() {
+                    editor.access_open = false;
+                }
+                editor.pages = Some(merged);
+                if conflict {
+                    editor.error = Some(Failure::Conflict);
+                }
+            }
             Ok(Outcome::Saved(saved)) => {
                 if let Some(editor) = self.e2ee.editor.pages.as_mut()
                     && let Some(entry) = editor.get_mut(self.e2ee.editor.selected)
@@ -538,6 +674,7 @@ impl IonOfNotesApp {
                         self.e2ee.device_trusted = true;
                         self.e2ee.shared_access = true;
                         editor.next_refresh = 0.;
+                        editor.catalog_cursor = None;
                         editor.pages = None;
                         editor.issues.clear();
                     }

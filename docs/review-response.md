@@ -663,3 +663,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19-10 client extraction / coupling | [0657](../spec/spec-0657-extract-ion-client.md) | Fixed | `ion-client` owns typed core/request modules; root facade keeps extensions |
 | R19-10 persistence ports / ion-storage evaluation | [0658](../spec/spec-0658-persistence-ports.md) | Evaluated | Ports consolidated in `src/store/ports.rs`; ADR-031 defers crate extraction with criteria |
 | R19-10 server extraction | [0659](../spec/spec-0659-extract-ion-server.md) | Partial/fixed contract slice | `ion-server` owns route policy/capabilities/OpenAPI; full state extraction deferred with criteria |
+| R19-08 full encrypted catalog refresh every 6s | [0660](../spec/spec-0660-incremental-encrypted-sync.md) | Fixed | Delta cursor endpoint; headless test verifies zero full page/MLS lists on unchanged scheduled polls and delta-only private updates |

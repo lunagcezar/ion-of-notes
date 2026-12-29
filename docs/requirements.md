@@ -1351,3 +1351,6 @@ versions from the same read transaction.
 
 
 - Spec 659 (R19 modularization). Extract route policy, capabilities and OpenAPI contracts into `ion-server`; keep root server facades stable.
+
+
+- Spec 660 (R19-08). Encrypted editor scheduled refresh uses a cursor-based catalog delta, avoiding full page/MLS listing and decryption when unchanged while preserving full recovery refresh on resets.

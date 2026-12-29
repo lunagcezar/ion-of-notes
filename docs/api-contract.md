@@ -536,6 +536,13 @@ v1 routes stay stable.
   metadata events. Local search, history, export and Ollama/local AI run on the
   client after decryption; server-side AI is disabled without explicit
   plaintext disclosure.
+- `GET /api/v2/e2ee/catalog?since=<cursor>` returns `{cursor, reset_required,
+  changed_pages, mls_pages, removed_pages}` for incremental encrypted page
+  synchronization (spec 0660). A valid cursor with no changes returns empty
+  arrays; page-only changes return only changed/removed records; directory,
+  membership, device or package changes return `reset_required: true` so the
+  client performs the full recovery refresh. Out-of-range or evicted cursors
+  also reset.
 - `GET /api/v2/e2ee/pages` lists client-encrypted page records (`page_id`,
   `blob`, `revision`, `updated_at`, `updated_by`). `GET /api/v2/e2ee/pages/{id}`
   returns one or `404`; `PUT` accepts `{blob, expected_revision?}`, validates
@@ -653,6 +660,7 @@ Implemented v2 routes:
 | `POST` | `/api/v2/e2ee/verifications/{id}/confirm` | update content (trusted initiator confirmation) |
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/recovery` | read / update opaque recovery envelope |
 | `GET` / `PUT` | `/api/v2/e2ee/mode` | read / update workspace E2EE mode (owner for PUT) |
+| `GET` | `/api/v2/e2ee/catalog` | read incremental encrypted catalog delta |
 | `GET` | `/api/v2/e2ee/pages` | read encrypted page records |
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/pages/{id}` | read / update encrypted page blob |
 | `GET` / `POST` | `/api/v2/pages` | read / insert content |

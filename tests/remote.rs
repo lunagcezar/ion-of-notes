@@ -2523,6 +2523,191 @@ async fn encrypted_editor_refresh_preserves_typing_during_manual_refresh() {
 
 #[cfg(feature = "desktop")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_editor_scheduled_refresh_uses_incremental_catalog() {
+    use axum::{extract::Request, middleware::Next};
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::initialize_e2ee_workspace;
+    use ion_of_notes::model::{
+        EncryptedE2eePageInput, Page, decrypt_page_content, derive_page_key, encrypt_page_content,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::time::Instant;
+
+    const WORKSPACE: &str = "remote-encrypted-incremental";
+    const PAGE: &str = "encrypted-page";
+    let mut workspace = Workspace::default();
+    workspace.settings.id = WORKSPACE.into();
+    workspace.settings.onboarding_completed = true;
+    let mut local = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(workspace))));
+    let backing_store = Arc::new(MemoryCredentialStore::default());
+    let setup = initialize_e2ee_workspace(&mut local, WORKSPACE, "m-owner", backing_store.as_ref())
+        .unwrap();
+    let key = setup.content_key.clone();
+    let page_key = derive_page_key(&key, WORKSPACE, PAGE).unwrap();
+    let page = Page::new(PAGE, "Initial encrypted title", "");
+    local
+        .put_e2ee_page_v2(
+            PAGE,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &page_key, WORKSPACE).unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    let credentials: Arc<dyn CredentialStore> = backing_store;
+    let workspace = local.workspace().unwrap();
+    let DesktopApi::Local(local) = local.into_inner() else {
+        unreachable!()
+    };
+    let catalog_calls = Arc::new(AtomicUsize::new(0));
+    let full_page_calls = Arc::new(AtomicUsize::new(0));
+    let full_mls_calls = Arc::new(AtomicUsize::new(0));
+    let device_calls = Arc::new(AtomicUsize::new(0));
+    let (cat, pages, mls, devices) = (
+        catalog_calls.clone(),
+        full_page_calls.clone(),
+        full_mls_calls.clone(),
+        device_calls.clone(),
+    );
+    let router = router(*local).layer(axum::middleware::from_fn(
+        move |req: Request, next: Next| {
+            let (cat, pages, mls, devices) =
+                (cat.clone(), pages.clone(), mls.clone(), devices.clone());
+            async move {
+                if req.method() == axum::http::Method::GET {
+                    match req.uri().path() {
+                        "/api/v2/e2ee/catalog" => {
+                            cat.fetch_add(1, Ordering::SeqCst);
+                        }
+                        "/api/v2/e2ee/pages" => {
+                            pages.fetch_add(1, Ordering::SeqCst);
+                        }
+                        "/api/v2/e2ee/mls/pages" => {
+                            mls.fetch_add(1, Ordering::SeqCst);
+                        }
+                        "/api/v2/e2ee/devices" => {
+                            devices.fetch_add(1, Ordering::SeqCst);
+                        }
+                        _ => {}
+                    }
+                }
+                next.run(req).await
+            }
+        },
+    ));
+    let (base, server) = start_router(router).await;
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        desktop.set_e2ee_credential_store(credentials);
+        let mut frame = eframe::Frame::_new_kittest();
+        let time = std::cell::Cell::new(1.);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Initial encrypted title")
+                && frame_shows(&screen, "Refresh encrypted pages")
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline, "initial encrypted page missing");
+            std::thread::yield_now();
+        }
+        loop {
+            let _ = render(&mut desktop, vec![], false);
+            if device_calls.load(Ordering::SeqCst) > 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "device directory did not load");
+            std::thread::yield_now();
+        }
+        for _ in 0..20 {
+            let _ = render(&mut desktop, vec![], false);
+            std::thread::yield_now();
+        }
+        catalog_calls.store(0, Ordering::SeqCst);
+        full_page_calls.store(0, Ordering::SeqCst);
+        full_mls_calls.store(0, Ordering::SeqCst);
+        time.set(7.);
+        loop {
+            let _ = render(&mut desktop, vec![], false);
+            if catalog_calls.load(Ordering::SeqCst) > 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "scheduled catalog poll missing");
+            std::thread::yield_now();
+        }
+        for _ in 0..20 {
+            let _ = render(&mut desktop, vec![], false);
+            std::thread::yield_now();
+        }
+        assert_eq!(
+            full_page_calls.load(Ordering::SeqCst),
+            0,
+            "unchanged scheduled refresh must not list all encrypted pages"
+        );
+        assert_eq!(
+            full_mls_calls.load(Ordering::SeqCst),
+            0,
+            "unchanged scheduled refresh must not list all MLS pages"
+        );
+
+        let mut other = remote_client(&base);
+        let remote = Page::new(PAGE, "Incremental remote title", "");
+        other
+            .put_e2ee_page_v2(
+                PAGE,
+                &EncryptedE2eePageInput {
+                    blob: encrypt_page_content(&remote, &page_key, WORKSPACE).unwrap(),
+                    expected_revision: Some(1),
+                },
+            )
+            .unwrap();
+        let calls_before = catalog_calls.load(Ordering::SeqCst);
+        time.set(13.);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Incremental remote title") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "incremental update did not appear: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        assert!(catalog_calls.load(Ordering::SeqCst) > calls_before);
+        assert_eq!(
+            full_page_calls.load(Ordering::SeqCst),
+            0,
+            "changed private page must be fetched from the delta only"
+        );
+        let pages = other.list_e2ee_pages_v2().unwrap();
+        assert_eq!(
+            decrypt_page_content(&pages[0].blob, &page_key, WORKSPACE, PAGE)
+                .unwrap()
+                .title,
+            "Incremental remote title"
+        );
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page() {
     use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
     use ion_of_notes::e2ee::{initialize_e2ee_workspace, store_workspace_key};

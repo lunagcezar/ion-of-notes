@@ -1,5 +1,6 @@
 use super::*;
 use crate::collab::{Role, WorkspaceInvitation, WorkspaceInvitationInput};
+use crate::e2ee::catalog::EncryptedCatalogDelta;
 
 impl<A: RequestTransport> Client<A> {
     pub fn list_members(&mut self) -> Result<Vec<Member>, ClientError> {
@@ -41,6 +42,16 @@ impl<A: RequestTransport> Client<A> {
     }
 
     // ---- v2 contract (spec-030) ------------------------------------------
+    /// Fetch incremental encrypted catalog changes since a cursor (spec 0660).
+    pub fn encrypted_catalog_delta(
+        &mut self,
+        since: u64,
+    ) -> Result<EncryptedCatalogDelta, ClientError> {
+        let path = format!("/api/v2/e2ee/catalog?since={since}");
+        let request = self.v2_request(Method::Get, path, None)?;
+        self.call_v2(request)
+    }
+
     pub fn list_members_v2(&mut self) -> Result<Vec<Member>, ClientError> {
         self.collect_all_v2("/api/v2/members", 100)
     }

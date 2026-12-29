@@ -555,7 +555,12 @@ and transition receipts are committed with the ciphertext page in
 `CollabState.e2ee_pages`. The catalog compartments include both MLS maps. `MlsGroupState` also keeps bounded `save_receipts` (request id, signature, expected revision, epoch, confirmed revision) so repeated signed saves return their confirmation (spec 647).
 
 `WorkspaceSettings.content_mode` is `conventional` by default or `e2ee` when
-the workspace uses client-encrypted content. `CollabState.e2ee_pages` maps a
+the workspace uses client-encrypted content. `CollabState` keeps a bounded encrypted catalog change log (`encrypted_catalog_seq`
+and `encrypted_catalog_changes`: changed page ids plus directory-change flag) so
+clients can poll incremental deltas; directory or membership changes and evicted
+cursors force a full refresh (spec 0660).
+
+`CollabState.e2ee_pages` maps a
 page id to `{page_id, blob, revision, updated_at, updated_by}` where `blob` is
 an AES-256-GCM ciphertext envelope; the client derives per-page keys with
 HKDF-SHA256 from a workspace key and stores device/page ciphertext locally via

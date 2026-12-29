@@ -242,6 +242,7 @@ src/
     export.rs   Notion-style markdown/CSV export tree
     page_snapshot.rs   page history snapshot encoding/retention
   e2ee/
+    catalog.rs   incremental encrypted catalog change contract
     mls.rs   private OpenMLS device checkpoints through the credential port
     sharing/
       delivery.rs   ordered OpenMLS replay and enrolled roster verification

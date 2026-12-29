@@ -286,6 +286,11 @@ struct CatalogEncryption {
     mls_pages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsGroupState>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     mls_packages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsPackage>,
+    #[serde(default)]
+    encrypted_catalog_seq: u64,
+    #[serde(default, skip_serializing_if = "std::collections::VecDeque::is_empty")]
+    encrypted_catalog_changes:
+        std::collections::VecDeque<crate::e2ee::catalog::EncryptedCatalogChange>,
 }
 
 /// All collaboration state owned by the server: accounts, permissions, sync log,
@@ -350,6 +355,12 @@ pub struct CollabState {
     pub mls_pages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsGroupState>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub mls_packages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsPackage>,
+    /// Monotonic cursor for encrypted catalog changes (spec 0660).
+    #[serde(default)]
+    pub encrypted_catalog_seq: u64,
+    #[serde(default, skip_serializing_if = "std::collections::VecDeque::is_empty")]
+    pub encrypted_catalog_changes:
+        std::collections::VecDeque<crate::e2ee::catalog::EncryptedCatalogChange>,
 }
 
 /// Pending reconciliation between the roster and the auth store.
@@ -386,6 +397,95 @@ pub(crate) struct DigestAttempt {
     pub retry: i64,
 }
 
+impl CollabState {
+    /// Detect page ids and directory changes that affect the encrypted catalog.
+    pub(crate) fn encrypted_catalog_diff(
+        before: &Self,
+        after: &Self,
+    ) -> Option<(Vec<String>, bool)> {
+        let mut pages = std::collections::BTreeSet::new();
+        for (page, record) in &before.e2ee_pages {
+            if after.e2ee_pages.get(page) != Some(record) {
+                pages.insert(page.clone());
+            }
+        }
+        for page in after.e2ee_pages.keys() {
+            if !before.e2ee_pages.contains_key(page) {
+                pages.insert(page.clone());
+            }
+        }
+        for (page, group) in &before.mls_pages {
+            if after.mls_pages.get(page) != Some(group) {
+                pages.insert(page.clone());
+            }
+        }
+        for page in after.mls_pages.keys() {
+            if !before.mls_pages.contains_key(page) {
+                pages.insert(page.clone());
+            }
+        }
+        let directory_changed = before.members != after.members
+            || before.shares != after.shares
+            || before.e2ee_devices != after.e2ee_devices
+            || before.mls_packages != after.mls_packages;
+        if pages.is_empty() && !directory_changed {
+            return None;
+        }
+        Some((pages.into_iter().collect(), directory_changed))
+    }
+
+    pub(crate) fn record_encrypted_catalog_change(
+        &mut self,
+        pages: Vec<String>,
+        directory_changed: bool,
+    ) {
+        if pages.is_empty() && !directory_changed {
+            return;
+        }
+        self.encrypted_catalog_seq = self.encrypted_catalog_seq.saturating_add(1);
+        let change = crate::e2ee::catalog::EncryptedCatalogChange {
+            seq: self.encrypted_catalog_seq,
+            pages,
+            directory_changed,
+        };
+        self.encrypted_catalog_changes.push_back(change);
+        const MAX_ENCRYPTED_CATALOG_CHANGES: usize = 2048;
+        while self.encrypted_catalog_changes.len() > MAX_ENCRYPTED_CATALOG_CHANGES {
+            self.encrypted_catalog_changes.pop_front();
+        }
+    }
+
+    /// Return `(cursor, reset_required, changed_page_ids)` since one cursor.
+    pub(crate) fn encrypted_catalog_since(&self, since: u64) -> (u64, bool, Vec<String>) {
+        let cursor = self.encrypted_catalog_seq;
+        if since > cursor {
+            return (cursor, true, Vec::new());
+        }
+        if since == cursor {
+            return (cursor, false, Vec::new());
+        }
+        let oldest = self
+            .encrypted_catalog_changes
+            .front()
+            .map(|change| change.seq);
+        if oldest.is_none_or(|oldest| oldest > since + 1) {
+            return (cursor, true, Vec::new());
+        }
+        let mut pages = std::collections::BTreeSet::new();
+        for change in self
+            .encrypted_catalog_changes
+            .iter()
+            .filter(|c| c.seq > since)
+        {
+            if change.directory_changed {
+                return (cursor, true, Vec::new());
+            }
+            pages.extend(change.pages.iter().cloned());
+        }
+        (cursor, false, pages.into_iter().collect())
+    }
+}
+
 impl Default for CollabState {
     fn default() -> Self {
         Self::new()
@@ -418,6 +518,14 @@ impl CollabState {
         std::mem::swap(&mut records.e2ee_pages, &mut self.e2ee_pages);
         std::mem::swap(&mut records.mls_pages, &mut self.mls_pages);
         std::mem::swap(&mut records.mls_packages, &mut self.mls_packages);
+        std::mem::swap(
+            &mut records.encrypted_catalog_seq,
+            &mut self.encrypted_catalog_seq,
+        );
+        std::mem::swap(
+            &mut records.encrypted_catalog_changes,
+            &mut self.encrypted_catalog_changes,
+        );
         if records != CatalogEncryption::default() {
             self.inactive_encryption.insert(old.to_owned(), records);
         }
@@ -469,6 +577,8 @@ impl CollabState {
             e2ee_pages: Default::default(),
             mls_pages: Default::default(),
             mls_packages: Default::default(),
+            encrypted_catalog_seq: 0,
+            encrypted_catalog_changes: Default::default(),
         }
     }
 

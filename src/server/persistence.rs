@@ -657,7 +657,11 @@ impl WorkspaceServer {
             self.require_cluster_recovery();
             return Err(error);
         }
+        let encrypted_change = CollabState::encrypted_catalog_diff(&self.collab, &collab);
         Self::advance_collab_generation(self.collab.version, &mut collab);
+        if let Some((pages, directory_changed)) = encrypted_change {
+            collab.record_encrypted_catalog_change(pages, directory_changed);
+        }
         let revisions = match self.persist_collab_candidate(&collab, event) {
             Ok(revisions) => revisions,
             Err(error) => {

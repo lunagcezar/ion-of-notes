@@ -73,6 +73,7 @@ pub fn load_active_device_identity(
     load_device_identity(store, workspace_id, member_id, &device_id)
 }
 
+pub mod catalog;
 mod mls;
 pub mod sharing;
 pub use mls::{load_mls_device, store_mls_device};

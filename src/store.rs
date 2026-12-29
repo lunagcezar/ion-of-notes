@@ -9,7 +9,7 @@
 
 use crate::collab::{CollabState, PageVersion};
 use crate::lock::LockExt;
-use crate::model::{Page, Workspace};
+use crate::model::Workspace;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 

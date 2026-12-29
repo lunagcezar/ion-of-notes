@@ -227,7 +227,7 @@ fn active_device<'a>(
     })
 }
 
-fn group_readable(
+pub(super) fn group_readable(
     state: &CollabState,
     workspace: &str,
     group: &MlsGroupState,
@@ -377,7 +377,7 @@ fn write_page(
     write_encrypted_page(state, connection, page, expected_revision, blob).map(|_| ())
 }
 
-fn shared_page(state: &CollabState, page: &str) -> Option<MlsSharedPage> {
+pub(super) fn shared_page(state: &CollabState, page: &str) -> Option<MlsSharedPage> {
     Some(MlsSharedPage {
         page: state.e2ee_pages.get(page)?.clone(),
         group: state.mls_pages.get(page)?.clone(),

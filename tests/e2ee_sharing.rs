@@ -344,6 +344,119 @@ fn e2ee_page_and_attachment_access_follow_page_shares_and_revocation() {
 }
 
 #[test]
+fn encrypted_catalog_delta_tracks_page_changes_removals_and_directory_reset() {
+    use ion_of_notes::e2ee::catalog::EncryptedCatalogDelta;
+
+    const WORKSPACE: &str = "ws-sharing";
+    const PAGE: &str = "p-home";
+    let mut server = sharing_server();
+    let owner = login(&mut server, "owner@workspace.local");
+    let initial = server.handle(&v2_auth(
+        &owner,
+        Method::Get,
+        "/api/v2/e2ee/catalog?since=0",
+        None,
+    ));
+    assert_eq!(initial.status, 200, "{}", initial.body);
+    let initial: EncryptedCatalogDelta = data(&initial);
+    assert_eq!(initial.cursor, 0);
+    assert!(!initial.reset_required);
+    assert!(initial.changed_pages.is_empty());
+
+    let page = Workspace::seed("incremental").page(PAGE).unwrap().clone();
+    let (_, key) = keypairs(WORKSPACE, PAGE);
+    let blob = encrypt_page_content(&page, &key, WORKSPACE).unwrap();
+    let put = EncryptedE2eePageInput {
+        blob,
+        expected_revision: None,
+    };
+    assert_eq!(
+        server
+            .handle(&v2_auth(
+                &owner,
+                Method::Put,
+                "/api/v2/e2ee/pages/p-home",
+                Some(serde_json::to_string(&put).unwrap()),
+            ))
+            .status,
+        200
+    );
+    let changed = server.handle(&v2_auth(
+        &owner,
+        Method::Get,
+        "/api/v2/e2ee/catalog?since=0",
+        None,
+    ));
+    let changed: EncryptedCatalogDelta = data(&changed);
+    assert_eq!(changed.cursor, 1);
+    assert!(!changed.reset_required);
+    assert_eq!(changed.changed_pages.len(), 1);
+    assert_eq!(changed.changed_pages[0].page_id, PAGE);
+    assert_eq!(changed.changed_pages[0].revision, 1);
+
+    let unchanged = server.handle(&v2_auth(
+        &owner,
+        Method::Get,
+        "/api/v2/e2ee/catalog?since=1",
+        None,
+    ));
+    let unchanged: EncryptedCatalogDelta = data(&unchanged);
+    assert_eq!(unchanged.cursor, 1);
+    assert!(!unchanged.reset_required);
+    assert!(unchanged.changed_pages.is_empty());
+    assert!(unchanged.removed_pages.is_empty());
+
+    assert_eq!(
+        server
+            .handle(&v2_auth(
+                &owner,
+                Method::Delete,
+                "/api/v2/e2ee/pages/p-home",
+                None,
+            ))
+            .status,
+        200
+    );
+    let removed = server.handle(&v2_auth(
+        &owner,
+        Method::Get,
+        "/api/v2/e2ee/catalog?since=1",
+        None,
+    ));
+    let removed: EncryptedCatalogDelta = data(&removed);
+    assert_eq!(removed.cursor, 2);
+    assert!(!removed.reset_required);
+    assert_eq!(removed.removed_pages, vec![PAGE.to_string()]);
+
+    let member = server.handle(&v2_auth(
+        &owner,
+        Method::Post,
+        "/api/v2/members",
+        Some(
+            serde_json::to_string(&ion_of_notes::collab::MemberDraft {
+                name: "Directory Change".into(),
+                email: "directory@workspace.local".into(),
+                role: Role::Member,
+            })
+            .unwrap(),
+        ),
+    ));
+    assert_eq!(member.status, 201, "{}", member.body);
+    let reset = server.handle(&v2_auth(
+        &owner,
+        Method::Get,
+        "/api/v2/e2ee/catalog?since=2",
+        None,
+    ));
+    let reset: EncryptedCatalogDelta = data(&reset);
+    assert_eq!(reset.cursor, 3);
+    assert!(
+        reset.reset_required,
+        "directory changes require a full refresh"
+    );
+}
+
+#[test]
 fn mls_checkpoint_preserves_pending_welcome_and_current_group_across_reopen() {
     use ion_of_notes::credential_store::FileCredentialStore;
     use ion_of_notes::e2ee::{load_mls_device, store_mls_device};
