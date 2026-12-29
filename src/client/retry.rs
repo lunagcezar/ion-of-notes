@@ -2,7 +2,7 @@
 //! (spec-037). The transport owns the sleep; this type owns the decision, so
 //! it is pure and testable without timers.
 
-use crate::server::Method;
+use ion_contract::Method;
 
 /// Client-side retry policy for `429`/`529` and idempotent server errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

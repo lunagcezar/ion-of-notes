@@ -14,7 +14,7 @@ use crate::e2ee::{
 use crate::model::{
     DeviceIdentity, DeviceRecord, HpkeEnvelope, MlsDevice, Page, validate_mls_key_package,
 };
-use crate::server::RequestTransport;
+use ion_contract::RequestTransport;
 
 use super::delivery::synchronize;
 use super::{

@@ -314,7 +314,6 @@ src/
     authentication.rs   bearer/local authentication seam shared by HTTP adapters
     authorization.rs   owning-page resolution, resource access and projections
     browser_push.rs
-    contract.rs   v2 versioning, ApiError, capabilities, request IDs
     crdt.rs   Yrs per-page text documents and projection (spec-042)
     email_notifications.rs   optional email notification delivery
     error.rs   HandlerError, HandlerResult and body() for v2 handlers
@@ -835,6 +834,9 @@ alternatives and references: `docs/adr/adr-004-modularization-decision.md`.
   session extracted `ui/switcher.rs` (one shared search/new-tab window) and
   `ui/page_icon.rs` (page-icon feature) instead of a layer scaffold;
   `ui.rs` stays the facade.
+- **Status update (2026-12-29):** `ion-contract` is a workspace crate
+  (`crates/ion-contract`, spec 0655) for shared request/response/envelope/error
+  contract types; `src/server.rs` re-exports it to preserve existing paths.
 - **Status update (2026-12-28):** `ion-model` is now a workspace crate
   (`crates/ion-model`) behind the `src/model.rs` facade (spec 595). Keep the
   remaining modules in the root crate and extract feature-by-feature; defer a

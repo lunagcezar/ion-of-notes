@@ -1336,3 +1336,6 @@ versions from the same read transaction.
 
 
 - Spec 654 (R19 legacy retirement). Remove legacy vault, encrypted attachment and encrypted sync-log API routes and catalog fields.
+
+
+- Spec 655 (R19 modularization). Extract the transport-neutral API contract into `ion-contract` behind the server re-export facade.

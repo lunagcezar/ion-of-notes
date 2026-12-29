@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0655. Extract shared API request/response/envelope/error contracts into the independent `ion-contract` workspace crate.
+
 - Spec 0654. Remove the retired legacy encrypted vault, encrypted attachment and encrypted sync-log flows and persistent catalog fields.
 
 - Spec 0653. Consolidate private and MLS encrypted page snapshot writes through one revisioned server store path.

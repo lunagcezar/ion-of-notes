@@ -14,13 +14,14 @@ use crate::model::{
     FileUploadInput, Page, PageDraft, PageProperty, PageSummary, SearchResult, UserDto, View,
     ViewInput, ViewQueryInput, ViewQueryResult, Workspace,
 };
-use crate::server::{
-    API_VERSION, AUTH_HEADER, ApiError, ApiRequest, Envelope, ListResponse, Method,
-    RequestTransport, VERSION_HEADER, WorkspaceApi, url_encode,
-};
+use crate::server::{WorkspaceApi, url_encode};
 use crate::webhooks::{
     WebhookCreatedDto, WebhookDelivery, WebhookSubscriptionDto, WebhookSubscriptionInput,
     WebhookVerificationInput,
+};
+use ion_contract::{
+    API_VERSION, AUTH_HEADER, ApiError, ApiRequest, Envelope, ListResponse, Method,
+    RequestTransport, VERSION_HEADER,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;

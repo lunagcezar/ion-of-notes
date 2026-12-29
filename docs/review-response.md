@@ -658,3 +658,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19 recovery / device-loss policy gap | [0652](../spec/spec-0652-recovery-policy.md) | Fixed (policy) | Per-incident matrix in `docs/security/e2ee.md`; production gate remains blocked on independent review/drills |
 | R19 duplicate encrypted page model/write paths | [0653](../spec/spec-0653-consolidate-encrypted-pages.md) | Fixed | Single revisioned snapshot writer serves both private and MLS pages |
 | R19 legacy E2EE flows and formats | [0654](../spec/spec-0654-remove-legacy-e2ee-flows.md) | Fixed | Retired vault, attachment and sync-log routes/catalog fields removed |
+| R19-10 client/server contract coupling | [0655](../spec/spec-0655-extract-ion-contract.md) | Fixed | `ion-contract` crate with dependency guard; client imports shared contracts |

@@ -251,6 +251,7 @@ Workspace crates live beside the root package:
 
 ```text
 crates/
+  ion-contract/         transport-neutral request/response/envelope/error contracts (spec 0655)
   ion-model/            domain-only crate (serde/uuid/jiff/base64; no UI, store, server or async runtime)
     Cargo.toml
     src/

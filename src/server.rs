@@ -60,7 +60,7 @@ pub struct V2ReadContext {
     pub query: String,
     pub snapshot: WorkspaceSnapshot,
 }
-mod contract;
+pub use ion_contract as contract;
 pub mod crdt;
 mod email_notifications;
 mod error;
@@ -82,17 +82,17 @@ pub mod webhook_sender;
 mod weekly_digest;
 
 pub use authentication::AuthError;
-pub use contract::{
-    API_VERSION, AUTH_HEADER, ApiError, CODE_CONFLICT, CODE_INTERNAL, CODE_INVALID_CURSOR,
-    CODE_INVALID_JSON, CODE_MISSING_VERSION, CODE_NOT_FOUND, CODE_RATE_LIMITED,
-    CODE_RESTRICTED_RESOURCE, CODE_SERVICE_OVERLOAD, CODE_SERVICE_UNAVAILABLE, CODE_UNAUTHORIZED,
-    CODE_UNSUPPORTED_VERSION, CODE_VALIDATION_ERROR, Capability, Connection, ConnectionKind,
-    ListResponse, OWNER_TOKEN, RequestLogEntry, SUPPORTED_VERSIONS, VERSION_HEADER, new_request_id,
-    parse_bearer, version_supported,
-};
 pub use crdt::CrdtStore;
 pub use email_notifications::NotificationEmail;
 pub use http::{serve_forever, serve_on};
+pub use ion_contract::{
+    API_VERSION, AUTH_HEADER, ApiError, ApiRequest, ApiResponse, CODE_CONFLICT, CODE_INTERNAL,
+    CODE_INVALID_CURSOR, CODE_INVALID_JSON, CODE_MISSING_VERSION, CODE_NOT_FOUND,
+    CODE_RATE_LIMITED, CODE_RESTRICTED_RESOURCE, CODE_SERVICE_OVERLOAD, CODE_SERVICE_UNAVAILABLE,
+    CODE_UNAUTHORIZED, CODE_UNSUPPORTED_VERSION, CODE_VALIDATION_ERROR, Capability, Connection,
+    ConnectionKind, Envelope, ListResponse, Method, OWNER_TOKEN, RequestLogEntry, RequestTransport,
+    SUPPORTED_VERSIONS, VERSION_HEADER, new_request_id, parse_bearer, version_supported,
+};
 pub use limits::{
     FREE_MULTI_MEMBER_BLOCK_LIMIT, LimitViolation, MAX_ARRAY_ITEMS, MAX_BLOCK_ELEMENTS,
     MAX_EMAIL_CHARS, MAX_EQUATION_CHARS, MAX_PHONE_CHARS, MAX_REQUEST_BYTES, MAX_RICH_TEXT_CHARS,
@@ -111,98 +111,6 @@ pub use url::url_encode;
 pub use web::serve_axum;
 pub use webhook_sender::{UreqWebhookSender, WebhookSender};
 pub use weekly_digest::DigestDelivery;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Method {
-    Get,
-    Post,
-    Put,
-    Patch,
-    Delete,
-}
-
-impl Method {
-    pub fn parse(value: &str) -> Option<Self> {
-        match value.to_ascii_uppercase().as_str() {
-            "GET" => Some(Method::Get),
-            "POST" => Some(Method::Post),
-            "PUT" => Some(Method::Put),
-            "PATCH" => Some(Method::Patch),
-            "DELETE" => Some(Method::Delete),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Method::Get => "GET",
-            Method::Post => "POST",
-            Method::Put => "PUT",
-            Method::Patch => "PATCH",
-            Method::Delete => "DELETE",
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ApiRequest {
-    pub method: Method,
-    pub path: String,
-    pub body: Option<String>,
-    /// Raw request bytes for binary uploads; `body` is the lossy UTF-8 view used
-    /// by JSON handlers (spec-155).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body_bytes: Option<Vec<u8>>,
-    #[serde(default)]
-    pub headers: BTreeMap<String, String>,
-    /// Best-effort client address for login rate limiting. The Axum adapter
-    /// fills it from the reverse proxy headers; in-process requests leave it
-    /// empty.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub client_ip: Option<String>,
-}
-
-impl ApiRequest {
-    pub fn new(method: Method, path: impl Into<String>, body: Option<String>) -> Self {
-        Self {
-            method,
-            path: path.into(),
-            body,
-            body_bytes: None,
-            headers: BTreeMap::new(),
-            client_ip: None,
-        }
-    }
-
-    /// Add one header, preserving the caller's spelling but looking it up
-    /// case-insensitively.
-    pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
-        self.headers.insert(name.into(), value.into());
-        self
-    }
-
-    /// Attach the client address used by login rate limiting.
-    pub fn with_client_ip(mut self, ip: impl Into<String>) -> Self {
-        self.client_ip = Some(ip.into());
-        self
-    }
-
-    /// Case-insensitive header lookup.
-    pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_str())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ApiResponse {
-    pub status: u16,
-    pub body: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub request_id: Option<String>,
-}
 
 /// REST CRDT sync request (remote clients).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,34 +149,6 @@ pub struct CrdtUpdateOutput {
     pub generation: u64,
     #[serde(default)]
     pub reset_required: bool,
-}
-
-/// The JSON envelope used for every response.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Envelope<T> {
-    pub data: Option<T>,
-    pub error: Option<String>,
-}
-
-impl<T> Envelope<T> {
-    pub fn ok(data: T) -> Self {
-        Self {
-            data: Some(data),
-            error: None,
-        }
-    }
-
-    pub fn err(message: impl Into<String>) -> Self {
-        Self {
-            data: None,
-            error: Some(message.into()),
-        }
-    }
-}
-
-/// Request/response transport seam.
-pub trait RequestTransport {
-    fn handle(&mut self, request: &ApiRequest) -> ApiResponse;
 }
 
 /// Collaboration transport seam (CRDT, realtime, awareness).

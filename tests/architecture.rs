@@ -48,6 +48,49 @@ fn domain_model_is_a_compiler_enforced_workspace_crate() {
 }
 
 #[test]
+fn shared_contract_is_a_separate_workspace_crate() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    assert!(manifest.contains("crates/ion-contract"));
+    assert!(manifest.contains("ion-contract = { path = \"crates/ion-contract\" }"));
+    let contract_manifest =
+        std::fs::read_to_string(root.join("crates/ion-contract/Cargo.toml")).unwrap();
+    for forbidden in [
+        "eframe",
+        "egui",
+        "axum",
+        "tokio",
+        "rusqlite",
+        "postgres",
+        "openmls",
+        "ion-model",
+    ] {
+        assert!(
+            !contract_manifest.contains(forbidden),
+            "ion-contract must stay independent of {forbidden}"
+        );
+    }
+    let client = std::fs::read_to_string(root.join("src/client/mod.rs")).unwrap();
+    assert!(client.contains("use ion_contract::{"));
+    assert!(!client.contains("use crate::server::{\n    API_VERSION"));
+    check_sources(&root.join("crates/ion-contract/src"), &|path, source| {
+        for forbidden in [
+            "crate::server",
+            "crate::client",
+            "crate::ui",
+            "egui::",
+            "axum::",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "{} references {forbidden}",
+                path.display()
+            );
+        }
+    });
+}
+
+#[test]
 fn domain_and_store_keep_desktop_dependencies_out() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for (layer, forbidden) in [
