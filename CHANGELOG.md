@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 625. Reconcile local verification codes when challenges are replaced or retired.
 - Spec 624. Migrate only eligible legacy first-device records on snapshot load.
 - Spec 623. Resume interrupted desktop setup from private credentials.
 - Spec 622. Detach revoked device identity during explicit recovery.

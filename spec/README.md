@@ -736,6 +736,7 @@ Where the code goes and why.
 | [622](spec-622-revoked-recovery.md) | Detach revoked device identity during explicit recovery | targeted tests passed |
 | [623](spec-623-resume-encryption.md) | Resume interrupted desktop setup from private credentials | targeted tests passed |
 | [624](spec-624-legacy-enrollment.md) | Migrate only eligible legacy first-device records on snapshot load | targeted tests passed |
+| [625](spec-625-pending-code-cleanup.md) | Reconcile local verification codes when challenges are replaced or retired | targeted tests passed |
 
 ## 5. Rules
 

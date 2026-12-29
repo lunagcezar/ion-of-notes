@@ -57,6 +57,16 @@ impl IonOfNotesApp {
         let Ok(challenges) = self.session.client_mut().list_e2ee_verifications_v2() else {
             return;
         };
+        if let Err(error) = crate::e2ee::reconcile_verification_codes(
+            self.e2ee_store.as_ref(),
+            &workspace_id,
+            &member_id,
+            &challenges,
+        ) {
+            self.e2ee.error = Some(error.to_string());
+            self.e2ee.verifications = Default::default();
+            return;
+        }
         let identity = crate::e2ee::load_active_device_identity(
             self.e2ee_store.as_ref(),
             &workspace_id,

@@ -599,3 +599,5 @@ items keep their residual limitations visible.
 - R18-08 — [Spec 623](../spec/spec-623-resume-encryption.md). Resume interrupted desktop setup from private credentials. See verification limits in the spec.
 
 - R18-09 — [Spec 624](../spec/spec-624-legacy-enrollment.md). Migrate only eligible legacy first-device records on snapshot load. See verification limits in the spec.
+
+- R18-10 — [Spec 625](../spec/spec-625-pending-code-cleanup.md). Reconcile local verification codes when challenges are replaced or retired. See verification limits in the spec.

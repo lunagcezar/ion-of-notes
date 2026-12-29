@@ -1249,3 +1249,5 @@ versions from the same read transaction.
 - Spec 623 (R18-08). Resume interrupted desktop setup from private credentials.
 
 - Spec 624 (R18-09). Migrate only eligible legacy first-device records on snapshot load.
+
+- Spec 625 (R18-10). Reconcile local verification codes when challenges are replaced or retired.

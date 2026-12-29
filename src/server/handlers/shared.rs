@@ -208,6 +208,10 @@ impl WorkspaceServer {
                 revoked.revoked_by = Some(input.signed_by.clone());
                 revoked.revocation_signature = Some(input.signature.clone());
                 let record = revoked.clone();
+                candidate.e2ee_verifications.retain(|c| {
+                    c.completed_at.is_some()
+                        || (c.initiator_device_id != target_id && c.target_device_id != target_id)
+                });
                 let event = self.access_changed_event("e2ee device revoked");
                 self.commit_collab_candidate(candidate, event)
                     .map_err(|error| HandlerError::internal(error.to_string()))?;

@@ -6833,6 +6833,14 @@ fn e2ee_trusted_device_confirms_matched_code_and_marks_device_trusted() {
     let mut server = WorkspaceServer::new(fixture.workspace.clone());
     server.collab = fixture.collab.clone();
     let mut setup_client = Client::new(DesktopApi::Local(Box::new(server)));
+    let (previous, _) = start_device_verification(
+        &mut setup_client,
+        "e2ee-ui-verify-confirm",
+        "m-owner",
+        "device-two",
+        fixture.first_store.as_ref(),
+    )
+    .expect("start verification");
     let (challenge, code) = start_device_verification(
         &mut setup_client,
         "e2ee-ui-verify-confirm",
@@ -6841,6 +6849,16 @@ fn e2ee_trusted_device_confirms_matched_code_and_marks_device_trusted() {
         fixture.first_store.as_ref(),
     )
     .expect("start verification");
+    assert!(
+        load_verification_code(
+            fixture.first_store.as_ref(),
+            "e2ee-ui-verify-confirm",
+            "m-owner",
+            &previous.challenge_id
+        )
+        .unwrap()
+        .is_none()
+    );
     ack_e2ee_verification(
         &mut setup_client,
         "e2ee-ui-verify-confirm",

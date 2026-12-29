@@ -81,6 +81,46 @@ fn verification_code_credential_key(
     format!("{VERIFICATION_CODE_PREFIX}:{workspace_id}:{member_id}:{challenge_id}")
 }
 
+/// Index identifiers only. Failed deletes remain discoverable on the next refresh.
+pub fn reconcile_verification_codes(
+    store: &dyn CredentialStore,
+    workspace: &str,
+    member: &str,
+    pending: &[DeviceVerificationChallenge],
+) -> io::Result<()> {
+    let slot = format!("ion-e2ee-code-index:{workspace}:{member}");
+    let old = store.get(&slot)?;
+    let ids: Vec<String> = old
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()?
+        .unwrap_or_default();
+    let current = load_active_device_id(store, workspace, member)?;
+    let live: Vec<_> = pending
+        .iter()
+        .filter(|c| {
+            current.as_deref() == Some(&c.initiator_device_id)
+                && c.workspace_id == workspace
+                && c.member_id == member
+                && c.completed_at.is_none()
+        })
+        .map(|c| c.challenge_id.clone())
+        .collect();
+    for id in &ids {
+        if !live.contains(id) {
+            delete_verification_code(store, workspace, member, id)?;
+        }
+    }
+    if ids != live {
+        if live.is_empty() {
+            store.delete(&slot)?;
+        } else {
+            store.set(&slot, &serde_json::to_string(&live)?)?;
+        }
+    }
+    Ok(())
+}
+
 fn store_verification_code(
     store: &dyn CredentialStore,
     workspace_id: &str,
@@ -884,6 +924,11 @@ pub fn start_device_verification<A: RequestTransport>(
     let signature = initiator
         .sign(&payload)
         .map_err(|error| error.to_string())?;
+    let mut pending = client
+        .list_e2ee_verifications_v2()
+        .map_err(|e| e.to_string())?;
+    reconcile_verification_codes(store, workspace_id, member_id, &pending)
+        .map_err(|e| e.to_string())?;
     let challenge = client
         .create_e2ee_verification_v2(&DeviceVerificationCreateInput {
             challenge_id,
@@ -893,6 +938,12 @@ pub fn start_device_verification<A: RequestTransport>(
             signature,
         })
         .map_err(|error| error.to_string())?;
+    pending.retain(|c| {
+        c.initiator_device_id != initiator.device_id || c.target_device_id != target_device_id
+    });
+    pending.push(challenge.clone());
+    reconcile_verification_codes(store, workspace_id, member_id, &pending)
+        .map_err(|e| e.to_string())?;
     store_verification_code(
         store,
         workspace_id,
