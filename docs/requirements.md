@@ -1324,3 +1324,6 @@ versions from the same read transaction.
 
 
 - Spec 650 (R19-06). Device revocation reports affected MLS pages and pages losing the only administering device before confirmation, without blocking emergency revocation.
+
+
+- Spec 651 (R19 legacy model). Adopt two explicit workspace modes, E2EE native snapshot model and retirement of legacy vault/sharing/attachment/sync paths (ADR-030).

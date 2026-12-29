@@ -654,3 +654,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19-05 conflicts have no resolution path | [0648](../spec/spec-0648-editor-conflict-resolution.md) | Fixed | Headless loopback UI test covers compare, confirmed reload and save-as-new-page with exact stored revisions |
 | R19-07 sharing can publish an unsaved draft | [0649](../spec/spec-0649-share-confirmed-revision.md) | Fixed | Access controls gate on clean confirmed revision; UI test decrypts shared snapshot matching the saved draft |
 | R19-06 revoking last administering device lacks impact | [0650](../spec/spec-0650-revocation-impact.md) | Fixed | Server impact test plus headless UI test; emergency revocation remains possible and signed remote DELETE bodies now transmit |
+| R19-10 module/domain boundaries and legacy E2EE model | [0651](../spec/spec-0651-e2ee-architecture.md) | Decided | ADR-030 fixes the E2EE model and retirement; crate extraction follows specs 0655–0659 |
