@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0653. Consolidate private and MLS encrypted page snapshot writes through one revisioned server store path.
+
 - Spec 0652. Define the E2EE recovery and device-loss matrix, including last-administrator and all-device loss limits.
 
 - Spec 0651. Record the definitive E2EE architecture and retire legacy vault, sharing, attachment and sync formats (ADR-030).

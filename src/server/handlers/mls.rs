@@ -5,14 +5,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::super::error::{HandlerError, HandlerResult, body, ok};
 use super::super::response::json;
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
+use super::encrypted_pages::write_encrypted_page;
 use crate::collab::{Access, CollabState};
 use crate::e2ee::sharing::{
     MlsAction, MlsChange, MlsGroupState, MlsMutationResult, MlsPackage, MlsRequest, MlsSaveReceipt,
     MlsSharedPage, MlsTransition,
 };
 use crate::model::{
-    DeviceRecord, EncryptedBlob, EncryptedE2eePage, WorkspaceContentMode, now_iso,
-    validate_mls_commit, validate_mls_key_package, validate_mls_welcome,
+    DeviceRecord, EncryptedBlob, WorkspaceContentMode, validate_mls_commit,
+    validate_mls_key_package, validate_mls_welcome,
 };
 
 const MAX_TRANSITION_CHANGES: usize = 64;
@@ -389,30 +390,7 @@ fn write_page(
     expected_revision: u64,
     blob: &EncryptedBlob,
 ) -> HandlerResult<()> {
-    blob.validate_structure()
-        .map_err(|_| HandlerError::validation("invalid MLS ciphertext"))?;
-    let revision = state
-        .e2ee_pages
-        .get(page)
-        .map(|record| record.revision)
-        .unwrap_or_default();
-    if revision != expected_revision {
-        return Err(conflict("encrypted page revision changed"));
-    }
-    let revision = revision
-        .checked_add(1)
-        .ok_or_else(|| conflict("page revision exhausted"))?;
-    state.e2ee_pages.insert(
-        page.to_owned(),
-        EncryptedE2eePage {
-            page_id: page.to_owned(),
-            revision,
-            blob: blob.clone(),
-            updated_at: now_iso(),
-            updated_by: connection.member_id.clone(),
-        },
-    );
-    Ok(())
+    write_encrypted_page(state, connection, page, expected_revision, blob).map(|_| ())
 }
 
 fn shared_page(state: &CollabState, page: &str) -> Option<MlsSharedPage> {

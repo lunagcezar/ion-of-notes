@@ -6,6 +6,7 @@ mod comments;
 mod crdt;
 mod databases;
 mod devices;
+mod encrypted_pages;
 mod lists;
 mod media;
 mod mls;

@@ -278,6 +278,7 @@ src/
       crdt.rs   v2 CRDT sync/update handlers
       databases.rs   v2 databases/data sources/properties handlers
       devices.rs   E2EE device enrollment, revocation and confirmation
+      encrypted_pages.rs   shared revisioned encrypted page snapshot writer
       lists.rs   v2 search/list helpers
       media.rs   shared media upload/video/ticket handlers
       mls.rs   signed MLS page grants, delivery and revision commits

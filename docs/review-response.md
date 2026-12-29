@@ -656,3 +656,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19-06 revoking last administering device lacks impact | [0650](../spec/spec-0650-revocation-impact.md) | Fixed | Server impact test plus headless UI test; emergency revocation remains possible and signed remote DELETE bodies now transmit |
 | R19-10 module/domain boundaries and legacy E2EE model | [0651](../spec/spec-0651-e2ee-architecture.md) | Decided | ADR-030 fixes the E2EE model and retirement; crate extraction follows specs 0655–0659 |
 | R19 recovery / device-loss policy gap | [0652](../spec/spec-0652-recovery-policy.md) | Fixed (policy) | Per-incident matrix in `docs/security/e2ee.md`; production gate remains blocked on independent review/drills |
+| R19 duplicate encrypted page model/write paths | [0653](../spec/spec-0653-consolidate-encrypted-pages.md) | Fixed | Single revisioned snapshot writer serves both private and MLS pages |

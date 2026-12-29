@@ -1330,3 +1330,6 @@ versions from the same read transaction.
 
 
 - Spec 652 (R19 recovery risk). Document the per-incident E2EE recovery and device-loss matrix and keep production approval gated on independent review and drills.
+
+
+- Spec 653 (R19 page model). Route private and MLS encrypted page snapshot writes through one revisioned page-record path while preserving legacy bypass guards.

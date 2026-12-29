@@ -8,6 +8,7 @@ use super::super::usecases::{
     replace_workspace, set_share,
 };
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
+use super::encrypted_pages::write_encrypted_page;
 use crate::collab::MemberDraft;
 use crate::model::{
     E2eeModeInput, EncryptedAttachmentInput, EncryptedAttachmentRecord, EncryptedE2eePage,
@@ -488,38 +489,21 @@ impl WorkspaceServer {
                             ));
                         }
                         let input: EncryptedE2eePageInput = body(request)?;
-                        input
-                            .blob
-                            .validate_structure()
-                            .map_err(|error| HandlerError::validation(error.to_string()))?;
                         let current_revision = self
                             .collab
                             .e2ee_pages
                             .get(page_id)
                             .map(|page| page.revision)
                             .unwrap_or(0);
-                        if let Some(expected) = input.expected_revision
-                            && expected != current_revision
-                        {
-                            return Err(HandlerError::new(
-                                409,
-                                crate::server::contract::CODE_CONFLICT,
-                                format!(
-                                    "expected encrypted page revision {expected}, current is {current_revision}"
-                                ),
-                            ));
-                        }
-                        let record = EncryptedE2eePage {
-                            page_id: page_id.to_string(),
-                            blob: input.blob,
-                            revision: current_revision.saturating_add(1),
-                            updated_at: now_iso(),
-                            updated_by: connection.member_id.clone(),
-                        };
+                        let expected_revision = input.expected_revision.unwrap_or(current_revision);
                         let mut candidate = self.collab.clone();
-                        candidate
-                            .e2ee_pages
-                            .insert(page_id.to_string(), record.clone());
+                        let record = write_encrypted_page(
+                            &mut candidate,
+                            connection,
+                            page_id,
+                            expected_revision,
+                            &input.blob,
+                        )?;
                         let event = self.access_changed_event("encrypted page updated");
                         self.commit_collab_candidate(candidate, event)
                             .map_err(|error| HandlerError::internal(error.to_string()))?;
