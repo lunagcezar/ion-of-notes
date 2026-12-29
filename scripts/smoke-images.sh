@@ -8,3 +8,8 @@ id=$(docker run -d "$tag")
 trap 'docker rm -fv "$id" >/dev/null' EXIT
 docker exec "$id" curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8787/health
 docker exec "$id" curl -fsS http://127.0.0.1:8787/ready
+volume=$(docker volume create)
+trap 'docker rm -fv "$id" >/dev/null; docker volume rm "$volume" >/dev/null' EXIT
+for image in "$tag" "$tag:backup"; do
+    docker run --rm --read-only -v "$volume:/data-lock" --entrypoint sh "$image" -ec 'test "$(id -u)" = 10001 && echo ready >>/data-lock/backup.lock'
+done

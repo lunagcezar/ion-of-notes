@@ -158,6 +158,8 @@ writable `/data` mount.
    ssh-keyscan -H backup.example.com > secrets/known_hosts
    ```
 
+   Initialize a **new** repository once with `restic init` using the selected RESTIC_REPOSITORY and RESTIC_PASSWORD_FILE. For an existing repository verify access with `restic snapshots`. Give UID 10001 access to the staging directory and secret files. New lock volumes inherit ownership from both images. Check existing volume ownership before upgrading.
+
 2. Set `ION_OF_NOTES_RESTIC_REPOSITORY` (for example
    `sftp:backup@backup.example.com:/srv/restic/ion`) and optionally
    `ION_OF_NOTES_BACKUP_INTERVAL_SECS` (default `21600`, every 6 hours), then

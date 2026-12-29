@@ -737,6 +737,7 @@ Where the code goes and why.
 | [623](spec-623-resume-encryption.md) | Resume interrupted desktop setup from private credentials | targeted tests passed |
 | [624](spec-624-legacy-enrollment.md) | Migrate only eligible legacy first-device records on snapshot load | targeted tests passed |
 | [625](spec-625-pending-code-cleanup.md) | Reconcile local verification codes when challenges are replaced or retired | targeted tests passed |
+| [626](spec-626-restore-smoke.md) | Initialize disposable Restic repositories and prepare container lock volumes | targeted tests passed |
 
 ## 5. Rules
 

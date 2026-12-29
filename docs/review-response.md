@@ -601,3 +601,5 @@ items keep their residual limitations visible.
 - R18-09 — [Spec 624](../spec/spec-624-legacy-enrollment.md). Migrate only eligible legacy first-device records on snapshot load. See verification limits in the spec.
 
 - R18-10 — [Spec 625](../spec/spec-625-pending-code-cleanup.md). Reconcile local verification codes when challenges are replaced or retired. See verification limits in the spec.
+
+- R18-12, R18-13 — [Spec 626](../spec/spec-626-restore-smoke.md). Initialize disposable Restic repositories and prepare container lock volumes. See verification limits in the spec.

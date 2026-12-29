@@ -13,6 +13,12 @@ fn script() -> PathBuf {
 
 #[test]
 fn backup_image_and_profile_document_external_restic_job() {
+    assert_eq!(
+        include_str!("../Dockerfile")
+            .matches("chown ion:ion /data-lock")
+            .count(),
+        2
+    );
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let script = fs::read_to_string(root.join("scripts/backup-restic.sh")).unwrap();
     for required in [
@@ -360,6 +366,15 @@ fn restic_job_round_trips_with_a_real_repository_when_enabled() {
     let password = root.join("restic-password");
     fs::write(&password, b"real-restic-smoke-password").unwrap();
     make_private(&password);
+    assert!(
+        Command::new("restic")
+            .arg("init")
+            .env("RESTIC_REPOSITORY", &repository)
+            .env("RESTIC_PASSWORD_FILE", &password)
+            .status()
+            .unwrap()
+            .success()
+    );
     let staging = root.join("staging");
     let output = Command::new("bash")
         .arg(script())
@@ -404,6 +419,21 @@ fn restic_job_round_trips_with_a_real_repository_when_enabled() {
             })),
         "real restic snapshot missing: {parsed}"
     );
+    let drill = Command::new(env!("CARGO_BIN_EXE_ion-of-notes-server"))
+        .arg("--verify-restic-backup")
+        .env("RESTIC_REPOSITORY", &repository)
+        .env("RESTIC_PASSWORD_FILE", &password)
+        .env("ION_OF_NOTES_RESTORE_DRILL_TMP", &root)
+        .output()
+        .unwrap();
+    assert!(
+        drill.status.success(),
+        "{}",
+        String::from_utf8_lossy(&drill.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&drill.stdout).unwrap();
+    assert_eq!(report["workspace_revision"], 7);
+    assert_eq!(report["snapshot_id"], parsed[0]["id"]);
     let _ = fs::remove_dir_all(root);
 }
 

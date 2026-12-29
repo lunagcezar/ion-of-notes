@@ -32,6 +32,7 @@ RUN mkdir -p /data /tmp && chown ion:ion /data /tmp
 ENV ION_OF_NOTES_DATA_DIR=/data \
     ION_OF_NOTES_BACKUP_STAGING=/tmp/ion-notes-backup \
     XDG_CACHE_HOME=/tmp/restic-cache
+RUN mkdir -p /data-lock && chown ion:ion /data-lock
 USER ion
 VOLUME ["/data"]
 
@@ -55,6 +56,7 @@ COPY LICENSE /usr/share/licenses/ion-of-notes/LICENSE
 RUN mkdir -p /data && chown ion:ion /data
 # Keep SQLite, uploads, remembered-session metadata and staging on the volume.
 ENV ION_OF_NOTES_DATA_DIR=/data
+RUN mkdir -p /data-lock && chown ion:ion /data-lock
 USER ion
 
 EXPOSE 8787

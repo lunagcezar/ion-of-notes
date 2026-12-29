@@ -1251,3 +1251,5 @@ versions from the same read transaction.
 - Spec 624 (R18-09). Migrate only eligible legacy first-device records on snapshot load.
 
 - Spec 625 (R18-10). Reconcile local verification codes when challenges are replaced or retired.
+
+- Spec 626 (R18-12, R18-13). Initialize disposable Restic repositories and prepare container lock volumes.
