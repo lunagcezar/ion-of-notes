@@ -1,12 +1,3 @@
-//! Capability required by each v2 method and path.
-//!
-//! The policy table in `policy.rs` is the single source of truth; this module
-//! keeps the historical `route_capability` facade.
+//! Facade re-exporting the server contract from `ion-server` (spec 0659).
 
-pub use super::policy::{BlockLimit, MatchKind, RoutePolicy, route_capability, route_policy};
-
-/// The declarative v2 route policy table, used by OpenAPI generation and
-/// conformance tests.
-pub fn route_policies() -> &'static [RoutePolicy] {
-    super::policy::ROUTES
-}
+pub use ion_server::capabilities::*;

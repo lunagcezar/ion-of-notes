@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0659. Extract declarative server route policy, capabilities and OpenAPI generation into the `ion-server` crate behind root facades.
+
 - Spec 0658. Consolidate persistence port traits and cluster snapshot DTOs in `store/ports.rs` and record the `ion-storage` evaluation (ADR-031).
 
 - Spec 0657. Extract the typed core client and request-based resource modules into the `ion-client` crate behind the root client facade.

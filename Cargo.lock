@@ -3125,6 +3125,7 @@ dependencies = [
  "ion-contract",
  "ion-e2ee",
  "ion-model",
+ "ion-server",
  "jiff",
  "keyring",
  "lopdf",
@@ -3160,6 +3161,14 @@ dependencies = [
  "zenavif",
  "zenpixels-convert",
  "zip",
+]
+
+[[package]]
+name = "ion-server"
+version = "0.1.0"
+dependencies = [
+ "ion-contract",
+ "serde_json",
 ]
 
 [[package]]

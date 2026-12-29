@@ -225,6 +225,50 @@ fn persistence_ports_are_consolidated_and_profile_free() {
 }
 
 #[test]
+fn server_contracts_are_in_the_ion_server_crate() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    assert!(manifest.contains("crates/ion-server"));
+    assert!(manifest.contains("ion-server = { path = \"crates/ion-server\" }"));
+    let server_manifest =
+        std::fs::read_to_string(root.join("crates/ion-server/Cargo.toml")).unwrap();
+    assert!(server_manifest.contains("ion-contract"));
+    for forbidden in [
+        "eframe",
+        "egui",
+        "axum",
+        "tokio",
+        "rusqlite",
+        "postgres",
+        "ureq",
+        "tracing",
+        "ion-of-notes",
+    ] {
+        assert!(
+            !server_manifest.contains(forbidden),
+            "ion-server contracts must stay independent of {forbidden}"
+        );
+    }
+    check_sources(&root.join("crates/ion-server/src"), &|path, source| {
+        for forbidden in [
+            "crate::server",
+            "crate::ui",
+            "crate::store",
+            "crate::client",
+            "egui::",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "{} references {forbidden}",
+                path.display()
+            );
+        }
+    });
+    let policy = std::fs::read_to_string(root.join("src/server/routes/policy.rs")).unwrap();
+    assert!(policy.contains("ion_server::policy"));
+}
+
+#[test]
 fn domain_and_store_keep_desktop_dependencies_out() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for (layer, forbidden) in [

@@ -662,3 +662,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19-10 crypto conflation in ion-model | [0656](../spec/spec-0656-extract-ion-e2ee.md) | Fixed | `ion-e2ee` crate owns identities/envelopes/MLS; ion-model has no crypto deps |
 | R19-10 client extraction / coupling | [0657](../spec/spec-0657-extract-ion-client.md) | Fixed | `ion-client` owns typed core/request modules; root facade keeps extensions |
 | R19-10 persistence ports / ion-storage evaluation | [0658](../spec/spec-0658-persistence-ports.md) | Evaluated | Ports consolidated in `src/store/ports.rs`; ADR-031 defers crate extraction with criteria |
+| R19-10 server extraction | [0659](../spec/spec-0659-extract-ion-server.md) | Partial/fixed contract slice | `ion-server` owns route policy/capabilities/OpenAPI; full state extraction deferred with criteria |

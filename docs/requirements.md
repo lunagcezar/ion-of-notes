@@ -1348,3 +1348,6 @@ versions from the same read transaction.
 
 
 - Spec 658 (R19 modularization). Consolidate persistence ports into `store/ports.rs` and evaluate `ion-storage` extraction in ADR-031.
+
+
+- Spec 659 (R19 modularization). Extract route policy, capabilities and OpenAPI contracts into `ion-server`; keep root server facades stable.

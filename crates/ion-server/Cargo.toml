@@ -1,0 +1,10 @@
+[package]
+name = "ion-server"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+ion-contract = { path = "../ion-contract" }
+serde_json = "1"
