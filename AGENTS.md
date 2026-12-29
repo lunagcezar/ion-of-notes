@@ -329,6 +329,7 @@ src/
     bundled.rs   bundled dictionary metadata
     preferences.rs   dictionary preferences persistence
   store/
+    ports.rs   persistence port traits and cluster snapshot DTOs
     sqlite/
       verification.rs   SQLite schema/integrity verification
     pool.rs   pooled connection helpers

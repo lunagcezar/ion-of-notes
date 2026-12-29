@@ -192,6 +192,39 @@ fn typed_core_client_is_a_separate_ion_client_crate() {
 }
 
 #[test]
+fn persistence_ports_are_consolidated_and_profile_free() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let ports = std::fs::read_to_string(root.join("src/store/ports.rs")).unwrap();
+    for required in [
+        "pub trait WorkspaceStore",
+        "pub trait CollabStore",
+        "pub trait SnapshotStore",
+        "pub trait ClusterDocumentStore",
+        "pub trait RateLimitStore",
+    ] {
+        assert!(ports.contains(required), "ports.rs must declare {required}");
+    }
+    for forbidden in [
+        "egui::",
+        "eframe::",
+        "crate::ui",
+        "crate::server",
+        "rusqlite",
+        "postgres",
+    ] {
+        assert!(
+            !ports.contains(forbidden),
+            "ports.rs must stay adapter-free: {forbidden}"
+        );
+    }
+    let store = std::fs::read_to_string(root.join("src/store.rs")).unwrap();
+    assert!(store.contains("pub use ports::*;"));
+    assert!(
+        std::fs::read_to_string(root.join("docs/adr/adr-031-storage-ports-evaluation.md")).is_ok()
+    );
+}
+
+#[test]
 fn domain_and_store_keep_desktop_dependencies_out() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for (layer, forbidden) in [

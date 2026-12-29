@@ -1345,3 +1345,6 @@ versions from the same read transaction.
 
 
 - Spec 657 (R19 modularization). Extract the typed core client and request-based calls into `ion-client`; keep root domain extensions behind the same `Client` facade.
+
+
+- Spec 658 (R19 modularization). Consolidate persistence ports into `store/ports.rs` and evaluate `ion-storage` extraction in ADR-031.
