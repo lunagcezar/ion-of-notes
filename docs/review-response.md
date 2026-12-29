@@ -7,7 +7,7 @@ single place to check whether a finding was fixed, mitigated or planned.
 See [current open findings](#current-open-findings) for the current status. Earlier dated assessments below describe their original checkouts and remain historical evidence.
 
 ## Current open findings
-See the [R18 evidence and remaining release requirements](review-response.md#r18-verification-and-release-decision) for specs 617–636. Encrypted desktop editing and MLS sharing remain unavailable. Production approval is pending.
+See the [R18 evidence and remaining release requirements](review-response.md#r18-verification-and-release-decision) for specs 617–636. Desktop titles and text blocks can now be edited through the encrypted API. See [spec 0638](../spec/spec-0638-encrypted-desktop-editor.md). MLS sharing and production approval remain pending.
 
 
 Stable entry point for agents and operators (spec 520). The seventeenth deep
@@ -596,7 +596,7 @@ The [spec catalog](../spec/README.md) links each numbered regression, its initia
 
 | Finding | Specs | Local outcome and limits |
 | --- | --- | --- |
-| R18-01 | [0617](../spec/spec-0617-encrypted-write-boundary.md), [0634](../spec/spec-0634-desktop-recovery-drill.md) | Encrypted mode rejects conventional editor writes, replacement and import. The graphical editor cannot yet edit encrypted pages. Inspect older stores separately for previously saved plaintext. |
+| R18-01 | [0617](../spec/spec-0617-encrypted-write-boundary.md), [0634](../spec/spec-0634-desktop-recovery-drill.md) | Encrypted mode rejects conventional editor writes, replacement and import. The R18 drill exercised typed calls. The graphical text editor followed in [spec 0638](../spec/spec-0638-encrypted-desktop-editor.md). Inspect older stores separately for previously saved plaintext. |
 | R18-02 | [0618](../spec/spec-0618-catalog-encryption.md) | SQLite catalog transitions retain workspace-specific records across switches. Recovery of previously overwritten records requires an older intact backup. |
 | R18-03 | [0619](../spec/spec-0619-default-server-image.md), [0635](../spec/spec-0635-deployment-rehearsal.md) | Default image starts the server. Backup builds use their own target. |
 | R18-04 | [0620](../spec/spec-0620-stable-retention.md) | Stable host and tags group changing staging paths for retention. Check historical snapshot groupings before pruning. |

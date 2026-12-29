@@ -48,3 +48,16 @@ tests, recovery drills and independent review criteria pass.
   client-side features and key lifecycle UX.
 - Metadata leakage, lost-key risk and reduced browser trust are documented
   limits, not hidden guarantees.
+
+## Shipped integration status
+
+[Spec 0638](../../spec/spec-0638-encrypted-desktop-editor.md) edits encrypted
+page snapshots with the workspace-derived keys used by existing records.
+OpenMLS group operations and API page permissions are available as building
+blocks. Desktop sharing remains disabled pending end-to-end coordination.
+
+Enabling sharing requires a durable device group state, verified KeyPackage
+and Welcome delivery, and atomic publication of permission changes with the
+corresponding MLS epoch and encrypted content revision. The integration must
+also cover migration of existing snapshots, revocation across devices and
+recovery after an interrupted publication.

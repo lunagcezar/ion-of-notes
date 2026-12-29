@@ -36,6 +36,12 @@ and retains pending changes when a client write fails.
 See [Persistence integrity](security/persistence-integrity.md) for the guarantees
 and [Review response](review-response.md) for the verification record.
 
+The encrypted desktop editor keeps decrypted pages in a session-owned
+projection separate from the conventional workspace. Text edits use the typed
+encrypted page API with optimistic revisions. Remote jobs return save
+acknowledgments to the same editor that submitted the draft. See
+[encrypted desktop editing](security/e2ee.md#edit-encrypted-pages-on-desktop).
+
 ## 2. Layers and dependency direction
 
 ```mermaid

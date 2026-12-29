@@ -227,6 +227,7 @@ impl IonOfNotesApp {
         }) {
             let workspace_id = self.workspace.settings.id.clone();
             let _ = crate::e2ee::lock_e2ee_workspace(self.e2ee_store.as_ref(), &workspace_id);
+            self.e2ee.editor = Default::default();
             self.e2ee.content_key = None;
             self.e2ee.recovery_key = None;
             self.e2ee.device_public_key = None;
@@ -296,9 +297,19 @@ impl IonOfNotesApp {
             }
             Command::UnlockE2eeWithDevice => self.run_encryption(Operation::Device),
             Command::LockE2ee => {
+                if self.e2ee.editor.dirty() {
+                    self.save_encrypted_editor(ctx, true);
+                    if self.e2ee.editor.dirty() {
+                        self.e2ee.error = Some(i18n::ui_text(
+                            "Finish saving the encrypted page before locking.",
+                        ));
+                        return;
+                    }
+                }
                 let workspace_id = self.workspace.settings.id.clone();
                 match crate::e2ee::lock_e2ee_workspace(self.e2ee_store.as_ref(), &workspace_id) {
                     Ok(()) => {
+                        self.e2ee.editor = Default::default();
                         self.e2ee.content_key = None;
                         self.e2ee.recovery_key = None;
                         self.e2ee.device_public_key = None;

@@ -6969,3 +6969,87 @@ fn e2ee_sharing_counts_only_verified_devices() {
     );
     preview_text(&render(vec![]), "Trusted devices: 1");
 }
+
+#[test]
+fn encrypted_desktop_editor_saves_text_to_sqlite_and_hides_it_when_locked() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::initialize_e2ee_workspace;
+    use ion_of_notes::model::{decrypt_page_content, derive_page_key};
+    use ion_of_notes::store::{SqliteStore, WorkspaceStore};
+
+    let directory = common::temp_dir("e2ee-desktop-editor");
+    let database = directory.join("workspace.sqlite3");
+    let store = SqliteStore::open(&database).unwrap();
+    let mut workspace = Workspace::default();
+    workspace.settings.id = "e2ee-desktop-editor".into();
+    workspace.settings.onboarding_completed = true;
+    let credentials: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    let mut client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::with_stores(
+        workspace,
+        Default::default(),
+        store.clone(),
+        store.clone(),
+    ))));
+    let setup = initialize_e2ee_workspace(
+        &mut client,
+        "e2ee-desktop-editor",
+        "m-owner",
+        credentials.as_ref(),
+    )
+    .unwrap();
+    let workspace = client.workspace().unwrap();
+    let (_, mut render, app) =
+        desktop_test_frame(workspace, egui::vec2(1320.0, 930.0), None, client, true);
+    app.borrow_mut().set_e2ee_credential_store(credentials);
+    render(vec![]);
+    let screen = render(vec![]);
+    let draft = click_preview(&mut render, preview_text(&screen, "New encrypted page"));
+    click_preview(&mut render, preview_text(&draft, "Encrypted page title"));
+    render(vec![egui::Event::Text("Private graphical title".into())]);
+    let screen = render(vec![]);
+    click_preview(&mut render, preview_text(&screen, "Encrypted block text"));
+    render(vec![egui::Event::Text("Private graphical body".into())]);
+    let screen = render(vec![]);
+    click_preview(&mut render, preview_text(&screen, "Save encrypted page"));
+
+    let reopened = SqliteStore::open(&database).unwrap();
+    assert!(reopened.load().unwrap().unwrap().pages.is_empty());
+    let collab = reopened.load_collab().unwrap().unwrap();
+    assert_eq!(collab.e2ee_pages.len(), 1);
+    let page = collab.e2ee_pages.values().next().unwrap();
+    let key = derive_page_key(&setup.content_key, "e2ee-desktop-editor", &page.page_id).unwrap();
+    let decrypted =
+        decrypt_page_content(&page.blob, &key, "e2ee-desktop-editor", &page.page_id).unwrap();
+    assert_eq!(decrypted.title, "Private graphical title");
+    assert_eq!(decrypted.blocks[0].text, "Private graphical body");
+    for entry in std::fs::read_dir(&directory).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        for secret in ["Private graphical title", "Private graphical body"] {
+            assert!(
+                !bytes
+                    .windows(secret.len())
+                    .any(|window| window == secret.as_bytes())
+            );
+        }
+    }
+
+    app.borrow_mut().open_encryption_settings();
+    render(vec![]);
+    let screen = render(vec![]);
+    let locked = click_preview(&mut render, preview_text(&screen, "Lock workspace"));
+    preview_text(&locked, "Workspace locked.");
+    for secret in ["Private graphical title", "Private graphical body"] {
+        assert!(
+            locked
+                .shapes
+                .iter()
+                .all(|shape| text_shape(std::iter::once(&shape.shape), secret).is_none())
+        );
+    }
+    drop(render);
+    drop(app);
+    drop(reopened);
+    drop(store);
+    std::fs::remove_dir_all(directory).unwrap();
+}

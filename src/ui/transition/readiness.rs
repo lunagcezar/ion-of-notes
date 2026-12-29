@@ -15,10 +15,30 @@ impl IonOfNotesApp {
         self.shutdown.pending_departure_reason()
     }
 
-    pub(super) fn departure_readiness(&mut self, now: f64, deadline: f64) -> DepartureReadiness {
+    pub(super) fn departure_readiness(
+        &mut self,
+        ctx: &egui::Context,
+        now: f64,
+        deadline: f64,
+    ) -> DepartureReadiness {
         self.session.catalog_mut().poll_publication();
         if self.server.account_operations.is_pending() {
             return DepartureReadiness::Pending(DeparturePendingReason::AccountOperation);
+        }
+        if self.e2ee.editor.dirty() {
+            if now >= deadline {
+                return DepartureReadiness::Failed(ui_text("Saving did not finish in time."));
+            }
+            if let Some(error) = self.e2ee.editor.error() {
+                return DepartureReadiness::Failed(error);
+            }
+            self.save_encrypted_editor(ctx, true);
+            if self.e2ee.editor.pending_write() {
+                return DepartureReadiness::Pending(DeparturePendingReason::RemoteCommit);
+            }
+            if self.e2ee.editor.dirty() {
+                return DepartureReadiness::Pending(DeparturePendingReason::LocalEdits);
+            }
         }
         if matches!(self.storage_mode, DesktopStorageMode::Temporary { .. }) {
             return DepartureReadiness::Ready;

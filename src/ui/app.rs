@@ -1287,6 +1287,7 @@ impl eframe::App for IonOfNotesApp {
                 ctx.request_repaint_after(std::time::Duration::from_millis(30));
             }
         }
+        self.poll_encrypted_editor(&ctx);
         if self.handle_shutdown(ui) {
             super::render::resize_window_from_edges(&ctx);
             return;
@@ -1349,7 +1350,9 @@ impl eframe::App for IonOfNotesApp {
         }
         if self.workspace_is_encrypted()
             && self.session.available().is_some()
-            && (self.sharing.open || (self.settings.open && self.settings.page == "Encryption"))
+            && (self.e2ee.unlocked()
+                || self.sharing.open
+                || (self.settings.open && self.settings.page == "Encryption"))
         {
             if now >= self.e2ee.next_refresh {
                 self.e2ee.next_refresh = now + 2.;
@@ -1575,6 +1578,13 @@ impl eframe::App for IonOfNotesApp {
             app_bar_left,
         );
 
+        let encrypted = self.workspace_is_encrypted();
+        let unlocked = self.e2ee.unlocked();
+        let verified = self.encrypted_pages_verified();
+        if encrypted {
+            self.refresh_encrypted_pages(false);
+        }
+        let mut encrypted_intent = super::e2ee::editor::Intent::None;
         let mut recovery_action = None;
         let content_view = super::render::ContentView::from(&view);
         let workspace_mut = &mut self.workspace;
@@ -1608,8 +1618,24 @@ impl eframe::App for IonOfNotesApp {
                     &self.storage_mode,
                     self.recovery_message.as_deref(),
                 );
-                render_content(ui, workspace_mut, &content_view, &palette, &mut commands);
+                if encrypted {
+                    encrypted_intent =
+                        self.e2ee
+                            .editor
+                            .render(ui, unlocked, verified, &mut commands);
+                } else {
+                    render_content(ui, workspace_mut, &content_view, &palette, &mut commands);
+                }
             });
+
+        if encrypted {
+            use super::e2ee::editor::Intent;
+            if matches!(encrypted_intent, Intent::Refresh) {
+                self.refresh_encrypted_pages(true);
+                ctx.request_repaint();
+            }
+            self.save_encrypted_editor(&ctx, matches!(encrypted_intent, Intent::Save));
+        }
 
         // A block drag ends on pointer release anywhere, not only over the
         // six-dot handle. Releasing outside a block cancels the move.

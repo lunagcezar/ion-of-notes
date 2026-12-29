@@ -75,7 +75,7 @@ impl IonOfNotesApp {
             let now = ctx.input(|input| input.time);
             self.poll_account_job();
             self.poll_remote(now);
-            self.advance_shutdown(now);
+            self.advance_shutdown(&ctx, now);
         }
         match self.shutdown.phase() {
             Some(Phase::Ready) => {
@@ -200,7 +200,7 @@ impl IonOfNotesApp {
         true
     }
 
-    fn advance_shutdown(&mut self, now: f64) {
+    fn advance_shutdown(&mut self, ctx: &egui::Context, now: f64) {
         if matches!(self.shutdown.phase(), Some(Phase::Starting)) {
             self.shutdown
                 .set_phase(Phase::Saving(now + SAVE_DEADLINE.as_secs_f64()));
@@ -208,7 +208,7 @@ impl IonOfNotesApp {
         let (readiness, deadline) = match self.shutdown.phase() {
             Some(Phase::Saving(deadline)) => {
                 let deadline = *deadline;
-                (self.departure_readiness(now, deadline), deadline)
+                (self.departure_readiness(ctx, now, deadline), deadline)
             }
             Some(Phase::WaitingForLocal { deadline, .. }) => {
                 let deadline = *deadline;

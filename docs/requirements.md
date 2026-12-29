@@ -707,6 +707,12 @@ capabilities) is implemented; the rest are planned.
   `trusted_at`/`trusted_by`; untrusted, revoked, tampered or unknown challenges
   fail closed (implemented in `spec-616`).
 
+- FR-189: The unlocked desktop E2EE workspace supports selecting and creating
+  pages, editing titles and plain text blocks, and saving encrypted page
+  snapshots with an expected revision. Drafts stay in the client editor.
+  Remote saves run in the background, departure waits for acknowledgment and
+  a conflict preserves the draft (implemented in [spec 0638](../spec/spec-0638-encrypted-desktop-editor.md)).
+
 ### Desktop startup, input and native integration (specs 567–571)
 
 - Linux profiles use the XDG configuration and data directories. Windows

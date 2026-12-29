@@ -716,7 +716,9 @@ eframe, JSON files or sockets.
 
 ## Documentation
 
-Architecture decisions and topic guides are listed in the [documentation index](docs/index.md). Numbered specifications use [four-digit filenames](spec/README.md).
+Architecture decisions and topic guides are listed in the
+[documentation index](docs/index.md). Numbered specifications use
+[four-digit filenames](spec/README.md).
 
 | Read                                                             | Why                                                      |
 | ---------------------------------------------------------------- | -------------------------------------------------------- |
@@ -763,6 +765,9 @@ Architecture decisions and topic guides are listed in the [documentation index](
 - CRDT covers page title, block text, block structure, page properties and
   database row registers. Other resources (files, comments, views and webhook
   metadata) remain REST-owned.
+- Experimental encrypted desktop workspaces support editing page titles and
+  text blocks. MLS sharing and production approval are pending. See
+  [encrypted desktop editing](docs/security/e2ee.md#edit-encrypted-pages-on-desktop).
 - The optional E2EE vault (`/api/v2/e2ee/vault`, spec 596) stores opaque
   client-encrypted workspace/page snapshots without receiving the passphrase;
   it does not transparently encrypt the collaborative plaintext workspace,

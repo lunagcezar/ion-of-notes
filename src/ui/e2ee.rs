@@ -1,5 +1,7 @@
 //! Desktop E2EE workspace lock and recovery state (specs 605-611 UI wiring).
 
+pub(super) mod editor;
+
 use std::sync::Arc;
 
 use crate::credential_store::CredentialStore;
@@ -11,6 +13,7 @@ use super::view::E2eeVerificationView;
 /// Session state for the active workspace's client-side encryption keys.
 pub(super) struct E2eeState {
     pub(super) pending: Option<Pending>,
+    pub(super) editor: editor::Editor,
     pub(super) content_key: Option<String>,
     pub(super) recovery_key: Option<String>,
     pub(super) device_id: Option<String>,
@@ -37,6 +40,7 @@ impl Default for E2eeState {
             unlock_input: String::new(),
             next_refresh: 0.,
             pending: None,
+            editor: editor::Editor::default(),
             pairing_request: String::new(),
             pending_setup: false,
             recovery_unlock: false,

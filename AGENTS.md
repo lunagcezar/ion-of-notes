@@ -449,6 +449,10 @@ src/
     crdt.rs   client Yrs session and projection
     device_preferences.rs   device preferences load/save
     dialogs.rs   dialog facade
+    e2ee/
+      editor/
+        view.rs   encrypted page list and native text controls
+      editor.rs   isolated encrypted page drafts and revision-aware saves
     e2ee.rs   desktop E2EE lock, recovery, verification and device state
     edit_queue.rs   pure commit plan and typing debounce
     emoji_categories.rs   emoji category tables

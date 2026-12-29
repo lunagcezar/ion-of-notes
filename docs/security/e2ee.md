@@ -1,6 +1,8 @@
 # End-to-end encryption model and threat model
 
-The [R18 verification record](../review-response.md#r18-verification-and-release-decision) describes the experimental desktop implementation. Device setup, verification and recovery are available. Conventional editing, imports and sharing are disabled for encrypted workspaces. The encrypted APIs and MLS building blocks do not yet provide a transparent graphical editor or automatic sharing.
+The [R18 verification record](../review-response.md#r18-verification-and-release-decision) describes the experimental desktop implementation. Device setup, verification and recovery are available. Desktop users can create pages and edit titles and plain text blocks after
+unlocking. Encrypted workspaces keep conventional imports and sharing
+disabled. MLS sharing awaits the integration described in ADR-029.
 
 ## Target modes under ADR-029
 
@@ -155,6 +157,27 @@ and command/render architecture:
 The browser client still shows the reduced-trust notice; this UI is the
 desktop trusted-client path.
 
+## Edit encrypted pages on desktop
+
+Open an unlocked encrypted workspace, then select a page or choose **New
+encrypted page**. Edit its title and text blocks in the workspace. Edits save
+automatically after typing pauses. **Save encrypted page** sends the current
+draft immediately. **Refresh encrypted pages** fetches current saved pages
+when there is no pending edit.
+
+The editor decrypts existing page snapshots in memory. Each save uses the
+existing workspace-derived page key and expected page revision. The conventional
+workspace and its catalog never receive these drafts. A revision conflict
+shows the failure and leaves the draft in the editor for the user to recover.
+The lock action requires a pending draft to finish saving first. Confirmed
+device revocation drops the editor projection. Remote save acknowledgments participate in close
+and workspace-change handling.
+
+This editor covers titles and text blocks. Complex rich text and other block
+types retain their stored content. Media, databases, real-time co-editing and
+MLS-based sharing remain outside this editor's scope. See
+[spec 0638](../../spec/spec-0638-encrypted-desktop-editor.md).
+
 ## Security verification and release gate (spec 611)
 
 Local implementation evidence includes:
@@ -206,7 +229,7 @@ Setup stages the identity, content and recovery material in a private Credential
 
 The initiator tracks pending challenge IDs locally. Replacement and successful refresh reconcile removed challenges. Revocation retires pending challenges involving that device. Failed cleanup is retried at refresh.
 
-While Encryption or Share is visible the desktop refreshes devices and pending challenges every two seconds. The count is scoped to active trusted devices of the current workspace member.
+The desktop refreshes devices and pending challenges every two seconds while the workspace is unlocked or Encryption or Share is visible. The count is scoped to active trusted devices of the current workspace member.
 
 Remote desktop setup, unlock, verification and directory requests use detached jobs. Each active session owns its completion channel. A session reset abandons that channel, and results must match the selected workspace and account. Local in-process operations remain synchronous.
 
