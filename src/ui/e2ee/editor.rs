@@ -146,6 +146,8 @@ pub(in crate::ui) struct Editor {
     access_open: bool,
     recipient: Option<String>,
     access: Option<Access>,
+    conflict_compare: bool,
+    confirm_reload: bool,
 }
 
 impl Editor {
@@ -163,6 +165,37 @@ impl Editor {
 
     fn entry(&mut self) -> Option<&mut Entry> {
         self.pages.as_mut()?.get_mut(self.selected)
+    }
+
+    pub(in crate::ui) fn save_conflict_draft_as_new_page(&mut self, now: f64) {
+        let Some(entry) = self.entry() else {
+            return;
+        };
+        let mut copy = entry.page.clone();
+        copy.id = uuid::Uuid::new_v4().to_string();
+        entry.page = entry.remote.clone();
+        let Some(pages) = self.pages.as_mut() else {
+            return;
+        };
+        let index = pages.len();
+        pages.push(Entry::draft(copy));
+        self.selected = index;
+        self.dirty_since = Some(now);
+        self.edit_generation = self.edit_generation.wrapping_add(1);
+        self.error = None;
+        self.conflict_compare = false;
+        self.confirm_reload = false;
+    }
+
+    pub(in crate::ui) fn reload_conflict_remote_version(&mut self) {
+        let Some(entry) = self.entry() else {
+            return;
+        };
+        entry.page = entry.remote.clone();
+        self.error = None;
+        self.dirty_since = None;
+        self.conflict_compare = false;
+        self.confirm_reload = false;
     }
 }
 
@@ -226,6 +259,26 @@ impl IonOfNotesApp {
             return;
         }
         self.e2ee.editor.next_refresh = now + SHARED_REFRESH;
+        self.start_catalog_job(shared, key);
+    }
+
+    fn refresh_encrypted_pages_after_conflict(&mut self) {
+        let shared = self.e2ee.device_id.is_some()
+            && self.e2ee.device_trusted
+            && (self.e2ee.shared_access || self.e2ee.unlocked());
+        let key = self.e2ee.content_key.clone();
+        if self.e2ee.editor.job.is_some()
+            || !self.e2ee.editor.dirty()
+            || !matches!(self.e2ee.editor.error, Some(Failure::Conflict))
+            || !self.encrypted_pages_verified()
+            || (!shared && key.is_none())
+        {
+            return;
+        }
+        self.start_catalog_job(shared, key);
+    }
+
+    fn start_catalog_job(&mut self, shared: bool, key: Option<String>) {
         let input = SessionInputs::new(self);
         let generation = self.e2ee.editor.edit_generation;
         self.run_editor_job(false, generation, move |client| {
@@ -383,6 +436,7 @@ impl IonOfNotesApp {
     fn complete_editor_job(&mut self, result: Result<Outcome, Failure>, generation: u64) {
         let editor = &mut self.e2ee.editor;
         editor.job = None;
+        let mut request_conflict_refresh = false;
         match result {
             Ok(Outcome::Loaded {
                 pages,
@@ -396,7 +450,7 @@ impl IonOfNotesApp {
                     .and_then(|pages| pages.get(editor.selected))
                     .map(|entry| entry.page.id.clone());
                 let previous = editor.pages.take().unwrap_or_default();
-                let edited = editor.edit_generation != generation;
+                let _edited = editor.edit_generation != generation;
                 let mut merged = Vec::with_capacity(pages.len() + previous.len());
                 let mut conflict = false;
                 let mut loaded_ids = std::collections::BTreeSet::new();
@@ -405,7 +459,7 @@ impl IonOfNotesApp {
                     let kept = previous
                         .iter()
                         .find(|entry| entry.page.id == loaded.page.id)
-                        .filter(|entry| entry.has_draft() && edited)
+                        .filter(|entry| entry.has_draft())
                         .cloned();
                     if let Some(mut entry) = kept {
                         let remote_changed =
@@ -477,7 +531,15 @@ impl IonOfNotesApp {
                     Err(error) => editor.error = Some(error),
                 }
             }
-            Err(error) => editor.error = Some(error),
+            Err(error) => {
+                if matches!(error, Failure::Conflict) {
+                    request_conflict_refresh = true;
+                }
+                editor.error = Some(error);
+            }
+        }
+        if request_conflict_refresh {
+            self.refresh_encrypted_pages_after_conflict();
         }
     }
 

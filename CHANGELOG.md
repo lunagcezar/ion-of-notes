@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0648. Resolve encrypted editor conflicts by comparing local/remote versions, saving the draft as a new encrypted page or reloading remote after confirmation.
+
 - Spec 0647. Replay confirmed MLS saves idempotently with bounded receipts and reconcile a lost desktop save acknowledgement using the same signed request.
 
 - Spec 0646. Isolate per-page MLS refresh failures, roll back only the failed page and keep valid catalog pages and durable device progress.

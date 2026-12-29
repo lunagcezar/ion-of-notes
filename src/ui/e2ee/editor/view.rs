@@ -120,9 +120,69 @@ impl Editor {
                     {
                         intent = Intent::Permission(change);
                     }
-                    ui.separator();
                     let conflicted = matches!(self.error, Some(Failure::Conflict));
                     let now = ui.input(|input| input.time);
+                    if !conflicted {
+                        self.conflict_compare = false;
+                        self.confirm_reload = false;
+                    }
+                    if conflicted && self.entry().is_some() {
+                        ui.heading(ui_text("Resolve encrypted page conflict"));
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button(ui_text("Compare versions")).clicked() {
+                                self.conflict_compare = !self.conflict_compare;
+                            }
+                            if ui
+                                .add_enabled(
+                                    unlocked && self.job.is_none(),
+                                    egui::Button::new(ui_text("Save draft as new page")),
+                                )
+                                .clicked()
+                            {
+                                self.save_conflict_draft_as_new_page(now);
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.job.is_none() && !self.confirm_reload,
+                                    egui::Button::new(ui_text("Reload remote version")),
+                                )
+                                .clicked()
+                            {
+                                self.confirm_reload = true;
+                            }
+                        });
+                        if self.confirm_reload {
+                            ui.label(ui_text(
+                                "Discard local changes and load the remote version?",
+                            ));
+                            ui.horizontal_wrapped(|ui| {
+                                if ui
+                                    .add_enabled(
+                                        self.job.is_none(),
+                                        egui::Button::new(ui_text("Confirm reload remote version")),
+                                    )
+                                    .clicked()
+                                {
+                                    self.reload_conflict_remote_version();
+                                }
+                                if ui.button(ui_text("Cancel")).clicked() {
+                                    self.confirm_reload = false;
+                                }
+                            });
+                        }
+                        if self.conflict_compare
+                            && let Some(entry) = self
+                                .pages
+                                .as_ref()
+                                .and_then(|pages| pages.get(self.selected))
+                        {
+                            ui.label(ui_text("Local draft"));
+                            render_page_preview(ui, &entry.page);
+                            ui.label(ui_text("Remote version"));
+                            render_page_preview(ui, &entry.remote);
+                        }
+                    }
+                    ui.separator();
                     if let Some(entry) = self.entry() {
                         let page = &mut entry.page;
                         let editable = entry.access.can_write() && !page.locked && !page.trashed;
@@ -259,6 +319,21 @@ pub(in crate::ui) enum Intent {
     Permission(PermissionChange),
     Refresh,
     Save,
+}
+
+fn render_page_preview(ui: &mut egui::Ui, page: &Page) {
+    let title = if page.title.trim().is_empty() {
+        crate::i18n::t("untitled")
+    } else {
+        page.title.clone()
+    };
+    ui.label(title);
+    for block in &page.blocks {
+        let text = block.plain_text();
+        if !text.trim().is_empty() {
+            ui.label(text);
+        }
+    }
 }
 
 fn render_page(ui: &mut egui::Ui, page: &mut Page) -> bool {

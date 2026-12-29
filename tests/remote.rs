@@ -1070,6 +1070,84 @@ fn render_remote_frame<'a>(
 }
 
 #[cfg(feature = "desktop")]
+type RemoteRender<'a> = dyn FnMut(&mut ion_of_notes::ui::IonOfNotesApp, Vec<egui::Event>, bool) -> egui::FullOutput
+    + 'a;
+
+#[cfg(feature = "desktop")]
+fn click_desktop(
+    render: &mut RemoteRender<'_>,
+    desktop: &mut ion_of_notes::ui::IonOfNotesApp,
+    label: &str,
+) {
+    let screen = render(desktop, vec![], false);
+    let (_, target) = screen
+        .shapes
+        .iter()
+        .find_map(|shape| title_center(&shape.shape, label))
+        .unwrap_or_else(|| panic!("missing {label}: {:?}", frame_texts(&screen)));
+    for pressed in [true, false] {
+        render(
+            desktop,
+            vec![
+                egui::Event::PointerMoved(target),
+                egui::Event::PointerButton {
+                    pos: target,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            false,
+        );
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn type_at_end(
+    render: &mut RemoteRender<'_>,
+    desktop: &mut ion_of_notes::ui::IonOfNotesApp,
+    heading: &str,
+    text: &str,
+) {
+    let screen = render(desktop, vec![], false);
+    let (_, target) = screen
+        .shapes
+        .iter()
+        .filter_map(|shape| title_center(&shape.shape, heading))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .unwrap_or_else(|| panic!("missing field {heading}: {:?}", frame_texts(&screen)));
+    for pressed in [true, false] {
+        render(
+            desktop,
+            vec![
+                egui::Event::PointerMoved(target),
+                egui::Event::PointerButton {
+                    pos: target,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            false,
+        );
+    }
+    render(
+        desktop,
+        vec![
+            egui::Event::Key {
+                key: egui::Key::End,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::Text(text.into()),
+        ],
+        false,
+    );
+}
+
+#[cfg(feature = "desktop")]
 fn title_center(shape: &egui::Shape, label: &str) -> Option<(f32, egui::Pos2)> {
     match shape {
         egui::Shape::Vec(shapes) => shapes
@@ -2429,6 +2507,219 @@ async fn encrypted_editor_refresh_preserves_typing_during_manual_refresh() {
         let saved = decrypt_page_content(&pages[0].blob, &key, WORKSPACE, PAGE).unwrap();
         assert_eq!(saved.title, "Private remote title first");
         assert_eq!(pages[0].revision, 2);
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page() {
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::{initialize_e2ee_workspace, store_workspace_key};
+    use ion_of_notes::model::{
+        EncryptedE2eePageInput, Page, decrypt_page_content, derive_page_key, encrypt_page_content,
+    };
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    const WORKSPACE: &str = "remote-encrypted-conflict";
+    const PAGE: &str = "encrypted-page";
+    let mut workspace = Workspace::default();
+    workspace.settings.id = WORKSPACE.into();
+    workspace.settings.onboarding_completed = true;
+    let mut local = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(workspace))));
+    let setup = initialize_e2ee_workspace(
+        &mut local,
+        WORKSPACE,
+        "m-owner",
+        &MemoryCredentialStore::default(),
+    )
+    .unwrap();
+    let key = setup.content_key.clone();
+    let page = Page::new(PAGE, "Base title", "");
+    let page_key = derive_page_key(&key, WORKSPACE, PAGE).unwrap();
+    local
+        .put_e2ee_page_v2(
+            PAGE,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &page_key, WORKSPACE).unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    let credentials: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    store_workspace_key(credentials.as_ref(), WORKSPACE, &key).unwrap();
+    let workspace = local.workspace().unwrap();
+    let DesktopApi::Local(local) = local.into_inner() else {
+        unreachable!()
+    };
+    let (base, server) = start_router(router(*local)).await;
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        desktop.set_e2ee_credential_store(credentials);
+        let mut frame = eframe::Frame::_new_kittest();
+        let time = std::cell::Cell::new(1.);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Base title") && frame_shows(&screen, "Refresh encrypted pages")
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "encrypted page did not open: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+
+        // A second client saves a newer remote snapshot, then the desktop
+        // edits and saves into a conflict.
+        let mut other = remote_client(&base);
+        let remote_page = Page::new(PAGE, "Remote title", "");
+        other
+            .put_e2ee_page_v2(
+                PAGE,
+                &EncryptedE2eePageInput {
+                    blob: encrypt_page_content(&remote_page, &page_key, WORKSPACE).unwrap(),
+                    expected_revision: Some(1),
+                },
+            )
+            .unwrap();
+        type_at_end(&mut render, &mut desktop, "Base title", " local");
+        click_desktop(&mut render, &mut desktop, "Save encrypted page");
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Resolve encrypted page conflict")
+                && frame_shows(&screen, "Compare versions")
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "conflict controls missing: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        click_desktop(&mut render, &mut desktop, "Compare versions");
+        let compared = render(&mut desktop, vec![], false);
+        assert!(frame_shows(&compared, "Base title local"));
+        assert!(frame_shows(&compared, "Remote title"));
+        click_desktop(&mut render, &mut desktop, "Reload remote version");
+        let confirming = render(&mut desktop, vec![], false);
+        assert!(frame_shows(
+            &confirming,
+            "Discard local changes and load the remote version?"
+        ));
+        click_desktop(&mut render, &mut desktop, "Confirm reload remote version");
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if !frame_shows(&screen, "Resolve encrypted page conflict")
+                && frame_shows(&screen, "Remote title")
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "remote version did not replace the draft: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        let pages = other.list_e2ee_pages_v2().unwrap();
+        assert_eq!(pages[0].revision, 2);
+        assert_eq!(
+            decrypt_page_content(&pages[0].blob, &page_key, WORKSPACE, PAGE)
+                .unwrap()
+                .title,
+            "Remote title"
+        );
+
+        // Second conflict: preserve the local draft as an independent page.
+        let remote_second = Page::new(PAGE, "Remote second", "");
+        other
+            .put_e2ee_page_v2(
+                PAGE,
+                &EncryptedE2eePageInput {
+                    blob: encrypt_page_content(&remote_second, &page_key, WORKSPACE).unwrap(),
+                    expected_revision: Some(2),
+                },
+            )
+            .unwrap();
+        type_at_end(&mut render, &mut desktop, "Remote title", " local");
+        click_desktop(&mut render, &mut desktop, "Save encrypted page");
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Resolve encrypted page conflict")
+                && frame_shows(&screen, "Save draft as new page")
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "second conflict controls missing: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        click_desktop(&mut render, &mut desktop, "Compare versions");
+        let compared = render(&mut desktop, vec![], false);
+        assert!(frame_shows(&compared, "Remote title local"));
+        assert!(frame_shows(&compared, "Remote second"));
+        click_desktop(&mut render, &mut desktop, "Save draft as new page");
+        let after_copy = render(&mut desktop, vec![], false);
+        assert!(frame_shows(&after_copy, "Remote title local"));
+        assert!(!frame_shows(&after_copy, "Resolve encrypted page conflict"));
+        render(&mut desktop, vec![], true);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if screen.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close)
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "desktop did not finish saving the copied draft"
+            );
+            std::thread::yield_now();
+        }
+        let mut verify = remote_client(&base);
+        let pages = verify.list_e2ee_pages_v2().unwrap();
+        assert_eq!(
+            pages.len(),
+            2,
+            "original remote page plus independent draft"
+        );
+        let original = pages.iter().find(|page| page.page_id == PAGE).unwrap();
+        assert_eq!(original.revision, 3);
+        assert_eq!(
+            decrypt_page_content(&original.blob, &page_key, WORKSPACE, PAGE)
+                .unwrap()
+                .title,
+            "Remote second"
+        );
+        let copy = pages.iter().find(|page| page.page_id != PAGE).unwrap();
+        let copy_key = derive_page_key(&key, WORKSPACE, &copy.page_id).unwrap();
+        assert_eq!(
+            decrypt_page_content(&copy.blob, &copy_key, WORKSPACE, &copy.page_id)
+                .unwrap()
+                .title,
+            "Remote title local"
+        );
     })
     .await;
     server.abort();

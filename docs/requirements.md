@@ -1315,3 +1315,6 @@ versions from the same read transaction.
 
 
 - Spec 647 (R19-04). Repeated MLS save requests with the same signed identity return the confirmed result, while genuine stale revisions remain conflicts; desktop saves reconcile lost acknowledgements.
+
+
+- Spec 648 (R19-05). Encrypted editor conflicts preserve the draft and offer compare, save-as-new-page and confirmed reload of the remote version.
