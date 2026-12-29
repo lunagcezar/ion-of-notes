@@ -632,6 +632,12 @@ capabilities) is implemented; the rest are planned.
   keep-last/daily/weekly/monthly/yearly policy; the routine backup job never
   prunes, and documentation distinguishes immutable destinations and key
   custody (implemented in `spec-602`).
+- FR-175: A restore-drill CLI selects the newest, an older offset or an
+  explicit `ion-of-notes` Restic snapshot, restores it into a private temporary
+  directory, runs complete bundle/database/upload restoration verification,
+  cleans all temporary paths and atomically writes a JSON status plus
+  Prometheus success/duration/timestamp metrics with non-zero exit on failure
+  (implemented in `spec-603`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

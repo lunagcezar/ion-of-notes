@@ -66,6 +66,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ops::restore_workspace(&bundle, &destination)?;
             println!("workspace restored: {}", destination.display());
         }
+        Mode::VerifyResticBackup => {
+            let config = ops::ResticDrillConfig::from_env()?;
+            match ops::run_restic_restore_drill(&config) {
+                Ok(report) => {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                }
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
+            }
+        }
         other => {
             eprintln!(
                 "usage: ion-of-notes-server --serve <addr> [--database <path>] [--tray]\n\

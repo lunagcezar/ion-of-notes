@@ -33,6 +33,8 @@ pub enum Mode {
         bundle: PathBuf,
         destination: PathBuf,
     },
+    /// Restore and verify a Restic snapshot into temporary directories.
+    VerifyResticBackup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +106,9 @@ impl Args {
                             destination: PathBuf::from(destination),
                         };
                     }
+                }
+                "--verify-restic-backup" => {
+                    mode = Mode::VerifyResticBackup;
                 }
                 "--restore-workspace" => {
                     if let (Some(bundle), Some(destination)) = (args.next(), args.next()) {

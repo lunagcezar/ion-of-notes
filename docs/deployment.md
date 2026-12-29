@@ -240,6 +240,55 @@ unreadable. Enable host-key checking for SFTP through an explicit
 `ION_OF_NOTES_RESTIC_SSH_COMMAND` using `StrictHostKeyChecking yes` and a pinned
 `known_hosts`; never disable host verification.
 
+### 2.2 Automated restore drills and alerts (spec 603)
+
+Running a backup is not evidence that it can be restored. Schedule
+`ion-of-notes-server --verify-restic-backup` weekly (and optionally test an
+older snapshot with `ION_OF_NOTES_RESTORE_DRILL_OFFSET=1` or a specific
+`ION_OF_NOTES_RESTIC_SNAPSHOT`). The drill:
+
+1. lists snapshots tagged `ion-of-notes` (newest by default);
+2. restores the selected snapshot into a private temporary directory;
+3. finds the bundle (`COMMITTED` + `manifest.json`), runs the complete
+   `restore_workspace` verification into a fresh temporary directory and
+   re-verifies the restored SQLite schema/revision and upload inventory;
+4. removes every temporary directory, including on failure;
+5. writes the result to `ION_OF_NOTES_BACKUP_STATUS_FILE` and Prometheus
+   textfile metrics to `ION_OF_NOTES_BACKUP_METRICS_FILE` when configured.
+
+Example with the backup image and a read-only restore secret:
+
+```sh
+docker run --rm --entrypoint ion-of-notes-server \
+  --env RESTIC_REPOSITORY=sftp:backup@backup.example.com:/srv/restic/ion \
+  --env RESTIC_PASSWORD_FILE=/run/secrets/restic_password \
+  --env ION_OF_NOTES_BACKUP_STATUS_FILE=/backups/restore-drill.json \
+  --env ION_OF_NOTES_BACKUP_METRICS_FILE=/backups/restore-drill.prom \
+  -v "$PWD/backups:/backups" -v "$PWD/secrets:/run/secrets:ro" \
+  ion-of-notes-backup:local --verify-restic-backup
+```
+
+Or from cron/systemd:
+
+```sh
+# Weekly at 04:30
+30 4 * * 0  /usr/local/bin/ion-of-notes-server --verify-restic-backup
+```
+
+The status file contains `success`, `snapshot_id`, `schema_version`,
+`workspace_revision`, `uploads`, `duration_ms`, `completed_at` and `error` when
+failed. The Prometheus textfile exposes:
+
+- `ion_of_notes_backup_restore_drill_success` (`1`/`0`);
+- `ion_of_notes_backup_restore_drill_duration_seconds`;
+- `ion_of_notes_backup_restore_drill_last_completed_timestamp_seconds`.
+
+Alert when `success == 0`, when the last-completed timestamp is older than
+twice the drill interval, or on a failed systemd unit (`OnFailure=`) / non-zero
+cron exit. A non-zero exit and an error status are produced for Restic failure,
+malformed snapshot JSON, missing snapshot ids or a corrupted/missing restored
+database/upload. The status and metrics writes are private (`0600`) and atomic.
+
 Caddy is the default because it handles ACME and WebSocket upgrades without
 extra configuration. An nginx deployment can use `ion-of-notes:8787` as the
 upstream and reuse the header rules in `deploy/Caddyfile.example`, but it needs

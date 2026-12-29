@@ -102,5 +102,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("workspace restored: {}", destination.display());
             Ok(())
         }
+        Mode::VerifyResticBackup => {
+            let config = ops::ResticDrillConfig::from_env()?;
+            match ops::run_restic_restore_drill(&config) {
+                Ok(report) => {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                    Ok(())
+                }
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
+            }
+        }
     }
 }

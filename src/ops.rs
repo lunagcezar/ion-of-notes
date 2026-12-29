@@ -7,9 +7,11 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
+mod backup_drill;
 mod error;
 mod storage_lock;
 mod workspace_bundle;
+pub use backup_drill::{ResticDrillConfig, RestoreDrillReport, run_restic_restore_drill};
 pub use error::{OperationKind, OpsError, OpsErrorKind, OpsPhase};
 pub(crate) use storage_lock::{StorageLock, lock_path_for_uploads};
 use workspace_bundle::OwnedDirectory;

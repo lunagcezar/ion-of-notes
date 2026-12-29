@@ -1,6 +1,7 @@
 mod common;
 
 use ion_of_notes::model::Workspace;
+use ion_of_notes::ops::backup_workspace;
 use ion_of_notes::store::SqliteStore;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -88,9 +89,11 @@ fn seed_source(root: &Path) -> (PathBuf, PathBuf) {
     let database = root.join("ion-of-notes.sqlite3");
     let uploads = root.join("uploads");
     fs::create_dir_all(&uploads).unwrap();
+    let mut workspace = Workspace::seed("restic job test");
+    workspace.version = 7;
     SqliteStore::open(&database)
         .unwrap()
-        .persist_workspace(&Workspace::seed("restic job test"))
+        .persist_workspace(&workspace)
         .unwrap();
     (database, uploads)
 }
@@ -541,6 +544,295 @@ fn restic_scripts_separate_snapshot_and_maintenance_credentials() {
         assert!(
             lower.contains(&required.to_lowercase()),
             "deployment docs missing immutability/retention term {required}"
+        );
+    }
+}
+
+#[cfg(unix)]
+fn write_fake_drill_restic(path: &Path, log: &Path, snapshots: &Path, bundle: &Path, tamper: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let tamper_line = if tamper {
+        r#"printf 'tamper' >> "$target/restored-tree/bundle/database.sqlite3""#
+    } else {
+        ":"
+    };
+    let body = format!(
+        r#"#!/bin/sh
+set -eu
+printf '%s\n' "$@" >> '{}'
+case " $* " in
+  *" snapshots "*)
+    cat '{}'
+    ;;
+  *" restore "*)
+    prev=""
+    target=""
+    for arg in "$@"; do
+      if [ "$prev" = "--target" ]; then target="$arg"; fi
+      prev="$arg"
+    done
+    if [ -z "$target" ]; then exit 90; fi
+    mkdir -p "$target/restored-tree"
+    cp -R '{}' "$target/restored-tree/bundle"
+    {}
+    ;;
+  *) exit 91 ;;
+esac
+"#,
+        log.display(),
+        snapshots.display(),
+        bundle.display(),
+        tamper_line
+    );
+    fs::write(path, body).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_drill_selects_snapshots_verifies_bundle_and_writes_status_metrics() {
+    use ion_of_notes::ops::{ResticDrillConfig, run_restic_restore_drill};
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = common::temp_dir("restore-drill-success");
+    let (database, uploads) = seed_source(&root);
+    let fixture_bundle = root.join("fixture-bundle");
+    backup_workspace(&database, &uploads, &fixture_bundle).unwrap();
+    let bin = root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let password = root.join("restic-password");
+    fs::write(&password, b"drill-secret").unwrap();
+    make_private(&password);
+    let older = "a".repeat(64);
+    let newer = "b".repeat(64);
+    let snapshots = root.join("snapshots.json");
+    fs::write(
+        &snapshots,
+        format!(
+            r#"[{{"id":"{older}","short_id":"{}","time":"2026-12-27T00:00:00Z","hostname":"host","paths":["/staging/old/bundle"],"tags":["ion-of-notes"]}},{{"id":"{newer}","short_id":"{}","time":"2026-12-28T00:00:00Z","hostname":"host","paths":["/staging/new/bundle"],"tags":["ion-of-notes"]}}]"#,
+            &older[..8],
+            &newer[..8]
+        ),
+    )
+    .unwrap();
+    let log = root.join("restic.log");
+    write_fake_drill_restic(
+        &bin.join("restic"),
+        &log,
+        &snapshots,
+        &fixture_bundle,
+        false,
+    );
+    let temp_root = root.join("drill-tmp");
+    let status = root.join("status.json");
+    let metrics = root.join("drill.prom");
+    let config = |offset: usize, snapshot: Option<&str>, restic: PathBuf| ResticDrillConfig {
+        repository: "sftp:backup@example.invalid:/srv/ion".into(),
+        password_file: password.clone(),
+        snapshot: snapshot.map(str::to_string),
+        snapshot_offset: offset,
+        restic_binary: restic,
+        ssh_command: Some("ssh -o StrictHostKeyChecking=yes backup@example.invalid -s sftp".into()),
+        status_file: Some(status.clone()),
+        metrics_file: Some(metrics.clone()),
+        temp_root: Some(temp_root.clone()),
+    };
+
+    let report =
+        run_restic_restore_drill(&config(0, None, bin.join("restic"))).expect("latest drill");
+    assert_eq!(report.snapshot_id, newer);
+    assert!(report.success);
+    assert!(report.workspace_revision > 0);
+    assert!(report.schema_version > 0);
+    assert_eq!(report.uploads, 0);
+    assert_eq!(
+        fs::read_dir(&temp_root)
+            .map(|entries| entries.count())
+            .unwrap_or(0),
+        0,
+        "drill temp directories must be cleaned"
+    );
+    let log_text = fs::read_to_string(&log).unwrap();
+    for expected in [
+        "snapshots",
+        "--json",
+        "restore",
+        newer.as_str(),
+        "--target",
+        "sftp.command=ssh",
+    ] {
+        assert!(log_text.contains(expected), "{log_text}");
+    }
+    let status_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&status).unwrap()).unwrap();
+    assert_eq!(status_json["success"], true);
+    assert_eq!(status_json["snapshot_id"], newer);
+    assert!(status_json.get("error").is_none());
+    assert_eq!(
+        fs::metadata(&status).unwrap().permissions().mode() & 0o077,
+        0,
+        "status file must be private"
+    );
+    let metrics_text = fs::read_to_string(&metrics).unwrap();
+    for required in [
+        "ion_of_notes_backup_restore_drill_success 1",
+        "ion_of_notes_backup_restore_drill_duration_seconds",
+        "ion_of_notes_backup_restore_drill_last_completed_timestamp_seconds",
+    ] {
+        assert!(metrics_text.contains(required), "{metrics_text}");
+    }
+
+    let older_report =
+        run_restic_restore_drill(&config(1, None, bin.join("restic"))).expect("older drill");
+    assert_eq!(older_report.snapshot_id, older);
+    let explicit_report =
+        run_restic_restore_drill(&config(0, Some(&older[..8]), bin.join("restic")))
+            .expect("explicit snapshot drill");
+    assert_eq!(explicit_report.snapshot_id, older);
+
+    let tamper_bin = root.join("tamper-bin");
+    fs::create_dir_all(&tamper_bin).unwrap();
+    let tamper_restic = tamper_bin.join("restic");
+    write_fake_drill_restic(&tamper_restic, &log, &snapshots, &fixture_bundle, true);
+    fs::write(&metrics, "old").unwrap();
+    let error = run_restic_restore_drill(&config(0, None, tamper_restic))
+        .expect_err("tampered restored bundle must fail");
+    assert!(
+        error.to_string().contains("integrity")
+            || error.to_string().contains("manifest")
+            || error.to_string().contains("verify"),
+        "{error}"
+    );
+    let failed_status: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&status).unwrap()).unwrap();
+    assert_eq!(failed_status["success"], false);
+    assert!(
+        failed_status["error"]
+            .as_str()
+            .is_some_and(|error| !error.is_empty())
+    );
+    let failure_metrics = fs::read_to_string(&metrics).unwrap();
+    assert!(failure_metrics.contains("ion_of_notes_backup_restore_drill_success 0"));
+    assert_eq!(
+        fs::read_dir(&temp_root)
+            .map(|entries| entries.count())
+            .unwrap_or(0),
+        0,
+        "failed drill must clean temporary directories"
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_drill_cli_reports_success_and_missing_snapshot_failure() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = common::temp_dir("restore-drill-cli");
+    let (database, uploads) = seed_source(&root);
+    let fixture_bundle = root.join("fixture-bundle");
+    backup_workspace(&database, &uploads, &fixture_bundle).unwrap();
+    let bin = root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let password = root.join("restic-password");
+    fs::write(&password, b"drill-secret").unwrap();
+    make_private(&password);
+    let snapshot = "c".repeat(64);
+    let snapshots = root.join("snapshots.json");
+    fs::write(
+        &snapshots,
+        format!(
+            r#"[{{"id":"{snapshot}","short_id":"{}","time":"2026-12-28T00:00:00Z","hostname":"host","paths":["/staging/new/bundle"],"tags":["ion-of-notes"]}}]"#,
+            &snapshot[..8]
+        ),
+    )
+    .unwrap();
+    let log = root.join("restic.log");
+    write_fake_drill_restic(
+        &bin.join("restic"),
+        &log,
+        &snapshots,
+        &fixture_bundle,
+        false,
+    );
+    let temp_root = root.join("drill-tmp");
+    let status = root.join("status.json");
+    let metrics = root.join("drill.prom");
+    let command = |env_overrides: &[(&str, String)]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ion-of-notes-server"));
+        command
+            .arg("--verify-restic-backup")
+            .env("RESTIC_REPOSITORY", "sftp:backup@example.invalid:/srv/ion")
+            .env("RESTIC_PASSWORD_FILE", &password)
+            .env("ION_OF_NOTES_RESTIC_BIN", bin.join("restic"))
+            .env("ION_OF_NOTES_BACKUP_STATUS_FILE", &status)
+            .env("ION_OF_NOTES_BACKUP_METRICS_FILE", &metrics)
+            .env("ION_OF_NOTES_RESTORE_DRILL_TMP", &temp_root);
+        for (key, value) in env_overrides {
+            command.env(key, value);
+        }
+        command
+    };
+    let output = command(&[]).output().unwrap();
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let printed: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("drill prints JSON report");
+    assert_eq!(printed["success"], true);
+    assert_eq!(printed["snapshot_id"], snapshot);
+    assert!(status.exists());
+    assert!(fs::metadata(&status).unwrap().permissions().mode() & 0o077 == 0);
+    assert!(
+        fs::read_to_string(&metrics)
+            .unwrap()
+            .contains("ion_of_notes_backup_restore_drill_success 1")
+    );
+
+    let missing_snapshot = "d".repeat(64);
+    let missing = command(&[("ION_OF_NOTES_RESTIC_SNAPSHOT", missing_snapshot)])
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    let failed: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&status).unwrap()).unwrap();
+    assert_eq!(failed["success"], false);
+    assert!(
+        failed["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("snapshot")),
+        "{failed}"
+    );
+    assert_eq!(
+        fs::read_dir(&temp_root)
+            .map(|entries| entries.count())
+            .unwrap_or(0),
+        0
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn restore_drill_docs_cover_metrics_alerts_and_weekly_schedule() {
+    let docs = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/deployment.md"))
+        .unwrap();
+    for required in [
+        "--verify-restic-backup",
+        "ION_OF_NOTES_BACKUP_STATUS_FILE",
+        "ION_OF_NOTES_BACKUP_METRICS_FILE",
+        "ion_of_notes_backup_restore_drill_success",
+        "ion_of_notes_backup_restore_drill_duration_seconds",
+        "ion_of_notes_backup_restore_drill_last_completed_timestamp_seconds",
+        "ION_OF_NOTES_RESTORE_DRILL_OFFSET",
+        "OnFailure=",
+        "Weekly",
+    ] {
+        assert!(
+            docs.contains(required),
+            "deployment docs missing {required}"
         );
     }
 }

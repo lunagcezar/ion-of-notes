@@ -10,6 +10,7 @@ pub enum OperationKind {
     Restore,
     BackupWorkspace,
     RestoreWorkspace,
+    RestoreDrill,
 }
 
 impl fmt::Display for OperationKind {
@@ -19,6 +20,7 @@ impl fmt::Display for OperationKind {
             Self::Restore => f.write_str("restore"),
             Self::BackupWorkspace => f.write_str("workspace backup"),
             Self::RestoreWorkspace => f.write_str("workspace restore"),
+            Self::RestoreDrill => f.write_str("restore drill"),
         }
     }
 }

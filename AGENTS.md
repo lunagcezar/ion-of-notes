@@ -238,6 +238,7 @@ src/
     page_snapshot.rs   page history snapshot encoding/retention
   model.rs   facade re-exporting the ion-model workspace crate
   ops/
+    backup_drill.rs   Restic restore drill, status and metrics
     error.rs   contextual operation phases, categories and errors
     storage_lock.rs   cross-process backup/upload deletion lock
     workspace_bundle.rs   complete database+uploads backup bundle and restore

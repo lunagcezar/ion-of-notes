@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 603. Add `--verify-restic-backup` restore drills that select Restic snapshots, restore/verify complete workspace bundles in temporary directories, clean up on success/failure and emit private JSON status plus Prometheus metrics for alerting.
 - Spec 602. Add admin-only Restic integrity-check/retention job with separate credentials, configurable keep-last/daily/weekly/monthly/yearly policy, SFTP SSH-command support and immutability/key-custody documentation.
 - Spec 601. Add an external Restic/SFTP backup job with staged verified bundles, job locking, secret-file validation, a dedicated non-root backup image/profile and deployment/smoke documentation.
 - Spec 600. Coordinate online workspace backups with upload storage using a shared/exclusive cross-process lock, fsync uploaded bytes and directories before database commit, and wire a writable lock volume into the production Compose backup profile.
