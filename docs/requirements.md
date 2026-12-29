@@ -1327,3 +1327,6 @@ versions from the same read transaction.
 
 
 - Spec 651 (R19 legacy model). Adopt two explicit workspace modes, E2EE native snapshot model and retirement of legacy vault/sharing/attachment/sync paths (ADR-030).
+
+
+- Spec 652 (R19 recovery risk). Document the per-incident E2EE recovery and device-loss matrix and keep production approval gated on independent review and drills.

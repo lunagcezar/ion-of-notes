@@ -278,3 +278,22 @@ group device can then admit the new device. This flow requires independent
 protocol review before production.
 
 Spec 634 adds a desktop-client recovery drill to tests/e2ee_security.rs. It uses typed encrypted page and attachment calls, a real catalog, SQLite and the shipped backup and restore binaries. Conventional editing remains gated. This verifies recovery through the client API and does not certify the graphical editor.
+
+## Recovery and device-loss policy (spec 0652)
+
+Recovery behavior is defined per incident; server backups alone never claim to
+recover MLS-evaluated content without device state.
+
+| Incident | Required outcome | Current implementation / test evidence |
+| --- | --- | --- |
+| Server data loss | Restore the SQLite/uploads bundle; existing devices keep their credentials and resume reading/saving shared pages. | Specs 634–635 and the SQLite restore rehearsal; shared page state is in `CollabState.mls_pages` and ciphertext in `e2ee_pages`. |
+| One device lost | Pair another authorized device of the same account, confirm the comparison code and admit it to each shared page with a fresh KeyPackage/Welcome. | Specs 0628–0629, 0643 and the MLS-only pairing tests; removed-device readmission is verified in spec 0645. |
+| Last administering device lost or revoked | Before emergency revocation the impact diagnostic lists pages that lose the only full-access device; such pages require restoring an administering device state or are declared unrecoverable for administration. Emergency revocation is never silently blocked. | Spec 0650 impact and emergency-revocation tests. |
+| All devices lost | Private pages can be recovered only with the workspace recovery key; shared MLS snapshot pages are not recoverable from the server backup alone and require a remaining device's MLS checkpoint or are declared lost. | Recovery envelope tests; `docs/security/e2ee.md` trusted-device boundary. |
+| Restored old server backup | Devices reconcile against restored revisions; local newer drafts stay local and a conflicting save is reported explicitly rather than overwritten. | Specs 0644, 0647 and 0648 conflict resolution tests. |
+| Device offline for a long period | The device either catches up from retained MLS transitions or is readmitted through a fresh Welcome after its stale group state is replaced. | Specs 0645–0646; bounded transition retention follows spec 0661. |
+| Compromised device revocation | Revocation is allowed immediately; remaining full-access devices rotate page keys and remove stale leaves, or the page is recorded as losing administration. | Specs 0642 and 0650. |
+
+The recovery matrix is a release-gate input alongside the independent
+cryptographic review required by spec 0611. E2EE remains not production-ready
+until operational recovery drills and independent review are recorded.

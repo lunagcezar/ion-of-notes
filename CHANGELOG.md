@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0652. Define the E2EE recovery and device-loss matrix, including last-administrator and all-device loss limits.
+
 - Spec 0651. Record the definitive E2EE architecture and retire legacy vault, sharing, attachment and sync formats (ADR-030).
 
 - Spec 0650. Show MLS revocation impact before confirming device revocation, keep emergency revocation available and send signed DELETE payloads over HTTP.
