@@ -85,7 +85,7 @@ readiness evidence are recorded in spec 473.
      invalid checked-in connections decrement live counts and are replaced.
 4. `tests/redis_limits.rs`
    - `redis_rate_limit_when_configured` verifies the shared store health probe.
-5. `scripts/smoke-external.ps1` / CI adapter job run the new PostgreSQL adapter
+5. `scripts/powershell/smoke-external.ps1` / CI adapter job run the new PostgreSQL adapter
    test with the existing external adapter tests.
 6. Container startup with multi-node environment validates successful startup
    and missing node id / missing Redis / local media fail-closed exits

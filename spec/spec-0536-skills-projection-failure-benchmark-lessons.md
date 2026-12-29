@@ -32,7 +32,7 @@ changes.
 ## Verification
 
 Markdown link/table/Mermaid checks (`tests/docs.rs` and
-`scripts/check-docs.ps1`) pass.
+`scripts/powershell/check-docs.ps1`) pass.
 
 ## Residual limitations
 

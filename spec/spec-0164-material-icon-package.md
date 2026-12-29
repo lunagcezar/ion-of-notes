@@ -60,7 +60,7 @@ hand-drawn square.
   icon keywords as well as names.
 - Screenshots: default window, `ION_OF_NOTES_SHOW=iconpicker-icons`,
   `selection`, `selection-text`, `settings`, `share`, `inbox` and `shortcuts`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

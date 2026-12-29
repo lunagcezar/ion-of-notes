@@ -14,6 +14,6 @@ for i in 1 2 3 4; do
 done
 export ION_OF_NOTES_BACKUP_TAG=ion-smoke ION_OF_NOTES_BACKUP_STAGING="$d"
 export ION_OF_NOTES_RESTIC_ADMIN_REPOSITORY="$RESTIC_REPOSITORY" ION_OF_NOTES_RESTIC_ADMIN_PASSWORD_FILE="$RESTIC_PASSWORD_FILE"
-ION_OF_NOTES_RESTIC_DRY_RUN=1 bash scripts/backup-restic-maintenance.sh >"$d/output"
+ION_OF_NOTES_RESTIC_DRY_RUN=1 bash scripts/bash/backup-restic-maintenance.sh >"$d/output"
 grep -E '^remove [12] snapshots' "$d/output"
 grep 'beta' "$d/output"

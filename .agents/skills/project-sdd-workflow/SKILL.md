@@ -115,7 +115,7 @@ commit grouping take precedence.
   `cargo clippy --all-targets -- -D warnings`,
   `cargo clippy --all-targets --no-default-features -- -D warnings`,
   `cargo test --locked --all-targets`, `cargo test --locked --test docs` (or
-  `scripts/quality.ps1` / `scripts/quality.sh`), and `cargo audit --deny
+  `scripts/powershell/quality.ps1` / `scripts/bash/quality.sh`), and `cargo audit --deny
   warnings` when dependencies change.
 - If the change touches startup wiring, a listener, persistence across
   processes, containers or another shipped artifact, add or run a smoke test

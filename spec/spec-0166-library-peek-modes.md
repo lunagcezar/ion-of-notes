@@ -38,7 +38,7 @@ full page (the existing behavior remains reachable).
 
 - `tests/ui.rs`: `peek_modes_default_to_side_and_expose_every_label`.
 - Screenshots: `ION_OF_NOTES_SHOW=library-peek` and `library-center`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

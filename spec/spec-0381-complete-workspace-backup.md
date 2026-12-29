@@ -44,5 +44,5 @@ container-level recovery rehearsal belongs to spec 383.
   — the shipped server printed usage and exited nonzero on the new backup command.
 - Green, `cargo test --locked --no-default-features --test release --test cli`
   — nine passed, including the shipped-binary backup and recovery test.
-- `./scripts/quality.ps1` — formatting, both Clippy configurations, 466 core
+- `./scripts/powershell/quality.ps1` — formatting, both Clippy configurations, 466 core
   tests, 187 desktop tests and Markdown validation passed.

@@ -56,7 +56,7 @@ item remain.
 - `tests/server.rs`: `creating_a_subpage_adds_a_marker_to_the_parent_document`.
 - `tests/ui.rs`: `library_trash_shows_only_trashed_pages`.
 - Screenshot: `ION_OF_NOTES_SHOW=subpages` on the Projects page.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

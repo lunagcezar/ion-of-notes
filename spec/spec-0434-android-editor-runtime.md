@@ -45,12 +45,12 @@ launch replaced the process, and opening Notes displayed the saved marker
 `AndroidRuntimeVerifieXe`. A live switch to 280 dpi and landscape resized the
 open editor to 1920×1200. It continued receiving navigation and swipe gestures.
 
-`./scripts/quality.ps1` passed 732 tests and all static checks. The current
+`./scripts/powershell/quality.ps1` passed 732 tests and all static checks. The current
 source built and passed APK signature verification for both ARM64 and x86_64.
 
 Reproduce on a disposable API 36 tablet AVD with `adb` connected to its serial.
 
-1. Build with `pwsh -File scripts/build-android.ps1 -Abi x86_64`. Install the
+1. Build with `pwsh -File scripts/powershell/build-android.ps1 -Abi x86_64`. Install the
    resulting APK with `adb -s <serial> install -r <apk>` and launch with
    `adb -s <serial> shell am start -W -n com.ionofnotes.app/android.app.NativeActivity`.
 2. Choose **Use a local workspace**, open **Notes**, then tap a paragraph.

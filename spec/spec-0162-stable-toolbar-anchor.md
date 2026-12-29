@@ -35,7 +35,7 @@ renders, **then** it never uses its own previous rectangle as its position.
   toolbar no longer uses `block_toolbar_anchor`.
 - Manual: select text, click `B`/`I`/`U`/color/comment and then a second control
   without reselecting.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

@@ -88,7 +88,7 @@ frames come from `widgets` and layout numbers from `constants`.
 - `tests/ui.rs`: `a_comment_spanning_blocks_counts_once_on_each_block`
 - `tests/ui.rs`: `comments_are_listed_per_block_with_a_send_icon`
 - `tests/ui.rs`: `picker_avatar_template_and_toolbar_metrics_are_shared`
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

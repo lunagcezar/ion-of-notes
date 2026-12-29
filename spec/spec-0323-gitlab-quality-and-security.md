@@ -45,7 +45,7 @@ existing `workspace_import` integration tests.
   is in repository Markdown outside the cache.
 - The full Windows `cargo test --locked` run passes all 621 tests.
 - The GitLab Linux image passes both Clippy runs and all 587 tests in
-  `scripts/quality.ps1`, followed by the Markdown checks and
+  `scripts/powershell/quality.ps1`, followed by the Markdown checks and
   `cargo build --release --locked`.
 - Cargo Audit 0.23.0 in the GitLab Linux image reports three vulnerabilities
   for the original lockfile and succeeds for the updated lockfile. Ten

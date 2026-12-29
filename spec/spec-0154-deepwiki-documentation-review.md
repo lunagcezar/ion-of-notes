@@ -52,7 +52,7 @@ remain valid.
 
 ## Test scenarios
 
-- `pwsh -File scripts/check-docs.ps1`.
+- `pwsh -File scripts/powershell/check-docs.ps1`.
 - `cargo test --no-default-features --test docs`.
 - Manual comparison of `docs/research/wiki-findings.md` with the wiki structure.
 

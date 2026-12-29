@@ -186,7 +186,7 @@ dropdown chevrons), and the Sidebar page toggles control the real rows.
   favorite target selection, settings toggle persistence.
 - **Regression:** existing `tests/ui.rs`, `tests/fidelity.rs`,
   `tests/screenshot.rs`, `tests/remote.rs` and the full two-pass gate.
-- **Full gate:** `pwsh -File scripts/quality.ps1` and a fresh screenshot
+- **Full gate:** `pwsh -File scripts/powershell/quality.ps1` and a fresh screenshot
   comparison against the named reference images.
 
 ## Design

@@ -31,7 +31,7 @@ run disposable PostgreSQL/Redis for integration verification.
   selection; `docs/engineering/performance-roadmap.md`/review notes record pooling as a
   multi-instance follow-up.
 - Existing opt-in integration tests: `tests/postgres_store.rs`,
-  `tests/redis_limits.rs`; `scripts/smoke-external.ps1` starts disposable
+  `tests/redis_limits.rs`; `scripts/powershell/smoke-external.ps1` starts disposable
   PostgreSQL/Redis containers.
 - Docker is enabled on the development machine for PostgreSQL (and Redis)
   verification.

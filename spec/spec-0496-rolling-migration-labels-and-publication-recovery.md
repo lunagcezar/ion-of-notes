@@ -35,7 +35,7 @@ and guards the script with deployment tests.
 
 ## Implementation
 
-`scripts/smoke-rolling-migration.ps1`:
+`scripts/powershell/smoke-rolling-migration.ps1`:
 
 - Added `Get-SourceSchemaVersion` reading `let latest = (\d+)i32;`, computing
   `$previousSchemaVersion` from the previous ref and `$currentSchemaVersion`
@@ -59,7 +59,7 @@ that obsolete hard-coded labels are absent.
 
 - `cargo test --locked --no-default-features --test deployment rolling_migration_rehearsal_script_covers_mixed_versions`
   passed.
-- `pwsh -NoProfile -File scripts/smoke-rolling-migration.ps1 -TimeoutSec 180`
+- `pwsh -NoProfile -File scripts/powershell/smoke-rolling-migration.ps1 -TimeoutSec 180`
   passed on clean commit `959b471` on 2026-12-22 with PostgreSQL 16.16 and Redis
   7.4.12: `working_tree_dirty=false`, `schema_before=6`, `schema_after=11`
   (schema v11 adds `collab_versions.snapshot_sha256`, spec 500), legacy

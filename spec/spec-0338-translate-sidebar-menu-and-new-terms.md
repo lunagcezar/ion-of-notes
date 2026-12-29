@@ -30,4 +30,4 @@ and section labels, then route those labels through `ui_text`.
   section labels, preset classification and row actions through
   `i18n::ui_text`.
 - `cargo test --test i18n`, `cargo test --test ui`, `cargo fmt --check` and
-  `scripts/check-docs.ps1` pass.
+  `scripts/powershell/check-docs.ps1` pass.

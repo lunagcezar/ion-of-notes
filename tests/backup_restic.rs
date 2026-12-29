@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn script() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/backup-restic.sh")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/bash/backup-restic.sh")
 }
 
 #[test]
@@ -20,7 +20,7 @@ fn backup_image_and_profile_document_external_restic_job() {
         2
     );
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let script = fs::read_to_string(root.join("scripts/backup-restic.sh")).unwrap();
+    let script = fs::read_to_string(root.join("scripts/bash/backup-restic.sh")).unwrap();
     for required in [
         "--backup-workspace",
         "COMMITTED",
@@ -457,7 +457,7 @@ if [ -n "${FAKE_RESTIC_FAIL:-}" ]; then exit "$FAKE_RESTIC_FAIL"; fi
     fs::write(&backup_password, b"backup-repo-password").unwrap();
     make_private(&backup_password);
     let maintenance =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/backup-restic-maintenance.sh");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/bash/backup-restic-maintenance.sh");
     assert!(maintenance.is_file(), "maintenance script is missing");
     let base = |command: &mut Command| {
         command
@@ -552,7 +552,7 @@ if [ -n "${FAKE_RESTIC_FAIL:-}" ]; then exit "$FAKE_RESTIC_FAIL"; fi
 #[test]
 fn restic_scripts_separate_snapshot_and_maintenance_credentials() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let backup = fs::read_to_string(root.join("scripts/backup-restic.sh")).unwrap();
+    let backup = fs::read_to_string(root.join("scripts/bash/backup-restic.sh")).unwrap();
     assert!(!backup.contains("forget"), "backup job must not prune");
     assert!(!backup.contains(" prune"), "backup job must not prune");
     assert!(
@@ -560,7 +560,7 @@ fn restic_scripts_separate_snapshot_and_maintenance_credentials() {
         "backup job must allow an explicit SFTP ssh command"
     );
     let maintenance =
-        fs::read_to_string(root.join("scripts/backup-restic-maintenance.sh")).unwrap();
+        fs::read_to_string(root.join("scripts/bash/backup-restic-maintenance.sh")).unwrap();
     for required in [
         "ION_OF_NOTES_RESTIC_ADMIN_REPOSITORY",
         "ION_OF_NOTES_RESTIC_ADMIN_PASSWORD_FILE",
@@ -904,7 +904,7 @@ printf '%s\n' "$@" >> "$FAKE_RESTIC_LOG"
     fs::write(&password, b"admin-password").unwrap();
     make_private(&password);
     let output = Command::new("bash")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/backup-restic-maintenance.sh"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/bash/backup-restic-maintenance.sh"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env(
             "PATH",
@@ -945,7 +945,7 @@ printf '%s\n' "$@" >> "$FAKE_RESTIC_LOG"
 
     fs::remove_file(root.join("restic.log")).unwrap();
     let invalid = Command::new("bash")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/backup-restic-maintenance.sh"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/bash/backup-restic-maintenance.sh"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env(
             "PATH",
@@ -969,7 +969,7 @@ printf '%s\n' "$@" >> "$FAKE_RESTIC_LOG"
     assert!(!root.join("restic.log").exists());
 
     let backup_script =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/backup-restic.sh"))
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/bash/backup-restic.sh"))
             .unwrap();
     for required in [
         "ION_OF_NOTES_BACKUP_TAG",
@@ -983,7 +983,7 @@ printf '%s\n' "$@" >> "$FAKE_RESTIC_LOG"
             backup_script.contains(required)
                 || fs::read_to_string(
                     Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("scripts/backup-restic-maintenance.sh")
+                        .join("scripts/bash/backup-restic-maintenance.sh")
                 )
                 .unwrap()
                 .contains(required),

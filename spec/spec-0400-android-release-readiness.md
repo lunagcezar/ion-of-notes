@@ -45,6 +45,6 @@ verification while no emulator/device evidence exists.
 ## Follow-up verification (2026-12-20)
 
 The Samsung Galaxy Tab A11+ AVD produced launch/first-frame evidence through
-`scripts/smoke-android.ps1`; level 4 moved to Runtime verified. Levels 5-8
+`scripts/powershell/smoke-android.ps1`; level 4 moved to Runtime verified. Levels 5-8
 remain pending on-device operational verification; see
 `docs/operations/android-release-readiness.md`.

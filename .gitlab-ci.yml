@@ -55,7 +55,7 @@ quality:
   script:
     # fmt + clippy (desktop and core) + 232 core tests + 26 desktop tests +
     # Markdown link/Mermaid/table checks.
-    - pwsh -File scripts/quality.ps1
+    - pwsh -File scripts/powershell/quality.ps1
     - cargo build --release --locked
   artifacts:
     name: "ion-of-notes-$CI_COMMIT_SHORT_SHA"
@@ -92,7 +92,7 @@ security:
 #     - windows
 #   before_script: []
 #   script:
-#     - pwsh -File scripts/quality.ps1
+#     - pwsh -File scripts/powershell/quality.ps1
 #     - cargo build --release --locked
 #   artifacts:
 #     name: "ion-of-notes-$CI_COMMIT_SHORT_SHA"

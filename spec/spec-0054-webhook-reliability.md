@@ -75,7 +75,7 @@ Out of scope:
 - **Immediate retry:** the existing `failed_delivery_is_retried` test uses the
   manual retry path.
 - **Metrics:** `/metrics` contains the three webhook series.
-- **Full gate:** `pwsh -File scripts/quality.ps1` and the preview screenshots.
+- **Full gate:** `pwsh -File scripts/powershell/quality.ps1` and the preview screenshots.
 
 ## Design
 

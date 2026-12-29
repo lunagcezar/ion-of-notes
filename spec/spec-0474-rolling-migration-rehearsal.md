@@ -38,7 +38,7 @@ and records the results. It does not change the public API or Android work.
   reads remain exact.
 - Given an old v6 server started against a migrated v7 database, then startup
   fails closed with `database schema version 7 is newer than supported version 6`.
-- Given `scripts/smoke-rolling-migration.ps1`, then it runs two v6 nodes,
+- Given `scripts/powershell/smoke-rolling-migration.ps1`, then it runs two v6 nodes,
   replaces node B with the v7 image, verifies mixed-version auth/pages/CRDT and
   media reads/writes from both old and new nodes, replaces old node A with the
   v7 image, verifies all acknowledged edits and both media digests, confirms
@@ -63,7 +63,7 @@ and records the results. It does not change the public API or Android work.
 3. `tests/docs.rs`
    requires the multi-node guide to record the cross-version rehearsal and the
    updated residual limitations.
-4. `pwsh -File scripts/smoke-rolling-migration.ps1` runs the independent
+4. `pwsh -File scripts/powershell/smoke-rolling-migration.ps1` runs the independent
    two-stage rolling migration rehearsal and writes
    `target/rolling-migration/summary.json`.
 
@@ -76,7 +76,7 @@ and records the results. It does not change the public API or Android work.
   `COALESCE(size_bytes, octet_length(bytes)::bigint)`; `put` keeps the same
   columns/upsert and relies on the trigger for derived metadata, preserving
   mixed-version compatibility.
-- `scripts/smoke-rolling-migration.ps1`: builds previous image from
+- `scripts/powershell/smoke-rolling-migration.ps1`: builds previous image from
   `-PreviousRef` (default `b3c920e`) in a detached temporary git worktree and
   next image from the current tree, starts isolated PostgreSQL and Redis
   services with PostgreSQL content storage (to exercise schema v7 rows), runs
@@ -85,7 +85,7 @@ and records the results. It does not change the public API or Android work.
 
 ## Verification recorded (2026-12-21)
 
-`pwsh -File scripts/smoke-rolling-migration.ps1` passed with PostgreSQL 16.16
+`pwsh -File scripts/powershell/smoke-rolling-migration.ps1` passed with PostgreSQL 16.16
 and Redis 7.4.12:
 
 | Check | Result |

@@ -36,7 +36,7 @@ work without configuring a server login.
 - `tests/client.rs`: `local_v2_client_uses_the_in_process_owner`.
 - `tests/client.rs`: `tokenless_v2_client_is_rejected_by_an_authenticated_server`.
 - `tests/comments.rs`: `local_client_can_comment_on_a_block_without_a_token`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

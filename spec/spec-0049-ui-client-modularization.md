@@ -78,7 +78,7 @@ Out of scope:
 - **Lint/format:** `cargo clippy --all-targets -- -D warnings`,
   `cargo clippy --all-targets --no-default-features -- -D warnings` and
   `cargo fmt --check` are clean.
-- **Docs:** `pwsh -File scripts/check-docs.ps1` passes.
+- **Docs:** `pwsh -File scripts/powershell/check-docs.ps1` passes.
 
 ## Design
 

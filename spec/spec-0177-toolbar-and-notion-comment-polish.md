@@ -40,7 +40,7 @@ and no full-width border around the input.
 - `tests/ui.rs`: `comments_are_listed_per_block_with_a_send_icon` (emoji grid,
   frameless input, per-block policy).
 - Screenshots: `page-comment`, `block-comments`, `discussion`, `selection-text`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

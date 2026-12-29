@@ -34,6 +34,6 @@ supplied with each task prompt instead of local image folders.
   `rust:1.100.1-bookworm@sha256:348bbd81d9ca743b08e1093f830fb4c0460cedbf34e99689bb8f68872a33efd8`.
 - `cargo fmt --check`, both `-D warnings` clippy passes, all 623 tests in a
   serial `cargo test --locked --all-targets` run, `cargo audit --deny warnings`
-  and `scripts/check-docs.ps1` pass on the updated toolchain.
+  and `scripts/powershell/check-docs.ps1` pass on the updated toolchain.
 - The server container builds with the updated Rust image (exit 0) and keeps
   the non-root `ion` user (`uid=10001`).

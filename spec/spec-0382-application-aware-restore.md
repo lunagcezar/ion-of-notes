@@ -47,5 +47,5 @@ file. Validate the application data before publishing a fresh destination.
   — recovery accepted an active database with a journal.
 - Green, `cargo test --locked --no-default-features --test release` — six
   passed, including both recovery modes and cleanup after a publication failure.
-- `./scripts/quality.ps1` — formatting, both Clippy configurations, 469 core
+- `./scripts/powershell/quality.ps1` — formatting, both Clippy configurations, 469 core
   tests, 187 desktop tests and Markdown validation passed.

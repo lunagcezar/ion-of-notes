@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-27)
 
-- **Specs:** `spec-0001` .. `spec-0671` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-0001` .. `spec-0672` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr/adr-025-authoritative-collaborative-generations.md)
@@ -181,8 +181,8 @@ toolchain, release evidence and spec history stay here.
   document mutation acceptance and the distributed delivery contract.
   Production PostgreSQL shared adapters and startup wiring (spec 472) are
   **Runtime verified** and **Operationally verified** by the independent
-  two-container rehearsal in `scripts/smoke-multi-node.ps1` (spec 473), the
-  rolling migration rehearsal in `scripts/smoke-rolling-migration.ps1`
+  two-container rehearsal in `scripts/powershell/smoke-multi-node.ps1` (spec 473), the
+  rolling migration rehearsal in `scripts/powershell/smoke-rolling-migration.ps1`
   (specs 474, 496, 501, 538, 556, 557; schema 6→16 recorded 2026-12-27 on
   commit `850af42`, with legacy/late publication recovery, mixed-version
   writes/media/CRDT, blocked old-schema write rollback during replacement and

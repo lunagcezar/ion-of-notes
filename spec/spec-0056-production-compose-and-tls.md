@@ -72,7 +72,7 @@ Out of scope:
 - **Caddy:** `caddy validate` accepts both Caddyfiles with the domain env set.
 - **Local:** `deploy/Caddyfile.local` contains `tls internal` and proxies the
   service name.
-- **Full gate:** `pwsh -File scripts/quality.ps1` and the preview screenshots.
+- **Full gate:** `pwsh -File scripts/powershell/quality.ps1` and the preview screenshots.
 
 ## Design
 

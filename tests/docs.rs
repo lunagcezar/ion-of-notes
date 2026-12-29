@@ -301,8 +301,8 @@ fn multi_node_operations_guide_covers_prerequisites_and_recovery() {
     }
     assert!(guide.contains("| Runtime verified | Complete |"));
     assert!(guide.contains("| Operationally verified | Complete |"));
-    assert!(guide.contains("scripts/smoke-multi-node.ps1"));
-    assert!(guide.contains("scripts/smoke-rolling-migration.ps1"));
+    assert!(guide.contains("scripts/powershell/smoke-multi-node.ps1"));
+    assert!(guide.contains("scripts/powershell/smoke-rolling-migration.ps1"));
     assert!(guide.contains("cross-version"));
     assert!(
         !guide.contains("cross-version N→N+1 migration rehearsal is still future work"),
@@ -591,24 +591,92 @@ fn performance_and_fallback_closure_are_documented() {
 
 #[test]
 fn gate_scripts_retain_failed_diagnostics_and_check_committed_whitespace() {
-    let check_tests = fs::read_to_string(root().join("scripts/check-tests.ps1")).unwrap();
+    let check_tests = fs::read_to_string(root().join("scripts/powershell/check-tests.ps1")).unwrap();
     assert!(check_tests.contains("target/gate-logs"));
     assert!(check_tests.contains("Set-Content"));
     assert!(check_tests.contains("failed with exit code"));
     assert!(check_tests.contains("ErrorActionPreference = \"Continue\""));
-    let whitespace = fs::read_to_string(root().join("scripts/check-whitespace.ps1")).unwrap();
+    let whitespace = fs::read_to_string(root().join("scripts/powershell/check-whitespace.ps1")).unwrap();
     assert!(whitespace.contains("git diff --check"));
     assert!(whitespace.contains("ION_OF_NOTES_WHITESPACE_BASE"));
     assert!(whitespace.contains("merge-base"));
-    let quality_ps = fs::read_to_string(root().join("scripts/quality.ps1")).unwrap();
+    let quality_ps = fs::read_to_string(root().join("scripts/powershell/quality.ps1")).unwrap();
     assert!(quality_ps.contains("check-whitespace.ps1"));
-    let quality_sh = fs::read_to_string(root().join("scripts/quality.sh")).unwrap();
+    let quality_sh = fs::read_to_string(root().join("scripts/bash/quality.sh")).unwrap();
     assert!(quality_sh.contains("git diff --check"));
     let ci = fs::read_to_string(root().join(".github/workflows/ci.yml")).unwrap();
     assert!(ci.contains("check-whitespace.ps1"));
     let testing = fs::read_to_string(root().join("docs/testing.md")).unwrap();
     assert!(testing.contains("target/gate-logs"));
     assert!(testing.contains("check-whitespace.ps1"));
+}
+
+#[test]
+fn scripts_are_grouped_by_language_with_bilingual_counterparts() {
+    let root_dir = root().join("scripts");
+    let mut powershell = std::collections::BTreeSet::new();
+    for entry in fs::read_dir(root_dir.join("powershell")).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if let Some(stem) = name.strip_suffix(".ps1") {
+            powershell.insert(stem.to_string());
+        }
+    }
+    let mut bash = std::collections::BTreeSet::new();
+    for entry in fs::read_dir(root_dir.join("bash")).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if let Some(stem) = name.strip_suffix(".sh") {
+            bash.insert(stem.to_string());
+        }
+    }
+    assert_eq!(
+        powershell, bash,
+        "every PowerShell script needs a bash counterpart and vice versa"
+    );
+    for required in [
+        "check-docs",
+        "check-links",
+        "check-mermaid",
+        "check-tables",
+        "check-tests",
+        "check-whitespace",
+        "quality",
+        "smoke-server",
+        "smoke-docker",
+        "smoke-backup-restore",
+        "smoke-external",
+        "smoke-multi-node",
+        "smoke-rolling-migration",
+        "backup-postgres",
+        "restore-postgres",
+        "backup-restic",
+        "backup-restic-maintenance",
+        "smoke-retention",
+        "smoke-recovery",
+        "smoke-images",
+        "android-spike",
+        "build-android",
+        "smoke-android",
+    ] {
+        assert!(powershell.contains(required), "missing script pair {required}");
+    }
+    assert_eq!(fs::read_dir(&root_dir).unwrap().filter_map(|entry| {
+        let name = entry.unwrap().file_name().to_string_lossy().to_string();
+        (name.ends_with(".ps1") || name.ends_with(".sh")).then_some(name)
+    }).count(), 0, "scripts must live under scripts/powershell or scripts/bash");
+    let bash_android = fs::read_to_string(root_dir.join("bash/build-android.sh")).unwrap();
+    assert!(bash_android.contains("aapt2") && bash_android.contains("apksigner"));
+    let bash_smoke = fs::read_to_string(root_dir.join("bash/smoke-server.sh")).unwrap();
+    assert!(bash_smoke.contains("/health") && bash_smoke.contains("/api/v2/auth/login"));
+    let ps_backup = fs::read_to_string(root_dir.join("powershell/backup-postgres.ps1")).unwrap();
+    assert!(ps_backup.contains("COMMITTED") && ps_backup.contains("manifest.json"));
+    let readme = fs::read_to_string(root_dir.join("README.md")).unwrap();
+    assert!(readme.contains("scripts/powershell/quality.ps1"));
+    assert!(readme.contains("scripts/bash/quality.sh"));
+    assert!(readme.contains("spec 0672"));
+    let quality_bash = fs::read_to_string(root_dir.join("bash/quality.sh")).unwrap();
+    assert!(quality_bash.contains("check-tests.sh") && quality_bash.contains("check-docs.sh"));
 }
 
 #[test]

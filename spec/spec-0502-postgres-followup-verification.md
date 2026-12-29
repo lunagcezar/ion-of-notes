@@ -40,7 +40,7 @@ evidence and reconciles the guides, requirements, ledger and spec index.
   `--test-threads=1`.
 - `tests/deployment.rs::rolling_migration_rehearsal_script_covers_mixed_versions`
   passed after adding the scenario guard.
-- `scripts/smoke-rolling-migration.ps1` passed on clean commit `959b471` on
+- `scripts/powershell/smoke-rolling-migration.ps1` passed on clean commit `959b471` on
   2026-12-22 (PostgreSQL 16.16, Redis 7.4.12, `working_tree_dirty=false`,
   schema 6→11): retained legacy publication recovery at sequence 4, late
   previous-schema publication recovery at sequence 5, blocked old-schema write

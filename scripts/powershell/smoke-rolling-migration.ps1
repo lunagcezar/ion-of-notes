@@ -20,7 +20,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Push-Location $root
 $suffix = [guid]::NewGuid().ToString("N").Substring(0, 8)
 $network = "ion-rm-net-$suffix"

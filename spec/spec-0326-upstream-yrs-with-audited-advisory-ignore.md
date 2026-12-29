@@ -35,7 +35,7 @@ encoding or the API used by this project.
   `yrs 0.28.2` and `smallstr 0.3.1` from the registry, with no `compact_str`
   or vendor source.
 - `cargo fmt --check`, both `-D warnings` clippy passes, all 624 tests in a
-  serial `cargo test --locked --all-targets` run and `scripts/check-docs.ps1`
+  serial `cargo test --locked --all-targets` run and `scripts/powershell/check-docs.ps1`
   pass.
 - `cargo audit --deny warnings` passes locally and in the GitLab Linux
   container with `.cargo/audit.toml` supplying the `RUSTSEC-2026-0215`

@@ -28,7 +28,7 @@ hover outline and Share command still work.
 - `tests/ui.rs`: a source policy test asserts the card is preceded by
   `ui.add_space(SPACE_8)` and both labels use `.selectable(false)`.
 - Screenshot `selection-text`: the bottom group shows the gap.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

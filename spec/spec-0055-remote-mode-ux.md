@@ -75,7 +75,7 @@ Out of scope:
   the Server settings page shows the busy state through `ViewState`.
 - **Manual:** run a local `--serve`, connect through Settings, restart with
   `--server`, and confirm the workspace opens without a password prompt.
-- **Full gate:** `pwsh -File scripts/quality.ps1` and the preview screenshots.
+- **Full gate:** `pwsh -File scripts/powershell/quality.ps1` and the preview screenshots.
 
 ## Design
 

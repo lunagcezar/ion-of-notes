@@ -27,7 +27,7 @@ fifteenth review.
 
 ## Verification
 
-`scripts/check-docs.ps1`, `tests/docs.rs`, and final gates pass.
+`scripts/powershell/check-docs.ps1`, `tests/docs.rs`, and final gates pass.
 
 ## Residual limitations
 

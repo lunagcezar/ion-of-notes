@@ -11,10 +11,10 @@ param(
     [switch]$SkipCargo
 )
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $sdk = $env:ANDROID_SDK_ROOT
 if (-not $sdk) { $sdk = $env:ANDROID_HOME }
-if (-not $sdk) { $sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
+if (-not $sdk) { if ($env:LOCALAPPDATA) { $sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk' } else { $sdk = Join-Path $HOME 'Android/Sdk' } }
 if (-not (Test-Path $sdk)) { throw "Android SDK not found at $sdk" }
 $ndk = $env:ANDROID_NDK_HOME
 if (-not $ndk) {
@@ -22,19 +22,21 @@ if (-not $ndk) {
     if ($candidate) { $ndk = $candidate.FullName }
 }
 if (-not $ndk -or -not (Test-Path $ndk)) { throw "Android NDK not installed under $sdk\ndk" }
-$prebuilt = Join-Path $ndk 'toolchains\llvm\prebuilt\windows-x86_64\bin'
-if (-not (Test-Path $prebuilt)) { throw "NDK Windows toolchain not found at $prebuilt" }
+$hostTag = if ($IsWindows) { 'windows-x86_64' } elseif ($IsMacOS) { 'darwin-x86_64' } else { 'linux-x86_64' }
+$prebuilt = Join-Path $ndk "toolchains/llvm/prebuilt/$hostTag/bin"
+$exe = if ($IsWindows) { '.exe' } else { '' }
+if (-not (Test-Path $prebuilt)) { throw "NDK LLVM toolchain not found at $prebuilt" }
 $javaHome = $env:JAVA_HOME
 if (-not $javaHome) { throw 'JAVA_HOME is not set' }
-$keytool = Join-Path $javaHome 'bin\keytool.exe'
+$keytool = Join-Path $javaHome (if ($IsWindows) { 'bin/keytool.exe' } else { 'bin/keytool' })
 
 $platforms = Get-ChildItem (Join-Path $sdk 'platforms') -Directory | Sort-Object Name
 $androidJar = Join-Path $platforms[-1].FullName 'android.jar'
 $buildTools = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory | Where-Object { $_.Name -notmatch 'rc' } | Sort-Object Name | Select-Object -Last 1
 if (-not $buildTools) { $buildTools = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory | Sort-Object Name | Select-Object -Last 1 }
-$aapt2 = Join-Path $buildTools.FullName 'aapt2.exe'
-$zipalign = Join-Path $buildTools.FullName 'zipalign.exe'
-$apksigner = Join-Path $buildTools.FullName 'apksigner.bat'
+$aapt2 = Join-Path $buildTools.FullName ("aapt2$exe")
+$zipalign = Join-Path $buildTools.FullName ("zipalign$exe")
+$apksigner = Join-Path $buildTools.FullName (if ($IsWindows) { 'apksigner.bat' } else { 'apksigner' })
 
 $abis = switch ($Abi) {
     'arm64-v8a' { @('arm64-v8a') }
@@ -47,16 +49,14 @@ foreach ($name in $abis) {
     $target = $targets[$name]
     $env:ANDROID_NDK_HOME = $ndk
     $env:ANDROID_NDK_ROOT = $ndk
-    $clang = Join-Path $prebuilt "$target-clang.cmd"
-    $clangxx = Join-Path $prebuilt "$target-clang++.cmd"
-    $env:CC_aarch64_linux_android = Join-Path $prebuilt 'aarch64-linux-android24-clang.cmd'
-    $env:CXX_aarch64_linux_android = Join-Path $prebuilt 'aarch64-linux-android24-clang++.cmd'
-    $env:AR_aarch64_linux_android = Join-Path $prebuilt 'llvm-ar.exe'
-    $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = Join-Path $prebuilt 'aarch64-linux-android24-clang.cmd'
-    $env:CC_x86_64_linux_android = Join-Path $prebuilt 'x86_64-linux-android24-clang.cmd'
-    $env:CXX_x86_64_linux_android = Join-Path $prebuilt 'x86_64-linux-android24-clang++.cmd'
-    $env:AR_x86_64_linux_android = Join-Path $prebuilt 'llvm-ar.exe'
-    $env:CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER = Join-Path $prebuilt 'x86_64-linux-android24-clang.cmd'
+    $env:CC_aarch64_linux_android = Join-Path $prebuilt "aarch64-linux-android24-clang$exe"
+    $env:CXX_aarch64_linux_android = Join-Path $prebuilt "aarch64-linux-android24-clang++$exe"
+    $env:AR_aarch64_linux_android = Join-Path $prebuilt "llvm-ar$exe"
+    $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = Join-Path $prebuilt "aarch64-linux-android24-clang$exe"
+    $env:CC_x86_64_linux_android = Join-Path $prebuilt "x86_64-linux-android24-clang$exe"
+    $env:CXX_x86_64_linux_android = Join-Path $prebuilt "x86_64-linux-android24-clang++$exe"
+    $env:AR_x86_64_linux_android = Join-Path $prebuilt "llvm-ar$exe"
+    $env:CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER = Join-Path $prebuilt "x86_64-linux-android24-clang$exe"
     $cargoArgs = @('build', '--no-default-features', '--features', 'android', '--lib', '--target', $target)
     if ($Profile -eq 'release') { $cargoArgs += '--release' }
     if (-not $SkipCargo) {
@@ -65,16 +65,16 @@ foreach ($name in $abis) {
         finally { Pop-Location }
     }
     $profileDir = if ($Profile -eq 'release') { 'release' } else { 'debug' }
-    $lib = Join-Path $root "target\$target\$profileDir\libion_of_notes.so"
+    $lib = Join-Path $root "target/$target/$profileDir/libion_of_notes.so"
     if (-not (Test-Path $lib)) { throw "Missing built library $lib" }
     $libs[$name] = $lib
 }
 
-$work = Join-Path $root 'target\android'
+$work = Join-Path $root 'target/android'
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 $unsigned = Join-Path $work 'unsigned.apk'
 $aligned = Join-Path $work 'aligned.apk'
-$manifest = Join-Path $root 'android\AndroidManifest.xml'
+$manifest = Join-Path $root 'android/AndroidManifest.xml'
 & $aapt2 link -o $unsigned -I $androidJar --manifest $manifest --min-sdk-version 28 --target-sdk-version 36
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link failed' }
 
@@ -94,7 +94,8 @@ try {
 
 & $zipalign -f 4 $unsigned $aligned
 if ($LASTEXITCODE -ne 0) { throw 'zipalign failed' }
-$keystore = Join-Path $env:USERPROFILE '.android\debug.keystore'
+$homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+$keystore = Join-Path $homeDir '.android/debug.keystore'
 if (-not (Test-Path $keystore)) {
     New-Item -ItemType Directory -Force -Path (Split-Path $keystore) | Out-Null
     & $keytool -genkeypair -v -keystore $keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'

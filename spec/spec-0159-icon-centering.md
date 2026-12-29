@@ -69,7 +69,7 @@ the background cell and the glyph/artwork share the same center.
 - Screenshot states: `selection-text` (page icon, sidebar rows, breadcrumbs,
   tab, invite card), `selection-react` (emoji grid) and `iconpicker-icons`
   (icon grid).
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

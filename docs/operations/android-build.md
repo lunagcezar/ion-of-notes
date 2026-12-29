@@ -26,7 +26,7 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Level | Status | Evidence |
 | ----- | ------ | -------- |
 | Designed | Complete | [ADR-022](../adr/adr-022-android-eframe-spike.md) |
-| Implemented | Complete | `scripts/build-android.ps1`, `android/AndroidManifest.xml`, `src/android.rs` |
+| Implemented | Complete | `scripts/powershell/build-android.ps1`, `android/AndroidManifest.xml`, `src/android.rs` |
 | Build verified | Complete | Signed debug APKs built for `arm64-v8a` and `x86_64`; `apksigner verify` passed |
 | Integration verified | Complete | Reusable desktop/shared suites plus Android smoke prerequisite tests; launch interception fixed in the Android entry point |
 | Runtime verified | Emulator launch and editor smoke | NativeActivity rendered on the Samsung Galaxy Tab A11+ AVD. Touch, keyboard entry, durable reopening, background/foreground and live display changes passed on an API 36 Pixel Tablet AVD. [Spec 434](../../spec/spec-0434-android-editor-runtime.md) |
@@ -36,15 +36,15 @@ See [Android release readiness](android-release-readiness.md) for the full
 level-by-level matrix and current release decision.
 
 Runtime smoke was re-verified on 2026-12-21 with the
-`Samsung_Galaxy_Tab_A11_Plus` AVD via `scripts/smoke-android.ps1`
+`Samsung_Galaxy_Tab_A11_Plus` AVD via `scripts/powershell/smoke-android.ps1`
 (`runtime-smoke-captured`, evidence under `target/android/smoke`). Physical
 device, IME and device accessibility checks remain pending.
 
 ## Build
 
 ```powershell
-pwsh -File scripts/build-android.ps1 -Abi arm64-v8a -Profile debug
-pwsh -File scripts/build-android.ps1 -Abi x86_64 -Profile debug
+pwsh -File scripts/powershell/build-android.ps1 -Abi arm64-v8a -Profile debug
+pwsh -File scripts/powershell/build-android.ps1 -Abi x86_64 -Profile debug
 # or -Abi both; output defaults to target/android/ion-of-notes.apk
 ```
 
@@ -143,7 +143,7 @@ edit recovery, remain pending and are defined in the
 ## Emulator smoke test (spec-396)
 
 ```powershell
-pwsh -File scripts/smoke-android.ps1 -Avd ion-of-notes-smoke -TimeoutSeconds 180
+pwsh -File scripts/powershell/smoke-android.ps1 -Avd ion-of-notes-smoke -TimeoutSeconds 180
 ```
 
 The script builds the `x86_64` APK when missing, requires an installed SDK

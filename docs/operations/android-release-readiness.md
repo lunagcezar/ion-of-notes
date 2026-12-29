@@ -8,10 +8,10 @@ is not runtime or operational verification.
 
 | Level | Scope | Readiness | Evidence / blocker |
 | ----- | ----- | --------- | ------------------ |
-| 1 | Cross-compilation to `aarch64-linux-android` and `x86_64-linux-android` | **Build verified** | NDK r30 builds via `scripts/build-android.ps1`; “verified locally” in `docs/operations/android-build.md` |
+| 1 | Cross-compilation to `aarch64-linux-android` and `x86_64-linux-android` | **Build verified** | NDK r30 builds via `scripts/powershell/build-android.ps1`; “verified locally” in `docs/operations/android-build.md` |
 | 2 | APK packaging with NativeActivity manifest | **Build verified** | `lib/<abi>/libion_of_notes.so`, `android/app.NativeActivity`, landscape declaration |
 | 3 | Debug signing and manifest verification | **Build verified** | `apksigner verify` on both ABIs |
-| 4 | Emulator launch and first frame | **Runtime verified** | `Samsung_Galaxy_Tab_A11_Plus` AVD launch succeeded with `scripts/smoke-android.ps1`; process alive, 1200x1920 `first-frame.png`, summary and logcat captured |
+| 4 | Emulator launch and first frame | **Runtime verified** | `Samsung_Galaxy_Tab_A11_Plus` AVD launch succeeded with `scripts/powershell/smoke-android.ps1`; process alive, 1200x1920 `first-frame.png`, summary and logcat captured |
 | 5 | Editing and persistence after restart | **Runtime verified** on the emulator | Edits saved through the NativeActivity editor survived force-stop, a new process and reopening Notes. [Spec 434](../../spec/spec-0434-android-editor-runtime.md) |
 | 6 | Lifecycle pause/resume and recovery | **Runtime verified** for resume and persisted edits | Home and foreground kept the open page. Committed text survived process replacement. Flush of unacknowledged edits needs runtime evidence. [Spec 434](../../spec/spec-0434-android-editor-runtime.md) |
 | 7 | Touch, soft keyboard, accessibility and density on device | **Runtime verified** for tablet touch, key insertion and deletion, density and rotation | System keyboard and live display changes on API 36. IME preedit, device screen reader and physical touch target checks remain pending. [Spec 434](../../spec/spec-0434-android-editor-runtime.md) |
@@ -31,8 +31,8 @@ is available; no emulator run substitutes for it.
 ```powershell
 cargo test --locked --no-default-features --test android --test docs
 cargo test --locked --features desktop --test visual_matrix android_tablet_densities_keep_controls_visible_accessible_and_keyboard_ready
-pwsh -File scripts/build-android.ps1 -Abi both -Profile debug
-pwsh -File scripts/smoke-android.ps1 -Avd ion-of-notes-smoke
+pwsh -File scripts/powershell/build-android.ps1 -Abi both -Profile debug
+pwsh -File scripts/powershell/smoke-android.ps1 -Avd ion-of-notes-smoke
 ```
 
 ## Release decision

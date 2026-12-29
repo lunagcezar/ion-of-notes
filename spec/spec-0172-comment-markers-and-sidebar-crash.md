@@ -41,7 +41,7 @@ text, actions and reactions.
   (marker ranges and counts).
 - Screenshot: `block-comments` shows the yellow marker, filled sidebar icon and
   `Comments (1)`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

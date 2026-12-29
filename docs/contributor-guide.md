@@ -27,14 +27,14 @@ cargo build --release --no-default-features --bin ion-of-notes-server  # headles
 docker compose up --build       # server + ion-data volume
 
 # One command for fmt + clippy + tests + Markdown checks:
-pwsh -File scripts/quality.ps1
+pwsh -File scripts/powershell/quality.ps1
 ```
 
 CI runs formatting, clippy, tests, a release build and a
 `cargo audit --deny warnings` security job. GitHub uses
 `.github/workflows/ci.yml` on Windows plus a Linux
 container smoke job; GitLab uses `.gitlab-ci.yml` on Linux and runs the same
-`scripts/quality.ps1` gate. Actions and base images are pinned; Renovate
+`scripts/powershell/quality.ps1` gate. Actions and base images are pinned; Renovate
 proposes updates.
 
 ## 3. The SDD/TDD loop
@@ -253,10 +253,10 @@ Normal runs never set these variables.
 
 - [ ] Spec written and linked from `spec/README.md`.
 - [ ] Tests written first and observed red (or compile-red for refactors).
-- [ ] Core and desktop test passes green (`scripts/check-tests.ps1`; logs in `target/gate-logs/` if it fails).
+- [ ] Core and desktop test passes green (`scripts/powershell/check-tests.ps1`; logs in `target/gate-logs/` if it fails).
 - [ ] `cargo clippy --all-targets -- -D warnings` clean.
 - [ ] `cargo fmt --check` clean.
-- [ ] `scripts/check-whitespace.ps1` clean over the committed range.
+- [ ] `scripts/powershell/check-whitespace.ps1` clean over the committed range.
 - [ ] `--screenshot` checked if the UI changed.
 - [ ] Requirements/data model/ADR/docs/changelog updated.
 - [ ] Commit message names the spec.

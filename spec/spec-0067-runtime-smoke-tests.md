@@ -16,10 +16,10 @@ Initial scope:
 
 - `tests/smoke.rs`: a real Axum listener on an ephemeral port with `/health`,
   `/ready`, `/metrics` and an authenticated v2 workspace request.
-- `scripts/smoke-server.ps1`: build/run the headless `ion-of-notes-server`
+- `scripts/powershell/smoke-server.ps1`: build/run the headless `ion-of-notes-server`
   binary with a temporary SQLite database, poll the endpoints, verify a page
   round-trip, stop the process, and clean up.
-- `scripts/smoke-docker.ps1`: opt-in Docker Compose smoke for the development
+- `scripts/powershell/smoke-docker.ps1`: opt-in Docker Compose smoke for the development
   stack: build, start, health/ready/metrics, a page write/read, stop, and
   verify the named volume persists the page across a recreate.
 - AGENTS rule: a smoke test is required when a feature touches startup wiring,
@@ -38,12 +38,12 @@ S1. **Given** the crate, **when** `cargo test --test smoke` runs, **then** a
 real listener serves `/health`, `/ready`, `/metrics` and an authenticated v2
 `/api/v2/workspace` response with a request ID, and the listener is stopped.
 
-S2. **Given** the headless binary, **when** `scripts/smoke-server.ps1` runs,
+S2. **Given** the headless binary, **when** `scripts/powershell/smoke-server.ps1` runs,
 **then** it builds if needed, starts on a free loopback port with a temporary
 SQLite database, checks health/ready/metrics, creates and reads a page through
 the API, and exits non-zero on any failure while always stopping the process.
 
-S3. **Given** Docker is available, **when** `scripts/smoke-docker.ps1` runs,
+S3. **Given** Docker is available, **when** `scripts/powershell/smoke-docker.ps1` runs,
 **then** it builds `compose.yml`, waits for the healthcheck, checks
 health/ready/metrics, writes and reads a page, recreates the service and
 verifies the page survived in the `ion-data` volume.
@@ -59,9 +59,9 @@ on demand.
 
 - `tests/smoke.rs`: real listener, HTTP status/body checks, v2 auth headers,
   request ID, clean shutdown.
-- `scripts/smoke-server.ps1`: temp database, port collision fallback, process
+- `scripts/powershell/smoke-server.ps1`: temp database, port collision fallback, process
   cleanup on failure, page create/read.
-- `scripts/smoke-docker.ps1`: compose up/down, health wait, volume persistence
+- `scripts/powershell/smoke-docker.ps1`: compose up/down, health wait, volume persistence
   across `docker compose up --force-recreate`.
 - Full gate remains green.
 
@@ -79,7 +79,7 @@ on demand.
 ## Plan / tasks
 
 - [x] Add `tests/smoke.rs` and run it red/green.
-- [x] Add `scripts/smoke-server.ps1` and run it against the headless binary.
-- [x] Add `scripts/smoke-docker.ps1` and run it with Docker.
+- [x] Add `scripts/powershell/smoke-server.ps1` and run it against the headless binary.
+- [x] Add `scripts/powershell/smoke-docker.ps1` and run it with Docker.
 - [x] Document the commands in `docs/testing.md` and `AGENTS.md`.
 - [x] Full gate and changelog.

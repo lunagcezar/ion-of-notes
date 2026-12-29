@@ -75,7 +75,7 @@ Out of scope:
   current lockfile must be clean.
 - **Renovate:** `renovate.json` parses and lists the cargo, github-actions and
   docker managers.
-- **Full gate:** `pwsh -File scripts/quality.ps1` and the preview screenshots
+- **Full gate:** `pwsh -File scripts/powershell/quality.ps1` and the preview screenshots
   pass.
 
 ## Design

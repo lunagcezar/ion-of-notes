@@ -38,7 +38,7 @@ P3. **Given** a re-run, **then** the checksum asset is replaced, not duplicated.
 
 - `tests/deployment.rs`
   (`release_workflow_publishes_checksums_after_both_platforms`).
-- `pwsh -File scripts/check-docs.ps1`.
+- `pwsh -File scripts/powershell/check-docs.ps1`.
 
 ## Plan / tasks
 

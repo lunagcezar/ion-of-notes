@@ -45,7 +45,7 @@ jobs:
 
       - name: Rehearse complete workspace disaster recovery
         if: runner.os == 'Linux'
-        run: bash scripts/smoke-backup-restore.sh ion-of-notes-server:release-assurance
+        run: bash scripts/bash/smoke-backup-restore.sh ion-of-notes-server:release-assurance
 
       - name: Verify Windows desktop recovery and session privacy
         if: runner.os == 'Windows'
@@ -58,7 +58,7 @@ jobs:
       - name: Verify restart of the release server
         if: runner.os == 'Windows'
         shell: pwsh
-        run: pwsh -File scripts/smoke-server.ps1
+        run: pwsh -File scripts/powershell/smoke-server.ps1
 
   linux-server:
     needs: release-assurance

@@ -10,7 +10,7 @@ use ion_of_notes::app::platform::{
 #[test]
 fn android_smoke_script_requires_emulator_and_captures_evidence() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let script = std::fs::read_to_string(root.join("scripts/smoke-android.ps1")).unwrap();
+    let script = std::fs::read_to_string(root.join("scripts/powershell/smoke-android.ps1")).unwrap();
     for required in [
         "Android SDK not found",
         "No Android system image is installed",
@@ -35,7 +35,7 @@ fn android_smoke_script_requires_emulator_and_captures_evidence() {
     assert!(manifest.contains("android.app.NativeActivity"));
     assert!(manifest.contains("sensorLandscape"));
     let docs = std::fs::read_to_string(root.join("docs/operations/android-build.md")).unwrap();
-    assert!(docs.contains("scripts/smoke-android.ps1"));
+    assert!(docs.contains("scripts/powershell/smoke-android.ps1"));
     assert!(
         docs.contains("Runtime verified") || docs.contains("runtime verification remains pending")
     );

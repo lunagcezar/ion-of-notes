@@ -23,8 +23,8 @@ RUN apt-get update \
 RUN useradd --create-home --uid 10001 ion
 
 COPY --from=builder /src/target/release/ion-of-notes-server /usr/local/bin/ion-of-notes-server
-COPY scripts/backup-restic.sh /usr/local/bin/backup-restic
-COPY scripts/backup-restic-maintenance.sh /usr/local/bin/backup-restic-maintenance
+COPY scripts/bash/backup-restic.sh /usr/local/bin/backup-restic
+COPY scripts/bash/backup-restic-maintenance.sh /usr/local/bin/backup-restic-maintenance
 COPY LICENSE /usr/share/licenses/ion-of-notes/LICENSE
 RUN chmod 0755 /usr/local/bin/backup-restic /usr/local/bin/backup-restic-maintenance
 

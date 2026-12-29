@@ -40,7 +40,7 @@ repository backends can actually enforce immutability.
 
 ## Plan
 
-Add `scripts/backup-restic-maintenance.sh`, extend the backup script/profile
+Add `scripts/bash/backup-restic-maintenance.sh`, extend the backup script/profile
 with optional `ION_OF_NOTES_RESTIC_SSH_COMMAND` handling, copy the maintenance
 script into the backup image, document retention/backends/credential separation,
 and cover the script and documentation contracts in `tests/backup_restic.rs`.

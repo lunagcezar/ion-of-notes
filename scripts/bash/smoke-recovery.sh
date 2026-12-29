@@ -28,15 +28,15 @@ for _ in {1..100}; do
 done
 kill "$pid"
 wait "$pid" || true
-bash scripts/backup-restic.sh --once
+bash scripts/bash/backup-restic.sh --once
 "$ION_OF_NOTES_SERVER_BIN" --verify-restic-backup
 id=$(docker run -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-bookworm)
 for _ in {1..90}; do
     if docker exec "$id" pg_isready -U postgres -h 127.0.0.1 >/dev/null; then break; fi
     sleep 1
 done
-docker cp scripts/backup-postgres.sh "$id:/tmp/backup.sh"
-docker cp scripts/restore-postgres.sh "$id:/tmp/restore.sh"
+docker cp scripts/bash/backup-postgres.sh "$id:/tmp/backup.sh"
+docker cp scripts/bash/restore-postgres.sh "$id:/tmp/restore.sh"
 docker exec -i -u postgres "$id" bash -se <<'PG'
 set -eu
 createdb source_db

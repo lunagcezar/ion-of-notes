@@ -23,7 +23,7 @@ checks remain outside this spec.
 
 ## Acceptance criteria
 
-- Given `scripts/smoke-multi-node.ps1`, then it creates isolated Docker
+- Given `scripts/powershell/smoke-multi-node.ps1`, then it creates isolated Docker
   network/volumes, starts PostgreSQL and Redis, prepares a shared content volume
   owned by the server user, builds or uses the external server image and cleans
   up every container, network and volume in a `finally` block.
@@ -53,7 +53,7 @@ checks remain outside this spec.
 
 ## Test scenarios (written before implementation)
 
-1. `pwsh -File scripts/smoke-multi-node.ps1` runs startup rejection checks,
+1. `pwsh -File scripts/powershell/smoke-multi-node.ps1` runs startup rejection checks,
    cross-node auth/pages/CRDT/media, backup/restore with second backup,
    Redis/PostgreSQL/node failure injection, malformed event recovery and rolling
    container replacement, writing `target/multi-node/summary.json`.
@@ -64,7 +64,7 @@ checks remain outside this spec.
 3. `tests/docs.rs`
    `multi_node_operations_guide_covers_prerequisites_and_recovery` requires the
    guide to name the rehearsal evidence and the recorded readiness status.
-4. Re-run `pwsh -File scripts/smoke-external.ps1` and the PostgreSQL/Redis
+4. Re-run `pwsh -File scripts/powershell/smoke-external.ps1` and the PostgreSQL/Redis
    adapter tests after the adapter changes.
 
 ## Verification recorded (2026-12-21)
@@ -91,7 +91,7 @@ checks remain follow-up verification items.
 
 Status note (2026-12-21, spec 474): the cross-version v6→v7 rolling migration
 rehearsal is now implemented and passed via
-`scripts/smoke-rolling-migration.ps1`; physical Android device checks remain
+`scripts/powershell/smoke-rolling-migration.ps1`; physical Android device checks remain
 pending.
 
 ## Plan / tasks

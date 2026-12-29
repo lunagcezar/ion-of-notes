@@ -95,8 +95,8 @@ Out of scope:
   container, start a new one on the same volume, and read the page back.
 - **Compose config:** `docker compose config` resolves the service, volume and
   required password; `docker compose up --build -d` becomes healthy.
-- **Docs/lint:** `pwsh -File scripts/quality.ps1` and
-  `pwsh -File scripts/check-docs.ps1` pass.
+- **Docs/lint:** `pwsh -File scripts/powershell/quality.ps1` and
+  `pwsh -File scripts/powershell/check-docs.ps1` pass.
 
 ## Design
 

@@ -19,7 +19,7 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Level | Status | Evidence |
 | ----- | ------ | -------- |
 | Implemented | Complete | Compose, Dockerfile, Caddy, `/health`, `/ready`, `/metrics`, SQLite backup/restore |
-| Integration verified | Complete | `tests/deployment.rs`, `tests/web.rs`, `tests/smoke.rs`, `scripts/smoke-server.ps1` |
+| Integration verified | Complete | `tests/deployment.rs`, `tests/web.rs`, `tests/smoke.rs`, `scripts/powershell/smoke-server.ps1` |
 | Operationally verified | Backup/restore rehearsal complete | `scripts/smoke_backup_restore.py`, spec-383: fresh-volume restore recovered accounts and media after source removal |
 | Multi-node operation | Runtime/integration/operational verified; current schema v16; last recorded Docker rolling rehearsal schema 6→16 (2026-12-27, commit `850af42`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/rolling-migration/summary.json`) | Production PostgreSQL/Redis coordination adapters, shared content, container rehearsals (startup, cross-node auth/writes/CRDT/media, backup/restore, outages, same-version replacement) and the recorded 6→16 rolling migration (derived labels, legacy/late publication recovery, mixed-version content/CRDT, blocked-write rollback, old-image guard). Schema 12-16 timestamp default/repair, identity trigger, retention index, worker renewal identity, durable deferred cleanup, ownership-lifetime, projection-provenance and recovery-isolation changes are integration/contention verified and covered by the recorded Docker rehearsal. See [current open findings](../review-response.md#current-open-findings) and [multi-node operations](multi-node.md) |
 
@@ -59,7 +59,7 @@ curl http://127.0.0.1:8787/ready
 For the production Caddy stack, put the same `ION_OF_NOTES_IMAGE` value in
 `.env.prod` and run `docker compose -f compose.prod.yml --env-file .env.prod up -d --no-build`.
 If GitHub Actions is unavailable, generate the release locally after
-`sh scripts/quality.sh` and the Docker smoke tests:
+`sh scripts/bash/quality.sh` and the Docker smoke tests:
 
 ```sh
 docker buildx build --platform linux/amd64,linux/arm64 \
@@ -191,7 +191,7 @@ export RESTIC_PASSWORD_FILE=$PWD/secrets/restic_password
 ION_OF_NOTES_DATABASE=/tmp/ion/ion-of-notes.sqlite3 \
 ION_OF_NOTES_UPLOADS=/tmp/ion/uploads \
 ION_OF_NOTES_BACKUP_STAGING=/tmp/ion-staging \
-bash scripts/backup-restic.sh --once
+bash scripts/bash/backup-restic.sh --once
 ```
 
 #### Retention, credential separation and immutability (spec 602)
@@ -203,7 +203,7 @@ The routine `backup-restic.sh` job only creates snapshots; it never invokes
 ION_OF_NOTES_RESTIC_ADMIN_REPOSITORY=sftp:admin@backup.example.com:/srv/restic/ion \
 ION_OF_NOTES_RESTIC_ADMIN_PASSWORD_FILE=$PWD/secrets/restic_admin_password \
 ION_OF_NOTES_RESTIC_SSH_COMMAND="ssh -F $PWD/secrets/restic_admin_ssh_config backup.example.com -s sftp" \
-bash scripts/backup-restic-maintenance.sh
+bash scripts/bash/backup-restic-maintenance.sh
 ```
 
 The maintenance script requires the explicit admin repository and password
@@ -582,12 +582,12 @@ media/realtime/worker declarations, PostgreSQL and a Redis URL; the startup
 composition attaches PostgreSQL shared coordination adapters and optional
 `ION_OF_NOTES_SHARED_CONTENT_DIR` shared filesystem content storage. See the
 [multi-node guide](multi-node.md). `compose.external.yml` and
-`scripts/smoke-external.ps1` override the image's default SQLite `--database`
+`scripts/powershell/smoke-external.ps1` override the image's default SQLite `--database`
 command with `--serve 0.0.0.0:8787` so the PostgreSQL URL is selected without
 a conflicting database argument. The 2026-12-21 operational runs passed the
 adapter tests, external image `/ready` check, the Docker backup/restore
 rehearsal and rolling migration rehearsal in
-`scripts/smoke-rolling-migration.ps1` (specs 471, 473-474, 496, 501, 538; last
+`scripts/powershell/smoke-rolling-migration.ps1` (specs 471, 473-474, 496, 501, 538; last
 recorded schema 6→16 on 2026-12-27 at commit `850af42`, PostgreSQL 16.16,
 Redis 7.4.12, artifact `target/rolling-migration/summary.json`, with
 retained/late legacy publication recovery, mixed-version writes/media/CRDT,
@@ -696,8 +696,8 @@ Before a production rollout run the configuration preflight (ops::preflight_conf
 The container CI job runs the complete disaster-recovery rehearsal on pull
 requests, pushes and a weekly schedule. The release assurance matrix also runs
 it before publishing release assets. Run it locally with Docker and Python 3
-using `pwsh -File scripts/smoke-backup-restore.ps1` or
-`bash scripts/smoke-backup-restore.sh`. To use an already built image, pass
+using `pwsh -File scripts/powershell/smoke-backup-restore.ps1` or
+`bash scripts/bash/smoke-backup-restore.sh`. To use an already built image, pass
 `-Image <image> -SkipBuild` in PowerShell or `<image> --skip-build` in Bash.
 The rehearsal exits unsuccessfully when Docker is unavailable.
 
@@ -776,11 +776,11 @@ The operational checklist and its manual/automated status:
 | Whole SQLite workspace with upload bodies | integration verified | `--backup-workspace`/`--restore-workspace`, `tests/release.rs` |
 | Docker volume backup/restore rehearsal | automated | `scripts/smoke-backup-restore.*`, CI `container` job, release assurance |
 | TLS reverse proxy / certificate renewal | manual | Compose/Caddy `docs/operations/deployment.md` §2-4 |
-| `/health`, `/ready`, `/metrics` | automated | `tests/web.rs`, `scripts/smoke-server.ps1` |
-| PostgreSQL/Redis integration | automated (opt-in CI) | `scripts/smoke-external.ps1`, CI `adapters` job |
-| Multi-node container rehearsal | automated (Docker) | `scripts/smoke-multi-node.ps1` (spec 473) |
+| `/health`, `/ready`, `/metrics` | automated | `tests/web.rs`, `scripts/powershell/smoke-server.ps1` |
+| PostgreSQL/Redis integration | automated (opt-in CI) | `scripts/powershell/smoke-external.ps1`, CI `adapters` job |
+| Multi-node container rehearsal | automated (Docker) | `scripts/powershell/smoke-multi-node.ps1` (spec 473) |
 | PostgreSQL amplification matrix | opt-in benchmark (`ION_OF_NOTES_POSTGRES_PERF=1`) | `tests/postgres_perf.rs` (spec 495) |
-| Rolling migration rehearsal | opt-in (Docker + previous git revision) | `scripts/smoke-rolling-migration.ps1` (specs 474, 496, 501, 538, 556, 557; last recorded schema 6→16 on 2026-12-27, commit `850af42`, PostgreSQL 16.16, Redis 7.4.12, `target/rolling-migration/summary.json`) |
+| Rolling migration rehearsal | opt-in (Docker + previous git revision) | `scripts/powershell/smoke-rolling-migration.ps1` (specs 474, 496, 501, 538, 556, 557; last recorded schema 6→16 on 2026-12-27, commit `850af42`, PostgreSQL 16.16, Redis 7.4.12, `target/rolling-migration/summary.json`) |
 
 ## Native Windows and Linux server
 
@@ -802,7 +802,7 @@ services, containers and portable installs. The app uses an `ion-of-notes`
 subdirectory under that root.
 
 
-Run `bash scripts/smoke-images.sh` on a Docker host to verify the default runtime and separate backup target.
+Run `bash scripts/bash/smoke-images.sh` on a Docker host to verify the default runtime and separate backup target.
 
 ### Snapshot grouping
 
@@ -810,16 +810,16 @@ Set a stable, installation-specific ION_OF_NOTES_BACKUP_HOST and a distinct
 ION_OF_NOTES_BACKUP_TAG when sharing repositories. Use the same tag for
 maintenance and drills. Retention groups by host and tags because each staged
 bundle has a new path. Preview old groups with dry run before enabling prune.
-Run `bash scripts/smoke-retention.sh` with local Restic for a disposable dry run.
+Run `bash scripts/bash/smoke-retention.sh` with local Restic for a disposable dry run.
 
 Use the same ION_OF_NOTES_BACKUP_JOB_LOCK_FILE for maintenance and backup. Loop mode releases it after each attempt before sleeping.
 
 ### Local deployment rehearsal
 
 Build the debug server with `cargo build --locked --bin ion-of-notes-server`.
-Run `bash scripts/smoke-images.sh` to build and probe the server and backup
+Run `bash scripts/bash/smoke-images.sh` to build and probe the server and backup
 targets. Set ION_SMOKE_IMAGE to reuse a previously built pair (latest and
-backup tags). Run `bash scripts/smoke-recovery.sh` on Linux with Docker,
+backup tags). Run `bash scripts/bash/smoke-recovery.sh` on Linux with Docker,
 Restic and OpenSSH's sftp-server (override SFTP_SERVER for another location).
 The script uses the local SFTP subsystem over pipes, a disposable SQLite
 profile and an isolated PostgreSQL 16 container. It exercises recovery and

@@ -61,7 +61,7 @@ A12. **Given** a background write failure, **then** the failure is counted and
 - `tests/ui.rs`: `block_undo_patch_restores_only_the_edited_block`.
 - `tests/ui_crdt.rs`: `tracked_edit_reports_the_character_delta_for_anchor_rebasing`.
 - `tests/persistence.rs`: `background_persistence_flushes_a_page_commit_off_the_caller_thread`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

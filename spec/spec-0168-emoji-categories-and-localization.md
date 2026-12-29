@@ -44,7 +44,7 @@ English name as the tooltip (for example `intravenous bag`).
   known category.
 - Screenshot: `ION_OF_NOTES_SHOW=iconpicker` shows Recent, People, headers and
   the category bar.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

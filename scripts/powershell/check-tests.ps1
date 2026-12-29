@@ -3,7 +3,7 @@
 # keeps its diagnostics even when the console output is truncated or the
 # process is interrupted (spec 549).
 param(
-    [string]$Root = (Split-Path -Parent $PSScriptRoot),
+    [string]$Root = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
     [switch]$VerboseOutput
 )
 

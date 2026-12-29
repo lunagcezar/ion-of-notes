@@ -80,7 +80,7 @@ clients, rejection of stale-generation updates, and cluster propagation.
 
 - Focused CRDT (17), cluster (55) and realtime (13) tests passed, including the
   three checkpoint/reset regressions.
-- `scripts/quality.ps1` passed: core 610, desktop 190 (800 gate tests), fmt,
+- `scripts/powershell/quality.ps1` passed: core 610, desktop 190 (800 gate tests), fmt,
   clippy and docs checks.
 - Default `cargo test --locked --all-targets` passed 851 tests.
 - External suites with disposable PostgreSQL 16.16 / Redis passed:

@@ -9,13 +9,14 @@ use std::process::Command;
 fn script(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("scripts")
+        .join("bash")
         .join(name)
 }
 
 #[test]
 fn postgres_backup_scripts_and_docs_ship_the_contract() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let backup = fs::read_to_string(root.join("scripts/backup-postgres.sh")).unwrap();
+    let backup = fs::read_to_string(root.join("scripts/bash/backup-postgres.sh")).unwrap();
     for required in [
         "ION_OF_NOTES_POSTGRES_URL",
         "pg_dump",
@@ -33,7 +34,7 @@ fn postgres_backup_scripts_and_docs_ship_the_contract() {
             "backup script missing {required}"
         );
     }
-    let restore = fs::read_to_string(root.join("scripts/restore-postgres.sh")).unwrap();
+    let restore = fs::read_to_string(root.join("scripts/bash/restore-postgres.sh")).unwrap();
     for required in [
         "COMMITTED",
         "manifest.json",

@@ -2,7 +2,7 @@
 # committed base (spec 549). The working tree, index and committed range from
 # the merge base are all included; untracked files are not.
 param(
-    [string]$Root = (Split-Path -Parent $PSScriptRoot),
+    [string]$Root = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
     [string]$Base = ""
 )
 

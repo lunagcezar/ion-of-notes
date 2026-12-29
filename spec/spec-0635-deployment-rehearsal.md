@@ -19,4 +19,4 @@ Given two non-root image targets, an isolated SFTP subsystem and a fresh Postgre
 Targeted gate: cargo test --locked --test deployment --test docs. The batch gate is cargo test --locked --all-targets.
 
 Red: The real-service rehearsal was missing and server startup required a password.
-Green: targeted gate passed. bash scripts/smoke-recovery.sh passed with local SFTP subsystem and PostgreSQL 16. ION_SMOKE_IMAGE=ion-smoke-63550 bash scripts/smoke-images.sh passed using both images built in this session. No remote SSH host tested.
+Green: targeted gate passed. bash scripts/bash/smoke-recovery.sh passed with local SFTP subsystem and PostgreSQL 16. ION_SMOKE_IMAGE=ion-smoke-63550 bash scripts/bash/smoke-images.sh passed using both images built in this session. No remote SSH host tested.

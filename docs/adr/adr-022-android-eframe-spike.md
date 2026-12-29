@@ -16,7 +16,7 @@ and spellcheck paths.
 ## Decision
 
 Keep Android as an explicit **spike**: document prerequisites and check the
-local toolchain before promising an app. `scripts/android-spike.ps1` detects
+local toolchain before promising an app. `scripts/powershell/android-spike.ps1` detects
 the SDK, NDK, target and candidate build tools and exits with an actionable
 message when the NDK is missing (the verified local blocker).
 
@@ -38,7 +38,7 @@ the lightweight DOM/PWA path (ADR-020); a WebView wrapper is not selected.
 
 The native eframe/egui target now compiles for aarch64-linux-android and
 x86_64-linux-android with NDK r30 and packages a NativeActivity APK
-(scripts/build-android.ps1, android/AndroidManifest.xml, src/android.rs). The
+(scripts/powershell/build-android.ps1, android/AndroidManifest.xml, src/android.rs). The
 first device class is a **tablet** in landscape using the existing desktop
 sidebar/content layout; phone layout and hidden-element study are deferred.
 Desktop-only dialogs/clipboard are stubbed through ui/platform.rs on Android.

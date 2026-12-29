@@ -11,7 +11,7 @@ cannot be closed from an emulator alone.
 - Physical Android tablet (preferably the Samsung Galaxy Tab A11+ or a similar
   large-screen device) with a real soft keyboard/IME and a screen reader such
   as TalkBack available.
-- Debug or release APK built with `scripts/build-android.ps1` and its SHA-256
+- Debug or release APK built with `scripts/powershell/build-android.ps1` and its SHA-256
   recorded in `target/android/physical/summary.json`.
 - An HTTPS self-hosted server reachable from the tablet; for a local test use a
   loopback `adb reverse tcp:8787 tcp:8787` tunnel and explicitly document that

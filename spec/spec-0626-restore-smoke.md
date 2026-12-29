@@ -19,4 +19,4 @@ Given clean volumes and a new test repository, when running backup and restore, 
 Targeted gate: ION_OF_NOTES_RESTIC_SMOKE=1 cargo test --locked --test backup_restic. The batch gate is cargo test --locked --all-targets.
 
 Red: Missing repository configuration and lock ownership checks failed.
-Green: targeted gate passed. Real local Restic backup and CLI restore passed. Docker check uses bash scripts/smoke-images.sh separately.
+Green: targeted gate passed. Real local Restic backup and CLI restore passed. Docker check uses bash scripts/bash/smoke-images.sh separately.

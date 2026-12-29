@@ -40,7 +40,7 @@ the page composer, the block popup and the discussion side peek.
 - `tests/ui.rs`: `a_comment_spanning_blocks_counts_once_on_each_block`.
 - `tests/comments.rs`: anchor validation (single and multi-range).
 - Screenshots: `block-comments`, `page-comment`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

@@ -29,7 +29,7 @@ state.
 
 ## Implementation
 
-`scripts/smoke-rolling-migration.ps1` gains the blocked-write stage using
+`scripts/powershell/smoke-rolling-migration.ps1` gains the blocked-write stage using
 PowerShell background jobs:
 - `lockJob`: `docker exec psql -c "BEGIN; SELECT ... FOR UPDATE; SELECT pg_sleep(5); COMMIT;"`.
 - `writeJob`: `Invoke-WebRequest PATCH /api/pages/{id}` against old node A.
@@ -47,7 +47,7 @@ string.
 
 - `cargo test --locked --no-default-features --test deployment rolling_migration_rehearsal_script_covers_mixed_versions`
   passed.
-- `pwsh -NoProfile -File scripts/smoke-rolling-migration.ps1 -TimeoutSec 180`
+- `pwsh -NoProfile -File scripts/powershell/smoke-rolling-migration.ps1 -TimeoutSec 180`
   passed on clean commit `959b471` on 2026-12-22 with PostgreSQL 16.16 and Redis
   7.4.12 (`working_tree_dirty=false`, schema 6→11): retained legacy publication
   recovered at sequence 4, late previous-schema publication at sequence 5,

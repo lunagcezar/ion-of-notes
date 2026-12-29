@@ -57,8 +57,8 @@ fn docker_recovery_rehearses_complete_bundles_before_release() {
         );
     }
     for wrapper in [
-        "scripts/smoke-backup-restore.sh",
-        "scripts/smoke-backup-restore.ps1",
+        "scripts/bash/smoke-backup-restore.sh",
+        "scripts/powershell/smoke-backup-restore.ps1",
     ] {
         assert!(read(wrapper).contains("smoke_backup_restore.py"));
     }
@@ -78,8 +78,8 @@ fn docker_recovery_rehearses_complete_bundles_before_release() {
     assert!(!rehearsal.contains("ION_OF_NOTES_DATA_DIR=/data]"));
     let ci = read(".github/workflows/ci.yml");
     assert!(ci.contains("schedule:"));
-    assert!(ci.contains("bash scripts/smoke-backup-restore.sh"));
-    assert!(read(".github/workflows/release.yml").contains("bash scripts/smoke-backup-restore.sh"));
+    assert!(ci.contains("bash scripts/bash/smoke-backup-restore.sh"));
+    assert!(read(".github/workflows/release.yml").contains("bash scripts/bash/smoke-backup-restore.sh"));
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn external_store_override_builds_the_matching_server_and_requires_both_urls() {
         external.contains("command: [\"--serve\", \"0.0.0.0:8787\"]"),
         "external compose must override the SQLite --database command"
     );
-    let smoke = read("scripts/smoke-external.ps1");
+    let smoke = read("scripts/powershell/smoke-external.ps1");
     assert!(
         smoke.contains("--serve 0.0.0.0:8787"),
         "external smoke container must override the SQLite command"
@@ -140,7 +140,7 @@ fn external_store_override_builds_the_matching_server_and_requires_both_urls() {
 
 #[test]
 fn multi_node_rehearsal_script_covers_the_operational_matrix() {
-    let script = read("scripts/smoke-multi-node.ps1");
+    let script = read("scripts/powershell/smoke-multi-node.ps1");
     for required in [
         "ION_OF_NOTES_DEPLOYMENT_MODE=multi-node-self-hosted",
         "ION_OF_NOTES_SHARED_CONTENT_DIR",
@@ -172,13 +172,13 @@ fn multi_node_rehearsal_script_covers_the_operational_matrix() {
         );
     }
     let guide = read("docs/operations/multi-node.md");
-    assert!(guide.contains("scripts/smoke-multi-node.ps1"));
+    assert!(guide.contains("scripts/powershell/smoke-multi-node.ps1"));
     assert!(guide.contains("2026-12-21"));
 }
 
 #[test]
 fn rolling_migration_rehearsal_script_covers_mixed_versions() {
-    let script = read("scripts/smoke-rolling-migration.ps1");
+    let script = read("scripts/powershell/smoke-rolling-migration.ps1");
     for required in [
         "PreviousRef = \"b3c920e\"",
         "git worktree add --detach",
@@ -230,7 +230,7 @@ fn rolling_migration_rehearsal_script_covers_mixed_versions() {
         );
     }
     let guide = read("docs/operations/multi-node.md");
-    assert!(guide.contains("scripts/smoke-rolling-migration.ps1"));
+    assert!(guide.contains("scripts/powershell/smoke-rolling-migration.ps1"));
     assert!(guide.contains("cross-version"));
 }
 
@@ -243,7 +243,7 @@ fn external_integration_gates_require_configured_services() {
     ] {
         assert!(ci.contains(key), "CI adapter job must set {key}");
     }
-    let smoke = read("scripts/smoke-external.ps1");
+    let smoke = read("scripts/powershell/smoke-external.ps1");
     for key in [
         "$env:ION_OF_NOTES_REQUIRE_POSTGRES_TESTS = \"1\"",
         "$env:ION_OF_NOTES_REQUIRE_REDIS_TESTS = \"1\"",
@@ -441,7 +441,7 @@ fn release_publishers_wait_for_the_cross_session_assurance_matrix() {
             "Windows assurance missing {target}"
         );
     }
-    assert!(assurance.contains("scripts/smoke-server.ps1"));
+    assert!(assurance.contains("scripts/powershell/smoke-server.ps1"));
     let remote_test = read("tests/remote.rs");
     assert!(
         remote_test.contains("#[cfg(unix)]\n#[test]\nfn saved_session_is_private_on_unix()")
@@ -481,8 +481,8 @@ fn default_build_and_all_server_consumers_select_runtime() {
 
 #[test]
 fn recovery_rehearsal_exercises_real_services() {
-    assert!(read("scripts/smoke-images.sh").contains("ION_OF_NOTES_OWNER_PASSWORD="));
-    let smoke = read("scripts/smoke-recovery.sh");
+    assert!(read("scripts/bash/smoke-images.sh").contains("ION_OF_NOTES_OWNER_PASSWORD="));
+    let smoke = read("scripts/bash/smoke-recovery.sh");
     for cmd in [
         "sftp.command",
         "backup-postgres.sh",

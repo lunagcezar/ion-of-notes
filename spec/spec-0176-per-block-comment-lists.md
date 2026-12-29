@@ -41,7 +41,7 @@ renders its own quote bar and comments before the shared composer.
 - `tests/ui.rs`: `comments_are_listed_per_block_with_a_send_icon`.
 - `tests/ui.rs`: `comments_expose_the_full_action_menu`.
 - Screenshots: `block-comments`, `page-comment`, `discussion`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

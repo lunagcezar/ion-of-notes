@@ -124,7 +124,7 @@ src/lib.rs
   #[cfg(feature = "desktop")] pub mod screenshot;
   #[cfg(feature = "desktop")] pub mod ui;
 
-scripts/check-tests.ps1
+scripts/powershell/check-tests.ps1
   core pass:    cargo test --all-targets --no-default-features
   desktop pass: cargo test --features desktop --test ui --test fidelity \
                 --test ui_crdt --test screenshot
@@ -144,7 +144,7 @@ maximum parallelism and incremental builds.
 - [x] Gate `screenshot` and `ui` in `src/lib.rs`; keep default behavior.
 - [x] Add the feature-seam tests.
 - [x] Add the `dev`/`test` debug settings.
-- [x] Rewrite `scripts/check-tests.ps1` as the core + desktop two-pass gate.
+- [x] Rewrite `scripts/powershell/check-tests.ps1` as the core + desktop two-pass gate.
 - [x] Run core tests, desktop tests, both clippy passes, fmt and `--screenshot`;
       verify the 220-270 MB test PDBs are gone (the remaining ones are 4-15 MB).
 - [x] Update `AGENTS.md`, architecture, testing, requirements, review findings,

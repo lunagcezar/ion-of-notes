@@ -47,7 +47,7 @@ not also duplicated in the page body below the title.
 - `tests/ui.rs`: `the_toolbar_click_is_not_dismissed_before_its_hit_rect_exists`.
 - `tests/ui.rs`: `hiding_the_sidebar_skips_its_panel_instead_of_using_a_zero_width`.
 - Screenshots: `discussion`, `page-comment`, `block-comments`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

@@ -29,7 +29,7 @@ the optional adapters continuously tested.
 - `docs/adr/adr-016-postgres-and-redis.md` records "no migration framework yet";
   review/performance roadmap lists versioned migrations and adapter CI as gaps.
 - Existing opt-in tests require `ION_OF_NOTES_POSTGRES_TEST_URL` /
-  `ION_OF_NOTES_REDIS_TEST_URL`; `scripts/smoke-external.ps1` already starts
+  `ION_OF_NOTES_REDIS_TEST_URL`; `scripts/powershell/smoke-external.ps1` already starts
   disposable containers.
 - Docker engine is available for local PostgreSQL/Redis verification.
 

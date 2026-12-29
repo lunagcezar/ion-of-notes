@@ -38,5 +38,5 @@ creates native windows.
   Brazilian Portuguese, and Esperanto PNGs showed the sample filename,
   formatted size, and localized upload, play, and close controls. The PNGs
   are written under `target/visual-matrix/<pid>/`.
-- `./scripts/quality.ps1` passed 732 tests, formatting, Clippy and documentation
+- `./scripts/powershell/quality.ps1` passed 732 tests, formatting, Clippy and documentation
   checks.

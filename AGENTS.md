@@ -1037,9 +1037,9 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 | `cargo build --no-default-features --features postgres,redis` | Build the server with external stores |
 | `cargo test --no-default-features --features postgres,redis --test postgres_store --test redis_limits --test multi_node_postgres -- --test-threads=1` | Opt-in PostgreSQL/Redis integration tests (need URLs) |
 | `ION_OF_NOTES_POSTGRES_PERF=1 ION_OF_NOTES_POSTGRES_TEST_URL=... cargo test --no-default-features --features postgres --test postgres_perf -- --nocapture --test-threads=1` | Opt-in PostgreSQL write/read/allocation amplification matrix (optional `ION_OF_NOTES_POSTGRES_PERF_SCENARIOS=small,typical,large`) |
-| `pwsh -File scripts/smoke-external.ps1` | Starts disposable PostgreSQL/Redis containers, runs adapter tests and external image `/ready` smoke |
-| `pwsh -File scripts/smoke-multi-node.ps1` | Two-node container rehearsal: startup validation, cross-node data/CRDT/media, backup/restore, outages and rolling replacement |
-| `pwsh -File scripts/smoke-rolling-migration.ps1` | Rolling migration: derives schema versions from source (current schema v16; last recorded Docker rehearsal schema 6→16), builds previous/current images, exercises mixed-version writes/media/CRDT, retained/late publication recovery, blocked old-schema write rollback during replacement and old-image schema guard (last recorded Docker rehearsal schema 6→16, 2026-12-27, commit `850af42`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/rolling-migration/summary.json`) |
+| `pwsh -File scripts/powershell/smoke-external.ps1` | Starts disposable PostgreSQL/Redis containers, runs adapter tests and external image `/ready` smoke |
+| `pwsh -File scripts/powershell/smoke-multi-node.ps1` | Two-node container rehearsal: startup validation, cross-node data/CRDT/media, backup/restore, outages and rolling replacement |
+| `pwsh -File scripts/powershell/smoke-rolling-migration.ps1` | Rolling migration: derives schema versions from source (current schema v16; last recorded Docker rehearsal schema 6→16), builds previous/current images, exercises mixed-version writes/media/CRDT, retained/late publication recovery, blocked old-schema write rollback during replacement and old-image schema guard (last recorded Docker rehearsal schema 6→16, 2026-12-27, commit `850af42`, PostgreSQL 16.16, Redis 7.4.12, artifact `target/rolling-migration/summary.json`) |
 | `cargo test --all-targets --no-default-features` | Core integration tests (604, no desktop stack) |
 | `cargo test --features desktop --test ui --test fidelity --test ui_crdt --test screenshot` | Desktop UI tests (190) |
 | `cargo test --all-targets`               | All default-feature tests (845; the core-only seam test is skipped) |
@@ -1047,11 +1047,11 @@ authenticated connection (spec-182). v1 routes stay stable. Full analysis:
 | `ION_OF_NOTES_LOAD=1 cargo test --no-default-features --test load -- --nocapture` | Opt-in 8-thread read/write p50/p95 under the workspace lock |
 | `cargo clippy --all-targets -- -D warnings` | Lint gate                             |
 | `cargo fmt --check`                      | Formatting gate                          |
-| `pwsh -File scripts/quality.ps1`         | Full gate: fmt, clippy, core + desktop tests, docs |
-| `sh scripts/quality.sh`                  | PowerShell-free gate (docs run in `tests/docs.rs`) |
-| `pwsh -File scripts/check-docs.ps1`      | Links, Mermaid fences and table columns  |
-| `pwsh -File scripts/smoke-server.ps1`    | Headless binary + real HTTP smoke test    |
-| `pwsh -File scripts/smoke-docker.ps1`    | Docker Compose build/health/persistence smoke (opt-in) |
+| `pwsh -File scripts/powershell/quality.ps1`         | Full gate: fmt, clippy, core + desktop tests, docs |
+| `sh scripts/bash/quality.sh`                  | PowerShell-free gate (docs run in `tests/docs.rs`) |
+| `pwsh -File scripts/powershell/check-docs.ps1`      | Links, Mermaid fences and table columns  |
+| `pwsh -File scripts/powershell/smoke-server.ps1`    | Headless binary + real HTTP smoke test    |
+| `pwsh -File scripts/powershell/smoke-docker.ps1`    | Docker Compose build/health/persistence smoke (opt-in) |
 | `cargo run -- --screenshot shots/now.png`| Render ~120 frames, save PNG, exit       |
 | `cargo run -- --serve 127.0.0.1:8787`   | Run the Axum API server                  |
 | `cargo run -- --serve 127.0.0.1:8787 --database data.db` | Run with SQLite persistence |

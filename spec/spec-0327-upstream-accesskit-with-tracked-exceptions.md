@@ -39,7 +39,7 @@ dependency policy.
   5.15.1`, `zvariant_derive 5.15.1` and `zbus_names 4.3.5` from crates.io;
   no `nexaccess-*` package or `[patch.crates-io]` override remains.
 - `cargo fmt --check`, both `-D warnings` clippy passes, all 624 tests in a
-  serial `cargo test --locked --all-targets` run and `scripts/check-docs.ps1`
+  serial `cargo test --locked --all-targets` run and `scripts/powershell/check-docs.ps1`
   pass.
 - `cargo audit --deny warnings` passes with 709 dependencies and the four
   documented exceptions in `.cargo/audit.toml` (no other warnings or

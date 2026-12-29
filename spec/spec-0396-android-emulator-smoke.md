@@ -11,7 +11,7 @@ prerequisite message until one is installed.
 ## Acceptance criteria
 
 - Given an `x86_64` APK and an installed system image, when
-  `scripts/smoke-android.ps1` runs, then it boots a dedicated-port headless
+  `scripts/powershell/smoke-android.ps1` runs, then it boots a dedicated-port headless
   emulator, waits for boot completion, installs and launches the NativeActivity,
   verifies the process remains alive, captures logcat and a first-frame PNG,
   writes `summary.json` and stops the emulator on every exit path.
@@ -29,7 +29,7 @@ prerequisite message until one is installed.
 
 ## Design
 
-Add `scripts/smoke-android.ps1` using SDK `adb`, `emulator`, and `avdmanager`;
+Add `scripts/powershell/smoke-android.ps1` using SDK `adb`, `emulator`, and `avdmanager`;
 capture binary screenshots via redirected stdout, write JSON evidence under
 `target/android/smoke/`, and fail on fatal logcat lines. Share the Android data
 directory/profile rules through `src/app/platform.rs` so the same contract is

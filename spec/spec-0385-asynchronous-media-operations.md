@@ -45,6 +45,6 @@ specs 386–388.
 - Green, `cargo test --locked --test remote --test i18n` — 25 passed, including
   the remote upload blocked at persistence, continued frames, duplicate
   rejection and close after acknowledgment.
-- `./scripts/quality.ps1` — formatting, both Clippy configurations, 474 core
+- `./scripts/powershell/quality.ps1` — formatting, both Clippy configurations, 474 core
   tests, 187 desktop tests and Markdown validation passed. The loopback test
   above exercises the actual HTTP adapter used by the desktop.

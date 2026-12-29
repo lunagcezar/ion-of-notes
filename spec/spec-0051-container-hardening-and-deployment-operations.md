@@ -90,8 +90,8 @@ Out of scope:
   prove the restored files are owned by UID 10001.
 - **Caddy example:** `caddy validate --config deploy/Caddyfile.example` in a
   `caddy:2` container.
-- **Docs/lint:** `pwsh -File scripts/quality.ps1` and
-  `pwsh -File scripts/check-docs.ps1` pass.
+- **Docs/lint:** `pwsh -File scripts/powershell/quality.ps1` and
+  `pwsh -File scripts/powershell/check-docs.ps1` pass.
 
 ## Design
 

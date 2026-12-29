@@ -44,7 +44,7 @@ a provider failure during secret cleanup.
 - `cargo test --locked --no-default-features --test credentials system_credential_store_uses_native_store_or_private_fallback`
   passed separately with `ION_OF_NOTES_DISABLE_CREDENTIAL_STORE=0` (Windows
   Credential Manager) and `=1` (private fallback).
-- `./scripts/quality.ps1` — formatting, both Clippy configurations, 474 core
+- `./scripts/powershell/quality.ps1` — formatting, both Clippy configurations, 474 core
   tests, 187 desktop tests and Markdown validation passed.
 - `docker run --rm ion-of-notes-credential-tests:spec-384 cargo test --release --locked --no-default-features --test credentials`
   — six passed in the headless Linux builder image. Native runtime checks

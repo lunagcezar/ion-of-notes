@@ -55,7 +55,7 @@ dialog/tab shows the error.
 - `tests/model.rs`: `image_assets_round_trip_with_the_workspace`.
 - Screenshots: `ION_OF_NOTES_SHOW=emoji-custom` (dialog) and `asset-icon`
   (SVG asset as page icon).
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

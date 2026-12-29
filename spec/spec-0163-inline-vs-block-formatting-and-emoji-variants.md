@@ -62,7 +62,7 @@ and searching a variation name finds it.
 - Screenshots: `ION_OF_NOTES_SHOW=iconpicker` and `iconpicker-icons` show the
   filter field centered; `selection` and `selection-text` show that only text
   selections get inline style buttons.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

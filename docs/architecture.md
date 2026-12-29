@@ -736,8 +736,8 @@ ownership cleanup), and
 `multi-node-self-hosted`; an optional shared directory
 (`ION_OF_NOTES_SHARED_CONTENT_DIR`) provides filesystem content storage. The
 in-process two-node harness and opt-in PostgreSQL adapter tests verify the
-contracts; `scripts/smoke-multi-node.ps1` verifies the deployed two-container
-scenario and `scripts/smoke-rolling-migration.ps1` last recorded cross-version
+contracts; `scripts/powershell/smoke-multi-node.ps1` verifies the deployed two-container
+scenario and `scripts/powershell/smoke-rolling-migration.ps1` last recorded cross-version
 schema v6→v16 Docker rolling migration (2026-12-27, commit `850af42`; schema
 v12-v14 add timestamp defaults/repair, identity trigger and retention index,
 v15 adds worker renewal operation identity and v16 adds durable deferred

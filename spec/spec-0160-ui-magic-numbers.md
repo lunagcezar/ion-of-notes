@@ -46,7 +46,7 @@ even values.
 - Existing `ui_constants_are_declaration_only_and_even` covers declaration-only
   and even values.
 - Screenshot states: `iconpicker`, `iconpicker-icons`, `selection-react`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

@@ -6,7 +6,7 @@ param(
     [switch]$SkipBuild
 )
 
-$scriptPath = Join-Path $PSScriptRoot "smoke_backup_restore.py"
+$scriptPath = Join-Path $PSScriptRoot "../smoke_backup_restore.py"
 $arguments = @($scriptPath, $Image, "--port", "$Port", "--timeout", "$TimeoutSec")
 if ($SkipBuild) { $arguments += "--skip-build" }
 if (Get-Command py -ErrorAction SilentlyContinue) {

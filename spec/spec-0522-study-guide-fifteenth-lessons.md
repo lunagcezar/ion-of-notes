@@ -25,7 +25,7 @@ and test signposts.
 
 ## Verification
 
-`scripts/check-docs.ps1` and `tests/docs.rs` pass.
+`scripts/powershell/check-docs.ps1` and `tests/docs.rs` pass.
 
 ## Residual limitations
 

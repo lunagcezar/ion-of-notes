@@ -36,7 +36,7 @@ composer card is used and the popup stays available for further comments.
 - `tests/ui.rs`: `the_comment_panel_republishes_its_target_before_sending`.
 - `tests/ui.rs`: `inline_comments_survive_a_crdt_sync`.
 - `tests/ui.rs`: `a_comment_spanning_blocks_counts_once_on_each_block`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

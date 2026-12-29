@@ -17,7 +17,7 @@ This spec adds:
   - relative links resolve;
   - table rows keep a consistent unescaped pipe count;
   - Mermaid fences close and start with a recognized diagram type;
-- `scripts/quality.sh`, a POSIX shell wrapper for fmt, clippy (both feature
+- `scripts/bash/quality.sh`, a POSIX shell wrapper for fmt, clippy (both feature
   passes), core tests, desktop UI tests and the full default test pass;
 - documentation checks now run inside `cargo test`, so every feature pass
   includes them.
@@ -41,14 +41,14 @@ expected pipe count.
 
 P3. **Given** an unclosed or unknown Mermaid block, **then** the test fails.
 
-P4. **Given** `sh scripts/quality.sh`, **then** it runs the same commands as
+P4. **Given** `sh scripts/bash/quality.sh`, **then** it runs the same commands as
 the PowerShell gate without requiring `pwsh`.
 
 ## Test scenarios
 
 - `cargo test --no-default-features --test docs`.
-- `sh scripts/quality.sh` (POSIX shell).
-- Existing `pwsh -File scripts/quality.ps1`.
+- `sh scripts/bash/quality.sh` (POSIX shell).
+- Existing `pwsh -File scripts/powershell/quality.ps1`.
 - Full quality gate.
 
 ## Design
@@ -56,7 +56,7 @@ the PowerShell gate without requiring `pwsh`.
 | Piece | Location |
 | ----- | -------- |
 | Portable Markdown checks | `tests/docs.rs` |
-| POSIX gate | `scripts/quality.sh` |
+| POSIX gate | `scripts/bash/quality.sh` |
 
 ## Plan / tasks
 

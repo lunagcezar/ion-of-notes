@@ -10,7 +10,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Push-Location $root
 $override = Join-Path ([System.IO.Path]::GetTempPath()) ("ion-compose-smoke-" + [guid]::NewGuid().ToString("N") + ".yml")
 $secret = Join-Path $root "secrets/owner_password.txt"

@@ -41,4 +41,4 @@ and final frames are `28-before-overflow-swipe.png` and
 `29-after-overflow-swipe.png` under `target/android/review6-evidence/`.
 
 `cargo test --locked --test visual_matrix` passed all 18 scenarios.
-`./scripts/quality.ps1` passed 732 tests and all static checks.
+`./scripts/powershell/quality.ps1` passed 732 tests and all static checks.

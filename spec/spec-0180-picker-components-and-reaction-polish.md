@@ -42,7 +42,7 @@ same right edge as the separator lines.
 - `tests/ui.rs`: `comments_are_listed_per_block_with_a_send_icon`.
 - `tests/ui.rs`: `each_user_keeps_at_most_one_reaction_per_comment`.
 - Screenshots: `discussion`, `iconpicker`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

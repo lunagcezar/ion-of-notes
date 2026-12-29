@@ -39,7 +39,7 @@ up, **then** the roadmap states the risk and the measurement prerequisite.
 
 ## Test scenarios
 
-- Full `scripts/quality.ps1` gate.
+- Full `scripts/powershell/quality.ps1` gate.
 - Documentation link/Mermaid/table checks.
 - Existing client, remote, web, smoke, CRDT and UI tests.
 

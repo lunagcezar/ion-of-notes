@@ -11,7 +11,7 @@ completeness tests.
 
 ## Acceptance criteria
 
-- `scripts/smoke-rolling-migration.ps1` is executed against the committed
+- `scripts/powershell/smoke-rolling-migration.ps1` is executed against the committed
   current tree (`850af42`) and passes upgrading two schema-v6 nodes to schema
   v16, including legacy/late pending-publication recovery, mixed-version
   writes/media/CRDT, blocked-write-during-replacement rollback and the old
@@ -45,7 +45,7 @@ material and automated docs checks.
 
 ## Verification
 
-`pwsh -File scripts/smoke-rolling-migration.ps1` passed on 2026-12-27 with
+`pwsh -File scripts/powershell/smoke-rolling-migration.ps1` passed on 2026-12-27 with
 schema 6→16 (`target/rolling-migration/summary.json`). Full gate results are
 recorded in the commit verification output.
 

@@ -513,7 +513,7 @@ fn no_placeholder_soon_entries_remain_in_menus_or_new_tab() {
 #[test]
 fn android_spike_documents_toolchain_and_does_not_touch_default_build() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let script = std::fs::read_to_string(root.join("scripts/android-spike.ps1")).unwrap();
+    let script = std::fs::read_to_string(root.join("scripts/powershell/android-spike.ps1")).unwrap();
     assert!(script.contains("ANDROID_NDK_HOME"));
     assert!(script.contains("aarch64-linux-android"));
     let adr =

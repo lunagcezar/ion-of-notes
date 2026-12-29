@@ -23,7 +23,7 @@ coding model.
    `spec/README.md`.
 2. Register the skill in `AGENTS.md`, add this spec to the index and update
    `CHANGELOG.md`.
-3. Run `scripts/check-docs.ps1`, `cargo test --locked --no-default-features
+3. Run `scripts/powershell/check-docs.ps1`, `cargo test --locked --no-default-features
    --test docs`, and `git diff --check`.
 
 ## Verification
@@ -32,5 +32,5 @@ coding model.
   frontmatter (`name: project-sdd-workflow`) and covers the seven workflow
   stages from orientation through one verified commit per spec.
 - `AGENTS.md` links the skill in the Project Skills section.
-- `scripts/check-docs.ps1`, `cargo test --locked --no-default-features --test
+- `scripts/powershell/check-docs.ps1`, `cargo test --locked --no-default-features --test
   docs` and `git diff --check` pass.

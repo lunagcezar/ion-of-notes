@@ -597,7 +597,7 @@ cargo test --locked --release --no-default-features --test perf -- --nocapture -
 Full gate, including Markdown link/Mermaid/table checks:
 
 ```sh
-pwsh -File scripts/quality.ps1
+pwsh -File scripts/powershell/quality.ps1
 ```
 
 ### Smoke tests
@@ -613,11 +613,11 @@ cargo test --test smoke
 
 # Build/run the headless server binary with a temporary SQLite database,
 # check the operational endpoints and create/read a page
-pwsh -File scripts/smoke-server.ps1
+pwsh -File scripts/powershell/smoke-server.ps1
 
 # Opt-in Docker Compose smoke: build, health, v2, page write/read, recreate and
 # verify the page survives in an isolated smoke volume
-pwsh -File scripts/smoke-docker.ps1
+pwsh -File scripts/powershell/smoke-docker.ps1
 ```
 
 `smoke-server.ps1` accepts `-SkipBuild` when the release binary already exists.
@@ -634,7 +634,7 @@ CI runs formatting, clippy (both feature sets), the core + desktop tests, a
 release build and a `cargo audit` security job. GitHub uses
 `.github/workflows/ci.yml` on Windows plus a Linux container smoke job; GitLab
 uses `.gitlab-ci.yml` on a pinned Linux Rust image and runs the same
-`scripts/quality.ps1` gate. On `v*` tags, `.github/workflows/release.yml`
+`scripts/powershell/quality.ps1` gate. On `v*` tags, `.github/workflows/release.yml`
 builds Linux server and Windows desktop/server assets only after Linux and
 Windows assurance jobs (server contracts, Unix session permissions, Windows
 session ACL, desktop recovery/UI and a release-server restart smoke),

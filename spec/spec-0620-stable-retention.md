@@ -19,4 +19,4 @@ Given three snapshots of one installation from unique paths, when applying maint
 Targeted gate: cargo test --locked --test backup_restic. The batch gate is cargo test --locked --all-targets.
 
 Red: Maintenance omitted stable grouping.
-Green: targeted gate passed. bash scripts/smoke-retention.sh selected one removal and retained the other host with real Restic.
+Green: targeted gate passed. bash scripts/bash/smoke-retention.sh selected one removal and retained the other host with real Restic.

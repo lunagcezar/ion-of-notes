@@ -40,5 +40,5 @@ currently reconstructs a second record using its own time and an empty creator.
 - Green, `cargo test --locked --test client --test media --test remote --test web --test i18n`
   — 66 passed. The server response matched the stored record, and the legacy
   receipt test observed one upload and one lookup on both success and failure.
-- `./scripts/quality.ps1` — formatting, both Clippy configurations, 477 core
+- `./scripts/powershell/quality.ps1` — formatting, both Clippy configurations, 477 core
   tests, 187 desktop tests and Markdown validation passed.

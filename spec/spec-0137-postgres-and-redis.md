@@ -64,7 +64,7 @@ P5. **Given** default features, **then** neither client crate is compiled.
 
 - `tests/postgres_store.rs` (opt-in round-trip, auth/session).
 - `tests/redis_limits.rs` (opt-in fixed-window limit).
-- `pwsh -File scripts/smoke-external.ps1` starts disposable containers, runs
+- `pwsh -File scripts/powershell/smoke-external.ps1` starts disposable containers, runs
   both opt-in tests and removes the containers.
 - `cargo check --features postgres,redis`.
 - `cargo check --features desktop,postgres,redis`.

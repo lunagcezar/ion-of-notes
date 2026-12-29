@@ -43,5 +43,5 @@ there without a retention policy, and unrelated sessions share the same base.
   `cargo test --release --locked --no-default-features --test media staged_video_is_private_and_has_a_bounded_handoff_lifecycle`
   — passed, including mode checks and preservation of a linked session outside
   the staging root.
-- `./scripts/quality.ps1` — formatting, both Clippy configurations, 478 core
+- `./scripts/powershell/quality.ps1` — formatting, both Clippy configurations, 478 core
   tests, 187 desktop tests and Markdown validation passed.

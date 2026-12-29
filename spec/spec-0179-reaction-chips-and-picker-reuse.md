@@ -49,7 +49,7 @@ Add icon/cover/comment group and the page icon/title.
 - `tests/ui.rs`: `picker_filter_field_fills_and_centers_its_container`.
 - `tests/ui.rs`: `each_user_keeps_at_most_one_reaction_per_comment`.
 - Screenshots: `discussion`, `page-comment`, `subpages`, `iconpicker`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

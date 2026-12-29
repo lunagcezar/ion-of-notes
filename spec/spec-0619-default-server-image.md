@@ -19,4 +19,4 @@ Given a default or named server build, when inspecting the resulting image, then
 Targeted gate: cargo test --locked --test deployment. The batch gate is cargo test --locked --all-targets.
 
 Red: Default build ended at backup.
-Green: targeted gate passed. Docker smoke started separately with bash scripts/smoke-images.sh. Requires Docker and registry access.
+Green: targeted gate passed. Docker smoke started separately with bash scripts/bash/smoke-images.sh. Requires Docker and registry access.

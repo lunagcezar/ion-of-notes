@@ -37,5 +37,5 @@ locale-only edit. A full library rebuild passed the same translation test.
   test reported `Incremental catalog probe. denied`. After restoring the
   catalog, `cargo test --locked --no-default-features --test i18n` and
   `cargo test --locked --test i18n` each passed all eight tests.
-- `./scripts/quality.ps1` passed 732 tests, formatting, Clippy and documentation
+- `./scripts/powershell/quality.ps1` passed 732 tests, formatting, Clippy and documentation
   checks. The architecture inventory test accepts CRLF checkouts.

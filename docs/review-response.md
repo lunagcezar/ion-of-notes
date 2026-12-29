@@ -70,7 +70,7 @@ explicit rather than implied by "complete".
 | Review §8.3: recovery and media errors collapse failure phases | Fixed | Backup/restore errors retain operation, phase, category and source; media staging retains its failed phase and I/O kind | [Spec 394](../spec/spec-0394-contextual-application-errors.md), `tests/release.rs`, `tests/media.rs` |
 | R6-11/R6-12: readiness vocabulary and document status drift | Fixed | Shared readiness levels distinguish build, integration, runtime and operational verification; spec index covers every file and rejects stale plan/component text | [Spec 395](../spec/spec-0395-documentation-consistency.md), `tests/docs.rs` |
 | Review §9.2: Android editor runtime and release evidence | Emulator editor and network smoke verified | OpenGL ES restored rendering after the first frame. Touch, virtual keys, resume, durable reopen and live display changes passed. The authenticated client received a peer edit after the server restarted | [Spec 434](../spec/spec-0434-android-editor-runtime.md), [Spec 435](../spec/spec-0435-document-touch-scrolling.md), [Spec 436](../spec/spec-0436-android-network-runtime.md), [Android release readiness](operations/android-release-readiness.md) |
-| Review §9.3: multi-node consistency and operational ownership | Runtime and operational rehearsal verified | ADR-023 defines authoritative revisions, shared content, event distribution, fenced workers and cross-node auth consistency; production PostgreSQL shared adapters and startup wiring (spec 472) passed the independent two-container rehearsal (spec 473) and cross-version v6→v7 rolling migration rehearsal (spec 474) | [ADR-023](adr/adr-023-multi-node-consistency.md), [Multi-node guide](operations/multi-node.md), [Specs 401-408](../spec/spec-0408-multi-node-operations.md), [Spec 472](../spec/spec-0472-production-shared-cluster-adapters.md), [Spec 473](../spec/spec-0473-independent-multi-node-container-rehearsal.md), [Spec 474](../spec/spec-0474-rolling-migration-rehearsal.md), `tests/cluster.rs`, `tests/multi_node_postgres/`, `scripts/smoke-multi-node.ps1`, `scripts/smoke-rolling-migration.ps1` |
+| Review §9.3: multi-node consistency and operational ownership | Runtime and operational rehearsal verified | ADR-023 defines authoritative revisions, shared content, event distribution, fenced workers and cross-node auth consistency; production PostgreSQL shared adapters and startup wiring (spec 472) passed the independent two-container rehearsal (spec 473) and cross-version v6→v7 rolling migration rehearsal (spec 474) | [ADR-023](adr/adr-023-multi-node-consistency.md), [Multi-node guide](operations/multi-node.md), [Specs 401-408](../spec/spec-0408-multi-node-operations.md), [Spec 472](../spec/spec-0472-production-shared-cluster-adapters.md), [Spec 473](../spec/spec-0473-independent-multi-node-container-rehearsal.md), [Spec 474](../spec/spec-0474-rolling-migration-rehearsal.md), `tests/cluster.rs`, `tests/multi_node_postgres/`, `scripts/powershell/smoke-multi-node.ps1`, `scripts/powershell/smoke-rolling-migration.ps1` |
 | Complete Docker recovery rehearsal (review §9.1) | Operationally verified | Fresh-volume restore recovered both accounts and media after the source volume was removed. A second backup captured an edit after recovery | [Spec 383](../spec/spec-0383-docker-disaster-recovery.md), `scripts/smoke_backup_restore.py` |
 
 ## Seventh comprehensive review (R7-01 through R7-13)
@@ -127,7 +127,7 @@ explicit rather than implied by "complete".
 | Observability stopped at request/webhook counters | fixed | pages, blocks, members, version, sync, request-log gauges (spec-124) | `tests/web.rs` |
 | No randomized invariant coverage | fixed | deterministic mixed-mutation fuzz test (spec-125) | `tests/model.rs` |
 | No concurrent latency baseline | fixed | opt-in 8-thread read/write p50/p95 harness (spec-126) | `tests/load.rs` |
-| PowerShell-free quality gate | fixed | Markdown checks run in `tests/docs.rs` and `scripts/quality.sh` needs no pwsh (spec-128) | `tests/docs.rs` |
+| PowerShell-free quality gate | fixed | Markdown checks run in `tests/docs.rs` and `scripts/bash/quality.sh` needs no pwsh (spec-128) | `tests/docs.rs` |
 | Concurrent SQLite instances could fail on startup/count | fixed | busy timeout, bounded schema retry and a four-connection count test (spec-129) | `tests/shared_limits.rs` |
 | No tagged binaries | fixed | `v*` tag workflow builds Linux server and Windows desktop/server archives (spec-130) | `.github/workflows/release.yml` |
 | Block anchors for inline comments | fixed | anchors validate at the API/model layer (spec-131); the page panel renders threads and creates a whole-block anchor (spec-136) | `tests/comments.rs`, `tests/ui.rs` |
@@ -629,9 +629,9 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --no-default-features -- -D warnings
 cargo test --locked --all-targets --no-fail-fast
 ION_OF_NOTES_RESTIC_SMOKE=1 cargo test --locked --test backup_restic
-bash scripts/smoke-retention.sh
-bash scripts/smoke-recovery.sh
-bash scripts/smoke-images.sh
+bash scripts/bash/smoke-retention.sh
+bash scripts/bash/smoke-recovery.sh
+bash scripts/bash/smoke-images.sh
 ```
 
 The Restic retention dry run isolated the second host. The SFTP rehearsal used a local OpenSSH subsystem over pipes. PostgreSQL 16 restored a row and matching media in a disposable container. The image rehearsal reused locally built images from this batch and checked the entry points, health, readiness and shared volume. Repeat with fresh images for the exact release revision on every target architecture.
@@ -678,3 +678,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19 client distribution / doc consolidation | [0669](../spec/spec-0669-consolidate-release-evidence.md) | Implemented | Native-first distribution policy and current-doc cleanup; production status recorded in spec 0670 |
 | E2EE production decision/disclaimer | [0670](../spec/spec-0670-e2ee-production-disclaimer.md) | Decided | README E2EE production disclaimer; project permits production use without absolute security guarantee |
 | Documentation update for recent improvements | [0671](../spec/spec-0671-documentation-refresh.md) | Implemented | README/architecture/API refreshed; study guide sections 24–25 for E2EE/crates/portal |
+| Script layout and bilingual counterparts | [0672](../spec/spec-0672-scripts-bilingual-layout.md) | Implemented | scripts/powershell and scripts/bash parity; PowerShell and bash checks verified |

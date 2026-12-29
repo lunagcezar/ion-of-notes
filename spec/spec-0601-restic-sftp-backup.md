@@ -12,7 +12,7 @@ never receives SSH/Restic credentials.
 ## Acceptance and tests
 
 - Given `RESTIC_REPOSITORY`, a readable `RESTIC_PASSWORD_FILE` and writable
-  staging, when `scripts/backup-restic.sh` runs once, then it calls
+  staging, when `scripts/bash/backup-restic.sh` runs once, then it calls
   `ion-of-notes-server --backup-workspace`, verifies `COMMITTED`/manifest, runs
   `restic backup --tag ion-of-notes --host <host> <bundle>`, removes staging on
   exit and exits 0 only when both steps succeed.
@@ -39,7 +39,7 @@ never receives SSH/Restic credentials.
 
 ## Plan
 
-Add `scripts/backup-restic.sh` with strict environment validation, umask 077,
+Add `scripts/bash/backup-restic.sh` with strict environment validation, umask 077,
 job lock, temporary staging, cleanup trap, one-shot and loop modes; add a
 multi-stage `backup` target in `Dockerfile` with Restic/OpenSSH and a
 `restic-backup` Compose profile; add docs/env examples and `tests/backup_restic.rs`.

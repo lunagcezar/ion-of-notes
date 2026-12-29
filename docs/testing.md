@@ -124,11 +124,11 @@ cargo clippy --all-targets --no-default-features -- -D warnings
 cargo fmt --check
 
 # Or run the full gate, including the Markdown and committed-range whitespace checks:
-pwsh -File scripts/quality.ps1
-pwsh -File scripts/check-whitespace.ps1
+pwsh -File scripts/powershell/quality.ps1
+pwsh -File scripts/powershell/check-whitespace.ps1
 
 # PowerShell-free equivalent (docs checks are in tests/docs.rs):
-sh scripts/quality.sh
+sh scripts/bash/quality.sh
 
 # Failed test-gate output is always retained:
 Get-Content target/gate-logs/test-core.log
@@ -142,7 +142,7 @@ cargo test --all-targets
 cargo check --no-default-features --features postgres,redis
 # Starts disposable PostgreSQL/Redis containers, runs the opt-in adapter
 # tests and removes the containers again (needs Docker):
-pwsh -File scripts/smoke-external.ps1
+pwsh -File scripts/powershell/smoke-external.ps1
 ION_OF_NOTES_POSTGRES_TEST_URL=... ION_OF_NOTES_REDIS_TEST_URL=... \
 ION_OF_NOTES_REQUIRE_POSTGRES_TESTS=1 ION_OF_NOTES_REQUIRE_REDIS_TESTS=1 \
   cargo test --no-default-features --features postgres,redis \
@@ -162,20 +162,20 @@ $env:ION_OF_NOTES_POSTGRES_PERF_SCENARIOS = 'worker_lock'
 cargo test --locked --no-default-features --features postgres --test postgres_perf postgres_server_lock_hold_during_worker_coordination -- --nocapture --test-threads=1
 # Independent two-node container rehearsal: PostgreSQL + Redis + shared content
 # volume, auth/pages/CRDT/media, backup/restore, outages, rolling replacement:
-pwsh -File scripts/smoke-multi-node.ps1
+pwsh -File scripts/powershell/smoke-multi-node.ps1
 # Cross-version rolling migration rehearsal (builds previous git revision image
 # + current image; derives schema versions/labels from source; Docker required):
-pwsh -File scripts/smoke-rolling-migration.ps1
+pwsh -File scripts/powershell/smoke-rolling-migration.ps1
 ```
 
 Operational smoke results recorded 2026-12-21: external PostgreSQL/Redis smoke
 passed (spec 471), the Docker backup/restore rehearsal passed, the Android
 tablet emulator smoke captured runtime evidence, and the independent two-node
-container rehearsal in `scripts/smoke-multi-node.ps1` passed with startup
+container rehearsal in `scripts/powershell/smoke-multi-node.ps1` passed with startup
 rejections, cross-node auth/pages/CRDT/media, two backups/restores, Redis and
 PostgreSQL outage recovery, malformed-event reset and rolling replacement
 (specs 472-473). The rolling migration rehearsal in
-`scripts/smoke-rolling-migration.ps1` last recorded passed (2026-12-27, commit
+`scripts/powershell/smoke-rolling-migration.ps1` last recorded passed (2026-12-27, commit
 `df73755`, specs 474/496/501/538; PostgreSQL 16.16, Redis 7.4.12, artifact
 `target/review16-77547382/summary.json`) with two v6 nodes migrated one at a
 time through schema 6→16, mixed-version writes/CRDT/media, retained and
@@ -200,12 +200,12 @@ accessibility checks remain pending; residual scope is in
 
 `cargo test --all-targets` runs the full default-feature suite with the
 `desktop` feature, but it links the window into every test binary. Prefer the
-two passes above; they are the gate used by `scripts/check-tests.ps1`
+two passes above; they are the gate used by `scripts/powershell/check-tests.ps1`
 (spec-048), covering the core tests without the desktop stack plus the four
 desktop UI crates (with `tests/visual_matrix.rs` and the other desktop-gated
 tests run by the full pass). `check-tests.ps1` keeps complete per-pass output
-under `target/gate-logs/`, prints it on failure, and `scripts/quality.ps1` /
-`scripts/quality.sh` and CI run `scripts/check-whitespace.ps1` (or the
+under `target/gate-logs/`, prints it on failure, and `scripts/powershell/quality.ps1` /
+`scripts/bash/quality.sh` and CI run `scripts/powershell/check-whitespace.ps1` (or the
 equivalent shell check) over the committed range from the merge base so
 trailing whitespace cannot hide in an already-committed change (spec 549).
 
@@ -235,8 +235,8 @@ test passes. Run the artifact smokes when startup wiring, the listener,
 
 ```sh
 cargo test --test smoke                 # real listener, health/ready/metrics/v2
-pwsh -File scripts/smoke-server.ps1     # headless binary + temp SQLite + page
-pwsh -File scripts/smoke-docker.ps1     # opt-in Compose build + volume restart
+pwsh -File scripts/powershell/smoke-server.ps1     # headless binary + temp SQLite + page
+pwsh -File scripts/powershell/smoke-docker.ps1     # opt-in Compose build + volume restart
 ```
 
 `smoke-server.ps1` builds the release server binary unless `-SkipBuild` is

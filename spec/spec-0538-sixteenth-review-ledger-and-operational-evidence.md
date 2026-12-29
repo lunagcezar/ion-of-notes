@@ -34,7 +34,7 @@ changes beyond specs 524-537.
 
 ## Verification
 
-`cargo test --locked --test docs`, `pwsh -File scripts/check-docs.ps1` and the
+`cargo test --locked --test docs`, `pwsh -File scripts/powershell/check-docs.ps1` and the
 final test matrix described in the batch report.
 
 ## Residual limitations

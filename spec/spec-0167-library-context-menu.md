@@ -44,7 +44,7 @@ formatted `page.updated_at` are shown.
 - `tests/ui.rs`: `library_context_menu_exposes_the_notion_actions_and_last_editor`.
 - Screenshot: `ION_OF_NOTES_SHOW=rename`.
 - Manual: right-click a row in a running window and exercise each action.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

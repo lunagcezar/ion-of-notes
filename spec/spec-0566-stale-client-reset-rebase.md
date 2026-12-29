@@ -53,7 +53,7 @@ the rebased edits with the new generation.
 ## Verification
 
 - Focused suites passed: SQLite 17, CRDT 17, cluster 56, docs 12, UI CRDT 10.
-- `scripts/quality.ps1` passed: core 612, desktop 191 (803 gate tests), fmt,
+- `scripts/powershell/quality.ps1` passed: core 612, desktop 191 (803 gate tests), fmt,
   clippy and docs checks.
 - Default `cargo test --locked --all-targets` passed 854 tests.
 - External suites with disposable PostgreSQL 16.16 / Redis passed:

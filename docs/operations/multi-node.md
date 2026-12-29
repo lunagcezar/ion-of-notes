@@ -255,7 +255,7 @@ so the multi-node PostgreSQL client does not violate Tokio's runtime boundary.
 The offline SQLite bundle rehearsal (`scripts/smoke_backup_restore.py`,
 spec-383) is operationally verified for single-node data. PostgreSQL plus
 shared-content backup/restore and a second backup after a post-recovery edit
-are operationally verified for two nodes by `scripts/smoke-multi-node.ps1`
+are operationally verified for two nodes by `scripts/powershell/smoke-multi-node.ps1`
 (spec 473).
 
 ## 5. Failure handling
@@ -283,8 +283,8 @@ are operationally verified for two nodes by `scripts/smoke-multi-node.ps1`
 | Designed | Complete | ADR-023, specs 401-408 |
 | Implemented | Complete | `src/cluster/*`, `src/cluster/postgres/`, server wiring/bridge/worker fencing, startup composition |
 | Integration verified | Complete for schema v16 behavior | `tests/cluster.rs` deterministic two-node harness including clustered CRDT checkpoint reset propagation; `tests/multi_node_postgres/` real PostgreSQL adapters, delayed ownership, renewal/cleanup identity, durable deferred recovery, periodic maintenance, page-delta projection, baseline shared-block/reparsed/scoped JSON reuse, trigger/retention, maintenance budgets/fairness, contention, cursor, recovery/generation matrix and two-node server flow (53 tests); schema v12-16 migration shapes; opt-in `worker_lock` and larger clustered/amplification benchmark reruns |
-| Runtime verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21, recorded image): independent containers, PostgreSQL 16.16, Redis 7.4.12, shared content volume, cross-node auth/pages/CRDT/media |
-| Operationally verified | Complete | `scripts/smoke-multi-node.ps1` (2026-12-21): backup/restore, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; rolling migration rehearsal `scripts/smoke-rolling-migration.ps1` (2026-12-27, commit `850af42`, specs 474/496/501/538/556/557): recorded schema 6→16 on PostgreSQL 16.16 and Redis 7.4.12 (`target/rolling-migration/summary.json`), mixed-version writes/media/CRDT, retained legacy and post-migration pending publication recovery, blocked-write-during-replacement rollback and old-image guard |
+| Runtime verified | Complete | `scripts/powershell/smoke-multi-node.ps1` (2026-12-21, recorded image): independent containers, PostgreSQL 16.16, Redis 7.4.12, shared content volume, cross-node auth/pages/CRDT/media |
+| Operationally verified | Complete | `scripts/powershell/smoke-multi-node.ps1` (2026-12-21): backup/restore, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; rolling migration rehearsal `scripts/powershell/smoke-rolling-migration.ps1` (2026-12-27, commit `850af42`, specs 474/496/501/538/556/557): recorded schema 6→16 on PostgreSQL 16.16 and Redis 7.4.12 (`target/rolling-migration/summary.json`), mixed-version writes/media/CRDT, retained legacy and post-migration pending publication recovery, blocked-write-during-replacement rollback and old-image guard |
 
 Residual verification limitations: Android physical-device, IME and
 accessibility checks remain pending separately. The last recorded
@@ -304,7 +304,7 @@ Current open residual scope is listed in
 
 The deterministic harness verifies coordination contracts with shared
 in-memory adapters. Independent runtime verification uses concrete
-multi-process adapters and is executed by `scripts/smoke-multi-node.ps1`
+multi-process adapters and is executed by `scripts/powershell/smoke-multi-node.ps1`
 (spec 473) with separate containers, real PostgreSQL and Redis, distinct
 `ION_OF_NOTES_NODE_ID` values and a shared content volume.
 
@@ -364,7 +364,7 @@ not a substitute.
 
 ### 7.4 Recorded rehearsal (2026-12-21)
 
-`pwsh -File scripts/smoke-multi-node.ps1` passed with Docker Desktop, external
+`pwsh -File scripts/powershell/smoke-multi-node.ps1` passed with Docker Desktop, external
 server image `ion-of-notes-server:multi-local`, PostgreSQL 16.16 and Redis
 7.4.12. The run recorded `target/multi-node/summary.json` and node logs plus the
 following scenario results:
@@ -383,7 +383,7 @@ following scenario results:
 | Injected malformed CRDT event reset recovery | Passed |
 | PostgreSQL outage API/readiness 503 and pooled recovery | Passed |
 | Rolling node B then node A replacement | Passed (same schema version) |
-| Cross-version rolling migration (`scripts/smoke-rolling-migration.ps1`) | Passed (2026-12-27, commit `850af42`, specs 474, 496, 501, 538, 556, 557; schema 6→16, PostgreSQL 16.16, Redis 7.4.12, mixed old/current nodes, legacy and current-schema content, retained and post-migration pending publication recovery, blocked-write-during-replacement, old-image guard; `target/rolling-migration/summary.json`) |
+| Cross-version rolling migration (`scripts/powershell/smoke-rolling-migration.ps1`) | Passed (2026-12-27, commit `850af42`, specs 474, 496, 501, 538, 556, 557; schema 6→16, PostgreSQL 16.16, Redis 7.4.12, mixed old/current nodes, legacy and current-schema content, retained and post-migration pending publication recovery, blocked-write-during-replacement, old-image guard; `target/rolling-migration/summary.json`) |
 
 The verification date, image digest, versions, workspace/page/media ids and
 content SHA-256 are recorded in `target/multi-node/summary.json` (a build
@@ -415,7 +415,7 @@ by an older node after migration are registered by the trigger/retry path, and
 identities older than the horizon are pruned only when not pending. The
 recorded Docker rehearsal below covers through v16.
 
-`pwsh -File scripts/smoke-rolling-migration.ps1` derives the previous/current
+`pwsh -File scripts/powershell/smoke-rolling-migration.ps1` derives the previous/current
 schema versions from the source migration runner and runs the independent
 rolling rehearsal:
 
@@ -476,7 +476,7 @@ PostgreSQL bundle scripts for a small or medium self-hosted installation:
 ION_OF_NOTES_POSTGRES_URL=postgres://user:pass@db/ion \
 ION_OF_NOTES_POSTGRES_BACKUP_DIR=/backups/postgres \
 ION_OF_NOTES_SHARED_CONTENT_DIR=/shared-content \
-bash scripts/backup-postgres.sh
+bash scripts/bash/backup-postgres.sh
 ```
 
 - `backup-postgres.sh` runs `pg_dump --format custom`, verifies the dump with

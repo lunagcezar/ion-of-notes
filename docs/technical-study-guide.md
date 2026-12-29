@@ -899,7 +899,7 @@ node publishing *after* the new schema is installed, and replace a node while
 its old-schema write is blocked on a row lock so the killed writer rolls back.
 Compare `src/store/postgres/migrations.rs` schema v9/v10/v11 migrations,
 `PostgresSharedAdapters::publish_envelope` retained-event discovery, and the
-HTTP rehearsal in `scripts/smoke-rolling-migration.ps1` (specs 485, 496, 501).
+HTTP rehearsal in `scripts/powershell/smoke-rolling-migration.ps1` (specs 485, 496, 501).
 
 ### 17.2 Two isolation boundaries are not one
 
@@ -1265,7 +1265,7 @@ waiter blocked ~112 ms in the diagnostic run). Compare specs 548-551.
 - [`tests/multi_node_postgres/`](../tests/multi_node_postgres/main.rs) -
   coordination, persistence, migrations, retention and ownership modules;
   [`tests/postgres_perf.rs`](../tests/postgres_perf.rs) - `worker_lock`
-  benchmark; [`scripts/check-whitespace.ps1`](../scripts/check-whitespace.ps1)
+  benchmark; [`scripts/powershell/check-whitespace.ps1`](../scripts/powershell/check-whitespace.ps1)
   and [`tests/docs.rs`](../tests/docs.rs) - committed-range gate checks.
 - [distributed-systems-correctness skill](../.agents/skills/distributed-systems-correctness/SKILL.md),
   [specs 539-554](../spec/README.md), [performance roadmap section 4.11](engineering/performance-roadmap.md)

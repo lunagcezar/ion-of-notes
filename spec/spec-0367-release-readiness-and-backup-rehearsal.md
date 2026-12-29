@@ -30,7 +30,7 @@ procedures. Docker is available locally for container-level verification.
 - `docs/review-response.md`, the product review, and the pending list state
   that the release checklist (secrets, TLS, tested backup/restore) is manual.
 - `docs/operations/deployment.md` documents Compose/Caddy, secrets, SQLite volume and
-  PostgreSQL/Redis options; `scripts/smoke-docker.ps1` / `scripts/smoke-external.ps1`
+  PostgreSQL/Redis options; `scripts/powershell/smoke-docker.ps1` / `scripts/powershell/smoke-external.ps1`
   exist as opt-in smokes; `.github`/CI workflows cover quality/release.
 - Current stores: JSON/SQLite (`JsonStore`, `SqliteStore`) plus optional
   PostgreSQL; SQLite uses WAL/transactions with a `SnapshotStore`.

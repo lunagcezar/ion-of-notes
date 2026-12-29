@@ -10,13 +10,13 @@ param(
     [switch]$SkipBuild
 )
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $sdk = $env:ANDROID_SDK_ROOT
 if (-not $sdk) { $sdk = $env:ANDROID_HOME }
-if (-not $sdk) { $sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
+if (-not $sdk) { if ($env:LOCALAPPDATA) { $sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk' } else { $sdk = Join-Path $HOME 'Android/Sdk' } }
 if (-not (Test-Path $sdk)) { throw "Android SDK not found at $sdk" }
-$adb = Join-Path $sdk 'platform-tools\adb.exe'
-$emulator = Join-Path $sdk 'emulator\emulator.exe'
+$adb = Join-Path $sdk (if ($IsWindows) { 'platform-tools/adb.exe' } else { 'platform-tools/adb' })
+$emulator = Join-Path $sdk (if ($IsWindows) { 'emulator/emulator.exe' } else { 'emulator/emulator' })
 if (-not (Test-Path $adb)) { throw "adb not found at $adb" }
 if (-not (Test-Path $emulator)) { throw "Android emulator not found at $emulator" }
 $toolRoot = Join-Path $sdk 'cmdline-tools'
@@ -51,7 +51,7 @@ if ($existingAvds -notcontains $Avd) {
     if ($LASTEXITCODE -ne 0) { throw "avdmanager could not create AVD $Avd" }
 }
 
-$evidence = Join-Path $root 'target\android\smoke'
+$evidence = Join-Path $root 'target/android/smoke'
 New-Item -ItemType Directory -Force -Path $evidence | Out-Null
 $emulatorLog = Join-Path $evidence 'emulator.log'
 $emulatorErr = Join-Path $evidence 'emulator.err.log'

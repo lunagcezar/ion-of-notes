@@ -24,7 +24,7 @@ Documentation-only addition before the quick file map in
 
 ## Verification
 
-`cargo test --locked --test docs` and `scripts/check-docs.ps1`.
+`cargo test --locked --test docs` and `scripts/powershell/check-docs.ps1`.
 
 ## Residual limitations
 

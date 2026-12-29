@@ -15,7 +15,7 @@ deadline while rendering under parallel contention.
 ## Test scenarios (written before implementation)
 
 - `tests/ui.rs` — repeated run of close-flush test and full UI suite.
-- `scripts/quality.ps1`/`quality.sh` — CI runs UI suite deterministically.
+- `scripts/powershell/quality.ps1`/`quality.sh` — CI runs UI suite deterministically.
 
 ## Design
 

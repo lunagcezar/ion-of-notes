@@ -37,7 +37,7 @@ production logic beyond specs 505-519.
 
 ## Verification
 
-`pwsh -NoProfile -File scripts/check-docs.ps1`, `cargo test --locked --test
+`pwsh -NoProfile -File scripts/powershell/check-docs.ps1`, `cargo test --locked --test
 docs`, and the final test matrix pass.
 
 ## Residual limitations

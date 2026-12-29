@@ -16,7 +16,7 @@ on the read-only root filesystem or `/tmp` tmpfs instead of `/data`.
 ## Test scenarios (written before implementation)
 
 - `tests/deployment.rs` — container/compose data-root and upload-path assertions.
-- `scripts/smoke-units.ps1` / deployment smoke — real uploaded media survives container recreation.
+- `scripts/powershell/smoke-units.ps1` / deployment smoke — real uploaded media survives container recreation.
 
 ## Design
 

@@ -35,7 +35,7 @@ jobs:
         run: cargo fmt --check
 
       - name: Whitespace
-        run: pwsh -File scripts/check-whitespace.ps1
+        run: pwsh -File scripts/powershell/check-whitespace.ps1
 
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
@@ -44,7 +44,7 @@ jobs:
         run: cargo clippy --all-targets --no-default-features -- -D warnings
 
       - name: Tests
-        run: pwsh -File scripts/check-tests.ps1
+        run: pwsh -File scripts/powershell/check-tests.ps1
 
       - name: Release build
         run: cargo build --release --locked
@@ -76,7 +76,7 @@ jobs:
           curl -fsS http://127.0.0.1:18787/metrics | grep -q 'ion_of_notes_up 1'
 
       - name: Backup/restore rehearsal
-        run: bash scripts/smoke-backup-restore.sh ion-of-notes-server:ci --skip-build
+        run: bash scripts/bash/smoke-backup-restore.sh ion-of-notes-server:ci --skip-build
 
       - name: Cleanup
         if: always()

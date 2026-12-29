@@ -61,4 +61,4 @@ existing viewer frame.
   pipeline/naming. Downloads keep the MIME extension.
 - `cargo test --locked --all-targets -- --test-threads=1` (isolated profile)
   passes, along with `cargo fmt --check`, both clippy profiles and
-  `scripts/check-docs.ps1`; local app database reset after verification.
+  `scripts/powershell/check-docs.ps1`; local app database reset after verification.

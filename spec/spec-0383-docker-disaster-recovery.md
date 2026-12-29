@@ -39,9 +39,9 @@ backup contract with fresh data, independent storage and a server restart.
 - Green, `cargo test --locked --no-default-features --test deployment` — 12 passed.
 - `docker build -t ion-of-notes-server:spec-383 .` — production image built
   with the Linux Docker engine on Windows.
-- `./scripts/smoke-backup-restore.ps1 -Image ion-of-notes-server:spec-383 -SkipBuild`
+- `./scripts/powershell/smoke-backup-restore.ps1 -Image ion-of-notes-server:spec-383 -SkipBuild`
   — passed through a fresh restore, restart and second bundle. Preliminary
   runs identified required fields in the page create and update requests. The
   shared harness now sends the page draft and the returned page DTO.
-- `./scripts/quality.ps1` — formatting, both Clippy configurations, 470 core
+- `./scripts/powershell/quality.ps1` — formatting, both Clippy configurations, 470 core
   tests, 187 desktop tests and Markdown validation passed.

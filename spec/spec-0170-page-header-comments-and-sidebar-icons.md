@@ -46,7 +46,7 @@ the normal page layout remains.
   `sidebar_uses_blank_or_filled_document_icons`,
   `comments_expose_the_full_action_menu`.
 - Screenshots: default page, `empty-block`, `discussion`, `asset-icon`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

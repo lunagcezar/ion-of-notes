@@ -38,5 +38,5 @@ an optional media transport capability and keep raw bytes in the binary path.
   — 49 passed. The real-listener tests compared bytes across adapters and
   rejected invalid bearers and non-video payloads. The existing HTTP range
   and recovery tests also passed.
-- `./scripts/quality.ps1` — formatting, both Clippy configurations, 476 core
+- `./scripts/powershell/quality.ps1` — formatting, both Clippy configurations, 476 core
   tests, 187 desktop tests and Markdown validation passed.

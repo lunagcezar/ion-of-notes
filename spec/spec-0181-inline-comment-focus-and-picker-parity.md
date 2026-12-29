@@ -44,7 +44,7 @@ edge.
 - `tests/ui.rs`: `each_user_keeps_at_most_one_reaction_per_comment`.
 - Screenshots: `iconpicker-emoji`, `iconpicker-icons`, `block-comments`,
   `page-comment`, `discussion`.
-- Full gate: `pwsh -File scripts/quality.ps1`.
+- Full gate: `pwsh -File scripts/powershell/quality.ps1`.
 
 ## Design
 

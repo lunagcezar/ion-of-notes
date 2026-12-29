@@ -38,7 +38,7 @@ checks.
   items (invite message, 1 s debounce in spec 329 vs current spec 340).
 - `spec/README.md` has status rows through 346; `docs/index.md` and backlog
   read during this planning session showed the stale ranges/statuses.
-- Documentation checks: `tests/docs.rs`, `scripts/check-docs.sh`/`.ps1` and
+- Documentation checks: `tests/docs.rs`, `scripts/bash/check-docs.sh`/`.ps1` and
   `cargo test` documentation tests validate links/Mermaid/tables.
 
 ## Acceptance criteria

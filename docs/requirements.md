@@ -1387,3 +1387,6 @@ versions from the same read transaction.
 
 
 - Spec 671. Update project and technical study documentation for E2EE, crate boundaries, native-first portal and recent implementation evidence.
+
+
+- Spec 672. Group maintainer scripts under `scripts/powershell` and `scripts/bash` with full cross-language parity and shared Python helpers for complex container rehearsals.

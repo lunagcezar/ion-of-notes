@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0672. Reorganize scripts into `scripts/powershell` and `scripts/bash`, add missing counterpart scripts and shared Python rehearsal engines, and update all paths and docs.
+
 - Spec 0671. Refresh README, architecture, API contract and technical study guide with E2EE, crate-boundary and native-admin-portal lessons.
 
 - Spec 0670. Declare E2EE supported for production with an explicit README production disclaimer and outstanding independent-audit note.
@@ -1172,7 +1174,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 - `tests/docs.rs` checks relative links, table pipe counts and Mermaid fences
   in every Markdown file during the normal cargo test passes.
-- `scripts/quality.sh` runs fmt, clippy, core tests, desktop tests and the full
+- `scripts/bash/quality.sh` runs fmt, clippy, core tests, desktop tests and the full
   default pass without PowerShell.
 
 ### Fixed - spec-129 SQLite concurrent instances
@@ -1246,7 +1248,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   budgets in Redis with an atomic Lua INCR/EXPIRE.
 - `ION_OF_NOTES_POSTGRES_URL` and `ION_OF_NOTES_REDIS_URL` select them at
   startup; default builds remain JSON/SQLite-only. Recorded in ADR-016.
-- `scripts/smoke-external.ps1` starts disposable PostgreSQL/Redis containers,
+- `scripts/powershell/smoke-external.ps1` starts disposable PostgreSQL/Redis containers,
   runs both opt-in integration tests and removes the containers.
 
 ### Fixed - spec-138 resource moves and upload ownership
@@ -1767,10 +1769,10 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - Added `tests/smoke.rs`: a real Axum listener on an ephemeral port checks
   `/health`, `/ready`, `/metrics` and an authenticated v2 workspace request
   with a request ID.
-- Added `scripts/smoke-server.ps1`: builds/runs the headless server binary with
+- Added `scripts/powershell/smoke-server.ps1`: builds/runs the headless server binary with
   a temporary SQLite database, checks the operational endpoints, creates and
   reads a page, and always stops the process.
-- Added `scripts/smoke-docker.ps1`: opt-in Compose build/start, health/v2/page
+- Added `scripts/powershell/smoke-docker.ps1`: opt-in Compose build/start, health/v2/page
   checks and persistence across `--force-recreate` using an isolated smoke
   volume.
 - Added the AGENTS rule requiring a smoke test when a feature touches startup,
@@ -2060,7 +2062,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 ### Added - GitLab CI pipeline and CI hardening
 
 - Added `.gitlab-ci.yml`: a Linux Rust image installs the desktop build
-  dependencies and PowerShell, runs `scripts/quality.ps1` (fmt, both clippy
+  dependencies and PowerShell, runs `scripts/powershell/quality.ps1` (fmt, both clippy
   passes, core + desktop tests, Markdown checks), then builds the release
   binary. The Cargo registry is cached by `Cargo.lock`.
 - The pipeline keeps Cargo's default job count and incremental compilation
@@ -2078,7 +2080,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 - The binary and `tests/ui.rs`, `tests/fidelity.rs`, `tests/ui_crdt.rs` and
   `tests/screenshot.rs` declare `required-features = ["desktop"]`, so core
   tests skip them.
-- `scripts/check-tests.ps1` now runs two passes: 229 core tests without the
+- `scripts/powershell/check-tests.ps1` now runs two passes: 229 core tests without the
   desktop stack, then 26 desktop tests with it (255 total).
 - `[profile.test] debug = 0` removes full debug info: test PDBs drop from
   220-270 MB to about 4-15 MB. `[profile.dev] debug = "line-tables-only"`
@@ -2339,7 +2341,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ### Tooling — reusable check scripts
 
-- Added `scripts/check-links.ps1`, `check-mermaid.ps1`, `check-tables.ps1`,
+- Added `scripts/powershell/check-links.ps1`, `check-mermaid.ps1`, `check-tables.ps1`,
   `check-docs.ps1`, `check-tests.ps1` and `quality.ps1`.
 - `quality.ps1` runs `cargo fmt --check`, clippy, tests and the Markdown checks
   in one command, which makes command approval short and repeatable.

@@ -86,8 +86,8 @@ Out of scope:
 - **Bake:** `docker buildx bake --print server` resolves the two platforms.
 - **CI:** the GitHub container job is reviewed in the workflow and its commands
   are run locally where Docker is available.
-- **Lint/docs:** `pwsh -File scripts/quality.ps1` and
-  `pwsh -File scripts/check-docs.ps1` pass.
+- **Lint/docs:** `pwsh -File scripts/powershell/quality.ps1` and
+  `pwsh -File scripts/powershell/check-docs.ps1` pass.
 
 ## Design
 

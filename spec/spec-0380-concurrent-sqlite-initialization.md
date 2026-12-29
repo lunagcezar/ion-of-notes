@@ -37,7 +37,7 @@ independent processes receive the same guarantees as threads.
   The exclusive-lock test received only `database is locked`.
 - Green, `cargo test --locked --test shared_limits --test sqlite_store` —
   21 passed, including the independent process opens and legacy migration.
-- `./scripts/quality.ps1` — formatting, both Clippy configurations, 465 core
+- `./scripts/powershell/quality.ps1` — formatting, both Clippy configurations, 465 core
   tests, 187 desktop tests and Markdown validation passed on the second run.
   On the first run, the JSON-fixture desktop test
   `close_flushes_pending_typing_before_the_debounce_elapses` exceeded its
