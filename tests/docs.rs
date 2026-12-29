@@ -664,6 +664,7 @@ fn scripts_are_grouped_by_language_with_bilingual_counterparts() {
         "build-android",
         "smoke-android",
         "smoke-android-physical",
+        "smoke-android-node",
         "package-linux",
         "package-android",
         "package-windows",
@@ -688,6 +689,28 @@ fn scripts_are_grouped_by_language_with_bilingual_counterparts() {
     assert!(bash_android.contains("aapt2") && bash_android.contains("apksigner"));
     let bash_smoke = fs::read_to_string(root_dir.join("bash/smoke-server.sh")).unwrap();
     assert!(bash_smoke.contains("/health") && bash_smoke.contains("/api/v2/auth/login"));
+    let android_node = fs::read_to_string(root_dir.join("smoke_android_node.py")).unwrap();
+    for required in [
+        "adb reverse",
+        "ION_OF_NOTES_NODE_ID=node-android",
+        "cluster_content_objects",
+        "android-offline-linux-serves",
+        "linux-offline-android-serves",
+        "LINUX + ANDROID MULTI-NODE SMOKE PASSED",
+        "summary.json",
+    ] {
+        assert!(
+            android_node.contains(required),
+            "android-node rehearsal missing {required}"
+        );
+    }
+    let multi_node = fs::read_to_string(root().join("docs/operations/multi-node.md")).unwrap();
+    assert!(multi_node.contains("smoke-android-node.sh") && multi_node.contains("SM-X230"));
+    assert!(
+        fs::read_to_string(root().join("docs/testing.md"))
+            .unwrap()
+            .contains("smoke-android-node.sh")
+    );
     let ps_backup = fs::read_to_string(root_dir.join("powershell/backup-postgres.ps1")).unwrap();
     assert!(ps_backup.contains("COMMITTED") && ps_backup.contains("manifest.json"));
     for pair in ["package-linux", "package-android", "package-windows"] {

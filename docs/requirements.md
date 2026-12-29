@@ -1399,3 +1399,5 @@ versions from the same read transaction.
 - Spec 675. Provide physical Android ADB smoke validation/evidence and safe-area layout so system bars/cutouts never cover app chrome.
 
 - Spec 676. Render emoji glyphs on Android via bundled egui monochrome emoji fonts instead of relying on host system fonts.
+
+- Spec 677. Exercise Linux + Android multi-node redundancy and document offline node behavior, shared PostgreSQL/Redis requirement and rehearsal evidence.

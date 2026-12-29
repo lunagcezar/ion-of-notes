@@ -7,7 +7,8 @@ Repository checks and operational scripts are grouped by language:
 - [`bash/`](bash/) — `.sh` scripts for Linux, macOS, WSL, Git Bash and CI.
 - Shared Python helpers stay at the root of `scripts/`:
   `smoke_backup_restore.py`, `smoke_upload_persistence.py`,
-  `smoke_multi_node.py` and `smoke_rolling_migration.py`.
+  `smoke_multi_node.py`, `smoke_rolling_migration.py` and
+  `smoke_android_node.py`.
 
 Every script has a counterpart with the same base name in the other folder
 (spec 0672). Both sides expose the same checks and operational flows; keep
@@ -36,6 +37,7 @@ root and do not modify tracked files.
 | `smoke-external` | Opt-in disposable PostgreSQL/Redis integration and external-feature image `/ready` smoke. |
 | `smoke-multi-node` | Multi-node container rehearsal: startup validation, cross-node auth/pages/CRDT/media, backup/restore, outages and rolling replacement. |
 | `smoke-rolling-migration` | Cross-version rolling migration rehearsal with mixed-version writes and publication recovery. |
+| `smoke-android-node` | Linux + Android server-node rehearsal over disposable PostgreSQL/Redis and `adb reverse`/`adb forward`: cross-node auth/pages/CRDT/media, either node offline/restarted and recovery evidence. |
 | `backup-restic` | External online bundle + Restic/SFTP backup job (one-shot or loop); see `docs/operations/deployment.md`. |
 | `backup-restic-maintenance` | Admin-only Restic integrity check and retention/prune with separate credentials. |
 | `smoke-retention` | Disposable local Restic retention dry-run rehearsal. |
@@ -87,6 +89,7 @@ bash scripts/bash/restore-postgres.sh "$bundle"
 bash scripts/bash/backup-restic.sh --once
 bash scripts/bash/smoke-multi-node.sh --skip-build
 bash scripts/bash/smoke-android-physical.sh --serial <serial>
+bash scripts/bash/smoke-android-node.sh --serial <serial> --skip-build
 bash scripts/bash/package-linux.sh --profile release
 bash scripts/bash/package-android.sh --profile release --abi arm64-v8a
 bash scripts/bash/package-windows.sh --profile release --docker

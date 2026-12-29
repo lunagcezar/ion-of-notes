@@ -166,7 +166,18 @@ pwsh -File scripts/powershell/smoke-multi-node.ps1
 # Cross-version rolling migration rehearsal (builds previous git revision image
 # + current image; derives schema versions/labels from source; Docker required):
 pwsh -File scripts/powershell/smoke-rolling-migration.ps1
+# Linux + Android physical server-node rehearsal (Docker PostgreSQL/Redis,
+# connected unlocked ADB tablet, adb reverse/forward, outage/recovery):
+bash scripts/bash/smoke-android-node.sh --serial <serial> --profile debug
+pwsh -File scripts/powershell/smoke-android-node.ps1 -Serial <serial> -Profile debug
 ```
+
+The Linux + Android server-node rehearsal
+(`scripts/bash/smoke-android-node.sh` / `scripts/powershell/smoke-android-node.ps1`)
+passed on 2026-12-29 with a Galaxy Tab A11+ Wi-Fi (`SM-X230`, Android 17/API
+37) and a Linux node over disposable PostgreSQL/Redis (spec 0677): cross-node
+auth/pages/CRDT/media, PostgreSQL content rows, and Linux-offline/Android-
+offline recovery all passed with `target/android-node/summary.json`.
 
 Operational smoke results recorded 2026-12-21: external PostgreSQL/Redis smoke
 passed (spec 471), the Docker backup/restore rehearsal passed, the Android

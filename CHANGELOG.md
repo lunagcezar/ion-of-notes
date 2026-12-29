@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0677. Add and run the Linux + Android multi-node rehearsal (PostgreSQL/Redis, adb reverse/forward, cross-node models/media, node offline/restart recovery) and document offline operation.
+
 - Spec 0676. Enable bundled egui monochrome emoji fonts so Android renders emoji picker/page icons/reactions without Windows system fonts.
 
 - Spec 0675. Validate the Android client on a physical Galaxy Tab A11+ via ADB, add `smoke-android-physical` scripts/evidence and fix status/navigation safe-area overlap with `IonActivity` window insets.

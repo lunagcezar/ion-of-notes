@@ -2236,6 +2236,16 @@ switches after a request.
 `runtime_rest_and_media_transport_fail_over_to_a_live_node`,
 `websocket_uses_the_shared_failover_endpoint_pool`).
 
+**Where to read for Linux + Android nodes.** The physical Android server
+rehearsal (`scripts/smoke_android_node.py`, wrapped by
+`scripts/bash/smoke-android-node.sh` and
+`scripts/powershell/smoke-android-node.ps1`) starts PostgreSQL/Redis containers,
+a Linux node and a pushed `aarch64-linux-android` server node with `adb reverse`
+for PostgreSQL/Redis and `adb forward` for HTTP, using PostgreSQL content
+storage so no shared filesystem is needed. It verifies cross-node auth/pages/
+CRDT/media and stops/restarts each node to prove the survivor keeps serving and
+the restarted node catches up (`docs/operations/multi-node.md` section 1.1).
+
 **Limits.** Failover assumes shared PostgreSQL/Redis/content storage; two
 standalone SQLite nodes are separate workspaces. Runtime failover retries only
 when no response arrives or the node returns 502/503/504; a response already

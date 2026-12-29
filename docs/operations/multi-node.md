@@ -123,9 +123,36 @@ reachable endpoints (for example `https://node-linux.example,
 https://node-android.example` in production, or forwarded loopback URLs in a
 development rehearsal). Stopping either node leaves the other serving
 workspace reads/writes and CRDT; the client failover pool switches to the
-remaining node and the platform rehearsal in `scripts/bash/smoke-android-node.sh`
-records the evidence. Plain ADB tunnels are development-only; production
-Android nodes must be reached over HTTPS/WSS.
+remaining node and the platform rehearsal in
+`scripts/bash/smoke-android-node.sh` (PowerShell counterpart
+`scripts/powershell/smoke-android-node.ps1`, shared Python engine
+`scripts/smoke_android_node.py`) records the evidence.
+
+Run the rehearsal on a connected unlocked tablet:
+
+```bash
+bash scripts/bash/smoke-android-node.sh --serial RXGL80HHHSP --profile debug
+pwsh -File scripts/powershell/smoke-android-node.ps1 -Serial RXGL80HHHSP -Profile debug
+# reuse already-built binaries:
+bash scripts/bash/smoke-android-node.sh --serial RXGL80HHHSP --skip-build
+```
+
+Recorded 2026-12-29 on Galaxy Tab A11+ Wi-Fi `SM-X230` (Android 17 / API 37)
+with `node-linux` + `node-android`, disposable PostgreSQL 16 and Redis 7
+containers, PostgreSQL `cluster_content_objects` media storage (no shared
+filesystem) and `adb reverse` for the database/Redis ports plus `adb forward`
+for the Android HTTP endpoint: both nodes became ready; a Linux session worked
+on Android and revocation propagated; page create/edit, Android-seeded CRDT +
+Linux REST replacement and a 512 KiB media upload (full + 206 range byte
+exact) passed across nodes; with Android offline Linux stayed ready and
+accepted a write that Android read after restart; with Linux offline Android
+stayed ready and accepted a write that Linux returned after restart. Summary
+and logs are in `target/android-node/summary.json`,
+`target/android-node/linux-node.log` and `target/android-node/android-node.log`.
+The rehearsal asserts both nodes use distinct `ION_OF_NOTES_NODE_ID` values
+and shared PostgreSQL/Redis; two standalone SQLite nodes are not a redundant
+cluster. Plain ADB tunnels are development-only; production Android nodes must
+be reached over HTTPS/WSS.
 
 ## 2. Coordination contract
 
