@@ -16,6 +16,7 @@ from the repository root and do not modify files.
 | `smoke-docker.ps1` | Opt-in Compose smoke: build, health, page write/read and volume persistence across recreate. |
 | `smoke-backup-restore.ps1` / `.sh` | Opt-in Docker backup/restore rehearsal: server data, consistent backup, fresh-volume restore, history/credential/edit persistence and corrupt-backup rejection. |
 | `backup-restic.sh` | External online bundle + Restic/SFTP backup job (one-shot or loop); see `docs/deployment.md`. |
+| `backup-restic-maintenance.sh` | Admin-only Restic integrity check and retention/prune with separate credentials. |
 
 ## Usage
 

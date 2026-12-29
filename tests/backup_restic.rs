@@ -385,3 +385,162 @@ fn restic_job_round_trips_with_a_real_repository_when_enabled() {
     );
     let _ = fs::remove_dir_all(root);
 }
+
+#[cfg(unix)]
+#[test]
+fn restic_maintenance_requires_admin_credentials_and_applies_retention() {
+    let root = common::temp_dir("restic-maintenance");
+    let bin = root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let fake = r#"#!/bin/sh
+set -eu
+printf '%s\n' "$@" >> "$FAKE_RESTIC_LOG"
+if [ -n "${FAKE_RESTIC_FAIL:-}" ]; then exit "$FAKE_RESTIC_FAIL"; fi
+"#;
+    make_fake_restic(&bin, fake);
+    let log = root.join("restic.log");
+    let password = root.join("admin-password");
+    fs::write(&password, b"admin-repo-password").unwrap();
+    make_private(&password);
+    let backup_password = root.join("backup-password");
+    fs::write(&backup_password, b"backup-repo-password").unwrap();
+    make_private(&backup_password);
+    let maintenance =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/backup-restic-maintenance.sh");
+    assert!(maintenance.is_file(), "maintenance script is missing");
+    let base = |command: &mut Command| {
+        command
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    bin.display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
+            .env("FAKE_RESTIC_LOG", &log)
+            .env("RESTIC_REPOSITORY", "sftp:backup@example.invalid:/srv/ion")
+            .env("RESTIC_PASSWORD_FILE", &backup_password)
+            .env("ION_OF_NOTES_BACKUP_JOB_LOCK_FILE", root.join("job.lock"));
+    };
+    let mut routine_only = Command::new("bash");
+    routine_only.arg(&maintenance);
+    base(&mut routine_only);
+    let output = routine_only.output().unwrap();
+    assert!(
+        !output.status.success(),
+        "maintenance must not run with routine backup credentials only"
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("ION_OF_NOTES_RESTIC_ADMIN"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!log.exists(), "restic must not run without admin config");
+
+    let mut run = Command::new("bash");
+    run.arg(&maintenance);
+    base(&mut run);
+    run.env(
+        "ION_OF_NOTES_RESTIC_ADMIN_REPOSITORY",
+        "sftp:admin@example.invalid:/srv/ion",
+    )
+    .env("ION_OF_NOTES_RESTIC_ADMIN_PASSWORD_FILE", &password)
+    .env("ION_OF_NOTES_BACKUP_KEEP_DAILY", "2")
+    .env("ION_OF_NOTES_BACKUP_KEEP_WEEKLY", "3")
+    .env("ION_OF_NOTES_BACKUP_KEEP_MONTHLY", "4")
+    .env("ION_OF_NOTES_BACKUP_KEEP_YEARLY", "5")
+    .env("ION_OF_NOTES_RESTIC_CHECK_SUBSET", "10%");
+    let output = run.output().unwrap();
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let args = fs::read_to_string(&log).unwrap();
+    assert!(args.contains("check"), "{args}");
+    assert!(args.contains("--read-data-subset=10%"), "{args}");
+    assert!(args.contains("forget"), "{args}");
+    assert!(args.contains("--tag\nion-of-notes"), "{args}");
+    for flag in [
+        "--keep-last",
+        "--keep-daily",
+        "--keep-weekly",
+        "--keep-monthly",
+        "--keep-yearly",
+        "--prune",
+    ] {
+        assert!(args.contains(flag), "maintenance missing {flag}: {args}");
+    }
+    for value in ["\n2\n", "\n3\n", "\n4\n", "\n5\n"] {
+        assert!(args.contains(value), "custom retention not applied: {args}");
+    }
+    assert!(!args.contains("backup-repo-password"));
+    assert!(!args.contains("admin-repo-password"));
+
+    fs::remove_file(&log).unwrap();
+    let mut invalid = Command::new("bash");
+    invalid.arg(&maintenance);
+    base(&mut invalid);
+    invalid
+        .env(
+            "ION_OF_NOTES_RESTIC_ADMIN_REPOSITORY",
+            "sftp:admin@example.invalid:/srv/ion",
+        )
+        .env("ION_OF_NOTES_RESTIC_ADMIN_PASSWORD_FILE", &password)
+        .env("ION_OF_NOTES_BACKUP_KEEP_DAILY", "zero");
+    let output = invalid.output().unwrap();
+    assert!(!output.status.success());
+    assert!(!log.exists(), "invalid policy must not invoke restic");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn restic_scripts_separate_snapshot_and_maintenance_credentials() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let backup = fs::read_to_string(root.join("scripts/backup-restic.sh")).unwrap();
+    assert!(!backup.contains("forget"), "backup job must not prune");
+    assert!(!backup.contains(" prune"), "backup job must not prune");
+    assert!(
+        backup.contains("ION_OF_NOTES_RESTIC_SSH_COMMAND"),
+        "backup job must allow an explicit SFTP ssh command"
+    );
+    let maintenance =
+        fs::read_to_string(root.join("scripts/backup-restic-maintenance.sh")).unwrap();
+    for required in [
+        "ION_OF_NOTES_RESTIC_ADMIN_REPOSITORY",
+        "ION_OF_NOTES_RESTIC_ADMIN_PASSWORD_FILE",
+        "--keep-daily",
+        "14",
+        "--keep-weekly",
+        "--keep-monthly",
+        "--keep-yearly",
+        "--prune",
+        "flock",
+        "umask 077",
+    ] {
+        assert!(
+            maintenance.contains(required),
+            "maintenance script missing {required}"
+        );
+    }
+    let dockerfile = fs::read_to_string(root.join("Dockerfile")).unwrap();
+    assert!(dockerfile.contains("backup-restic-maintenance"));
+    let docs = fs::read_to_string(root.join("docs/deployment.md")).unwrap();
+    let lower = docs.to_lowercase();
+    for required in [
+        "rest-server --append-only",
+        "object lock",
+        "snapshots",
+        "separate",
+        "keep-daily",
+        "6 hours",
+    ] {
+        assert!(
+            lower.contains(&required.to_lowercase()),
+            "deployment docs missing immutability/retention term {required}"
+        );
+    }
+}

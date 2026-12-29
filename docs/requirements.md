@@ -626,6 +626,12 @@ capabilities) is implemented; the rest are planned.
   references, rejects overlapping runs, cleans staging on success/failure and
   ships in a dedicated non-root backup image/profile; server data stays
   read-only and credentials are never printed (implemented in `spec-601`).
+- FR-174: Backup retention runs only through a separate admin maintenance job
+  with distinct admin repository/password variables, verifies repository
+  integrity and prunes `ion-of-notes` snapshots using configurable
+  keep-last/daily/weekly/monthly/yearly policy; the routine backup job never
+  prunes, and documentation distinguishes immutable destinations and key
+  custody (implemented in `spec-602`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

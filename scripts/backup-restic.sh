@@ -78,7 +78,11 @@ run_once() {
         cleanup
         return 1
     fi
-    restic backup --tag ion-of-notes --host "$HOST" "$bundle" || status=$?
+    if [ -n "${ION_OF_NOTES_RESTIC_SSH_COMMAND:-}" ]; then
+        restic -o "sftp.command=${ION_OF_NOTES_RESTIC_SSH_COMMAND}" backup --tag ion-of-notes --host "$HOST" "$bundle" || status=$?
+    else
+        restic backup --tag ion-of-notes --host "$HOST" "$bundle" || status=$?
+    fi
     cleanup
     return "$status"
 }

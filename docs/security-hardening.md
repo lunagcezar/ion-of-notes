@@ -295,3 +295,11 @@ Set ION_OF_NOTES_WEBHOOK_ALLOWED_HOSTS to a comma-separated list of hostnames, *
 
 In cluster mode every request reloads authoritative workspace and collaboration state from the shared store while holding the workspace lease. Session resolution reads the shared `AuthStore`; logout, password reset, account deletion and member-session revocation publish an auth invalidation event and clustered nodes clear local 30-second session/ticket caches before resolving again. Share/member changes trigger an access reload. A token revoked on node A is rejected with 401 on node B, and a page share removed on node A yields 403 on node B. WebSocket login pulls pending cluster events and reloads state before accepting connections; browser realtime tickets remain local unless a shared ticket adapter is added, so multi-node browser reconnects should use a sticky node or header-token client until then.
 
+## Backup security boundaries
+
+A workspace bundle is integrity-checked with SHA-256 and a `COMMITTED`
+marker, not authenticated; protect it with filesystem permissions and offsite
+repository encryption. Restic encrypts backup repositories client-side, but
+encryption does not replace E2EE of the active workspace, and an immutable or
+append-only destination with separate admin credentials is required to resist
+ransomware or a compromised server deleting history (specs 601-603).

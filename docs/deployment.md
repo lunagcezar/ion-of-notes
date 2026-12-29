@@ -192,10 +192,53 @@ ION_OF_NOTES_BACKUP_STAGING=/tmp/ion-staging \
 bash scripts/backup-restic.sh --once
 ```
 
+#### Retention, credential separation and immutability (spec 602)
+
+The routine `backup-restic.sh` job only creates snapshots; it never invokes
+`forget` or `prune`. Retention is a separate admin operation:
+
+```sh
+ION_OF_NOTES_RESTIC_ADMIN_REPOSITORY=sftp:admin@backup.example.com:/srv/restic/ion \
+ION_OF_NOTES_RESTIC_ADMIN_PASSWORD_FILE=$PWD/secrets/restic_admin_password \
+ION_OF_NOTES_RESTIC_SSH_COMMAND="ssh -F $PWD/secrets/restic_admin_ssh_config backup.example.com -s sftp" \
+bash scripts/backup-restic-maintenance.sh
+```
+
+The maintenance script requires the explicit admin repository and password
+variables, takes the same `flock` job lock as backups, runs a repository
+integrity check (`ION_OF_NOTES_RESTIC_CHECK_SUBSET`, default `5%`) and then
+keeps snapshots tagged `ion-of-notes` with these defaults (all configurable):
+
+| Flag | Default |
+| --- | --- |
+| `--keep-last` | `1` |
+| `--keep-daily` | `14` |
+| `--keep-weekly` | `8` |
+| `--keep-monthly` | `12` |
+| `--keep-yearly` | `3` |
+
+Run it from a separate cron/systemd timer, typically weekly. In Compose the
+same image contains `backup-restic-maintenance`; execute it on the host or as a
+one-off container with admin-only secrets, never by giving the routine backup
+job admin credentials. The snapshot interval remains every 6 hours by default.
+
 SFTP conventional repositories do not enforce immutability: anyone with the
-repository credentials can delete snapshots. Prefer an independent NAS with
-snapshots, `rest-server --append-only`, or object storage with retention locks
-and separate prune credentials (spec 602).
+repository credentials can delete snapshots. Choose the destination according
+to the threat model:
+
+| Destination | Immutability / recommendation |
+| --- | --- |
+| SFTP on another host or NAS | Good for off-host copies; separate credentials and restricted account |
+| SFTP on NAS with protected snapshots | Excellent; snapshots survive deletion by the server |
+| `rest-server --append-only` | Excellent for append-only backup credentials; prune with separate admin access |
+| Object storage with Object Lock/versioning | Excellent; retention lock plus separate prune credentials |
+| Directory on the same server disk | Operational recovery only, not disaster protection |
+
+Keep the Restic repository password and recovery material off the server (for
+example in a password manager or offline copy). Losing it makes every snapshot
+unreadable. Enable host-key checking for SFTP through an explicit
+`ION_OF_NOTES_RESTIC_SSH_COMMAND` using `StrictHostKeyChecking yes` and a pinned
+`known_hosts`; never disable host verification.
 
 Caddy is the default because it handles ACME and WebSocket upgrades without
 extra configuration. An nginx deployment can use `ion-of-notes:8787` as the
