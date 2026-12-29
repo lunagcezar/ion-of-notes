@@ -133,6 +133,19 @@ pub trait CredentialStore: Send + Sync {
     fn get(&self, key: &str) -> io::Result<Option<String>>;
     fn delete(&self, key: &str) -> io::Result<()>;
 
+    /// Store already-encrypted material that can exceed native secret size limits.
+    fn set_private_blob(&self, key: &str, blob: &str) -> io::Result<()> {
+        self.set(key, blob)
+    }
+
+    fn get_private_blob(&self, key: &str) -> io::Result<Option<String>> {
+        self.get(key)
+    }
+
+    fn delete_private_blob(&self, key: &str) -> io::Result<()> {
+        self.delete(key)
+    }
+
     /// Report which backend accepted the secret. Custom stores are native by
     /// default; `SystemCredentialStore` reports its private-file fallback.
     fn set_with_outcome(&self, key: &str, secret: &str) -> io::Result<CredentialWriteOutcome> {
@@ -498,7 +511,35 @@ mod windows_store {
     }
 }
 
+impl SystemCredentialStore {
+    fn private_blob_path(&self, key: &str) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(key.as_bytes());
+        self.fallback.with_extension(format!("{digest:x}.blob"))
+    }
+}
+
 impl CredentialStore for SystemCredentialStore {
+    fn set_private_blob(&self, key: &str, blob: &str) -> io::Result<()> {
+        write_private_file(&self.private_blob_path(key), blob)
+    }
+
+    fn get_private_blob(&self, key: &str) -> io::Result<Option<String>> {
+        match fs::read_to_string(self.private_blob_path(key)) {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => self.get(key),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn delete_private_blob(&self, key: &str) -> io::Result<()> {
+        match fs::remove_file(self.private_blob_path(key)) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => self.delete(key),
+            Err(error) => Err(error),
+        }
+    }
+
     fn set(&self, key: &str, secret: &str) -> io::Result<()> {
         self.set_with_outcome(key, secret).map(|_| ())
     }

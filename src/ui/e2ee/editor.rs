@@ -3,29 +3,73 @@
 mod view;
 pub(in crate::ui) use view::Intent;
 
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::{
+    Arc,
+    mpsc::{Receiver, TryRecvError},
+};
 use std::time::Duration;
 
 use crate::app::DesktopApi;
 use crate::client::{Client, ClientError};
+use crate::collab::{Access, Member};
+use crate::credential_store::CredentialStore;
+use crate::e2ee::sharing::{MlsGroupState, MlsSharedPage, PermissionChange, SharingSession};
 use crate::i18n::ui_text;
 use crate::model::{
-    EncryptedE2eePageInput, Page, decrypt_workspace_pages, derive_page_key, encrypt_page_content,
+    DeviceRecord, EncryptedE2eePageInput, Page, decrypt_workspace_pages, derive_page_key,
+    encrypt_page_content,
 };
 
 use crate::ui::app::IonOfNotesApp;
 
 const SAVE_DELAY: f64 = 0.45;
 const JOB_POLL: Duration = Duration::from_millis(30);
+const SHARED_REFRESH: f64 = 6.0;
 
 struct Entry {
     page: Page,
     revision: u64,
+    group: Option<MlsGroupState>,
+    access: Access,
+}
+
+impl Entry {
+    fn private(page: Page, revision: u64) -> Self {
+        Self {
+            page,
+            revision,
+            group: None,
+            access: Access::Full,
+        }
+    }
+
+    fn managed(page: Page, record: MlsSharedPage, member: &str) -> Self {
+        let access = record
+            .group
+            .grants
+            .get(member)
+            .copied()
+            .unwrap_or(Access::None);
+        Self {
+            page,
+            revision: record.page.revision,
+            group: Some(record.group),
+            access,
+        }
+    }
 }
 
 enum Outcome {
-    Loaded(Vec<Entry>),
+    Loaded {
+        pages: Vec<Entry>,
+        members: Vec<Member>,
+        devices: Vec<DeviceRecord>,
+    },
     Saved(Entry),
+    SharingEnabled {
+        device_id: String,
+        signing_key: String,
+    },
 }
 
 enum Failure {
@@ -49,6 +93,18 @@ impl Failure {
             error => Self::Message(error.to_string()),
         }
     }
+
+    fn sharing(error: Box<dyn std::error::Error + Send + Sync>) -> Self {
+        match error.downcast::<ClientError>() {
+            Ok(error) => Self::save(*error),
+            Err(error) => Self::Message(error.to_string()),
+        }
+    }
+}
+
+struct Job {
+    receiver: Receiver<Result<Outcome, Failure>>,
+    writes: bool,
 }
 
 #[derive(Default)]
@@ -56,8 +112,14 @@ pub(in crate::ui) struct Editor {
     pages: Option<Vec<Entry>>,
     selected: usize,
     dirty_since: Option<f64>,
-    job: Option<Receiver<Result<Outcome, Failure>>>,
+    job: Option<Job>,
     error: Option<Failure>,
+    next_refresh: f64,
+    members: Vec<Member>,
+    devices: Vec<DeviceRecord>,
+    access_open: bool,
+    recipient: Option<String>,
+    access: Option<Access>,
 }
 
 impl Editor {
@@ -66,7 +128,7 @@ impl Editor {
     }
 
     pub(in crate::ui) fn pending_write(&self) -> bool {
-        self.dirty() && self.job.is_some()
+        self.job.as_ref().is_some_and(|job| job.writes)
     }
 
     pub(in crate::ui) fn error(&self) -> Option<String> {
@@ -76,28 +138,25 @@ impl Editor {
     fn entry(&mut self) -> Option<&mut Entry> {
         self.pages.as_mut()?.get_mut(self.selected)
     }
+}
 
-    fn complete(&mut self, result: Result<Outcome, Failure>) {
-        self.job = None;
-        match result {
-            Ok(Outcome::Loaded(pages)) => {
-                let selected_id = self.entry().map(|entry| entry.page.id.clone());
-                self.selected = pages
-                    .iter()
-                    .position(|entry| selected_id.as_ref() == Some(&entry.page.id))
-                    .unwrap_or_default();
-                self.pages = Some(pages);
-            }
-            Ok(Outcome::Saved(saved)) => {
-                if let Some(entry) = self.entry() {
-                    entry.revision = saved.revision;
-                    if entry.page == saved.page {
-                        self.dirty_since = None;
-                    }
-                }
-            }
-            Err(error) => self.error = Some(error),
+struct SessionInputs {
+    store: Arc<dyn CredentialStore>,
+    workspace: String,
+    member: String,
+}
+
+impl SessionInputs {
+    fn new(app: &IonOfNotesApp) -> Self {
+        Self {
+            store: app.e2ee_store.clone(),
+            workspace: app.workspace.settings.id.clone(),
+            member: app.current_member_id(),
         }
+    }
+
+    fn sharing<'a>(&'a self, client: &'a mut Client<DesktopApi>) -> SharingSession<'a, DesktopApi> {
+        SharingSession::new(client, self.store.as_ref(), &self.workspace, &self.member)
     }
 }
 
@@ -110,48 +169,118 @@ impl IonOfNotesApp {
         let Some(job) = &self.e2ee.editor.job else {
             return;
         };
-        match job.try_recv() {
-            Ok(result) => self.e2ee.editor.complete(result),
+        match job.receiver.try_recv() {
+            Ok(result) => self.complete_editor_job(result),
             Err(TryRecvError::Empty) => ctx.request_repaint_after(JOB_POLL),
             Err(TryRecvError::Disconnected) => {
-                self.e2ee.editor.complete(Err(Failure::Message(ui_text(
+                self.complete_editor_job(Err(Failure::Message(ui_text(
                     "Encrypted page operation stopped.",
                 ))));
             }
         }
     }
 
-    pub(in crate::ui) fn refresh_encrypted_pages(&mut self, explicit: bool) {
+    pub(in crate::ui) fn refresh_encrypted_pages(&mut self, now: f64, explicit: bool) {
+        let shared = self.e2ee.device_id.is_some()
+            && self.e2ee.device_trusted
+            && (self.e2ee.shared_access || self.e2ee.unlocked());
+        let key = self.e2ee.content_key.clone();
         let editor = &mut self.e2ee.editor;
+        let scheduled = shared && self.remote.is_remote() && now >= editor.next_refresh;
         if editor.dirty()
             || editor.job.is_some()
-            || (!explicit && (editor.pages.is_some() || editor.error.is_some()))
+            || (!explicit && (editor.error.is_some() || (editor.pages.is_some() && !scheduled)))
             || !self.encrypted_pages_verified()
+            || (!shared && key.is_none())
         {
             return;
         }
-        let Some(key) = self.e2ee.content_key.clone() else {
-            return;
-        };
-        let workspace = self.workspace.settings.id.clone();
-        self.run_editor_job(move |client| {
-            let records = client
-                .list_e2ee_pages_v2()
-                .map_err(|error| Failure::Message(error.to_string()))?;
-            let pages = decrypt_workspace_pages(&key, &workspace, &records)
-                .map_err(|_| Failure::Message(ui_text("Could not decrypt the workspace pages.")))?;
-            let mut entries: Vec<_> = pages
-                .into_iter()
-                .zip(records)
-                .map(|(page, record)| Entry {
-                    page,
-                    revision: record.revision,
-                })
-                .collect();
-            entries.sort_by(|left, right| {
+        self.e2ee.editor.next_refresh = now + SHARED_REFRESH;
+        let input = SessionInputs::new(self);
+        self.run_editor_job(false, move |client| {
+            let mut pages = Vec::new();
+            if let Some(key) = key {
+                let records = client.list_e2ee_pages_v2().map_err(Failure::save)?;
+                let decrypted =
+                    decrypt_workspace_pages(&key, &input.workspace, &records).map_err(|_| {
+                        Failure::Message(ui_text("Could not decrypt the workspace pages."))
+                    })?;
+                pages.extend(
+                    decrypted
+                        .into_iter()
+                        .zip(records)
+                        .map(|(page, record)| Entry::private(page, record.revision)),
+                );
+            }
+            let (members, devices) = if shared {
+                let sharing = input.sharing(client).refresh().map_err(Failure::sharing)?;
+                pages.extend(
+                    sharing
+                        .pages
+                        .into_iter()
+                        .map(|record| Entry::managed(record.page, record.shared, &input.member)),
+                );
+                (sharing.members, sharing.devices)
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            pages.sort_by(|left, right| {
                 (&left.page.title, &left.page.id).cmp(&(&right.page.title, &right.page.id))
             });
-            Ok(Outcome::Loaded(entries))
+            Ok(Outcome::Loaded {
+                pages,
+                members,
+                devices,
+            })
+        });
+    }
+
+    pub(in crate::ui) fn apply_encrypted_editor_intent(
+        &mut self,
+        intent: Intent,
+        ctx: &egui::Context,
+    ) {
+        match intent {
+            Intent::Enable => {
+                let input = SessionInputs::new(self);
+                self.run_editor_job(true, move |client| {
+                    input
+                        .sharing(client)
+                        .enable()
+                        .map(|record| Outcome::SharingEnabled {
+                            device_id: record.device_id,
+                            signing_key: record.signing_key,
+                        })
+                        .map_err(Failure::sharing)
+                });
+            }
+            Intent::Permission(change) => self.update_encrypted_permission(change),
+            Intent::Refresh => self.refresh_encrypted_pages(ctx.input(|input| input.time), true),
+            Intent::Save | Intent::None => {
+                self.save_encrypted_editor(ctx, matches!(intent, Intent::Save))
+            }
+        }
+        if self.e2ee.editor.job.is_some() {
+            ctx.request_repaint_after(JOB_POLL);
+        }
+    }
+
+    fn update_encrypted_permission(&mut self, change: PermissionChange) {
+        if !self.encrypted_pages_verified() || self.e2ee.editor.job.is_some() {
+            return;
+        }
+        let Some(entry) = self.e2ee.editor.entry() else {
+            return;
+        };
+        let page = entry.page.clone();
+        let revision = entry.revision;
+        let input = SessionInputs::new(self);
+        self.run_editor_job(true, move |client| {
+            let saved = input
+                .sharing(client)
+                .set_permission(&page, revision, change)
+                .map_err(Failure::sharing)?;
+            Ok(Outcome::Saved(Entry::managed(page, saved, &input.member)))
         });
     }
 
@@ -171,57 +300,107 @@ impl IonOfNotesApp {
             ctx.request_repaint_after(Duration::from_secs_f64(SAVE_DELAY - elapsed));
             return;
         }
-        let Some(key) = self.e2ee.content_key.clone() else {
-            return;
-        };
-        let Some(entry) = editor.entry() else {
-            return;
-        };
+        let Some(entry) = editor.entry() else { return };
         let page = entry.page.clone();
-        let expected_revision = entry.revision;
-        let workspace = self.workspace.settings.id.clone();
-        self.run_editor_job(move |client| {
-            let key = derive_page_key(&key, &workspace, &page.id).map_err(|_| {
+        let revision = entry.revision;
+        let epoch = entry.group.as_ref().map(|group| group.epoch);
+        let input = SessionInputs::new(self);
+        let key = self.e2ee.content_key.clone();
+        self.run_editor_job(true, move |client| {
+            if let Some(epoch) = epoch {
+                let saved = input
+                    .sharing(client)
+                    .save(&page, revision, epoch)
+                    .map_err(Failure::sharing)?;
+                return Ok(Outcome::Saved(Entry::managed(page, saved, &input.member)));
+            }
+            let key = key.ok_or_else(|| {
+                Failure::Message(ui_text("Unlock this workspace to open encrypted pages."))
+            })?;
+            let key = derive_page_key(&key, &input.workspace, &page.id).map_err(|_| {
                 Failure::Message(ui_text("Could not prepare the encrypted page key."))
             })?;
-            let blob = encrypt_page_content(&page, &key, &workspace)
+            let blob = encrypt_page_content(&page, &key, &input.workspace)
                 .map_err(|_| Failure::Message(ui_text("Could not encrypt the page.")))?;
-            let input = EncryptedE2eePageInput {
-                blob,
-                expected_revision: Some(expected_revision),
-            };
             let saved = client
-                .put_e2ee_page_v2(&page.id, &input)
+                .put_e2ee_page_v2(
+                    &page.id,
+                    &EncryptedE2eePageInput {
+                        blob,
+                        expected_revision: Some(revision),
+                    },
+                )
                 .map_err(Failure::save)?;
-            Ok(Outcome::Saved(Entry {
-                page,
-                revision: saved.revision,
-            }))
+            Ok(Outcome::Saved(Entry::private(page, saved.revision)))
         });
         if self.e2ee.editor.job.is_some() {
             ctx.request_repaint_after(JOB_POLL);
         }
     }
 
+    fn complete_editor_job(&mut self, result: Result<Outcome, Failure>) {
+        let editor = &mut self.e2ee.editor;
+        editor.job = None;
+        match result {
+            Ok(Outcome::Loaded {
+                pages,
+                members,
+                devices,
+            }) => {
+                let selected = editor.entry().map(|entry| entry.page.id.clone());
+                editor.selected = pages
+                    .iter()
+                    .position(|entry| selected.as_ref() == Some(&entry.page.id))
+                    .unwrap_or_default();
+                if pages.get(editor.selected).map(|entry| &entry.page.id) != selected.as_ref() {
+                    editor.access_open = false;
+                }
+                editor.pages = Some(pages);
+                editor.members = members;
+                editor.devices = devices;
+            }
+            Ok(Outcome::Saved(saved)) => {
+                if let Some(entry) = editor.entry() {
+                    entry.revision = saved.revision;
+                    entry.group = saved.group;
+                    entry.access = saved.access;
+                    if entry.page == saved.page {
+                        editor.dirty_since = None;
+                    }
+                }
+            }
+            Ok(Outcome::SharingEnabled {
+                device_id,
+                signing_key,
+            }) => {
+                self.e2ee.device_id = Some(device_id);
+                self.e2ee.device_public_key = Some(signing_key);
+                self.e2ee.device_trusted = true;
+                self.e2ee.shared_access = true;
+                editor.next_refresh = 0.;
+                editor.pages = None;
+            }
+            Err(error) => editor.error = Some(error),
+        }
+    }
+
     fn run_editor_job(
         &mut self,
+        writes: bool,
         job: impl FnOnce(&mut Client<DesktopApi>) -> Result<Outcome, Failure> + Send + 'static,
     ) {
         self.e2ee.editor.error = None;
         if self.remote.is_remote() {
             match self.session.client().api().spawn_remote_job(job) {
-                Ok(Some(receiver)) => self.e2ee.editor.job = Some(receiver),
-                Ok(None) => self.e2ee.editor.complete(Err(Failure::Message(ui_text(
+                Ok(Some(receiver)) => self.e2ee.editor.job = Some(Job { receiver, writes }),
+                Ok(None) => self.complete_editor_job(Err(Failure::Message(ui_text(
                     "Remote session unavailable.",
                 )))),
-                Err(error) => self
-                    .e2ee
-                    .editor
-                    .complete(Err(Failure::Message(error.to_string()))),
+                Err(error) => self.complete_editor_job(Err(Failure::Message(error.to_string()))),
             }
         } else {
             let result = job(self.session.client_mut());
-            self.e2ee.editor.complete(result);
+            self.complete_editor_job(result);
         }
     }
 }

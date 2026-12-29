@@ -1351,6 +1351,7 @@ impl eframe::App for IonOfNotesApp {
         if self.workspace_is_encrypted()
             && self.session.available().is_some()
             && (self.e2ee.unlocked()
+                || self.e2ee.shared_access
                 || self.sharing.open
                 || (self.settings.open && self.settings.page == "Encryption"))
         {
@@ -1580,9 +1581,10 @@ impl eframe::App for IonOfNotesApp {
 
         let encrypted = self.workspace_is_encrypted();
         let unlocked = self.e2ee.unlocked();
+        let shared_access = self.e2ee.shared_access;
         let verified = self.encrypted_pages_verified();
         if encrypted {
-            self.refresh_encrypted_pages(false);
+            self.refresh_encrypted_pages(now, false);
         }
         let mut encrypted_intent = super::e2ee::editor::Intent::None;
         let mut recovery_action = None;
@@ -1619,22 +1621,20 @@ impl eframe::App for IonOfNotesApp {
                     self.recovery_message.as_deref(),
                 );
                 if encrypted {
-                    encrypted_intent =
-                        self.e2ee
-                            .editor
-                            .render(ui, unlocked, verified, &mut commands);
+                    encrypted_intent = self.e2ee.editor.render(
+                        ui,
+                        unlocked,
+                        shared_access,
+                        verified,
+                        &mut commands,
+                    );
                 } else {
                     render_content(ui, workspace_mut, &content_view, &palette, &mut commands);
                 }
             });
 
         if encrypted {
-            use super::e2ee::editor::Intent;
-            if matches!(encrypted_intent, Intent::Refresh) {
-                self.refresh_encrypted_pages(true);
-                ctx.request_repaint();
-            }
-            self.save_encrypted_editor(&ctx, matches!(encrypted_intent, Intent::Save));
+            self.apply_encrypted_editor_intent(encrypted_intent, &ctx);
         }
 
         // A block drag ends on pointer release anywhere, not only over the

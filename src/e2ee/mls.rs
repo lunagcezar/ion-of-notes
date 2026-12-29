@@ -17,7 +17,7 @@ pub fn load_mls_device(
     store: &dyn CredentialStore,
     identity: DeviceIdentity,
 ) -> io::Result<MlsDevice> {
-    let Some(payload) = store.get(&credential_key(&identity))? else {
+    let Some(payload) = store.get_private_blob(&credential_key(&identity))? else {
         return Ok(MlsDevice::new(identity));
     };
     let envelope = serde_json::from_str(&payload).map_err(io::Error::other)?;
@@ -28,5 +28,5 @@ pub fn load_mls_device(
 pub fn store_mls_device(store: &dyn CredentialStore, device: &MlsDevice) -> io::Result<()> {
     let envelope = device.seal_checkpoint().map_err(io::Error::other)?;
     let payload = serde_json::to_string(&envelope).map_err(io::Error::other)?;
-    store.set(&credential_key(device.identity()), &payload)
+    store.set_private_blob(&credential_key(device.identity()), &payload)
 }

@@ -720,6 +720,12 @@ capabilities) is implemented; the rest are planned.
   Device or member revocation requires removal and epoch rotation before
   further saves (implemented in [spec 0640](../spec/spec-0640-atomic-mls-sharing.md)).
 
+- FR-191: A trusted desktop device can enable shared pages without the legacy
+  workspace key, process MLS Welcomes, and edit pages at its current grants.
+  Full-access devices can manage page grants and reconcile revocations from
+  the editor. Pending transitions survive a lost response and can be
+  resumed after restart (implemented in [spec 0641](../spec/spec-0641-desktop-mls-sharing.md)).
+
 ### Desktop startup, input and native integration (specs 567–571)
 
 - Linux profiles use the XDG configuration and data directories. Windows

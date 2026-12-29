@@ -1,5 +1,12 @@
 //! MLS delivery and permission contract. All content and MLS wire payloads are opaque.
 
+mod delivery;
+mod session;
+
+pub use session::{
+    PermissionChange, SessionResult, SharedPageDraft, SharingCatalog, SharingSession,
+};
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};

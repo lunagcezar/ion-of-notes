@@ -1,4 +1,9 @@
 pt-BR:
+  ui_apply_encrypted_access: "Aplicar acesso criptografado"
+  ui_choose_a_workspace_member: "Escolher um membro do workspace"
+  ui_rotate_keys_for_remaining_devices: "Rotacionar chaves para os dispositivos restantes"
+  ui_encrypted_page_access: "Acesso à página criptografada"
+  ui_enable_shared_encrypted_pages: "Ativar páginas criptografadas compartilhadas"
   ui_open_encryption_settings: "Abrir configurações de criptografia"
   ui_remote_session_unavailable: "Sessão remota indisponível."
   ui_unlock_this_workspace_to_open_encrypted_pages: "Desbloqueie este workspace para abrir páginas criptografadas."

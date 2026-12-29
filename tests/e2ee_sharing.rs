@@ -781,3 +781,126 @@ fn managed_mls_page_grants_rotates_and_rejects_a_stale_writer() {
     drop(server);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mls_client_recovers_after_restart_and_rotates_shared_content() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+    use ion_of_notes::e2ee::initialize_e2ee_workspace;
+    use ion_of_notes::e2ee::sharing::{MlsAction, MlsRequest, PermissionChange, SharingSession};
+    use ion_of_notes::server::ApiResponse;
+
+    struct DropFirstAdvance {
+        server: WorkspaceServer,
+        dropped: bool,
+    }
+
+    impl RequestTransport for DropFirstAdvance {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let response = self.server.handle(request);
+            if response.status == 200
+                && !self.dropped
+                && request.path == "/api/v2/e2ee/mls/mutations"
+                && request
+                    .body
+                    .as_deref()
+                    .and_then(|body| serde_json::from_str::<MlsRequest>(body).ok())
+                    .is_some_and(|request| matches!(request.action, MlsAction::Advance { .. }))
+            {
+                self.dropped = true;
+                return ApiResponse {
+                    status: 503,
+                    body: "acknowledgement lost".into(),
+                    request_id: None,
+                };
+            }
+            response
+        }
+    }
+
+    const WORKSPACE: &str = "ws-sharing";
+    let mut server = sharing_server();
+    let owner = login(&mut server, "owner@workspace.local");
+    let recipient = login(&mut server, "editor@workspace.local");
+    let owner_store = MemoryCredentialStore::default();
+    let recipient_store = MemoryCredentialStore::default();
+    let mut client = Client::with_token(
+        DropFirstAdvance {
+            server,
+            dropped: false,
+        },
+        owner.clone(),
+    );
+    let setup = initialize_e2ee_workspace(&mut client, WORKSPACE, "m-owner", &owner_store).unwrap();
+    let mut page = Workspace::seed("MLS client")
+        .page("p-home")
+        .unwrap()
+        .clone();
+    page.title = "Shared private title".into();
+    let key = derive_page_key(&setup.content_key, WORKSPACE, &page.id).unwrap();
+    client
+        .put_e2ee_page_v2(
+            &page.id,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &key, WORKSPACE).unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+
+    let mut client = Client::with_token(client.into_inner(), recipient.clone());
+    let mut reader = SharingSession::new(&mut client, &recipient_store, WORKSPACE, "m-editor");
+    reader.enable().unwrap();
+    assert!(reader.refresh().unwrap().pages.is_empty());
+
+    let mut client = Client::with_token(client.into_inner(), owner.clone());
+    let mut manager = SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner");
+    let result = manager.set_permission(
+        &page,
+        1,
+        PermissionChange::Set {
+            member_id: "m-editor".into(),
+            access: Access::Edit,
+        },
+    );
+    assert!(
+        result.is_err(),
+        "the original commit acknowledgement was lost"
+    );
+    let mut manager = SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner");
+    let recovered = manager.refresh().unwrap();
+    let shared = &recovered.pages[0].shared;
+    assert_eq!(shared.group.epoch, 1);
+    assert_eq!(shared.page.revision, 2);
+    assert_eq!(shared.group.transitions.len(), 1);
+
+    let mut client = Client::with_token(client.into_inner(), recipient.clone());
+    let mut reader = SharingSession::new(&mut client, &recipient_store, WORKSPACE, "m-editor");
+    let received = reader.refresh().unwrap();
+    assert_eq!(received.pages[0].page, page);
+    let mut edited = received.pages[0].page.clone();
+    edited.title = "Edited by the recipient".into();
+    let saved = reader.save(&edited, 2, 1).unwrap();
+    assert_eq!(saved.page.revision, 3);
+
+    let mut client = Client::with_token(client.into_inner(), owner);
+    let mut manager = SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner");
+    assert_eq!(manager.refresh().unwrap().pages[0].page, edited);
+    let revoked = manager
+        .set_permission(
+            &edited,
+            3,
+            PermissionChange::Set {
+                member_id: "m-editor".into(),
+                access: Access::None,
+            },
+        )
+        .unwrap();
+    assert_eq!(revoked.group.epoch, 2);
+    assert_eq!(revoked.page.revision, 4);
+
+    let mut client = Client::with_token(client.into_inner(), recipient);
+    let mut reader = SharingSession::new(&mut client, &recipient_store, WORKSPACE, "m-editor");
+    assert!(reader.refresh().unwrap().pages.is_empty());
+    assert!(reader.save(&edited, 3, 1).is_err());
+}

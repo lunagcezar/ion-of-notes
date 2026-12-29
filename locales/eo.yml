@@ -1,4 +1,9 @@
 eo:
+  ui_apply_encrypted_access: "Apliki ĉifritan aliron"
+  ui_choose_a_workspace_member: "Elekti membron de la laborspaco"
+  ui_rotate_keys_for_remaining_devices: "Rotacii ŝlosilojn por restantaj aparatoj"
+  ui_encrypted_page_access: "Aliro al ĉifrita paĝo"
+  ui_enable_shared_encrypted_pages: "Ŝalti kunhavigitajn ĉifritajn paĝojn"
   ui_open_encryption_settings: "Malfermi ĉifradajn agordojn"
   ui_remote_session_unavailable: "Fora seanco nedisponeblas."
   ui_unlock_this_workspace_to_open_encrypted_pages: "Malŝlosu ĉi tiun laborspacon por malfermi ĉifritajn paĝojn."

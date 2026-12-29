@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0641. Grant and revoke encrypted page access from the desktop. Recipients can join and edit with device-local MLS state, and access changes recover after a lost acknowledgement.
+
 - Spec 0640. Deliver signed MLS page mutations with atomic grants, ciphertext and membership commits. Block same-epoch writes until revoked leaves are removed.
 
 - Spec 0639. Persist OpenMLS state in device-bound checkpoints and verify KeyPackages against enrolled device keys.

@@ -766,8 +766,9 @@ Architecture decisions and topic guides are listed in the
   database row registers. Other resources (files, comments, views and webhook
   metadata) remain REST-owned.
 - Experimental encrypted desktop workspaces support editing page titles and
-  text blocks. MLS sharing and production approval are pending. See
-  [encrypted desktop editing](docs/security/e2ee.md#edit-encrypted-pages-on-desktop).
+  text blocks and sharing page snapshots with enrolled devices through MLS.
+  Production approval remains pending. See
+  [encrypted desktop sharing](docs/security/e2ee.md#share-encrypted-pages-on-desktop).
 - The optional E2EE vault (`/api/v2/e2ee/vault`, spec 596) stores opaque
   client-encrypted workspace/page snapshots without receiving the passphrase;
   it does not transparently encrypt the collaborative plaintext workspace,

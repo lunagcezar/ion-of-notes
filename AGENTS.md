@@ -250,6 +250,9 @@ src/
     page_snapshot.rs   page history snapshot encoding/retention
   e2ee/
     mls.rs   private OpenMLS device checkpoints through the credential port
+    sharing/
+      delivery.rs   ordered OpenMLS replay and enrolled roster verification
+      session.rs   desktop sharing operations and durable transition retry
     sharing.rs   signed MLS page mutations and delivery contracts
     verification.rs   local verification and pending code reconciliation
   e2ee.rs   local device identity, key-envelope and recovery helpers (ADR-029)

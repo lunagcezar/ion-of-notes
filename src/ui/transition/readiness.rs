@@ -25,7 +25,7 @@ impl IonOfNotesApp {
         if self.server.account_operations.is_pending() {
             return DepartureReadiness::Pending(DeparturePendingReason::AccountOperation);
         }
-        if self.e2ee.editor.dirty() {
+        if self.e2ee.editor.dirty() || self.e2ee.editor.pending_write() {
             if now >= deadline {
                 return DepartureReadiness::Failed(ui_text("Saving did not finish in time."));
             }

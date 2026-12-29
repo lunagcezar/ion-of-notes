@@ -7053,3 +7053,73 @@ fn encrypted_desktop_editor_saves_text_to_sqlite_and_hides_it_when_locked() {
     drop(store);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn encrypted_page_access_adds_a_verified_device_from_the_desktop() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::e2ee::sharing::SharingSession;
+    use ion_of_notes::model::{EncryptedE2eePageInput, derive_page_key, encrypt_page_content};
+
+    let mut fixture = e2ee_ui_fixture("encrypted-access-ui");
+    fixture.collab.members[0].name = "Known owner account".into();
+    fixture.collab.e2ee_devices[1].trusted_at = Some(ion_of_notes::model::now_iso());
+    let mut server = WorkspaceServer::new(fixture.workspace.clone());
+    server.collab = fixture.collab;
+    let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+    SharingSession::new(
+        &mut client,
+        fixture.second_store.as_ref(),
+        "encrypted-access-ui",
+        "m-owner",
+    )
+    .enable()
+    .unwrap();
+    let mut page = Workspace::seed("MLS access")
+        .page("p-home")
+        .unwrap()
+        .clone();
+    page.title = "Owner's encrypted page".into();
+    let key = derive_page_key(&fixture.setup.content_key, "encrypted-access-ui", &page.id).unwrap();
+    client
+        .put_e2ee_page_v2(
+            &page.id,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &key, "encrypted-access-ui").unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    let (_, mut render, app) = desktop_test_frame(
+        fixture.workspace,
+        egui::vec2(1320., 930.),
+        None,
+        client,
+        true,
+    );
+    app.borrow_mut()
+        .set_e2ee_credential_store(fixture.first_store);
+    render(vec![]);
+    let screen = render(vec![]);
+    let opened = click_preview(&mut render, preview_text(&screen, "Share"));
+    preview_text(&opened, "Encrypted page access");
+    let menu = click_preview(
+        &mut render,
+        preview_text(&opened, "Choose a workspace member"),
+    );
+    let selected = click_preview(&mut render, preview_text(&menu, "Known owner account"));
+    let menu = click_preview(&mut render, preview_text(&selected, "Can view"));
+    let access = click_preview(&mut render, preview_text(&menu, "Full access"));
+    let result = click_preview(&mut render, preview_text(&access, "Apply encrypted access"));
+    preview_text(&result, "Encrypted page access");
+    preview_text(&result, "Known owner account");
+    preview_text(&result, "Full access");
+    let full_access_count = result
+        .shapes
+        .iter()
+        .filter(|shape| text_shape(std::iter::once(&shape.shape), "Full access").is_some())
+        .count();
+    assert_eq!(
+        full_access_count, 2,
+        "permission appears in the persisted grant list and picker"
+    );
+}

@@ -1,8 +1,9 @@
 # End-to-end encryption model and threat model
 
 The [R18 verification record](../review-response.md#r18-verification-and-release-decision) describes the experimental desktop implementation. Device setup, verification and recovery are available. Desktop users can create pages and edit titles and plain text blocks after
-unlocking. Encrypted workspaces keep conventional imports and sharing
-disabled. MLS sharing awaits the integration described in ADR-029.
+unlocking. Desktop page sharing uses explicit member grants and an MLS group
+per shared page. The conventional import path remains disabled in encrypted
+workspaces.
 
 ## Target modes under ADR-029
 
@@ -174,9 +175,39 @@ device revocation drops the editor projection. Remote save acknowledgments parti
 and workspace-change handling.
 
 This editor covers titles and text blocks. Complex rich text and other block
-types retain their stored content. Media, databases, real-time co-editing and
-MLS-based sharing remain outside this editor's scope. See
+types retain their stored content. See
 [spec 0638](../../spec/spec-0638-encrypted-desktop-editor.md).
+
+## Share encrypted pages on desktop
+
+The recipient opens the encrypted workspace and uses **Enable shared encrypted
+pages**. This publishes a package for an enrolled, trusted device. A recipient
+can receive pages without the legacy workspace key.
+
+Open a saved page, select **Share**, choose a workspace member and apply **Can
+view**, **Can edit** or **Full access**. Full access permits group administration.
+The first grant re-encrypts the existing snapshot with the MLS exporter key.
+The access panel lists the current grants. The recipient can use **Refresh
+encrypted pages** to fetch and apply the Welcome and any subsequent commits.
+
+Use **No access** to remove all devices for a member and rotate to a new epoch.
+If a device or workspace membership was revoked separately, a remaining
+full-access device uses **Rotate keys for remaining devices**. Until rotation,
+the server rejects same-epoch saves to affected pages. A removed device can
+retain content it already decrypted. The retired key cannot open subsequent
+snapshots.
+
+If an access change loses its acknowledgement, the original signed request
+and sealed candidate state are kept in the private profile. Reopening or
+refreshing retries that request. A new device can rejoin through a remaining
+full-access group device. Legacy workspace recovery restores legacy snapshots.
+Shared pages require a remaining device with the corresponding MLS group
+state to grant a fresh Welcome.
+
+Pages with legacy encrypted attachments or sync logs require content migration
+before sharing. This desktop flow uses revisioned snapshots. Media, database
+editing and real-time co-editing are outside its scope. See
+[spec 0641](../../spec/spec-0641-desktop-mls-sharing.md).
 
 ## Security verification and release gate (spec 611)
 

@@ -51,13 +51,15 @@ tests, recovery drills and independent review criteria pass.
 
 ## Shipped integration status
 
-[Spec 0638](../../spec/spec-0638-encrypted-desktop-editor.md) edits encrypted
-page snapshots with the workspace-derived keys used by existing records.
-OpenMLS group operations and API page permissions are available as building
-blocks. Desktop sharing remains disabled pending end-to-end coordination.
+The desktop can migrate legacy page snapshots into per-page MLS groups and
+grant view, edit or full access to trusted devices. The server commits grants,
+commits and ciphertext with revision and epoch checks. The desktop stores
+device-bound checkpoints and journals a transition before submission. See
+[spec 0639](../../spec/spec-0639-durable-mls-device-state.md),
+[spec 0640](../../spec/spec-0640-atomic-mls-sharing.md) and
+[spec 0641](../../spec/spec-0641-desktop-mls-sharing.md).
 
-Enabling sharing requires a durable device group state, verified KeyPackage
-and Welcome delivery, and atomic publication of permission changes with the
-corresponding MLS epoch and encrypted content revision. The integration must
-also cover migration of existing snapshots, revocation across devices and
-recovery after an interrupted publication.
+Shared snapshots recover through rejoining a remaining full-access member's
+group. Legacy attachments and sync logs require content migration before the
+page can switch to an MLS exporter key. The release gate still requires
+independent review and operational evidence.

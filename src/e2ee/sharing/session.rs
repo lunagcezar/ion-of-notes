@@ -1,0 +1,406 @@
+//! Desktop-client orchestration for package publication, delivery and access changes.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::client::{Client, ClientError};
+use crate::collab::{Access, Member};
+use crate::credential_store::CredentialStore;
+use crate::e2ee::{
+    load_active_device_identity, load_mls_device, store_active_device_id, store_device_identity,
+    store_mls_device,
+};
+use crate::model::{
+    DeviceIdentity, DeviceRecord, HpkeEnvelope, MlsDevice, Page, validate_mls_key_package,
+};
+use crate::server::RequestTransport;
+
+use super::delivery::synchronize;
+use super::{MlsAction, MlsChange, MlsPackage, MlsRequest, MlsSharedPage};
+
+pub type SessionResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+#[derive(Debug, Clone)]
+pub enum PermissionChange {
+    Set { member_id: String, access: Access },
+    Reconcile,
+}
+
+pub struct SharedPageDraft {
+    pub page: Page,
+    pub shared: MlsSharedPage,
+}
+
+pub struct SharingCatalog {
+    pub pages: Vec<SharedPageDraft>,
+    pub devices: Vec<DeviceRecord>,
+    pub members: Vec<Member>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PendingTransition {
+    request: MlsRequest,
+    checkpoint: HpkeEnvelope,
+}
+
+/// One desktop account and device's access to the signed MLS transport.
+pub struct SharingSession<'a, A> {
+    client: &'a mut Client<A>,
+    store: &'a dyn CredentialStore,
+    workspace: &'a str,
+    member: &'a str,
+}
+
+impl<'a, A: RequestTransport> SharingSession<'a, A> {
+    pub fn new(
+        client: &'a mut Client<A>,
+        store: &'a dyn CredentialStore,
+        workspace: &'a str,
+        member: &'a str,
+    ) -> Self {
+        Self {
+            client,
+            store,
+            workspace,
+            member,
+        }
+    }
+
+    /// Enroll a first device for a recipient without handing it the legacy workspace key.
+    pub fn enable(&mut self) -> SessionResult<DeviceRecord> {
+        let identity = match load_active_device_identity(self.store, self.workspace, self.member)? {
+            Some(identity) => identity,
+            None => {
+                let identity = DeviceIdentity::generate(
+                    self.workspace,
+                    self.member,
+                    &uuid::Uuid::new_v4().to_string(),
+                    "Desktop",
+                )?;
+                store_device_identity(self.store, &identity)?;
+                store_active_device_id(
+                    self.store,
+                    self.workspace,
+                    self.member,
+                    &identity.device_id,
+                )?;
+                identity
+            }
+        };
+        let directory = self.client.list_e2ee_devices_v2()?;
+        let enrolled = directory
+            .iter()
+            .find(|record| record.device_id == identity.device_id);
+        let record = if let Some(record) = enrolled {
+            record.clone()
+        } else {
+            self.client
+                .enroll_e2ee_device_v2(&identity.enrollment(None)?)?
+        };
+        check_identity(&identity, &record)?;
+        let device = load_mls_device(self.store, identity)?;
+        let packages = self.client.list_mls_packages_v2()?;
+        self.publish_if_needed(&device, &record, &packages)?;
+        Ok(record)
+    }
+
+    pub fn refresh(&mut self) -> SessionResult<SharingCatalog> {
+        let devices = self.client.list_e2ee_devices_v2()?;
+        let mut device = self.load_verified_device(&devices)?;
+        let record = devices
+            .iter()
+            .find(|record| record.device_id == device.identity().device_id)
+            .ok_or("MLS device is not enrolled")?;
+        let packages = self.client.list_mls_packages_v2()?;
+        self.publish_if_needed(&device, record, &packages)?;
+        let mut pages = Vec::new();
+        let mut changed = false;
+        for shared in self.client.list_mls_pages_v2()? {
+            if !shared.group.devices.contains(&device.identity().device_id) {
+                continue;
+            }
+            changed |= synchronize(&mut device, self.workspace, &shared, &devices)?;
+            let page = device.open_group_page(&shared.page)?;
+            pages.push(SharedPageDraft { page, shared });
+        }
+        if changed {
+            store_mls_device(self.store, &device)?;
+        }
+        Ok(SharingCatalog {
+            pages,
+            devices,
+            members: self.client.list_members()?,
+        })
+    }
+
+    pub fn save(&mut self, page: &Page, revision: u64, epoch: u64) -> SessionResult<MlsSharedPage> {
+        let device = self.load_device()?;
+        if device.page_epoch(&page.id)? != epoch {
+            return Err("MLS group changed while editing".into());
+        }
+        let blob = device.seal_group_page(page, next_revision(revision)?)?;
+        let request = MlsRequest::sign(
+            device.identity(),
+            MlsAction::Save {
+                page_id: page.id.clone(),
+                expected_revision: revision,
+                epoch,
+                blob,
+            },
+        )?;
+        self.client
+            .mutate_mls_v2(&request)?
+            .ok_or_else(|| "MLS page acknowledgement is missing".into())
+    }
+
+    pub fn set_permission(
+        &mut self,
+        page: &Page,
+        revision: u64,
+        change: PermissionChange,
+    ) -> SessionResult<MlsSharedPage> {
+        let mut device = self.load_device()?;
+        let directory = self.client.list_e2ee_devices_v2()?;
+        let members = self.client.list_members()?;
+        let packages = self.client.list_mls_packages_v2()?;
+        let previous = self
+            .client
+            .list_mls_pages_v2()?
+            .into_iter()
+            .find(|shared| shared.page.page_id == page.id);
+        let (expected_epoch, mut grants, known_devices) = match previous {
+            Some(shared) => {
+                if shared.page.revision != revision {
+                    return Err("MLS page revision changed while managing access".into());
+                }
+                synchronize(&mut device, self.workspace, &shared, &directory)?;
+                (
+                    Some(shared.group.epoch),
+                    shared.group.grants,
+                    shared.group.devices,
+                )
+            }
+            None => {
+                device.create_page_group(self.workspace, &page.id)?;
+                (
+                    None,
+                    BTreeMap::from([(self.member.to_owned(), Access::Full)]),
+                    [device.identity().device_id.clone()].into_iter().collect(),
+                )
+            }
+        };
+        let target = match change {
+            PermissionChange::Set {
+                member_id,
+                access: Access::None,
+            } => {
+                grants.remove(&member_id);
+                None
+            }
+            PermissionChange::Set { member_id, access } => {
+                grants.insert(member_id.clone(), access);
+                Some(member_id)
+            }
+            PermissionChange::Reconcile => None,
+        };
+        let mut changes = Vec::new();
+        let mut remaining = BTreeMap::new();
+        for id in &known_devices {
+            let record = directory
+                .iter()
+                .find(|record| record.device_id == *id)
+                .ok_or("MLS device record disappeared")?;
+            if record.is_trusted()
+                && grants.contains_key(&record.member_id)
+                && members.iter().any(|member| member.id == record.member_id)
+            {
+                remaining.insert(id.clone(), record.member_id.clone());
+            } else {
+                if id == &device.identity().device_id {
+                    return Err("Another full-access device must remove this device".into());
+                }
+                let commit = device.remove_member_from_page(
+                    self.workspace,
+                    &page.id,
+                    &record.member_id,
+                    id,
+                )?;
+                changes.push(MlsChange::Remove {
+                    device_id: id.clone(),
+                    commit,
+                });
+            }
+        }
+        if let Some(target) = target {
+            for record in directory.iter().filter(|record| {
+                record.member_id == target
+                    && record.workspace_id == self.workspace
+                    && record.is_trusted()
+                    && !known_devices.contains(&record.device_id)
+            }) {
+                if let Some(package) = packages
+                    .iter()
+                    .find(|package| package.device_id == record.device_id)
+                {
+                    let reference = validate_mls_key_package(record, &package.package)?;
+                    if reference != package.reference {
+                        return Err("MLS package reference changed".into());
+                    }
+                    let delivery =
+                        device.add_device_to_page(self.workspace, &page.id, &package.package)?;
+                    changes.push(MlsChange::Add {
+                        device_id: record.device_id.clone(),
+                        package_reference: reference,
+                        commit: delivery.commit,
+                        welcome: delivery.welcome,
+                    });
+                    remaining.insert(record.device_id.clone(), target.clone());
+                }
+            }
+            if !remaining.values().any(|member| member == &target) {
+                return Err(
+                    "The recipient needs to enable shared pages on a trusted device".into(),
+                );
+            }
+        }
+        grants.retain(|member, _| remaining.values().any(|value| value == member));
+        let blob = device.seal_group_page(page, next_revision(revision)?)?;
+        let request = MlsRequest::sign(
+            device.identity(),
+            MlsAction::Advance {
+                page_id: page.id.clone(),
+                expected_revision: revision,
+                expected_epoch,
+                grants,
+                changes,
+                blob,
+            },
+        )?;
+        let pending = PendingTransition {
+            request,
+            checkpoint: device.seal_checkpoint()?,
+        };
+        self.store.set_private_blob(
+            &self.pending_key(device.identity()),
+            &serde_json::to_string(&pending)?,
+        )?;
+        self.finish_pending(self.identity()?, pending)
+            .map(|(_, shared)| shared)
+    }
+
+    fn publish_if_needed(
+        &mut self,
+        device: &MlsDevice,
+        record: &DeviceRecord,
+        packages: &[MlsPackage],
+    ) -> SessionResult<()> {
+        if packages.iter().any(|item| {
+            item.device_id == record.device_id
+                && validate_mls_key_package(record, &item.package)
+                    .is_ok_and(|reference| reference == item.reference)
+        }) {
+            return Ok(());
+        }
+        let package = device.generate_key_package()?;
+        store_mls_device(self.store, device)?;
+        let request = MlsRequest::sign(device.identity(), MlsAction::PublishPackage { package })?;
+        self.client.mutate_mls_v2(&request)?;
+        Ok(())
+    }
+
+    fn identity(&self) -> SessionResult<DeviceIdentity> {
+        load_active_device_identity(self.store, self.workspace, self.member)?
+            .ok_or_else(|| "Enable shared pages on this device first".into())
+    }
+
+    fn load_device(&mut self) -> SessionResult<MlsDevice> {
+        let directory = self.client.list_e2ee_devices_v2()?;
+        self.load_verified_device(&directory)
+    }
+
+    fn load_verified_device(&mut self, directory: &[DeviceRecord]) -> SessionResult<MlsDevice> {
+        let identity = self.identity()?;
+        let record = directory
+            .iter()
+            .find(|record| record.device_id == identity.device_id)
+            .ok_or("MLS device is not enrolled")?;
+        check_identity(&identity, record)?;
+        if let Some(value) = self.store.get_private_blob(&self.pending_key(&identity))? {
+            let pending = serde_json::from_str(&value)?;
+            return self
+                .finish_pending(identity, pending)
+                .map(|(device, _)| device);
+        }
+        Ok(load_mls_device(self.store, identity)?)
+    }
+
+    fn finish_pending(
+        &mut self,
+        identity: DeviceIdentity,
+        pending: PendingTransition,
+    ) -> SessionResult<(MlsDevice, MlsSharedPage)> {
+        let key = self.pending_key(&identity);
+        let accepted = match self.client.mutate_mls_v2(&pending.request) {
+            Ok(page) => page,
+            Err(error) if rejected(&error) => {
+                let accepted = self
+                    .client
+                    .list_mls_pages_v2()?
+                    .into_iter()
+                    .find(|shared| accepted_transition(shared, &pending.request));
+                if accepted.is_none() {
+                    self.store.delete_private_blob(&key)?;
+                    return Err(error.into());
+                }
+                accepted
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let shared = accepted
+            .filter(|shared| accepted_transition(shared, &pending.request))
+            .ok_or("MLS transition acknowledgement is missing")?;
+        let device = MlsDevice::open_checkpoint(identity, &pending.checkpoint)?;
+        store_mls_device(self.store, &device)?;
+        self.store.delete_private_blob(&key)?;
+        Ok((device, shared))
+    }
+
+    fn pending_key(&self, identity: &DeviceIdentity) -> String {
+        format!(
+            "ion-mls-pending-v1:{}:{}:{}",
+            self.workspace, self.member, identity.device_id
+        )
+    }
+}
+
+fn rejected(error: &ClientError) -> bool {
+    match error {
+        ClientError::Api(error) => matches!(error.status, 400 | 403 | 404 | 409 | 413),
+        ClientError::Http(status, _) => matches!(status, 400 | 403 | 404 | 409 | 413),
+        _ => false,
+    }
+}
+
+fn accepted_transition(shared: &MlsSharedPage, request: &MlsRequest) -> bool {
+    shared.group.transitions.iter().any(|transition| {
+        transition.request_id == request.id && transition.signature == request.signature
+    })
+}
+
+fn next_revision(revision: u64) -> SessionResult<u64> {
+    revision
+        .checked_add(1)
+        .ok_or_else(|| "Encrypted page revision exhausted".into())
+}
+
+fn check_identity(identity: &DeviceIdentity, record: &DeviceRecord) -> SessionResult<()> {
+    if !record.is_trusted()
+        || record.workspace_id != identity.workspace_id
+        || record.member_id != identity.member_id
+        || record.signing_key != identity.signing_public_key()?
+    {
+        return Err("Shared pages require a trusted device".into());
+    }
+    Ok(())
+}

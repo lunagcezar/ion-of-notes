@@ -1,4 +1,9 @@
 en:
+  ui_apply_encrypted_access: "Apply encrypted access"
+  ui_choose_a_workspace_member: "Choose a workspace member"
+  ui_rotate_keys_for_remaining_devices: "Rotate keys for remaining devices"
+  ui_encrypted_page_access: "Encrypted page access"
+  ui_enable_shared_encrypted_pages: "Enable shared encrypted pages"
   ui_open_encryption_settings: "Open encryption settings"
   ui_remote_session_unavailable: "Remote session unavailable."
   ui_unlock_this_workspace_to_open_encrypted_pages: "Unlock this workspace to open encrypted pages."

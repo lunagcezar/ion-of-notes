@@ -15,6 +15,7 @@ pub(super) struct E2eeState {
     pub(super) pending: Option<Pending>,
     pub(super) editor: editor::Editor,
     pub(super) content_key: Option<String>,
+    pub(super) shared_access: bool,
     pub(super) recovery_key: Option<String>,
     pub(super) device_id: Option<String>,
     pub(super) device_public_key: Option<String>,
@@ -34,6 +35,7 @@ impl Default for E2eeState {
     fn default() -> Self {
         Self {
             content_key: None,
+            shared_access: false,
             recovery_key: None,
             device_id: None,
             device_public_key: None,

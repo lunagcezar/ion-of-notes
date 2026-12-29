@@ -1,6 +1,8 @@
 //! Page list and text fields for the decrypted desktop projection.
 
-use crate::i18n::ui_text;
+use crate::collab::Access;
+use crate::e2ee::sharing::PermissionChange;
+use crate::i18n::{t, ui_text};
 use crate::model::{Block, BlockKind, Page};
 use crate::ui::commands::Command;
 use crate::ui::constants::SPACE_24;
@@ -12,6 +14,7 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         unlocked: bool,
+        shared_access: bool,
         verified: bool,
         commands: &mut Vec<Command>,
     ) -> Intent {
@@ -20,13 +23,30 @@ impl Editor {
             egui::Frame::NONE
                 .inner_margin(SPACE_24 as i8)
                 .show(ui, |ui| {
-                    if ui.button(crate::i18n::t("share")).clicked() {
-                        commands.push(Command::OpenShare);
+                    let has_page = self.pages.as_ref().is_some_and(|pages| !pages.is_empty());
+                    if ui.button(t("share")).clicked() {
+                        if has_page && (unlocked || shared_access) && !self.members.is_empty() {
+                            self.access_open = !self.access_open;
+                        } else {
+                            commands.push(Command::OpenShare);
+                        }
                     }
-                    if !unlocked {
+                    if let Some(error) = &self.error {
+                        ui.label(error.message());
+                    }
+                    if !unlocked && !shared_access {
                         ui.label(ui_text("Unlock this workspace to open encrypted pages."));
                         if ui.button(ui_text("Open encryption settings")).clicked() {
                             commands.push(Command::OpenE2eeSettings);
+                        }
+                        if ui
+                            .add_enabled(
+                                self.job.is_none(),
+                                egui::Button::new(ui_text("Enable shared encrypted pages")),
+                            )
+                            .clicked()
+                        {
+                            intent = Intent::Enable;
                         }
                         return;
                     }
@@ -34,14 +54,11 @@ impl Editor {
                         ui.label(ui_text("Waiting for trusted device confirmation."));
                         return;
                     }
-                    if let Some(error) = &self.error {
-                        ui.label(error.message());
-                    }
                     let idle = !self.dirty() && self.job.is_none();
                     ui.horizontal_wrapped(|ui| {
                         if ui
                             .add_enabled(
-                                idle && self.pages.is_some(),
+                                unlocked && idle && self.pages.is_some(),
                                 egui::Button::new(ui_text("New encrypted page")),
                             )
                             .clicked()
@@ -49,7 +66,7 @@ impl Editor {
                             let page = Page::new(uuid::Uuid::new_v4().to_string(), "", "");
                             if let Some(pages) = &mut self.pages {
                                 self.selected = pages.len();
-                                pages.push(Entry { page, revision: 0 });
+                                pages.push(Entry::private(page, 0));
                                 self.dirty_since = Some(ui.input(|input| input.time));
                             }
                         }
@@ -82,20 +99,28 @@ impl Editor {
                                     egui::Button::selectable(self.selected == index, label),
                                 )
                                 .clicked()
+                                && self.selected != index
                             {
                                 self.selected = index;
+                                self.recipient = None;
+                                self.access_open = false;
                             }
                         }
                     });
                     if self.entry().is_none() {
                         return;
                     }
+                    if self.access_open
+                        && let Some(change) = self.render_access(ui)
+                    {
+                        intent = Intent::Permission(change);
+                    }
                     ui.separator();
                     let conflicted = matches!(self.error, Some(Failure::Conflict));
                     let now = ui.input(|input| input.time);
                     if let Some(entry) = self.entry() {
                         let page = &mut entry.page;
-                        let editable = !page.locked && !page.trashed;
+                        let editable = entry.access.can_write() && !page.locked && !page.trashed;
                         let changed = ui
                             .add_enabled_ui(editable, |ui| render_page(ui, page))
                             .inner;
@@ -122,10 +147,110 @@ impl Editor {
         });
         intent
     }
+
+    fn render_access(&mut self, ui: &mut egui::Ui) -> Option<PermissionChange> {
+        let entry = self.pages.as_ref()?.get(self.selected)?;
+        ui.heading(ui_text("Encrypted page access"));
+        if let Some(group) = &entry.group {
+            for (member_id, access) in &group.grants {
+                let label = self
+                    .members
+                    .iter()
+                    .find(|member| member.id == *member_id)
+                    .map_or(member_id.as_str(), |member| member.name.as_str());
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    ui.label(access_label(*access));
+                });
+            }
+        }
+        if entry.access != Access::Full {
+            return None;
+        }
+        let busy = self.job.is_some();
+        if entry.group.as_ref().is_some_and(|group| {
+            group.devices.iter().any(|id| {
+                !self.devices.iter().any(|device| {
+                    device.device_id == *id
+                        && device.is_trusted()
+                        && self
+                            .members
+                            .iter()
+                            .any(|member| member.id == device.member_id)
+                })
+            })
+        }) && ui
+            .add_enabled(
+                !busy,
+                egui::Button::new(ui_text("Rotate keys for remaining devices")),
+            )
+            .clicked()
+        {
+            return Some(PermissionChange::Reconcile);
+        }
+        let selected = self
+            .recipient
+            .as_ref()
+            .and_then(|id| self.members.iter().find(|member| member.id == *id));
+        egui::ComboBox::from_id_salt("encrypted_member")
+            .selected_text(
+                selected
+                    .map(|member| member.name.clone())
+                    .unwrap_or_else(|| ui_text("Choose a workspace member")),
+            )
+            .show_ui(ui, |ui| {
+                for member in &self.members {
+                    if ui
+                        .selectable_value(
+                            &mut self.recipient,
+                            Some(member.id.clone()),
+                            &member.name,
+                        )
+                        .clicked()
+                    {
+                        self.access = entry
+                            .group
+                            .as_ref()
+                            .and_then(|group| group.grants.get(&member.id).copied());
+                    }
+                }
+            });
+        egui::ComboBox::from_id_salt("encrypted_access")
+            .selected_text(access_label(self.access.unwrap_or(Access::View)))
+            .show_ui(ui, |ui| {
+                for access in [Access::View, Access::Edit, Access::Full, Access::None] {
+                    ui.selectable_value(&mut self.access, Some(access), access_label(access));
+                }
+            });
+        if ui
+            .add_enabled(
+                !busy && self.recipient.is_some(),
+                egui::Button::new(ui_text("Apply encrypted access")),
+            )
+            .clicked()
+        {
+            return Some(PermissionChange::Set {
+                member_id: self.recipient.clone()?,
+                access: self.access.unwrap_or(Access::View),
+            });
+        }
+        None
+    }
+}
+
+fn access_label(access: Access) -> String {
+    t(match access {
+        Access::View => "access_view",
+        Access::Edit => "access_edit",
+        Access::Full => "access_full",
+        Access::None => "access_none",
+    })
 }
 
 pub(in crate::ui) enum Intent {
     None,
+    Enable,
+    Permission(PermissionChange),
     Refresh,
     Save,
 }
