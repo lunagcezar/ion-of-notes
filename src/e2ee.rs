@@ -73,6 +73,9 @@ pub fn load_active_device_identity(
     load_device_identity(store, workspace_id, member_id, &device_id)
 }
 
+mod mls;
+pub use mls::{load_mls_device, store_mls_device};
+
 mod verification;
 pub use verification::{
     ack_e2ee_verification, approve_pairing, confirm_e2ee_verification, load_verification_code,

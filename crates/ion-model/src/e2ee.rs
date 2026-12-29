@@ -1,6 +1,8 @@
 //! E2EE identity, ML S credentials, HPKE envelopes and recovery helpers
 //! (spec 605, ADR-029).
 
+mod checkpoint;
+
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -1461,6 +1463,44 @@ fn mls_group_config() -> MlsGroupCreateConfig {
         .build()
 }
 
+/// Validate the package's enrolled recipient and return the OpenMLS package reference.
+pub fn validate_mls_key_package(device: &DeviceRecord, wire: &str) -> Result<String, CryptoError> {
+    let provider = OpenMlsRustCrypto::default();
+    let package = parse_key_package(&provider, wire)?;
+    let leaf = package.leaf_node();
+    if !device.is_trusted()
+        || leaf.credential().serialized_content()
+            != credential_bytes(&device.member_id, &device.device_id)
+        || BASE64.encode(leaf.signature_key().as_slice()) != device.signing_key
+    {
+        return Err(CryptoError::SignatureInvalid);
+    }
+    package
+        .hash_ref(provider.crypto())
+        .map(|reference| BASE64.encode(reference.as_slice()))
+        .map_err(|_| CryptoError::Mls("could not calculate the KeyPackage reference".into()))
+}
+
+fn parse_key_package(provider: &OpenMlsRustCrypto, wire: &str) -> Result<KeyPackage, CryptoError> {
+    let bytes = BASE64
+        .decode(wire)
+        .map_err(|_| CryptoError::InvalidKey("key package is not base64".to_string()))?;
+    let incoming = KeyPackageIn::tls_deserialize_exact(&bytes)
+        .map_err(|error| CryptoError::Mls(format!("parse key package: {error:?}")))?;
+    let package = incoming
+        .validate(
+            provider.crypto(),
+            openmls::versions::ProtocolVersion::default(),
+        )
+        .map_err(|error| CryptoError::Mls(format!("validate key package: {error:?}")))?;
+    if package.ciphersuite() != MLS_CIPHERSUITE {
+        return Err(CryptoError::Mls(
+            "unsupported KeyPackage ciphersuite".into(),
+        ));
+    }
+    Ok(package)
+}
+
 /// Result of adding a device to a page MLS group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MlsGroupWelcome {
@@ -1562,17 +1602,7 @@ impl MlsDevice {
         key_package: &str,
     ) -> Result<MlsGroupWelcome, CryptoError> {
         self.check_workspace_page(workspace_id, page_id)?;
-        let bytes = BASE64
-            .decode(key_package)
-            .map_err(|_| CryptoError::InvalidKey("key package is not base64".to_string()))?;
-        let incoming = KeyPackageIn::tls_deserialize_exact(&bytes)
-            .map_err(|error| CryptoError::Mls(format!("parse key package: {error:?}")))?;
-        let key_package = incoming
-            .validate(
-                self.provider.crypto(),
-                openmls::versions::ProtocolVersion::default(),
-            )
-            .map_err(|error| CryptoError::Mls(format!("validate key package: {error:?}")))?;
+        let key_package = parse_key_package(&self.provider, key_package)?;
         let Self {
             identity,
             provider,

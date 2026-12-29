@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0639. Persist OpenMLS state in device-bound checkpoints and verify KeyPackages against enrolled device keys.
+
 - Spec 0638. Create and edit encrypted page titles and text blocks on desktop with automatic ciphertext saves and revision conflict handling.
 - Spec 0637. Adopt four-digit spec filenames, group documentation by topic and consolidate the R18 evidence in the review ledger.
 

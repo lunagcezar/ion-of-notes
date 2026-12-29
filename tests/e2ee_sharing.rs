@@ -387,3 +387,91 @@ fn e2ee_page_and_attachment_access_follow_page_shares_and_revocation() {
     assert!(pages.is_empty());
     let _ = workspace_key;
 }
+
+#[test]
+fn mls_checkpoint_preserves_pending_welcome_and_current_group_across_reopen() {
+    use ion_of_notes::credential_store::FileCredentialStore;
+    use ion_of_notes::e2ee::{load_mls_device, store_mls_device};
+
+    let dir = common::temp_dir("mls-device");
+    let mut owner = MlsDevice::new(
+        DeviceIdentity::generate("ws-checkpoint", "m-owner", "owner-laptop", "Laptop").unwrap(),
+    );
+    let recipient_identity =
+        DeviceIdentity::generate("ws-checkpoint", "m-reader", "reader-phone", "Phone").unwrap();
+    let recipient_serialized = serde_json::to_string(&recipient_identity).unwrap();
+    let mut recipient = MlsDevice::new(recipient_identity);
+    owner.create_page_group("ws-checkpoint", "page").unwrap();
+    let package = recipient.generate_key_package().unwrap();
+    {
+        let store = FileCredentialStore::new(dir.join("credentials.json"));
+        store_mls_device(&store, &recipient).unwrap();
+    }
+    drop(recipient);
+
+    let store = FileCredentialStore::new(dir.join("credentials.json"));
+    let welcome = owner
+        .add_device_to_page("ws-checkpoint", "page", &package)
+        .unwrap();
+    recipient =
+        load_mls_device(&store, serde_json::from_str(&recipient_serialized).unwrap()).unwrap();
+    recipient
+        .join_page_group("ws-checkpoint", "page", &welcome)
+        .unwrap();
+    store_mls_device(&store, &recipient).unwrap();
+    let mut reopened =
+        load_mls_device(&store, serde_json::from_str(&recipient_serialized).unwrap()).unwrap();
+    assert_eq!(
+        owner.epoch_key("ws-checkpoint", "page").unwrap(),
+        reopened.epoch_key("ws-checkpoint", "page").unwrap()
+    );
+
+    let impostor =
+        DeviceIdentity::generate("ws-checkpoint", "m-reader", "reader-phone", "Phone").unwrap();
+    assert!(load_mls_device(&store, impostor).is_err());
+    let removal = owner
+        .remove_member_from_page("ws-checkpoint", "page", "m-reader", "reader-phone")
+        .unwrap();
+    reopened
+        .process_page_message("ws-checkpoint", "page", &removal)
+        .unwrap();
+    assert!(!reopened.is_active("page"));
+    assert!(reopened.epoch_key("ws-checkpoint", "page").is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn mls_key_package_matches_the_enrolled_signing_key_and_device() {
+    use ion_of_notes::model::{DeviceRecord, validate_mls_key_package};
+    let identity =
+        |device| DeviceIdentity::generate("ws-packages", "m-reader", device, "Reader").unwrap();
+    let reader = MlsDevice::new(identity("reader-device"));
+    let input = reader.identity().enrollment(None).unwrap();
+    let record = DeviceRecord {
+        workspace_id: "ws-packages".into(),
+        member_id: "m-reader".into(),
+        device_id: input.device_id,
+        signing_key: input.signing_key,
+        hpke_key: input.hpke_key,
+        label: input.label,
+        self_signature: input.self_signature,
+        created_at: now_iso(),
+        approved_by: None,
+        approval_signature: None,
+        revoked_at: None,
+        revoked_by: None,
+        revocation_signature: None,
+        key_envelope: None,
+        trusted_at: Some(now_iso()),
+        trusted_by: Some("self".into()),
+    };
+    let valid = reader.generate_key_package().unwrap();
+    assert_eq!(
+        validate_mls_key_package(&record, &valid).unwrap(),
+        validate_mls_key_package(&record, &valid).unwrap()
+    );
+    for other in [identity("reader-device"), identity("other-device")] {
+        let wrong = MlsDevice::new(other).generate_key_package().unwrap();
+        assert!(validate_mls_key_package(&record, &wrong).is_err());
+    }
+}

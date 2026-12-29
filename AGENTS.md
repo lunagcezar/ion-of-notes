@@ -249,6 +249,7 @@ src/
     export.rs   Notion-style markdown/CSV export tree
     page_snapshot.rs   page history snapshot encoding/retention
   e2ee/
+    mls.rs   private OpenMLS device checkpoints through the credential port
     verification.rs   local verification and pending code reconciliation
   e2ee.rs   local device identity, key-envelope and recovery helpers (ADR-029)
   model.rs   facade re-exporting the ion-model workspace crate

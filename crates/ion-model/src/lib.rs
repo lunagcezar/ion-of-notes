@@ -55,6 +55,7 @@ pub use dto::{
     CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, CommentReactionToggle,
     CommentStateInput, ParentDto,
 };
+pub use e2ee::validate_mls_key_package;
 pub use e2ee::{
     ATTACHMENT_CHUNK_BYTES, AttachmentMetadata, DeviceConfirmation, DeviceEnrollmentInput,
     DeviceIdentity, DeviceRecord, DeviceRevocationInput, DeviceVerificationChallenge,

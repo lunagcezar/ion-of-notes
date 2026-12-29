@@ -536,6 +536,11 @@ without the trusted initiator's signature. `CollabState.e2ee_recovery`
 optionally stores one opaque recovery-key envelope plus update metadata (spec
 605).
 
+The desktop credential port holds a device-bound HPKE checkpoint of OpenMLS
+provider entries and page group identifiers. This includes private material
+for unconsumed KeyPackages and current groups. The server receives only
+public KeyPackages and MLS wire messages.
+
 E2EE page groups are OpenMLS MLS groups (RFC 9420) per page in client state;
 the deterministic group id derives from workspace/page ids, credentials encode
 `member_id:device_id`, and page sharing/revocation maps to MLS add/remove
