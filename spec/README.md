@@ -735,6 +735,7 @@ Where the code goes and why.
 | [621](spec-621-backup-cycle-lock.md) | Release the Restic job lock before sleeping between backup cycles | targeted tests passed |
 | [622](spec-622-revoked-recovery.md) | Detach revoked device identity during explicit recovery | targeted tests passed |
 | [623](spec-623-resume-encryption.md) | Resume interrupted desktop setup from private credentials | targeted tests passed |
+| [624](spec-624-legacy-enrollment.md) | Migrate only eligible legacy first-device records on snapshot load | targeted tests passed |
 
 ## 5. Rules
 

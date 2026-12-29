@@ -597,3 +597,5 @@ items keep their residual limitations visible.
 - R18-06 — [Spec 622](../spec/spec-622-revoked-recovery.md). Detach revoked device identity during explicit recovery. See verification limits in the spec.
 
 - R18-08 — [Spec 623](../spec/spec-623-resume-encryption.md). Resume interrupted desktop setup from private credentials. See verification limits in the spec.
+
+- R18-09 — [Spec 624](../spec/spec-624-legacy-enrollment.md). Migrate only eligible legacy first-device records on snapshot load. See verification limits in the spec.

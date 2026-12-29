@@ -310,6 +310,7 @@ struct CatalogEncryption {
     encrypted_vault: Option<crate::model::EncryptedVault>,
     /// Public signed device directory for E2EE workspaces (spec 605).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(deserialize_with = "load_device_directory")]
     e2ee_devices: Vec<crate::model::DeviceRecord>,
     /// Optional opaque recovery-key envelope (spec 605).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -379,6 +380,7 @@ pub struct CollabState {
     pub encrypted_vault: Option<crate::model::EncryptedVault>,
     /// Public signed device directory for E2EE workspaces (spec 605).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(deserialize_with = "load_device_directory")]
     pub e2ee_devices: Vec<crate::model::DeviceRecord>,
     /// Optional opaque recovery-key envelope (spec 605).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -719,4 +721,40 @@ impl CollabState {
             reset_required,
         }
     }
+}
+
+/// Only persisted pre-616 directories lack both trust fields. An explicit
+/// null is a modern pending record and must survive round trips unchanged.
+fn load_device_directory<'de, D: serde::Deserializer<'de>>(
+    reader: D,
+) -> Result<Vec<crate::model::DeviceRecord>, D::Error> {
+    let mut members = std::collections::BTreeSet::new();
+    Vec::<serde_json::Value>::deserialize(reader)?
+        .into_iter()
+        .map(|value| {
+            let legacy = value.get("trusted_at").is_none() && value.get("trusted_by").is_none();
+            let mut device: crate::model::DeviceRecord =
+                serde_json::from_value(value.clone()).map_err(serde::de::Error::custom)?;
+            if members.insert((device.workspace_id.clone(), device.member_id.clone()))
+                && legacy
+                && device.approved_by.is_none()
+                && device.approval_signature.is_none()
+                && device.revoked_at.is_none()
+                && device.key_envelope.is_some()
+            {
+                let enrollment = serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+                if crate::model::verify_device_self_enrollment(
+                    &enrollment,
+                    &device.workspace_id,
+                    &device.member_id,
+                )
+                .is_ok()
+                {
+                    device.trusted_at = Some(device.created_at.clone());
+                    device.trusted_by = Some(device.device_id.clone());
+                }
+            }
+            Ok(device)
+        })
+        .collect()
 }

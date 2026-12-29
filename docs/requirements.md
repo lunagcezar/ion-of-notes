@@ -1247,3 +1247,5 @@ versions from the same read transaction.
 - Spec 622 (R18-06). Detach revoked device identity during explicit recovery.
 
 - Spec 623 (R18-08). Resume interrupted desktop setup from private credentials.
+
+- Spec 624 (R18-09). Migrate only eligible legacy first-device records on snapshot load.

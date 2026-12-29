@@ -743,3 +743,41 @@ fn interrupted_setup_resumes_after_enrollment() {
         setup.content_key
     );
 }
+
+#[test]
+fn old_directory_recovers_only_original_enrollment() {
+    use ion_of_notes::{client::Client, collab::CollabState, e2ee::*};
+    let mut w = Workspace::default();
+    w.settings.id = "legacy".into();
+    let mut c = Client::new(WorkspaceServer::new(w));
+    let store = MemoryCredentialStore::default();
+    let setup = initialize_e2ee_workspace(&mut c, "legacy", "m-owner", &store).unwrap();
+    let first = load_active_device_identity(&store, "legacy", "m-owner")
+        .unwrap()
+        .unwrap();
+    let other = DeviceIdentity::generate("legacy", "m-owner", "second", "Tablet").unwrap();
+    c.enroll_e2ee_device_v2(
+        &other
+            .enrollment_with_content_key(Some(&first), &setup.content_key)
+            .unwrap(),
+    )
+    .unwrap();
+    let mut value = serde_json::to_value(&c.api().collab).unwrap();
+    for d in value["e2ee_devices"].as_array_mut().unwrap() {
+        d.as_object_mut().unwrap().remove("trusted_at");
+        d.as_object_mut().unwrap().remove("trusted_by");
+    }
+    let upgraded: CollabState = serde_json::from_value(value.clone()).unwrap();
+    assert!(upgraded.e2ee_devices[0].is_trusted());
+    assert!(!upgraded.e2ee_devices[1].is_trusted());
+    for (key, v) in [
+        ("trusted_at", serde_json::Value::Null),
+        ("revoked_at", "yesterday".into()),
+        ("self_signature", "invalid".into()),
+    ] {
+        let mut invalid = value.clone();
+        invalid["e2ee_devices"][0][key] = v;
+        let loaded: CollabState = serde_json::from_value(invalid).unwrap();
+        assert!(!loaded.e2ee_devices[0].is_trusted());
+    }
+}
