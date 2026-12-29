@@ -1,5 +1,7 @@
 # ADR-020 - Web UI strategy: DOM client over shared contracts
 
+> Historical note (2026-12-29): document editing in `/app` was superseded and retired by [ADR-032](adr-032-native-first-clients.md) (spec 0664); the web surface is now a minimal administrative portal.
+
 - **Status:** Accepted
 - **Date:** 2026-12-19
 - **Supersedes:** none; complements ADR-001 (no web view in the desktop)

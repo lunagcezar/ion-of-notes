@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0664. Record ADR-032: native-first clients own editing/E2EE, while the browser becomes a minimal administrative portal.
+
 - Spec 0663. Consolidate E2EE feature-status, editor/sharing and recovery evidence documentation and guard against contradictory claims.
 
 - Spec 0662. Add an opt-in E2EE benchmark for large encrypted catalogs, device directories and bounded MLS history.

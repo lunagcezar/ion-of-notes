@@ -1363,3 +1363,6 @@ versions from the same read transaction.
 
 
 - Spec 663 (R19-11). Consolidate E2EE status matrix, editor/sharing docs and recovery evidence; production E2EE remains blocked on independent review and drills.
+
+
+- Spec 664 (R19 web strategy). Adopt native-first clients and a minimal administrative web portal; retire web document editing (ADR-032).
