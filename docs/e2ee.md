@@ -119,3 +119,44 @@ recovery; optional encrypted workspace/local persistence; encrypted
 attachments; permission-aware sharing/rotation; encrypted CRDT sync with
 rollback detection; local search/history/export/AI/webhooks plus the web
 notice; and security verification/recovery gates before any production claim.
+
+## Security verification and release gate (spec 611)
+
+Local implementation evidence includes:
+
+- identity signatures, TL S KeyPackages, HPKE sealing/opening, recovery
+  bundles, per-page/attachment encryption and MLS group add/join/remove/message
+  tests;
+- encrypted backup and restore: a complete SQLite/uploads bundle contains no
+  plaintext title, attachment filename, attachment bytes, workspace key or
+  recovery key; after restore the recovery envelope recovers the workspace key
+  and decrypts page/attachment ciphertext and verifies the restored sync chain;
+- tamper, wrong-key, wrong-AAD, replay/gap, rollback and equivocation checks
+  across page/attachment/MLS/sync/recovery envelopes;
+- local ciphertext caches and status/metrics files use private permissions and
+  never store keys/plaintext; webhook payloads are redacted in E2EE mode.
+
+**Release gate checklist (required before any production-ready claim):**
+
+1. Pin and record versions of OpenMLS (RFC 9420), HPKE (RFC 9180) and the
+   crypto provider; review updates and advisories (`cargo audit` plus lockfile
+   review).
+2. No custom cryptographic primitives/protocols; cryptographic changes receive
+   **independent cryptographic review** by a qualified external reviewer.
+3. Key lifecycle review: device approval/revocation, recovery key custody,
+   lost-key paths, MLS epoch rotation, multi-device and permission changes.
+4. Recovery drills: backup/restore plus cryptographic recovery using test keys
+   must pass; status/metrics alerts must cover failed drills.
+5. No plaintext in server logs, metrics, traces, error messages, temporary
+   files, backups, local caches or webhook payloads; run leak scans on bundle and
+   temp artifacts.
+6. Rollback/equivocation/withholding tests against malicious-server
+   simulations, including peer head comparison and trusted local heads.
+7. Release notes must state residual risks (metadata visibility, compromised
+   endpoints, lost keys, reduced-trust web client, lack of server search/AI)
+   and the scope of the desktop-first E2EE mode.
+
+**Current status:** the local verification gate passes, but independent
+cryptographic review and production rollout evidence are still required; E2EE
+is therefore **not production-ready** and the project makes no production-ready
+claim yet.

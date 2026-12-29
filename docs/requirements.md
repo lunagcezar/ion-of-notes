@@ -672,6 +672,11 @@ capabilities) is implemented; the rest are planned.
   in both modes while server AI requires explicit plaintext disclosure, and
   E2EE webhook payloads are forced to empty JSON metadata (implemented in
   `spec-610`).
+- FR-183: E2EE implementation has a local security verification and recovery
+  gate covering encrypted backup/restore/key recovery, plaintext leak scans,
+  tamper/wrong-key/rollback checks and a documented checklist requiring
+  independent cryptographic review before any production-ready claim
+  (implemented in `spec-611`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

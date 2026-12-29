@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 611. Add E2EE encrypted backup/restore/key-recovery verification, bundle plaintext leak scans, tamper matrix and the documented release gate requiring independent cryptographic review.
 - Spec 610. Add E2EE client-side decrypt/local search, export, private encrypted history versions, AI processing policy and metadata-only webhook redaction.
 - Spec 609. Add signed encrypted CRDT sync logs with cursor resume, active-device/sequence validation, hash-chain verification, local trusted-head persistence and rollback/equivocation detection.
 - Spec 608. Add per-page OpenMLS groups with device credentials, KeyPackage/Welcome joins, commit processing, epoch-rotating revocation/application messages, and page-share ACL enforcement for E2EE pages/attachments.
