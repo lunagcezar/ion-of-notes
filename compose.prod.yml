@@ -13,6 +13,7 @@ services:
   ion-of-notes:
     build:
       context: .
+      target: runtime
     image: ${ION_OF_NOTES_IMAGE:-ion-of-notes-server:local}
     restart: unless-stopped
     init: true

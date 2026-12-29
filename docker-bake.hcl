@@ -10,6 +10,7 @@
 target "server" {
   context    = "."
   dockerfile = "Dockerfile"
+  target     = "runtime"
   tags       = ["ion-of-notes-server:local"]
   platforms  = ["linux/amd64", "linux/arm64"]
 }

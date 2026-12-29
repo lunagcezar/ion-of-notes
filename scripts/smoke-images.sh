@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+tag="ion-smoke-$$"
+docker build --load -t "$tag" .
+docker build --load --target backup -t "$tag:backup" .
+test "$(docker image inspect --format '{{index .Config.Entrypoint 0}}' "$tag:backup")" = backup-restic
+id=$(docker run -d "$tag")
+trap 'docker rm -fv "$id" >/dev/null' EXIT
+docker exec "$id" curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8787/health
+docker exec "$id" curl -fsS http://127.0.0.1:8787/ready

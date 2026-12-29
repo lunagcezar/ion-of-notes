@@ -1237,3 +1237,5 @@ versions from the same read transaction.
 - Spec 617 (R18-01). Reject conventional editor writes in encrypted workspaces.
 
 - Spec 618 (R18-02). Keep encrypted collaboration records separate across local catalog transitions.
+
+- Spec 619 (R18-03). Build the server runtime by default and pin container targets.

@@ -810,3 +810,5 @@ feature. Explicit `ION_OF_NOTES_DATA_DIR` settings remain suitable for
 services, containers and portable installs. The app uses an `ion-of-notes`
 subdirectory under that root.
 
+
+Run `bash scripts/smoke-images.sh` on a Docker host to verify the default runtime and separate backup target.

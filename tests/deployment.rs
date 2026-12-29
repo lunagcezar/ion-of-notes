@@ -461,3 +461,20 @@ fn release_publishers_wait_for_the_cross_session_assurance_matrix() {
         );
     }
 }
+
+#[test]
+fn default_build_and_all_server_consumers_select_runtime() {
+    let docker = read("Dockerfile");
+    let runtime = docker.rsplit("\nFROM ").next().unwrap();
+    assert!(
+        runtime.contains("AS runtime") && runtime.contains("ENTRYPOINT [\"ion-of-notes-server\"]")
+    );
+    for path in [
+        "compose.yml",
+        "compose.prod.yml",
+        ".github/workflows/release.yml",
+    ] {
+        assert!(read(path).contains("target: runtime"), "{path}");
+    }
+    assert!(read("docker-bake.hcl").contains("target     = \"runtime\""));
+}
