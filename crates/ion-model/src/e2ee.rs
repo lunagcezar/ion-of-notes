@@ -1,6 +1,7 @@
 //! E2EE identity, ML S credentials, HPKE envelopes and recovery helpers
 //! (spec 605, ADR-029).
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use aes_gcm::aead::array::Array;
@@ -15,23 +16,18 @@ use hpke::{
     kem::{Kem, X25519HkdfSha256},
     single_shot_open, single_shot_seal,
 };
-use openmls::prelude::{BasicCredential, CredentialWithKey};
+use openmls::framing::ProcessedMessageContent;
+use openmls::prelude::tls_codec::{Deserialize as _, Serialize as _};
+use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
-use openmls_traits::{
-    OpenMlsProvider as _, crypto::OpenMlsCrypto as _, signatures::Signer as _,
-    types::SignatureScheme,
-};
+use openmls_traits::{signatures::Signer as _, types::SignatureScheme};
 use serde::{Deserialize, Serialize};
 
 use super::crypto::{CryptoError, EncryptedEnvelope};
 use super::now_iso;
 use super::page::Page;
 use super::settings::WorkspaceContentMode;
-
-fn credential_bytes(member_id: &str, device_id: &str) -> Vec<u8> {
-    format!("{member_id}:{device_id}").into_bytes()
-}
 
 const HPKE_VERSION: u8 = 1;
 const HPKE_INFO: &[u8] = b"ion-of-notes:e2ee:hpke:v1";
@@ -1012,4 +1008,386 @@ pub fn decrypt_attachment(
         plaintext.extend_from_slice(&decrypted);
     }
     Ok((metadata, plaintext))
+}
+
+const MLS_CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+
+fn credential_bytes(member_id: &str, device_id: &str) -> Vec<u8> {
+    format!("{member_id}:{device_id}").into_bytes()
+}
+
+fn mls_group_config() -> MlsGroupCreateConfig {
+    MlsGroupCreateConfig::builder()
+        .ciphersuite(MLS_CIPHERSUITE)
+        .wire_format_policy(openmls::group::PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
+        .use_ratchet_tree_extension(true)
+        .build()
+}
+
+/// Result of adding a device to a page MLS group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MlsGroupWelcome {
+    pub commit: String,
+    pub welcome: String,
+}
+
+/// Decrypted outcome of an MLS page message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MlsProcessed {
+    Application(Vec<u8>),
+    Commit,
+}
+
+/// Client-side MLS device with OpenMLS provider state and page groups.
+pub struct MlsDevice {
+    identity: DeviceIdentity,
+    provider: OpenMlsRustCrypto,
+    groups: BTreeMap<String, MlsGroup>,
+}
+
+impl MlsDevice {
+    pub fn new(identity: DeviceIdentity) -> Self {
+        Self {
+            identity,
+            provider: OpenMlsRustCrypto::default(),
+            groups: BTreeMap::new(),
+        }
+    }
+
+    pub fn identity(&self) -> &DeviceIdentity {
+        &self.identity
+    }
+
+    /// Generate a one-time OpenMLS KeyPackage (base64 TLS bytes).
+    pub fn generate_key_package(&self) -> Result<String, CryptoError> {
+        let credential = self.identity.mls_credential()?;
+        let bundle = KeyPackage::builder()
+            .build(
+                MLS_CIPHERSUITE,
+                &self.provider,
+                &self.identity.signing_key,
+                credential,
+            )
+            .map_err(|error| CryptoError::Mls(format!("generate key package: {error:?}")))?;
+        let bytes = bundle
+            .key_package()
+            .tls_serialize_detached()
+            .map_err(|error| CryptoError::Mls(format!("serialize key package: {error:?}")))?;
+        Ok(BASE64.encode(bytes))
+    }
+
+    fn page_group_id(
+        provider: &OpenMlsRustCrypto,
+        workspace_id: &str,
+        page_id: &str,
+    ) -> Result<GroupId, CryptoError> {
+        let bytes = provider
+            .crypto()
+            .hash(
+                openmls_traits::types::HashType::Sha2_256,
+                format!("ion-of-notes:e2ee:page-group:v1\0{workspace_id}\0{page_id}").as_bytes(),
+            )
+            .map_err(|_| CryptoError::KeyDerivation)?;
+        Ok(GroupId::from_slice(&bytes))
+    }
+
+    /// Create a one-member MLS page group for a page in this device workspace.
+    pub fn create_page_group(
+        &mut self,
+        workspace_id: &str,
+        page_id: &str,
+    ) -> Result<(), CryptoError> {
+        self.check_workspace_page(workspace_id, page_id)?;
+        if self.groups.contains_key(page_id) {
+            return Err(CryptoError::Mls(format!(
+                "page group {page_id} already exists"
+            )));
+        }
+        let group_id = Self::page_group_id(&self.provider, workspace_id, page_id)?;
+        let credential = self.identity.mls_credential()?;
+        let group = MlsGroup::new_with_group_id(
+            &self.provider,
+            &self.identity.signing_key,
+            &mls_group_config(),
+            group_id,
+            credential,
+        )
+        .map_err(|error| CryptoError::Mls(format!("create group: {error:?}")))?;
+        self.groups.insert(page_id.to_string(), group);
+        Ok(())
+    }
+
+    /// Add a device from its base64 KeyPackage; returns commit and welcome.
+    pub fn add_device_to_page(
+        &mut self,
+        workspace_id: &str,
+        page_id: &str,
+        key_package: &str,
+    ) -> Result<MlsGroupWelcome, CryptoError> {
+        self.check_workspace_page(workspace_id, page_id)?;
+        let bytes = BASE64
+            .decode(key_package)
+            .map_err(|_| CryptoError::InvalidKey("key package is not base64".to_string()))?;
+        let incoming = KeyPackageIn::tls_deserialize_exact(&bytes)
+            .map_err(|error| CryptoError::Mls(format!("parse key package: {error:?}")))?;
+        let key_package = incoming
+            .validate(
+                self.provider.crypto(),
+                openmls::versions::ProtocolVersion::default(),
+            )
+            .map_err(|error| CryptoError::Mls(format!("validate key package: {error:?}")))?;
+        let Self {
+            identity,
+            provider,
+            groups,
+        } = self;
+        let group = groups
+            .get_mut(page_id)
+            .ok_or_else(|| CryptoError::Mls(format!("page group {page_id} not found")))?;
+        let (commit, welcome, _) = group
+            .add_members(provider, &identity.signing_key, &[key_package])
+            .map_err(|error| CryptoError::Mls(format!("add member: {error:?}")))?;
+        group
+            .merge_pending_commit(provider)
+            .map_err(|error| CryptoError::Mls(format!("merge add commit: {error:?}")))?;
+        Ok(MlsGroupWelcome {
+            commit: BASE64.encode(
+                commit
+                    .tls_serialize_detached()
+                    .map_err(|error| CryptoError::Mls(format!("serialize commit: {error:?}")))?,
+            ),
+            welcome: BASE64.encode(
+                welcome
+                    .tls_serialize_detached()
+                    .map_err(|error| CryptoError::Mls(format!("serialize welcome: {error:?}")))?,
+            ),
+        })
+    }
+
+    /// Join a page group using the Welcome produced by an add commit.
+    pub fn join_page_group(
+        &mut self,
+        workspace_id: &str,
+        page_id: &str,
+        welcome: &MlsGroupWelcome,
+    ) -> Result<(), CryptoError> {
+        self.check_workspace_page(workspace_id, page_id)?;
+        let expected_group_id = Self::page_group_id(&self.provider, workspace_id, page_id)?;
+        let bytes = BASE64
+            .decode(&welcome.welcome)
+            .map_err(|_| CryptoError::InvalidKey("welcome is not base64".to_string()))?;
+        let message = MlsMessageIn::tls_deserialize_exact(&bytes)
+            .map_err(|error| CryptoError::Mls(format!("parse welcome: {error:?}")))?;
+        let welcome = match message.extract() {
+            MlsMessageBodyIn::Welcome(welcome) => welcome,
+            _ => {
+                return Err(CryptoError::Mls(
+                    "message is not an MLS Welcome".to_string(),
+                ));
+            }
+        };
+        let config = mls_group_config();
+        let group =
+            StagedWelcome::new_from_welcome(&self.provider, config.join_config(), welcome, None)
+                .map_err(|error| CryptoError::Mls(format!("stage welcome: {error:?}")))?
+                .into_group(&self.provider)
+                .map_err(|error| CryptoError::Mls(format!("join group: {error:?}")))?;
+        if group.group_id().as_slice() != expected_group_id.as_slice() {
+            return Err(CryptoError::Mls(
+                "welcome belongs to a different page group".to_string(),
+            ));
+        }
+        self.groups.insert(page_id.to_string(), group);
+        Ok(())
+    }
+
+    /// Remove a device by member id and device id; returns the commit message.
+    pub fn remove_member_from_page(
+        &mut self,
+        workspace_id: &str,
+        page_id: &str,
+        member_id: &str,
+        device_id: &str,
+    ) -> Result<String, CryptoError> {
+        self.check_workspace_page(workspace_id, page_id)?;
+        let Self {
+            identity,
+            provider,
+            groups,
+        } = self;
+        let group = groups
+            .get_mut(page_id)
+            .ok_or_else(|| CryptoError::Mls(format!("page group {page_id} not found")))?;
+        let credential = credential_bytes(member_id, device_id);
+        let leaf_index = group
+            .members()
+            .find(|member| member.credential.serialized_content() == credential.as_slice())
+            .map(|member| member.index)
+            .ok_or_else(|| {
+                CryptoError::Mls("device is not a member of this page group".to_string())
+            })?;
+        let (commit, _, _) = group
+            .remove_members(provider, &identity.signing_key, &[leaf_index])
+            .map_err(|error| CryptoError::Mls(format!("remove member: {error:?}")))?;
+        group
+            .merge_pending_commit(provider)
+            .map_err(|error| CryptoError::Mls(format!("merge remove commit: {error:?}")))?;
+        Ok(BASE64.encode(
+            commit
+                .tls_serialize_detached()
+                .map_err(|error| CryptoError::Mls(format!("serialize remove commit: {error:?}")))?,
+        ))
+    }
+
+    /// Encrypt an application message in a page group (base64 MLS wire bytes).
+    pub fn encrypt_page_message(
+        &mut self,
+        page_id: &str,
+        plaintext: &[u8],
+    ) -> Result<String, CryptoError> {
+        let Self {
+            identity,
+            provider,
+            groups,
+        } = self;
+        let group = groups
+            .get_mut(page_id)
+            .ok_or_else(|| CryptoError::Mls(format!("page group {page_id} not found")))?;
+        let message = group
+            .create_message(provider, &identity.signing_key, plaintext)
+            .map_err(|error| CryptoError::Mls(format!("create message: {error:?}")))?;
+        Ok(BASE64.encode(
+            message
+                .tls_serialize_detached()
+                .map_err(|error| CryptoError::Mls(format!("serialize message: {error:?}")))?,
+        ))
+    }
+
+    /// Process a page group commit or application message.
+    pub fn process_page_message(
+        &mut self,
+        workspace_id: &str,
+        page_id: &str,
+        message: &str,
+    ) -> Result<MlsProcessed, CryptoError> {
+        self.check_workspace_page(workspace_id, page_id)?;
+        let bytes = BASE64
+            .decode(message)
+            .map_err(|_| CryptoError::InvalidKey("MLS message is not base64".to_string()))?;
+        let incoming = MlsMessageIn::tls_deserialize_exact(&bytes)
+            .map_err(|error| CryptoError::Mls(format!("parse message: {error:?}")))?;
+        let protocol = incoming
+            .try_into_protocol_message()
+            .map_err(|_| CryptoError::Mls("message is not an MLS protocol message".to_string()))?;
+        let Self {
+            provider, groups, ..
+        } = self;
+        let group = groups
+            .get_mut(page_id)
+            .ok_or_else(|| CryptoError::Mls(format!("page group {page_id} not found")))?;
+        let processed = group
+            .process_message(provider, protocol)
+            .map_err(|error| CryptoError::Mls(format!("process message: {error:?}")))?;
+        match processed.into_content() {
+            ProcessedMessageContent::ApplicationMessage(message) => {
+                Ok(MlsProcessed::Application(message.into_bytes()))
+            }
+            ProcessedMessageContent::StagedCommitMessage(staged) => {
+                group
+                    .merge_staged_commit(provider, *staged)
+                    .map_err(|error| CryptoError::Mls(format!("merge commit: {error:?}")))?;
+                Ok(MlsProcessed::Commit)
+            }
+            ProcessedMessageContent::ProposalMessage(_) => Err(CryptoError::Mls(
+                "standalone proposals are not supported by this sync path".to_string(),
+            )),
+            _ => Err(CryptoError::Mls(
+                "unsupported MLS message content".to_string(),
+            )),
+        }
+    }
+
+    /// Decrypt an application message; fails for commits or non-members.
+    pub fn decrypt_page_message(
+        &mut self,
+        workspace_id: &str,
+        page_id: &str,
+        message: &str,
+    ) -> Result<Vec<u8>, CryptoError> {
+        match self.process_page_message(workspace_id, page_id, message)? {
+            MlsProcessed::Application(bytes) => Ok(bytes),
+            MlsProcessed::Commit => Err(CryptoError::Mls(
+                "expected an application message, got a commit".to_string(),
+            )),
+        }
+    }
+
+    /// Export a 32-byte page content key from the current MLS epoch.
+    pub fn export_page_key(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+    ) -> Result<String, CryptoError> {
+        self.check_workspace_page(workspace_id, page_id)?;
+        let group = self
+            .groups
+            .get(page_id)
+            .ok_or_else(|| CryptoError::Mls(format!("page group {page_id} not found")))?;
+        let context = format!("{workspace_id}:{page_id}");
+        let secret = group
+            .export_secret(
+                self.provider.crypto(),
+                "ion-of-notes page key",
+                context.as_bytes(),
+                KEY_BYTES,
+            )
+            .map_err(|error| CryptoError::Mls(format!("export page key: {error:?}")))?;
+        Ok(BASE64.encode(secret.as_slice()))
+    }
+
+    /// Compatibility alias used by callers comparing epoch keys.
+    pub fn epoch_key(&self, workspace_id: &str, page_id: &str) -> Result<String, CryptoError> {
+        self.export_page_key(workspace_id, page_id)
+    }
+
+    pub fn page_epoch(&self, page_id: &str) -> Result<u64, CryptoError> {
+        let group = self
+            .groups
+            .get(page_id)
+            .ok_or_else(|| CryptoError::Mls(format!("page group {page_id} not found")))?;
+        Ok(group.epoch().as_u64())
+    }
+
+    pub fn page_credentials(&self, page_id: &str) -> Result<Vec<String>, CryptoError> {
+        let group = self
+            .groups
+            .get(page_id)
+            .ok_or_else(|| CryptoError::Mls(format!("page group {page_id} not found")))?;
+        let mut credentials: Vec<String> = group
+            .members()
+            .map(|member| {
+                String::from_utf8_lossy(member.credential.serialized_content()).into_owned()
+            })
+            .collect();
+        credentials.sort();
+        Ok(credentials)
+    }
+
+    pub fn is_active(&self, page_id: &str) -> bool {
+        self.groups.get(page_id).is_some_and(MlsGroup::is_active)
+    }
+
+    fn check_workspace_page(&self, workspace_id: &str, page_id: &str) -> Result<(), CryptoError> {
+        if workspace_id != self.identity.workspace_id {
+            return Err(CryptoError::InvalidParameters(
+                "workspace id does not match this device identity".to_string(),
+            ));
+        }
+        if page_id.is_empty() || page_id.len() > MAX_DEVICE_ID_LEN || page_id.contains('\0') {
+            return Err(CryptoError::InvalidParameters(
+                "page id is invalid".to_string(),
+            ));
+        }
+        Ok(())
+    }
 }

@@ -659,6 +659,10 @@ capabilities) is implemented; the rest are planned.
   stores/retrieves opaque packages/chunks with revision checks and returns no
   metadata/plaintext, while the local cache stores private ciphertext (implemented
   in `spec-607`).
+- FR-180: E2EE pages use per-page OpenMLS groups with device-bound credentials,
+  KeyPackage/Welcome add flows, commit processing, epoch-rotating removal and
+  encrypted application messages; E2EE page/attachment/chunk endpoints enforce
+  page share ACLs and hide unreadable resources (implemented in `spec-608`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

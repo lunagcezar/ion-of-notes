@@ -525,6 +525,11 @@ v1 routes stay stable.
   /api/v2/e2ee/attachments/{id}/chunks/{index}` returns one encrypted chunk
   (base64) and count or `404`; no filename/content type/bytes are visible to
   the server.
+- E2EE page/attachment routes enforce the existing page share ACL: list
+  projections hide unreadable pages/attachments; GET/chunk reads require read
+  access and PUT/DELETE require write access (owner always has full access,
+  workspace-level attachments require owner access). Revoking a share makes
+  subsequent reads/writes return `403`.
 - `GET /api/v2/e2ee/pages` lists client-encrypted page records (`page_id`,
   `blob`, `revision`, `updated_at`, `updated_by`). `GET /api/v2/e2ee/pages/{id}`
   returns one or `404`; `PUT` accepts `{blob, expected_revision?}`, validates

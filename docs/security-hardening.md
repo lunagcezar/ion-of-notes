@@ -104,6 +104,19 @@ deleted first. This is the storage/sync boundary for later ML S group key
 distribution, attachments and encrypted CRDT (specs 607-609); metadata and
 traffic patterns remain visible to the server.
 
+### E2EE groups, sharing and key rotation (spec 608)
+
+Each page uses an OpenMLS group (MLS 1.0, ciphertext-only wire policy, ratchet
+tree extension in Welcome) with Ed25519 basic credentials binding the member and
+device id. Adding a device emits a commit/Welcome; existing members process
+commits and re-derive the epoch export key. Removing a device commits its
+removal, marks it inactive and changes the epoch key so post-removal messages
+cannot be decrypted by the removed device. E2EE page and attachment routes
+enforce existing page shares for reads/writes/chunks and filter list
+projections; existing plaintext identity/role rules and owner override still
+apply. Key material remains client-side; the server stores only ciphertext and
+public metadata.
+
 ### Encrypted attachments (spec 607)
 
 E2EE attachments are client-encrypted in chunks (default 64 KiB) with

@@ -526,6 +526,13 @@ and timestamps) for E2EE identity verification; private keys live only in the
 client credential store. `CollabState.e2ee_recovery` optionally stores one
 opaque recovery-key envelope plus update metadata (spec 605).
 
+E2EE page groups are OpenMLS MLS groups (RFC 9420) per page in client state;
+the deterministic group id derives from workspace/page ids, credentials encode
+`member_id:device_id`, and page sharing/revocation maps to MLS add/remove
+commits that rotate the epoch exporter key. The server only stores public
+device records and encrypted content; page visibility/writes follow existing
+`Share` ACLs (spec 608).
+
 `WorkspaceSettings.content_mode` is `conventional` by default or `e2ee` when
 the workspace uses client-encrypted content. `CollabState.e2ee_pages` maps a
 page id to `{page_id, blob, revision, updated_at, updated_by}` where `blob` is

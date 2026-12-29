@@ -49,6 +49,7 @@ pub enum CryptoError {
     InvalidKey(String),
     SignatureInvalid,
     Hpke(String),
+    Mls(String),
 }
 
 impl fmt::Display for CryptoError {
@@ -86,6 +87,9 @@ impl fmt::Display for CryptoError {
             }
             CryptoError::Hpke(message) => {
                 write!(formatter, "HPKE envelope failed: {message}")
+            }
+            CryptoError::Mls(message) => {
+                write!(formatter, "MLS operation failed: {message}")
             }
         }
     }

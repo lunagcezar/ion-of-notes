@@ -60,12 +60,12 @@ pub use e2ee::{
     DeviceRecord, DeviceRevocationInput, E2eeModeInput, EncryptedAttachment,
     EncryptedAttachmentInput, EncryptedAttachmentRecord, EncryptedBlob, EncryptedE2eePage,
     EncryptedE2eePageInput, EncryptedRecoveryInput, EncryptedRecoveryRecord, HpkeEnvelope,
-    decrypt_attachment, decrypt_page_content, decrypt_recovery_bundle, derive_attachment_key,
-    derive_page_key, device_approval_payload, device_binding_payload, device_revocation_payload,
-    encrypt_attachment, encrypt_page_content, encrypt_recovery_bundle, generate_content_key,
-    generate_recovery_key, hpke_open, hpke_seal, open_with_content_key,
-    page_content_associated_data, recovery_record, seal_with_content_key, verify_device_approval,
-    verify_device_revocation, verify_device_self_enrollment,
+    MlsDevice, MlsGroupWelcome, MlsProcessed, decrypt_attachment, decrypt_page_content,
+    decrypt_recovery_bundle, derive_attachment_key, derive_page_key, device_approval_payload,
+    device_binding_payload, device_revocation_payload, encrypt_attachment, encrypt_page_content,
+    encrypt_recovery_bundle, generate_content_key, generate_recovery_key, hpke_open, hpke_seal,
+    open_with_content_key, page_content_associated_data, recovery_record, seal_with_content_key,
+    verify_device_approval, verify_device_revocation, verify_device_self_enrollment,
 };
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
 pub use formula::{
