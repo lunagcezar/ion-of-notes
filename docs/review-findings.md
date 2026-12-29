@@ -559,3 +559,5 @@ probe demonstrated a SQLite full-snapshot contract gap.
 - R18-03 — [Spec 619](../spec/spec-619-default-server-image.md). Build the server runtime by default and pin container targets. See verification limits in the spec.
 
 - R18-04 — [Spec 620](../spec/spec-620-stable-retention.md). Group temporary Restic paths by stable host and tag for retention. See verification limits in the spec.
+
+- R18-05 — [Spec 621](../spec/spec-621-backup-cycle-lock.md). Release the Restic job lock before sleeping between backup cycles. See verification limits in the spec.

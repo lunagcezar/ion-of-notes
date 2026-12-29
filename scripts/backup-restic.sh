@@ -62,13 +62,11 @@ done
 mkdir -p "$STAGING_ROOT"
 chmod 700 "$STAGING_ROOT" 2>/dev/null || true
 mkdir -p "$(dirname "$JOB_LOCK")"
-exec 9>"$JOB_LOCK"
-if ! flock -n 9; then
-    printf '%s\n' "backup-restic: another backup job is already running" >&2
-    exit 75
-fi
-
 run_once() {
+    if ! flock -n 9; then
+        printf '%s\n' "backup-restic: another backup job is already running" >&2
+        return 75
+    fi
     local status=0
     CURRENT_STAGE="$(mktemp -d "${STAGING_ROOT%/}/ion-backup.XXXXXX")"
     chmod 700 "$CURRENT_STAGE" 2>/dev/null || true
@@ -90,7 +88,7 @@ run_once() {
     fi
     cleanup
     return "$status"
-}
+} 9>"$JOB_LOCK"
 
 mode="${1:-${ION_OF_NOTES_BACKUP_MODE:-once}}"
 if [ "$mode" = "--loop" ] || [ "$mode" = "loop" ]; then

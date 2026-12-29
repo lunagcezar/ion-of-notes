@@ -820,3 +820,5 @@ ION_OF_NOTES_BACKUP_TAG when sharing repositories. Use the same tag for
 maintenance and drills. Retention groups by host and tags because each staged
 bundle has a new path. Preview old groups with dry run before enabling prune.
 Run `bash scripts/smoke-retention.sh` with local Restic for a disposable dry run.
+
+Use the same ION_OF_NOTES_BACKUP_JOB_LOCK_FILE for maintenance and backup. Loop mode releases it after each attempt before sleeping.

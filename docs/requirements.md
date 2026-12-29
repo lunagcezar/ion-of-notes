@@ -1241,3 +1241,5 @@ versions from the same read transaction.
 - Spec 619 (R18-03). Build the server runtime by default and pin container targets.
 
 - Spec 620 (R18-04). Group temporary Restic paths by stable host and tag for retention.
+
+- Spec 621 (R18-05). Release the Restic job lock before sleeping between backup cycles.

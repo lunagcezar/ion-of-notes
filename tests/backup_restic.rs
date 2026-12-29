@@ -326,6 +326,23 @@ fn restic_job_validates_configuration_and_rejects_overlap() {
     );
     assert!(String::from_utf8_lossy(&second_output.stderr).contains("already running"));
     assert!(child.wait().unwrap().success());
+
+    // Replace sleep with a deterministic lock probe that ends the loop.
+    use std::os::unix::fs::PermissionsExt;
+    let probe = bin.join("sleep");
+    fs::write(
+        &probe,
+        r#"#!/bin/sh
+flock -n "$ION_OF_NOTES_BACKUP_JOB_LOCK_FILE" true && exit 41
+exit 42
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut continuous = Command::new("bash");
+    base(&mut continuous);
+    let status = continuous.arg(script()).arg("--loop").status().unwrap();
+    assert_eq!(status.code(), Some(41));
     let _ = fs::remove_dir_all(root);
 }
 

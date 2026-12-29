@@ -732,6 +732,7 @@ Where the code goes and why.
 | [618](spec-618-catalog-encryption.md) | Keep encrypted collaboration records separate across local catalog transitions | targeted tests passed |
 | [619](spec-619-default-server-image.md) | Build the server runtime by default and pin container targets | targeted tests passed |
 | [620](spec-620-stable-retention.md) | Group temporary Restic paths by stable host and tag for retention | targeted tests passed |
+| [621](spec-621-backup-cycle-lock.md) | Release the Restic job lock before sleeping between backup cycles | targeted tests passed |
 
 ## 5. Rules
 
