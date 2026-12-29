@@ -325,7 +325,7 @@ impl WorkspaceServer {
             return Ok(response);
         }
         if let Some(response) = self
-            .handle_v2_shared(request, path, request_id, &connection)
+            .handle_v2_shared(request, path, query, request_id, &connection)
             .map_err(|error| handler_error(error, request_id))?
         {
             return Ok(response);

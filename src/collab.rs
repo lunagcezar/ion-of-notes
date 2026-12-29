@@ -361,6 +361,9 @@ pub struct CollabState {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub e2ee_attachments:
         std::collections::BTreeMap<String, crate::model::EncryptedAttachmentRecord>,
+    /// Ordered encrypted sync update log per E2EE page (spec 609).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub e2ee_sync: std::collections::BTreeMap<String, Vec<crate::model::EncryptedSyncUpdate>>,
 }
 
 /// Pending reconciliation between the roster and the auth store.
@@ -459,6 +462,7 @@ impl CollabState {
             e2ee_recovery: None,
             e2ee_pages: Default::default(),
             e2ee_attachments: Default::default(),
+            e2ee_sync: Default::default(),
         }
     }
 

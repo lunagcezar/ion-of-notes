@@ -210,6 +210,16 @@ pub const ROUTES: &[RoutePolicy] = &[
         page_scoped: false,
     },
     RoutePolicy {
+        methods: &[Method::Post],
+        path: "/api/v2/e2ee/pages/",
+        kind: MatchKind::Prefix,
+        suffix: Some("/sync"),
+        capability: Capability::UpdateContent,
+        block_limit: BlockLimit::None,
+        owner_only: false,
+        page_scoped: false,
+    },
+    RoutePolicy {
         methods: &[Method::Get],
         path: "/api/v2/e2ee/mode",
         kind: MatchKind::Exact,

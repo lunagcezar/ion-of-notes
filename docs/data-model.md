@@ -540,6 +540,14 @@ an AES-256-GCM ciphertext envelope; the client derives per-page keys with
 HKDF-SHA256 from a workspace key and stores device/page ciphertext locally via
 `EncryptedLocalStore` (spec 606).
 
+`CollabState.e2ee_sync` maps an E2EE page id to an append-only vector of
+`EncryptedSyncUpdate` entries (`seq`, `key_epoch`, `author_device_id`, opaque
+base64 payload, `previous_hash`, `entry_hash`, Ed25519 signature). Each entry
+hashes a canonical workspace/page/sequence/epoch/author/payload/previous-hash
+record and signs it with the author device; clients track trusted
+`SyncHead {workspace_id, page_id, seq, entry_hash}` locally to reject rollback
+and same-sequence equivocation (spec 609).
+
 `CollabState.e2ee_attachments` maps an attachment id to
 `{attachment_id, page_id?, encrypted, revision, updated_at, updated_by}`.
 `encrypted` is a versioned chunked AES-256-GCM package: encrypted metadata

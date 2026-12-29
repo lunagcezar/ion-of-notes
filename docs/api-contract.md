@@ -525,6 +525,16 @@ v1 routes stay stable.
   /api/v2/e2ee/attachments/{id}/chunks/{index}` returns one encrypted chunk
   (base64) and count or `404`; no filename/content type/bytes are visible to
   the server.
+- `GET /api/v2/e2ee/pages/{id}/sync?since=` returns `{entries, head}`
+  where entries are signed encrypted CRDT updates with `seq >= since` and
+  `head` is `{workspace_id, page_id, seq, entry_hash}` (or `null`). `POST`
+  accepts one `EncryptedSyncUpdate` (`seq`, `page_id`, `key_epoch`,
+  `author_device_id`, `payload`, `previous_hash`, `entry_hash`, `signature`),
+  requires an active author device of the authenticated member, verifies
+  signature/entry-hash/previous-hash/sequence and appends atomically; stale
+  sequence returns `409`, invalid entries `400`. The server sees only opaque
+  base64 payload and chain metadata; clients verify chains/heads and detect
+  rollback or equivocation locally.
 - E2EE page/attachment routes enforce the existing page share ACL: list
   projections hide unreadable pages/attachments; GET/chunk reads require read
   access and PUT/DELETE require write access (owner always has full access,
@@ -649,6 +659,7 @@ Implemented v2 routes:
 | `GET` | `/api/v2/e2ee/attachments` | read encrypted attachment records |
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/attachments/{id}` | read / update encrypted attachment package |
 | `GET` | `/api/v2/e2ee/attachments/{id}/chunks/{index}` | read one encrypted attachment chunk |
+| `GET` / `POST` | `/api/v2/e2ee/pages/{id}/sync` | read cursor / append signed encrypted CRDT update |
 | `GET` / `POST` | `/api/v2/pages` | read / insert content |
 | `GET` / `PATCH` / `DELETE` | `/api/v2/pages/{id}` | read / update content |
 | `GET` | `/api/v2/pages/{id}/versions` | read content |

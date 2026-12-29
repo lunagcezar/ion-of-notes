@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 609. Add signed encrypted CRDT sync logs with cursor resume, active-device/sequence validation, hash-chain verification, local trusted-head persistence and rollback/equivocation detection.
 - Spec 608. Add per-page OpenMLS groups with device credentials, KeyPackage/Welcome joins, commit processing, epoch-rotating revocation/application messages, and page-share ACL enforcement for E2EE pages/attachments.
 - Spec 607. Add client-encrypted chunked attachment packages with encrypted metadata, tamper/reorder checks, opaque chunk routes/revisions and private local ciphertext cache.
 - Spec 606. Add explicit E2EE workspace mode, HKDF-derived per-page AES-256-GCM content encryption, encrypted page CRUD with revision conflicts, plaintext-route gating and a private local ciphertext cache.

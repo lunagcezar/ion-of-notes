@@ -1391,3 +1391,272 @@ impl MlsDevice {
         Ok(())
     }
 }
+
+const MAX_SYNC_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
+const SYNC_HASH_BYTES: usize = 32;
+
+/// Trusted/remote head of an encrypted page sync log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncHead {
+    pub workspace_id: String,
+    pub page_id: String,
+    pub seq: u64,
+    pub entry_hash: String,
+}
+
+/// One signed encrypted CRDT update in a page's sync log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedSyncUpdate {
+    pub seq: u64,
+    pub page_id: String,
+    pub key_epoch: u64,
+    pub author_device_id: String,
+    pub payload: String,
+    pub previous_hash: String,
+    pub entry_hash: String,
+    pub signature: String,
+}
+
+/// Server response for a sync cursor query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedSyncPage {
+    pub entries: Vec<EncryptedSyncUpdate>,
+    pub head: Option<SyncHead>,
+}
+
+fn sync_canonical_bytes(
+    workspace_id: &str,
+    page_id: &str,
+    seq: u64,
+    key_epoch: u64,
+    author_device_id: &str,
+    payload: &str,
+    previous_hash: &str,
+) -> Vec<u8> {
+    format!(
+        "ion-of-notes:e2ee:sync-entry:v1\n{workspace_id}\n{page_id}\n{seq}\n{key_epoch}\n{author_device_id}\n{payload}\n{previous_hash}"
+    )
+    .into_bytes()
+}
+
+fn sha256_base64(bytes: &[u8]) -> Result<String, CryptoError> {
+    let provider = OpenMlsRustCrypto::default();
+    let digest = provider
+        .crypto()
+        .hash(openmls_traits::types::HashType::Sha2_256, bytes)
+        .map_err(|_| CryptoError::KeyDerivation)?;
+    Ok(BASE64.encode(digest))
+}
+
+fn sync_entry_hash(canonical: &[u8], signature: &str) -> Result<String, CryptoError> {
+    let mut bytes = Vec::with_capacity(canonical.len() + 1 + signature.len());
+    bytes.extend_from_slice(canonical);
+    bytes.push(0);
+    bytes.extend_from_slice(signature.as_bytes());
+    sha256_base64(&bytes)
+}
+
+/// Create and sign one sync update; `payload` is opaque base64 ciphertext.
+#[allow(clippy::too_many_arguments)]
+pub fn create_sync_update(
+    identity: &DeviceIdentity,
+    workspace_id: &str,
+    page_id: &str,
+    seq: u64,
+    key_epoch: u64,
+    payload: &str,
+    previous_hash: &str,
+) -> Result<EncryptedSyncUpdate, CryptoError> {
+    if workspace_id != identity.workspace_id {
+        return Err(CryptoError::Sync(
+            "workspace does not match the signing device".to_string(),
+        ));
+    }
+    if page_id.is_empty() || page_id.len() > MAX_DEVICE_ID_LEN || page_id.contains('\0') {
+        return Err(CryptoError::Sync("invalid sync page id".to_string()));
+    }
+    let payload_bytes = BASE64
+        .decode(payload)
+        .map_err(|_| CryptoError::Sync("sync payload is not base64".to_string()))?;
+    if payload_bytes.len() > MAX_SYNC_PAYLOAD_BYTES {
+        return Err(CryptoError::Sync(
+            "sync payload exceeds size limit".to_string(),
+        ));
+    }
+    validate_previous_hash(previous_hash)?;
+    let canonical = sync_canonical_bytes(
+        workspace_id,
+        page_id,
+        seq,
+        key_epoch,
+        &identity.device_id,
+        payload,
+        previous_hash,
+    );
+    let signature = identity.sign(&canonical)?;
+    let entry_hash = sync_entry_hash(&canonical, &signature)?;
+    Ok(EncryptedSyncUpdate {
+        seq,
+        page_id: page_id.to_string(),
+        key_epoch,
+        author_device_id: identity.device_id.clone(),
+        payload: payload.to_string(),
+        previous_hash: previous_hash.to_string(),
+        entry_hash,
+        signature,
+    })
+}
+
+fn validate_previous_hash(previous_hash: &str) -> Result<(), CryptoError> {
+    if previous_hash.is_empty() {
+        return Ok(());
+    }
+    let bytes = BASE64
+        .decode(previous_hash)
+        .map_err(|_| CryptoError::Sync("previous_hash is not base64".to_string()))?;
+    if bytes.len() != SYNC_HASH_BYTES {
+        return Err(CryptoError::Sync(
+            "previous_hash has the wrong length".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Verify one update's fields, signature, previous hash shape and entry hash.
+pub fn verify_sync_update(
+    update: &EncryptedSyncUpdate,
+    workspace_id: &str,
+    signing_key: &str,
+) -> Result<(), CryptoError> {
+    if update.page_id.is_empty()
+        || update.page_id.len() > MAX_DEVICE_ID_LEN
+        || update.page_id.contains('\0')
+    {
+        return Err(CryptoError::Sync("invalid sync page id".to_string()));
+    }
+    let payload = BASE64
+        .decode(&update.payload)
+        .map_err(|_| CryptoError::Sync("sync payload is not base64".to_string()))?;
+    if payload.len() > MAX_SYNC_PAYLOAD_BYTES {
+        return Err(CryptoError::Sync(
+            "sync payload exceeds size limit".to_string(),
+        ));
+    }
+    validate_previous_hash(&update.previous_hash)?;
+    let canonical = sync_canonical_bytes(
+        workspace_id,
+        &update.page_id,
+        update.seq,
+        update.key_epoch,
+        &update.author_device_id,
+        &update.payload,
+        &update.previous_hash,
+    );
+    DeviceIdentity::verify_signature(signing_key, &canonical, &update.signature)
+        .map_err(|_| CryptoError::Sync("invalid sync update signature".to_string()))?;
+    let expected_hash = sync_entry_hash(&canonical, &update.signature)?;
+    if expected_hash != update.entry_hash {
+        return Err(CryptoError::Sync("sync entry hash mismatch".to_string()));
+    }
+    Ok(())
+}
+
+/// Verify a contiguous update range from a cursor/trusted start head.
+pub fn verify_sync_chain(
+    updates: &[EncryptedSyncUpdate],
+    workspace_id: &str,
+    page_id: &str,
+    start: Option<&SyncHead>,
+    device_keys: &BTreeMap<String, String>,
+) -> Result<Option<SyncHead>, CryptoError> {
+    let mut next_seq = 0u64;
+    let mut previous_hash = String::new();
+    if let Some(start) = start {
+        if start.workspace_id != workspace_id || start.page_id != page_id {
+            return Err(CryptoError::Sync(
+                "trusted sync head belongs to another workspace/page".to_string(),
+            ));
+        }
+        next_seq = start
+            .seq
+            .checked_add(1)
+            .ok_or_else(|| CryptoError::Sync("sync sequence overflow".to_string()))?;
+        previous_hash = start.entry_hash.clone();
+    }
+    for update in updates {
+        if update.page_id != page_id {
+            return Err(CryptoError::Sync(format!(
+                "update page {} does not match {page_id}",
+                update.page_id
+            )));
+        }
+        if update.seq != next_seq {
+            return Err(CryptoError::Sync(format!(
+                "expected sync sequence {next_seq}, got {}",
+                update.seq
+            )));
+        }
+        if update.previous_hash != previous_hash {
+            return Err(CryptoError::Sync(format!(
+                "sync chain broken at sequence {}",
+                update.seq
+            )));
+        }
+        let signing_key = device_keys.get(&update.author_device_id).ok_or_else(|| {
+            CryptoError::Sync(format!(
+                "unknown sync author device {}",
+                update.author_device_id
+            ))
+        })?;
+        verify_sync_update(update, workspace_id, signing_key)?;
+        previous_hash = update.entry_hash.clone();
+        next_seq = next_seq
+            .checked_add(1)
+            .ok_or_else(|| CryptoError::Sync("sync sequence overflow".to_string()))?;
+    }
+    if updates.is_empty() {
+        return Ok(start.cloned());
+    }
+    Ok(Some(SyncHead {
+        workspace_id: workspace_id.to_string(),
+        page_id: page_id.to_string(),
+        seq: next_seq - 1,
+        entry_hash: previous_hash,
+    }))
+}
+
+/// Reject a presented head older than (or conflicting with) the trusted head.
+pub fn check_sync_head(trusted: &SyncHead, presented: &SyncHead) -> Result<(), CryptoError> {
+    if trusted.workspace_id != presented.workspace_id || trusted.page_id != presented.page_id {
+        return Err(CryptoError::Sync(
+            "sync heads belong to different workspace/page".to_string(),
+        ));
+    }
+    if presented.seq < trusted.seq {
+        return Err(CryptoError::Sync(format!(
+            "rollback detected: trusted seq {}, presented seq {}",
+            trusted.seq, presented.seq
+        )));
+    }
+    if presented.seq == trusted.seq && presented.entry_hash != trusted.entry_hash {
+        return Err(CryptoError::Sync(
+            "equivocation detected at the same sync sequence".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Detect two peer/local heads disagreeing at the same sequence.
+pub fn detect_equivocation(left: &SyncHead, right: &SyncHead) -> Result<(), CryptoError> {
+    if left.workspace_id != right.workspace_id || left.page_id != right.page_id {
+        return Err(CryptoError::Sync(
+            "sync heads belong to different workspace/page".to_string(),
+        ));
+    }
+    if left.seq == right.seq && left.entry_hash != right.entry_hash {
+        return Err(CryptoError::Sync(
+            "equivocation detected: peers disagree at the same sequence".to_string(),
+        ));
+    }
+    Ok(())
+}

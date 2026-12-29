@@ -50,6 +50,7 @@ pub enum CryptoError {
     SignatureInvalid,
     Hpke(String),
     Mls(String),
+    Sync(String),
 }
 
 impl fmt::Display for CryptoError {
@@ -90,6 +91,9 @@ impl fmt::Display for CryptoError {
             }
             CryptoError::Mls(message) => {
                 write!(formatter, "MLS operation failed: {message}")
+            }
+            CryptoError::Sync(message) => {
+                write!(formatter, "E2EE sync verification failed: {message}")
             }
         }
     }

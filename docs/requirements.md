@@ -663,6 +663,10 @@ capabilities) is implemented; the rest are planned.
   KeyPackage/Welcome add flows, commit processing, epoch-rotating removal and
   encrypted application messages; E2EE page/attachment/chunk endpoints enforce
   page share ACLs and hide unreadable resources (implemented in `spec-608`).
+- FR-181: E2EE page sync logs store signed hash-chained encrypted CRDT updates
+  with cursor reads and active-device/signature/sequence validation; clients
+  verify contiguous chains, persist trusted heads privately and fail closed on
+  rollback or equivocation (implemented in `spec-609`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

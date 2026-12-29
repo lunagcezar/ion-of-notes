@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::credential_store::{CredentialStore, write_private_file};
-use crate::model::{DeviceIdentity, EncryptedAttachment, EncryptedBlob};
+use crate::model::{DeviceIdentity, EncryptedAttachment, EncryptedBlob, SyncHead};
 
 const DEVICE_KEY_PREFIX: &str = "ion-e2ee-device";
 
@@ -78,9 +78,11 @@ impl EncryptedLocalStore {
         let root = root.into();
         fs::create_dir_all(root.join("pages"))?;
         fs::create_dir_all(root.join("attachments"))?;
+        fs::create_dir_all(root.join("sync"))?;
         restrict_private_directory(&root)?;
         restrict_private_directory(&root.join("pages"))?;
         restrict_private_directory(&root.join("attachments"))?;
+        restrict_private_directory(&root.join("sync"))?;
         Ok(Self { root })
     }
 
@@ -248,6 +250,65 @@ impl EncryptedLocalStore {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "local encrypted attachment belongs to another workspace",
+            ));
+        }
+        match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+impl EncryptedLocalStore {
+    fn sync_head_path(&self, page_id: &str) -> io::Result<PathBuf> {
+        validate_local_id(page_id, "sync page")?;
+        Ok(self.root.join("sync").join(format!("{page_id}.json")))
+    }
+
+    /// Persist a trusted sync head privately for rollback detection.
+    pub fn save_sync_head(&self, head: &SyncHead) -> io::Result<()> {
+        validate_local_id(&head.page_id, "sync page")?;
+        let text = serde_json::to_string(head)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        write_private_file(&self.sync_head_path(&head.page_id)?, &text)
+    }
+
+    pub fn load_sync_head(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+    ) -> io::Result<Option<SyncHead>> {
+        let path = self.sync_head_path(page_id)?;
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let head: SyncHead = serde_json::from_str(&text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if head.workspace_id != workspace_id || head.page_id != page_id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "trusted sync head belongs to another workspace/page",
+            ));
+        }
+        Ok(Some(head))
+    }
+
+    pub fn delete_sync_head(&self, workspace_id: &str, page_id: &str) -> io::Result<()> {
+        let path = self.sync_head_path(page_id)?;
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let head: SyncHead = serde_json::from_str(&text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if head.workspace_id != workspace_id || head.page_id != page_id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "trusted sync head belongs to another workspace/page",
             ));
         }
         match fs::remove_file(path) {

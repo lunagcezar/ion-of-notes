@@ -2,7 +2,7 @@
 
 use super::super::authorization::ResourceAccess;
 use super::super::error::{HandlerError, HandlerResult, body, ok};
-use super::super::response::json;
+use super::super::response::{json, query_value};
 use super::super::usecases::{
     self, UseCaseError, create_page, delete_page, get_page, invite_member, issue_invite,
     replace_workspace, set_share,
@@ -12,9 +12,10 @@ use crate::collab::MemberDraft;
 use crate::model::{
     DeviceEnrollmentInput, DeviceRecord, DeviceRevocationInput, E2eeModeInput,
     EncryptedAttachmentInput, EncryptedAttachmentRecord, EncryptedE2eePage, EncryptedE2eePageInput,
-    EncryptedRecoveryInput, EncryptedVault, EncryptedVaultInput, Page, PageDraft, Workspace,
-    WorkspaceContentMode, now_iso, recovery_record, verify_device_approval,
-    verify_device_revocation, verify_device_self_enrollment,
+    EncryptedRecoveryInput, EncryptedSyncPage, EncryptedSyncUpdate, EncryptedVault,
+    EncryptedVaultInput, Page, PageDraft, SyncHead, Workspace, WorkspaceContentMode, now_iso,
+    recovery_record, verify_device_approval, verify_device_revocation,
+    verify_device_self_enrollment, verify_sync_update,
 };
 
 impl WorkspaceServer {
@@ -23,6 +24,7 @@ impl WorkspaceServer {
         &mut self,
         request: &ApiRequest,
         path: &str,
+        query: &str,
         request_id: &str,
         connection: &Connection,
     ) -> HandlerResult<Option<ApiResponse>> {
@@ -454,6 +456,120 @@ impl WorkspaceServer {
                     .cloned()
                     .collect();
                 ok(json(200, Envelope::ok(pages)))
+            }
+            (method, _) if path.starts_with("/api/v2/e2ee/pages/") && path.ends_with("/sync") => {
+                let rest = path.trim_start_matches("/api/v2/e2ee/pages/");
+                let Some(page_id) = rest.strip_suffix("/sync") else {
+                    return Ok(None);
+                };
+                if page_id.is_empty() || page_id.contains('/') {
+                    return Ok(None);
+                }
+                require_e2ee_workspace(self)?;
+                match method {
+                    Method::Get => {
+                        if !self.can_read_page(connection, page_id) {
+                            return Err(HandlerError::restricted(
+                                "read access to this encrypted page sync log is not allowed",
+                                page_id,
+                                "read",
+                            ));
+                        }
+                        let since_value = query_value(query, "since");
+                        let since = if since_value.is_empty() {
+                            0
+                        } else {
+                            since_value.parse::<u64>().map_err(|_| {
+                                HandlerError::validation("since must be a non-negative integer")
+                            })?
+                        };
+                        let all = self
+                            .collab
+                            .e2ee_sync
+                            .get(page_id)
+                            .cloned()
+                            .unwrap_or_default();
+                        let head = all.last().map(|entry| SyncHead {
+                            workspace_id: self.workspace.settings.id.clone(),
+                            page_id: page_id.to_string(),
+                            seq: entry.seq,
+                            entry_hash: entry.entry_hash.clone(),
+                        });
+                        let entries = all.into_iter().filter(|entry| entry.seq >= since).collect();
+                        ok(json(200, Envelope::ok(EncryptedSyncPage { entries, head })))
+                    }
+                    Method::Post => {
+                        if !self.can_write_page(connection, page_id) {
+                            return Err(HandlerError::restricted(
+                                "write access to this encrypted page sync log is not allowed",
+                                page_id,
+                                "write",
+                            ));
+                        }
+                        let update: EncryptedSyncUpdate = body(request)?;
+                        if update.page_id != page_id {
+                            return Err(HandlerError::validation(
+                                "sync update page_id does not match the route",
+                            ));
+                        }
+                        let workspace_id = self.workspace.settings.id.clone();
+                        let device = self
+                            .collab
+                            .e2ee_devices
+                            .iter()
+                            .find(|device| {
+                                device.workspace_id == workspace_id
+                                    && device.device_id == update.author_device_id
+                                    && device.member_id == connection.member_id
+                                    && device.revoked_at.is_none()
+                            })
+                            .cloned()
+                            .ok_or_else(|| {
+                                HandlerError::validation(
+                                    "author device is not active for this member",
+                                )
+                            })?;
+                        let existing = self
+                            .collab
+                            .e2ee_sync
+                            .get(page_id)
+                            .cloned()
+                            .unwrap_or_default();
+                        let expected_seq = existing.len() as u64;
+                        if update.seq != expected_seq {
+                            return Err(HandlerError::new(
+                                409,
+                                crate::server::contract::CODE_CONFLICT,
+                                format!(
+                                    "expected sync sequence {expected_seq}, got {}",
+                                    update.seq
+                                ),
+                            ));
+                        }
+                        let expected_previous = existing
+                            .last()
+                            .map(|entry| entry.entry_hash.clone())
+                            .unwrap_or_default();
+                        if update.previous_hash != expected_previous {
+                            return Err(HandlerError::validation(
+                                "sync previous_hash does not match the current chain head",
+                            ));
+                        }
+                        verify_sync_update(&update, &workspace_id, &device.signing_key)
+                            .map_err(|error| HandlerError::validation(error.to_string()))?;
+                        let mut candidate = self.collab.clone();
+                        candidate
+                            .e2ee_sync
+                            .entry(page_id.to_string())
+                            .or_default()
+                            .push(update.clone());
+                        let event = self.access_changed_event("encrypted sync update appended");
+                        self.commit_collab_candidate(candidate, event)
+                            .map_err(|error| HandlerError::internal(error.to_string()))?;
+                        ok(json(201, Envelope::ok(update)))
+                    }
+                    _ => Ok(None),
+                }
             }
             (method, _) if path.starts_with("/api/v2/e2ee/pages/") => {
                 let page_id = path.trim_start_matches("/api/v2/e2ee/pages/");

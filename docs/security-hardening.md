@@ -104,6 +104,19 @@ deleted first. This is the storage/sync boundary for later ML S group key
 distribution, attachments and encrypted CRDT (specs 607-609); metadata and
 traffic patterns remain visible to the server.
 
+### Encrypted CRDT sync integrity (spec 609)
+
+E2EE sync logs store only base64 ciphertext payloads and signed chain metadata.
+Each update canonicalizes workspace/page/seq/key epoch/author/payload/previous
+hash, signs it with the author device's Ed25519 key, and commits an entry hash
+chained to the previous entry. The server validates the active device,
+signature, hash and monotonic sequence before appending; clients still verify
+the full chain locally because a malicious server can withhold or rewrite
+history. Trusted heads are stored privately in the local ciphertext cache;
+rollback (lower sequence), broken links and peer equivocation at the same
+sequence fail closed. Withholding is detected when a peer/checkpoint head
+advances beyond the local head without a verifiable contiguous chain.
+
 ### E2EE groups, sharing and key rotation (spec 608)
 
 Each page uses an OpenMLS group (MLS 1.0, ciphertext-only wire policy, ratchet
