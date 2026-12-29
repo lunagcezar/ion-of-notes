@@ -151,8 +151,8 @@ and command/render architecture:
   Pending verification codes live in the local credential store only while the
   challenge is open and are removed after confirmation.
 - **Visual sharing:** the share popover shows an End-to-end encryption section
-  with lock status, trusted-device count and a "Manage encryption" action. Desktop encrypted page sharing is unavailable until group
-  changes and page authorization are coordinated. The desktop makes no
+  with lock status, trusted-device count and a "Manage encryption" action.
+  Desktop page sharing uses per-page MLS snapshot groups; the desktop makes no
   automatic rotation guarantee.
 
 The browser client still shows the reduced-trust notice; this UI is the
@@ -166,13 +166,16 @@ automatically after typing pauses. **Save encrypted page** sends the current
 draft immediately. **Refresh encrypted pages** fetches current saved pages
 when there is no pending edit.
 
-The editor decrypts existing page snapshots in memory. Each save uses the
-existing workspace-derived page key and expected page revision. The conventional
-workspace and its catalog never receive these drafts. A revision conflict
-shows the failure and leaves the draft in the editor for the user to recover.
-The lock action requires a pending draft to finish saving first. Confirmed
-device revocation drops the editor projection. Remote save acknowledgments participate in close
-and workspace-change handling.
+The editor decrypts existing page snapshots in memory. Private pages use the
+workspace-derived page key; shared pages use the page group's MLS exporter key.
+Each save uses the expected page revision. The conventional workspace and its
+catalog never receive these drafts. A revision conflict preserves the draft
+and offers compare, save-as-new-page and confirmed reload of the remote
+version. Sharing requires a saved, conflict-free revision. The lock action
+requires a pending draft to finish saving first. Confirmed device revocation
+drops the editor projection. Remote save acknowledgments participate in close
+and workspace-change handling. Scheduled refresh uses the incremental catalog
+delta (spec 0660) and falls back to full refresh for recovery (spec 0663).
 
 This editor covers titles and text blocks. Complex rich text and other block
 types retain their stored content. See
@@ -182,7 +185,10 @@ types retain their stored content. See
 
 The recipient opens the encrypted workspace and uses **Enable shared encrypted
 pages**. This publishes a package for an enrolled, trusted device. A recipient
-can receive pages without the legacy workspace key.
+can receive pages without the legacy workspace key. Removed devices rejoin on
+the same device through a fresh KeyPackage/Welcome (spec 0645); devices whose
+offline history was pruned are recovered atomically by a full-access device
+(spec 0661).
 
 Open a saved page, select **Share**, choose a workspace member and apply **Can
 view**, **Can edit** or **Full access**. Full access permits group administration.
@@ -218,17 +224,39 @@ editing and real-time co-editing are outside its scope. See
 
 Local implementation evidence includes:
 
-- identity signatures, TL S KeyPackages, HPKE sealing/opening, recovery
-  bundles, per-page/attachment encryption and MLS group add/join/remove/message
-  tests;
+- identity signatures, TLS KeyPackages, HPKE sealing/opening, recovery bundles,
+  page-snapshot encryption/decryption and MLS group add/join/remove/message
+  tests in `tests/e2ee_identity.rs`, `tests/e2ee_security.rs`,
+  `tests/e2ee_workspace.rs` and `tests/e2ee_sharing.rs`;
 - encrypted backup and restore: a complete SQLite/uploads bundle contains no
-  plaintext title, attachment filename, attachment bytes, workspace key or
-  recovery key; after restore the recovery envelope recovers the workspace key
-  and decrypts page/attachment ciphertext and verifies the restored sync chain;
-- tamper, wrong-key, wrong-AAD, replay/gap, rollback and equivocation checks
-  across page/attachment/MLS/sync/recovery envelopes;
+  plaintext title, workspace key or recovery key; after restore the recovery
+  envelope recovers the workspace key and decrypts page snapshots
+  (`tests/e2ee_security.rs`);
+- tamper, wrong-key, wrong-AAD, replay/gap, rollback/equivocation, MLS
+  readmission, save replay, history retention and incremental catalog tests
+  across page/MLS/recovery envelopes (specs 0644–0662);
 - local ciphertext caches and status/metrics files use private permissions and
   never store keys/plaintext; webhook payloads are redacted in E2EE mode.
+
+### Feature status matrix (spec 0663)
+
+| Feature | Status |
+| --- | --- |
+| Title editing | Implemented |
+| Plain text block editing | Implemented |
+| Snapshot sharing via MLS | Experimental |
+| Removed-device readmission | Fixed |
+| Simultaneous encrypted editing | Pending |
+| MLS-integrated encrypted attachments | Pending |
+| Recovery after all devices lost | Declared loss unless another device has MLS state |
+| Production E2EE | Blocked |
+
+The R19 specs 0644–0662 added draft-preserving refresh, readmission, per-page
+isolation, save replay reconciliation, conflict resolution, confirmed-revision
+sharing, revocation impact, explicit recovery policy, legacy retirement,
+crate boundaries, incremental encrypted sync, bounded MLS history and the
+catalog/device/history benchmark. Independent cryptographic review and
+operational recovery drills (spec 0611/0636) remain external release gates.
 
 **Release gate checklist (required before any production-ready claim):**
 

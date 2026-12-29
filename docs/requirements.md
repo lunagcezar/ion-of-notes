@@ -1360,3 +1360,6 @@ versions from the same read transaction.
 
 
 - Spec 662 (R19 benchmarks). Add an opt-in E2EE catalog/device/history benchmark with recorded measurements and correctness assertions.
+
+
+- Spec 663 (R19-11). Consolidate E2EE status matrix, editor/sharing docs and recovery evidence; production E2EE remains blocked on independent review and drills.

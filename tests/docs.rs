@@ -1086,6 +1086,39 @@ fn specification_status_and_readiness_documents_are_consistent() {
 }
 
 #[test]
+fn e2ee_status_matrix_is_current_and_non_contradictory() {
+    let e2ee = fs::read_to_string(root().join("docs/security/e2ee.md"))
+        .expect("docs/security/e2ee.md exists");
+    assert!(
+        !e2ee.contains("Desktop encrypted page sharing is unavailable"),
+        "the retired availability contradiction must stay fixed"
+    );
+    assert_eq!(
+        e2ee.matches("and workspace-change handling.").count(),
+        1,
+        "duplicated editor sentence must stay removed"
+    );
+    for row in [
+        "| Title editing | Implemented |",
+        "| Plain text block editing | Implemented |",
+        "| Snapshot sharing via MLS | Experimental |",
+        "| Removed-device readmission | Fixed |",
+        "| Simultaneous encrypted editing | Pending |",
+        "| MLS-integrated encrypted attachments | Pending |",
+        "| Recovery after all devices lost | Declared loss unless another device has MLS state |",
+        "| Production E2EE | Blocked |",
+    ] {
+        assert!(e2ee.contains(row), "missing E2EE status row: {row}");
+    }
+    for evidence in ["spec 0645", "spec 0660", "spec 0661", "spec 0663"] {
+        assert!(
+            e2ee.contains(evidence),
+            "missing consolidated evidence {evidence}"
+        );
+    }
+}
+
+#[test]
 fn e2ee_threat_model_and_protocol_decision_are_documented() {
     let e2ee = fs::read_to_string(root().join("docs/security/e2ee.md"))
         .expect("docs/security/e2ee.md exists");

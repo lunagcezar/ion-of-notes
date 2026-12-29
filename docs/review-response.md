@@ -666,3 +666,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19-08 full encrypted catalog refresh every 6s | [0660](../spec/spec-0660-incremental-encrypted-sync.md) | Fixed | Delta cursor endpoint; headless test verifies zero full page/MLS lists on unchanged scheduled polls and delta-only private updates |
 | R19-09 unbounded MLS history and consumed-package scan | [0661](../spec/spec-0661-mls-history-retention.md) | Fixed | 64-transition retention, history floor, consumed-reference index and atomic stale-device recovery tested after 66 rotations |
 | R19 benchmark gap for large E2EE catalogs/devices/history | [0662](../spec/spec-0662-e2ee-benchmark.md) | Measured | Opt-in `tests/e2ee_perf.rs` with recorded debug measurements |
+| R19-11 contradictory E2EE docs and release evidence | [0663](../spec/spec-0663-consolidate-docs-recovery.md) | Fixed | Single feature-status matrix, corrected editor/sharing text and docs regression test |
