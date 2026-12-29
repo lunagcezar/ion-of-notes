@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 620. Group temporary Restic paths by stable host and tag for retention.
 - Spec 619. Build the server runtime by default and pin container targets.
 - Spec 618. Keep encrypted collaboration records separate across local catalog transitions.
 - Spec 617. Reject conventional editor writes in encrypted workspaces.

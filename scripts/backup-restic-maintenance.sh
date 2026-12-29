@@ -84,6 +84,7 @@ fi
 "${RESTIC_ARGS[@]}" check --read-data-subset="$CHECK_SUBSET"
 FORGET_ARGS=(
     forget
+    --group-by host,tags
     --tag "$TAG"
     --keep-last "$KEEP_LAST"
     --keep-daily "$DAILY"

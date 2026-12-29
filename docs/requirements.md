@@ -1239,3 +1239,5 @@ versions from the same read transaction.
 - Spec 618 (R18-02). Keep encrypted collaboration records separate across local catalog transitions.
 
 - Spec 619 (R18-03). Build the server runtime by default and pin container targets.
+
+- Spec 620 (R18-04). Group temporary Restic paths by stable host and tag for retention.

@@ -589,3 +589,5 @@ items keep their residual limitations visible.
 - R18-02 — [Spec 618](../spec/spec-618-catalog-encryption.md). Keep encrypted collaboration records separate across local catalog transitions. See verification limits in the spec.
 
 - R18-03 — [Spec 619](../spec/spec-619-default-server-image.md). Build the server runtime by default and pin container targets. See verification limits in the spec.
+
+- R18-04 — [Spec 620](../spec/spec-620-stable-retention.md). Group temporary Restic paths by stable host and tag for retention. See verification limits in the spec.

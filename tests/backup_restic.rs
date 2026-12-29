@@ -467,6 +467,7 @@ if [ -n "${FAKE_RESTIC_FAIL:-}" ]; then exit "$FAKE_RESTIC_FAIL"; fi
     assert!(args.contains("check"), "{args}");
     assert!(args.contains("--read-data-subset=10%"), "{args}");
     assert!(args.contains("forget"), "{args}");
+    assert!(args.contains("--group-by\nhost,tags"), "{args}");
     assert!(args.contains("--tag\nion-of-notes"), "{args}");
     for flag in [
         "--keep-last",
