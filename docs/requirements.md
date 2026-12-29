@@ -1354,3 +1354,6 @@ versions from the same read transaction.
 
 
 - Spec 660 (R19-08). Encrypted editor scheduled refresh uses a cursor-based catalog delta, avoiding full page/MLS listing and decryption when unchanged while preserving full recovery refresh on resets.
+
+
+- Spec 661 (R19-09). Bound retained MLS history, index consumed KeyPackage references and support explicit stale-device recovery with a fresh Welcome.

@@ -263,6 +263,95 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
         )
     }
 
+    /// Explicitly readmit a stale device by removing its old leaf and adding a
+    /// fresh KeyPackage in one atomic MLS advance (spec 0661).
+    pub fn recover_device(
+        &mut self,
+        page_id: &str,
+        device_id: &str,
+    ) -> SessionResult<MlsSharedPage> {
+        let mut device = self.load_device()?;
+        let directory = self.client.list_e2ee_devices_v2()?;
+        let packages = self.client.list_mls_packages_v2()?;
+        let shared = self
+            .client
+            .list_mls_pages_v2()?
+            .into_iter()
+            .find(|shared| shared.page.page_id == page_id)
+            .ok_or("MLS page not found")?;
+        let revision = shared.page.revision;
+        synchronize(&mut device, self.workspace, &shared, &directory)?;
+        if shared.group.grants.get(self.member) != Some(&Access::Full)
+            || !shared.group.devices.contains(&device.identity().device_id)
+        {
+            return Err("a full-access group device must recover stale devices".into());
+        }
+        if device_id == device.identity().device_id {
+            return Err("another full-access device must recover this device".into());
+        }
+        if !shared.group.devices.contains(device_id) {
+            return Err("device is not a member of this MLS group".into());
+        }
+        let record = directory
+            .iter()
+            .find(|record| {
+                record.device_id == device_id
+                    && record.workspace_id == self.workspace
+                    && record.is_trusted()
+                    && shared.group.grants.contains_key(&record.member_id)
+            })
+            .ok_or("recovery target is not an active shared page member")?;
+        let package = packages
+            .iter()
+            .find(|package| package.device_id == device_id)
+            .ok_or("the stale device must publish a fresh KeyPackage before recovery")?;
+        let reference = validate_mls_key_package(record, &package.package)?;
+        if reference != package.reference {
+            return Err("MLS package reference changed".into());
+        }
+        let page = device.open_group_page(&shared.page)?;
+        let remove = device.remove_member_from_page(
+            self.workspace,
+            page_id,
+            &record.member_id,
+            device_id,
+        )?;
+        let add = device.add_device_to_page(self.workspace, page_id, &package.package)?;
+        let blob = device.seal_group_page(&page, next_revision(revision)?)?;
+        let request = MlsRequest::sign(
+            device.identity(),
+            MlsAction::Advance {
+                page_id: page_id.to_owned(),
+                expected_revision: revision,
+                expected_epoch: Some(shared.group.epoch),
+                grants: shared.group.grants.clone(),
+                changes: vec![
+                    MlsChange::Remove {
+                        device_id: device_id.to_owned(),
+                        commit: remove,
+                    },
+                    MlsChange::Add {
+                        device_id: device_id.to_owned(),
+                        package_reference: reference,
+                        commit: add.commit,
+                        welcome: add.welcome,
+                    },
+                ],
+                blob,
+            },
+        )?;
+        let pending = PendingTransition {
+            request,
+            checkpoint: device.seal_checkpoint()?,
+        };
+        self.store.set_private_blob(
+            &self.pending_key(device.identity()),
+            &serde_json::to_string(&pending)?,
+        )?;
+        self.finish_pending(self.identity()?, pending)
+            .map(|(_, shared)| shared)
+    }
+
     pub fn set_permission(
         &mut self,
         page: &Page,

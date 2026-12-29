@@ -153,6 +153,22 @@ pub struct MlsGroupState {
     pub transitions: Vec<MlsTransition>,
     #[serde(default)]
     pub save_receipts: Vec<MlsSaveReceipt>,
+    /// Epoch before which commit history was pruned; stale devices need readmission.
+    #[serde(default)]
+    pub history_floor: u64,
+}
+
+impl MlsGroupState {
+    /// Keep the newest `max` transitions and raise the history floor for dropped commits.
+    pub fn compact_transitions(&mut self, max: usize) {
+        while self.transitions.len() > max {
+            let dropped = self.transitions.remove(0);
+            let end = dropped
+                .start_epoch
+                .saturating_add(dropped.changes.len() as u64);
+            self.history_floor = self.history_floor.max(end);
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

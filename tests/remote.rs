@@ -3155,6 +3155,7 @@ async fn device_revocation_shows_impact_and_allows_emergency_confirmation() {
             devices: BTreeSet::from(["owner-group".into()]),
             transitions: Vec::new(),
             save_receipts: Vec::new(),
+            history_floor: 0,
         },
     );
     let workspace = server.workspace.clone();

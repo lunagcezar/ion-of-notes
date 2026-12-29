@@ -45,11 +45,22 @@ pub(super) fn synchronize(
                 _ => None,
             })
             .next_back();
-        if let Some((epoch, welcome)) = latest_welcome {
+        let joined = if let Some((epoch, welcome)) = latest_welcome {
             device.join_page_group(workspace, page, &welcome)?;
             if device.page_epoch(page)? != epoch.saturating_add(1) {
                 return Err("MLS Welcome epoch does not match delivery".into());
             }
+            true
+        } else {
+            false
+        };
+        if !joined && original.is_none_or(|local| local < shared.group.history_floor) {
+            return Err(
+                "MLS delivery history was pruned; this device needs explicit readmission".into(),
+            );
+        }
+        if !joined && original.is_none() && shared.group.history_floor > 0 {
+            return Err("MLS delivery history was pruned; this device needs enrollment".into());
         }
         for (epoch, change) in steps {
             let local_epoch = device.page_epoch(page)?;

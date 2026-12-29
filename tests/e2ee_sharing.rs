@@ -344,6 +344,109 @@ fn e2ee_page_and_attachment_access_follow_page_shares_and_revocation() {
 }
 
 #[test]
+fn mls_history_retention_marks_stale_device_for_recovery_and_readmits_it() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+    use ion_of_notes::e2ee::sharing::{EncryptedPageState, PermissionChange, SharingSession};
+    use ion_of_notes::e2ee::{initialize_e2ee_workspace, load_active_device_identity};
+
+    const WORKSPACE: &str = "ws-sharing";
+    const PAGE: &str = "p-home";
+    let mut server = sharing_server();
+    server.configure_rate_limits(10_000, 10_000, std::time::Duration::from_secs(60));
+    let owner = login(&mut server, "owner@workspace.local");
+    let editor = login(&mut server, "editor@workspace.local");
+    let owner_store = MemoryCredentialStore::default();
+    let editor_store = MemoryCredentialStore::default();
+    let mut client = Client::with_token(server, owner.clone());
+    let setup = initialize_e2ee_workspace(&mut client, WORKSPACE, "m-owner", &owner_store).unwrap();
+    let page = Workspace::seed("Retention").page(PAGE).unwrap().clone();
+    let key = derive_page_key(&setup.content_key, WORKSPACE, PAGE).unwrap();
+    client
+        .put_e2ee_page_v2(
+            PAGE,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &key, WORKSPACE).unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+        .enable()
+        .unwrap();
+    let mut client = Client::with_token(client.into_inner(), editor.clone());
+    SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
+        .enable()
+        .unwrap();
+    let recipient_device = load_active_device_identity(&editor_store, WORKSPACE, "m-editor")
+        .unwrap()
+        .unwrap()
+        .device_id;
+    let mut client = Client::with_token(client.into_inner(), owner.clone());
+    let mut manager = SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner");
+    let mut revision = manager
+        .set_permission(
+            &page,
+            1,
+            PermissionChange::Set {
+                member_id: "m-editor".into(),
+                access: Access::Edit,
+            },
+        )
+        .unwrap()
+        .page
+        .revision;
+    for _ in 0..66 {
+        let rotated = manager
+            .set_permission(&page, revision, PermissionChange::Reconcile)
+            .expect("rotate page history");
+        revision = rotated.page.revision;
+    }
+    drop(manager);
+    let shared = client.list_mls_pages_v2().unwrap();
+    assert_eq!(shared[0].group.transitions.len(), 64);
+    assert!(shared[0].group.history_floor > 1);
+
+    let mut client = Client::with_token(client.into_inner(), editor.clone());
+    let catalog = SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
+        .refresh()
+        .expect("stale page is isolated");
+    assert!(catalog.pages.is_empty());
+    assert_eq!(catalog.issues.len(), 1);
+    assert_eq!(
+        catalog.issues[0].state,
+        EncryptedPageState::RecoveryRequired
+    );
+    assert!(
+        catalog.issues[0].message.contains("history was pruned")
+            || catalog.issues[0].message.contains("discontinuous")
+            || catalog.issues[0].message.contains("stale or incomplete"),
+        "unexpected issue: {}",
+        catalog.issues[0].message
+    );
+
+    let mut client = Client::with_token(client.into_inner(), owner.clone());
+    let recovered = SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+        .recover_device(PAGE, &recipient_device)
+        .expect("explicit device recovery");
+    assert!(recovered.group.devices.contains(&recipient_device));
+
+    let mut client = Client::with_token(client.into_inner(), editor);
+    let mut reader = SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor");
+    let catalog = reader.refresh().expect("readmitted device catches up");
+    assert!(catalog.issues.is_empty());
+    assert_eq!(catalog.pages.len(), 1);
+    assert_eq!(catalog.pages[0].page, page);
+    assert_eq!(catalog.pages[0].shared.group.epoch, recovered.group.epoch);
+    let mut edited = catalog.pages[0].page.clone();
+    edited.title = "Edited after history recovery".into();
+    let saved = reader
+        .save(&edited, recovered.page.revision, recovered.group.epoch)
+        .expect("save after recovery");
+    assert_eq!(saved.page.revision, recovered.page.revision + 1);
+}
+
+#[test]
 fn encrypted_catalog_delta_tracks_page_changes_removals_and_directory_reset() {
     use ion_of_notes::e2ee::catalog::EncryptedCatalogDelta;
 
@@ -1355,6 +1458,7 @@ fn device_revocation_impact_reports_losing_administrators_without_blocking_revoc
             .collect::<BTreeSet<_>>(),
         transitions: Vec::new(),
         save_receipts: Vec::new(),
+        history_floor: 0,
     };
     server.collab.mls_pages.insert(
         "p-losing".into(),

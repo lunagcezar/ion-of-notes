@@ -286,6 +286,8 @@ struct CatalogEncryption {
     mls_pages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsGroupState>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     mls_packages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsPackage>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    consumed_mls_packages: std::collections::BTreeSet<String>,
     #[serde(default)]
     encrypted_catalog_seq: u64,
     #[serde(default, skip_serializing_if = "std::collections::VecDeque::is_empty")]
@@ -355,6 +357,9 @@ pub struct CollabState {
     pub mls_pages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsGroupState>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub mls_packages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsPackage>,
+    /// Consumed KeyPackage references indexed beyond retained history (spec 0661).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub consumed_mls_packages: std::collections::BTreeSet<String>,
     /// Monotonic cursor for encrypted catalog changes (spec 0660).
     #[serde(default)]
     pub encrypted_catalog_seq: u64,
@@ -519,6 +524,10 @@ impl CollabState {
         std::mem::swap(&mut records.mls_pages, &mut self.mls_pages);
         std::mem::swap(&mut records.mls_packages, &mut self.mls_packages);
         std::mem::swap(
+            &mut records.consumed_mls_packages,
+            &mut self.consumed_mls_packages,
+        );
+        std::mem::swap(
             &mut records.encrypted_catalog_seq,
             &mut self.encrypted_catalog_seq,
         );
@@ -577,6 +586,7 @@ impl CollabState {
             e2ee_pages: Default::default(),
             mls_pages: Default::default(),
             mls_packages: Default::default(),
+            consumed_mls_packages: Default::default(),
             encrypted_catalog_seq: 0,
             encrypted_catalog_changes: Default::default(),
         }

@@ -18,6 +18,7 @@ use crate::model::{
 
 const MAX_TRANSITION_CHANGES: usize = 64;
 const MAX_SAVE_RECEIPTS: usize = 64;
+const MAX_RETAINED_TRANSITIONS: usize = 64;
 
 impl WorkspaceServer {
     pub(super) fn handle_mls_request(
@@ -113,6 +114,7 @@ impl WorkspaceServer {
                     devices: BTreeSet::from([request.device_id.clone()]),
                     transitions: Vec::new(),
                     save_receipts: Vec::new(),
+                    history_floor: 0,
                 });
                 let start_epoch = group.epoch;
                 apply_changes(
@@ -139,6 +141,7 @@ impl WorkspaceServer {
                     start_epoch,
                     changes: changes.clone(),
                 });
+                group.compact_transitions(MAX_RETAINED_TRANSITIONS);
                 candidate.mls_pages.insert(page_id.clone(), group);
                 Some(page_id)
             }
@@ -295,10 +298,15 @@ fn publish_package(
         .ok_or_else(|| restricted("trusted device", device))?;
     let reference = validate_mls_key_package(record, package)
         .map_err(|_| HandlerError::validation("invalid enrolled MLS KeyPackage"))?;
-    if state.mls_pages.values().flat_map(|group| &group.transitions)
-        .flat_map(|transition| &transition.changes).any(|change| {
-            matches!(change, MlsChange::Add { package_reference, .. } if *package_reference == reference)
-        })
+    if state.consumed_mls_packages.contains(&reference)
+        || state
+            .mls_pages
+            .values()
+            .flat_map(|group| &group.transitions)
+            .flat_map(|transition| &transition.changes)
+            .any(|change| {
+                matches!(change, MlsChange::Add { package_reference, .. } if *package_reference == reference)
+            })
     {
         return Err(conflict("MLS KeyPackage was already consumed"));
     }
@@ -350,6 +358,9 @@ fn apply_changes(
                 if !group.devices.insert(device_id.clone()) {
                     return Err(conflict("device already belongs to this MLS group"));
                 }
+                state
+                    .consumed_mls_packages
+                    .insert(package_reference.clone());
             }
             MlsChange::Remove { device_id, .. } => {
                 if device_id == actor || !group.devices.remove(device_id) {
