@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 627. Publish verified media before database restore with a resumable marker.
 - Spec 626. Initialize disposable Restic repositories and prepare container lock volumes.
 - Spec 625. Reconcile local verification codes when challenges are replaced or retired.
 - Spec 624. Migrate only eligible legacy first-device records on snapshot load.

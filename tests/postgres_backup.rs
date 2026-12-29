@@ -175,6 +175,24 @@ fn postgres_backup_and_restore_roundtrip_with_shared_content_and_verified_manife
 
     let restored_content = root.join("restored-content");
     let restore_log = root.join("restore.log");
+    let interrupted = Command::new("bash")
+        .arg(script("restore-postgres.sh"))
+        .arg(&bundle)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env(
+            "ION_OF_NOTES_POSTGRES_URL",
+            "postgres://user:super-secret@db/ion",
+        )
+        .env("ION_OF_NOTES_SHARED_CONTENT_DIR", &restored_content)
+        .env("ION_OF_NOTES_PG_RESTORE_BIN", bin.join("pg_restore"))
+        .env("FAKE_PG_LOG", &restore_log)
+        .env("FAKE_PG_RESTORE_FAIL", "71")
+        .output()
+        .unwrap();
+    assert_eq!(interrupted.status.code(), Some(71));
+    let marker = root.join("restored-content.restore-pending");
+    assert!(marker.exists());
+    assert!(restored_content.join("workspace-1/upload-1").exists());
     let output = Command::new("bash")
         .arg(script("restore-postgres.sh"))
         .arg(&bundle)
@@ -198,6 +216,7 @@ fn postgres_backup_and_restore_roundtrip_with_shared_content_and_verified_manife
         fs::read(restored_content.join("workspace-1/upload-1")).unwrap(),
         b"SHARED-MEDIA-BYTES"
     );
+    assert!(!marker.exists());
     let restore_log = fs::read_to_string(&restore_log).unwrap();
     for required in [
         "--exit-on-error",

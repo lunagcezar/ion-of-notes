@@ -510,3 +510,15 @@ chosen base-backup timestamp/transaction; alternatively keep media in
 `cluster_content_objects` so PITR covers media as well. The logical
 `pg_dump` bundle remains the simple self-hosted path and is verified by
 `tests/postgres_backup.rs` and the multi-node rehearsal.
+
+### Interrupted filesystem restores (spec 627)
+
+Keep all nodes offline. On Linux the restore locks the destination, writes a
+sibling `.restore-pending` manifest fingerprint and publishes verified media
+before the PostgreSQL transaction. A failed transaction leaves the marker.
+Retry the same bundle against a fresh empty database. The script checks the
+existing tree against a fresh extraction with diff before reuse. If the
+transaction outcome is unknown, preserve that database and use another empty
+one. Never attach nodes while the marker exists. After success check the
+expected workspace revision and media references before cutover. No distributed
+transaction spans the database and filesystem.

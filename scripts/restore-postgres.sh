@@ -90,27 +90,43 @@ if [ "$CONTENT_INCLUDED" = true ]; then
         printf '%s\n' "restore-postgres: ION_OF_NOTES_SHARED_CONTENT_DIR is required for this bundle" >&2
         exit 2
     fi
-    if [ -e "$CONTENT_DEST" ]; then
-        if [ ! -d "$CONTENT_DEST" ] || [ -n "$(ls -A "$CONTENT_DEST")" ]; then
-            printf '%s\n' "restore-postgres: shared content destination must be fresh or empty" >&2
-            exit 1
-        fi
-    fi
+    CONTENT_DEST="${CONTENT_DEST%/}"
     PARENT="$(dirname "$CONTENT_DEST")"
     mkdir -p "$PARENT"
+    MARKER="$CONTENT_DEST.restore-pending"
+    exec 9>"$CONTENT_DEST.restore-lock"
+    flock -n 9 || exit 75
+    FINGERPRINT="$(sha_file "$MANIFEST")"
+    if [ -e "$MARKER" ]; then
+        if [ "$(cat "$MARKER")" != "$FINGERPRINT" ]; then
+            echo "restore-postgres: pending restore belongs to another bundle" >&2
+            exit 1
+        fi
+    elif [ -e "$CONTENT_DEST" ] && { [ ! -d "$CONTENT_DEST" ] || [ -n "$(ls -A "$CONTENT_DEST")" ]; }; then
+        echo "restore-postgres: shared content destination must be fresh or empty" >&2
+        exit 1
+    fi
     STAGED_CONTENT="$(mktemp -d "${PARENT%/}/.postgres-content.XXXXXX")"
     chmod 700 "$STAGED_CONTENT" 2>/dev/null || true
     tar -xzf "$BUNDLE/$CONTENT_NAME" -C "$STAGED_CONTENT"
+    if [ ! -e "$MARKER" ]; then
+        printf '%s\n' "$FINGERPRINT" >"$MARKER"
+    fi
+    if [ -d "$CONTENT_DEST" ] && [ -n "$(ls -A "$CONTENT_DEST")" ]; then
+        diff -qr "$STAGED_CONTENT" "$CONTENT_DEST"
+    else
+        if [ -d "$CONTENT_DEST" ]; then rmdir "$CONTENT_DEST"; fi
+        mv -T "$STAGED_CONTENT" "$CONTENT_DEST"
+        STAGED_CONTENT=""
+    fi
+    sync -f "$PARENT"
 fi
 
 "$PG_RESTORE_BIN" --exit-on-error --single-transaction --no-owner --no-privileges \
     --dbname "$SAFE_URL" "$BUNDLE/$DB_NAME"
 
 if [ "$CONTENT_INCLUDED" = true ]; then
-    if [ -d "$CONTENT_DEST" ]; then
-        rmdir "$CONTENT_DEST"
-    fi
-    mv "$STAGED_CONTENT" "$CONTENT_DEST"
-    STAGED_CONTENT=""
+    rm -- "$MARKER"
+    sync -f "$PARENT"
 fi
 printf 'postgres backup restored: %s\n' "$BUNDLE"
