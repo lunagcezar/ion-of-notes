@@ -104,6 +104,16 @@ deleted first. This is the storage/sync boundary for later ML S group key
 distribution, attachments and encrypted CRDT (specs 607-609); metadata and
 traffic patterns remain visible to the server.
 
+### E2EE local search, history, export, AI and webhooks (spec 610)
+
+E2EE search decrypts page records locally and uses the in-memory ranked search;
+export decrypts into an in-memory workspace and reuses the Markdown/CSV export
+tree; history versions are encrypted blobs stored privately in the local cache.
+Local Ollama/AI is allowed in both modes, while server AI requires conventional
+mode or explicit plaintext disclosure. Webhook event data is forced to `{}` in
+E2EE mode, and encrypted page updates emit only metadata events. The web UI
+keeps its reduced-trust notice (spec 604).
+
 ### Encrypted CRDT sync integrity (spec 609)
 
 E2EE sync logs store only base64 ciphertext payloads and signed chain metadata.

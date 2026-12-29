@@ -540,6 +540,11 @@ an AES-256-GCM ciphertext envelope; the client derives per-page keys with
 HKDF-SHA256 from a workspace key and stores device/page ciphertext locally via
 `EncryptedLocalStore` (spec 606).
 
+`EncryptedLocalStore` also stores encrypted history versions per page and
+trusted sync heads privately; E2EE search/export helpers decrypt page records
+only in memory on the client. Server-side webhook data is empty JSON in E2EE
+mode (specs 609-610).
+
 `CollabState.e2ee_sync` maps an E2EE page id to an append-only vector of
 `EncryptedSyncUpdate` entries (`seq`, `key_epoch`, `author_device_id`, opaque
 base64 payload, `previous_hash`, `entry_hash`, Ed25519 signature). Each entry

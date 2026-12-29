@@ -635,6 +635,9 @@ impl WorkspaceServer {
                         let event = self.access_changed_event("encrypted page updated");
                         self.commit_collab_candidate(candidate, event)
                             .map_err(|error| HandlerError::internal(error.to_string()))?;
+                        self.notify(super::super::events::DomainEvent::PageContentUpdated {
+                            page_id: page_id.to_string(),
+                        });
                         ok(json(200, Envelope::ok(record)))
                     }
                     Method::Delete => {

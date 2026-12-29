@@ -400,7 +400,12 @@ impl WorkspaceServer {
         entity_id: &str,
         data: impl Into<String>,
     ) {
-        let data = data.into();
+        let data =
+            if self.workspace.settings.content_mode == crate::model::WorkspaceContentMode::E2ee {
+                "{}".to_string()
+            } else {
+                data.into()
+            };
         let actor = self.current_actor();
         let workspace_id = self.workspace.settings.id.clone();
         let subscriptions: Vec<WebhookSubscription> = self

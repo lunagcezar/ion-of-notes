@@ -26,8 +26,9 @@ use serde::{Deserialize, Serialize};
 
 use super::crypto::{CryptoError, EncryptedEnvelope};
 use super::now_iso;
-use super::page::Page;
+use super::page::{Page, SearchResult};
 use super::settings::WorkspaceContentMode;
+use super::workspace::Workspace;
 
 const HPKE_VERSION: u8 = 1;
 const HPKE_INFO: &[u8] = b"ion-of-notes:e2ee:hpke:v1";
@@ -1659,4 +1660,48 @@ pub fn detect_equivocation(left: &SyncHead, right: &SyncHead) -> Result<(), Cryp
         ));
     }
     Ok(())
+}
+
+/// Decrypt all encrypted page records locally with the workspace key.
+pub fn decrypt_workspace_pages(
+    workspace_key: &str,
+    workspace_id: &str,
+    pages: &[EncryptedE2eePage],
+) -> Result<Vec<Page>, CryptoError> {
+    let mut decrypted = Vec::with_capacity(pages.len());
+    for record in pages {
+        let page_key = derive_page_key(workspace_key, workspace_id, &record.page_id)?;
+        decrypted.push(decrypt_page_content(
+            &record.blob,
+            &page_key,
+            workspace_id,
+            &record.page_id,
+        )?);
+    }
+    Ok(decrypted)
+}
+
+/// Search decrypted E2EE page records locally (no server request).
+pub fn search_e2ee_pages(
+    workspace_key: &str,
+    workspace_id: &str,
+    pages: &[EncryptedE2eePage],
+    query: &str,
+) -> Result<Vec<SearchResult>, CryptoError> {
+    let decrypted = decrypt_workspace_pages(workspace_key, workspace_id, pages)?;
+    let mut workspace = Workspace::default();
+    workspace.name = "e2ee-local-search".to_string();
+    workspace.pages = decrypted;
+    Ok(workspace.search(query))
+}
+
+/// Local AI (for example Ollama) processes decrypted content only on the client.
+pub fn local_ai_allowed(_mode: WorkspaceContentMode) -> bool {
+    true
+}
+
+/// Server-side AI is only allowed for conventional workspaces unless the user
+/// explicitly discloses plaintext for the request.
+pub fn server_ai_allowed(mode: WorkspaceContentMode, explicit_plaintext_disclosure: bool) -> bool {
+    mode == WorkspaceContentMode::Conventional || explicit_plaintext_disclosure
 }

@@ -62,11 +62,12 @@ pub use e2ee::{
     EncryptedE2eePageInput, EncryptedRecoveryInput, EncryptedRecoveryRecord, EncryptedSyncPage,
     EncryptedSyncUpdate, HpkeEnvelope, MlsDevice, MlsGroupWelcome, MlsProcessed, SyncHead,
     check_sync_head, create_sync_update, decrypt_attachment, decrypt_page_content,
-    decrypt_recovery_bundle, derive_attachment_key, derive_page_key, detect_equivocation,
-    device_approval_payload, device_binding_payload, device_revocation_payload, encrypt_attachment,
-    encrypt_page_content, encrypt_recovery_bundle, generate_content_key, generate_recovery_key,
-    hpke_open, hpke_seal, open_with_content_key, page_content_associated_data, recovery_record,
-    seal_with_content_key, verify_device_approval, verify_device_revocation,
+    decrypt_recovery_bundle, decrypt_workspace_pages, derive_attachment_key, derive_page_key,
+    detect_equivocation, device_approval_payload, device_binding_payload,
+    device_revocation_payload, encrypt_attachment, encrypt_page_content, encrypt_recovery_bundle,
+    generate_content_key, generate_recovery_key, hpke_open, hpke_seal, local_ai_allowed,
+    open_with_content_key, page_content_associated_data, recovery_record, seal_with_content_key,
+    search_e2ee_pages, server_ai_allowed, verify_device_approval, verify_device_revocation,
     verify_device_self_enrollment, verify_sync_chain, verify_sync_update,
 };
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};

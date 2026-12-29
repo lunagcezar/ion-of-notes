@@ -667,6 +667,11 @@ capabilities) is implemented; the rest are planned.
   with cursor reads and active-device/signature/sequence validation; clients
   verify contiguous chains, persist trusted heads privately and fail closed on
   rollback or equivocation (implemented in `spec-609`).
+- FR-182: E2EE client helpers decrypt page records for local ranked search,
+  Markdown/CSV export and private encrypted history versions; local AI is allowed
+  in both modes while server AI requires explicit plaintext disclosure, and
+  E2EE webhook payloads are forced to empty JSON metadata (implemented in
+  `spec-610`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

@@ -6,8 +6,12 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::collab::{ExportFile, Member, export_tree};
 use crate::credential_store::{CredentialStore, write_private_file};
-use crate::model::{DeviceIdentity, EncryptedAttachment, EncryptedBlob, SyncHead};
+use crate::model::{
+    CryptoError, DeviceIdentity, EncryptedAttachment, EncryptedBlob, EncryptedE2eePage, SyncHead,
+    Workspace, decrypt_workspace_pages,
+};
 
 const DEVICE_KEY_PREFIX: &str = "ion-e2ee-device";
 
@@ -79,10 +83,12 @@ impl EncryptedLocalStore {
         fs::create_dir_all(root.join("pages"))?;
         fs::create_dir_all(root.join("attachments"))?;
         fs::create_dir_all(root.join("sync"))?;
+        fs::create_dir_all(root.join("history"))?;
         restrict_private_directory(&root)?;
         restrict_private_directory(&root.join("pages"))?;
         restrict_private_directory(&root.join("attachments"))?;
         restrict_private_directory(&root.join("sync"))?;
+        restrict_private_directory(&root.join("history"))?;
         Ok(Self { root })
     }
 
@@ -316,6 +322,120 @@ impl EncryptedLocalStore {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
         }
+    }
+}
+
+/// Decrypt E2EE page records into an in-memory workspace and build the normal
+/// Markdown/CSV export tree on the client.
+pub fn export_e2ee_pages(
+    workspace_name: &str,
+    workspace_key: &str,
+    workspace_id: &str,
+    pages: &[EncryptedE2eePage],
+    members: &[Member],
+) -> Result<Vec<ExportFile>, CryptoError> {
+    let decrypted = decrypt_workspace_pages(workspace_key, workspace_id, pages)?;
+    let mut workspace = Workspace::default();
+    workspace.name = workspace_name.to_string();
+    workspace.settings.id = workspace_id.to_string();
+    workspace.pages = decrypted;
+    Ok(export_tree(&workspace, members))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct StoredHistoryVersion {
+    workspace_id: String,
+    page_id: String,
+    version: u64,
+    blob: EncryptedBlob,
+}
+
+impl EncryptedLocalStore {
+    fn history_dir(&self, page_id: &str) -> io::Result<PathBuf> {
+        validate_local_id(page_id, "history page")?;
+        let path = self.root.join("history").join(page_id);
+        fs::create_dir_all(&path)?;
+        restrict_private_directory(&path)?;
+        Ok(path)
+    }
+
+    fn history_path(&self, page_id: &str, version: u64) -> io::Result<PathBuf> {
+        Ok(self.history_dir(page_id)?.join(format!("{version}.json")))
+    }
+
+    /// Save one encrypted page history version in the private local cache.
+    pub fn save_history_version(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+        version: u64,
+        blob: &EncryptedBlob,
+    ) -> io::Result<()> {
+        blob.validate_structure()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+        if version == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "history version must be positive",
+            ));
+        }
+        let stored = StoredHistoryVersion {
+            workspace_id: workspace_id.to_string(),
+            page_id: page_id.to_string(),
+            version,
+            blob: blob.clone(),
+        };
+        let text = serde_json::to_string(&stored)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        write_private_file(&self.history_path(page_id, version)?, &text)
+    }
+
+    pub fn load_history_version(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+        version: u64,
+    ) -> io::Result<Option<EncryptedBlob>> {
+        let path = self.history_path(page_id, version)?;
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let stored: StoredHistoryVersion = serde_json::from_str(&text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if stored.workspace_id != workspace_id
+            || stored.page_id != page_id
+            || stored.version != version
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "local encrypted history belongs to another workspace/page/version",
+            ));
+        }
+        Ok(Some(stored.blob))
+    }
+
+    pub fn list_history_versions(&self, workspace_id: &str, page_id: &str) -> io::Result<Vec<u64>> {
+        let dir = self.history_dir(page_id)?;
+        let mut versions = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            let Ok(stored) = serde_json::from_str::<StoredHistoryVersion>(&text) else {
+                continue;
+            };
+            if stored.workspace_id == workspace_id && stored.page_id == page_id {
+                versions.push(stored.version);
+            }
+        }
+        versions.sort_unstable();
+        Ok(versions)
     }
 }
 

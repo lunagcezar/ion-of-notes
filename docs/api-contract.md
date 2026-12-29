@@ -525,6 +525,11 @@ v1 routes stay stable.
   /api/v2/e2ee/attachments/{id}/chunks/{index}` returns one encrypted chunk
   (base64) and count or `404`; no filename/content type/bytes are visible to
   the server.
+- In E2EE mode webhook event `data` is forced to `{}` (metadata-only) even if
+  an event path would otherwise carry content; encrypted page updates emit only
+  metadata events. Local search, history, export and Ollama/local AI run on the
+  client after decryption; server-side AI is disabled without explicit
+  plaintext disclosure.
 - `GET /api/v2/e2ee/pages/{id}/sync?since=` returns `{entries, head}`
   where entries are signed encrypted CRDT updates with `seq >= since` and
   `head` is `{workspace_id, page_id, seq, entry_hash}` (or `null`). `POST`
