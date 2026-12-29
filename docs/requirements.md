@@ -683,6 +683,11 @@ capabilities) is implemented; the rest are planned.
   fresh-target enforcement; multi-node docs cover DB/content consistency,
   pgBackRest/WAL-G PITR and Restic offsite handling (implemented in
   `spec-612`).
+- FR-185: Backup Restic jobs accept configurable snapshot tag, optional hourly
+  and keep-within retention, dry-run maintenance, configurable interval,
+  subset/counts, staging/job locks and restore-drill tag selection, with
+  validation before invoking Restic and documentation of every knob
+  (implemented in `spec-613`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

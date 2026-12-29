@@ -38,17 +38,33 @@ require_positive() {
     fi
 }
 
+TAG="${ION_OF_NOTES_BACKUP_TAG:-ion-of-notes}"
+if [ -z "${TAG// /}" ] || [[ "$TAG" =~ [[:space:]] ]]; then
+    printf '%s\n' "backup-restic-maintenance: ION_OF_NOTES_BACKUP_TAG must be a non-empty token without whitespace" >&2
+    exit 2
+fi
 KEEP_LAST="${ION_OF_NOTES_BACKUP_KEEP_LAST:-1}"
 DAILY="${ION_OF_NOTES_BACKUP_KEEP_DAILY:-14}"
 WEEKLY="${ION_OF_NOTES_BACKUP_KEEP_WEEKLY:-8}"
 MONTHLY="${ION_OF_NOTES_BACKUP_KEEP_MONTHLY:-12}"
 YEARLY="${ION_OF_NOTES_BACKUP_KEEP_YEARLY:-3}"
+KEEP_HOURLY="${ION_OF_NOTES_BACKUP_KEEP_HOURLY:-}"
+KEEP_WITHIN="${ION_OF_NOTES_BACKUP_KEEP_WITHIN:-}"
 CHECK_SUBSET="${ION_OF_NOTES_RESTIC_CHECK_SUBSET:-5%}"
 require_positive ION_OF_NOTES_BACKUP_KEEP_LAST "$KEEP_LAST"
 require_positive ION_OF_NOTES_BACKUP_KEEP_DAILY "$DAILY"
 require_positive ION_OF_NOTES_BACKUP_KEEP_WEEKLY "$WEEKLY"
 require_positive ION_OF_NOTES_BACKUP_KEEP_MONTHLY "$MONTHLY"
 require_positive ION_OF_NOTES_BACKUP_KEEP_YEARLY "$YEARLY"
+if [ -n "$KEEP_HOURLY" ]; then
+    require_positive ION_OF_NOTES_BACKUP_KEEP_HOURLY "$KEEP_HOURLY"
+fi
+if [ -n "$KEEP_WITHIN" ]; then
+    if [[ ! "$KEEP_WITHIN" =~ ^[0-9]+[smhdwMy]([0-9]+[smhdwMy])*$ ]]; then
+        printf '%s\n' "backup-restic-maintenance: ION_OF_NOTES_BACKUP_KEEP_WITHIN has an invalid duration" >&2
+        exit 2
+    fi
+fi
 
 JOB_LOCK="${ION_OF_NOTES_BACKUP_JOB_LOCK_FILE:-${ION_OF_NOTES_BACKUP_STAGING:-/tmp/ion-notes-backup}/.backup-job.lock}"
 mkdir -p "$(dirname "$JOB_LOCK")"
@@ -66,11 +82,23 @@ if [ -n "${ION_OF_NOTES_RESTIC_SSH_COMMAND:-}" ]; then
 fi
 
 "${RESTIC_ARGS[@]}" check --read-data-subset="$CHECK_SUBSET"
-"${RESTIC_ARGS[@]}" forget \
-    --tag ion-of-notes \
-    --keep-last "$KEEP_LAST" \
-    --keep-daily "$DAILY" \
-    --keep-weekly "$WEEKLY" \
-    --keep-monthly "$MONTHLY" \
-    --keep-yearly "$YEARLY" \
-    --prune
+FORGET_ARGS=(
+    forget
+    --tag "$TAG"
+    --keep-last "$KEEP_LAST"
+    --keep-daily "$DAILY"
+    --keep-weekly "$WEEKLY"
+    --keep-monthly "$MONTHLY"
+    --keep-yearly "$YEARLY"
+)
+if [ -n "$KEEP_HOURLY" ]; then
+    FORGET_ARGS+=(--keep-hourly "$KEEP_HOURLY")
+fi
+if [ -n "$KEEP_WITHIN" ]; then
+    FORGET_ARGS+=(--keep-within "$KEEP_WITHIN")
+fi
+if [ "${ION_OF_NOTES_RESTIC_DRY_RUN:-0}" = "1" ]; then
+    FORGET_ARGS+=(--dry-run)
+fi
+FORGET_ARGS+=(--prune)
+"${RESTIC_ARGS[@]}" "${FORGET_ARGS[@]}"

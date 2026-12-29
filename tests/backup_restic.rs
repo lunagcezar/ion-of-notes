@@ -20,7 +20,8 @@ fn backup_image_and_profile_document_external_restic_job() {
         "COMMITTED",
         "manifest.json",
         "restic backup",
-        "--tag ion-of-notes",
+        "ION_OF_NOTES_BACKUP_TAG",
+        "--tag \"$TAG\"",
         "--host",
         "RESTIC_PASSWORD_FILE",
         "RESTIC_REPOSITORY",
@@ -835,4 +836,123 @@ fn restore_drill_docs_cover_metrics_alerts_and_weekly_schedule() {
             "deployment docs missing {required}"
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn restic_backup_and_maintenance_support_extended_configuration() {
+    let root = common::temp_dir("restic-configurable");
+    let bin = root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    make_fake_restic(
+        &bin,
+        r#"#!/bin/sh
+printf '%s\n' "$@" >> "$FAKE_RESTIC_LOG"
+"#,
+    );
+    let password = root.join("admin-password");
+    fs::write(&password, b"admin-password").unwrap();
+    make_private(&password);
+    let output = Command::new("bash")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/backup-restic-maintenance.sh"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                bin.display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
+        .env(
+            "ION_OF_NOTES_RESTIC_ADMIN_REPOSITORY",
+            "sftp:admin@example.invalid:/srv/ion",
+        )
+        .env("ION_OF_NOTES_RESTIC_ADMIN_PASSWORD_FILE", &password)
+        .env("ION_OF_NOTES_BACKUP_JOB_LOCK_FILE", root.join("job.lock"))
+        .env("ION_OF_NOTES_BACKUP_TAG", "custom-tag")
+        .env("ION_OF_NOTES_BACKUP_KEEP_HOURLY", "6")
+        .env("ION_OF_NOTES_BACKUP_KEEP_WITHIN", "2w")
+        .env("ION_OF_NOTES_RESTIC_DRY_RUN", "1")
+        .env("FAKE_RESTIC_LOG", root.join("restic.log"))
+        .output()
+        .expect("run extended maintenance");
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let args = fs::read_to_string(root.join("restic.log")).unwrap();
+    for expected in [
+        "--tag\ncustom-tag",
+        "--keep-hourly\n6",
+        "--keep-within\n2w",
+        "--dry-run",
+    ] {
+        assert!(args.contains(expected), "missing {expected}: {args}");
+    }
+
+    fs::remove_file(root.join("restic.log")).unwrap();
+    let invalid = Command::new("bash")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/backup-restic-maintenance.sh"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                bin.display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
+        .env(
+            "ION_OF_NOTES_RESTIC_ADMIN_REPOSITORY",
+            "sftp:admin@example.invalid:/srv/ion",
+        )
+        .env("ION_OF_NOTES_RESTIC_ADMIN_PASSWORD_FILE", &password)
+        .env("ION_OF_NOTES_BACKUP_JOB_LOCK_FILE", root.join("job.lock"))
+        .env("ION_OF_NOTES_BACKUP_KEEP_WITHIN", "not-a-duration")
+        .env("FAKE_RESTIC_LOG", root.join("restic.log"))
+        .output()
+        .unwrap();
+    assert!(!invalid.status.success());
+    assert!(!root.join("restic.log").exists());
+
+    let backup_script =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/backup-restic.sh"))
+            .unwrap();
+    for required in [
+        "ION_OF_NOTES_BACKUP_TAG",
+        "--tag \"$TAG\"",
+        "ION_OF_NOTES_BACKUP_KEEP_HOURLY",
+        "ION_OF_NOTES_BACKUP_KEEP_WITHIN",
+        "ION_OF_NOTES_RESTIC_DRY_RUN",
+        "--dry-run",
+    ] {
+        assert!(
+            backup_script.contains(required)
+                || fs::read_to_string(
+                    Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("scripts/backup-restic-maintenance.sh")
+                )
+                .unwrap()
+                .contains(required),
+            "scripts missing extended config {required}"
+        );
+    }
+    let docs = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/deployment.md"))
+        .unwrap();
+    for required in [
+        "ION_OF_NOTES_BACKUP_TAG",
+        "ION_OF_NOTES_BACKUP_KEEP_HOURLY",
+        "ION_OF_NOTES_BACKUP_KEEP_WITHIN",
+        "ION_OF_NOTES_RESTIC_DRY_RUN",
+        "ION_OF_NOTES_BACKUP_INTERVAL_SECS",
+    ] {
+        assert!(
+            docs.contains(required),
+            "deployment docs missing {required}"
+        );
+    }
+    let _ = fs::remove_dir_all(root);
 }

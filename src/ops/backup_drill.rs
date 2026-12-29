@@ -168,13 +168,27 @@ fn drill_inner(
     config: &ResticDrillConfig,
     selected_snapshot: &mut String,
 ) -> Result<(u32, u64, usize), OpsError> {
+    let tag = std::env::var("ION_OF_NOTES_BACKUP_TAG")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "ion-of-notes".to_string());
+    if tag.chars().any(char::is_whitespace) {
+        return Err(OpsError::new(
+            OperationKind::RestoreDrill,
+            OpsPhase::SourceCheck,
+            OpsErrorKind::InvalidInput,
+            io::ErrorKind::InvalidInput,
+            "ION_OF_NOTES_BACKUP_TAG must not contain whitespace",
+        ));
+    }
     let snapshots_output = run_restic(
         config,
         &[
             "snapshots".to_string(),
             "--json".to_string(),
             "--tag".to_string(),
-            "ion-of-notes".to_string(),
+            tag,
         ],
         OpsPhase::SourceCheck,
     )?;

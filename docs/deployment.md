@@ -217,6 +217,20 @@ keeps snapshots tagged `ion-of-notes` with these defaults (all configurable):
 | `--keep-monthly` | `12` |
 | `--keep-yearly` | `3` |
 
+Additional configuration (spec 613) applies to `backup-restic.sh` and
+`backup-restic-maintenance.sh`:
+
+- `ION_OF_NOTES_BACKUP_TAG` (default `ion-of-notes`) sets the snapshot tag used
+  by both backup and maintenance and by `--verify-restic-backup` snapshots.
+- `ION_OF_NOTES_BACKUP_KEEP_HOURLY` (optional positive integer) adds
+  `--keep-hourly`; `ION_OF_NOTES_BACKUP_KEEP_WITHIN` (optional duration such as
+  `2w` or `30d`) adds `--keep-within`.
+- `ION_OF_NOTES_RESTIC_DRY_RUN=1` adds `--dry-run` to maintenance `forget`
+  (preview without applying retention).
+- Existing knobs remain: `ION_OF_NOTES_BACKUP_INTERVAL_SECS`,
+  `ION_OF_NOTES_BACKUP_KEEP_LAST/DAILY/WEEKLY/MONTHLY/YEARLY`,
+  `ION_OF_NOTES_RESTIC_CHECK_SUBSET`, staging/job-lock paths and SFTP command.
+
 Run it from a separate cron/systemd timer, typically weekly. In Compose the
 same image contains `backup-restic-maintenance`; execute it on the host or as a
 one-off container with admin-only secrets, never by giving the routine backup

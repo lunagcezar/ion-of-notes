@@ -9,7 +9,12 @@ UPLOADS="${ION_OF_NOTES_UPLOADS:-/data/ion-of-notes/uploads}"
 STAGING_ROOT="${ION_OF_NOTES_BACKUP_STAGING:-/tmp/ion-notes-backup}"
 JOB_LOCK="${ION_OF_NOTES_BACKUP_JOB_LOCK_FILE:-${STAGING_ROOT%/}/.backup-job.lock}"
 HOST="${ION_OF_NOTES_BACKUP_HOST:-$(hostname 2>/dev/null || printf '%s' ion-of-notes)}"
+TAG="${ION_OF_NOTES_BACKUP_TAG:-ion-of-notes}"
 INTERVAL="${ION_OF_NOTES_BACKUP_INTERVAL_SECS:-21600}"
+if [ -z "${TAG// /}" ] || [[ "$TAG" =~ [[:space:]] ]]; then
+    printf '%s\n' "backup-restic: ION_OF_NOTES_BACKUP_TAG must be a non-empty token without whitespace" >&2
+    exit 2
+fi
 CURRENT_STAGE=""
 
 cleanup() {
@@ -79,9 +84,9 @@ run_once() {
         return 1
     fi
     if [ -n "${ION_OF_NOTES_RESTIC_SSH_COMMAND:-}" ]; then
-        restic -o "sftp.command=${ION_OF_NOTES_RESTIC_SSH_COMMAND}" backup --tag ion-of-notes --host "$HOST" "$bundle" || status=$?
+        restic -o "sftp.command=${ION_OF_NOTES_RESTIC_SSH_COMMAND}" backup --tag "$TAG" --host "$HOST" "$bundle" || status=$?
     else
-        restic backup --tag ion-of-notes --host "$HOST" "$bundle" || status=$?
+        restic backup --tag "$TAG" --host "$HOST" "$bundle" || status=$?
     fi
     cleanup
     return "$status"
