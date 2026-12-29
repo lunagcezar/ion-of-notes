@@ -57,6 +57,21 @@ last completed phases and persistence errors. After interruption it reopens
 SQLite, checks database integrity and verifies that the saved revision and
 page title belong to one acknowledged writer (spec-425).
 
+### Backup consistency and upload storage (spec 600)
+
+Upload bytes are written to a temporary file, flushed with `sync_all`, renamed
+into place and the containing directory is synced before the database records
+the upload as `Uploaded`. Completed upload files are immutable. The
+`--backup-workspace` operation takes a shared lock on the upload storage while
+it creates the SQLite snapshot (`VACUUM INTO`) and copies the uploads referenced
+by that snapshot; physical upload deletion (expired pending upload or
+unreferenced GC) takes the exclusive lock. Deletion therefore waits for an
+in-progress backup and backup waits for a deletion, while ordinary workspace
+edits continue. The lock path defaults to `.ion-backup.lock` beside the upload
+directory or `ION_OF_NOTES_BACKUP_LOCK_FILE` when the data mount is read-only
+(the production Compose profile uses a dedicated writable lock volume). A
+missing or changed upload fails the backup before `COMMITTED` is published.
+
 ### 2.1 Local background writes (spec-183)
 
 The default desktop profile uses SQLite (`ion-of-notes.sqlite3`) with the same

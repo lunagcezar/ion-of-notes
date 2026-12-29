@@ -8,8 +8,10 @@ use std::io;
 use std::path::Path;
 
 mod error;
+mod storage_lock;
 mod workspace_bundle;
 pub use error::{OperationKind, OpsError, OpsErrorKind, OpsPhase};
+pub(crate) use storage_lock::{StorageLock, lock_path_for_uploads};
 use workspace_bundle::OwnedDirectory;
 pub use workspace_bundle::{backup_workspace, restore_workspace};
 
@@ -17,6 +19,19 @@ use OpsErrorKind::{
     ExistingTarget, IntegrityMismatch, InvalidDatabase, InvalidInput, MissingSource,
     PersistenceFailed, PublicationFailed, StagingFailed, UnsupportedSchema,
 };
+
+/// Flush a directory entry so a rename/creation is durable on Unix.
+pub(crate) fn sync_directory(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::File::open(path)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
 
 /// Validate an operator configuration before starting a production server.
 ///

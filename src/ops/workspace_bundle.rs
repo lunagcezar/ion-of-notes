@@ -1,6 +1,9 @@
 //! Offline single-node SQLite backups with their externally stored uploads.
 
-use super::{OperationKind, OpsError, OpsErrorKind, OpsPhase, backup_sqlite, verify_backup_inner};
+use super::{
+    OperationKind, OpsError, OpsErrorKind, OpsPhase, StorageLock, backup_sqlite,
+    lock_path_for_uploads, sync_directory, verify_backup_inner,
+};
 use crate::model::{UploadStatus, now_iso};
 use crate::store::sqlite::BackupSnapshot;
 use serde::{Deserialize, Serialize};
@@ -41,6 +44,16 @@ pub fn backup_workspace(
     destination: &Path,
 ) -> Result<(), OpsError> {
     let operation = OperationKind::BackupWorkspace;
+    let lock_path = lock_path_for_uploads(uploads);
+    let _storage_lock = StorageLock::shared(&lock_path).map_err(|error| {
+        error_for(
+            OpsPhase::Snapshot,
+            OpsErrorKind::PersistenceFailed,
+            operation,
+            "lock upload storage for backup",
+            error,
+        )
+    })?;
     let stage = OwnedDirectory::staging_for(destination).map_err(|error| {
         error_for(
             OpsPhase::Staging,
@@ -470,18 +483,6 @@ fn create_private_file(path: &Path) -> io::Result<File> {
     #[cfg(windows)]
     crate::remote::windows_acl::restrict_to_current_user(path)?;
     Ok(file)
-}
-
-fn sync_directory(path: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        File::open(path)?.sync_all()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        Ok(())
-    }
 }
 
 fn required_uploads(

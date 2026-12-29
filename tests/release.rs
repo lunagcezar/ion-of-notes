@@ -3,8 +3,8 @@ mod common;
 use ion_of_notes::auth::{Account, AuthStore, Session, hash_password, hash_token};
 use ion_of_notes::model::{Workspace, now_iso};
 use ion_of_notes::ops::{
-    OperationKind, OpsErrorKind, OpsPhase, backup_sqlite, preflight_config, restore_sqlite,
-    restore_workspace,
+    OperationKind, OpsErrorKind, OpsPhase, backup_sqlite, backup_workspace, preflight_config,
+    restore_sqlite, restore_workspace,
 };
 use ion_of_notes::store::{SqliteStore, WorkspaceStore};
 use std::collections::BTreeMap;
@@ -456,6 +456,152 @@ fn workspace_bundle_recovers_media_accounts_and_history() {
         assert_eq!(server.read_video_blob(&video_id).unwrap(), video);
         assert_eq!(server.collab.versions, versions);
     }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn backup_lock_path(root: &Path) -> std::path::PathBuf {
+    root.join(".ion-backup.lock")
+}
+
+fn seeded_upload_workspace(database: &Path, uploads: &Path, upload_id: &str, body: &[u8]) {
+    use ion_of_notes::model::{FileUpload, UploadStatus};
+    let mut workspace = Workspace::seed("backup lock test");
+    workspace.file_uploads.push(FileUpload {
+        object: "file_upload".into(),
+        id: upload_id.into(),
+        created_time: now_iso(),
+        last_edited_time: now_iso(),
+        expiry_time: None,
+        status: UploadStatus::Uploaded,
+        filename: Some("fixture.bin".into()),
+        content_type: Some("application/octet-stream".into()),
+        content_length: Some(body.len() as u64),
+        upload_url: None,
+        complete_url: None,
+        created_by: None,
+        page_id: None,
+    });
+    SqliteStore::open(database)
+        .unwrap()
+        .persist_workspace(&workspace)
+        .unwrap();
+    std::fs::create_dir_all(uploads).unwrap();
+    std::fs::write(uploads.join(upload_id), body).unwrap();
+}
+
+#[test]
+fn backup_waits_for_an_exclusive_upload_storage_lock() {
+    use std::fs::OpenOptions;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let root = common::temp_dir("backup-shared-lock");
+    let database = root.join("source.sqlite3");
+    let uploads = root.join("uploads");
+    let destination = root.join("bundle");
+    seeded_upload_workspace(&database, &uploads, "upload-lock", b"locked bytes");
+    let path = backup_lock_path(&root);
+    let lock = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    lock.lock().unwrap();
+
+    let (started, wait_started) = mpsc::channel();
+    let (done, wait_done) = mpsc::channel();
+    let database_thread = database.clone();
+    let uploads_thread = uploads.clone();
+    let destination_thread = destination.clone();
+    let worker = std::thread::spawn(move || {
+        started.send(()).unwrap();
+        let result = backup_workspace(&database_thread, &uploads_thread, &destination_thread);
+        done.send(result).unwrap();
+    });
+    wait_started.recv().unwrap();
+    assert!(
+        wait_done.recv_timeout(Duration::from_millis(200)).is_err(),
+        "backup must wait for the exclusive upload storage lock"
+    );
+    assert!(!destination.exists());
+    lock.unlock().unwrap();
+    drop(lock);
+    wait_done
+        .recv_timeout(Duration::from_secs(10))
+        .expect("backup completes after unlock")
+        .expect("backup succeeds");
+    worker.join().unwrap();
+    assert!(destination.join("COMMITTED").is_file());
+    assert_eq!(
+        std::fs::read(destination.join("uploads").join("upload-lock")).unwrap(),
+        b"locked bytes"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn upload_pruning_waits_for_a_shared_backup_lock() {
+    use ion_of_notes::model::{FileUpload, UploadStatus};
+    use ion_of_notes::server::WorkspaceServer;
+    use std::fs::OpenOptions;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let root = common::temp_dir("backup-prune-lock");
+    let uploads = root.join("uploads");
+    std::fs::create_dir_all(&uploads).unwrap();
+    std::fs::write(uploads.join("upload-expired"), b"expired").unwrap();
+    let mut workspace = Workspace::seed("prune lock test");
+    workspace.file_uploads.push(FileUpload {
+        object: "file_upload".into(),
+        id: "upload-expired".into(),
+        created_time: "2000-01-01T00:00:00Z".into(),
+        last_edited_time: "2000-01-01T00:00:00Z".into(),
+        expiry_time: Some("2000-01-01T01:00:00Z".into()),
+        status: UploadStatus::Pending,
+        filename: None,
+        content_type: None,
+        content_length: Some(7),
+        upload_url: None,
+        complete_url: None,
+        created_by: None,
+        page_id: None,
+    });
+    let mut server = WorkspaceServer::new(workspace);
+    server.use_uploads_dir(uploads.clone());
+    let path = backup_lock_path(&root);
+    let lock = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    lock.lock_shared().unwrap();
+
+    let (done, wait_done) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let changed = server.prune_uploads();
+        let remaining = server.workspace.file_uploads.len();
+        done.send((changed, remaining)).unwrap();
+    });
+    assert!(
+        wait_done.recv_timeout(Duration::from_millis(200)).is_err(),
+        "pruning must wait for the shared backup lock"
+    );
+    assert!(
+        uploads.join("upload-expired").exists(),
+        "physical deletion cannot race a backup"
+    );
+    lock.unlock().unwrap();
+    drop(lock);
+    let (changed, remaining) = wait_done
+        .recv_timeout(Duration::from_secs(10))
+        .expect("pruning completes after unlock");
+    worker.join().unwrap();
+    assert!(changed);
+    assert_eq!(remaining, 0);
+    assert!(!uploads.join("upload-expired").exists());
     std::fs::remove_dir_all(root).unwrap();
 }
 

@@ -1411,11 +1411,22 @@ impl WorkspaceServer {
         std::fs::create_dir_all(dir)?;
         let target = dir.join(upload_id);
         let temporary = dir.join(format!("{upload_id}.tmp"));
-        std::fs::write(&temporary, content)?;
-        if std::fs::rename(&temporary, &target).is_err() {
-            let _ = std::fs::remove_file(&target);
-            std::fs::rename(&temporary, &target)?;
+        {
+            use std::io::Write as _;
+            let mut file = std::fs::File::create(&temporary)?;
+            file.write_all(content)?;
+            file.sync_all()?;
         }
+        if let Err(error) = std::fs::rename(&temporary, &target) {
+            if target.exists() {
+                std::fs::remove_file(&target)?;
+                std::fs::rename(&temporary, &target)?;
+            } else {
+                let _ = std::fs::remove_file(&temporary);
+                return Err(error);
+            }
+        }
+        crate::ops::sync_directory(dir)?;
         Ok(content.len() as u64)
     }
 
@@ -1438,6 +1449,8 @@ impl WorkspaceServer {
         if let Some(store) = &self.content_store {
             return store.delete(&self.workspace.settings.id, upload_id);
         }
+        let lock_path = crate::ops::lock_path_for_uploads(&self.runtime.uploads_dir);
+        let _storage_lock = crate::ops::StorageLock::exclusive(&lock_path)?;
         match std::fs::remove_file(self.runtime.uploads_dir.join(upload_id)) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -1484,6 +1497,10 @@ impl WorkspaceServer {
     /// Remove expired pending uploads and files that no upload record references.
     /// Returns true when the workspace record changed.
     pub fn prune_uploads(&mut self) -> bool {
+        let lock_path = crate::ops::lock_path_for_uploads(&self.runtime.uploads_dir);
+        let Ok(_storage_lock) = crate::ops::StorageLock::exclusive(&lock_path) else {
+            return false;
+        };
         let now = jiff::Timestamp::now();
         let directory = self.runtime.uploads_dir.clone();
         let content_store = self.content_store.clone();

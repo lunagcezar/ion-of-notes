@@ -239,6 +239,7 @@ src/
   model.rs   facade re-exporting the ion-model workspace crate
   ops/
     error.rs   contextual operation phases, categories and errors
+    storage_lock.rs   cross-process backup/upload deletion lock
     workspace_bundle.rs   complete database+uploads backup bundle and restore
   remote/
     awareness.rs   one-entry pending cursor flushed on reconnect

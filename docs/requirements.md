@@ -617,6 +617,10 @@ capabilities) is implemented; the rest are planned.
   importing legacy JSON files; unrelated JSON files remain untouched, and a
   failed open preserves pre-existing paths while removing only a newly created
   database (implemented in `spec-598`).
+- FR-172: Online workspace backups take a consistent SQLite snapshot and copy
+  the immutable, fsynced uploads referenced by that snapshot under a shared
+  lock, while physical upload deletion takes an exclusive lock and cannot race
+  the backup; failures never publish `COMMITTED` (implemented in `spec-600`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 
