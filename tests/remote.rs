@@ -2726,6 +2726,190 @@ async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page()
     desktop.unwrap();
 }
 
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_sharing_requires_a_saved_confirmed_revision() {
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::sharing::MlsPackage;
+    use ion_of_notes::e2ee::{
+        initialize_e2ee_workspace, load_active_device_identity, load_mls_device,
+        store_workspace_key,
+    };
+    use ion_of_notes::model::{
+        DeviceIdentity, DeviceRecord, EncryptedE2eePageInput, MlsDevice, Page, derive_page_key,
+        encrypt_page_content, now_iso, validate_mls_key_package,
+    };
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    const WORKSPACE: &str = "remote-share-confirmed";
+    const PAGE: &str = "encrypted-page";
+    let mut workspace = Workspace::default();
+    workspace.settings.id = WORKSPACE.into();
+    workspace.settings.onboarding_completed = true;
+    let mut collab = CollabState::new();
+    let guest_identity =
+        DeviceIdentity::generate(WORKSPACE, "m-guest-1", "guest-device", "Guest").unwrap();
+    let guest_enrollment = guest_identity.enrollment(None).unwrap();
+    let guest_record = DeviceRecord {
+        workspace_id: WORKSPACE.into(),
+        member_id: "m-guest-1".into(),
+        device_id: guest_enrollment.device_id.clone(),
+        label: guest_enrollment.label.clone(),
+        signing_key: guest_enrollment.signing_key.clone(),
+        hpke_key: guest_enrollment.hpke_key.clone(),
+        created_at: now_iso(),
+        self_signature: guest_enrollment.self_signature.clone(),
+        approved_by: None,
+        approval_signature: None,
+        revoked_at: None,
+        revoked_by: None,
+        revocation_signature: None,
+        key_envelope: None,
+        trusted_at: Some(now_iso()),
+        trusted_by: Some(guest_enrollment.device_id.clone()),
+    };
+    let guest_package = MlsDevice::new(guest_identity)
+        .generate_key_package()
+        .unwrap();
+    let guest_reference = validate_mls_key_package(&guest_record, &guest_package).unwrap();
+    collab.e2ee_devices.push(guest_record);
+    collab.mls_packages.insert(
+        guest_enrollment.device_id.clone(),
+        MlsPackage {
+            device_id: guest_enrollment.device_id.clone(),
+            reference: guest_reference,
+            package: guest_package,
+        },
+    );
+    let server = WorkspaceServer::with_stores(workspace, collab, NoStore, NoCollabStore);
+    let mut local = Client::new(DesktopApi::Local(Box::new(server)));
+    let credentials = Arc::new(MemoryCredentialStore::default());
+    let setup =
+        initialize_e2ee_workspace(&mut local, WORKSPACE, "m-owner", credentials.as_ref()).unwrap();
+    let key = setup.content_key.clone();
+    store_workspace_key(credentials.as_ref(), WORKSPACE, &key).unwrap();
+    let page = Page::new(PAGE, "Share base", "");
+    let page_key = derive_page_key(&key, WORKSPACE, PAGE).unwrap();
+    local
+        .put_e2ee_page_v2(
+            PAGE,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &page_key, WORKSPACE).unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    let workspace = local.workspace().unwrap();
+    let DesktopApi::Local(local) = local.into_inner() else {
+        unreachable!()
+    };
+    let (base, server) = start_router(router(*local)).await;
+    let desktop_credentials: Arc<dyn CredentialStore> = credentials.clone();
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        desktop.set_e2ee_credential_store(desktop_credentials);
+        let mut frame = eframe::Frame::_new_kittest();
+        let time = std::cell::Cell::new(1.);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Share base") && frame_shows(&screen, "Refresh encrypted pages")
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "encrypted page did not open: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        type_at_end(&mut render, &mut desktop, "Share base", " draft");
+        click_desktop(&mut render, &mut desktop, "Share");
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Encrypted page access")
+                && frame_shows(&screen, "Sharing revision: 1")
+                && frame_shows(&screen, "Save the encrypted page before changing access.")
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "access panel did not report unsaved draft: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        // Disabled sharing controls cannot create a group from the draft.
+        click_desktop(&mut render, &mut desktop, "Choose a workspace member");
+        let blocked = render(&mut desktop, vec![], false);
+        assert!(!frame_shows(&blocked, "Alex Rivera"));
+        let mut server_probe = remote_client(&base);
+        assert!(server_probe.list_mls_pages_v2().unwrap().is_empty());
+
+        click_desktop(&mut render, &mut desktop, "Save encrypted page");
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Sharing revision: 2")
+                && !frame_shows(&screen, "Save the encrypted page before changing access.")
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "saved revision did not unlock sharing: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        click_desktop(&mut render, &mut desktop, "Choose a workspace member");
+        click_desktop(&mut render, &mut desktop, "Alex Rivera");
+        click_desktop(&mut render, &mut desktop, "Apply encrypted access");
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Sharing revision: 3")
+                && !frame_shows(&screen, "Save the encrypted page before changing access.")
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "sharing did not complete: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        let mut verify = remote_client(&base);
+        let shared = verify.list_mls_pages_v2().unwrap();
+        assert_eq!(shared.len(), 1);
+        assert_eq!(shared[0].page.revision, 3);
+        assert_eq!(
+            shared[0].group.grants.get("m-guest-1").copied(),
+            Some(Access::View)
+        );
+        let owner_identity =
+            load_active_device_identity(credentials.as_ref(), WORKSPACE, "m-owner")
+                .unwrap()
+                .unwrap();
+        let owner_device = load_mls_device(credentials.as_ref(), owner_identity).unwrap();
+        let shared_page = owner_device.open_group_page(&shared[0].page).unwrap();
+        assert_eq!(shared_page.title, "Share base draft");
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mls_delivery_routes_roundtrip_over_http() {
     use ion_of_notes::e2ee::sharing::{MlsAction, MlsRequest};

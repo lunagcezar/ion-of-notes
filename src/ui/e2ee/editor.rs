@@ -359,13 +359,26 @@ impl IonOfNotesApp {
     }
 
     fn update_encrypted_permission(&mut self, change: PermissionChange) {
-        if !self.encrypted_pages_verified() || self.e2ee.editor.job.is_some() {
+        if !self.encrypted_pages_verified()
+            || self.e2ee.editor.job.is_some()
+            || self.e2ee.editor.dirty()
+            || self.e2ee.editor.error.is_some()
+        {
             return;
         }
-        let Some(entry) = self.e2ee.editor.entry() else {
+        let Some(entry) = self
+            .e2ee
+            .editor
+            .pages
+            .as_ref()
+            .and_then(|pages| pages.get(self.e2ee.editor.selected))
+        else {
             return;
         };
-        let page = entry.page.clone();
+        if entry.page != entry.remote {
+            return;
+        }
+        let page = entry.remote.clone();
         let revision = entry.revision;
         let input = SessionInputs::new(self);
         let generation = self.e2ee.editor.edit_generation;

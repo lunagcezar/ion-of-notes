@@ -234,73 +234,87 @@ impl Editor {
             return None;
         }
         let busy = self.job.is_some();
-        if let Some(group) = &entry.group {
-            let stale = group.devices.iter().any(|id| {
-                !self.devices.iter().any(|device| {
-                    device.device_id == *id
-                        && device.is_trusted()
-                        && self
-                            .members
-                            .iter()
-                            .any(|member| member.id == device.member_id)
-                })
-            });
-            let label = if stale {
-                ui_text("Rotate keys for remaining devices")
-            } else {
-                ui_text("Rotate page keys")
-            };
-            if ui.add_enabled(!busy, egui::Button::new(label)).clicked() {
-                return Some(PermissionChange::Reconcile);
+        let ready = !busy && !self.dirty() && self.error.is_none() && entry.page == entry.remote;
+        ui.label(format!(
+            "{}: {}",
+            ui_text("Sharing revision"),
+            entry.revision
+        ));
+        if !ready {
+            ui.label(ui_text("Save the encrypted page before changing access."));
+        }
+        let mut intent = None;
+        ui.add_enabled_ui(ready, |ui| {
+            if let Some(group) = &entry.group {
+                let stale = group.devices.iter().any(|id| {
+                    !self.devices.iter().any(|device| {
+                        device.device_id == *id
+                            && device.is_trusted()
+                            && self
+                                .members
+                                .iter()
+                                .any(|member| member.id == device.member_id)
+                    })
+                });
+                let label = if stale {
+                    ui_text("Rotate keys for remaining devices")
+                } else {
+                    ui_text("Rotate page keys")
+                };
+                if ui.add_enabled(!busy, egui::Button::new(label)).clicked() {
+                    intent = Some(PermissionChange::Reconcile);
+                }
             }
-        }
-        let selected = self
-            .recipient
-            .as_ref()
-            .and_then(|id| self.members.iter().find(|member| member.id == *id));
-        egui::ComboBox::from_id_salt("encrypted_member")
-            .selected_text(
-                selected
-                    .map(|member| member.name.clone())
-                    .unwrap_or_else(|| ui_text("Choose a workspace member")),
-            )
-            .show_ui(ui, |ui| {
-                for member in &self.members {
-                    if ui
-                        .selectable_value(
-                            &mut self.recipient,
-                            Some(member.id.clone()),
-                            &member.name,
-                        )
-                        .clicked()
-                    {
-                        self.access = entry
-                            .group
-                            .as_ref()
-                            .and_then(|group| group.grants.get(&member.id).copied());
+            let selected = self
+                .recipient
+                .as_ref()
+                .and_then(|id| self.members.iter().find(|member| member.id == *id));
+            egui::ComboBox::from_id_salt("encrypted_member")
+                .selected_text(
+                    selected
+                        .map(|member| member.name.clone())
+                        .unwrap_or_else(|| ui_text("Choose a workspace member")),
+                )
+                .show_ui(ui, |ui| {
+                    for member in &self.members {
+                        if ui
+                            .selectable_value(
+                                &mut self.recipient,
+                                Some(member.id.clone()),
+                                &member.name,
+                            )
+                            .clicked()
+                        {
+                            self.access = entry
+                                .group
+                                .as_ref()
+                                .and_then(|group| group.grants.get(&member.id).copied());
+                        }
                     }
+                });
+            egui::ComboBox::from_id_salt("encrypted_access")
+                .selected_text(access_label(self.access.unwrap_or(Access::View)))
+                .show_ui(ui, |ui| {
+                    for access in [Access::View, Access::Edit, Access::Full, Access::None] {
+                        ui.selectable_value(&mut self.access, Some(access), access_label(access));
+                    }
+                });
+            if ui
+                .add_enabled(
+                    !busy && self.recipient.is_some(),
+                    egui::Button::new(ui_text("Apply encrypted access")),
+                )
+                .clicked()
+            {
+                if let Some(recipient) = self.recipient.clone() {
+                    intent = Some(PermissionChange::Set {
+                        member_id: recipient,
+                        access: self.access.unwrap_or(Access::View),
+                    });
                 }
-            });
-        egui::ComboBox::from_id_salt("encrypted_access")
-            .selected_text(access_label(self.access.unwrap_or(Access::View)))
-            .show_ui(ui, |ui| {
-                for access in [Access::View, Access::Edit, Access::Full, Access::None] {
-                    ui.selectable_value(&mut self.access, Some(access), access_label(access));
-                }
-            });
-        if ui
-            .add_enabled(
-                !busy && self.recipient.is_some(),
-                egui::Button::new(ui_text("Apply encrypted access")),
-            )
-            .clicked()
-        {
-            return Some(PermissionChange::Set {
-                member_id: self.recipient.clone()?,
-                access: self.access.unwrap_or(Access::View),
-            });
-        }
-        None
+            }
+        });
+        intent
     }
 }
 

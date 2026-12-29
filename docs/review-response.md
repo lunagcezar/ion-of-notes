@@ -652,3 +652,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19-03 one invalid page blocks the catalog | [0646](../spec/spec-0646-isolate-mls-page-failures.md) | Fixed | Two-page corruption test returns the valid page, reports `RecoveryRequired`, and persists valid epoch progress |
 | R19-04 repeated save returns artificial conflict | [0647](../spec/spec-0647-mls-save-confirmation.md) | Fixed | Same signed save replay returns 200 without rewriting; lost desktop acknowledgement reconciles through the pending request |
 | R19-05 conflicts have no resolution path | [0648](../spec/spec-0648-editor-conflict-resolution.md) | Fixed | Headless loopback UI test covers compare, confirmed reload and save-as-new-page with exact stored revisions |
+| R19-07 sharing can publish an unsaved draft | [0649](../spec/spec-0649-share-confirmed-revision.md) | Fixed | Access controls gate on clean confirmed revision; UI test decrypts shared snapshot matching the saved draft |

@@ -762,6 +762,7 @@ Where the code goes and why.
 | [0646](spec-0646-isolate-mls-page-failures.md) | Isolate MLS page failures during refresh | implemented | Per-page states, checkpoint rollback and valid-progress persistence |
 | [0647](spec-0647-mls-save-confirmation.md) | Reconcile repeated MLS saves | implemented | Bounded save receipts and durable client retry of the same signed mutation |
 | [0648](spec-0648-editor-conflict-resolution.md) | Resolve encrypted editor conflicts | implemented | Compare, save draft as new page and confirmed reload of the remote version |
+| [0649](spec-0649-share-confirmed-revision.md) | Share only a confirmed encrypted revision | implemented | Access panel shows confirmed revision and blocks drafts/conflicts |
 
 ## 5. Rules
 

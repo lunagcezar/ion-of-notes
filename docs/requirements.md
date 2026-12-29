@@ -1318,3 +1318,6 @@ versions from the same read transaction.
 
 
 - Spec 648 (R19-05). Encrypted editor conflicts preserve the draft and offer compare, save-as-new-page and confirmed reload of the remote version.
+
+
+- Spec 649 (R19-07). Encrypted page access changes require a saved and confirmed revision and never publish an active local draft.
