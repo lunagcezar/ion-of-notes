@@ -6,6 +6,8 @@ use crate::credential_store::CredentialStore;
 use crate::e2ee::{load_active_device_id, load_device_identity, load_workspace_key};
 use crate::model::{DeviceRecord, Workspace, WorkspaceContentMode};
 
+use super::view::E2eeVerificationView;
+
 /// Session state for the active workspace's client-side encryption keys.
 pub(super) struct E2eeState {
     pub(super) content_key: Option<String>,
@@ -17,6 +19,8 @@ pub(super) struct E2eeState {
     pub(super) status: Option<String>,
     pub(super) error: Option<String>,
     pub(super) devices: Arc<Vec<DeviceRecord>>,
+    pub(super) device_trusted: bool,
+    pub(super) verifications: Arc<Vec<E2eeVerificationView>>,
 }
 
 impl Default for E2eeState {
@@ -31,6 +35,8 @@ impl Default for E2eeState {
             status: None,
             error: None,
             devices: Arc::new(Vec::new()),
+            device_trusted: false,
+            verifications: Arc::new(Vec::new()),
         }
     }
 }

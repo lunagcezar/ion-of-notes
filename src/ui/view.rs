@@ -53,6 +53,18 @@ pub(super) struct E2eeView {
     pub(super) status: Option<String>,
     pub(super) error: Option<String>,
     pub(super) devices: Arc<Vec<crate::model::DeviceRecord>>,
+    pub(super) device_trusted: bool,
+    pub(super) verifications: Arc<Vec<E2eeVerificationView>>,
+}
+
+/// One pending code-confirmed device verification shown in settings.
+#[derive(Clone)]
+pub(super) struct E2eeVerificationView {
+    pub(super) challenge_id: String,
+    pub(super) code: Option<String>,
+    pub(super) target_confirmed: bool,
+    pub(super) current_is_initiator: bool,
+    pub(super) current_is_target: bool,
 }
 
 /// Borrowed projection used only by the AI assistant settings page.

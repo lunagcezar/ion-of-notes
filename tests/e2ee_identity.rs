@@ -56,6 +56,8 @@ fn device_identity_signs_enrollments_and_hpke_roundtrips() {
         revoked_by: None,
         revocation_signature: None,
         key_envelope: None,
+        trusted_at: Some("2026-12-28T00:00:00Z".into()),
+        trusted_by: Some("device-1".into()),
     };
     assert_eq!(second.approved_by.as_deref(), Some("device-1"));
     let approval = DeviceEnrollmentInput {
@@ -493,4 +495,211 @@ fn server_validates_and_stores_a_device_key_envelope() {
         Some(serde_json::to_string(&invalid).unwrap()),
     ));
     assert_eq!(rejected.status, 400, "{}", rejected.body);
+}
+
+#[test]
+fn verification_challenge_requires_both_device_confirmations_before_trust() {
+    use ion_of_notes::model::{
+        DeviceVerificationChallenge, DeviceVerificationComplete, DeviceVerificationConfirmInput,
+        DeviceVerificationCreateInput, device_verification_ack_payload,
+        device_verification_confirm_payload, device_verification_create_payload,
+        generate_device_verification_code, open_device_verification_code,
+        seal_device_verification_code,
+    };
+
+    let mut workspace = Workspace::default();
+    workspace.name = "Verification challenge".into();
+    workspace.settings.id = "ws-verification".into();
+    let mut server = WorkspaceServer::new(workspace);
+    let first =
+        DeviceIdentity::generate("ws-verification", "m-owner", "device-one", "Laptop").unwrap();
+    let first_enrollment = first.enrollment(None).unwrap();
+    let response = server.handle(&v2_request(
+        Method::Post,
+        "/api/v2/e2ee/devices",
+        Some(serde_json::to_string(&first_enrollment).unwrap()),
+    ));
+    assert_eq!(response.status, 201, "{}", response.body);
+    let first_record: DeviceRecord = data(&response);
+    assert!(
+        first_record.is_trusted(),
+        "first device is trusted immediately"
+    );
+
+    let second =
+        DeviceIdentity::generate("ws-verification", "m-owner", "device-two", "Phone").unwrap();
+    let second_enrollment = second.enrollment(Some(&first)).unwrap();
+    let response = server.handle(&v2_request(
+        Method::Post,
+        "/api/v2/e2ee/devices",
+        Some(serde_json::to_string(&second_enrollment).unwrap()),
+    ));
+    assert_eq!(response.status, 201, "{}", response.body);
+    let second_record: DeviceRecord = data(&response);
+    assert!(!second_record.is_trusted(), "new device needs verification");
+
+    let code = generate_device_verification_code().unwrap();
+    assert_eq!(code.len(), 6);
+    assert!(code.chars().all(|ch| ch.is_ascii_digit()));
+
+    let challenge_id = "challenge-one";
+    let first_to_second = seal_device_verification_code(
+        &second_record.hpke_key,
+        "ws-verification",
+        "m-owner",
+        challenge_id,
+        "device-one",
+        "device-two",
+        &code,
+    )
+    .unwrap();
+    let untrusted_payload = device_verification_create_payload(
+        "ws-verification",
+        "m-owner",
+        "challenge-untrusted",
+        "device-two",
+        "device-one",
+        &first_to_second,
+    );
+    let untrusted = DeviceVerificationCreateInput {
+        challenge_id: "challenge-untrusted".into(),
+        initiator_device_id: "device-two".into(),
+        target_device_id: "device-one".into(),
+        code_envelope: first_to_second.clone(),
+        signature: second.sign(&untrusted_payload).unwrap(),
+    };
+    let rejected = server.handle(&v2_request(
+        Method::Post,
+        "/api/v2/e2ee/verifications",
+        Some(serde_json::to_string(&untrusted).unwrap()),
+    ));
+    assert_eq!(rejected.status, 400, "{}", rejected.body);
+
+    let create_payload = device_verification_create_payload(
+        "ws-verification",
+        "m-owner",
+        challenge_id,
+        "device-one",
+        "device-two",
+        &first_to_second,
+    );
+    let create = DeviceVerificationCreateInput {
+        challenge_id: challenge_id.into(),
+        initiator_device_id: "device-one".into(),
+        target_device_id: "device-two".into(),
+        code_envelope: first_to_second,
+        signature: first.sign(&create_payload).unwrap(),
+    };
+    let response = server.handle(&v2_request(
+        Method::Post,
+        "/api/v2/e2ee/verifications",
+        Some(serde_json::to_string(&create).unwrap()),
+    ));
+    assert_eq!(response.status, 201, "{}", response.body);
+    assert!(!response.body.contains("\"code\":"));
+    let challenge: DeviceVerificationChallenge = data(&response);
+    assert!(challenge.target_confirmed_at.is_none());
+    assert!(challenge.completed_at.is_none());
+
+    let listed = server.handle(&v2_request(Method::Get, "/api/v2/e2ee/verifications", None));
+    assert_eq!(listed.status, 200, "{}", listed.body);
+    let pending: Vec<DeviceVerificationChallenge> = data(&listed);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(
+        open_device_verification_code(&second, "ws-verification", "m-owner", &pending[0]).unwrap(),
+        code
+    );
+    assert!(
+        open_device_verification_code(&first, "ws-verification", "m-owner", &pending[0]).is_err()
+    );
+
+    let premature_signature = first
+        .sign(&device_verification_confirm_payload(
+            "ws-verification",
+            "m-owner",
+            challenge_id,
+            "device-one",
+            "device-two",
+        ))
+        .unwrap();
+    let premature = DeviceVerificationConfirmInput {
+        device_id: "device-one".into(),
+        signature: premature_signature.clone(),
+    };
+    let rejected = server.handle(&v2_request(
+        Method::Post,
+        &format!("/api/v2/e2ee/verifications/{challenge_id}/confirm"),
+        Some(serde_json::to_string(&premature).unwrap()),
+    ));
+    assert_eq!(rejected.status, 400, "{}", rejected.body);
+
+    let ack_signature = second
+        .sign(&device_verification_ack_payload(
+            "ws-verification",
+            "m-owner",
+            challenge_id,
+            "device-one",
+            "device-two",
+        ))
+        .unwrap();
+    let bad_ack = DeviceVerificationConfirmInput {
+        device_id: "device-two".into(),
+        signature: first
+            .sign(&device_verification_ack_payload(
+                "ws-verification",
+                "m-owner",
+                challenge_id,
+                "device-one",
+                "device-two",
+            ))
+            .unwrap(),
+    };
+    let rejected = server.handle(&v2_request(
+        Method::Post,
+        &format!("/api/v2/e2ee/verifications/{challenge_id}/ack"),
+        Some(serde_json::to_string(&bad_ack).unwrap()),
+    ));
+    assert_eq!(rejected.status, 400, "{}", rejected.body);
+    let ack = DeviceVerificationConfirmInput {
+        device_id: "device-two".into(),
+        signature: ack_signature,
+    };
+    let response = server.handle(&v2_request(
+        Method::Post,
+        &format!("/api/v2/e2ee/verifications/{challenge_id}/ack"),
+        Some(serde_json::to_string(&ack).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let acked: DeviceVerificationChallenge = data(&response);
+    assert!(acked.target_confirmed_at.is_some());
+    assert!(acked.completed_at.is_none());
+
+    let devices = server.handle(&v2_request(Method::Get, "/api/v2/e2ee/devices", None));
+    let records: Vec<DeviceRecord> = data(&devices);
+    assert!(
+        !records
+            .iter()
+            .find(|record| record.device_id == "device-two")
+            .unwrap()
+            .is_trusted()
+    );
+
+    let confirmed = DeviceVerificationConfirmInput {
+        device_id: "device-one".into(),
+        signature: premature_signature,
+    };
+    let response = server.handle(&v2_request(
+        Method::Post,
+        &format!("/api/v2/e2ee/verifications/{challenge_id}/confirm"),
+        Some(serde_json::to_string(&confirmed).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let complete: DeviceVerificationComplete = data(&response);
+    assert!(complete.challenge.completed_at.is_some());
+    assert_eq!(complete.device.device_id, "device-two");
+    assert!(complete.device.is_trusted());
+    assert_eq!(complete.device.trusted_by.as_deref(), Some("device-one"));
+    let listed = server.handle(&v2_request(Method::Get, "/api/v2/e2ee/verifications", None));
+    let pending: Vec<DeviceVerificationChallenge> = data(&listed);
+    assert!(pending.is_empty());
 }

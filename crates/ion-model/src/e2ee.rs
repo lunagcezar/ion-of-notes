@@ -65,6 +65,20 @@ pub struct DeviceRecord {
     /// Content key sealed to this device's HPKE public key (spec 615).
     #[serde(default)]
     pub key_envelope: Option<HpkeEnvelope>,
+    /// When the device was marked trusted by a code-confirmed verification
+    /// (spec 616). The first device of a member is trusted at enrollment.
+    #[serde(default)]
+    pub trusted_at: Option<String>,
+    /// Trusted device that confirmed this device, or `self` for the first one.
+    #[serde(default)]
+    pub trusted_by: Option<String>,
+}
+
+impl DeviceRecord {
+    /// A device can unwrap sealed workspace keys only while trusted and active.
+    pub fn is_trusted(&self) -> bool {
+        self.trusted_at.is_some() && self.revoked_at.is_none()
+    }
 }
 
 /// Client request to enroll a device.
@@ -89,6 +103,49 @@ pub struct DeviceEnrollmentInput {
 pub struct DeviceRevocationInput {
     pub signed_by: String,
     pub signature: String,
+}
+
+/// Pending code-confirmed verification between two devices (spec 616).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceVerificationChallenge {
+    pub challenge_id: String,
+    pub workspace_id: String,
+    pub member_id: String,
+    pub initiator_device_id: String,
+    pub target_device_id: String,
+    /// Short comparison code encrypted to the target device's HPKE key.
+    pub code_envelope: HpkeEnvelope,
+    pub created_at: String,
+    #[serde(default)]
+    pub target_confirmed_at: Option<String>,
+    #[serde(default)]
+    pub initiator_confirmed_at: Option<String>,
+    #[serde(default)]
+    pub completed_at: Option<String>,
+}
+
+/// Signed request to start verifying a pending device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceVerificationCreateInput {
+    pub challenge_id: String,
+    pub initiator_device_id: String,
+    pub target_device_id: String,
+    pub code_envelope: HpkeEnvelope,
+    pub signature: String,
+}
+
+/// Signed acknowledgement or final confirmation of a device challenge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceVerificationConfirmInput {
+    pub device_id: String,
+    pub signature: String,
+}
+
+/// Result of a completed verification challenge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceVerificationComplete {
+    pub challenge: DeviceVerificationChallenge,
+    pub device: DeviceRecord,
 }
 
 /// Stored metadata around an opaque recovery-key envelope.
@@ -423,6 +480,261 @@ pub fn device_revocation_payload(
         "ion-of-notes:e2ee:device-revocation:v1\n{workspace_id}\n{member_id}\n{target_device_id}\n{signed_by_device_id}"
     )
     .into_bytes()
+}
+
+/// Generate a random six-digit comparison code (leading zeroes preserved).
+pub fn generate_device_verification_code() -> Result<String, CryptoError> {
+    loop {
+        let mut bytes = [0u8; 4];
+        getrandom::fill(&mut bytes).map_err(|_| CryptoError::Rng)?;
+        let value = u32::from_be_bytes(bytes);
+        if value < 4_294_000_000 {
+            return Ok(format!("{:06}", value % 1_000_000));
+        }
+    }
+}
+
+fn validate_verification_code(code: &str) -> Result<(), CryptoError> {
+    if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(CryptoError::InvalidParameters(
+            "verification code must be six digits".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_challenge_id(challenge_id: &str) -> Result<(), CryptoError> {
+    if challenge_id.is_empty()
+        || challenge_id.len() > MAX_DEVICE_ID_LEN
+        || !challenge_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err(CryptoError::InvalidParameters(
+            "verification challenge id is invalid".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Canonical AAD binding a verification code envelope to one challenge.
+pub fn device_verification_code_aad(
+    workspace_id: &str,
+    member_id: &str,
+    challenge_id: &str,
+    initiator_device_id: &str,
+    target_device_id: &str,
+) -> Vec<u8> {
+    format!(
+        "ion-of-notes:e2ee:verification-code:v1\n{workspace_id}\n{member_id}\n{challenge_id}\n{initiator_device_id}\n{target_device_id}"
+    )
+    .into_bytes()
+}
+
+/// Seal a comparison code to the target device's X25519 HPKE key.
+pub fn seal_device_verification_code(
+    target_hpke_key: &str,
+    workspace_id: &str,
+    member_id: &str,
+    challenge_id: &str,
+    initiator_device_id: &str,
+    target_device_id: &str,
+    code: &str,
+) -> Result<HpkeEnvelope, CryptoError> {
+    validate_challenge_id(challenge_id)?;
+    validate_verification_code(code)?;
+    let payload = serde_json::json!({
+        "challenge_id": challenge_id,
+        "code": code,
+    });
+    let plaintext = serde_json::to_vec(&payload)
+        .map_err(|error| CryptoError::Serialization(error.to_string()))?;
+    hpke_seal(
+        target_hpke_key,
+        &plaintext,
+        &device_verification_code_aad(
+            workspace_id,
+            member_id,
+            challenge_id,
+            initiator_device_id,
+            target_device_id,
+        ),
+    )
+}
+
+/// Open the comparison code for a challenge addressed to this device.
+pub fn open_device_verification_code(
+    target: &DeviceIdentity,
+    workspace_id: &str,
+    member_id: &str,
+    challenge: &DeviceVerificationChallenge,
+) -> Result<String, CryptoError> {
+    if target.workspace_id != workspace_id
+        || target.member_id != member_id
+        || challenge.workspace_id != workspace_id
+        || challenge.member_id != member_id
+        || challenge.target_device_id != target.device_id
+    {
+        return Err(CryptoError::InvalidParameters(
+            "verification challenge is not addressed to this device".to_string(),
+        ));
+    }
+    let plaintext = target.open_hpke(
+        &challenge.code_envelope,
+        &device_verification_code_aad(
+            workspace_id,
+            member_id,
+            &challenge.challenge_id,
+            &challenge.initiator_device_id,
+            &challenge.target_device_id,
+        ),
+    )?;
+    let payload: serde_json::Value = serde_json::from_slice(&plaintext)
+        .map_err(|error| CryptoError::Deserialization(error.to_string()))?;
+    if payload.get("challenge_id").and_then(|value| value.as_str())
+        != Some(challenge.challenge_id.as_str())
+    {
+        return Err(CryptoError::Deserialization(
+            "verification code challenge mismatch".to_string(),
+        ));
+    }
+    let code = payload
+        .get("code")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| CryptoError::Deserialization("verification code is missing".to_string()))?;
+    validate_verification_code(code)?;
+    Ok(code.to_string())
+}
+
+fn verification_envelope_transcript(envelope: &HpkeEnvelope) -> String {
+    format!(
+        "{}\n{}\n{}\n{}\n{}\n{}",
+        envelope.version,
+        envelope.kem,
+        envelope.kdf,
+        envelope.aead,
+        envelope.encapsulated_key,
+        envelope.ciphertext
+    )
+}
+
+/// Canonical bytes signed by a trusted device starting a challenge.
+pub fn device_verification_create_payload(
+    workspace_id: &str,
+    member_id: &str,
+    challenge_id: &str,
+    initiator_device_id: &str,
+    target_device_id: &str,
+    envelope: &HpkeEnvelope,
+) -> Vec<u8> {
+    format!(
+        "ion-of-notes:e2ee:verification-create:v1\n{workspace_id}\n{member_id}\n{challenge_id}\n{initiator_device_id}\n{target_device_id}\n{}",
+        verification_envelope_transcript(envelope)
+    )
+    .into_bytes()
+}
+
+/// Canonical bytes signed by the target device acknowledging the challenge.
+pub fn device_verification_ack_payload(
+    workspace_id: &str,
+    member_id: &str,
+    challenge_id: &str,
+    initiator_device_id: &str,
+    target_device_id: &str,
+) -> Vec<u8> {
+    format!(
+        "ion-of-notes:e2ee:verification-ack:v1\n{workspace_id}\n{member_id}\n{challenge_id}\n{initiator_device_id}\n{target_device_id}"
+    )
+    .into_bytes()
+}
+
+/// Canonical bytes signed by the trusted initiator confirming the challenge.
+pub fn device_verification_confirm_payload(
+    workspace_id: &str,
+    member_id: &str,
+    challenge_id: &str,
+    initiator_device_id: &str,
+    target_device_id: &str,
+) -> Vec<u8> {
+    format!(
+        "ion-of-notes:e2ee:verification-confirm:v1\n{workspace_id}\n{member_id}\n{challenge_id}\n{initiator_device_id}\n{target_device_id}"
+    )
+    .into_bytes()
+}
+
+/// Verify the signed challenge creation request against a trusted initiator.
+pub fn verify_device_verification_create(
+    input: &DeviceVerificationCreateInput,
+    workspace_id: &str,
+    member_id: &str,
+    initiator: &DeviceRecord,
+) -> Result<(), CryptoError> {
+    validate_challenge_id(&input.challenge_id)?;
+    if initiator.workspace_id != workspace_id
+        || initiator.member_id != member_id
+        || initiator.device_id != input.initiator_device_id
+    {
+        return Err(CryptoError::SignatureInvalid);
+    }
+    let payload = device_verification_create_payload(
+        workspace_id,
+        member_id,
+        &input.challenge_id,
+        &input.initiator_device_id,
+        &input.target_device_id,
+        &input.code_envelope,
+    );
+    DeviceIdentity::verify_signature(&initiator.signing_key, &payload, &input.signature)
+}
+
+/// Verify the target device's acknowledgement signature.
+pub fn verify_device_verification_ack(
+    input: &DeviceVerificationConfirmInput,
+    workspace_id: &str,
+    member_id: &str,
+    challenge: &DeviceVerificationChallenge,
+    target: &DeviceRecord,
+) -> Result<(), CryptoError> {
+    if target.workspace_id != workspace_id
+        || target.member_id != member_id
+        || target.device_id != challenge.target_device_id
+        || input.device_id != challenge.target_device_id
+    {
+        return Err(CryptoError::SignatureInvalid);
+    }
+    let payload = device_verification_ack_payload(
+        workspace_id,
+        member_id,
+        &challenge.challenge_id,
+        &challenge.initiator_device_id,
+        &challenge.target_device_id,
+    );
+    DeviceIdentity::verify_signature(&target.signing_key, &payload, &input.signature)
+}
+
+/// Verify the trusted initiator's final challenge confirmation signature.
+pub fn verify_device_verification_confirm(
+    input: &DeviceVerificationConfirmInput,
+    workspace_id: &str,
+    member_id: &str,
+    challenge: &DeviceVerificationChallenge,
+    initiator: &DeviceRecord,
+) -> Result<(), CryptoError> {
+    if initiator.workspace_id != workspace_id
+        || initiator.member_id != member_id
+        || initiator.device_id != challenge.initiator_device_id
+        || input.device_id != challenge.initiator_device_id
+    {
+        return Err(CryptoError::SignatureInvalid);
+    }
+    let payload = device_verification_confirm_payload(
+        workspace_id,
+        member_id,
+        &challenge.challenge_id,
+        &challenge.initiator_device_id,
+        &challenge.target_device_id,
+    );
+    DeviceIdentity::verify_signature(&initiator.signing_key, &payload, &input.signature)
 }
 
 /// Canonical AAD binding a sealed content-key envelope to one device.

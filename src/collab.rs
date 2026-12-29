@@ -354,6 +354,9 @@ pub struct CollabState {
     /// Optional opaque recovery-key envelope (spec 605).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub e2ee_recovery: Option<crate::model::EncryptedRecoveryRecord>,
+    /// Pending code-confirmed device verification challenges (spec 616).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub e2ee_verifications: Vec<crate::model::DeviceVerificationChallenge>,
     /// Client-encrypted page records in E2EE mode (spec 606).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub e2ee_pages: std::collections::BTreeMap<String, crate::model::EncryptedE2eePage>,
@@ -460,6 +463,7 @@ impl CollabState {
             encrypted_vault: None,
             e2ee_devices: Vec::new(),
             e2ee_recovery: None,
+            e2ee_verifications: Vec::new(),
             e2ee_pages: Default::default(),
             e2ee_attachments: Default::default(),
             e2ee_sync: Default::default(),

@@ -142,6 +142,14 @@ and command/render architecture:
   "Use recovery key instead" remains the explicit fallback for a new or revoked
   device: it decrypts the server recovery envelope, validates the content key
   and restores the unlocked state. See [trusted-device UX](e2ee-device-ux.md).
+- **Device verification:** the first device is trusted when it creates the
+  workspace; later enrolled devices show as "Needs verification" (spec 616). A
+  trusted device starts a challenge, the server stores only an HPKE envelope
+  with a random six-digit comparison code sealed to the pending device, both
+  devices display the code, and both must confirm "They match" with their
+  device signatures before the server records `trusted_at`/`trusted_by`.
+  Pending verification codes live in the local credential store only while the
+  challenge is open and are removed after confirmation.
 - **Visual sharing:** the share popover shows an End-to-end encryption section
   with lock status, trusted-device count and a "Manage encryption" action; ACL
   changes remain the existing share controls and the UI explains that page

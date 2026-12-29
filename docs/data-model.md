@@ -525,7 +525,14 @@ key, X25519 HPKE key, self-signature, optional approval/revocation signatures
 and timestamps) for E2EE identity verification; private keys live only in the
 client credential store. Each record can carry an opaque HPKE `key_envelope`
 sealing the workspace content key to that device's X25519 key with
-workspace/member/device-bound AAD (spec 615). `CollabState.e2ee_recovery`
+workspace/member/device-bound AAD (spec 615). Device records also carry
+`trusted_at`/`trusted_by`: the first device of a member is trusted on
+enrollment, later approved devices remain pending until a code-confirmed
+verification completes (spec 616). `CollabState.e2ee_verifications` stores
+pending `DeviceVerificationChallenge` records (`challenge_id`, initiator/target
+device ids, HPKE-sealed six-digit comparison code, timestamps for target ack,
+initiator confirm and completion); completed challenges never grant trust
+without the trusted initiator's signature. `CollabState.e2ee_recovery`
 optionally stores one opaque recovery-key envelope plus update metadata (spec
 605).
 

@@ -454,6 +454,7 @@ impl IonOfNotesApp {
         self.settings.query.clear();
         self.settings.status = None;
         self.refresh_e2ee_devices();
+        self.refresh_e2ee_verifications();
     }
 
     /// Open the isolated design-system examples in development builds.

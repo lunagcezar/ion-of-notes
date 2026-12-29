@@ -246,6 +246,9 @@ pub(super) enum Command {
     DismissE2eeRecoveryKey,
     CopyE2eeRecoveryKey,
     RefreshE2eeDevices,
+    StartE2eeVerification(String),
+    AckE2eeVerification(String),
+    ConfirmE2eeVerification(String),
     OpenInbox,
     CloseInbox,
     GoBack,
@@ -863,7 +866,10 @@ impl Command {
             | Command::EnableE2eeWorkspace
             | Command::DismissE2eeRecoveryKey
             | Command::CopyE2eeRecoveryKey
-            | Command::RefreshE2eeDevices => E2ee,
+            | Command::RefreshE2eeDevices
+            | Command::StartE2eeVerification(_)
+            | Command::AckE2eeVerification(_)
+            | Command::ConfirmE2eeVerification(_) => E2ee,
             Command::OpenSlash { .. }
             | Command::CloseSlash
             | Command::ClearSlashDismissed

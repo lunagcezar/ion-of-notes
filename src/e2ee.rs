@@ -10,16 +10,20 @@ use crate::client::Client;
 use crate::collab::{ExportFile, Member, export_tree};
 use crate::credential_store::{CredentialStore, write_private_file};
 use crate::model::{
-    CryptoError, DeviceIdentity, EncryptedAttachment, EncryptedBlob, EncryptedE2eePage,
-    EncryptedRecoveryInput, SyncHead, Workspace, WorkspaceContentMode, decrypt_recovery_bundle,
-    decrypt_workspace_pages, derive_page_key, encrypt_recovery_bundle, generate_content_key,
-    generate_recovery_key,
+    CryptoError, DeviceIdentity, DeviceVerificationChallenge, DeviceVerificationComplete,
+    DeviceVerificationConfirmInput, DeviceVerificationCreateInput, EncryptedAttachment,
+    EncryptedBlob, EncryptedE2eePage, EncryptedRecoveryInput, SyncHead, Workspace,
+    WorkspaceContentMode, decrypt_recovery_bundle, decrypt_workspace_pages, derive_page_key,
+    device_verification_ack_payload, device_verification_confirm_payload,
+    device_verification_create_payload, encrypt_recovery_bundle, generate_content_key,
+    generate_device_verification_code, generate_recovery_key, seal_device_verification_code,
 };
 use crate::server::RequestTransport;
 
 const DEVICE_KEY_PREFIX: &str = "ion-e2ee-device";
 const WORKSPACE_KEY_PREFIX: &str = "ion-e2ee-workspace";
 const ACTIVE_DEVICE_PREFIX: &str = "ion-e2ee-active-device";
+const VERIFICATION_CODE_PREFIX: &str = "ion-e2ee-verification-code";
 
 /// Stable credential-store key for one workspace/member/device identity.
 pub fn device_credential_key(workspace_id: &str, member_id: &str, device_id: &str) -> String {
@@ -55,6 +59,66 @@ pub fn load_device_identity(
     serde_json::from_str(&payload)
         .map(Some)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+/// Load the active local device identity for a workspace/member when present.
+pub fn load_active_device_identity(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+) -> io::Result<Option<DeviceIdentity>> {
+    let Some(device_id) = load_active_device_id(store, workspace_id, member_id)? else {
+        return Ok(None);
+    };
+    load_device_identity(store, workspace_id, member_id, &device_id)
+}
+
+fn verification_code_credential_key(
+    workspace_id: &str,
+    member_id: &str,
+    challenge_id: &str,
+) -> String {
+    format!("{VERIFICATION_CODE_PREFIX}:{workspace_id}:{member_id}:{challenge_id}")
+}
+
+fn store_verification_code(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+    challenge_id: &str,
+    code: &str,
+) -> io::Result<()> {
+    store.set(
+        &verification_code_credential_key(workspace_id, member_id, challenge_id),
+        code,
+    )
+}
+
+/// Load the locally remembered comparison code for an outgoing challenge.
+pub fn load_verification_code(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+    challenge_id: &str,
+) -> io::Result<Option<String>> {
+    store.get(&verification_code_credential_key(
+        workspace_id,
+        member_id,
+        challenge_id,
+    ))
+}
+
+fn delete_verification_code(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+    challenge_id: &str,
+) -> io::Result<()> {
+    store.delete(&verification_code_credential_key(
+        workspace_id,
+        member_id,
+        challenge_id,
+    ))
 }
 
 /// Remove a locally stored device identity.
@@ -614,8 +678,8 @@ pub fn unlock_e2ee_workspace_with_device<A: RequestTransport>(
         .ok_or_else(|| {
             "This device is not enrolled for the workspace. Use the recovery key.".to_string()
         })?;
-    if record.revoked_at.is_some() {
-        return Err("This device is no longer trusted. Use the recovery key.".to_string());
+    if !record.is_trusted() {
+        return Err("This device is not trusted. Use the recovery key.".to_string());
     }
     let envelope = record
         .key_envelope
@@ -665,4 +729,170 @@ pub fn unlock_e2ee_workspace<A: RequestTransport>(
 /// Forget the local workspace key (explicit lock).
 pub fn lock_e2ee_workspace(store: &dyn CredentialStore, workspace_id: &str) -> io::Result<()> {
     delete_workspace_key(store, workspace_id)
+}
+
+fn load_identity_for_unlock(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+) -> Result<DeviceIdentity, String> {
+    let device_id = load_active_device_id(store, workspace_id, member_id)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "No trusted device is available on this device.".to_string())?;
+    load_device_identity(store, workspace_id, member_id, &device_id)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "This device identity is not available.".to_string())
+}
+
+/// Start a code-confirmed verification from the active trusted device to a
+/// pending device of the same member. Returns the challenge and the local code
+/// that the initiator UI must display to the user.
+pub fn start_device_verification<A: RequestTransport>(
+    client: &mut Client<A>,
+    workspace_id: &str,
+    member_id: &str,
+    target_device_id: &str,
+    store: &dyn CredentialStore,
+) -> Result<(DeviceVerificationChallenge, String), String> {
+    let initiator = load_identity_for_unlock(store, workspace_id, member_id)?;
+    let target = client
+        .list_e2ee_devices_v2()
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .find(|device| {
+            device.workspace_id == workspace_id
+                && device.member_id == member_id
+                && device.device_id == target_device_id
+        })
+        .ok_or_else(|| "The target device is not enrolled.".to_string())?;
+    if target.revoked_at.is_some() {
+        return Err("The target device is revoked.".to_string());
+    }
+    if target.trusted_at.is_some() {
+        return Err("The target device is already trusted.".to_string());
+    }
+    let code = generate_device_verification_code().map_err(|error| error.to_string())?;
+    let challenge_id = format!("verification-{}", uuid::Uuid::new_v4().simple());
+    let code_envelope = seal_device_verification_code(
+        &target.hpke_key,
+        workspace_id,
+        member_id,
+        &challenge_id,
+        &initiator.device_id,
+        target_device_id,
+        &code,
+    )
+    .map_err(|error| error.to_string())?;
+    let payload = device_verification_create_payload(
+        workspace_id,
+        member_id,
+        &challenge_id,
+        &initiator.device_id,
+        target_device_id,
+        &code_envelope,
+    );
+    let signature = initiator
+        .sign(&payload)
+        .map_err(|error| error.to_string())?;
+    let challenge = client
+        .create_e2ee_verification_v2(&DeviceVerificationCreateInput {
+            challenge_id,
+            initiator_device_id: initiator.device_id.clone(),
+            target_device_id: target_device_id.to_string(),
+            code_envelope,
+            signature,
+        })
+        .map_err(|error| error.to_string())?;
+    store_verification_code(
+        store,
+        workspace_id,
+        member_id,
+        &challenge.challenge_id,
+        &code,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok((challenge, code))
+}
+
+/// Acknowledge an incoming verification challenge as the target device.
+pub fn ack_e2ee_verification<A: RequestTransport>(
+    client: &mut Client<A>,
+    workspace_id: &str,
+    member_id: &str,
+    challenge_id: &str,
+    store: &dyn CredentialStore,
+) -> Result<DeviceVerificationChallenge, String> {
+    let identity = load_identity_for_unlock(store, workspace_id, member_id)?;
+    let challenges = client
+        .list_e2ee_verifications_v2()
+        .map_err(|error| error.to_string())?;
+    let challenge = challenges
+        .into_iter()
+        .find(|challenge| challenge.challenge_id == challenge_id)
+        .ok_or_else(|| "The verification challenge is no longer available.".to_string())?;
+    if challenge.target_device_id != identity.device_id {
+        return Err("This verification challenge is for another device.".to_string());
+    }
+    let payload = device_verification_ack_payload(
+        workspace_id,
+        member_id,
+        &challenge.challenge_id,
+        &challenge.initiator_device_id,
+        &challenge.target_device_id,
+    );
+    let signature = identity.sign(&payload).map_err(|error| error.to_string())?;
+    client
+        .ack_e2ee_verification_v2(
+            challenge_id,
+            &DeviceVerificationConfirmInput {
+                device_id: identity.device_id,
+                signature,
+            },
+        )
+        .map_err(|error| error.to_string())
+}
+
+/// Confirm a target-acknowledged verification challenge as the trusted
+/// initiator device, marking the target trusted after both codes matched.
+pub fn confirm_e2ee_verification<A: RequestTransport>(
+    client: &mut Client<A>,
+    workspace_id: &str,
+    member_id: &str,
+    challenge_id: &str,
+    store: &dyn CredentialStore,
+) -> Result<DeviceVerificationComplete, String> {
+    let identity = load_identity_for_unlock(store, workspace_id, member_id)?;
+    let challenges = client
+        .list_e2ee_verifications_v2()
+        .map_err(|error| error.to_string())?;
+    let challenge = challenges
+        .into_iter()
+        .find(|challenge| challenge.challenge_id == challenge_id)
+        .ok_or_else(|| "The verification challenge is no longer available.".to_string())?;
+    if challenge.initiator_device_id != identity.device_id {
+        return Err("This verification challenge was started by another device.".to_string());
+    }
+    if challenge.target_confirmed_at.is_none() {
+        return Err("The other device has not confirmed the code yet.".to_string());
+    }
+    let payload = device_verification_confirm_payload(
+        workspace_id,
+        member_id,
+        &challenge.challenge_id,
+        &challenge.initiator_device_id,
+        &challenge.target_device_id,
+    );
+    let signature = identity.sign(&payload).map_err(|error| error.to_string())?;
+    let complete = client
+        .confirm_e2ee_verification_v2(
+            challenge_id,
+            &DeviceVerificationConfirmInput {
+                device_id: identity.device_id,
+                signature,
+            },
+        )
+        .map_err(|error| error.to_string())?;
+    delete_verification_code(store, workspace_id, member_id, challenge_id)
+        .map_err(|error| error.to_string())?;
+    Ok(complete)
 }

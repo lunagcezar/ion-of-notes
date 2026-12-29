@@ -218,6 +218,8 @@ impl IonOfNotesApp {
                 status: self.e2ee.status.clone(),
                 error: self.e2ee.error.clone(),
                 devices: Arc::clone(&self.e2ee.devices),
+                device_trusted: self.e2ee.device_trusted,
+                verifications: Arc::clone(&self.e2ee.verifications),
             },
             workspace_create_e2ee: self.workspace_create_e2ee,
             inbox_open: self.inbox_open,

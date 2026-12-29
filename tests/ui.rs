@@ -6621,3 +6621,268 @@ fn trusted_device_unlocks_after_lock_and_restart_without_recovery_key() {
     preview_text(&restarted, "Lock workspace");
     preview_text(&restarted, "End-to-end encrypted");
 }
+
+fn scroll_settings_to_bottom(
+    render: &mut (impl FnMut(Vec<egui::Event>) -> egui::FullOutput + ?Sized),
+) -> egui::FullOutput {
+    render(vec![
+        egui::Event::PointerMoved(egui::pos2(900.0, 500.0)),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -2000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ]);
+    for _ in 0..12 {
+        render(vec![]);
+    }
+    render(vec![])
+}
+
+struct E2eeUiFixture {
+    workspace: Workspace,
+    collab: ion_of_notes::collab::CollabState,
+    first_store: Arc<dyn ion_of_notes::credential_store::CredentialStore>,
+    second_store: Arc<dyn ion_of_notes::credential_store::CredentialStore>,
+    setup: ion_of_notes::e2ee::E2eeWorkspaceSetup,
+}
+
+fn e2ee_ui_fixture(workspace_id: &str) -> E2eeUiFixture {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::{
+        initialize_e2ee_workspace, load_active_device_identity, store_active_device_id,
+        store_device_identity,
+    };
+    use ion_of_notes::model::DeviceIdentity;
+
+    let mut workspace = Workspace::default();
+    workspace.name = "Verified E2EE".into();
+    workspace.settings.id = workspace_id.into();
+    workspace.settings.onboarding_completed = true;
+    let first_store: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    let second_store: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    let mut client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(workspace))));
+    let setup =
+        initialize_e2ee_workspace(&mut client, workspace_id, "m-owner", first_store.as_ref())
+            .expect("initialize E2EE workspace");
+    let first_identity = load_active_device_identity(first_store.as_ref(), workspace_id, "m-owner")
+        .unwrap()
+        .expect("first device identity");
+    let second_identity =
+        DeviceIdentity::generate(workspace_id, "m-owner", "device-two", "Phone").unwrap();
+    let enrollment = second_identity.enrollment(Some(&first_identity)).unwrap();
+    client
+        .enroll_e2ee_device_v2(&enrollment)
+        .expect("enroll second device");
+    store_device_identity(second_store.as_ref(), &second_identity).unwrap();
+    store_active_device_id(second_store.as_ref(), workspace_id, "m-owner", "device-two").unwrap();
+    let (workspace, collab) = {
+        let DesktopApi::Local(server) = client.api_mut() else {
+            panic!("local desktop client");
+        };
+        (server.workspace.clone(), server.collab.clone())
+    };
+    E2eeUiFixture {
+        workspace,
+        collab,
+        first_store,
+        second_store,
+        setup,
+    }
+}
+
+fn formatted_verification_code(output: &egui::FullOutput) -> String {
+    output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => {
+                let value = text.galley.text();
+                let bytes = value.as_bytes();
+                (bytes.len() == 7
+                    && bytes[3] == b' '
+                    && bytes[..3].iter().all(u8::is_ascii_digit)
+                    && bytes[4..].iter().all(u8::is_ascii_digit))
+                .then(|| value.to_string())
+            }
+            _ => None,
+        })
+        .expect("formatted six-digit verification code")
+}
+
+#[test]
+fn e2ee_trusted_device_shows_verify_action_and_starts_code_challenge() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::client::Client;
+
+    let fixture = e2ee_ui_fixture("e2ee-ui-verify-start");
+    let mut server = WorkspaceServer::new(fixture.workspace.clone());
+    server.collab = fixture.collab.clone();
+    let client = Client::new(DesktopApi::Local(Box::new(server)));
+    let (_, mut render, app) = desktop_test_frame(
+        fixture.workspace.clone(),
+        egui::vec2(1320.0, 1500.0),
+        None,
+        client,
+        true,
+    );
+    app.borrow_mut()
+        .set_e2ee_credential_store(Arc::clone(&fixture.first_store));
+    app.borrow_mut().open_encryption_settings();
+    render(vec![]);
+    let frame = scroll_settings_to_bottom(&mut render);
+    preview_text(&frame, "Phone · device-two · Needs verification");
+    preview_text(&frame, "Verify device");
+    let started = click_preview(&mut render, preview_text(&frame, "Verify device"));
+    preview_text(
+        &started,
+        "Verification started. Compare the code on both devices.",
+    );
+    let code = formatted_verification_code(&started);
+    assert_eq!(code.len(), 7);
+    preview_text(&started, "Waiting for the other device to confirm.");
+}
+
+#[test]
+fn e2ee_pending_target_device_confirms_challenge_code() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::client::Client;
+    use ion_of_notes::e2ee::{start_device_verification, store_workspace_key};
+
+    let fixture = e2ee_ui_fixture("e2ee-ui-verify-target");
+    store_workspace_key(
+        fixture.second_store.as_ref(),
+        "e2ee-ui-verify-target",
+        &fixture.setup.content_key,
+    )
+    .unwrap();
+    let mut server = WorkspaceServer::new(fixture.workspace.clone());
+    server.collab = fixture.collab.clone();
+    let mut setup_client = Client::new(DesktopApi::Local(Box::new(server)));
+    let (challenge, code) = start_device_verification(
+        &mut setup_client,
+        "e2ee-ui-verify-target",
+        "m-owner",
+        "device-two",
+        fixture.first_store.as_ref(),
+    )
+    .expect("start verification");
+    let pending_for_target = setup_client
+        .list_e2ee_verifications_v2()
+        .expect("list pending verifications");
+    assert_eq!(pending_for_target.len(), 1);
+    let (workspace, collab) = {
+        let DesktopApi::Local(server) = setup_client.api_mut() else {
+            panic!("local desktop client");
+        };
+        (server.workspace.clone(), server.collab.clone())
+    };
+    assert_eq!(collab.e2ee_verifications.len(), 1);
+    drop(setup_client);
+
+    let mut server = WorkspaceServer::new(workspace.clone());
+    server.collab = collab;
+    let client = Client::new(DesktopApi::Local(Box::new(server)));
+    let (_, mut render, app) =
+        desktop_test_frame(workspace, egui::vec2(1320.0, 1500.0), None, client, true);
+    app.borrow_mut()
+        .set_e2ee_credential_store(Arc::clone(&fixture.second_store));
+    app.borrow_mut().open_encryption_settings();
+    render(vec![]);
+    let frame = scroll_settings_to_bottom(&mut render);
+    let formatted = format!("{} {}", &code[..3], &code[3..]);
+    preview_text(&frame, &formatted);
+    preview_text(&frame, "They match");
+    preview_text(
+        &frame,
+        "Phone · device-two · This device · Needs verification",
+    );
+    let acknowledged = click_preview(&mut render, preview_text(&frame, "They match"));
+    preview_text(
+        &acknowledged,
+        "Verification code confirmed. Waiting for the other device.",
+    );
+    assert!(
+        text_shape(
+            acknowledged.shapes.iter().map(|shape| &shape.shape),
+            "They match"
+        )
+        .is_none(),
+        "target confirm button disappears after acknowledgement"
+    );
+    preview_text(
+        &acknowledged,
+        "Phone · device-two · This device · Needs verification",
+    );
+    assert_eq!(challenge.target_device_id, "device-two");
+}
+
+#[test]
+fn e2ee_trusted_device_confirms_matched_code_and_marks_device_trusted() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::client::Client;
+    use ion_of_notes::e2ee::{
+        ack_e2ee_verification, load_verification_code, start_device_verification,
+    };
+
+    let fixture = e2ee_ui_fixture("e2ee-ui-verify-confirm");
+    let mut server = WorkspaceServer::new(fixture.workspace.clone());
+    server.collab = fixture.collab.clone();
+    let mut setup_client = Client::new(DesktopApi::Local(Box::new(server)));
+    let (challenge, code) = start_device_verification(
+        &mut setup_client,
+        "e2ee-ui-verify-confirm",
+        "m-owner",
+        "device-two",
+        fixture.first_store.as_ref(),
+    )
+    .expect("start verification");
+    ack_e2ee_verification(
+        &mut setup_client,
+        "e2ee-ui-verify-confirm",
+        "m-owner",
+        &challenge.challenge_id,
+        fixture.second_store.as_ref(),
+    )
+    .expect("target acknowledges code");
+    let (workspace, collab) = {
+        let DesktopApi::Local(server) = setup_client.api_mut() else {
+            panic!("local desktop client");
+        };
+        (server.workspace.clone(), server.collab.clone())
+    };
+    drop(setup_client);
+
+    let mut server = WorkspaceServer::new(workspace.clone());
+    server.collab = collab;
+    let client = Client::new(DesktopApi::Local(Box::new(server)));
+    let (_, mut render, app) =
+        desktop_test_frame(workspace, egui::vec2(1320.0, 1500.0), None, client, true);
+    app.borrow_mut()
+        .set_e2ee_credential_store(Arc::clone(&fixture.first_store));
+    app.borrow_mut().open_encryption_settings();
+    render(vec![]);
+    let frame = scroll_settings_to_bottom(&mut render);
+    let formatted = format!("{} {}", &code[..3], &code[3..]);
+    preview_text(&frame, &formatted);
+    preview_text(&frame, "They match");
+    preview_text(&frame, "Phone · device-two · Needs verification");
+    let confirmed = click_preview(&mut render, preview_text(&frame, "They match"));
+    preview_text(&confirmed, "Device verified and trusted.");
+    preview_text(&confirmed, "Phone · device-two · Trusted");
+    assert!(
+        load_verification_code(
+            fixture.first_store.as_ref(),
+            "e2ee-ui-verify-confirm",
+            "m-owner",
+            &challenge.challenge_id,
+        )
+        .unwrap()
+        .is_none(),
+        "completed verification code is forgotten locally"
+    );
+}

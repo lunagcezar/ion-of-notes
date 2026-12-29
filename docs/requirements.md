@@ -699,6 +699,13 @@ capabilities) is implemented; the rest are planned.
   device and stored with its server device record; the recovery key is the
   secondary fallback when the device is new, revoked or missing its identity
   (implemented in `spec-615`).
+- FR-188: E2EE devices are trusted only after explicit code-confirmed
+  verification: the first device of a member is trusted on enrollment, a later
+  approved device stays pending until an active trusted initiator seals a
+  random six-digit comparison code to it, both devices acknowledge the matched
+  code with device signatures, and the initiator confirmation records
+  `trusted_at`/`trusted_by`; untrusted, revoked, tampered or unknown challenges
+  fail closed (implemented in `spec-616`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

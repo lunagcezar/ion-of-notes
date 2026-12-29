@@ -1001,7 +1001,7 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
                             commands.push(Command::LockE2ee);
                         }
                     });
-                } else if view.e2ee.device_id.is_some() && !view.e2ee.recovery_unlock {
+                } else if view.e2ee.device_trusted && !view.e2ee.recovery_unlock {
                     setting_row(ui, row.title, row.description, palette, |ui| {
                         if crate::ui::widgets::action_button(
                             ui,
@@ -1170,6 +1170,13 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
                         .size(crate::ui::constants::FONT_CAPTION)
                         .color(palette.muted),
                     );
+                    if !view.e2ee.device_trusted {
+                        ui.label(
+                            egui::RichText::new(crate::i18n::ui_text("Needs verification"))
+                                .size(crate::ui::constants::FONT_CAPTION)
+                                .color(palette.muted),
+                        );
+                    }
                 }
                 if let Some(public_key) = &view.e2ee.device_public_key {
                     ui.label(
@@ -1184,20 +1191,112 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
                 }
                 for device in view.e2ee.devices.iter() {
                     let revoked = device.revoked_at.is_some();
+                    let is_this = view.e2ee.device_id.as_deref() == Some(device.device_id.as_str());
+                    let status = if revoked {
+                        crate::i18n::ui_text("Revoked")
+                    } else if device.is_trusted() {
+                        crate::i18n::ui_text("Trusted")
+                    } else {
+                        crate::i18n::ui_text("Needs verification")
+                    };
+                    let this_suffix = if is_this {
+                        format!(" · {}", crate::i18n::ui_text("This device"))
+                    } else {
+                        String::new()
+                    };
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} · {}{} · {status}",
+                                device.label, device.device_id, this_suffix
+                            ))
+                            .size(crate::ui::constants::FONT_CAPTION)
+                            .color(if revoked {
+                                palette.muted
+                            } else {
+                                palette.text
+                            }),
+                        );
+                        if !revoked
+                            && !device.is_trusted()
+                            && !is_this
+                            && view.e2ee.device_trusted
+                            && crate::ui::widgets::action_button(
+                                ui,
+                                &crate::i18n::ui_text("Verify device"),
+                                crate::ui::widgets::ButtonStyle::Small,
+                                None,
+                                palette,
+                            )
+                            .clicked()
+                        {
+                            commands.push(Command::StartE2eeVerification(device.device_id.clone()));
+                        }
+                    });
+                }
+                for verification in view.e2ee.verifications.iter() {
+                    ui.add_space(crate::ui::constants::SPACE_12);
                     ui.label(
-                        egui::RichText::new(format!(
-                            "{} · {}{}",
-                            device.label,
-                            device.device_id,
-                            if revoked { " · revoked" } else { "" }
+                        egui::RichText::new(crate::i18n::ui_text(
+                            "Compare this code with the other device:",
                         ))
                         .size(crate::ui::constants::FONT_CAPTION)
-                        .color(if revoked {
-                            palette.muted
-                        } else {
-                            palette.text
-                        }),
+                        .color(palette.text),
                     );
+                    if let Some(code) = &verification.code {
+                        let display = if code.len() == 6 {
+                            format!("{} {}", &code[..3], &code[3..])
+                        } else {
+                            code.clone()
+                        };
+                        ui.label(
+                            egui::RichText::new(display)
+                                .monospace()
+                                .strong()
+                                .size(crate::ui::constants::FONT_TITLE)
+                                .color(palette.text),
+                        );
+                    }
+                    if verification.current_is_target && !verification.target_confirmed {
+                        if crate::ui::widgets::action_button(
+                            ui,
+                            &crate::i18n::ui_text("They match"),
+                            crate::ui::widgets::ButtonStyle::Primary,
+                            None,
+                            palette,
+                        )
+                        .clicked()
+                        {
+                            commands.push(Command::AckE2eeVerification(
+                                verification.challenge_id.clone(),
+                            ));
+                        }
+                    } else if verification.current_is_initiator
+                        && verification.target_confirmed
+                        && verification.code.is_some()
+                    {
+                        if crate::ui::widgets::action_button(
+                            ui,
+                            &crate::i18n::ui_text("They match"),
+                            crate::ui::widgets::ButtonStyle::Primary,
+                            None,
+                            palette,
+                        )
+                        .clicked()
+                        {
+                            commands.push(Command::ConfirmE2eeVerification(
+                                verification.challenge_id.clone(),
+                            ));
+                        }
+                    } else {
+                        ui.label(
+                            egui::RichText::new(crate::i18n::ui_text(
+                                "Waiting for the other device to confirm.",
+                            ))
+                            .size(crate::ui::constants::FONT_MICRO)
+                            .color(palette.muted),
+                        );
+                    }
                 }
             }
             _ => {}

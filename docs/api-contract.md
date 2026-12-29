@@ -506,14 +506,30 @@ v1 routes stay stable.
 - `GET /api/v2/e2ee/devices` lists public signed E2EE device records
   (`workspace_id`, `member_id`, `device_id`, `label`, `signing_key`, `hpke_key`,
   `self_signature`, approval/revocation metadata and optional opaque
-  `key_envelope`). `POST /api/v2/e2ee/devices` validates the device
-  self-signature and optional HPKE envelope structure, and, after a member has
-  an active device, requires an approval signature by an active device of that
-  member; duplicate ids return `409 conflict`. The envelope seals the workspace
-  content key to the device's public HPKE key; the server never sees the key.
+  `key_envelope`, and `trusted_at`/`trusted_by`). `POST /api/v2/e2ee/devices`
+  validates the device self-signature and optional HPKE envelope structure, and,
+  after a member has an active device, requires an approval signature by an
+  active device of that member; duplicate ids return `409 conflict`. The
+  envelope seals the workspace content key to the device's public HPKE key; the
+  server never sees the key. The first device of a member is trusted on
+  enrollment; later approved devices remain pending until code verification.
   `DELETE /api/v2/e2ee/devices/{id}` accepts `{signed_by, signature}` and
   revokes only when signed by another active device of the member. No private
   key ever reaches the server.
+- `GET /api/v2/e2ee/verifications` lists pending code-confirmed device
+  verification challenges for the authenticated member. `POST
+  /api/v2/e2ee/verifications` accepts `{challenge_id, initiator_device_id,
+  target_device_id, code_envelope, signature}` from an active trusted initiator
+  for an active pending target; it validates the HPKE envelope and signature,
+  stores only the sealed six-digit code envelope (the server never sees the
+  code) and returns the challenge. `POST
+  /api/v2/e2ee/verifications/{id}/ack` accepts `{device_id, signature}` from the
+  target device after it decrypts and displays the code; `POST
+  /api/v2/e2ee/verifications/{id}/confirm` accepts the trusted initiator's
+  signature after the target acknowledgement and marks the target trusted
+  (`trusted_at`, `trusted_by`), returning `{challenge, device}`. Unknown ids
+  `404`, duplicate challenge ids/already-completed acknowledgements `409`,
+  untrusted initiators/invalid signatures/revoked devices `400`.
 - `GET /api/v2/e2ee/mode` returns `{"mode":"conventional"|"e2ee"}`.
   `PUT /api/v2/e2ee/mode` (owner) switches an empty workspace to `e2ee`, or
   switches back only after all encrypted pages are deleted; otherwise `400`.
@@ -660,6 +676,9 @@ Implemented v2 routes:
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/vault` | read / update opaque encrypted vault |
 | `GET` / `POST` | `/api/v2/e2ee/devices` | read / update signed E2EE device records |
 | `DELETE` | `/api/v2/e2ee/devices/{id}` | update content (signed device revocation) |
+| `GET` / `POST` | `/api/v2/e2ee/verifications` | read / update code-confirmed device verification challenges |
+| `POST` | `/api/v2/e2ee/verifications/{id}/ack` | update content (target device acknowledgement) |
+| `POST` | `/api/v2/e2ee/verifications/{id}/confirm` | update content (trusted initiator confirmation) |
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/recovery` | read / update opaque recovery envelope |
 | `GET` / `PUT` | `/api/v2/e2ee/mode` | read / update workspace E2EE mode (owner for PUT) |
 | `GET` | `/api/v2/e2ee/pages` | read encrypted page records |

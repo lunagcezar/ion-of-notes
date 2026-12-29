@@ -2,8 +2,10 @@
 
 use super::*;
 use crate::model::{
-    DeviceEnrollmentInput, DeviceRecord, E2eeModeInput, EncryptedE2eePage, EncryptedE2eePageInput,
-    EncryptedRecoveryInput, EncryptedRecoveryRecord, WorkspaceContentMode,
+    DeviceEnrollmentInput, DeviceRecord, DeviceVerificationChallenge, DeviceVerificationComplete,
+    DeviceVerificationConfirmInput, DeviceVerificationCreateInput, E2eeModeInput,
+    EncryptedE2eePage, EncryptedE2eePageInput, EncryptedRecoveryInput, EncryptedRecoveryRecord,
+    WorkspaceContentMode,
 };
 
 impl<A: RequestTransport> Client<A> {
@@ -44,6 +46,50 @@ impl<A: RequestTransport> Client<A> {
 
     pub fn list_e2ee_devices_v2(&mut self) -> Result<Vec<DeviceRecord>, ClientError> {
         let request = self.v2_request(Method::Get, "/api/v2/e2ee/devices", None)?;
+        self.call_v2(request)
+    }
+
+    pub fn list_e2ee_verifications_v2(
+        &mut self,
+    ) -> Result<Vec<DeviceVerificationChallenge>, ClientError> {
+        let request = self.v2_request(Method::Get, "/api/v2/e2ee/verifications", None)?;
+        self.call_v2(request)
+    }
+
+    pub fn create_e2ee_verification_v2(
+        &mut self,
+        input: &DeviceVerificationCreateInput,
+    ) -> Result<DeviceVerificationChallenge, ClientError> {
+        let body = encode_body(input)?;
+        let request = self.v2_request(Method::Post, "/api/v2/e2ee/verifications", Some(body))?;
+        self.call_v2(request)
+    }
+
+    pub fn ack_e2ee_verification_v2(
+        &mut self,
+        challenge_id: &str,
+        input: &DeviceVerificationConfirmInput,
+    ) -> Result<DeviceVerificationChallenge, ClientError> {
+        let body = encode_body(input)?;
+        let path = format!(
+            "/api/v2/e2ee/verifications/{}/ack",
+            url_encode(challenge_id)
+        );
+        let request = self.v2_request(Method::Post, path, Some(body))?;
+        self.call_v2(request)
+    }
+
+    pub fn confirm_e2ee_verification_v2(
+        &mut self,
+        challenge_id: &str,
+        input: &DeviceVerificationConfirmInput,
+    ) -> Result<DeviceVerificationComplete, ClientError> {
+        let body = encode_body(input)?;
+        let path = format!(
+            "/api/v2/e2ee/verifications/{}/confirm",
+            url_encode(challenge_id)
+        );
+        let request = self.v2_request(Method::Post, path, Some(body))?;
         self.call_v2(request)
     }
 
