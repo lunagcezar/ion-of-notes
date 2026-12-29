@@ -309,6 +309,25 @@ The desktop binary (`cargo run`) and the server binary share the same
 `app::serve` composition path; only the desktop binary needs the `desktop`
 feature.
 
+### Packaging client and server
+
+Bilingual scripts package the two main binaries for each platform (client and
+server) with `manifest.json`, `SHA256SUMS`, licenses, shared dictionaries and
+a compressed archive under `dist/`:
+
+```bash
+bash scripts/bash/package-linux.sh --profile release
+bash scripts/bash/package-android.sh --profile release --abi arm64-v8a
+bash scripts/bash/package-windows.sh --profile release --docker
+# PowerShell counterparts:
+pwsh -File scripts/powershell/package-linux.ps1 -Profile release
+pwsh -File scripts/powershell/package-android.ps1 -Profile release -Abi arm64-v8a
+pwsh -File scripts/powershell/package-windows.ps1 -Profile release -Docker
+```
+
+See [`docs/operations/packaging.md`](docs/operations/packaging.md) for artifact
+layouts, Android `adb` install steps, Docker/cross toolchains and verification.
+
 ### Docker Compose
 
 ```sh

@@ -47,6 +47,14 @@ root and do not modify tracked files.
 | `build-android` | Builds a signed NativeActivity APK for Android tablets. |
 | `smoke-android` | Launches the APK in an emulator (or attached device) and captures smoke evidence. |
 
+## Packaging scripts
+
+| Pair (`powershell/` + `bash/`) | Purpose |
+| ------- | ------- |
+| `package-linux` | Build/package the Linux client and server (native or `--docker-server` server image) with manifest, SHA256SUMS and archive. |
+| `package-android` | Build/package the Android client APK and headless aarch64/x86_64 server executable. |
+| `package-windows` | Build/package the Windows client and server `.exe` files natively, with MinGW-w64 cross-build or `--docker` toolchain. |
+
 ## Usage
 
 From the repository root:
@@ -77,6 +85,9 @@ bash scripts/bash/backup-postgres.sh
 bash scripts/bash/restore-postgres.sh "$bundle"
 bash scripts/bash/backup-restic.sh --once
 bash scripts/bash/smoke-multi-node.sh --skip-build
+bash scripts/bash/package-linux.sh --profile release
+bash scripts/bash/package-android.sh --profile release --abi arm64-v8a
+bash scripts/bash/package-windows.sh --profile release --docker
 ```
 
 Each script exits `0` on success and non-zero on failure, so it works in CI or

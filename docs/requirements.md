@@ -1390,3 +1390,6 @@ versions from the same read transaction.
 
 
 - Spec 672. Group maintainer scripts under `scripts/powershell` and `scripts/bash` with full cross-language parity and shared Python helpers for complex container rehearsals.
+
+
+- Spec 673. Provide native or Docker packaging scripts for Linux, Android and Windows producing client and server artifacts with checksums and manifests.

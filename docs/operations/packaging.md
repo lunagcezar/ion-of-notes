@@ -1,0 +1,99 @@
+# Client and server packaging (spec 0673)
+
+Every platform aims to ship two main executables or packages: the native
+**Ion of Notes Client** and the **Ion of Notes Server**. Packaging scripts live
+under `scripts/bash/` and `scripts/powershell/` (spec 0672) and write to
+`dist/<platform>/` plus a compressed archive, `manifest.json` and
+`SHA256SUMS`.
+
+## Linux (native or Docker server)
+
+```bash
+bash scripts/bash/package-linux.sh --profile release
+pwsh -File scripts/powershell/package-linux.ps1 -Profile release
+# Optional Docker server image exported as a tar instead of the native binary:
+bash scripts/bash/package-linux.sh --profile release --docker-server
+```
+
+Outputs under `dist/linux-x86_64/`:
+
+- `bin/ion-of-notes` — desktop client (eframe/egui).
+- `bin/ion-of-notes-server` — headless server (`--no-default-features
+  --features native-tray,postgres,redis`); omitted when `--docker-server` exports
+  `ion-of-notes-server-docker.tar` and `ion-of-notes-server-docker.txt` instead.
+- `share/ion-of-notes/vendor/dictionaries` — bundled spelling dictionaries
+  expected relative to the executable.
+- `share/licenses/ion-of-notes/` — license and third-party notices.
+- `manifest.json` and `SHA256SUMS`; archive
+  `dist/ion-of-notes-0.1.0-<host-triple>-<profile>.tar.gz`.
+
+`--profile debug` reuses the fast developer build; release is the default.
+
+## Android (APK client + headless server executable)
+
+Prerequisites: Android SDK, side-by-side NDK (`ANDROID_NDK_HOME` or newest
+under `<sdk>/ndk`), JDK `keytool`, and Rust targets `aarch64-linux-android` /
+`x86_64-linux-android` (`rustup target add aarch64-linux-android
+x86_64-linux-android`).
+
+```bash
+bash scripts/bash/package-android.sh --profile release --abi arm64-v8a
+pwsh -File scripts/powershell/package-android.ps1 -Profile release -Abi arm64-v8a
+```
+
+Outputs under `dist/android-arm64-v8a/`:
+
+- `ion-of-notes.apk` — signed NativeActivity client APK.
+- `ion-of-notes-server` — Android aarch64 (or x86_64) headless server binary
+  built with `postgres,redis` (override with
+  `ION_OF_NOTES_ANDROID_SERVER_FEATURES`) for `adb push` to `/data/local/tmp`
+  and running under `adb shell`, including multi-node mode.
+- `licenses/`, `manifest.json`, `SHA256SUMS` and the `.tar.gz` archive.
+
+On a device:
+
+```sh
+adb install -r dist/android-arm64-v8a/ion-of-notes.apk
+adb push dist/android-arm64-v8a/ion-of-notes-server /data/local/tmp/
+adb shell chmod 755 /data/local/tmp/ion-of-notes-server
+adb shell 'ION_OF_NOTES_OWNER_PASSWORD=... ION_OF_NOTES_DATA_DIR=/data/local/tmp/ion-data /data/local/tmp/ion-of-notes-server --serve 127.0.0.1:8787 --database /data/local/tmp/ion-data/data.sqlite3'
+adb forward tcp:8787 tcp:8787
+```
+
+## Windows (native build or cross/Docker)
+
+On Windows the script builds the native MSVC target and creates zip archives:
+
+```powershell
+pwsh -File scripts/powershell/package-windows.ps1 -Profile release
+```
+
+From Linux/macOS, install a MinGW-w64 linker (`x86_64-w64-mingw32-gcc`) or use
+the Docker toolchain:
+
+```bash
+bash scripts/bash/package-windows.sh --profile release --docker
+pwsh -File scripts/powershell/package-windows.ps1 -Profile release -Docker
+# Native cross-compile when a MinGW-w64 linker is on PATH:
+bash scripts/bash/package-windows.sh --profile release
+```
+
+Outputs under `dist/windows-x86_64/`: `bin/ion-of-notes.exe` (client),
+`bin/ion-of-notes-server.exe` (server), licenses, shared dictionaries,
+`manifest.json`, `SHA256SUMS` and the zip archive. The Docker builder is
+`packaging/windows/Dockerfile` (Rust 1.100.1 + MinGW-w64).
+
+## Verification rules
+
+- Packages carry both the client and server artifacts in one directory and
+  manifest; the manifest records platform, target triple, profile, version,
+  per-file kind, size and SHA-256.
+- Check every archive manually with `sha256sum -c SHA256SUMS` in the package
+  directory (PowerShell: compare `Get-FileHash` values from the manifest).
+- Server packages must pass `ion-of-notes-server --preflight` with the target
+  deployment variables, and release builds are smoke tested from the packaged
+  binaries with the existing header/auth and SQLite restart checks.
+- Android server builds are validated on the physical tablet per
+  [Android physical validation](android-physical-validation.md); Windows
+  cross-builds require the MinGW or Docker toolchain above because the
+  default host has no Windows SDK.

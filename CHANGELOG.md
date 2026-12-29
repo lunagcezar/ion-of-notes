@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0673. Add bilingual Linux, Android and Windows packaging scripts for the Ion of Notes client and server binaries, manifests, checksums and Docker/cross toolchains.
+
 - Spec 0672. Reorganize scripts into `scripts/powershell` and `scripts/bash`, add missing counterpart scripts and shared Python rehearsal engines, and update all paths and docs.
 
 - Spec 0671. Refresh README, architecture, API contract and technical study guide with E2EE, crate-boundary and native-admin-portal lessons.
@@ -3023,11 +3025,3 @@ The format follows "Keep a Changelog" and the SDD cycle described in
   for each spec was observed before implementation. `cargo build` and
   `cargo test` are clean and green, and `--screenshot` was compared by eye
   with the 29 reference pictures after each build.
-
-
-
-
-
-
-
-

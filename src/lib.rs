@@ -25,7 +25,7 @@ const _: &str = include_str!("../locales/pt-BR.yml");
 const _: &str = include_str!("../locales/eo.yml");
 
 pub mod ai_provider;
-#[cfg(target_os = "android")]
+#[cfg(all(target_os = "android", any(feature = "android", feature = "desktop")))]
 mod android;
 pub mod app;
 pub mod auth;
