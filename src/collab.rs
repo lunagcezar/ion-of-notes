@@ -301,11 +301,40 @@ impl ExportFile {
     }
 }
 
+/// Inactive catalog entries retain their own opaque records in the same durable snapshot.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct CatalogEncryption {
+    /// Optional opaque client-encrypted workspace vault (spec 596). The
+    /// server stores ciphertext and metadata only; it never receives the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    encrypted_vault: Option<crate::model::EncryptedVault>,
+    /// Public signed device directory for E2EE workspaces (spec 605).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    e2ee_devices: Vec<crate::model::DeviceRecord>,
+    /// Optional opaque recovery-key envelope (spec 605).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    e2ee_recovery: Option<crate::model::EncryptedRecoveryRecord>,
+    /// Pending code-confirmed device verification challenges (spec 616).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    e2ee_verifications: Vec<crate::model::DeviceVerificationChallenge>,
+    /// Client-encrypted page records in E2EE mode (spec 606).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    e2ee_pages: std::collections::BTreeMap<String, crate::model::EncryptedE2eePage>,
+    /// Client-encrypted attachment packages in E2EE mode (spec 607).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    e2ee_attachments: std::collections::BTreeMap<String, crate::model::EncryptedAttachmentRecord>,
+    /// Ordered encrypted sync update log per E2EE page (spec 609).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    e2ee_sync: std::collections::BTreeMap<String, Vec<crate::model::EncryptedSyncUpdate>>,
+}
+
 /// All collaboration state owned by the server: accounts, permissions, sync log,
 /// and per-page version history. Persistence of this state is a separate store
 /// adapter behind the `WorkspaceStore` seam; the domain itself is pure.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CollabState {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    inactive_encryption: std::collections::BTreeMap<String, CatalogEncryption>,
     pub members: Vec<Member>,
     pub shares: Vec<Share>,
     pub changes: std::collections::VecDeque<Change>,
@@ -421,6 +450,26 @@ pub struct Invite {
 }
 
 impl CollabState {
+    pub(crate) fn switch_encryption(&mut self, old: &str, new: &str) {
+        if old == new {
+            return;
+        }
+        let mut records = self.inactive_encryption.remove(new).unwrap_or_default();
+        std::mem::swap(&mut records.encrypted_vault, &mut self.encrypted_vault);
+        std::mem::swap(&mut records.e2ee_devices, &mut self.e2ee_devices);
+        std::mem::swap(&mut records.e2ee_recovery, &mut self.e2ee_recovery);
+        std::mem::swap(
+            &mut records.e2ee_verifications,
+            &mut self.e2ee_verifications,
+        );
+        std::mem::swap(&mut records.e2ee_pages, &mut self.e2ee_pages);
+        std::mem::swap(&mut records.e2ee_attachments, &mut self.e2ee_attachments);
+        std::mem::swap(&mut records.e2ee_sync, &mut self.e2ee_sync);
+        if records != CatalogEncryption::default() {
+            self.inactive_encryption.insert(old.to_owned(), records);
+        }
+    }
+
     /// A neutral demo workspace: one owner and two guests, with a general
     /// "everyone" share. No real identities are used (clean room).
     pub fn new() -> Self {
@@ -461,6 +510,7 @@ impl CollabState {
             page_follows: Default::default(),
             membership_recoveries: Vec::new(),
             encrypted_vault: None,
+            inactive_encryption: Default::default(),
             e2ee_devices: Vec::new(),
             e2ee_recovery: None,
             e2ee_verifications: Vec::new(),

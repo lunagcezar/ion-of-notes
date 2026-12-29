@@ -299,3 +299,45 @@ fn encrypted_editor_rejects_conventional_writes_after_sqlite_reopen() {
     assert!(opened.pages.is_empty());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(feature = "desktop")]
+#[test]
+fn catalog_recovery_survives_workspace_switch_and_reopen() {
+    use ion_of_notes::{
+        app::{DesktopApi, build_desktop_catalog_sqlite_at, transition_local_workspace},
+        credential_store::MemoryCredentialStore,
+        e2ee::*,
+    };
+    let root = common::temp_dir("encrypted-switch");
+    let path = root.join("catalog.sqlite3");
+    let (mut c, _, mut catalog) = build_desktop_catalog_sqlite_at(path.clone()).unwrap();
+    let store = MemoryCredentialStore::default();
+    let mut setups = Vec::new();
+    for id in ["first", "second"] {
+        let mut next = catalog.clone();
+        let mut w = Workspace::default();
+        w.settings.id = id.into();
+        w.settings.content_mode = WorkspaceContentMode::E2ee;
+        next.add(w);
+        transition_local_workspace(&mut c, &mut catalog, next, Some(&path)).unwrap();
+        setups.push(initialize_e2ee_workspace(&mut c, id, "m-owner", &store).unwrap());
+        lock_e2ee_workspace(&store, id).unwrap();
+    }
+    let DesktopApi::Local(server) = c.api() else {
+        panic!()
+    };
+    server.flush_persistence().unwrap();
+    drop(c);
+    let (mut c, _, mut catalog) = build_desktop_catalog_sqlite_at(path.clone()).unwrap();
+    for (id, setup) in ["first", "second"].into_iter().zip(setups) {
+        let mut next = catalog.clone();
+        assert!(next.switch(id));
+        transition_local_workspace(&mut c, &mut catalog, next, Some(&path)).unwrap();
+        let recovered =
+            unlock_e2ee_workspace(&mut c, id, "m-owner", &setup.recovery_key, &store).unwrap();
+        assert_eq!(recovered.content_key, setup.content_key);
+        assert_eq!(c.list_e2ee_devices_v2().unwrap().len(), 1);
+    }
+    drop(c);
+    std::fs::remove_dir_all(root).unwrap();
+}

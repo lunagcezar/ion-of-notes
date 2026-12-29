@@ -585,3 +585,5 @@ items keep their residual limitations visible.
 | R5-11, documentation | Updated | This ledger, the performance roadmap, the UI guidelines and the reference inventory. | |
 
 - R18-01 — [Spec 617](../spec/spec-617-encrypted-write-boundary.md). Reject conventional editor writes in encrypted workspaces. See verification limits in the spec.
+
+- R18-02 — [Spec 618](../spec/spec-618-catalog-encryption.md). Keep encrypted collaboration records separate across local catalog transitions. See verification limits in the spec.

@@ -76,6 +76,9 @@ impl WorkspaceServer {
 }
 
 fn install_workspace(server: &mut WorkspaceServer, workspace: Workspace) -> Workspace {
+    server
+        .collab
+        .switch_encryption(&server.workspace.settings.id, &workspace.settings.id);
     let actor = server.collab.owner_id();
     for page in &workspace.pages {
         let changed = server

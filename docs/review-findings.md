@@ -553,3 +553,5 @@ probe demonstrated a SQLite full-snapshot contract gap.
   checkout. Track separately from the completed HTTP benchmark.
 
 - R18-01 — [Spec 617](../spec/spec-617-encrypted-write-boundary.md). Reject conventional editor writes in encrypted workspaces. See verification limits in the spec.
+
+- R18-02 — [Spec 618](../spec/spec-618-catalog-encryption.md). Keep encrypted collaboration records separate across local catalog transitions. See verification limits in the spec.

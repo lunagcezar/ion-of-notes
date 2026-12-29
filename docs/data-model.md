@@ -600,3 +600,5 @@ are scoped to the endpoint origin, account and workspace when that account
 is known. Session credentials use the dedicated credential store. Assistant
 conversation history lives in memory.
 
+
+Local catalogs persist inactive vault, recovery, device, verification, page, attachment and sync records by workspace ID in CollabState.inactive_encryption (spec 618). Existing single-workspace snapshots default to an empty map.
