@@ -1339,3 +1339,6 @@ versions from the same read transaction.
 
 
 - Spec 655 (R19 modularization). Extract the transport-neutral API contract into `ion-contract` behind the server re-export facade.
+
+
+- Spec 656 (R19 modularization). Extract the cryptographic E2EE domain into `ion-e2ee` behind the model facade; remove crypto dependencies from `ion-model`.

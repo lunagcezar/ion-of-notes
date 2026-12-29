@@ -1472,7 +1472,7 @@ Compare specs 559-566.
 | How is history stored and persisted? | [`src/collab/page_snapshot.rs`](../src/collab/page_snapshot.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [`docs/engineering/performance-roadmap.md`](engineering/performance-roadmap.md) |
 | How does the domain crate boundary work? | [`crates/ion-model/Cargo.toml`](../crates/ion-model/Cargo.toml), [`src/model.rs`](../src/model.rs), [spec 595](../spec/spec-0595-cargo-workspace-model-crate.md) |
 | How is the default desktop profile stored in SQLite? | [`src/app.rs`](../src/app.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [spec 594](../spec/spec-0594-sqlite-default-desktop.md), [spec 598](../spec/spec-0598-remove-legacy-desktop-json-migration.md) |
-| How does the optional E2EE vault work? | [`crates/ion-model/src/crypto.rs`](../crates/ion-model/src/crypto.rs), [`tests/crypto.rs`](../tests/crypto.rs), [spec 596](../spec/spec-0596-e2ee-vault.md) |
+| How does the optional E2EE vault work? | [`crates/ion-e2ee/src/crypto.rs`](../crates/ion-e2ee/src/crypto.rs), [`tests/crypto.rs`](../tests/crypto.rs), [spec 596](../spec/spec-0596-e2ee-vault.md) |
 | How do I build a study programme around this project? | [Section 23](#23-study-programme-and-engineering-practice) |
 | How is the process documented and reviewed? | [`AGENTS.md`](../AGENTS.md), [`spec/README.md`](../spec/README.md), [`docs/review-response.md`](review-response.md) |
 
@@ -1868,7 +1868,7 @@ concurrency, distributed systems and production concerns.
 | 5–6 | Tokio, WebSocket and concurrency | Echo/broadcast WebSocket server with reconnect and cursor; measure a blocked lock vs a channel handoff; prove a paused persistence worker keeps a frame responsive | `src/server/web/websocket.rs`, `src/server/web/mod.rs`, `src/server/persistence.rs`, `src/remote/realtime.rs`, `src/ui/remote_worker.rs`, `tests/persistence.rs` |
 | 7–8 | CRDTs, Yrs, anchors and eventual consistency | Counter or text convergence exercise; trace state vector vs event cursor vs checkpoint generation; extend text/anchor tests with Unicode combining marks or emoji | `src/server/crdt.rs`, `src/ui/crdt.rs`, `crates/ion-model/src/text_edit.rs`, `tests/crdt.rs`, `tests/ui_crdt.rs`, `tests/comments.rs`, `spec/spec-042-*`, `spec/spec-563-*` |
 | 9–10 | PostgreSQL, transactions, locks and coordination | Two-process lease/fencing experiment; inspect row locks and bounded cleanup; run opt-in cluster tests if Docker/PostgreSQL is available | `src/store/postgres/`, `src/cluster/postgres/`, `tests/multi_node_postgres/`, sections 16–21 |
-| 11–12 | Performance, observability, security and release engineering | Reproduce a benchmark scenario and write a protocol-compliant report; audit a webhook URL against SSRF; exercise Argon2id and E2EE vault errors; write a one-resource API compatibility matrix and trace a release workflow job | `docs/engineering/benchmarking.md`, `docs/engineering/performance-roadmap.md`, `docs/security/security-hardening.md`, `src/webhooks.rs`, `crates/ion-model/src/crypto.rs`, `docs/api-contract.md`, `.github/workflows/release.yml`, `docs/operations/deployment.md` |
+| 11–12 | Performance, observability, security and release engineering | Reproduce a benchmark scenario and write a protocol-compliant report; audit a webhook URL against SSRF; exercise Argon2id and E2EE vault errors; write a one-resource API compatibility matrix and trace a release workflow job | `docs/engineering/benchmarking.md`, `docs/engineering/performance-roadmap.md`, `docs/security/security-hardening.md`, `src/webhooks.rs`, `crates/ion-e2ee/src/crypto.rs`, `docs/api-contract.md`, `.github/workflows/release.yml`, `docs/operations/deployment.md` |
 
 For every week, finish with a 10-minute explanation without consulting the AI
 and one small test or artifact you wrote yourself.
@@ -1900,11 +1900,10 @@ change every part you rely on.
 - **Independent domain crate:** `crates/ion-model/Cargo.toml`,
   `crates/ion-model/src/`, `src/model.rs` facade, `tests/architecture.rs`,
   `spec/spec-0595-cargo-workspace-model-crate.md`.
-- **End-to-end encrypted vault:** `crates/ion-model/src/crypto.rs`,
-  `tests/crypto.rs`, `src/server/handlers/shared.rs`,
-  `src/server/routes/policy.rs`, `spec/spec-0596-e2ee-vault.md`; remember that
-  collaborative plaintext search/CRDT features are separate from the opaque
-  encrypted snapshot mode.
+- **End-to-end encrypted vault (legacy format, retired by spec 0654) and MLS domain:** `crates/ion-e2ee/src/crypto.rs`,
+  `crates/ion-e2ee/src/e2ee.rs`, `tests/crypto.rs`,
+  `tests/e2ee_sharing.rs`, `spec/spec-0656-extract-ion-e2ee.md`; the legacy
+  opaque vault was retired by spec 0654 and E2EE now uses revisioned snapshots.
 - **Typed databases, formulas, rollups, OpenAPI, tokens and SDKs:** specs
   574–593 and the corresponding sections in `docs/architecture.md`,
   `docs/api-contract.md`, `docs/security/security-hardening.md` and `sdk/README.md`.

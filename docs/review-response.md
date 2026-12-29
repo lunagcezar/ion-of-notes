@@ -659,3 +659,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19 duplicate encrypted page model/write paths | [0653](../spec/spec-0653-consolidate-encrypted-pages.md) | Fixed | Single revisioned snapshot writer serves both private and MLS pages |
 | R19 legacy E2EE flows and formats | [0654](../spec/spec-0654-remove-legacy-e2ee-flows.md) | Fixed | Retired vault, attachment and sync-log routes/catalog fields removed |
 | R19-10 client/server contract coupling | [0655](../spec/spec-0655-extract-ion-contract.md) | Fixed | `ion-contract` crate with dependency guard; client imports shared contracts |
+| R19-10 crypto conflation in ion-model | [0656](../spec/spec-0656-extract-ion-e2ee.md) | Fixed | `ion-e2ee` crate owns identities/envelopes/MLS; ion-model has no crypto deps |

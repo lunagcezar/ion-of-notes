@@ -1,0 +1,21 @@
+[package]
+name = "ion-e2ee"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+ion-model = { path = "../ion-model" }
+aes-gcm = "0.11"
+argon2 = "0.6"
+base64 = "0.23.1"
+getrandom = "0.3"
+hpke = { version = "0.15.3", default-features = false, features = ["alloc", "getrandom", "x25519", "aes"] }
+openmls = { version = "0.10.0", features = ["openmls_rust_crypto"] }
+openmls_basic_credential = "0.7.0"
+openmls_rust_crypto = "0.7.0"
+openmls_traits = "0.7.0"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }

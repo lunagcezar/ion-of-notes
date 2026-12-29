@@ -8,6 +8,7 @@ pub use managed::{validate_mls_commit, validate_mls_welcome};
 use std::collections::BTreeMap;
 use std::fmt;
 
+use crate::crypto::{CryptoError, EncryptedEnvelope};
 use aes_gcm::aead::array::Array;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -28,11 +29,10 @@ use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::{signatures::Signer as _, types::SignatureScheme};
 use serde::{Deserialize, Serialize};
 
-use super::crypto::{CryptoError, EncryptedEnvelope};
-use super::now_iso;
-use super::page::{Page, SearchResult};
-use super::settings::WorkspaceContentMode;
-use super::workspace::Workspace;
+use ion_model::Workspace;
+use ion_model::WorkspaceContentMode;
+use ion_model::now_iso;
+use ion_model::{Page, SearchResult};
 
 const HPKE_VERSION: u8 = 1;
 const HPKE_INFO: &[u8] = b"ion-of-notes:e2ee:hpke:v1";

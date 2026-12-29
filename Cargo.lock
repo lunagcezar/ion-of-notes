@@ -3060,7 +3060,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ion-model"
+name = "ion-e2ee"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
@@ -3068,11 +3068,22 @@ dependencies = [
  "base64 0.23.1",
  "getrandom 0.3.4",
  "hpke",
- "jiff",
+ "ion-model",
  "openmls",
  "openmls_basic_credential",
  "openmls_rust_crypto",
  "openmls_traits",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "ion-model"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "jiff",
  "serde",
  "serde_json",
  "uuid",
@@ -3099,6 +3110,7 @@ dependencies = [
  "image",
  "image-webp",
  "ion-contract",
+ "ion-e2ee",
  "ion-model",
  "jiff",
  "keyring",

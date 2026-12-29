@@ -91,6 +91,57 @@ fn shared_contract_is_a_separate_workspace_crate() {
 }
 
 #[test]
+fn crypto_domain_is_compiler_enforced_ion_e2ee_crate() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    assert!(manifest.contains("crates/ion-e2ee"));
+    assert!(manifest.contains("ion-e2ee = { path = \"crates/ion-e2ee\" }"));
+    let e2ee_manifest = std::fs::read_to_string(root.join("crates/ion-e2ee/Cargo.toml")).unwrap();
+    assert!(e2ee_manifest.contains("ion-model = { path = \"../ion-model\" }"));
+    for forbidden in [
+        "eframe",
+        "egui",
+        "axum",
+        "tokio",
+        "rusqlite",
+        "postgres",
+        "ureq",
+        "tracing",
+        "ion-contract",
+    ] {
+        assert!(
+            !e2ee_manifest.contains(forbidden),
+            "ion-e2ee must stay independent of {forbidden}"
+        );
+    }
+    let model_manifest = std::fs::read_to_string(root.join("crates/ion-model/Cargo.toml")).unwrap();
+    for forbidden in ["openmls", "hpke", "aes-gcm", "argon2"] {
+        assert!(
+            !model_manifest.contains(forbidden),
+            "cryptographic dependency {forbidden} belongs in ion-e2ee"
+        );
+    }
+    let facade = std::fs::read_to_string(root.join("src/model.rs")).unwrap();
+    assert!(facade.contains("pub use ion_e2ee::*;"));
+    check_sources(&root.join("crates/ion-e2ee/src"), &|path, source| {
+        for forbidden in [
+            "crate::ui",
+            "crate::store",
+            "crate::server",
+            "crate::client",
+            "egui::",
+            "axum::",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "{} references forbidden layer {forbidden}",
+                path.display()
+            );
+        }
+    });
+}
+
+#[test]
 fn domain_and_store_keep_desktop_dependencies_out() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for (layer, forbidden) in [

@@ -12,13 +12,11 @@ use jiff::{Timestamp, tz::Offset};
 mod block;
 mod catalog;
 mod comment;
-mod crypto;
 mod database;
 mod database_ops;
 mod decimal;
 mod diff;
 mod dto;
-mod e2ee;
 mod file;
 mod formula;
 mod image_asset;
@@ -39,10 +37,6 @@ pub use block::{Block, BlockColors, BlockKind, BlockReaction};
 pub use block::{walk_blocks, walk_blocks_mut};
 pub use catalog::{WorkspaceCatalog, WorkspaceSummary};
 pub use comment::{Comment, CommentDisplayName};
-pub use crypto::{
-    CryptoError, DEFAULT_KDF_ITERATIONS, DEFAULT_KDF_MEMORY_KIB, DEFAULT_KDF_PARALLELISM,
-    ENVELOPE_VERSION, EncryptedEnvelope, KdfParams,
-};
 pub use database::{
     DataSource, DataSourceInput, DataSourceRef, Database, DatabaseInput, PagePropertiesInput,
     TableRow,
@@ -54,29 +48,6 @@ pub use dto::{
     CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, CommentReactionToggle,
     CommentStateInput, ParentDto,
 };
-pub use e2ee::{
-    ATTACHMENT_CHUNK_BYTES, AttachmentMetadata, DeviceConfirmation, DeviceEnrollmentInput,
-    DeviceIdentity, DeviceRecord, DeviceRevocationImpact, DeviceRevocationInput,
-    DeviceVerificationChallenge, DeviceVerificationComplete, DeviceVerificationConfirmInput,
-    DeviceVerificationCreateInput, E2eeModeInput, EncryptedAttachment, EncryptedAttachmentInput,
-    EncryptedAttachmentRecord, EncryptedBlob, EncryptedE2eePage, EncryptedE2eePageInput,
-    EncryptedRecoveryInput, EncryptedRecoveryRecord, EncryptedSyncPage, EncryptedSyncUpdate,
-    HpkeEnvelope, MlsDevice, MlsGroupLifecycle, MlsGroupWelcome, MlsProcessed, SyncHead,
-    check_sync_head, create_sync_update, decrypt_attachment, decrypt_page_content,
-    decrypt_recovery_bundle, decrypt_workspace_pages, derive_attachment_key, derive_page_key,
-    detect_equivocation, device_approval_payload, device_binding_payload, device_content_key_aad,
-    device_revocation_payload, device_verification_ack_payload, device_verification_code_aad,
-    device_verification_confirm_payload, device_verification_create_payload, encrypt_attachment,
-    encrypt_page_content, encrypt_recovery_bundle, generate_content_key,
-    generate_device_verification_code, generate_recovery_key, hpke_open, hpke_seal,
-    local_ai_allowed, open_device_verification_code, open_with_content_key,
-    page_content_associated_data, recovery_record, seal_device_verification_code,
-    seal_with_content_key, search_e2ee_pages, server_ai_allowed, verify_device_approval,
-    verify_device_revocation, verify_device_self_enrollment, verify_device_verification_ack,
-    verify_device_verification_confirm, verify_device_verification_create, verify_sync_chain,
-    verify_sync_update,
-};
-pub use e2ee::{validate_mls_commit, validate_mls_key_package, validate_mls_welcome};
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
 pub use formula::{
     FormulaError, evaluate as evaluate_formula, evaluate_property as evaluate_formula_property,
