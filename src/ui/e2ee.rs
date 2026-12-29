@@ -15,6 +15,7 @@ pub(super) struct E2eeState {
     pub(super) device_id: Option<String>,
     pub(super) device_public_key: Option<String>,
     pub(super) unlock_input: String,
+    pub(super) pending_setup: bool,
     pub(super) recovery_unlock: bool,
     pub(super) status: Option<String>,
     pub(super) error: Option<String>,
@@ -31,6 +32,7 @@ impl Default for E2eeState {
             device_id: None,
             device_public_key: None,
             unlock_input: String::new(),
+            pending_setup: false,
             recovery_unlock: false,
             status: None,
             error: None,
@@ -58,6 +60,7 @@ impl E2eeState {
         if workspace.settings.content_mode != WorkspaceContentMode::E2ee {
             return;
         }
+        self.pending_setup = crate::e2ee::setup_pending(store, &workspace_id, member_id);
         self.content_key = load_workspace_key(store, &workspace_id).ok().flatten();
         self.device_id = load_active_device_id(store, &workspace_id, member_id)
             .ok()

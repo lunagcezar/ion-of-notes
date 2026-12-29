@@ -595,3 +595,5 @@ items keep their residual limitations visible.
 - R18-05 — [Spec 621](../spec/spec-621-backup-cycle-lock.md). Release the Restic job lock before sleeping between backup cycles. See verification limits in the spec.
 
 - R18-06 — [Spec 622](../spec/spec-622-revoked-recovery.md). Detach revoked device identity during explicit recovery. See verification limits in the spec.
+
+- R18-08 — [Spec 623](../spec/spec-623-resume-encryption.md). Resume interrupted desktop setup from private credentials. See verification limits in the spec.

@@ -593,6 +593,60 @@ pub struct E2eeWorkspaceSetup {
     pub device_public_key: String,
 }
 
+#[derive(Serialize, Deserialize)]
+pub(crate) struct PendingSetup {
+    device: DeviceIdentity,
+    content_key: String,
+    recovery_key: String,
+    envelope: crate::model::EncryptedEnvelope,
+}
+
+fn setup_slot(workspace: &str, member: &str) -> String {
+    format!("ion-e2ee-setup:{workspace}:{member}")
+}
+
+pub fn setup_pending(store: &dyn CredentialStore, workspace: &str, member: &str) -> bool {
+    store
+        .get(&setup_slot(workspace, member))
+        .is_ok_and(|v| v.is_some())
+}
+
+pub(crate) fn prepare_setup(
+    store: &dyn CredentialStore,
+    workspace: &str,
+    member: &str,
+) -> Result<PendingSetup, String> {
+    let slot = setup_slot(workspace, member);
+    if let Some(value) = store.get(&slot).map_err(|e| e.to_string())? {
+        let saved: PendingSetup = serde_json::from_str(&value).map_err(|e| e.to_string())?;
+        if saved.device.workspace_id != workspace || saved.device.member_id != member {
+            return Err("Pending setup belongs to a different account.".into());
+        }
+        return Ok(saved);
+    }
+    let content_key = generate_content_key().map_err(|e| e.to_string())?;
+    let recovery_key = generate_recovery_key().map_err(|e| e.to_string())?;
+    let device_id = format!("desktop-{}", uuid::Uuid::new_v4().simple());
+    let device = DeviceIdentity::generate(workspace, member, &device_id, "Desktop")
+        .map_err(|e| e.to_string())?;
+    let envelope =
+        encrypt_recovery_bundle(&recovery_key, workspace, member, content_key.as_bytes())
+            .map_err(|e| e.to_string())?;
+    let setup = PendingSetup {
+        device,
+        content_key,
+        recovery_key,
+        envelope,
+    };
+    store
+        .set(
+            &slot,
+            &serde_json::to_string(&setup).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(setup)
+}
+
 /// Generate the initial encryption material, enroll the desktop device, upload
 /// the opaque recovery envelope and persist local key references.
 pub fn initialize_e2ee_workspace<A: RequestTransport>(
@@ -601,37 +655,57 @@ pub fn initialize_e2ee_workspace<A: RequestTransport>(
     member_id: &str,
     store: &dyn CredentialStore,
 ) -> Result<E2eeWorkspaceSetup, String> {
+    let PendingSetup {
+        device,
+        content_key,
+        recovery_key,
+        envelope,
+    } = prepare_setup(store, workspace_id, member_id)?;
+    let device_id = device.device_id.clone();
+    store_device_identity(store, &device).map_err(|e| e.to_string())?;
     client
         .set_e2ee_mode_v2(WorkspaceContentMode::E2ee)
-        .map_err(|error| error.to_string())?;
-    let content_key = generate_content_key().map_err(|error| error.to_string())?;
-    let recovery_key = generate_recovery_key().map_err(|error| error.to_string())?;
-    let device_id = format!("desktop-{}", uuid::Uuid::new_v4().simple());
-    let device = DeviceIdentity::generate(workspace_id, member_id, &device_id, "Desktop")
-        .map_err(|error| error.to_string())?;
-    store_device_identity(store, &device).map_err(|error| error.to_string())?;
-    let enrollment = device
-        .enrollment_with_content_key(None, &content_key)
-        .map_err(|error| error.to_string())?;
-    client
-        .enroll_e2ee_device_v2(&enrollment)
-        .map_err(|error| error.to_string())?;
-    let envelope = encrypt_recovery_bundle(
-        &recovery_key,
-        workspace_id,
-        member_id,
-        content_key.as_bytes(),
-    )
-    .map_err(|error| error.to_string())?;
-    client
-        .put_e2ee_recovery_v2(&EncryptedRecoveryInput { envelope })
-        .map_err(|error| error.to_string())?;
+        .map_err(|e| e.to_string())?;
+    let devices = client.list_e2ee_devices_v2().map_err(|e| e.to_string())?;
+    if let Some(existing) = devices.iter().find(|d| d.device_id == device_id) {
+        if !existing.is_trusted()
+            || existing.signing_key != device.signing_public_key().map_err(|e| e.to_string())?
+            || existing
+                .key_envelope
+                .as_ref()
+                .and_then(|key| device.open_content_key(key).ok())
+                .as_ref()
+                != Some(&content_key)
+        {
+            return Err("Device enrollment changed during setup.".into());
+        }
+    } else {
+        let enrollment = device
+            .enrollment_with_content_key(None, &content_key)
+            .map_err(|e| e.to_string())?;
+        client
+            .enroll_e2ee_device_v2(&enrollment)
+            .map_err(|e| e.to_string())?;
+    }
+    match client.get_e2ee_recovery_v2() {
+        Ok(existing) if existing.envelope == envelope => (),
+        Ok(_) => return Err("Workspace recovery already exists.".into()),
+        Err(crate::client::ClientError::Api(e)) if e.status == 404 => {
+            client
+                .put_e2ee_recovery_v2(&EncryptedRecoveryInput { envelope })
+                .map_err(|e| e.to_string())?;
+        }
+        Err(e) => return Err(e.to_string()),
+    }
     store_workspace_key(store, workspace_id, &content_key).map_err(|error| error.to_string())?;
     store_active_device_id(store, workspace_id, member_id, &device_id)
         .map_err(|error| error.to_string())?;
     let device_public_key = device
         .signing_public_key()
         .map_err(|error| error.to_string())?;
+    store
+        .delete(&setup_slot(workspace_id, member_id))
+        .map_err(|e| e.to_string())?;
     Ok(E2eeWorkspaceSetup {
         recovery_key,
         content_key,

@@ -938,7 +938,9 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
         match row.id {
             "e2ee_status" => {
                 setting_row(ui, row.title, row.description, palette, |ui| {
-                    if view.e2ee.mode == crate::model::WorkspaceContentMode::E2ee {
+                    if view.e2ee.mode == crate::model::WorkspaceContentMode::E2ee
+                        && !view.e2ee.pending_setup
+                    {
                         ui.label(
                             egui::RichText::new(crate::i18n::ui_text("End-to-end encrypted"))
                                 .size(crate::ui::constants::FONT_CAPTION)

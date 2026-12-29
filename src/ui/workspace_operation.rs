@@ -45,7 +45,7 @@ pub(super) enum WorkspaceOutcome {
     Imported(Vec<Page>),
     CatalogChanged {
         workspace: Box<Workspace>,
-        e2ee_setup: Option<crate::e2ee::E2eeWorkspaceSetup>,
+        e2ee_setup: Option<Result<crate::e2ee::E2eeWorkspaceSetup, String>>,
     },
     CatalogRecovery(Box<LocalSession>),
     Video(VideoOutcome),
@@ -113,7 +113,11 @@ impl WorkspaceOperation {
                     app.workspace_menu_open = false;
                     app.page_status = None;
                 }
-                if let Some(setup) = e2ee_setup {
+                if let Some(Err(error)) = &e2ee_setup {
+                    app.open_encryption_settings();
+                    app.e2ee.error = Some(error.clone());
+                }
+                if let Some(Ok(setup)) = e2ee_setup {
                     app.e2ee.content_key = Some(setup.content_key);
                     app.e2ee.recovery_key = Some(setup.recovery_key);
                     app.e2ee.device_id = Some(setup.device_id);
@@ -229,6 +233,10 @@ impl CatalogChange {
                 }
             }
         }
+        if let Some((member, store)) = &e2ee_init {
+            let target = proposed.active().ok_or("Missing workspace")?;
+            crate::e2ee::prepare_setup(store.as_ref(), &target.settings.id, member)?;
+        }
         match catalog.transition(client, proposed) {
             Ok(workspace) => {
                 let e2ee_setup = match e2ee_init {
@@ -238,7 +246,7 @@ impl CatalogChange {
                             &workspace.settings.id,
                             &member_id,
                             credential_store.as_ref(),
-                        )?)
+                        ))
                     }
                     None => None,
                 };

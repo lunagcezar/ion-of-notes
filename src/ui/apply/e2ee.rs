@@ -211,7 +211,9 @@ impl IonOfNotesApp {
                 }
             }
             Command::EnableE2eeWorkspace => {
-                if self.workspace.settings.content_mode == WorkspaceContentMode::E2ee {
+                if self.workspace.settings.content_mode == WorkspaceContentMode::E2ee
+                    && !self.e2ee.pending_setup
+                {
                     return;
                 }
                 if !self.workspace.pages.is_empty()
@@ -236,6 +238,7 @@ impl IonOfNotesApp {
                 );
                 match result {
                     Ok(setup) => {
+                        self.e2ee.pending_setup = false;
                         self.workspace.settings.content_mode = WorkspaceContentMode::E2ee;
                         self.last_committed.settings.content_mode = WorkspaceContentMode::E2ee;
                         self.e2ee.content_key = Some(setup.content_key);

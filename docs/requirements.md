@@ -1245,3 +1245,5 @@ versions from the same read transaction.
 - Spec 621 (R18-05). Release the Restic job lock before sleeping between backup cycles.
 
 - Spec 622 (R18-06). Detach revoked device identity during explicit recovery.
+
+- Spec 623 (R18-08). Resume interrupted desktop setup from private credentials.

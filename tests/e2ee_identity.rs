@@ -703,3 +703,43 @@ fn verification_challenge_requires_both_device_confirmations_before_trust() {
     let pending: Vec<DeviceVerificationChallenge> = data(&listed);
     assert!(pending.is_empty());
 }
+
+#[test]
+fn interrupted_setup_resumes_after_enrollment() {
+    use ion_of_notes::{client::Client, e2ee::*};
+    use std::{
+        io,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+    #[derive(Default)]
+    struct Interrupted(MemoryCredentialStore, AtomicBool);
+    impl CredentialStore for Interrupted {
+        fn set(&self, k: &str, v: &str) -> io::Result<()> {
+            if k == workspace_key_credential_key("resume") && !self.1.swap(true, Ordering::SeqCst) {
+                return Err(io::Error::other("interrupted"));
+            }
+            self.0.set(k, v)
+        }
+        fn get(&self, k: &str) -> io::Result<Option<String>> {
+            self.0.get(k)
+        }
+        fn delete(&self, k: &str) -> io::Result<()> {
+            self.0.delete(k)
+        }
+    }
+    let mut w = Workspace::default();
+    w.settings.id = "resume".into();
+    let mut c = Client::new(WorkspaceServer::new(w));
+    let store = Interrupted::default();
+    assert!(initialize_e2ee_workspace(&mut c, "resume", "m-owner", &store).is_err());
+    let original = c.get_e2ee_recovery_v2().unwrap();
+    let setup = initialize_e2ee_workspace(&mut c, "resume", "m-owner", &store).unwrap();
+    assert_eq!(c.list_e2ee_devices_v2().unwrap().len(), 1);
+    assert_eq!(original, c.get_e2ee_recovery_v2().unwrap());
+    assert_eq!(
+        unlock_e2ee_workspace(&mut c, "resume", "m-owner", &setup.recovery_key, &store)
+            .unwrap()
+            .content_key,
+        setup.content_key
+    );
+}
