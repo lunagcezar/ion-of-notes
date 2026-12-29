@@ -606,6 +606,25 @@ impl SidebarLayout {
     }
 }
 
+/// Whether workspace content is stored as conventional plaintext or as
+/// client-encrypted E2EE documents (spec 606).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceContentMode {
+    #[default]
+    Conventional,
+    E2ee,
+}
+
+impl WorkspaceContentMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Conventional => "conventional",
+            Self::E2ee => "e2ee",
+        }
+    }
+}
+
 /// Settings shown in the General / Sidebar / People / Offline pages.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceSettings {
@@ -664,6 +683,9 @@ pub struct WorkspaceSettings {
     /// Workspace-owned custom templates (spec-358).
     #[serde(default)]
     pub custom_templates: Vec<CustomTemplate>,
+    /// Conventional plaintext vs optional E2EE content mode (spec 606).
+    #[serde(default)]
+    pub content_mode: WorkspaceContentMode,
 }
 
 /// A workspace-scoped page template captured from an existing page.
@@ -745,6 +767,7 @@ impl Default for WorkspaceSettings {
             sidebar_layout: SidebarLayout::default(),
             sidebar_presets: Vec::new(),
             custom_templates: Vec::new(),
+            content_mode: WorkspaceContentMode::Conventional,
         }
     }
 }

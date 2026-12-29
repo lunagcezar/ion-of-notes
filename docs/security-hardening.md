@@ -89,6 +89,21 @@ recovery endpoint stores only the opaque envelope. Device revocation and
 recovery do not magically erase plaintext already decrypted by a compromised
 device; see [the E2EE model](e2ee.md).
 
+### Optional E2EE workspace boundary (spec 606)
+
+`WorkspaceSettings.content_mode = e2ee` is explicit and only allowed for an
+empty workspace; plaintext content routes are disabled in that mode so the
+server cannot ingest plaintext through legacy endpoints. Page content is
+encrypted client-side with per-page HKDF-SHA256 keys derived from a workspace
+content key and AES-256-GCM AAD binding workspace/page ids. The server stores
+only opaque blobs plus revision/timestamp/member metadata and returns `409` on
+stale expected revisions. The local ciphertext cache (`EncryptedLocalStore`)
+writes private `0600` JSON files under a `0700` directory and holds no keys or
+plaintext. Mode switching back to conventional requires encrypted pages to be
+deleted first. This is the storage/sync boundary for later ML S group key
+distribution, attachments and encrypted CRDT (specs 607-609); metadata and
+traffic patterns remain visible to the server.
+
 ## 2. Sessions and passwords
 
 - Passwords use Argon2id PHC strings; raw passwords are never stored.

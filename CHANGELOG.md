@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 606. Add explicit E2EE workspace mode, HKDF-derived per-page AES-256-GCM content encryption, encrypted page CRUD with revision conflicts, plaintext-route gating and a private local ciphertext cache.
 - Spec 605. Add OpenMLS/Ed25519 device identities, HPKE X25519 key envelopes, credential-store key persistence, approval/revocation signed device APIs, and opaque recovery-key bundles/routes.
 - Spec 604. Document the E2EE threat model and select OpenMLS (RFC 9420) + HPKE (RFC 9180) in ADR-029, including reduced-trust web warning and page-permission/recovery/rollback boundaries.
 - Spec 603. Add `--verify-restic-backup` restore drills that select Restic snapshots, restore/verify complete workspace bundles in temporary directories, clean up on success/failure and emit private JSON status plus Prometheus metrics for alerting.

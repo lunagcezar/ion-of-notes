@@ -10,9 +10,10 @@ use super::super::usecases::{
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use crate::collab::MemberDraft;
 use crate::model::{
-    DeviceEnrollmentInput, DeviceRecord, DeviceRevocationInput, EncryptedRecoveryInput,
-    EncryptedVault, EncryptedVaultInput, Page, PageDraft, Workspace, now_iso, recovery_record,
-    verify_device_approval, verify_device_revocation, verify_device_self_enrollment,
+    DeviceEnrollmentInput, DeviceRecord, DeviceRevocationInput, E2eeModeInput, EncryptedE2eePage,
+    EncryptedE2eePageInput, EncryptedRecoveryInput, EncryptedVault, EncryptedVaultInput, Page,
+    PageDraft, Workspace, WorkspaceContentMode, now_iso, recovery_record, verify_device_approval,
+    verify_device_revocation, verify_device_self_enrollment,
 };
 
 impl WorkspaceServer {
@@ -238,6 +239,132 @@ impl WorkspaceServer {
                     .map_err(|error| HandlerError::internal(error.to_string()))?;
                 ok(json(200, Envelope::ok("deleted".to_string())))
             }
+            (Method::Get, "/api/v2/e2ee/mode") => ok(json(
+                200,
+                Envelope::ok(serde_json::json!({
+                    "mode": self.workspace.settings.content_mode.as_str()
+                })),
+            )),
+            (Method::Put, "/api/v2/e2ee/mode") => {
+                let input: E2eeModeInput = body(request)?;
+                if input.mode == self.workspace.settings.content_mode {
+                    return ok(json(
+                        200,
+                        Envelope::ok(serde_json::json!({
+                            "mode": input.mode.as_str()
+                        })),
+                    ));
+                }
+                match input.mode {
+                    WorkspaceContentMode::E2ee => {
+                        if !self.workspace.pages.is_empty()
+                            || !self.collab.versions.is_empty()
+                            || !self.collab.e2ee_pages.is_empty()
+                            || !self.workspace.comments.is_empty()
+                            || !self.workspace.file_uploads.is_empty()
+                            || !self.workspace.databases.is_empty()
+                            || !self.workspace.assets.is_empty()
+                        {
+                            return Err(HandlerError::validation(
+                                "workspace content must be empty before enabling E2EE mode",
+                            ));
+                        }
+                    }
+                    WorkspaceContentMode::Conventional => {
+                        if !self.collab.e2ee_pages.is_empty() {
+                            return Err(HandlerError::validation(
+                                "delete encrypted pages before switching to conventional mode",
+                            ));
+                        }
+                    }
+                }
+                let previous = self.workspace.settings.content_mode;
+                self.workspace.settings.content_mode = input.mode;
+                self.workspace.version = self.workspace.version.wrapping_add(1);
+                if let Err(error) = self.write(crate::collab::ChangeOp::Update, "__e2ee_mode__") {
+                    self.workspace.settings.content_mode = previous;
+                    self.workspace.version = self.workspace.version.wrapping_sub(1);
+                    return Err(HandlerError::internal(error.to_string()));
+                }
+                ok(json(
+                    200,
+                    Envelope::ok(serde_json::json!({
+                        "mode": input.mode.as_str()
+                    })),
+                ))
+            }
+            (Method::Get, "/api/v2/e2ee/pages") => {
+                require_e2ee_workspace(self)?;
+                let pages: Vec<EncryptedE2eePage> =
+                    self.collab.e2ee_pages.values().cloned().collect();
+                ok(json(200, Envelope::ok(pages)))
+            }
+            (method, _) if path.starts_with("/api/v2/e2ee/pages/") => {
+                let page_id = path.trim_start_matches("/api/v2/e2ee/pages/");
+                if page_id.is_empty() || page_id.contains('/') {
+                    return Ok(None);
+                }
+                require_e2ee_workspace(self)?;
+                match method {
+                    Method::Get => {
+                        let Some(page) = self.collab.e2ee_pages.get(page_id).cloned() else {
+                            return Err(HandlerError::not_found("encrypted page not found"));
+                        };
+                        ok(json(200, Envelope::ok(page)))
+                    }
+                    Method::Put => {
+                        let input: EncryptedE2eePageInput = body(request)?;
+                        input
+                            .blob
+                            .validate_structure()
+                            .map_err(|error| HandlerError::validation(error.to_string()))?;
+                        let current_revision = self
+                            .collab
+                            .e2ee_pages
+                            .get(page_id)
+                            .map(|page| page.revision)
+                            .unwrap_or(0);
+                        if let Some(expected) = input.expected_revision
+                            && expected != current_revision
+                        {
+                            return Err(HandlerError::new(
+                                409,
+                                crate::server::contract::CODE_CONFLICT,
+                                format!(
+                                    "expected encrypted page revision {expected}, current is {current_revision}"
+                                ),
+                            ));
+                        }
+                        let record = EncryptedE2eePage {
+                            page_id: page_id.to_string(),
+                            blob: input.blob,
+                            revision: current_revision.saturating_add(1),
+                            updated_at: now_iso(),
+                            updated_by: connection.member_id.clone(),
+                        };
+                        let mut candidate = self.collab.clone();
+                        candidate
+                            .e2ee_pages
+                            .insert(page_id.to_string(), record.clone());
+                        let event = self.access_changed_event("encrypted page updated");
+                        self.commit_collab_candidate(candidate, event)
+                            .map_err(|error| HandlerError::internal(error.to_string()))?;
+                        ok(json(200, Envelope::ok(record)))
+                    }
+                    Method::Delete => {
+                        if !self.collab.e2ee_pages.contains_key(page_id) {
+                            return Err(HandlerError::not_found("encrypted page not found"));
+                        }
+                        let mut candidate = self.collab.clone();
+                        candidate.e2ee_pages.remove(page_id);
+                        let event = self.access_changed_event("encrypted page deleted");
+                        self.commit_collab_candidate(candidate, event)
+                            .map_err(|error| HandlerError::internal(error.to_string()))?;
+                        ok(json(200, Envelope::ok("deleted".to_string())))
+                    }
+                    _ => Ok(None),
+                }
+            }
             (Method::Get, "/api/v2/workspace") => Ok(Some(json(
                 200,
                 Envelope::ok(self.project_workspace(connection)),
@@ -421,4 +548,11 @@ fn use_case_error(error: UseCaseError) -> HandlerError {
         UseCaseError::NotFound(message) => HandlerError::not_found(message),
         UseCaseError::Storage(message) => HandlerError::internal(message),
     }
+}
+
+fn require_e2ee_workspace(server: &WorkspaceServer) -> Result<(), HandlerError> {
+    if server.workspace.settings.content_mode != WorkspaceContentMode::E2ee {
+        return Err(HandlerError::validation("workspace is not in E2EE mode"));
+    }
+    Ok(())
 }

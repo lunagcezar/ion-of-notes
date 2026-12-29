@@ -648,6 +648,12 @@ capabilities) is implemented; the rest are planned.
   signed revocation, store private material only in the OS credential store and
   support opaque recovery-key envelopes bound to workspace/member plus public
   device/recovery API routes (implemented in `spec-605`).
+- FR-178: An explicit per-workspace content mode can enable E2EE only for an
+  empty workspace, reject plaintext content routes while enabled, and store
+  only client-encrypted page blobs with revision checks via
+  `/api/v2/e2ee/pages`; HKDF-SHA256 derives per-page keys from a workspace key,
+  AES-256-GCM binds workspace/page AAD and the local cache stores only private
+  ciphertext files (implemented in `spec-606`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

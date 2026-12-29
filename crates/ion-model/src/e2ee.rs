@@ -3,6 +3,9 @@
 
 use std::fmt;
 
+use aes_gcm::aead::array::Array;
+use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use hpke::{
@@ -22,6 +25,8 @@ use serde::{Deserialize, Serialize};
 
 use super::crypto::{CryptoError, EncryptedEnvelope};
 use super::now_iso;
+use super::page::Page;
+use super::settings::WorkspaceContentMode;
 
 const HPKE_VERSION: u8 = 1;
 const HPKE_INFO: &[u8] = b"ion-of-notes:e2ee:hpke:v1";
@@ -538,4 +543,203 @@ pub fn recovery_record(envelope: EncryptedEnvelope, updated_by: &str) -> Encrypt
         updated_at: now_iso(),
         updated_by: updated_by.to_string(),
     }
+}
+
+const CONTENT_BLOB_VERSION: u8 = 1;
+const CONTENT_NONCE_BYTES: usize = 12;
+
+/// AES-256-GCM ciphertext with a fresh nonce; AAD is supplied by the caller.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedBlob {
+    pub version: u8,
+    pub nonce: String,
+    pub ciphertext: String,
+}
+
+impl EncryptedBlob {
+    /// Validate version, base64 nonce length and ciphertext size bounds.
+    pub fn validate_structure(&self) -> Result<(), CryptoError> {
+        if self.version != CONTENT_BLOB_VERSION {
+            return Err(CryptoError::InvalidEnvelope(format!(
+                "unsupported content blob version {}",
+                self.version
+            )));
+        }
+        let nonce = BASE64
+            .decode(&self.nonce)
+            .map_err(|_| CryptoError::InvalidEnvelope("nonce is not base64".to_string()))?;
+        if nonce.len() != CONTENT_NONCE_BYTES {
+            return Err(CryptoError::InvalidEnvelope(
+                "nonce has the wrong length".to_string(),
+            ));
+        }
+        let ciphertext = BASE64
+            .decode(&self.ciphertext)
+            .map_err(|_| CryptoError::InvalidEnvelope("ciphertext is not base64".to_string()))?;
+        if ciphertext.len() < 16 || ciphertext.len() > 16 * 1024 * 1024 {
+            return Err(CryptoError::InvalidEnvelope(
+                "ciphertext has an invalid length".to_string(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Server-side metadata record for one client-encrypted page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedE2eePage {
+    pub page_id: String,
+    pub blob: EncryptedBlob,
+    pub revision: u64,
+    pub updated_at: String,
+    pub updated_by: String,
+}
+
+/// Client update body for an encrypted page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedE2eePageInput {
+    pub blob: EncryptedBlob,
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
+}
+
+/// Workspace E2EE mode switch request/response shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct E2eeModeInput {
+    pub mode: WorkspaceContentMode,
+}
+
+/// Generate a random workspace content key (base64 32 bytes).
+pub fn generate_content_key() -> Result<String, CryptoError> {
+    let mut key = [0u8; KEY_BYTES];
+    getrandom::fill(&mut key).map_err(|_| CryptoError::Rng)?;
+    let output = BASE64.encode(key);
+    key.fill(0);
+    Ok(output)
+}
+
+/// Derive a per-page key from the workspace content key with HKDF-SHA256.
+pub fn derive_page_key(
+    workspace_key: &str,
+    workspace_id: &str,
+    page_id: &str,
+) -> Result<String, CryptoError> {
+    let ikm = decode_exact(workspace_key, KEY_BYTES, "workspace content key")?;
+    let provider = OpenMlsRustCrypto::default();
+    let prk = provider
+        .crypto()
+        .hkdf_extract(
+            openmls_traits::types::HashType::Sha2_256,
+            b"ion-of-notes:e2ee:page-key:v1",
+            &ikm,
+        )
+        .map_err(|_| CryptoError::KeyDerivation)?;
+    let info = format!("{workspace_id}\0{page_id}");
+    let okm = provider
+        .crypto()
+        .hkdf_expand(
+            openmls_traits::types::HashType::Sha2_256,
+            prk.as_slice(),
+            info.as_bytes(),
+            KEY_BYTES,
+        )
+        .map_err(|_| CryptoError::KeyDerivation)?;
+    Ok(BASE64.encode(okm.as_slice()))
+}
+
+/// Seal bytes with a base64 32-byte content key using AES-256-GCM.
+pub fn seal_with_content_key(
+    content_key: &str,
+    plaintext: &[u8],
+    associated_data: &[u8],
+) -> Result<EncryptedBlob, CryptoError> {
+    let key = decode_exact(content_key, KEY_BYTES, "content key")?;
+    let mut nonce_bytes = [0u8; CONTENT_NONCE_BYTES];
+    getrandom::fill(&mut nonce_bytes).map_err(|_| CryptoError::Rng)?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| CryptoError::KeyDerivation)?;
+    let ciphertext = cipher
+        .encrypt(
+            &Array(nonce_bytes),
+            Payload {
+                msg: plaintext,
+                aad: associated_data,
+            },
+        )
+        .map_err(|_| CryptoError::Encryption)?;
+    Ok(EncryptedBlob {
+        version: CONTENT_BLOB_VERSION,
+        nonce: BASE64.encode(nonce_bytes),
+        ciphertext: BASE64.encode(ciphertext),
+    })
+}
+
+/// Open an [`EncryptedBlob`] with a base64 32-byte content key.
+pub fn open_with_content_key(
+    content_key: &str,
+    blob: &EncryptedBlob,
+    associated_data: &[u8],
+) -> Result<Vec<u8>, CryptoError> {
+    blob.validate_structure()?;
+    let key = decode_exact(content_key, KEY_BYTES, "content key")?;
+    let nonce = BASE64
+        .decode(&blob.nonce)
+        .map_err(|_| CryptoError::InvalidEnvelope("nonce is not base64".to_string()))?;
+    let nonce: [u8; CONTENT_NONCE_BYTES] = nonce
+        .try_into()
+        .map_err(|_| CryptoError::InvalidEnvelope("nonce has the wrong length".to_string()))?;
+    let ciphertext = BASE64
+        .decode(&blob.ciphertext)
+        .map_err(|_| CryptoError::InvalidEnvelope("ciphertext is not base64".to_string()))?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| CryptoError::KeyDerivation)?;
+    cipher
+        .decrypt(
+            &Nonce::from(nonce),
+            Payload {
+                msg: &ciphertext,
+                aad: associated_data,
+            },
+        )
+        .map_err(|_| CryptoError::Decryption)
+}
+
+/// AAD for a page content blob, binding workspace and page identity.
+pub fn page_content_associated_data(workspace_id: &str, page_id: &str) -> Vec<u8> {
+    format!("ion-of-notes:e2ee:page-content:v1\0{workspace_id}\0{page_id}").into_bytes()
+}
+
+/// Encrypt a complete page payload with its derived page key.
+pub fn encrypt_page_content(
+    page: &Page,
+    page_key: &str,
+    workspace_id: &str,
+) -> Result<EncryptedBlob, CryptoError> {
+    let plaintext =
+        serde_json::to_vec(page).map_err(|error| CryptoError::Serialization(error.to_string()))?;
+    seal_with_content_key(
+        page_key,
+        &plaintext,
+        &page_content_associated_data(workspace_id, &page.id),
+    )
+}
+
+/// Decrypt a page blob and verify it belongs to the requested workspace/page.
+pub fn decrypt_page_content(
+    blob: &EncryptedBlob,
+    page_key: &str,
+    workspace_id: &str,
+    page_id: &str,
+) -> Result<Page, CryptoError> {
+    let plaintext = open_with_content_key(
+        page_key,
+        blob,
+        &page_content_associated_data(workspace_id, page_id),
+    )?;
+    let page: Page = serde_json::from_slice(&plaintext)
+        .map_err(|error| CryptoError::Deserialization(error.to_string()))?;
+    if page.id != page_id {
+        return Err(CryptoError::InvalidEnvelope(
+            "decrypted page id does not match its envelope".to_string(),
+        ));
+    }
+    Ok(page)
 }

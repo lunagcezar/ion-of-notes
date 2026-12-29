@@ -14,6 +14,46 @@ use crate::cluster::ClusterMutationIdentity;
 const IDEMPOTENCY_HEADER: &str = "idempotency-key";
 
 impl WorkspaceServer {
+    /// Reject plaintext content routes for an E2EE workspace (spec 606).
+    pub(crate) fn reject_plaintext_e2ee_route(
+        &self,
+        path: &str,
+        request_id: &str,
+    ) -> Result<(), ApiResponse> {
+        if self.workspace.settings.content_mode != crate::model::WorkspaceContentMode::E2ee {
+            return Ok(());
+        }
+        const FORBIDDEN_PREFIXES: &[&str] = &[
+            "/api/v2/workspace",
+            "/api/v2/pages",
+            "/api/v2/blocks",
+            "/api/v2/search",
+            "/api/v2/export",
+            "/api/v2/databases",
+            "/api/v2/data_sources",
+            "/api/v2/views",
+            "/api/v2/comments",
+            "/api/v2/templates",
+            "/api/v2/crdt",
+            "/api/v2/sync",
+            "/api/v2/file_uploads",
+            "/api/v2/media",
+        ];
+        if FORBIDDEN_PREFIXES
+            .iter()
+            .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")))
+        {
+            return Err(v2_error(
+                400,
+                CODE_VALIDATION_ERROR,
+                "workspace is end-to-end encrypted; plaintext content routes are disabled",
+                request_id,
+                None,
+            ));
+        }
+        Ok(())
+    }
+
     /// Dispatch a v2 request: version, auth, capability, then the shared v1
     /// use case. The v2 layer changes the envelope/error shape and adds a
     /// request id; it does not duplicate the business logic.
@@ -39,6 +79,7 @@ impl WorkspaceServer {
         pipeline::check_runtime(self, &connection, request, path, request_id, false)?;
         pipeline::check_capability(&connection, request, path, request_id)?;
         pipeline::check_authorization(self, &connection, request, path, request_id)?;
+        self.reject_plaintext_e2ee_route(path, request_id)?;
         // Mirrors `handle_v2_inner`: generated defaults are part of the
         // workspace view, and a change bumps the snapshot version.
         let before = (
@@ -203,6 +244,7 @@ impl WorkspaceServer {
             }
         }
         pipeline::check_authorization(self, &connection, request, path, request_id)?;
+        self.reject_plaintext_e2ee_route(path, request_id)?;
         self.with_cluster_mutation(identity, |server| {
             server.dispatch_v2_resource(request, path, query, request_id, connection)
         })

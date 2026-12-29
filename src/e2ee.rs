@@ -1,9 +1,13 @@
 //! Local device identity storage for E2EE (spec 605).
 
+use std::fs;
 use std::io;
+use std::path::{Path, PathBuf};
 
-use crate::credential_store::CredentialStore;
-use crate::model::DeviceIdentity;
+use serde::{Deserialize, Serialize};
+
+use crate::credential_store::{CredentialStore, write_private_file};
+use crate::model::{DeviceIdentity, EncryptedBlob};
 
 const DEVICE_KEY_PREFIX: &str = "ion-e2ee-device";
 
@@ -51,4 +55,129 @@ pub fn delete_device_identity(
     device_id: &str,
 ) -> io::Result<()> {
     store.delete(&device_credential_key(workspace_id, member_id, device_id))
+}
+
+/// One page ciphertext cached locally for an E2EE workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredEncryptedPage {
+    pub workspace_id: String,
+    pub page_id: String,
+    pub revision: u64,
+    pub blob: EncryptedBlob,
+}
+
+/// Local encrypted page cache: only ciphertext JSON files are persisted.
+#[derive(Debug, Clone)]
+pub struct EncryptedLocalStore {
+    root: PathBuf,
+}
+
+impl EncryptedLocalStore {
+    /// Create/open a private local cache directory (0700).
+    pub fn new(root: impl Into<PathBuf>) -> io::Result<Self> {
+        let root = root.into();
+        fs::create_dir_all(root.join("pages"))?;
+        restrict_private_directory(&root)?;
+        restrict_private_directory(&root.join("pages"))?;
+        Ok(Self { root })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn page_path(&self, page_id: &str) -> io::Result<PathBuf> {
+        if page_id.is_empty()
+            || page_id.len() > 128
+            || !page_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid encrypted page id",
+            ));
+        }
+        Ok(self.root.join("pages").join(format!("{page_id}.json")))
+    }
+
+    /// Persist one encrypted page atomically with private permissions.
+    pub fn save_page(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+        revision: u64,
+        blob: &EncryptedBlob,
+    ) -> io::Result<StoredEncryptedPage> {
+        blob.validate_structure()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+        let stored = StoredEncryptedPage {
+            workspace_id: workspace_id.to_string(),
+            page_id: page_id.to_string(),
+            revision,
+            blob: blob.clone(),
+        };
+        let text = serde_json::to_string(&stored)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        write_private_file(&self.page_path(page_id)?, &text)?;
+        Ok(stored)
+    }
+
+    /// Load one locally cached encrypted page if present.
+    pub fn load_page(
+        &self,
+        workspace_id: &str,
+        page_id: &str,
+    ) -> io::Result<Option<StoredEncryptedPage>> {
+        let path = self.page_path(page_id)?;
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let stored: StoredEncryptedPage = serde_json::from_str(&text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if stored.workspace_id != workspace_id || stored.page_id != page_id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "local encrypted page belongs to a different workspace/page",
+            ));
+        }
+        Ok(Some(stored))
+    }
+
+    /// Remove one cached page (missing files are ignored).
+    pub fn delete_page(&self, workspace_id: &str, page_id: &str) -> io::Result<()> {
+        let path = self.page_path(page_id)?;
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let stored: StoredEncryptedPage = serde_json::from_str(&text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if stored.workspace_id != workspace_id || stored.page_id != page_id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "local encrypted page belongs to a different workspace/page",
+            ));
+        }
+        match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+fn restrict_private_directory(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(windows)]
+    crate::remote::windows_acl::restrict_to_current_user(path)?;
+    let _ = path;
+    Ok(())
 }

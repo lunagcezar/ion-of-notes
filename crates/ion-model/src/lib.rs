@@ -56,11 +56,14 @@ pub use dto::{
     CommentStateInput, ParentDto,
 };
 pub use e2ee::{
-    DeviceEnrollmentInput, DeviceIdentity, DeviceRecord, DeviceRevocationInput,
-    EncryptedRecoveryInput, EncryptedRecoveryRecord, HpkeEnvelope, decrypt_recovery_bundle,
-    device_approval_payload, device_binding_payload, device_revocation_payload,
-    encrypt_recovery_bundle, generate_recovery_key, hpke_open, hpke_seal, recovery_record,
-    verify_device_approval, verify_device_revocation, verify_device_self_enrollment,
+    DeviceEnrollmentInput, DeviceIdentity, DeviceRecord, DeviceRevocationInput, E2eeModeInput,
+    EncryptedBlob, EncryptedE2eePage, EncryptedE2eePageInput, EncryptedRecoveryInput,
+    EncryptedRecoveryRecord, HpkeEnvelope, decrypt_page_content, decrypt_recovery_bundle,
+    derive_page_key, device_approval_payload, device_binding_payload, device_revocation_payload,
+    encrypt_page_content, encrypt_recovery_bundle, generate_content_key, generate_recovery_key,
+    hpke_open, hpke_seal, open_with_content_key, page_content_associated_data, recovery_record,
+    seal_with_content_key, verify_device_approval, verify_device_revocation,
+    verify_device_self_enrollment,
 };
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
 pub use formula::{
@@ -79,8 +82,8 @@ pub use rich_text::{Annotations, Equation, Mention, RichText, TextContent, TextL
 pub use rollup::rollup_result_text;
 pub use settings::{
     CustomTemplate, NumberFormat, ShortcutOpen, SidebarLayout, SidebarPreset, SidebarSection,
-    SidebarSectionSource, SidebarShortcut, SidebarTab, TimeFormat, WorkspaceGroup,
-    WorkspaceSettings, normalize_email_domain,
+    SidebarSectionSource, SidebarShortcut, SidebarTab, TimeFormat, WorkspaceContentMode,
+    WorkspaceGroup, WorkspaceSettings, normalize_email_domain,
 };
 pub use text_edit::{
     TextEdit, rebase_comment_anchor, rebase_comments_between_pages, rebase_comments_for_block,

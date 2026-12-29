@@ -354,6 +354,9 @@ pub struct CollabState {
     /// Optional opaque recovery-key envelope (spec 605).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub e2ee_recovery: Option<crate::model::EncryptedRecoveryRecord>,
+    /// Client-encrypted page records in E2EE mode (spec 606).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub e2ee_pages: std::collections::BTreeMap<String, crate::model::EncryptedE2eePage>,
 }
 
 /// Pending reconciliation between the roster and the auth store.
@@ -450,6 +453,7 @@ impl CollabState {
             encrypted_vault: None,
             e2ee_devices: Vec::new(),
             e2ee_recovery: None,
+            e2ee_pages: Default::default(),
         }
     }
 

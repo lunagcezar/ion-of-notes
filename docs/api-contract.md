@@ -511,6 +511,17 @@ v1 routes stay stable.
   ids return `409 conflict`. `DELETE /api/v2/e2ee/devices/{id}` accepts
   `{signed_by, signature}` and revokes only when signed by another active
   device of the member. No private key ever reaches the server.
+- `GET /api/v2/e2ee/mode` returns `{"mode":"conventional"|"e2ee"}`.
+  `PUT /api/v2/e2ee/mode` (owner) switches an empty workspace to `e2ee`, or
+  switches back only after all encrypted pages are deleted; otherwise `400`.
+  In E2EE mode plaintext content routes (`/workspace`, pages, blocks, search,
+  export, databases, data sources, views, comments, templates, CRDT/sync,
+  uploads, media) return `400 validation_error`.
+- `GET /api/v2/e2ee/pages` lists client-encrypted page records (`page_id`,
+  `blob`, `revision`, `updated_at`, `updated_by`). `GET /api/v2/e2ee/pages/{id}`
+  returns one or `404`; `PUT` accepts `{blob, expected_revision?}`, validates
+  only blob structure and returns `409` on stale expected revision; `DELETE`
+  removes it. The server never sees page plaintext or content keys.
 - `GET /api/v2/e2ee/recovery` returns `{envelope, updated_at, updated_by}` or
   `404`; `PUT` validates only the opaque envelope structure; `DELETE` removes
   the record. The recovery key never leaves the client.
@@ -619,6 +630,9 @@ Implemented v2 routes:
 | `GET` / `POST` | `/api/v2/e2ee/devices` | read / update signed E2EE device records |
 | `DELETE` | `/api/v2/e2ee/devices/{id}` | update content (signed device revocation) |
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/recovery` | read / update opaque recovery envelope |
+| `GET` / `PUT` | `/api/v2/e2ee/mode` | read / update workspace E2EE mode (owner for PUT) |
+| `GET` | `/api/v2/e2ee/pages` | read encrypted page records |
+| `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/pages/{id}` | read / update encrypted page blob |
 | `GET` / `POST` | `/api/v2/pages` | read / insert content |
 | `GET` / `PATCH` / `DELETE` | `/api/v2/pages/{id}` | read / update content |
 | `GET` | `/api/v2/pages/{id}/versions` | read content |

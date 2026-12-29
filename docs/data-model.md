@@ -526,6 +526,13 @@ and timestamps) for E2EE identity verification; private keys live only in the
 client credential store. `CollabState.e2ee_recovery` optionally stores one
 opaque recovery-key envelope plus update metadata (spec 605).
 
+`WorkspaceSettings.content_mode` is `conventional` by default or `e2ee` when
+the workspace uses client-encrypted content. `CollabState.e2ee_pages` maps a
+page id to `{page_id, blob, revision, updated_at, updated_by}` where `blob` is
+an AES-256-GCM ciphertext envelope; the client derives per-page keys with
+HKDF-SHA256 from a workspace key and stores device/page ciphertext locally via
+`EncryptedLocalStore` (spec 606).
+
 ## Templates and onboarding
 
 The starter template catalog (`src/templates.rs`) is pure data: each
