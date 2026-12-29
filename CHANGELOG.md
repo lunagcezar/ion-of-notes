@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0657. Extract the typed core client and request-based resource modules into the `ion-client` crate behind the root client facade.
+
 - Spec 0656. Extract device identity/HPKE/MLS/crypto helpers into the `ion-e2ee` workspace crate and keep `ion-model` pure domain data.
 
 - Spec 0655. Extract shared API request/response/envelope/error contracts into the independent `ion-contract` workspace crate.

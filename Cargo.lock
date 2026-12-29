@@ -3051,6 +3051,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ion-client"
+version = "0.1.0"
+dependencies = [
+ "ion-contract",
+ "ion-e2ee",
+ "ion-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ion-contract"
 version = "0.1.0"
 dependencies = [
@@ -3086,6 +3097,7 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "uuid",
 ]
 
@@ -3109,6 +3121,7 @@ dependencies = [
  "html2text",
  "image",
  "image-webp",
+ "ion-client",
  "ion-contract",
  "ion-e2ee",
  "ion-model",

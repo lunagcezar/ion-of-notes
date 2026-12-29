@@ -212,18 +212,11 @@ src/
     ion-of-notes-server.rs   server-only entry point (no desktop feature)
   client/
     account.rs   account profile, sessions and follow settings calls
-    blocks.rs   block CRUD and children calls
     collab.rs   sharing, members, sync, CRDT and realtime calls
     comments.rs   comments, users, attachments and uploads calls
-    databases.rs   database, data source and property item calls
-    e2ee.rs   E2EE mode, devices, recovery and encrypted page calls
     media.rs   binary video upload/download transport contract
-    mod.rs   Client<A: WorkspaceApi> facade: typed requests, headers and envelopes
-    pages.rs   page CRUD, versions and search calls
-    retry.rs   retry policy and decisions
+    mod.rs   Client<A: WorkspaceApi> facade wrapping ion-client core plus domain extensions
     sharing.rs   workspace sharing and invitation calls
-    templates.rs   template CRUD/apply calls
-    views.rs   view queries and filters calls
     webhooks.rs   webhook subscription/verification calls
   cluster/
     consumption.rs   bounded replay pages and applied event sequence
@@ -834,6 +827,10 @@ alternatives and references: `docs/adr/adr-004-modularization-decision.md`.
   session extracted `ui/switcher.rs` (one shared search/new-tab window) and
   `ui/page_icon.rs` (page-icon feature) instead of a layer scaffold;
   `ui.rs` stays the facade.
+- **Status update (2026-12-29):** `ion-client` is a workspace crate
+  (`crates/ion-client`, spec 0657) for the typed core client and request-based
+  resource modules; the root client facade wraps it and keeps domain-specific
+  extensions.
 - **Status update (2026-12-29):** `ion-contract` is a workspace crate
   (`crates/ion-contract`, spec 0655) for shared request/response/envelope/error
   contract types; `src/server.rs` re-exports it to preserve existing paths.

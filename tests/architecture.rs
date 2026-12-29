@@ -142,6 +142,56 @@ fn crypto_domain_is_compiler_enforced_ion_e2ee_crate() {
 }
 
 #[test]
+fn typed_core_client_is_a_separate_ion_client_crate() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    assert!(manifest.contains("crates/ion-client"));
+    assert!(manifest.contains("ion-client = { path = \"crates/ion-client\" }"));
+    let client_manifest =
+        std::fs::read_to_string(root.join("crates/ion-client/Cargo.toml")).unwrap();
+    for required in ["ion-contract", "ion-model", "ion-e2ee"] {
+        assert!(
+            client_manifest.contains(required),
+            "ion-client must depend on {required}"
+        );
+    }
+    for forbidden in [
+        "eframe",
+        "egui",
+        "axum",
+        "tokio",
+        "rusqlite",
+        "postgres",
+        "ureq",
+        "tracing",
+        "ion-of-notes",
+    ] {
+        assert!(
+            !client_manifest.contains(forbidden),
+            "ion-client must stay independent of {forbidden}"
+        );
+    }
+    check_sources(&root.join("crates/ion-client/src"), &|path, source| {
+        for forbidden in [
+            "crate::server",
+            "crate::client",
+            "crate::ui",
+            "crate::store",
+            "crate::e2ee",
+            "crate::model",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "{} references forbidden layer {forbidden}",
+                path.display()
+            );
+        }
+    });
+    let facade = std::fs::read_to_string(root.join("src/client/mod.rs")).unwrap();
+    assert!(facade.contains("ion_client::Client"));
+}
+
+#[test]
 fn domain_and_store_keep_desktop_dependencies_out() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for (layer, forbidden) in [

@@ -1,12 +1,13 @@
 //! Client calls for optional E2EE workspace management (specs 605-609).
 
 use super::*;
-use crate::model::{
+use ion_e2ee::{
     DeviceEnrollmentInput, DeviceRecord, DeviceRevocationImpact, DeviceVerificationChallenge,
     DeviceVerificationComplete, DeviceVerificationConfirmInput, DeviceVerificationCreateInput,
     E2eeModeInput, EncryptedE2eePage, EncryptedE2eePageInput, EncryptedRecoveryInput,
-    EncryptedRecoveryRecord, WorkspaceContentMode,
+    EncryptedRecoveryRecord,
 };
+use ion_model::WorkspaceContentMode;
 
 impl<A: RequestTransport> Client<A> {
     fn parse_e2ee_mode(value: serde_json::Value) -> Result<WorkspaceContentMode, ClientError> {
@@ -47,7 +48,7 @@ impl<A: RequestTransport> Client<A> {
     pub fn revoke_e2ee_device_v2(
         &mut self,
         id: &str,
-        input: &crate::model::DeviceRevocationInput,
+        input: &ion_e2ee::DeviceRevocationInput,
     ) -> Result<DeviceRecord, ClientError> {
         let path = format!("/api/v2/e2ee/devices/{}", url_encode(id));
         let request = self.v2_request(Method::Delete, path, Some(encode_body(input)?))?;
@@ -105,17 +106,17 @@ impl<A: RequestTransport> Client<A> {
     ) -> Result<DeviceVerificationComplete, ClientError> {
         self.confirm_with_envelope(
             challenge_id,
-            &crate::model::DeviceConfirmation {
+            &ion_e2ee::DeviceConfirmation {
                 confirmation: input.clone(),
                 key_envelope: None,
             },
         )
     }
 
-    pub(crate) fn confirm_with_envelope(
+    pub fn confirm_with_envelope(
         &mut self,
         challenge_id: &str,
-        input: &crate::model::DeviceConfirmation,
+        input: &ion_e2ee::DeviceConfirmation,
     ) -> Result<DeviceVerificationComplete, ClientError> {
         let body = encode_body(input)?;
         let path = format!(
@@ -170,30 +171,26 @@ impl<A: RequestTransport> Client<A> {
 }
 
 impl<A: RequestTransport> Client<A> {
-    pub fn list_mls_pages_v2(
-        &mut self,
-    ) -> Result<Vec<crate::e2ee::sharing::MlsSharedPage>, ClientError> {
+    pub fn list_mls_pages_v2(&mut self) -> Result<Vec<ion_e2ee::MlsSharedPage>, ClientError> {
         let request = self.v2_request(Method::Get, "/api/v2/e2ee/mls/pages", None)?;
         self.call_v2(request)
     }
 
-    pub fn list_mls_packages_v2(
-        &mut self,
-    ) -> Result<Vec<crate::e2ee::sharing::MlsPackage>, ClientError> {
+    pub fn list_mls_packages_v2(&mut self) -> Result<Vec<ion_e2ee::MlsPackage>, ClientError> {
         let request = self.v2_request(Method::Get, "/api/v2/e2ee/mls/key-packages", None)?;
         self.call_v2(request)
     }
 
     pub fn mutate_mls_v2(
         &mut self,
-        input: &crate::e2ee::sharing::MlsRequest,
-    ) -> Result<Option<crate::e2ee::sharing::MlsSharedPage>, ClientError> {
+        input: &ion_e2ee::MlsRequest,
+    ) -> Result<Option<ion_e2ee::MlsSharedPage>, ClientError> {
         let request = self.v2_request(
             Method::Post,
             "/api/v2/e2ee/mls/mutations",
             Some(encode_body(input)?),
         )?;
-        let result: crate::e2ee::sharing::MlsMutationResult = self.call_v2(request)?;
+        let result: ion_e2ee::MlsMutationResult = self.call_v2(request)?;
         Ok(result.page)
     }
 }

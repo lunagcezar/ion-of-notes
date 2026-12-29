@@ -6,7 +6,8 @@ const ACCOUNT: &str = "/api/v2/auth/account";
 
 impl<A: RequestTransport> Client<A> {
     pub fn account_profile(&mut self) -> Result<AccountProfile, ClientError> {
-        self.call_v2(self.v2_request(Method::Get, ACCOUNT, None)?)
+        let request = self.v2_request(Method::Get, ACCOUNT, None)?;
+        self.call_v2(request)
     }
 
     pub fn set_preferred_name(&mut self, name: &str) -> Result<(), ClientError> {

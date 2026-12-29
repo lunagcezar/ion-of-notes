@@ -94,7 +94,7 @@ impl<A: RequestTransport + MediaTransport> Client<A> {
         if !crate::media::valid_video_blob_id(id) {
             return Err(ClientError::NotFound(id.to_owned()));
         }
-        let bytes = self.api.download_video_content(id, self.token.as_deref())?;
+        let bytes = self.api().download_video_content(id, self.token())?;
         if bytes.is_empty() || bytes.len() > crate::media::MAX_VIDEO_BYTES {
             return Err(ClientError::Decode(
                 "video has an invalid content length".into(),

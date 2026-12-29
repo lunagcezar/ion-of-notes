@@ -1342,3 +1342,6 @@ versions from the same read transaction.
 
 
 - Spec 656 (R19 modularization). Extract the cryptographic E2EE domain into `ion-e2ee` behind the model facade; remove crypto dependencies from `ion-model`.
+
+
+- Spec 657 (R19 modularization). Extract the typed core client and request-based calls into `ion-client`; keep root domain extensions behind the same `Client` facade.

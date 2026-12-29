@@ -11,6 +11,7 @@ use jiff::{Timestamp, tz::Offset};
 
 mod block;
 mod catalog;
+mod collab_contract;
 mod comment;
 mod database;
 mod database_ops;
@@ -22,6 +23,7 @@ mod formula;
 mod image_asset;
 mod index;
 mod page;
+mod page_snapshot;
 mod property;
 mod rich_text;
 mod rollup;
@@ -36,6 +38,7 @@ mod workspace;
 pub use block::{Block, BlockColors, BlockKind, BlockReaction};
 pub use block::{walk_blocks, walk_blocks_mut};
 pub use catalog::{WorkspaceCatalog, WorkspaceSummary};
+pub use collab_contract::{Access, PageVersion};
 pub use comment::{Comment, CommentDisplayName};
 pub use database::{
     DataSource, DataSourceInput, DataSourceRef, Database, DatabaseInput, PagePropertiesInput,
@@ -57,6 +60,7 @@ pub use page::{
     CoverDesign, CoverGradient, Page, PageAppearance, PageDraft, PageFont, PageSummary,
     SearchResult, WorkspaceError,
 };
+pub use page_snapshot::{PageSnapshot, SnapshotEncodingError};
 pub use property::{
     DateValue, FileRef, FormulaResult, OptionRef, PageProperty, PageRef, Property, PropertyConfig,
     PropertyType, PropertyValue, RollupResult, SelectOption, StatusGroup,

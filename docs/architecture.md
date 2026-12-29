@@ -252,6 +252,7 @@ Workspace crates live beside the root package:
 ```text
 crates/
   ion-contract/         transport-neutral request/response/envelope/error contracts (spec 0655)
+  ion-client/           typed core client and request-based resource calls (spec 0657)
   ion-e2ee/             device identities, HPKE envelopes, MLS groups/checkpoints and encrypted content helpers (spec 0656)
   ion-model/            domain-only crate (serde/uuid/jiff/base64; no UI, store, server, crypto or async runtime)
     Cargo.toml

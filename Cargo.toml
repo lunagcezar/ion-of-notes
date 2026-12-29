@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/ion-model", "crates/ion-e2ee", "crates/ion-contract"]
+members = ["crates/ion-model", "crates/ion-e2ee", "crates/ion-contract", "crates/ion-client"]
 resolver = "3"
 
 [package]
@@ -56,6 +56,7 @@ native-tray = ["dep:tray-icon"]
 ion-model = { path = "crates/ion-model" }
 ion-contract = { path = "crates/ion-contract" }
 ion-e2ee = { path = "crates/ion-e2ee" }
+ion-client = { path = "crates/ion-client" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 spellbook = { version = "0.4.2", optional = true }

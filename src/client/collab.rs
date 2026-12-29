@@ -7,7 +7,7 @@ impl<A: WorkspaceApi> Client<A> {
         page_id: &str,
         state_vector: Option<&[u8]>,
     ) -> Result<(Vec<u8>, Vec<u8>), ClientError> {
-        self.api
+        self.api_mut()
             .crdt_sync(page_id, state_vector)
             .map_err(ClientError::Realtime)
     }
@@ -19,7 +19,7 @@ impl<A: WorkspaceApi> Client<A> {
         state_vector: Option<&[u8]>,
         generation: Option<u64>,
     ) -> Result<crate::server::crdt::CrdtSyncOutcome, ClientError> {
-        self.api
+        self.api_mut()
             .crdt_sync_detailed(page_id, state_vector, generation)
             .map_err(ClientError::Realtime)
     }
@@ -31,7 +31,7 @@ impl<A: WorkspaceApi> Client<A> {
         update: &[u8],
         actor: &str,
     ) -> Result<Vec<u8>, ClientError> {
-        self.api
+        self.api_mut()
             .apply_crdt_update(page_id, update, actor)
             .map_err(ClientError::Realtime)
     }
@@ -44,7 +44,7 @@ impl<A: WorkspaceApi> Client<A> {
         actor: &str,
         generation: Option<u64>,
     ) -> Result<crate::server::crdt::CrdtUpdateOutcome, ClientError> {
-        self.api
+        self.api_mut()
             .apply_crdt_update_detailed(page_id, update, actor, generation)
             .map_err(ClientError::Realtime)
     }
@@ -53,7 +53,7 @@ impl<A: WorkspaceApi> Client<A> {
     pub fn subscribe_realtime(
         &self,
     ) -> Option<tokio::sync::broadcast::Receiver<crate::server::realtime::ServerMessage>> {
-        self.api.subscribe_realtime()
+        self.api().subscribe_realtime()
     }
 
     /// Publish cursor/selection awareness through the in-process transport.
@@ -61,7 +61,7 @@ impl<A: WorkspaceApi> Client<A> {
         &mut self,
         awareness: &crate::server::realtime::Awareness,
     ) -> Result<(), ClientError> {
-        self.api
+        self.api_mut()
             .publish_awareness(awareness.clone())
             .map_err(ClientError::Realtime)
     }

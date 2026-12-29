@@ -3,6 +3,8 @@
 
 mod crypto;
 mod e2ee;
+mod sharing;
 
 pub use crypto::*;
 pub use e2ee::*;
+pub use sharing::*;

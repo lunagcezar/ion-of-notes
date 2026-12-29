@@ -31,6 +31,7 @@ pub use export::{
     export_tree, export_workspace_content, page_markdown, people_csv, people_markdown,
 };
 
+pub use crate::model::{Access, PageVersion};
 pub use page_snapshot::{PageSnapshot, SnapshotEncodingError};
 
 /// Role of an account inside a workspace. Mirrors the "Membership Type" field
@@ -60,31 +61,6 @@ impl Role {
             Role::Member => "Member",
             Role::Guest => "Guest",
         }
-    }
-}
-
-/// Access level granted by a share. Mirrors the "Full access" / "Can edit" /
-/// "Can view" / "No access" choices in the Share popover.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Access {
-    Full,
-    Edit,
-    View,
-    None,
-}
-
-impl Access {
-    pub fn label(&self) -> &'static str {
-        match self {
-            Access::Full => "Full access",
-            Access::Edit => "Can edit",
-            Access::View => "Can view",
-            Access::None => "No access",
-        }
-    }
-
-    pub fn can_write(&self) -> bool {
-        matches!(self, Access::Full | Access::Edit)
     }
 }
 
@@ -197,17 +173,6 @@ pub struct Change {
     pub actor: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occurred_at: Option<i64>,
-}
-
-/// A stored version snapshot of a page (server-side version history).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PageVersion {
-    pub version: u64,
-    pub page_id: String,
-    pub title: String,
-    pub actor: String,
-    pub updated_at: String,
-    pub snapshot: Arc<PageSnapshot>,
 }
 
 /// A page of the sync log: all changes after a cursor plus the new cursor.

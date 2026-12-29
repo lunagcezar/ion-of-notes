@@ -10,4 +10,5 @@ base64 = "0.23.1"
 jiff = { version = "1.1.1", features = ["tzdb-bundle-always"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::CustomTemplate;
+use ion_model::CustomTemplate;
 
 impl<A: RequestTransport> Client<A> {
     pub fn list_templates_v2(&mut self, query: &str) -> Result<Vec<CustomTemplate>, ClientError> {

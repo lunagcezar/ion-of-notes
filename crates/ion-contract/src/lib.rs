@@ -1,5 +1,8 @@
 //! Shared transport-neutral API contract: requests, responses, envelopes,
-//! errors, versioning and request IDs (spec 0655).
+//! errors, versioning, request IDs and URL encoding (specs 0655, 0657).
+
+mod url;
+pub use url::{url_decode, url_encode};
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
