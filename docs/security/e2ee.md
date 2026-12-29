@@ -208,8 +208,9 @@ state to grant a fresh Welcome. A recipient can verify an additional device
 by comparing codes without accessing the legacy workspace key. The new
 device can then publish a KeyPackage for a full-access member to admit.
 
-Pages with legacy encrypted attachments or sync logs require content migration
-before sharing. This desktop flow uses revisioned snapshots. Media, database
+Legacy encrypted attachments, encrypted sync logs and the old encrypted vault
+are retired by spec 0654; this desktop flow uses revisioned snapshots and MLS
+groups only. Media, database
 editing and real-time co-editing are outside its scope. See
 [spec 0641](../../spec/spec-0641-desktop-mls-sharing.md).
 

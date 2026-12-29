@@ -1,5 +1,7 @@
 # Spec 596 — End-to-end encrypted workspace vault
 
+> Status note: Legacy opaque-vault format retired by spec 0654 (2026-12-29); kept as history only.
+
 ## Scope and evidence
 
 The audit identified E2EE as a differentiator (server must not need to read

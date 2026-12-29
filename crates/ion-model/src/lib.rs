@@ -41,8 +41,7 @@ pub use catalog::{WorkspaceCatalog, WorkspaceSummary};
 pub use comment::{Comment, CommentDisplayName};
 pub use crypto::{
     CryptoError, DEFAULT_KDF_ITERATIONS, DEFAULT_KDF_MEMORY_KIB, DEFAULT_KDF_PARALLELISM,
-    ENVELOPE_VERSION, EncryptedEnvelope, EncryptedVault, EncryptedVaultInput, KdfParams,
-    decrypt_page, decrypt_workspace, encrypt_page, encrypt_workspace, workspace_associated_data,
+    ENVELOPE_VERSION, EncryptedEnvelope, KdfParams,
 };
 pub use database::{
     DataSource, DataSourceInput, DataSourceRef, Database, DatabaseInput, PagePropertiesInput,

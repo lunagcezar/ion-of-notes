@@ -1333,3 +1333,6 @@ versions from the same read transaction.
 
 
 - Spec 653 (R19 page model). Route private and MLS encrypted page snapshot writes through one revisioned page-record path while preserving legacy bypass guards.
+
+
+- Spec 654 (R19 legacy retirement). Remove legacy vault, encrypted attachment and encrypted sync-log API routes and catalog fields.

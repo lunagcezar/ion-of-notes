@@ -304,10 +304,6 @@ impl ExportFile {
 /// Inactive catalog entries retain their own opaque records in the same durable snapshot.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct CatalogEncryption {
-    /// Optional opaque client-encrypted workspace vault (spec 596). The
-    /// server stores ciphertext and metadata only; it never receives the key.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    encrypted_vault: Option<crate::model::EncryptedVault>,
     /// Public signed device directory for E2EE workspaces (spec 605).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde(deserialize_with = "load_device_directory")]
@@ -325,12 +321,6 @@ struct CatalogEncryption {
     mls_pages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsGroupState>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     mls_packages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsPackage>,
-    /// Client-encrypted attachment packages in E2EE mode (spec 607).
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    e2ee_attachments: std::collections::BTreeMap<String, crate::model::EncryptedAttachmentRecord>,
-    /// Ordered encrypted sync update log per E2EE page (spec 609).
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    e2ee_sync: std::collections::BTreeMap<String, Vec<crate::model::EncryptedSyncUpdate>>,
 }
 
 /// All collaboration state owned by the server: accounts, permissions, sync log,
@@ -378,10 +368,6 @@ pub struct CollabState {
     /// Durable cross-store membership/account reconciliation state (spec 463).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub membership_recoveries: Vec<MembershipRecovery>,
-    /// Optional opaque client-encrypted workspace vault (spec 596). The
-    /// server stores ciphertext and metadata only; it never receives the key.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub encrypted_vault: Option<crate::model::EncryptedVault>,
     /// Public signed device directory for E2EE workspaces (spec 605).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde(deserialize_with = "load_device_directory")]
@@ -399,13 +385,6 @@ pub struct CollabState {
     pub mls_pages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsGroupState>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub mls_packages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsPackage>,
-    /// Client-encrypted attachment packages in E2EE mode (spec 607).
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub e2ee_attachments:
-        std::collections::BTreeMap<String, crate::model::EncryptedAttachmentRecord>,
-    /// Ordered encrypted sync update log per E2EE page (spec 609).
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub e2ee_sync: std::collections::BTreeMap<String, Vec<crate::model::EncryptedSyncUpdate>>,
 }
 
 /// Pending reconciliation between the roster and the auth store.
@@ -465,7 +444,6 @@ impl CollabState {
             return;
         }
         let mut records = self.inactive_encryption.remove(new).unwrap_or_default();
-        std::mem::swap(&mut records.encrypted_vault, &mut self.encrypted_vault);
         std::mem::swap(&mut records.e2ee_devices, &mut self.e2ee_devices);
         std::mem::swap(&mut records.e2ee_recovery, &mut self.e2ee_recovery);
         std::mem::swap(
@@ -475,8 +453,6 @@ impl CollabState {
         std::mem::swap(&mut records.e2ee_pages, &mut self.e2ee_pages);
         std::mem::swap(&mut records.mls_pages, &mut self.mls_pages);
         std::mem::swap(&mut records.mls_packages, &mut self.mls_packages);
-        std::mem::swap(&mut records.e2ee_attachments, &mut self.e2ee_attachments);
-        std::mem::swap(&mut records.e2ee_sync, &mut self.e2ee_sync);
         if records != CatalogEncryption::default() {
             self.inactive_encryption.insert(old.to_owned(), records);
         }
@@ -521,7 +497,6 @@ impl CollabState {
             page_update_digests: Default::default(),
             page_follows: Default::default(),
             membership_recoveries: Vec::new(),
-            encrypted_vault: None,
             inactive_encryption: Default::default(),
             e2ee_devices: Vec::new(),
             e2ee_recovery: None,
@@ -529,8 +504,6 @@ impl CollabState {
             e2ee_pages: Default::default(),
             mls_pages: Default::default(),
             mls_packages: Default::default(),
-            e2ee_attachments: Default::default(),
-            e2ee_sync: Default::default(),
         }
     }
 

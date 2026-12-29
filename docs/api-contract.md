@@ -495,14 +495,6 @@ v1 routes stay stable.
   member's role.
 - `DELETE /api/v2/auth/tokens/{id}` revokes one of the caller's tokens.
   Tokens cannot manage tokens and expired/revoked tokens are rejected.
-- `GET /api/v2/e2ee/vault` returns the workspace's opaque encrypted vault
-  envelope and update metadata (`updated_at`, `updated_by`), or `404` when not
-  configured. `PUT /api/v2/e2ee/vault` takes `{ "envelope": ... }`, validates
-  only envelope structure/limits, and persists ciphertext without any key.
-  `DELETE /api/v2/e2ee/vault` removes it. The server never sees the
-  passphrase and cannot decrypt the envelope; collaborative search/CRDT
-  features operate on the plaintext workspace and are separate from this
-  encrypted snapshot mode.
 - `GET /api/v2/e2ee/devices` lists public signed E2EE device records
   (`workspace_id`, `member_id`, `device_id`, `label`, `signing_key`, `hpke_key`,
   `self_signature`, approval/revocation metadata and optional opaque
@@ -539,34 +531,11 @@ v1 routes stay stable.
   In E2EE mode plaintext content routes (`/workspace`, pages, blocks, search,
   export, databases, data sources, views, comments, templates, CRDT/sync,
   uploads, media) return `400 validation_error`.
-- `GET /api/v2/e2ee/attachments` lists opaque encrypted attachment packages
-  (`attachment_id`, optional `page_id`, encrypted chunked package with encrypted
-  metadata, revision, timestamps). `GET/PUT/DELETE
-  /api/v2/e2ee/attachments/{id}` read/replace/delete a package with optional
-  `expected_revision` (`409` stale). `GET
-  /api/v2/e2ee/attachments/{id}/chunks/{index}` returns one encrypted chunk
-  (base64) and count or `404`; no filename/content type/bytes are visible to
-  the server.
 - In E2EE mode webhook event `data` is forced to `{}` (metadata-only) even if
   an event path would otherwise carry content; encrypted page updates emit only
   metadata events. Local search, history, export and Ollama/local AI run on the
   client after decryption; server-side AI is disabled without explicit
   plaintext disclosure.
-- `GET /api/v2/e2ee/pages/{id}/sync?since=` returns `{entries, head}`
-  where entries are signed encrypted CRDT updates with `seq >= since` and
-  `head` is `{workspace_id, page_id, seq, entry_hash}` (or `null`). `POST`
-  accepts one `EncryptedSyncUpdate` (`seq`, `page_id`, `key_epoch`,
-  `author_device_id`, `payload`, `previous_hash`, `entry_hash`, `signature`),
-  requires an active author device of the authenticated member, verifies
-  signature/entry-hash/previous-hash/sequence and appends atomically; stale
-  sequence returns `409`, invalid entries `400`. The server sees only opaque
-  base64 payload and chain metadata; clients verify chains/heads and detect
-  rollback or equivocation locally.
-- E2EE page/attachment routes enforce the existing page share ACL: list
-  projections hide unreadable pages/attachments; GET/chunk reads require read
-  access and PUT/DELETE require write access (owner always has full access,
-  workspace-level attachments require owner access). Revoking a share makes
-  subsequent reads/writes return `403`.
 - `GET /api/v2/e2ee/pages` lists client-encrypted page records (`page_id`,
   `blob`, `revision`, `updated_at`, `updated_by`). `GET /api/v2/e2ee/pages/{id}`
   returns one or `404`; `PUT` accepts `{blob, expected_revision?}`, validates
@@ -676,7 +645,6 @@ Implemented v2 routes:
 | `GET` / `POST` | `/api/v2/auth/tokens` | read / insert content |
 | `DELETE` | `/api/v2/auth/tokens/{id}` | update content |
 | `GET` / `PUT` | `/api/v2/workspace` | read / update content |
-| `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/vault` | read / update opaque encrypted vault |
 | `GET` / `POST` | `/api/v2/e2ee/devices` | read / update signed E2EE device records |
 | `DELETE` | `/api/v2/e2ee/devices/{id}` | update content (signed device revocation) |
 | `GET` | `/api/v2/e2ee/devices/{id}/revocation-impact` | read content (revocation impact diagnostic) |
@@ -687,10 +655,6 @@ Implemented v2 routes:
 | `GET` / `PUT` | `/api/v2/e2ee/mode` | read / update workspace E2EE mode (owner for PUT) |
 | `GET` | `/api/v2/e2ee/pages` | read encrypted page records |
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/pages/{id}` | read / update encrypted page blob |
-| `GET` | `/api/v2/e2ee/attachments` | read encrypted attachment records |
-| `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/attachments/{id}` | read / update encrypted attachment package |
-| `GET` | `/api/v2/e2ee/attachments/{id}/chunks/{index}` | read one encrypted attachment chunk |
-| `GET` / `POST` | `/api/v2/e2ee/pages/{id}/sync` | read cursor / append signed encrypted CRDT update |
 | `GET` / `POST` | `/api/v2/pages` | read / insert content |
 | `GET` / `PATCH` / `DELETE` | `/api/v2/pages/{id}` | read / update content |
 | `GET` | `/api/v2/pages/{id}/versions` | read content |

@@ -107,11 +107,6 @@ impl WorkspaceServer {
                     return Err(conflict("MLS group epoch changed"));
                 }
                 validate_page_id(page_id)?;
-                if previous.is_none() && has_legacy_page_objects(&self.collab, page_id) {
-                    return Err(conflict(
-                        "page has legacy encrypted attachments or sync history",
-                    ));
-                }
                 let mut group = previous.cloned().unwrap_or_else(|| MlsGroupState {
                     epoch: 0,
                     grants: BTreeMap::new(),
@@ -370,17 +365,6 @@ fn apply_changes(
             .ok_or_else(|| conflict("MLS epoch exhausted"))?;
     }
     Ok(())
-}
-
-fn has_legacy_page_objects(state: &CollabState, page: &str) -> bool {
-    state
-        .e2ee_sync
-        .get(page)
-        .is_some_and(|updates| !updates.is_empty())
-        || state
-            .e2ee_attachments
-            .values()
-            .any(|item| item.page_id.as_deref() == Some(page))
 }
 
 fn write_page(

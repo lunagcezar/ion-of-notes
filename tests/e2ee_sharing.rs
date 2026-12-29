@@ -6,9 +6,8 @@ use common::data;
 use ion_of_notes::auth::{Account, AuthStore, MemoryAuthStore, SessionResponse, hash_password};
 use ion_of_notes::collab::{Access, CollabState, Member, Role, Share};
 use ion_of_notes::model::{
-    AttachmentMetadata, DeviceIdentity, EncryptedAttachmentInput, EncryptedE2eePageInput,
-    MlsDevice, MlsProcessed, Workspace, WorkspaceContentMode, derive_attachment_key,
-    derive_page_key, encrypt_attachment, encrypt_page_content, generate_content_key, now_iso,
+    DeviceIdentity, EncryptedE2eePageInput, MlsDevice, MlsProcessed, Workspace,
+    WorkspaceContentMode, derive_page_key, encrypt_page_content, generate_content_key, now_iso,
 };
 use ion_of_notes::server::{
     API_VERSION, ApiRequest, Envelope, Method, RequestTransport, WorkspaceServer,
@@ -312,45 +311,6 @@ fn e2ee_page_and_attachment_access_follow_page_shares_and_revocation() {
     let stored: ion_of_notes::model::EncryptedE2eePage = data(&guest_write);
     assert_eq!(stored.revision, 2);
 
-    let attachment_key = derive_attachment_key(&page_key, "ws-sharing", "att-1").unwrap();
-    let attachment = encrypt_attachment(
-        &attachment_key,
-        &AttachmentMetadata {
-            filename: "secret.png".into(),
-            content_type: "image/png".into(),
-        },
-        b"attachment bytes",
-        b"acl-aad",
-    )
-    .unwrap();
-    let attachment_input = EncryptedAttachmentInput {
-        page_id: Some("p-home".into()),
-        encrypted: attachment.clone(),
-        expected_revision: None,
-    };
-    let attachment_created = server.handle(&v2_auth(
-        &guest,
-        Method::Put,
-        "/api/v2/e2ee/attachments/att-1",
-        Some(serde_json::to_string(&attachment_input).unwrap()),
-    ));
-    assert_eq!(
-        attachment_created.status, 200,
-        "{}",
-        attachment_created.body
-    );
-    assert_eq!(
-        server
-            .handle(&v2_auth(
-                &guest,
-                Method::Get,
-                "/api/v2/e2ee/attachments/att-1/chunks/0",
-                None,
-            ))
-            .status,
-        200
-    );
-
     let revoke = server.handle(&v2_auth(
         &owner,
         Method::Put,
@@ -372,17 +332,6 @@ fn e2ee_page_and_attachment_access_follow_page_shares_and_revocation() {
                 Method::Get,
                 "/api/v2/e2ee/pages/p-home",
                 None
-            ))
-            .status,
-        403
-    );
-    assert_eq!(
-        server
-            .handle(&v2_auth(
-                &guest,
-                Method::Get,
-                "/api/v2/e2ee/attachments/att-1/chunks/0",
-                None,
             ))
             .status,
         403

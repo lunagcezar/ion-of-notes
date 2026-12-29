@@ -57,22 +57,9 @@ immediate; tokens are not stored in the resolved-session cache. API token
 rows live in SQLite (`api_tokens`, introduced in schema v5; current schema v6
 adds desktop catalog metadata) and are removed with their account.
 
-### Client-encrypted workspace vault (spec 596)
+### Retired legacy vault (spec 596, retired by spec 0654)
 
-`ion-model` provides `EncryptedEnvelope`, `encrypt_workspace`,
-`decrypt_workspace`, `encrypt_page` and `decrypt_page`. New envelopes derive a
-256-bit key from the user's passphrase with Argon2id (16-byte random salt,
-19,456 KiB memory, 2 iterations, parallelism 1), generate a fresh 12-byte
-nonce, and encrypt with AES-256-GCM authenticated associated data that binds
-the workspace id (and page id for page payloads). The stored envelope contains
-only KDF parameters, salt, nonce and ciphertext; passphrase/key material stays
-with the client. `PUT/GET/DELETE /api/v2/e2ee/vault` stores this opaque
-envelope in collaboration state and the server validates only structure and
-bounded KDF/ciphertext limits. This protects vault snapshots from a server
-operator; it is **not** transparent encryption of the collaborative plaintext
-workspace (CRDT, search, export and webhooks still need plaintext unless clients
-use the opaque vault as their content container). Do not claim server-side
-search or collaboration works on encrypted content.
+The client-encrypted workspace vault endpoint and format were retired. E2EE workspaces use the device/recovery envelope and per-page snapshot model in `docs/security/e2ee.md`.
 
 ### E2EE device identity and recovery (spec 605)
 

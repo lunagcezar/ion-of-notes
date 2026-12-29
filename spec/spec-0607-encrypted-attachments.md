@@ -1,5 +1,7 @@
 # Spec 607 — Encrypted attachments and chunked media
 
+> Status note: Legacy encrypted attachment API/persistence retired by spec 0654 (2026-12-29); kept as history only.
+
 ## Scope and evidence
 
 In E2EE workspace mode the server cannot validate, thumbnail or transcode

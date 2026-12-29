@@ -4,14 +4,11 @@ mod common;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use common::{data, v2_request};
 use ion_of_notes::e2ee::EncryptedLocalStore;
 use ion_of_notes::model::{
-    AttachmentMetadata, EncryptedAttachment, EncryptedAttachmentInput, EncryptedAttachmentRecord,
-    Workspace, decrypt_attachment, derive_attachment_key, derive_page_key, encrypt_attachment,
-    generate_content_key,
+    AttachmentMetadata, EncryptedAttachment, decrypt_attachment, derive_attachment_key,
+    derive_page_key, encrypt_attachment, generate_content_key,
 };
-use ion_of_notes::server::{Method, RequestTransport, WorkspaceServer};
 
 fn attachment_key() -> String {
     let workspace_key = generate_content_key().unwrap();
@@ -153,143 +150,4 @@ fn local_attachment_cache_stores_only_ciphertext() {
             .is_none()
     );
     let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
-fn server_attachment_endpoints_store_opaque_chunks_and_enforce_revisions() {
-    let mut workspace = Workspace::default();
-    workspace.name = "E2EE attachments".into();
-    workspace.settings.id = "ws-attachments".into();
-    let mut server = WorkspaceServer::new(workspace);
-    let enabled = server.handle(&v2_request(
-        Method::Put,
-        "/api/v2/e2ee/mode",
-        Some(r#"{"mode":"e2ee"}"#.to_string()),
-    ));
-    assert_eq!(enabled.status, 200, "{}", enabled.body);
-
-    let key = attachment_key();
-    let metadata = AttachmentMetadata {
-        filename: "PRIVATE-VIDEO.mp4".into(),
-        content_type: "video/mp4".into(),
-    };
-    let plaintext = vec![0x5au8; 140 * 1024];
-    let encrypted = encrypt_attachment(&key, &metadata, &plaintext, b"server-aad").unwrap();
-    let input = EncryptedAttachmentInput {
-        page_id: Some("p-home".into()),
-        encrypted: encrypted.clone(),
-        expected_revision: None,
-    };
-    let response = server.handle(&v2_request(
-        Method::Put,
-        "/api/v2/e2ee/attachments/file-1",
-        Some(serde_json::to_string(&input).unwrap()),
-    ));
-    assert_eq!(response.status, 200, "{}", response.body);
-    assert!(!response.body.contains("PRIVATE-VIDEO.mp4"));
-    assert!(!response.body.contains("video/mp4"));
-    let stored: EncryptedAttachmentRecord = data(&response);
-    assert_eq!(stored.attachment_id, "file-1");
-    assert_eq!(stored.page_id.as_deref(), Some("p-home"));
-    assert_eq!(stored.revision, 1);
-    assert_eq!(stored.encrypted, encrypted);
-
-    let list = server.handle(&v2_request(Method::Get, "/api/v2/e2ee/attachments", None));
-    assert_eq!(list.status, 200, "{}", list.body);
-    let listed: Vec<EncryptedAttachmentRecord> = data(&list);
-    assert_eq!(listed.len(), 1);
-
-    let fetched = server.handle(&v2_request(
-        Method::Get,
-        "/api/v2/e2ee/attachments/file-1",
-        None,
-    ));
-    assert_eq!(fetched.status, 200, "{}", fetched.body);
-    let fetched: EncryptedAttachmentRecord = data(&fetched);
-    assert_eq!(fetched.encrypted, encrypted);
-    let (opened_metadata, opened) =
-        decrypt_attachment(&key, &fetched.encrypted, b"server-aad").unwrap();
-    assert_eq!(opened_metadata, metadata);
-    assert_eq!(opened, plaintext);
-
-    let chunk = server.handle(&v2_request(
-        Method::Get,
-        "/api/v2/e2ee/attachments/file-1/chunks/1",
-        None,
-    ));
-    assert_eq!(chunk.status, 200, "{}", chunk.body);
-    let chunk_json: serde_json::Value = serde_json::from_str(&chunk.body).unwrap();
-    assert_eq!(chunk_json["data"]["index"], 1);
-    assert_eq!(
-        chunk_json["data"]["chunk"].as_str().unwrap(),
-        encrypted.chunks[1]
-    );
-    let out_of_range = server.handle(&v2_request(
-        Method::Get,
-        "/api/v2/e2ee/attachments/file-1/chunks/999",
-        None,
-    ));
-    assert_eq!(out_of_range.status, 404, "{}", out_of_range.body);
-
-    let stale = server.handle(&v2_request(
-        Method::Put,
-        "/api/v2/e2ee/attachments/file-1",
-        Some(
-            serde_json::json!({
-                "encrypted": encrypted,
-                "expected_revision": 0
-            })
-            .to_string(),
-        ),
-    ));
-    assert_eq!(stale.status, 409, "{}", stale.body);
-    let updated = server.handle(&v2_request(
-        Method::Put,
-        "/api/v2/e2ee/attachments/file-1",
-        Some(
-            serde_json::json!({
-                "encrypted": encrypted,
-                "expected_revision": 1
-            })
-            .to_string(),
-        ),
-    ));
-    assert_eq!(updated.status, 200, "{}", updated.body);
-    let updated: EncryptedAttachmentRecord = data(&updated);
-    assert_eq!(updated.revision, 2);
-
-    let bad = server.handle(&v2_request(
-        Method::Put,
-        "/api/v2/e2ee/attachments/bad",
-        Some(
-            serde_json::json!({
-                "encrypted": {
-                    "version": 1,
-                    "chunk_bytes": 0,
-                    "nonce_prefix": "bad",
-                    "metadata": encrypted.metadata,
-                    "chunks": []
-                }
-            })
-            .to_string(),
-        ),
-    ));
-    assert_eq!(bad.status, 400, "{}", bad.body);
-
-    let deleted = server.handle(&v2_request(
-        Method::Delete,
-        "/api/v2/e2ee/attachments/file-1",
-        None,
-    ));
-    assert_eq!(deleted.status, 200, "{}", deleted.body);
-    assert_eq!(
-        server
-            .handle(&v2_request(
-                Method::Get,
-                "/api/v2/e2ee/attachments/file-1",
-                None,
-            ))
-            .status,
-        404
-    );
 }

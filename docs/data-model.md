@@ -566,20 +566,7 @@ trusted sync heads privately; E2EE search/export helpers decrypt page records
 only in memory on the client. Server-side webhook data is empty JSON in E2EE
 mode (specs 609-610).
 
-`CollabState.e2ee_sync` maps an E2EE page id to an append-only vector of
-`EncryptedSyncUpdate` entries (`seq`, `key_epoch`, `author_device_id`, opaque
-base64 payload, `previous_hash`, `entry_hash`, Ed25519 signature). Each entry
-hashes a canonical workspace/page/sequence/epoch/author/payload/previous-hash
-record and signs it with the author device; clients track trusted
-`SyncHead {workspace_id, page_id, seq, entry_hash}` locally to reject rollback
-and same-sequence equivocation (spec 609).
-
-`CollabState.e2ee_attachments` maps an attachment id to
-`{attachment_id, page_id?, encrypted, revision, updated_at, updated_by}`.
-`encrypted` is a versioned chunked AES-256-GCM package: encrypted metadata
-(filename/content type) plus independently authenticated chunks with nonces
-derived from a random prefix and chunk index; keys derive from the page key via
-HKDF-SHA256 and server responses contain no plaintext metadata (spec 607).
+Legacy encrypted attachments and encrypted sync logs were retired by spec 0654; new E2EE workspaces use revisioned page snapshots and MLS groups only.
 
 ## Templates and onboarding
 

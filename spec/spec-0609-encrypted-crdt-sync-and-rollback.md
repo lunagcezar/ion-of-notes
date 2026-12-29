@@ -1,5 +1,7 @@
 # Spec 609 — Encrypted CRDT sync log and rollback/equivocation detection
 
+> Status note: Legacy encrypted CRDT sync log API/persistence retired by spec 0654 (2026-12-29); pure crypto helpers remain library primitives only.
+
 ## Scope and evidence
 
 E2EE page content updates need an ordered relay the server cannot read, plus

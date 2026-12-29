@@ -140,31 +140,6 @@ impl<A: RequestTransport> Client<A> {
         self.call_v2(request)
     }
 
-    pub fn put_e2ee_attachment_v2(
-        &mut self,
-        id: &str,
-        input: &crate::model::EncryptedAttachmentInput,
-    ) -> Result<crate::model::EncryptedAttachmentRecord, ClientError> {
-        let request = self.v2_request(
-            Method::Put,
-            format!("/api/v2/e2ee/attachments/{}", url_encode(id)),
-            Some(encode_body(input)?),
-        )?;
-        self.call_v2(request)
-    }
-
-    pub fn get_e2ee_attachment_v2(
-        &mut self,
-        id: &str,
-    ) -> Result<crate::model::EncryptedAttachmentRecord, ClientError> {
-        let request = self.v2_request(
-            Method::Get,
-            format!("/api/v2/e2ee/attachments/{}", url_encode(id)),
-            None,
-        )?;
-        self.call_v2(request)
-    }
-
     pub fn list_e2ee_pages_v2(&mut self) -> Result<Vec<EncryptedE2eePage>, ClientError> {
         let request = self.v2_request(Method::Get, "/api/v2/e2ee/pages", None)?;
         self.call_v2(request)

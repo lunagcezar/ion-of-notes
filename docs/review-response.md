@@ -657,3 +657,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19-10 module/domain boundaries and legacy E2EE model | [0651](../spec/spec-0651-e2ee-architecture.md) | Decided | ADR-030 fixes the E2EE model and retirement; crate extraction follows specs 0655–0659 |
 | R19 recovery / device-loss policy gap | [0652](../spec/spec-0652-recovery-policy.md) | Fixed (policy) | Per-incident matrix in `docs/security/e2ee.md`; production gate remains blocked on independent review/drills |
 | R19 duplicate encrypted page model/write paths | [0653](../spec/spec-0653-consolidate-encrypted-pages.md) | Fixed | Single revisioned snapshot writer serves both private and MLS pages |
+| R19 legacy E2EE flows and formats | [0654](../spec/spec-0654-remove-legacy-e2ee-flows.md) | Fixed | Retired vault, attachment and sync-log routes/catalog fields removed |

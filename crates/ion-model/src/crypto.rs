@@ -15,9 +15,6 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use super::page::Page;
-use super::workspace::Workspace;
-
 /// Current encrypted-envelope format version.
 pub const ENVELOPE_VERSION: u8 = 1;
 /// Argon2id memory cost in KiB used for new envelopes.
@@ -309,70 +306,4 @@ impl EncryptedEnvelope {
         serde_json::from_slice(&bytes)
             .map_err(|error| CryptoError::Deserialization(error.to_string()))
     }
-}
-
-/// Stored server-side metadata around an opaque envelope.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EncryptedVault {
-    pub envelope: EncryptedEnvelope,
-    pub updated_at: String,
-    pub updated_by: String,
-}
-
-/// Client upload body for an opaque encrypted vault. The server validates
-/// only the envelope structure and stores the bytes without the passphrase.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EncryptedVaultInput {
-    pub envelope: EncryptedEnvelope,
-}
-
-/// Associated data binding a workspace envelope to its workspace id.
-pub fn workspace_associated_data(workspace_id: &str) -> Vec<u8> {
-    format!("ion-of-notes:workspace-vault:v{ENVELOPE_VERSION}:{workspace_id}").into_bytes()
-}
-
-/// Encrypt a complete workspace snapshot for an untrusted server.
-pub fn encrypt_workspace(
-    passphrase: &str,
-    workspace: &Workspace,
-    workspace_id: &str,
-) -> Result<EncryptedEnvelope, CryptoError> {
-    EncryptedEnvelope::encrypt_json(
-        passphrase,
-        workspace,
-        &workspace_associated_data(workspace_id),
-    )
-}
-
-/// Decrypt a complete workspace snapshot encrypted by [`encrypt_workspace`].
-pub fn decrypt_workspace(
-    passphrase: &str,
-    envelope: &EncryptedEnvelope,
-    workspace_id: &str,
-) -> Result<Workspace, CryptoError> {
-    envelope.decrypt_json(passphrase, &workspace_associated_data(workspace_id))
-}
-
-/// Encrypt one page payload for an untrusted server.
-pub fn encrypt_page(
-    passphrase: &str,
-    page: &Page,
-    workspace_id: &str,
-) -> Result<EncryptedEnvelope, CryptoError> {
-    let aad = format!(
-        "ion-of-notes:page-vault:v{ENVELOPE_VERSION}:{workspace_id}:{}",
-        page.id
-    );
-    EncryptedEnvelope::encrypt_json(passphrase, page, aad.as_bytes())
-}
-
-/// Decrypt one page payload encrypted by [`encrypt_page`].
-pub fn decrypt_page(
-    passphrase: &str,
-    envelope: &EncryptedEnvelope,
-    workspace_id: &str,
-    page_id: &str,
-) -> Result<Page, CryptoError> {
-    let aad = format!("ion-of-notes:page-vault:v{ENVELOPE_VERSION}:{workspace_id}:{page_id}");
-    envelope.decrypt_json(passphrase, aad.as_bytes())
 }
