@@ -18,6 +18,7 @@ mod database_ops;
 mod decimal;
 mod diff;
 mod dto;
+mod e2ee;
 mod file;
 mod formula;
 mod image_asset;
@@ -53,6 +54,13 @@ pub use dto::{
     AttachmentInput, BlockChildrenRequest, BlockDto, BlockInput, CommentAnchor,
     CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, CommentReactionToggle,
     CommentStateInput, ParentDto,
+};
+pub use e2ee::{
+    DeviceEnrollmentInput, DeviceIdentity, DeviceRecord, DeviceRevocationInput,
+    EncryptedRecoveryInput, EncryptedRecoveryRecord, HpkeEnvelope, decrypt_recovery_bundle,
+    device_approval_payload, device_binding_payload, device_revocation_payload,
+    encrypt_recovery_bundle, generate_recovery_key, hpke_open, hpke_seal, recovery_record,
+    verify_device_approval, verify_device_revocation, verify_device_self_enrollment,
 };
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
 pub use formula::{

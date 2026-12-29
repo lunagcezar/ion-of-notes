@@ -348,6 +348,12 @@ pub struct CollabState {
     /// server stores ciphertext and metadata only; it never receives the key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encrypted_vault: Option<crate::model::EncryptedVault>,
+    /// Public signed device directory for E2EE workspaces (spec 605).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub e2ee_devices: Vec<crate::model::DeviceRecord>,
+    /// Optional opaque recovery-key envelope (spec 605).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e2ee_recovery: Option<crate::model::EncryptedRecoveryRecord>,
 }
 
 /// Pending reconciliation between the roster and the auth store.
@@ -442,6 +448,8 @@ impl CollabState {
             page_follows: Default::default(),
             membership_recoveries: Vec::new(),
             encrypted_vault: None,
+            e2ee_devices: Vec::new(),
+            e2ee_recovery: None,
         }
     }
 

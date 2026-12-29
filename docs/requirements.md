@@ -643,6 +643,11 @@ capabilities) is implemented; the rest are planned.
   groups, recovery/device approval, signed rollback protection and a persistent
   reduced-trust warning in the web client; no E2EE guarantee is claimed for the
   web client (implemented in `spec-604`).
+- FR-177: E2EE devices have signed Ed25519 identities and X25519 HPKE keys,
+  require approval by an active same-member device after the first device, use
+  signed revocation, store private material only in the OS credential store and
+  support opaque recovery-key envelopes bound to workspace/member plus public
+  device/recovery API routes (implemented in `spec-605`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

@@ -520,6 +520,12 @@ records for membership removal, orphan account reassignment and old-session
 cleanup (`MembershipRecovery`). They serialize with the collaboration document
 and are removed after idempotent reconciliation succeeds (spec-463).
 
+`CollabState.e2ee_devices` stores public signed device records (Ed25519 signing
+key, X25519 HPKE key, self-signature, optional approval/revocation signatures
+and timestamps) for E2EE identity verification; private keys live only in the
+client credential store. `CollabState.e2ee_recovery` optionally stores one
+opaque recovery-key envelope plus update metadata (spec 605).
+
 ## Templates and onboarding
 
 The starter template catalog (`src/templates.rs`) is pure data: each

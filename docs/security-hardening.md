@@ -74,6 +74,21 @@ workspace (CRDT, search, export and webhooks still need plaintext unless clients
 use the opaque vault as their content container). Do not claim server-side
 search or collaboration works on encrypted content.
 
+### E2EE device identity and recovery (spec 605)
+
+Devices use OpenMLS basic-credential Ed25519 signing keys and X25519 HPKE keys.
+Enrollment requests are self-signed over the workspace/member/device/public
+keys; after the first device, another active device of the same member must
+approve via a separate signature. Revocation requires a signature from another
+active device of that member. The server stores only public device records and
+verifies signatures; private device keys are stored locally through
+`CredentialStore` (native keychain or private fallback). HPKE envelopes
+(RFC 9180, X25519/HKDF-SHA256/AES-256-GCM) and recovery bundles (Argon2id +
+AES-256-GCM, AAD bound to workspace/member) remain client-encrypted. The
+recovery endpoint stores only the opaque envelope. Device revocation and
+recovery do not magically erase plaintext already decrypted by a compromised
+device; see [the E2EE model](e2ee.md).
+
 ## 2. Sessions and passwords
 
 - Passwords use Argon2id PHC strings; raw passwords are never stored.

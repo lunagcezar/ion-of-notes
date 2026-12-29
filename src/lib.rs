@@ -36,6 +36,7 @@ pub mod cluster;
 pub mod collab;
 mod crdt_text;
 pub mod credential_store;
+pub mod e2ee;
 pub mod email;
 pub mod i18n;
 mod lock;

@@ -503,6 +503,17 @@ v1 routes stay stable.
   passphrase and cannot decrypt the envelope; collaborative search/CRDT
   features operate on the plaintext workspace and are separate from this
   encrypted snapshot mode.
+- `GET /api/v2/e2ee/devices` lists public signed E2EE device records
+  (`workspace_id`, `member_id`, `device_id`, `label`, `signing_key`, `hpke_key`,
+  `self_signature`, approval/revocation metadata). `POST /api/v2/e2ee/devices`
+  validates the device self-signature and, after a member has an active device,
+  requires an approval signature by an active device of that member; duplicate
+  ids return `409 conflict`. `DELETE /api/v2/e2ee/devices/{id}` accepts
+  `{signed_by, signature}` and revokes only when signed by another active
+  device of the member. No private key ever reaches the server.
+- `GET /api/v2/e2ee/recovery` returns `{envelope, updated_at, updated_by}` or
+  `404`; `PUT` validates only the opaque envelope structure; `DELETE` removes
+  the record. The recovery key never leaves the client.
 - Passwords are Argon2id PHC strings; only the SHA-256 hash of a session token
   is stored. Sessions last 30 days and survive a server restart.
 - The demo `owner-token` remains available when no auth store is configured
@@ -605,6 +616,9 @@ Implemented v2 routes:
 | `DELETE` | `/api/v2/auth/tokens/{id}` | update content |
 | `GET` / `PUT` | `/api/v2/workspace` | read / update content |
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/vault` | read / update opaque encrypted vault |
+| `GET` / `POST` | `/api/v2/e2ee/devices` | read / update signed E2EE device records |
+| `DELETE` | `/api/v2/e2ee/devices/{id}` | update content (signed device revocation) |
+| `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/recovery` | read / update opaque recovery envelope |
 | `GET` / `POST` | `/api/v2/pages` | read / insert content |
 | `GET` / `PATCH` / `DELETE` | `/api/v2/pages/{id}` | read / update content |
 | `GET` | `/api/v2/pages/{id}/versions` | read content |

@@ -9,7 +9,11 @@ use super::super::usecases::{
 };
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use crate::collab::MemberDraft;
-use crate::model::{EncryptedVault, EncryptedVaultInput, Page, PageDraft, Workspace, now_iso};
+use crate::model::{
+    DeviceEnrollmentInput, DeviceRecord, DeviceRevocationInput, EncryptedRecoveryInput,
+    EncryptedVault, EncryptedVaultInput, Page, PageDraft, Workspace, now_iso, recovery_record,
+    verify_device_approval, verify_device_revocation, verify_device_self_enrollment,
+};
 
 impl WorkspaceServer {
     /// v2 shared routes that are not cursor-paginated lists.
@@ -52,6 +56,184 @@ impl WorkspaceServer {
                 let mut candidate = self.collab.clone();
                 candidate.encrypted_vault = None;
                 let event = self.access_changed_event("encrypted vault removed");
+                self.commit_collab_candidate(candidate, event)
+                    .map_err(|error| HandlerError::internal(error.to_string()))?;
+                ok(json(200, Envelope::ok("deleted".to_string())))
+            }
+            (Method::Get, "/api/v2/e2ee/devices") => {
+                ok(json(200, Envelope::ok(self.collab.e2ee_devices.clone())))
+            }
+            (Method::Post, "/api/v2/e2ee/devices") => {
+                let input: DeviceEnrollmentInput = body(request)?;
+                let workspace_id = self.workspace.settings.id.clone();
+                let member_id = connection.member_id.clone();
+                if self
+                    .collab
+                    .e2ee_devices
+                    .iter()
+                    .any(|device| device.device_id == input.device_id)
+                {
+                    return Err(HandlerError::new(
+                        409,
+                        crate::server::contract::CODE_CONFLICT,
+                        "device id is already enrolled",
+                    ));
+                }
+                verify_device_self_enrollment(&input, &workspace_id, &member_id)
+                    .map_err(|error| HandlerError::validation(error.to_string()))?;
+                let active_same_member: Vec<DeviceRecord> = self
+                    .collab
+                    .e2ee_devices
+                    .iter()
+                    .filter(|device| {
+                        device.workspace_id == workspace_id
+                            && device.member_id == member_id
+                            && device.revoked_at.is_none()
+                    })
+                    .cloned()
+                    .collect();
+                if active_same_member.len() >= 64 {
+                    return Err(HandlerError::validation(
+                        "too many active devices for this member",
+                    ));
+                }
+                if input.approval_signature.is_some() && input.approved_by.is_none() {
+                    return Err(HandlerError::validation(
+                        "approval_signature requires approved_by",
+                    ));
+                }
+                if active_same_member.is_empty() && input.approved_by.is_none() {
+                    // First device of this member: self-signature is sufficient.
+                } else {
+                    let approver_id = input.approved_by.as_deref().ok_or_else(|| {
+                        HandlerError::validation(
+                            "enrolling another device requires approval by an active device",
+                        )
+                    })?;
+                    let approver = active_same_member
+                        .iter()
+                        .find(|device| device.device_id == approver_id)
+                        .ok_or_else(|| {
+                            HandlerError::validation(
+                                "approver is not an active device of this member",
+                            )
+                        })?;
+                    verify_device_approval(&input, &workspace_id, &member_id, approver)
+                        .map_err(|error| HandlerError::validation(error.to_string()))?;
+                }
+                let record = DeviceRecord {
+                    workspace_id: workspace_id.clone(),
+                    member_id: member_id.clone(),
+                    device_id: input.device_id.clone(),
+                    label: input.label.clone(),
+                    signing_key: input.signing_key.clone(),
+                    hpke_key: input.hpke_key.clone(),
+                    created_at: now_iso(),
+                    self_signature: input.self_signature.clone(),
+                    approved_by: input.approved_by.clone(),
+                    approval_signature: input.approval_signature.clone(),
+                    revoked_at: None,
+                    revoked_by: None,
+                    revocation_signature: None,
+                };
+                let mut candidate = self.collab.clone();
+                candidate.e2ee_devices.push(record.clone());
+                let event = self.access_changed_event("e2ee device enrolled");
+                self.commit_collab_candidate(candidate, event)
+                    .map_err(|error| HandlerError::internal(error.to_string()))?;
+                ok(json(201, Envelope::ok(record)))
+            }
+            (Method::Delete, _) if path.starts_with("/api/v2/e2ee/devices/") => {
+                let target_id = path.trim_start_matches("/api/v2/e2ee/devices/");
+                if target_id.is_empty() || target_id.contains('/') {
+                    return Ok(None);
+                }
+                let workspace_id = self.workspace.settings.id.clone();
+                let member_id = connection.member_id.clone();
+                let target = self
+                    .collab
+                    .e2ee_devices
+                    .iter()
+                    .find(|device| {
+                        device.workspace_id == workspace_id
+                            && device.member_id == member_id
+                            && device.device_id == target_id
+                    })
+                    .cloned()
+                    .ok_or_else(|| HandlerError::not_found("device not found"))?;
+                let input: DeviceRevocationInput = body(request)?;
+                let signed_by = self
+                    .collab
+                    .e2ee_devices
+                    .iter()
+                    .find(|device| {
+                        device.workspace_id == workspace_id
+                            && device.member_id == member_id
+                            && device.device_id == input.signed_by
+                            && device.revoked_at.is_none()
+                    })
+                    .cloned()
+                    .ok_or_else(|| {
+                        HandlerError::validation("revoking device is not active for this member")
+                    })?;
+                verify_device_revocation(
+                    &workspace_id,
+                    &member_id,
+                    &target,
+                    &signed_by,
+                    &input.signature,
+                )
+                .map_err(|error| HandlerError::validation(error.to_string()))?;
+                let mut candidate = self.collab.clone();
+                let revoked = candidate
+                    .e2ee_devices
+                    .iter_mut()
+                    .find(|device| {
+                        device.workspace_id == workspace_id
+                            && device.member_id == member_id
+                            && device.device_id == target_id
+                    })
+                    .expect("target device exists in candidate");
+                revoked.revoked_at = Some(now_iso());
+                revoked.revoked_by = Some(input.signed_by.clone());
+                revoked.revocation_signature = Some(input.signature.clone());
+                let record = revoked.clone();
+                let event = self.access_changed_event("e2ee device revoked");
+                self.commit_collab_candidate(candidate, event)
+                    .map_err(|error| HandlerError::internal(error.to_string()))?;
+                ok(json(200, Envelope::ok(record)))
+            }
+            (Method::Get, "/api/v2/e2ee/recovery") => {
+                let Some(record) = self.collab.e2ee_recovery.clone() else {
+                    return Err(HandlerError::not_found(
+                        "encrypted recovery record is not configured",
+                    ));
+                };
+                ok(json(200, Envelope::ok(record)))
+            }
+            (Method::Put, "/api/v2/e2ee/recovery") => {
+                let input: EncryptedRecoveryInput = body(request)?;
+                input
+                    .envelope
+                    .validate_structure()
+                    .map_err(|error| HandlerError::validation(error.to_string()))?;
+                let record = recovery_record(input.envelope, &connection.member_id);
+                let mut candidate = self.collab.clone();
+                candidate.e2ee_recovery = Some(record.clone());
+                let event = self.access_changed_event("encrypted recovery record updated");
+                self.commit_collab_candidate(candidate, event)
+                    .map_err(|error| HandlerError::internal(error.to_string()))?;
+                ok(json(200, Envelope::ok(record)))
+            }
+            (Method::Delete, "/api/v2/e2ee/recovery") => {
+                if self.collab.e2ee_recovery.is_none() {
+                    return Err(HandlerError::not_found(
+                        "encrypted recovery record is not configured",
+                    ));
+                }
+                let mut candidate = self.collab.clone();
+                candidate.e2ee_recovery = None;
+                let event = self.access_changed_event("encrypted recovery record removed");
                 self.commit_collab_candidate(candidate, event)
                     .map_err(|error| HandlerError::internal(error.to_string()))?;
                 ok(json(200, Envelope::ok("deleted".to_string())))

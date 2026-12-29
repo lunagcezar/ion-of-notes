@@ -1,0 +1,541 @@
+//! E2EE identity, ML S credentials, HPKE envelopes and recovery helpers
+//! (spec 605, ADR-029).
+
+use std::fmt;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use hpke::{
+    Deserializable, OpModeR, OpModeS, Serializable,
+    aead::AesGcm256,
+    kdf::HkdfSha256,
+    kem::{Kem, X25519HkdfSha256},
+    single_shot_open, single_shot_seal,
+};
+use openmls_basic_credential::SignatureKeyPair;
+use openmls_rust_crypto::OpenMlsRustCrypto;
+use openmls_traits::{
+    OpenMlsProvider as _, crypto::OpenMlsCrypto as _, signatures::Signer as _,
+    types::SignatureScheme,
+};
+use serde::{Deserialize, Serialize};
+
+use super::crypto::{CryptoError, EncryptedEnvelope};
+use super::now_iso;
+
+const HPKE_VERSION: u8 = 1;
+const HPKE_INFO: &[u8] = b"ion-of-notes:e2ee:hpke:v1";
+const HPKE_KEM_NAME: &str = "DHKEM(X25519, HKDF-SHA256)";
+const HPKE_KDF_NAME: &str = "HKDF-SHA256";
+const HPKE_AEAD_NAME: &str = "AES-256-GCM";
+const SIGNATURE_BYTES: usize = 64;
+const KEY_BYTES: usize = 32;
+const RECOVERY_KEY_BYTES: usize = 32;
+const MAX_DEVICE_LABEL_LEN: usize = 120;
+const MAX_DEVICE_ID_LEN: usize = 128;
+
+/// Public device record stored by the server. It contains no private key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceRecord {
+    pub workspace_id: String,
+    pub member_id: String,
+    pub device_id: String,
+    pub label: String,
+    pub signing_key: String,
+    pub hpke_key: String,
+    pub created_at: String,
+    pub self_signature: String,
+    #[serde(default)]
+    pub approved_by: Option<String>,
+    #[serde(default)]
+    pub approval_signature: Option<String>,
+    #[serde(default)]
+    pub revoked_at: Option<String>,
+    #[serde(default)]
+    pub revoked_by: Option<String>,
+    #[serde(default)]
+    pub revocation_signature: Option<String>,
+}
+
+/// Client request to enroll a device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceEnrollmentInput {
+    pub device_id: String,
+    pub label: String,
+    pub signing_key: String,
+    pub hpke_key: String,
+    pub self_signature: String,
+    #[serde(default)]
+    pub approved_by: Option<String>,
+    #[serde(default)]
+    pub approval_signature: Option<String>,
+}
+
+/// Signed revocation request for another active device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceRevocationInput {
+    pub signed_by: String,
+    pub signature: String,
+}
+
+/// Stored metadata around an opaque recovery-key envelope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedRecoveryRecord {
+    pub envelope: EncryptedEnvelope,
+    pub updated_at: String,
+    pub updated_by: String,
+}
+
+/// Client upload body for an opaque recovery record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedRecoveryInput {
+    pub envelope: EncryptedEnvelope,
+}
+
+/// Public-key HPKE envelope produced by [`hpke_seal`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HpkeEnvelope {
+    pub version: u8,
+    pub kem: String,
+    pub kdf: String,
+    pub aead: String,
+    pub encapsulated_key: String,
+    pub ciphertext: String,
+}
+
+/// Device identity with private MLS signature key and HPKE private key.
+/// Serialize only into the OS credential store, never into workspace state.
+#[derive(Serialize, Deserialize)]
+pub struct DeviceIdentity {
+    pub workspace_id: String,
+    pub member_id: String,
+    pub device_id: String,
+    pub label: String,
+    signing_key: SignatureKeyPair,
+    hpke_private_key: String,
+    hpke_public_key: String,
+}
+
+impl fmt::Debug for DeviceIdentity {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DeviceIdentity")
+            .field("workspace_id", &self.workspace_id)
+            .field("member_id", &self.member_id)
+            .field("device_id", &self.device_id)
+            .field("label", &self.label)
+            .field("signing_key", &"<redacted>")
+            .field("hpke_private_key", &"<redacted>")
+            .field("hpke_public_key", &self.hpke_public_key)
+            .finish()
+    }
+}
+
+impl DeviceIdentity {
+    /// Generate a fresh Ed25519 signing key and X25519 HPKE key pair.
+    pub fn generate(
+        workspace_id: &str,
+        member_id: &str,
+        device_id: &str,
+        label: &str,
+    ) -> Result<Self, CryptoError> {
+        validate_device_fields(workspace_id, member_id, device_id, label)?;
+        let signing_key = SignatureKeyPair::new(SignatureScheme::ED25519).map_err(|error| {
+            CryptoError::InvalidKey(format!("signing key generation: {error:?}"))
+        })?;
+        let (hpke_private, hpke_public) = <X25519HkdfSha256 as Kem>::gen_keypair();
+        Ok(Self {
+            workspace_id: workspace_id.to_string(),
+            member_id: member_id.to_string(),
+            device_id: device_id.to_string(),
+            label: label.to_string(),
+            signing_key,
+            hpke_private_key: BASE64.encode(hpke_private.to_bytes()),
+            hpke_public_key: BASE64.encode(hpke_public.to_bytes()),
+        })
+    }
+
+    /// Base64 Ed25519 public key used in the MLS basic credential/device record.
+    pub fn signing_public_key(&self) -> Result<String, CryptoError> {
+        Ok(BASE64.encode(self.signing_key.to_public_vec()))
+    }
+
+    /// Base64 X25519 HPKE public key.
+    pub fn hpke_public_key(&self) -> &str {
+        &self.hpke_public_key
+    }
+
+    /// Base64 HPKE private key (only for credential-store persistence).
+    pub fn private_hpke_key(&self) -> &str {
+        &self.hpke_private_key
+    }
+
+    /// Sign an arbitrary byte string with the device Ed25519 key.
+    pub fn sign(&self, payload: &[u8]) -> Result<String, CryptoError> {
+        let signature = self
+            .signing_key
+            .sign(payload)
+            .map_err(|_| CryptoError::SignatureInvalid)?;
+        Ok(BASE64.encode(signature))
+    }
+
+    /// Verify an Ed25519 signature against a base64 public key.
+    pub fn verify_signature(
+        public_key: &str,
+        payload: &[u8],
+        signature: &str,
+    ) -> Result<(), CryptoError> {
+        let public_key = decode_exact(public_key, KEY_BYTES, "signing key")?;
+        let signature = decode_exact(signature, SIGNATURE_BYTES, "signature")?;
+        let provider = OpenMlsRustCrypto::default();
+        provider
+            .crypto()
+            .verify_signature(SignatureScheme::ED25519, payload, &public_key, &signature)
+            .map_err(|_| CryptoError::SignatureInvalid)
+    }
+
+    /// Build the signed enrollment request, optionally approved by an existing
+    /// trusted device of the same member.
+    pub fn enrollment(
+        &self,
+        approver: Option<&DeviceIdentity>,
+    ) -> Result<DeviceEnrollmentInput, CryptoError> {
+        let signing_key = self.signing_public_key()?;
+        let self_signature = self.sign(&device_binding_payload(
+            &self.workspace_id,
+            &self.member_id,
+            &self.device_id,
+            &signing_key,
+            &self.hpke_public_key,
+        ))?;
+        let (approved_by, approval_signature) = if let Some(approver) = approver {
+            if approver.workspace_id != self.workspace_id
+                || approver.member_id != self.member_id
+                || approver.device_id == self.device_id
+            {
+                return Err(CryptoError::InvalidParameters(
+                    "approver must be another active device of the same member".to_string(),
+                ));
+            }
+            let signature = approver.sign(&device_approval_payload(
+                &self.workspace_id,
+                &self.member_id,
+                &approver.device_id,
+                &self.device_id,
+                &signing_key,
+                &self.hpke_public_key,
+            ))?;
+            (Some(approver.device_id.clone()), Some(signature))
+        } else {
+            (None, None)
+        };
+        Ok(DeviceEnrollmentInput {
+            device_id: self.device_id.clone(),
+            label: self.label.clone(),
+            signing_key,
+            hpke_key: self.hpke_public_key.clone(),
+            self_signature,
+            approved_by,
+            approval_signature,
+        })
+    }
+
+    /// Build the OpenMLS basic credential bound to this device's signing key.
+    pub fn mls_credential(&self) -> Result<openmls::prelude::CredentialWithKey, CryptoError> {
+        let credential = openmls::prelude::BasicCredential::new(self.member_id.as_bytes().to_vec());
+        Ok(openmls::prelude::CredentialWithKey {
+            credential: credential.into(),
+            signature_key: self.signing_key.to_public_vec().into(),
+        })
+    }
+
+    /// Open an HPKE envelope addressed to this device.
+    pub fn open_hpke(
+        &self,
+        envelope: &HpkeEnvelope,
+        associated_data: &[u8],
+    ) -> Result<Vec<u8>, CryptoError> {
+        hpke_open(&self.hpke_private_key, envelope, associated_data)
+    }
+}
+
+fn validate_device_fields(
+    workspace_id: &str,
+    member_id: &str,
+    device_id: &str,
+    label: &str,
+) -> Result<(), CryptoError> {
+    if workspace_id.trim().is_empty() || workspace_id.len() > MAX_DEVICE_ID_LEN {
+        return Err(CryptoError::InvalidParameters(
+            "workspace id is invalid".to_string(),
+        ));
+    }
+    if member_id.trim().is_empty() || member_id.len() > MAX_DEVICE_ID_LEN {
+        return Err(CryptoError::InvalidParameters(
+            "member id is invalid".to_string(),
+        ));
+    }
+    if device_id.trim().is_empty()
+        || device_id.len() > MAX_DEVICE_ID_LEN
+        || device_id.contains('/')
+        || device_id.contains('\0')
+    {
+        return Err(CryptoError::InvalidParameters(
+            "device id is invalid".to_string(),
+        ));
+    }
+    if label.trim().is_empty() || label.len() > MAX_DEVICE_LABEL_LEN || label.contains('\0') {
+        return Err(CryptoError::InvalidParameters(
+            "device label is invalid".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn decode_exact(value: &str, length: usize, name: &str) -> Result<Vec<u8>, CryptoError> {
+    let bytes = BASE64
+        .decode(value)
+        .map_err(|_| CryptoError::InvalidKey(format!("{name} is not base64")))?;
+    if bytes.len() != length {
+        return Err(CryptoError::InvalidKey(format!(
+            "{name} must be {length} bytes"
+        )));
+    }
+    Ok(bytes)
+}
+
+/// Canonical bytes signed by a device for its own public keys.
+pub fn device_binding_payload(
+    workspace_id: &str,
+    member_id: &str,
+    device_id: &str,
+    signing_key: &str,
+    hpke_key: &str,
+) -> Vec<u8> {
+    format!(
+        "ion-of-notes:e2ee:device-self:v1\n{workspace_id}\n{member_id}\n{device_id}\n{signing_key}\n{hpke_key}"
+    )
+    .into_bytes()
+}
+
+/// Canonical bytes signed by an existing trusted device approving a new one.
+pub fn device_approval_payload(
+    workspace_id: &str,
+    member_id: &str,
+    approver_device_id: &str,
+    device_id: &str,
+    signing_key: &str,
+    hpke_key: &str,
+) -> Vec<u8> {
+    format!(
+        "ion-of-notes:e2ee:device-approval:v1\n{workspace_id}\n{member_id}\n{approver_device_id}\n{device_id}\n{signing_key}\n{hpke_key}"
+    )
+    .into_bytes()
+}
+
+/// Canonical bytes signed by an active device revoking another device.
+pub fn device_revocation_payload(
+    workspace_id: &str,
+    member_id: &str,
+    target_device_id: &str,
+    signed_by_device_id: &str,
+) -> Vec<u8> {
+    format!(
+        "ion-of-notes:e2ee:device-revocation:v1\n{workspace_id}\n{member_id}\n{target_device_id}\n{signed_by_device_id}"
+    )
+    .into_bytes()
+}
+
+/// Verify keys, structure and self-signature of an enrollment request.
+pub fn verify_device_self_enrollment(
+    input: &DeviceEnrollmentInput,
+    workspace_id: &str,
+    member_id: &str,
+) -> Result<(), CryptoError> {
+    validate_device_fields(workspace_id, member_id, &input.device_id, &input.label)?;
+    let signing_key = decode_exact(&input.signing_key, KEY_BYTES, "signing key")?;
+    let hpke_key = decode_exact(&input.hpke_key, KEY_BYTES, "HPKE public key")?;
+    let _ = (signing_key, hpke_key);
+    let payload = device_binding_payload(
+        workspace_id,
+        member_id,
+        &input.device_id,
+        &input.signing_key,
+        &input.hpke_key,
+    );
+    DeviceIdentity::verify_signature(&input.signing_key, &payload, &input.self_signature)
+}
+
+/// Verify that an existing active device approved a new device enrollment.
+pub fn verify_device_approval(
+    input: &DeviceEnrollmentInput,
+    workspace_id: &str,
+    member_id: &str,
+    approver: &DeviceRecord,
+) -> Result<(), CryptoError> {
+    if approver.workspace_id != workspace_id
+        || approver.member_id != member_id
+        || approver.revoked_at.is_some()
+    {
+        return Err(CryptoError::SignatureInvalid);
+    }
+    if input.approved_by.as_deref() != Some(approver.device_id.as_str()) {
+        return Err(CryptoError::SignatureInvalid);
+    }
+    let signature = input
+        .approval_signature
+        .as_deref()
+        .ok_or(CryptoError::SignatureInvalid)?;
+    let payload = device_approval_payload(
+        workspace_id,
+        member_id,
+        &approver.device_id,
+        &input.device_id,
+        &input.signing_key,
+        &input.hpke_key,
+    );
+    DeviceIdentity::verify_signature(&approver.signing_key, &payload, signature)
+}
+
+/// Verify a signed revocation of `target` by `signed_by`.
+pub fn verify_device_revocation(
+    workspace_id: &str,
+    member_id: &str,
+    target: &DeviceRecord,
+    signed_by: &DeviceRecord,
+    signature: &str,
+) -> Result<(), CryptoError> {
+    if target.workspace_id != workspace_id
+        || targets_member(target, member_id) == false
+        || signed_by.workspace_id != workspace_id
+        || signed_by.member_id != member_id
+        || signed_by.revoked_at.is_some()
+        || signed_by.device_id == target.device_id
+    {
+        return Err(CryptoError::SignatureInvalid);
+    }
+    let payload = device_revocation_payload(
+        workspace_id,
+        member_id,
+        &target.device_id,
+        &signed_by.device_id,
+    );
+    DeviceIdentity::verify_signature(&signed_by.signing_key, &payload, signature)
+}
+
+fn targets_member(record: &DeviceRecord, member_id: &str) -> bool {
+    record.member_id == member_id
+}
+
+/// Seal bytes to an X25519 HPKE public key (base64).
+pub fn hpke_seal(
+    recipient_public_key: &str,
+    plaintext: &[u8],
+    associated_data: &[u8],
+) -> Result<HpkeEnvelope, CryptoError> {
+    let public_bytes = decode_exact(recipient_public_key, KEY_BYTES, "HPKE public key")?;
+    let public_key = <X25519HkdfSha256 as Kem>::PublicKey::from_bytes(&public_bytes)
+        .map_err(|error| CryptoError::Hpke(format!("invalid public key: {error:?}")))?;
+    let (encapped, ciphertext) = single_shot_seal::<AesGcm256, HkdfSha256, X25519HkdfSha256>(
+        &OpModeS::Base,
+        &public_key,
+        HPKE_INFO,
+        plaintext,
+        associated_data,
+    )
+    .map_err(|error| CryptoError::Hpke(format!("seal: {error:?}")))?;
+    Ok(HpkeEnvelope {
+        version: HPKE_VERSION,
+        kem: HPKE_KEM_NAME.to_string(),
+        kdf: HPKE_KDF_NAME.to_string(),
+        aead: HPKE_AEAD_NAME.to_string(),
+        encapsulated_key: BASE64.encode(encapped.to_bytes()),
+        ciphertext: BASE64.encode(ciphertext),
+    })
+}
+
+/// Open an HPKE envelope with a recipient private key (base64).
+pub fn hpke_open(
+    recipient_private_key: &str,
+    envelope: &HpkeEnvelope,
+    associated_data: &[u8],
+) -> Result<Vec<u8>, CryptoError> {
+    if envelope.version != HPKE_VERSION
+        || envelope.kem != HPKE_KEM_NAME
+        || envelope.kdf != HPKE_KDF_NAME
+        || envelope.aead != HPKE_AEAD_NAME
+    {
+        return Err(CryptoError::Hpke(
+            "unsupported HPKE suite/version".to_string(),
+        ));
+    }
+    let private_bytes = decode_exact(recipient_private_key, KEY_BYTES, "HPKE private key")?;
+    let private_key = <X25519HkdfSha256 as Kem>::PrivateKey::from_bytes(&private_bytes)
+        .map_err(|error| CryptoError::Hpke(format!("invalid private key: {error:?}")))?;
+    let encapsulated = BASE64
+        .decode(&envelope.encapsulated_key)
+        .map_err(|_| CryptoError::Hpke("encapsulated key is not base64".to_string()))?;
+    let encapsulated = <X25519HkdfSha256 as Kem>::EncappedKey::from_bytes(&encapsulated)
+        .map_err(|error| CryptoError::Hpke(format!("invalid encapsulated key: {error:?}")))?;
+    let ciphertext = BASE64
+        .decode(&envelope.ciphertext)
+        .map_err(|_| CryptoError::Hpke("ciphertext is not base64".to_string()))?;
+    let plaintext = single_shot_open::<AesGcm256, HkdfSha256, X25519HkdfSha256>(
+        &OpModeR::Base,
+        &private_key,
+        &encapsulated,
+        HPKE_INFO,
+        &ciphertext,
+        associated_data,
+    )
+    .map_err(|error| CryptoError::Hpke(format!("open: {error:?}")))?;
+    Ok(plaintext)
+}
+
+/// Generate a random high-entropy recovery key (base64).
+pub fn generate_recovery_key() -> Result<String, CryptoError> {
+    let mut bytes = [0u8; RECOVERY_KEY_BYTES];
+    getrandom::fill(&mut bytes).map_err(|_| CryptoError::Rng)?;
+    Ok(BASE64.encode(bytes))
+}
+
+fn recovery_aad(workspace_id: &str, member_id: &str) -> Vec<u8> {
+    format!("ion-of-notes:e2ee:recovery:v1\n{workspace_id}\n{member_id}").into_bytes()
+}
+
+/// Wrap arbitrary recovery material with the recovery key using the existing
+/// Argon2id + AES-256-GCM envelope (AAD binds workspace and member).
+pub fn encrypt_recovery_bundle(
+    recovery_key: &str,
+    workspace_id: &str,
+    member_id: &str,
+    payload: &[u8],
+) -> Result<EncryptedEnvelope, CryptoError> {
+    if recovery_key.len() < 40 {
+        return Err(CryptoError::InvalidPassphrase);
+    }
+    EncryptedEnvelope::encrypt(
+        recovery_key,
+        payload,
+        &recovery_aad(workspace_id, member_id),
+    )
+}
+
+/// Decrypt a recovery bundle created by [`encrypt_recovery_bundle`].
+pub fn decrypt_recovery_bundle(
+    recovery_key: &str,
+    envelope: &EncryptedEnvelope,
+    workspace_id: &str,
+    member_id: &str,
+) -> Result<Vec<u8>, CryptoError> {
+    envelope.decrypt(recovery_key, &recovery_aad(workspace_id, member_id))
+}
+
+/// Build a server-stored recovery record from a fresh envelope.
+pub fn recovery_record(envelope: EncryptedEnvelope, updated_by: &str) -> EncryptedRecoveryRecord {
+    EncryptedRecoveryRecord {
+        envelope,
+        updated_at: now_iso(),
+        updated_by: updated_by.to_string(),
+    }
+}

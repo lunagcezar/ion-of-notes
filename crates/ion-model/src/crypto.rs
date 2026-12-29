@@ -46,6 +46,9 @@ pub enum CryptoError {
     Decryption,
     Serialization(String),
     Deserialization(String),
+    InvalidKey(String),
+    SignatureInvalid,
+    Hpke(String),
 }
 
 impl fmt::Display for CryptoError {
@@ -74,6 +77,15 @@ impl fmt::Display for CryptoError {
             }
             CryptoError::Deserialization(message) => {
                 write!(formatter, "could not deserialize vault payload: {message}")
+            }
+            CryptoError::InvalidKey(message) => {
+                write!(formatter, "invalid key material: {message}")
+            }
+            CryptoError::SignatureInvalid => {
+                write!(formatter, "signature verification failed")
+            }
+            CryptoError::Hpke(message) => {
+                write!(formatter, "HPKE envelope failed: {message}")
             }
         }
     }
