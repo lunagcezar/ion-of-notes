@@ -128,7 +128,9 @@ authorized device.
   background connect/disconnect, live local/remote switching and startup
   session restore.
 - Minimal administrative web portal at `/` and `/admin` (no document editing):
-  text, search, passwords, mobile preferences and optional Web Push.
+  invitation registration, email verification/password reset, account/profile/
+  password/session management, member/invitation administration, operational
+  links, client download guidance and read-only encrypted-device metadata.
 
 ### AI assistant (optional)
 
@@ -334,10 +336,11 @@ curl http://127.0.0.1:8787/ready
 curl http://127.0.0.1:8787/metrics
 ```
 
-Open `http://127.0.0.1:8787/` for the minimal administrative portal (sign in/register,
-list and create pages, edit block text, search, manage passwords and reset
-member passwords, responsive mobile preferences and optional browser push). It
-is served from the same origin with a strict CSP and needs no build step.
+Open `http://127.0.0.1:8787/` for the minimal administrative portal (sign in/
+register by invitation, verify email, reset password, manage account sessions
+and member invitations, check server status and view read-only device
+metadata). Document editing/E2EE require native clients. It is served from the
+same origin with a strict CSP and needs no build step.
 
 ### Production stack with Caddy TLS
 
@@ -533,8 +536,6 @@ and the desktop reconciles from the server snapshot if the local view diverges.
 | `ION_OF_NOTES_EMAIL_FROM`             | unset                               | Sender address for Resend or SMTP                                                        |
 | `RESEND_API_KEY_FILE`                 | unset                               | Path to the Resend API key file, including the Compose secret                                            |
 | `RESEND_API_KEY`                      | unset                               | Optional direct Resend API key on the server, with precedence over the file                              |
-| `ION_OF_NOTES_VAPID_KEY_FILE`         | unset                               | Owner-readable Base64URL VAPID private key; enables browser Web Push                                    |
-| `ION_OF_NOTES_VAPID_SUBJECT`          | unset                               | Operator contact (for example `mailto:admin@example.com`) for Web Push                                   |
 | `ION_OF_NOTES_DOMAIN`                 | unset                               | Public hostname for `compose.prod.yml` / Caddy                                                           |
 | `ION_OF_NOTES_IMAGE`                  | `ion-of-notes-server:local`         | Image used by `compose.yml` and `compose.prod.yml` (for example a pinned `ghcr.io/...` release)            |
 | `ION_OF_NOTES_CADDYFILE`              | `./deploy/Caddyfile`                | Caddyfile mounted by `compose.prod.yml`                                                                  |

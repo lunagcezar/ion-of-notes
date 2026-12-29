@@ -677,3 +677,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19 residual PWA/browser push | [0668](../spec/spec-0668-review-pwa-push.md) | Fixed | Manifest, service worker, push API/persistence and webpush dependency removed |
 | R19 client distribution / doc consolidation | [0669](../spec/spec-0669-consolidate-release-evidence.md) | Implemented | Native-first distribution policy and current-doc cleanup; production status recorded in spec 0670 |
 | E2EE production decision/disclaimer | [0670](../spec/spec-0670-e2ee-production-disclaimer.md) | Decided | README E2EE production disclaimer; project permits production use without absolute security guarantee |
+| Documentation update for recent improvements | [0671](../spec/spec-0671-documentation-refresh.md) | Implemented | README/architecture/API refreshed; study guide sections 24–25 for E2EE/crates/portal |

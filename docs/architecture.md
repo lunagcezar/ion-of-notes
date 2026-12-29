@@ -174,11 +174,10 @@ src/
     crdt.rs          Yrs per-page text documents and projection
     webhook_sender.rs WebhookSender port and ureq/rustls adapter
     url.rs           shared percent-encoding
-    contract.rs      v2 versioning, ApiError, capabilities, request IDs
     pagination.rs    v2 ListResponse, opaque cursors, page_size validation
     limits.rs        plan/request budgets and size checks
     rate_limit.rs    in-process and SQLite-backed rate limiting
-  client/            typed client over RequestTransport/WorkspaceApi
+  client/            facade over ion-client core plus domain extensions
     mod.rs           Client, constructors, request/pagination plumbing
     pages.rs         workspace, pages and search
     sharing.rs       members, shares, sync and export
@@ -264,6 +263,8 @@ crates/
       workspace.rs      workspace tree, search cache, databases and formula recomputation
       property.rs       typed properties, values and option/page references
       rich_text.rs      rich text, mentions, annotations and equations
+      collab_contract.rs shared Access/PageVersion types (spec 0657)
+      page_snapshot.rs  lazy page history snapshots (spec 0657)
       database.rs       database/data-source DTOs and table rows
       database_ops.rs   typed schema, row, cell, option, view and relation operations
       decimal.rs        exact fixed-point decimal arithmetic
@@ -272,13 +273,20 @@ crates/
       view.rs           saved views, filters, sorts and grouped queries
       dto/              v2 DTO wire shapes
       collab.rs/catalog.rs/comment.rs/diff.rs/file.rs/image_asset.rs/index.rs/seed.rs/settings.rs/text_edit.rs/user.rs
+  ion-control files: ion-contract/src/{lib,url}.rs, ion-e2ee/src/{lib,crypto,e2ee,sharing}.rs + e2ee/{checkpoint,managed}.rs,
+  ion-client/src/{lib,retry,blocks,databases,e2ee,pages,templates,views}.rs,
+  ion-server/src/{lib,policy,capabilities,openapi}.rs
 ```
 
-`src/model.rs` is a thin facade (`pub use ion_model::*;`) so the rest of the
-crate and external tests keep one stable import surface while the compiler
-enforces that the domain has no infrastructure dependencies. Other modules are
-extracted incrementally only when independent versioning or a second bounded
-context justifies it.
+`src/model.rs` is a thin facade re-exporting both `ion-model` (domain data) and
+`ion-e2ee` (device identities, envelopes, MLS, encrypted content helpers), so
+external tests keep one stable import surface while the compiler enforces
+boundaries. `ion-contract` owns transport-neutral requests/responses/envelopes/
+errors/URL encoding, `ion-client` owns the typed core client and request-based
+modules, and `ion-server` owns declarative route policy/capabilities/OpenAPI.
+The root `src/client` facade keeps account/collab/comments/media/sharing/webhook
+extensions. Architecture tests guard each crate's dependency direction
+(specs 0655–0659).
 
 
 Deployment files live at the repository root: `Dockerfile` (multi-stage,
@@ -440,6 +448,10 @@ Current state:
   (specs 044/045); it remembers the private session token, connects and runs
   CRUD/member-directory work in the background and restores the session on
   startup (specs 055, 132, 251-252); local mode remains the default;
+- E2EE native workspaces use revisioned encrypted page snapshots, persistent
+  device identities, trusted-device pairing, per-page MLS groups with bounded
+  history/readmission/recovery and incremental catalog deltas (specs
+  0644–0670, ADR-030). The legacy vault/attachment/sync flows were retired.
 - The administrative portal at `/` and `/admin` is a minimal same-origin DOM
   surface over public account/admin APIs; native clients own document editing
   and E2EE. The historical `/app` browser editor was retired by ADR-032
@@ -536,7 +548,7 @@ flowchart TD
 
 | New concern | Module / port | Notes |
 | ----------- | ------------- | ----- |
-| Version/errors/capabilities | `server/contract.rs`, `collab.rs` | `ApiError`, `Capability`, `Connection`; no domain dependency |
+| Version/errors/capabilities | `crates/ion-contract/src/lib.rs`, `collab.rs` | `ApiError`, `Capability`, `Connection`, `ApiRequest`/`Response`, `Envelope`; no domain dependency |
 | Pagination | `server/pagination.rs` | pure cursor codec; opaque to clients |
 | Rich text/blocks | `model/rich_text.rs`, `model/block.rs`, `server/handlers/blocks.rs` | `Block.text` migration; block endpoints |
 | Properties/data sources | `model/property.rs`, `model/database.rs`, `server/handlers/databases.rs` | `TableRow` migration; `DataSource` schema |
@@ -586,7 +598,8 @@ new stores and delivery workers.
   adapter, SQLite-backed accounts/sessions, the WebSocket change feed, TLS
   webhook delivery, shared SQLite/Redis rate limits, Yrs CRDT merge,
   client-side awareness cursors, the remote desktop transport, the server login
-  UI, the administrative portal, account lifecycle and the versioned read snapshot.
+  UI, the administrative portal, account lifecycle, the E2EE snapshot/MLS
+  lifecycle and the versioned read snapshot.
 
 ### 11.1 Refactoring status
 

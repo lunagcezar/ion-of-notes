@@ -659,7 +659,7 @@ docker compose --env-file .env.prod -f compose.prod.yml -f compose.email.yml up 
 ```
 
 Use **Settings → Notifications → Test email delivery** on desktop or
-**Send test email** in the browser client to check the configured sender.
+**Send test email** in the administrative portal to check the configured sender.
 Actionable account links (email verification and self-service password reset)
 use `ION_OF_NOTES_PUBLIC_URL` as their base URL; configure it to the public
 HTTPS origin of the deployment (for example `https://notes.example.com`).
@@ -672,7 +672,7 @@ account. Use a [verified Resend domain](https://resend.com/docs/knowledge-base/4
 for other workspace members.
 
 **Workspace digest** is a separate account preference in Notifications and
-in the browser client. On Mondays at 08:00 UTC, it summarizes the number of
+in the administrative portal. On Mondays at 08:00 UTC, it summarizes the number of
 distinct readable pages changed by other members in the retained sync history.
 Empty weeks generate no email. The provider receives a count and the account
 address. The server saves pending digests and retries temporary failures for up

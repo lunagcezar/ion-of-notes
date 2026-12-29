@@ -233,7 +233,7 @@ is confirmed. Catalog publication itself runs through one ordered
 revisions and never publishing an older revision over a newer one.
 
 **History integrity.** Page versions store structured pages lazily in
-`PageSnapshot` ([`src/collab/page_snapshot.rs`](../src/collab/page_snapshot.rs)).
+`PageSnapshot` ([`crates/ion-model/src/page_snapshot.rs`](../crates/ion-model/src/page_snapshot.rs)).
 The first full encoding happens on save/API serialization; encoding failures
 return `SnapshotEncodingError` explicitly and are never cached as empty JSON.
 The SQLite adapter stores each version as a row, pruning with the 50-version
@@ -1469,11 +1469,13 @@ Compare specs 559-566.
 | How does the desktop render and handle input? | [`src/ui/app.rs`](../src/ui/app.rs), [`src/ui/render/`](../src/ui/render.rs), [`src/ui/apply/`](../src/ui/apply.rs) |
 | How are recovery/transitions modeled? | [`src/ui/transition/`](../src/ui/transition/mod.rs), [`tests/ui.rs`](../tests/ui.rs) |
 | How are anchors/comments rebased? | [`crates/ion-model/src/text_edit.rs`](../crates/ion-model/src/text_edit.rs), [`tests/comments.rs`](../tests/comments.rs) |
-| How is history stored and persisted? | [`src/collab/page_snapshot.rs`](../src/collab/page_snapshot.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [`docs/engineering/performance-roadmap.md`](engineering/performance-roadmap.md) |
+| How is history stored and persisted? | [`crates/ion-model/src/page_snapshot.rs`](../crates/ion-model/src/page_snapshot.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [`docs/engineering/performance-roadmap.md`](engineering/performance-roadmap.md) |
 | How does the domain crate boundary work? | [`crates/ion-model/Cargo.toml`](../crates/ion-model/Cargo.toml), [`src/model.rs`](../src/model.rs), [spec 595](../spec/spec-0595-cargo-workspace-model-crate.md) |
 | How is the default desktop profile stored in SQLite? | [`src/app.rs`](../src/app.rs), [`src/store/sqlite.rs`](../src/store/sqlite.rs), [spec 594](../spec/spec-0594-sqlite-default-desktop.md), [spec 598](../spec/spec-0598-remove-legacy-desktop-json-migration.md) |
 | How does the optional E2EE vault work? | [`crates/ion-e2ee/src/crypto.rs`](../crates/ion-e2ee/src/crypto.rs), [`tests/crypto.rs`](../tests/crypto.rs), [spec 596](../spec/spec-0596-e2ee-vault.md) |
 | How do I build a study programme around this project? | [Section 23](#23-study-programme-and-engineering-practice) |
+| How does encrypted desktop editing and MLS sharing work? | [Section 24](#24-encrypted-desktop-editing-mls-sharing-and-recovery-r19), [`crates/ion-e2ee/src/lib.rs`](../crates/ion-e2ee/src/lib.rs), [`src/e2ee/sharing/session.rs`](../src/e2ee/sharing/session.rs), [`src/ui/e2ee/editor.rs`](../src/ui/e2ee/editor.rs) |
+| How are workspace crates and the native-first admin portal structured? | [Section 25](#25-workspace-crates-native-first-portal-and-e2ee-benchmark), [`crates/ion-contract`](../crates/ion-contract/Cargo.toml), [`crates/ion-client`](../crates/ion-client/Cargo.toml), [`crates/ion-server`](../crates/ion-server/Cargo.toml), [`docs/adr/adr-032-native-first-clients.md`](adr/adr-032-native-first-clients.md) |
 | How is the process documented and reviewed? | [`AGENTS.md`](../AGENTS.md), [`spec/README.md`](../spec/README.md), [`docs/review-response.md`](review-response.md) |
 
 Keep this guide close to the code: when a design changes, update the spec,
@@ -1900,10 +1902,305 @@ change every part you rely on.
 - **Independent domain crate:** `crates/ion-model/Cargo.toml`,
   `crates/ion-model/src/`, `src/model.rs` facade, `tests/architecture.rs`,
   `spec/spec-0595-cargo-workspace-model-crate.md`.
-- **End-to-end encrypted vault (legacy format, retired by spec 0654) and MLS domain:** `crates/ion-e2ee/src/crypto.rs`,
-  `crates/ion-e2ee/src/e2ee.rs`, `tests/crypto.rs`,
-  `tests/e2ee_sharing.rs`, `spec/spec-0656-extract-ion-e2ee.md`; the legacy
-  opaque vault was retired by spec 0654 and E2EE now uses revisioned snapshots.
+- **End-to-end encrypted vault (legacy format, retired by spec 0654) and current E2EE/MLS domain:** `crates/ion-e2ee/src/{lib,crypto,e2ee,sharing}.rs`,
+  `src/e2ee/sharing/`, `src/ui/e2ee/editor/`, `tests/e2ee_sharing.rs`,
+  `tests/remote.rs` (encrypted editor headless tests), `spec/spec-0654-*`
+  through `spec/spec-0670-*`; E2EE now uses revisioned encrypted snapshots and
+  per-page MLS groups with the production disclaimer.
+- **Workspace crates and facade boundaries:** `crates/ion-contract`,
+  `crates/ion-e2ee`, `crates/ion-client`, `crates/ion-server`,
+  `crates/ion-model`, `src/model.rs`, `src/client/mod.rs`,
+  `tests/architecture.rs` (specs 0655–0659).
+- **Native-first web retirement and admin portal:** `docs/adr/adr-032-native-first-clients.md`,
+  `src/server/web/assets/portal.*`, `src/server/web/web_app.rs`,
+  `tests/web.rs`, specs 0664–0669.
+- **E2EE production disclaimer:** `README.md`, `docs/security/e2ee.md`,
+  DISCLAIMER.md and spec 0670; E2EE is supported for production by project
+  decision with no absolute guarantee and independent audit outstanding.
+- **E2EE benchmark:** `tests/e2ee_perf.rs` and
+  `docs/engineering/performance-roadmap.md` (spec 0662).
 - **Typed databases, formulas, rollups, OpenAPI, tokens and SDKs:** specs
   574–593 and the corresponding sections in `docs/architecture.md`,
   `docs/api-contract.md`, `docs/security/security-hardening.md` and `sdk/README.md`.
+
+
+## 24. Encrypted desktop editing, MLS sharing and recovery (R19)
+
+### 24.1 Two workspace modes and revisioned snapshots
+
+**Problem.** A conventional workspace uses plaintext pages, server search and
+CRDT. E2EE must keep content opaque to the server while still supporting local
+editing, revisions, sharing, revocation and recovery.
+
+**Mechanism.** A workspace has exactly two explicit modes: `conventional` and
+`e2ee`. In E2EE mode the server stores opaque encrypted page records
+(`EncryptedE2eePage { page_id, revision, blob, updated_at, updated_by }`) and
+public metadata only. Private pages use a per-page key derived from the
+workspace content key; shared pages use the exporter key of a per-page OpenMLS
+group. Both go through one server snapshot writer
+(`src/server/handlers/encrypted_pages.rs`) that validates structure and expected
+revision, increments the revision and records actor/time metadata. The legacy
+vault, encrypted attachment API and encrypted sync-log format were retired by
+spec 0654.
+
+**Where to read.** [`crates/ion-e2ee/src/lib.rs`](../crates/ion-e2ee/src/lib.rs),
+[`src/server/handlers/encrypted_pages.rs`](../src/server/handlers/encrypted_pages.rs),
+[`src/server/handlers/shared.rs`](../src/server/handlers/shared.rs),
+[`tests/e2ee_workspace.rs`](../tests/e2ee_workspace.rs),
+[`tests/e2ee_security.rs`](../tests/e2ee_security.rs), specs 0606 and 0653–0654.
+
+**Limits.** The server can see page ids, revisions, member/device identity and
+traffic metadata. Encrypted real-time co-editing and MLS-integrated
+attachments are still pending; content is revisioned snapshots. A server backup
+alone cannot reconstruct shared MLS pages without a remaining authorized
+device.
+
+**Exercises.** Explain why expected revisions must be checked before writing an
+encrypted page record. Trace `encrypt_page_content` vs `MlsDevice::seal_group_page`
+and list what each AAD binds.
+
+### 24.2 Device identity, HPKE envelopes and OpenMLS groups
+
+**Problem.** Devices need durable signing and key-exchange identities; devices
+and groups need verifiable membership and epochs; a compromised or lost device
+must not keep reading new snapshots.
+
+**Mechanism.** Each device has an Ed25519 OpenMLS credential and X25519 HPKE key
+pair, serialized privately only in the credential store. Enrollment is
+self-signed; later devices require approval by an active trusted device and
+code-confirmed verification. A private workspace content key is sealed to each
+trusted device with HPKE (`key_envelope`), while the recovery key decrypts the
+owner-managed recovery envelope. Shared pages have per-page OpenMLS groups
+whose KeyPackages, commits and Welcomes are delivered as signed `MlsRequest`s.
+MLS changes (`Advance`) carry grants, delivery changes and a new sealed page
+blob in one atomic server mutation. `MlsAction::Save` records bounded
+per-page receipts so a repeated signed request returns its confirmation
+instead of a false conflict.
+
+**Where to read.** [`crates/ion-e2ee/src/e2ee.rs`](../crates/ion-e2ee/src/e2ee.rs)
+(now in `crates/ion-e2ee`), [`crates/ion-e2ee/src/e2ee/checkpoint.rs`](../crates/ion-e2ee/src/e2ee/checkpoint.rs),
+[`crates/ion-e2ee/src/sharing.rs`](../crates/ion-e2ee/src/sharing.rs),
+[`src/server/handlers/mls.rs`](../src/server/handlers/mls.rs),
+[`src/e2ee/sharing/session.rs`](../src/e2ee/sharing/session.rs),
+[`tests/e2ee_identity.rs`](../tests/e2ee_identity.rs),
+[`tests/e2ee_sharing.rs`](../tests/e2ee_sharing.rs), specs 0604–0605,
+0639–0643, 0647, 0650–0652, 0661.
+
+**Limits.** The current desktop UI edits titles/text snapshots, not arbitrary
+structured rich content; MLS-only recipients do not receive the workspace
+content key, so private pages unavailable without a key remain separate.
+History retention is bounded (64 transitions); a device behind the floor must be
+explicitly readmitted with a fresh KeyPackage/Welcome.
+
+**Exercises.** Trace a Welcome from owner add-commit to recipient
+`join_page_group`; explain why a removed device keeps a `Removed` checkpoint. Why
+does reusing the same `MlsRequest` id/signature return a saved confirmation
+while a different stale revision returns HTTP 409?
+
+### 24.3 Delivery replay, isolation and bounded history
+
+**Problem.** A flaky network or one bad page must not corrupt device state or
+break the whole catalog; an infinitely growing commit log would make every
+refresh expensive.
+
+**Mechanism.** `synchronize` validates the shared page/locally ordered
+transitions, chooses the latest Welcome at or after the local epoch, processes
+commits sequentially and verifies enrolled leaf signing keys. `SharingSession::refresh`
+wraps each page in a sealed checkpoint; a failure restores the checkpoint and
+records a per-page `SharedPageIssue` (`RecoveryRequired`, `AwaitingEnrollment`,
+`Unavailable`, ...), while valid pages still progress and persist. Server
+groups retain at most 64 transitions and raise `history_floor` when older
+commits are pruned; consumed KeyPackage references live in a persisted set so
+replays are rejected after pruning. `SharingSession::recover_device` atomically
+removes a stale leaf and adds a fresh package in one Advance; the stale device
+joins the new Welcome and catches up.
+
+**Where to read.** [`src/e2ee/sharing/delivery.rs`](../src/e2ee/sharing/delivery.rs),
+[`src/e2ee/sharing/session.rs`](../src/e2ee/sharing/session.rs),
+[`crates/ion-e2ee/src/sharing.rs`](../crates/ion-e2ee/src/sharing.rs),
+[`src/collab.rs`](../src/collab.rs) (`consumed_mls_packages`),
+[`tests/e2ee_sharing.rs`](../tests/e2ee_sharing.rs):
+`mls_refresh_isolates_invalid_pages_and_persists_valid_progress`,
+`mls_history_retention_marks_stale_device_for_recovery_and_readmits_it`.
+
+**Limits.** A modified local page that fails after partial in-memory mutation
+is rolled back from its sealed checkpoint; if the checkpoint itself cannot be
+opened the refresh fails closed. Readmission requires a full-access group
+device and a fresh KeyPackage from the stale device.
+
+**Exercises.** Why must the failed page restore its checkpoint before other
+pages' changes are persisted? Compute `history_floor` after retaining the last
+64 of 80 rotations.
+
+### 24.4 Desktop editor concurrency, conflicts and incremental sync
+
+**Problem.** Editing while a refresh/save request is in flight can overwrite
+newer text, hide revision conflicts, or publish an unconfirmed draft.
+
+**Mechanism.** `Entry` stores two snapshots: active `page` draft and last
+confirmed `remote` snapshot; `edit_generation` increments on every edit. On
+refresh completion drafts are merged rather than replaced; if both local and
+remote changed, a `Conflict` is recorded while the draft stays visible. The
+editor offers **Compare versions**, **Save draft as new page** and confirmed
+**Reload remote version**. Sharing requires the page to be clean and
+conflict-free and shows the confirmed revision; permission changes clone the
+confirmed `remote` snapshot, never the draft. Scheduled refresh calls
+`GET /api/v2/e2ee/catalog?since=cursor`: the server keeps a bounded encrypted
+catalog change log; no changes require no page listing/decryption, private
+changes download only changed ciphertext, and directory/MLS changes or evicted
+cursors trigger a full recovery refresh. Save acknowledgments participate in
+close transitions.
+
+**Where to read.** [`src/ui/e2ee/editor.rs`](../src/ui/e2ee/editor.rs),
+[`src/ui/e2ee/editor/view.rs`](../src/ui/e2ee/editor/view.rs),
+[`src/e2ee/catalog.rs`](../src/e2ee/catalog.rs),
+[`src/server/handlers/shared.rs`](../src/server/handlers/shared.rs),
+[`tests/remote.rs`](../tests/remote.rs): `encrypted_editor_refresh_preserves_typing_during_manual_refresh`,
+`encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page`,
+`encrypted_sharing_requires_a_saved_confirmed_revision`,
+`encrypted_editor_scheduled_refresh_uses_incremental_catalog`.
+
+**Limits.** Conflict resolution is draft-preserving rather than automatic
+semantic merge; stored complex rich-text blocks are retained as-is. Full
+refresh remains the fallback for recovery and directory changes.
+
+**Exercises.** Trace a refresh started at generation 4 while the user types at
+generation 5; what fields change on completion? Why is a cursor delta safe only
+when no draft is pending or the merge preserves the draft?
+
+### 24.5 Revocation impact, recovery policy and production disclaimer
+
+**Problem.** Revoking a device can remove the only full-access administrator;
+server backup alone does not recover MLS-shared pages; users need clear
+emergency and recovery paths.
+
+**Mechanism.** `GET /api/v2/e2ee/devices/{id}/revocation-impact` reports
+affected pages, auto-updatable pages and pages that would lose the only
+administering device. The UI shows this before confirmation but never blocks
+emergency revocation. The recovery matrix in `docs/security/e2ee.md` defines
+server loss, one device, last administrator, all devices lost, old backups,
+long-offline devices and compromised revocation. Explicitly recovered devices
+replace stale group state through a fresh Welcome; removed devices can rejoin
+the same device identity; drafts survive conflicts.
+
+Under spec 0670 E2EE is supported for production by project decision **with the
+README production disclaimer**: no independent third-party cryptographic audit
+has been completed and no absolute security guarantee is made. Operators must
+protect recovery keys and trusted devices, keep tested offline backups and
+validate the threat model.
+
+**Where to read.** [`docs/security/e2ee.md`](security/e2ee.md),
+[`docs/operations/client-distribution.md`](operations/client-distribution.md),
+[`src/server/handlers/devices.rs`](../src/server/handlers/devices.rs),
+[`tests/e2ee_sharing.rs`](../tests/e2ee_sharing.rs),
+[`spec/spec-0670-e2ee-production-disclaimer.md`](../spec/spec-0670-e2ee-production-disclaimer.md).
+
+**Limits.** If no authorized device retains an MLS group checkpoint and the
+group's administrator is gone, shared pages are declared unrecoverable rather
+than silently replacing security with a server-side backdoor.
+
+**Exercises.** Reproduce the `LosingLastAdministrator` impact with two devices
+and one page; explain why emergency revocation stays enabled and what the
+operator must do first.
+
+## 25. Workspace crates, native-first portal and E2EE benchmark
+
+### 25.1 Compiler-enforced crate boundaries
+
+**Problem.** A growing root crate mixes request/response contracts, crypto,
+client, route policy and server state; text-only architecture rules are easy to
+bypass.
+
+**Mechanism.** The Cargo workspace now has five crates, each guarded in
+`tests/architecture.rs`:
+
+| Crate | Responsibility | Key dependency rule |
+| --- | --- | --- |
+| `ion-model` | domain entities, properties, formulas, snapshots, `Access`/`PageVersion` | no UI, server, client, store, crypto or async runtime deps |
+| `ion-e2ee` | device identity, HPKE, encrypted content, MLS, checkpoints, sharing protocol | depends on `ion-model` + crypto crates only; no UI/server/store/client |
+| `ion-contract` | `Method`, `ApiRequest/Response`, `Envelope`, `ApiError`, capabilities, version constants, URL encoding | shared, no root/server/UI deps |
+| `ion-client` | typed core `Client<A>`, retry and request-based resource modules | depends on contract/model/e2ee only; no root crate |
+| `ion-server` | declarative route policy, capabilities, OpenAPI generation | depends on contract/serde_json only; full state extraction evaluates later |
+
+`src/model.rs` re-exports `ion-model` + `ion-e2ee`; root `src/client/mod.rs`
+wraps `ion_client::Client` with `Deref`/`DerefMut` and keeps domain extensions;
+root server route files are facades over `ion-server`. Persistence ports live
+together in `src/store/ports.rs`; ADR-031 defers `ion-storage` until
+collaboration/cluster DTOs have their own boundary.
+
+**Where to read.** [`tests/architecture.rs`](../tests/architecture.rs),
+[`crates/ion-contract/src/lib.rs`](../crates/ion-contract/src/lib.rs),
+[`crates/ion-e2ee/src/lib.rs`](../crates/ion-e2ee/src/lib.rs),
+[`crates/ion-client/src/lib.rs`](../crates/ion-client/src/lib.rs),
+[`crates/ion-server/src/lib.rs`](../crates/ion-server/src/lib.rs),
+[`docs/adr/adr-031-storage-ports-evaluation.md`](adr/adr-031-storage-ports-evaluation.md),
+specs 0655–0659.
+
+**Limits.** `ion-server` currently contains application contracts/policy rather
+than the complete server state/use-cases; full server storage extraction remains
+deferred by ADR-031 criteria.
+
+**Exercises.** Add a new contract type once in `ion-contract` and use it from
+server + client without a root dependency. Explain why `ion-client` cannot
+depend on the root crate without a cycle.
+
+### 25.2 Native-first clients, administrative portal and legacy retirement
+
+**Problem.** Serving an editing web client from the same server that stores
+E2EE ciphertext duplicates editing work and weakens the trust boundary; legacy
+vault/attachments/sync flows add unsupported compatibility surface.
+
+**Mechanism.** ADR-032 makes native desktop/Android clients the only editing
+and E2EE clients. The server serves a minimal same-origin administrative portal
+(`/`, `/account`, `/admin`, `/download`, `/auth/verify-email`,
+`/auth/reset-password`, `/invite`; `/app` redirects to `/admin`) with account,
+invite, password/reset and session operations, server status and read-only
+device metadata. It exposes no page/block/search/media/CRDT/WebSocket/MLS/
+recovery/private-key/decryption/push operations and uses DOM APIs without
+`innerHTML`. PWA manifest, service worker, browser push API and editor assets
+were removed (specs 0667–0668). The legacy vault/attachment/sync API was
+removed (spec 0654). Client distribution policy is in
+`docs/operations/client-distribution.md`.
+
+**Where to read.** [`docs/adr/adr-032-native-first-clients.md`](adr/adr-032-native-first-clients.md),
+[`src/server/web/assets/portal.html`](../src/server/web/assets/portal.html),
+[`src/server/web/assets/portal.js`](../src/server/web/assets/portal.js),
+[`src/server/web/web_app.rs`](../src/server/web/web_app.rs),
+[`tests/web.rs`](../tests/web.rs),
+[`docs/operations/client-distribution.md`](operations/client-distribution.md),
+specs 0654, 0664–0669.
+
+**Limits.** The browser has no document editing/offline experience; users must
+install a native client. E2EE keys and device approval never enter the
+browser.
+
+**Exercises.** Add a portal link only after checking it does not call a
+forbidden content/key API; run the forbidden-capability web test. Why is a
+server-delivered JS client weaker for E2EE than an installed native binary?
+
+### 25.3 E2EE performance harness and production operational discipline
+
+**Problem.** E2EE performance depends on catalog size, device count and MLS
+history size; unbounded polling would multiply traffic.
+
+**Mechanism.** `tests/e2ee_perf.rs` is opt-in (`ION_OF_NOTES_PERF=1`) and
+measures 500 encrypted pages (encrypt/decrypt and incremental 10-page decrypt),
+64 enrolled/validated devices and 80→64 transition compaction/serialization.
+Recorded debug numbers are in `docs/engineering/performance-roadmap.md` section
+"E2EE catalog, device and history benchmark" (spec 0662). Incremental catalog
+polling (spec 0660) avoids full page listing/decryption when no changes exist;
+history retention (spec 0661) bounds response/memory cost. Operators should
+monitor traffic and keep offline backups/recovery drills aligned with the
+production disclaimer.
+
+**Where to read.** [`tests/e2ee_perf.rs`](../tests/e2ee_perf.rs),
+[`docs/engineering/performance-roadmap.md`](engineering/performance-roadmap.md),
+[`README.md`](../README.md) (E2EE production disclaimer).
+
+**Limits.** The E2EE benchmark is debug-profile diagnostic evidence, not a
+release SLA; ML-KEM/large structured encrypted documents are outside current
+measurements.
+
+**Exercises.** Reproduce the opt-in benchmark and compare incremental 10-page
+decrypt against full 500-page decrypt. Propose a cursor/retention change and
+identify which tests would fail if stale devices were silently dropped.

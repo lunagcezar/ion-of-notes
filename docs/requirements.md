@@ -1384,3 +1384,6 @@ versions from the same read transaction.
 
 
 - Spec 670 (production decision). Permit production use of E2EE with an explicit README production disclaimer, no absolute security guarantee and independent audit still outstanding.
+
+
+- Spec 671. Update project and technical study documentation for E2EE, crate boundaries, native-first portal and recent implementation evidence.

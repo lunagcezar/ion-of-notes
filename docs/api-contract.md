@@ -5,7 +5,7 @@ This document is the reference for the **implemented** loopback API and the
 
 > **Status note (2026-12-16):** the v1/v2 APIs, sessions/Bearer auth, SQLite
 > (including normalized pages/blocks and incremental `collab_versions`),
-> WebSocket/CRDT, account/password lifecycle, webhooks, browser UI and the
+> WebSocket/CRDT, account/password lifecycle, webhooks, the administrative portal and the
 > Axum adapter are implemented. Optional PostgreSQL and Redis adapters exist
 > behind features. Older "decided, not built" wording below is historical; see
 > `docs/security/security-hardening.md`, `docs/security/authorization.md` and
@@ -14,7 +14,7 @@ This document is the reference for the **implemented** loopback API and the
 - **Implemented:** the in-process `WorkspaceApi`, optional `--serve` HTTP
   adapters for unversioned `/api/...` and versioned `/api/v2`, sessions and
   authorization middleware, SQLite/PostgreSQL/Redis adapters, WebSocket/CRDT
-  and optional email/browser-push delivery.
+  and optional email notification delivery.
 - **Deployment scope:** the shipped server runs single-node. See the
   [multi-node harness](operations/multi-node.md) and [Android tablet runtime](operations/android-release-readiness.md)
   for separate verification limits. External message queues and private
@@ -1006,11 +1006,11 @@ The first awareness update for a newly joined session sends a full `awareness` s
 The Axum server serves the minimal administrative portal at `/` and `/admin`; `/app` redirects to `/admin`, and the browser document editor is retired (specs 0664–0667).
 
 `GET /admin` is enabled in native tray mode. It serves a local operations
-page linking to the browser workspace, health, readiness and metrics. The
+page linking to the administrative portal/account, health, readiness and metrics. The
 page is limited to loopback clients. Restart and shutdown are native tray
 commands rather than HTTP endpoints.
 
-Legacy page, search, export and import requests reject encrypted mode. Same-workspace replacements cannot change mode (spec 617).
+Legacy page, search, export and import requests reject encrypted mode. Same-workspace replacements cannot change mode (spec 617). Incremental encrypted catalog polling uses the cursor delta endpoint (spec 0660); private/shared page writes share one revisioned snapshot path (spec 0653).
 
 ### Device delivery (spec 629)
 

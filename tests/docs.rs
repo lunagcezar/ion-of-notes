@@ -1086,6 +1086,39 @@ fn specification_status_and_readiness_documents_are_consistent() {
 }
 
 #[test]
+fn recent_e2ee_crate_and_native_portal_docs_are_consolidated() {
+    let guide = fs::read_to_string(root().join("docs/technical-study-guide.md")).unwrap();
+    for required in [
+        "## 24. Encrypted desktop editing, MLS sharing and recovery (R19)",
+        "## 25. Workspace crates, native-first portal and E2EE benchmark",
+        "crates/ion-e2ee",
+        "crates/ion-contract",
+        "crates/ion-client",
+        "crates/ion-server",
+        "mls_history_retention_marks_stale_device_for_recovery_and_readmits_it",
+        "encrypted_editor_scheduled_refresh_uses_incremental_catalog",
+        "E2EE production disclaimer",
+        "tests/e2ee_perf.rs",
+        "ADR-032",
+    ] {
+        assert!(
+            guide.contains(required),
+            "technical study guide missing recent section {required}"
+        );
+    }
+    let readme = fs::read_to_string(root().join("README.md")).unwrap();
+    assert!(!readme.contains("optional Web Push"));
+    assert!(!readme.contains("ION_OF_NOTES_VAPID_KEY_FILE"));
+    let architecture = fs::read_to_string(root().join("docs/architecture.md")).unwrap();
+    assert!(architecture.contains("ion-contract/src/{lib,url}.rs"));
+    assert!(architecture.contains("ion-e2ee/src/{lib,crypto,e2ee,sharing}.rs"));
+    assert!(!architecture.contains("contract.rs      v2 versioning"));
+    let contract = fs::read_to_string(root().join("docs/api-contract.md")).unwrap();
+    assert!(contract.contains("/api/v2/e2ee/catalog"));
+    assert!(!contract.contains("browser-push delivery"));
+}
+
+#[test]
 fn client_distribution_and_portal_boundaries_are_documented() {
     let policy = fs::read_to_string(root().join("docs/operations/client-distribution.md"))
         .expect("client distribution policy exists");
