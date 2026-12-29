@@ -62,6 +62,9 @@ pub struct DeviceRecord {
     pub revoked_by: Option<String>,
     #[serde(default)]
     pub revocation_signature: Option<String>,
+    /// Content key sealed to this device's HPKE public key (spec 615).
+    #[serde(default)]
+    pub key_envelope: Option<HpkeEnvelope>,
 }
 
 /// Client request to enroll a device.
@@ -76,6 +79,9 @@ pub struct DeviceEnrollmentInput {
     pub approved_by: Option<String>,
     #[serde(default)]
     pub approval_signature: Option<String>,
+    /// Content key sealed to this device's HPKE public key (spec 615).
+    #[serde(default)]
+    pub key_envelope: Option<HpkeEnvelope>,
 }
 
 /// Signed revocation request for another active device.
@@ -108,6 +114,38 @@ pub struct HpkeEnvelope {
     pub aead: String,
     pub encapsulated_key: String,
     pub ciphertext: String,
+}
+
+impl HpkeEnvelope {
+    /// Validate the suite identifiers and base64 component bounds.
+    pub fn validate_structure(&self) -> Result<(), CryptoError> {
+        if self.version != HPKE_VERSION
+            || self.kem != HPKE_KEM_NAME
+            || self.kdf != HPKE_KDF_NAME
+            || self.aead != HPKE_AEAD_NAME
+        {
+            return Err(CryptoError::Hpke(
+                "unsupported HPKE suite/version".to_string(),
+            ));
+        }
+        let encapsulated = BASE64
+            .decode(&self.encapsulated_key)
+            .map_err(|_| CryptoError::Hpke("encapsulated key is not base64".to_string()))?;
+        if encapsulated.len() != KEY_BYTES {
+            return Err(CryptoError::Hpke(
+                "encapsulated key has the wrong length".to_string(),
+            ));
+        }
+        let ciphertext = BASE64
+            .decode(&self.ciphertext)
+            .map_err(|_| CryptoError::Hpke("ciphertext is not base64".to_string()))?;
+        if ciphertext.len() < 16 || ciphertext.len() > 4096 {
+            return Err(CryptoError::Hpke(
+                "ciphertext has an invalid length".to_string(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Device identity with private MLS signature key and HPKE private key.
@@ -244,6 +282,7 @@ impl DeviceIdentity {
             self_signature,
             approved_by,
             approval_signature,
+            key_envelope: None,
         })
     }
 
@@ -263,6 +302,39 @@ impl DeviceIdentity {
         associated_data: &[u8],
     ) -> Result<Vec<u8>, CryptoError> {
         hpke_open(&self.hpke_private_key, envelope, associated_data)
+    }
+
+    /// Seal the workspace content key to this device's HPKE public key.
+    pub fn seal_content_key(&self, content_key: &str) -> Result<HpkeEnvelope, CryptoError> {
+        derive_page_key(content_key, &self.workspace_id, "__validation__")?;
+        hpke_seal(
+            &self.hpke_public_key,
+            content_key.as_bytes(),
+            &device_content_key_aad(&self.workspace_id, &self.member_id, &self.device_id),
+        )
+    }
+
+    /// Open and validate the workspace content key sealed to this device.
+    pub fn open_content_key(&self, envelope: &HpkeEnvelope) -> Result<String, CryptoError> {
+        let bytes = self.open_hpke(
+            envelope,
+            &device_content_key_aad(&self.workspace_id, &self.member_id, &self.device_id),
+        )?;
+        let content_key = String::from_utf8(bytes)
+            .map_err(|_| CryptoError::InvalidKey("content key is not UTF-8".to_string()))?;
+        derive_page_key(&content_key, &self.workspace_id, "__validation__")?;
+        Ok(content_key)
+    }
+
+    /// Build a signed enrollment that also carries the sealed content key.
+    pub fn enrollment_with_content_key(
+        &self,
+        approver: Option<&DeviceIdentity>,
+        content_key: &str,
+    ) -> Result<DeviceEnrollmentInput, CryptoError> {
+        let mut enrollment = self.enrollment(approver)?;
+        enrollment.key_envelope = Some(self.seal_content_key(content_key)?);
+        Ok(enrollment)
     }
 }
 
@@ -353,6 +425,12 @@ pub fn device_revocation_payload(
     .into_bytes()
 }
 
+/// Canonical AAD binding a sealed content-key envelope to one device.
+pub fn device_content_key_aad(workspace_id: &str, member_id: &str, device_id: &str) -> Vec<u8> {
+    format!("ion-of-notes:e2ee:device-content-key:v1\n{workspace_id}\n{member_id}\n{device_id}")
+        .into_bytes()
+}
+
 /// Verify keys, structure and self-signature of an enrollment request.
 pub fn verify_device_self_enrollment(
     input: &DeviceEnrollmentInput,
@@ -363,6 +441,9 @@ pub fn verify_device_self_enrollment(
     let signing_key = decode_exact(&input.signing_key, KEY_BYTES, "signing key")?;
     let hpke_key = decode_exact(&input.hpke_key, KEY_BYTES, "HPKE public key")?;
     let _ = (signing_key, hpke_key);
+    if let Some(envelope) = &input.key_envelope {
+        envelope.validate_structure()?;
+    }
     let payload = device_binding_payload(
         workspace_id,
         member_id,

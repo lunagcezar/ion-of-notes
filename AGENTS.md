@@ -237,7 +237,7 @@ src/
   collab/
     export.rs   Notion-style markdown/CSV export tree
     page_snapshot.rs   page history snapshot encoding/retention
-  e2ee.rs   local device identity credential-store helpers (ADR-029)
+  e2ee.rs   local device identity, key-envelope and recovery helpers (ADR-029)
   model.rs   facade re-exporting the ion-model workspace crate
   ops/
     backup_drill.rs   Restic restore drill, status and metrics

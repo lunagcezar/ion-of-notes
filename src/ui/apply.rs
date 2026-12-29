@@ -214,6 +214,7 @@ impl IonOfNotesApp {
                 device_id: self.e2ee.device_id.clone(),
                 device_public_key: self.e2ee.device_public_key.clone(),
                 unlock_input: self.e2ee.unlock_input.clone(),
+                recovery_unlock: self.e2ee.recovery_unlock,
                 status: self.e2ee.status.clone(),
                 error: self.e2ee.error.clone(),
                 devices: Arc::clone(&self.e2ee.devices),

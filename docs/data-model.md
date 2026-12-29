@@ -523,8 +523,11 @@ and are removed after idempotent reconciliation succeeds (spec-463).
 `CollabState.e2ee_devices` stores public signed device records (Ed25519 signing
 key, X25519 HPKE key, self-signature, optional approval/revocation signatures
 and timestamps) for E2EE identity verification; private keys live only in the
-client credential store. `CollabState.e2ee_recovery` optionally stores one
-opaque recovery-key envelope plus update metadata (spec 605).
+client credential store. Each record can carry an opaque HPKE `key_envelope`
+sealing the workspace content key to that device's X25519 key with
+workspace/member/device-bound AAD (spec 615). `CollabState.e2ee_recovery`
+optionally stores one opaque recovery-key envelope plus update metadata (spec
+605).
 
 E2EE page groups are OpenMLS MLS groups (RFC 9420) per page in client state;
 the deterministic group id derives from workspace/page ids, credentials encode

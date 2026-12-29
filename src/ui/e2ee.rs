@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::credential_store::CredentialStore;
-use crate::e2ee::{load_active_device_id, load_workspace_key};
+use crate::e2ee::{load_active_device_id, load_device_identity, load_workspace_key};
 use crate::model::{DeviceRecord, Workspace, WorkspaceContentMode};
 
 /// Session state for the active workspace's client-side encryption keys.
@@ -13,6 +13,7 @@ pub(super) struct E2eeState {
     pub(super) device_id: Option<String>,
     pub(super) device_public_key: Option<String>,
     pub(super) unlock_input: String,
+    pub(super) recovery_unlock: bool,
     pub(super) status: Option<String>,
     pub(super) error: Option<String>,
     pub(super) devices: Arc<Vec<DeviceRecord>>,
@@ -26,6 +27,7 @@ impl Default for E2eeState {
             device_id: None,
             device_public_key: None,
             unlock_input: String::new(),
+            recovery_unlock: false,
             status: None,
             error: None,
             devices: Arc::new(Vec::new()),
@@ -53,6 +55,12 @@ impl E2eeState {
         self.content_key = load_workspace_key(store, &workspace_id).ok().flatten();
         self.device_id = load_active_device_id(store, &workspace_id, member_id)
             .ok()
-            .flatten();
+            .flatten()
+            .filter(|device_id| {
+                load_device_identity(store, &workspace_id, member_id, device_id)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            });
     }
 }

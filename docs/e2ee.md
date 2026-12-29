@@ -135,9 +135,13 @@ and command/render architecture:
   encrypted workspace creation flow instead of migrating plaintext silently.
 - **Lock/unlock:** Settings → Workspace → Encryption shows the lock state,
   device id/key fingerprint, trusted devices and the one-time recovery key
-  (Copy / I saved it). "Lock workspace" clears the in-memory and locally stored
-  workspace key; "Unlock workspace" decrypts the server recovery envelope with
-  the recovery key, validates the content key and restores the unlocked state.
+  (Copy / I saved it). Creation seals the workspace content key to the desktop
+  device's HPKE public key (`key_envelope`, spec 615). "Lock workspace" clears
+  the in-memory and locally stored workspace key; on a trusted device, "Unlock
+  on this device" opens that device envelope without the recovery key.
+  "Use recovery key instead" remains the explicit fallback for a new or revoked
+  device: it decrypts the server recovery envelope, validates the content key
+  and restores the unlocked state. See [trusted-device UX](e2ee-device-ux.md).
 - **Visual sharing:** the share popover shows an End-to-end encryption section
   with lock status, trusted-device count and a "Manage encryption" action; ACL
   changes remain the existing share controls and the UI explains that page

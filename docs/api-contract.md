@@ -505,12 +505,15 @@ v1 routes stay stable.
   encrypted snapshot mode.
 - `GET /api/v2/e2ee/devices` lists public signed E2EE device records
   (`workspace_id`, `member_id`, `device_id`, `label`, `signing_key`, `hpke_key`,
-  `self_signature`, approval/revocation metadata). `POST /api/v2/e2ee/devices`
-  validates the device self-signature and, after a member has an active device,
-  requires an approval signature by an active device of that member; duplicate
-  ids return `409 conflict`. `DELETE /api/v2/e2ee/devices/{id}` accepts
-  `{signed_by, signature}` and revokes only when signed by another active
-  device of the member. No private key ever reaches the server.
+  `self_signature`, approval/revocation metadata and optional opaque
+  `key_envelope`). `POST /api/v2/e2ee/devices` validates the device
+  self-signature and optional HPKE envelope structure, and, after a member has
+  an active device, requires an approval signature by an active device of that
+  member; duplicate ids return `409 conflict`. The envelope seals the workspace
+  content key to the device's public HPKE key; the server never sees the key.
+  `DELETE /api/v2/e2ee/devices/{id}` accepts `{signed_by, signature}` and
+  revokes only when signed by another active device of the member. No private
+  key ever reaches the server.
 - `GET /api/v2/e2ee/mode` returns `{"mode":"conventional"|"e2ee"}`.
   `PUT /api/v2/e2ee/mode` (owner) switches an empty workspace to `e2ee`, or
   switches back only after all encrypted pages are deleted; otherwise `400`.

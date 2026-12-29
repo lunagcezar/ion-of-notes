@@ -6446,8 +6446,17 @@ fn e2ee_settings_page_enables_locks_and_unlocks_empty_workspace() {
     preview_text(&dismissed, "Recovery key hidden.");
     let locked = click_preview(&mut render, preview_text(&dismissed, "Lock workspace"));
     preview_text(&locked, "Workspace locked.");
+    let trusted = click_preview(&mut render, preview_text(&locked, "Unlock on this device"));
+    preview_text(&trusted, "Workspace unlocked on this trusted device.");
+    preview_text(&trusted, "Lock workspace");
 
-    let hint = preview_text(&locked, "Recovery key");
+    let locked_again = click_preview(&mut render, preview_text(&trusted, "Lock workspace"));
+    preview_text(&locked_again, "Workspace locked.");
+    let recovery_form = click_preview(
+        &mut render,
+        preview_text(&locked_again, "Use recovery key instead"),
+    );
+    let hint = preview_text(&recovery_form, "Recovery key");
     click_preview(&mut render, hint);
     render(vec![egui::Event::Text(key)]);
     let ready = render(vec![]);
@@ -6543,4 +6552,72 @@ fn share_dialog_shows_e2ee_status_and_links_to_encryption_settings() {
     let settings = render(vec![]);
     preview_text(&settings, "Recovery key");
     preview_text(&settings, "Workspace lock");
+}
+
+#[test]
+fn trusted_device_unlocks_after_lock_and_restart_without_recovery_key() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::{initialize_e2ee_workspace, lock_e2ee_workspace};
+
+    let mut workspace = Workspace::default();
+    workspace.name = "Restartable E2EE UI".into();
+    workspace.settings.id = "e2ee-ui-restart".into();
+    let store: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    let mut client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(workspace))));
+    let setup =
+        initialize_e2ee_workspace(&mut client, "e2ee-ui-restart", "m-owner", store.as_ref())
+            .expect("initialize E2EE workspace");
+    assert!(!setup.recovery_key.is_empty());
+    lock_e2ee_workspace(store.as_ref(), "e2ee-ui-restart").unwrap();
+    let (saved_workspace, saved_collab) = {
+        let DesktopApi::Local(server) = client.api_mut() else {
+            panic!("local desktop client");
+        };
+        (server.workspace.clone(), server.collab.clone())
+    };
+    drop(client);
+
+    let mut server = WorkspaceServer::new(saved_workspace.clone());
+    server.collab = saved_collab.clone();
+    let client = Client::new(DesktopApi::Local(Box::new(server)));
+    let (_, mut render, app) = desktop_test_frame(
+        saved_workspace.clone(),
+        egui::vec2(1320.0, 930.0),
+        None,
+        client,
+        true,
+    );
+    app.borrow_mut()
+        .set_e2ee_credential_store(Arc::clone(&store));
+    app.borrow_mut().open_encryption_settings();
+    render(vec![]);
+    let frame = render(vec![]);
+    preview_text(&frame, "Unlock on this device");
+    preview_text(&frame, "Use recovery key instead");
+    let unlocked = click_preview(&mut render, preview_text(&frame, "Unlock on this device"));
+    preview_text(&unlocked, "Workspace unlocked on this trusted device.");
+    preview_text(&unlocked, "Lock workspace");
+    assert!(app.borrow().workspace_is_encrypted());
+    drop(render);
+    drop(app);
+
+    let mut server = WorkspaceServer::new(saved_workspace.clone());
+    server.collab = saved_collab;
+    let client = Client::new(DesktopApi::Local(Box::new(server)));
+    let (_, mut render, app) = desktop_test_frame(
+        saved_workspace,
+        egui::vec2(1320.0, 930.0),
+        None,
+        client,
+        true,
+    );
+    app.borrow_mut()
+        .set_e2ee_credential_store(Arc::clone(&store));
+    app.borrow_mut().open_encryption_settings();
+    render(vec![]);
+    let restarted = render(vec![]);
+    preview_text(&restarted, "Lock workspace");
+    preview_text(&restarted, "End-to-end encrypted");
 }

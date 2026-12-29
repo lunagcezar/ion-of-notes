@@ -1,4 +1,9 @@
 eo:
+  ui_unlock_on_this_device: "Malŝlosi sur ĉi tiu aparato"
+  ui_use_recovery_key_instead: "Uzi restaŭroŝlosilon anstataŭe"
+  ui_workspace_unlocked_on_this_trusted_device: "Labortablo malŝlosita sur ĉi tiu fidata aparato."
+  ui_unlock_this_workspace_on_your_trusted_device_your_recovery_key_is_only_needed_on_a_new_or_revoked_device: "Malŝlosu ĉi tiun labortablon sur via fidata aparato. Via restaŭroŝlosilo necesas nur sur nova aŭ revokita aparato."
+  ui_use_your_saved_recovery_key_only_when_no_trusted_device_is_available: "Uzu vian konservitan restaŭroŝlosilon nur kiam neniu fidata aparato disponeblas."
   ui_workspace_unlocked_on_this_device: "Labortablo malŝlosita sur ĉi tiu aparato."
   ui_workspace_locked: "Labortablo ŝlosita."
   ui_recovery_key_hidden: "Restaŭroŝlosilo kaŝita."

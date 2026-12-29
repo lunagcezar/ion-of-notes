@@ -49,6 +49,10 @@ impl IonOfNotesApp {
                 self.e2ee.unlock_input = value;
                 self.e2ee.error = None;
             }
+            Command::UseE2eeRecoveryKey => {
+                self.e2ee.recovery_unlock = true;
+                self.e2ee.error = None;
+            }
             Command::UnlockE2ee => {
                 let workspace_id = self.workspace.settings.id.clone();
                 let member_id = self.current_member_id();
@@ -67,9 +71,38 @@ impl IonOfNotesApp {
                         self.e2ee.device_id = unlocked.device_id;
                         self.e2ee.device_public_key = None;
                         self.e2ee.unlock_input.clear();
+                        self.e2ee.recovery_unlock = false;
                         self.e2ee.error = None;
                         self.e2ee.status =
                             Some(i18n::ui_text("Workspace unlocked on this device."));
+                        self.refresh_e2ee_devices();
+                    }
+                    Err(error) => {
+                        self.e2ee.error = Some(error);
+                        self.e2ee.status = None;
+                    }
+                }
+            }
+            Command::UnlockE2eeWithDevice => {
+                let workspace_id = self.workspace.settings.id.clone();
+                let member_id = self.current_member_id();
+                let store = std::sync::Arc::clone(&self.e2ee_store);
+                let result = crate::e2ee::unlock_e2ee_workspace_with_device(
+                    self.session.client_mut(),
+                    &workspace_id,
+                    &member_id,
+                    store.as_ref(),
+                );
+                match result {
+                    Ok(unlocked) => {
+                        self.e2ee.content_key = Some(unlocked.content_key);
+                        self.e2ee.device_id = unlocked.device_id;
+                        self.e2ee.device_public_key = None;
+                        self.e2ee.unlock_input.clear();
+                        self.e2ee.recovery_unlock = false;
+                        self.e2ee.error = None;
+                        self.e2ee.status =
+                            Some(i18n::ui_text("Workspace unlocked on this trusted device."));
                         self.refresh_e2ee_devices();
                     }
                     Err(error) => {
@@ -84,9 +117,9 @@ impl IonOfNotesApp {
                     Ok(()) => {
                         self.e2ee.content_key = None;
                         self.e2ee.recovery_key = None;
-                        self.e2ee.device_id = None;
                         self.e2ee.device_public_key = None;
                         self.e2ee.unlock_input.clear();
+                        self.e2ee.recovery_unlock = false;
                         self.e2ee.error = None;
                         self.e2ee.status = Some(i18n::ui_text("Workspace locked."));
                     }

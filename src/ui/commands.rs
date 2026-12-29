@@ -239,6 +239,8 @@ pub(super) enum Command {
     OpenE2eeWorkspaceCreate,
     SetE2eeUnlockInput(String),
     UnlockE2ee,
+    UnlockE2eeWithDevice,
+    UseE2eeRecoveryKey,
     LockE2ee,
     EnableE2eeWorkspace,
     DismissE2eeRecoveryKey,
@@ -855,6 +857,8 @@ impl Command {
             | Command::OpenE2eeWorkspaceCreate
             | Command::SetE2eeUnlockInput(_)
             | Command::UnlockE2ee
+            | Command::UnlockE2eeWithDevice
+            | Command::UseE2eeRecoveryKey
             | Command::LockE2ee
             | Command::EnableE2eeWorkspace
             | Command::DismissE2eeRecoveryKey

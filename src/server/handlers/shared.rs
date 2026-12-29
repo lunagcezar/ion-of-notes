@@ -139,6 +139,7 @@ impl WorkspaceServer {
                     revoked_at: None,
                     revoked_by: None,
                     revocation_signature: None,
+                    key_envelope: input.key_envelope.clone(),
                 };
                 let mut candidate = self.collab.clone();
                 candidate.e2ee_devices.push(record.clone());

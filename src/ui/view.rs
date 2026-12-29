@@ -49,6 +49,7 @@ pub(super) struct E2eeView {
     pub(super) device_id: Option<String>,
     pub(super) device_public_key: Option<String>,
     pub(super) unlock_input: String,
+    pub(super) recovery_unlock: bool,
     pub(super) status: Option<String>,
     pub(super) error: Option<String>,
     pub(super) devices: Arc<Vec<crate::model::DeviceRecord>>,

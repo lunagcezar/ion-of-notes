@@ -1,4 +1,9 @@
 en:
+  ui_unlock_on_this_device: "Unlock on this device"
+  ui_use_recovery_key_instead: "Use recovery key instead"
+  ui_workspace_unlocked_on_this_trusted_device: "Workspace unlocked on this trusted device."
+  ui_unlock_this_workspace_on_your_trusted_device_your_recovery_key_is_only_needed_on_a_new_or_revoked_device: "Unlock this workspace on your trusted device. Your recovery key is only needed on a new or revoked device."
+  ui_use_your_saved_recovery_key_only_when_no_trusted_device_is_available: "Use your saved recovery key only when no trusted device is available."
   ui_workspace_unlocked_on_this_device: "Workspace unlocked on this device."
   ui_workspace_locked: "Workspace locked."
   ui_recovery_key_hidden: "Recovery key hidden."

@@ -693,6 +693,12 @@ capabilities) is implemented; the rest are planned.
   display), enable E2EE on an empty workspace, show lock/unlock controls with
   recovery-key unlock, and expose E2EE status plus trusted-device count and
   management link in the visual share dialog (implemented in `spec-614`).
+- FR-187: A trusted desktop E2EE device keeps workspace access across explicit
+  locks, restarts and shutdowns through a local device identity in
+  `CredentialStore` and an opaque HPKE content-key envelope sealed to that
+  device and stored with its server device record; the recovery key is the
+  secondary fallback when the device is new, revoked or missing its identity
+  (implemented in `spec-615`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

@@ -546,7 +546,9 @@ pub fn initialize_e2ee_workspace<A: RequestTransport>(
     let device = DeviceIdentity::generate(workspace_id, member_id, &device_id, "Desktop")
         .map_err(|error| error.to_string())?;
     store_device_identity(store, &device).map_err(|error| error.to_string())?;
-    let enrollment = device.enrollment(None).map_err(|error| error.to_string())?;
+    let enrollment = device
+        .enrollment_with_content_key(None, &content_key)
+        .map_err(|error| error.to_string())?;
     client
         .enroll_e2ee_device_v2(&enrollment)
         .map_err(|error| error.to_string())?;
@@ -574,11 +576,59 @@ pub fn initialize_e2ee_workspace<A: RequestTransport>(
     })
 }
 
-/// Result of unlocking an E2EE desktop workspace with its recovery key.
+/// Result of unlocking an E2EE desktop workspace.
 #[derive(Debug, Clone)]
 pub struct E2eeUnlockedWorkspace {
     pub content_key: String,
     pub device_id: Option<String>,
+}
+
+/// Unlock from the sealed content-key envelope of this trusted local device.
+/// No recovery key is involved; recovery remains the explicit fallback.
+pub fn unlock_e2ee_workspace_with_device<A: RequestTransport>(
+    client: &mut Client<A>,
+    workspace_id: &str,
+    member_id: &str,
+    store: &dyn CredentialStore,
+) -> Result<E2eeUnlockedWorkspace, String> {
+    let device_id = load_active_device_id(store, workspace_id, member_id)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| {
+            "No trusted device is available on this device. Use the recovery key.".to_string()
+        })?;
+    let identity = load_device_identity(store, workspace_id, member_id, &device_id)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| {
+            "This device identity is not available. Use the recovery key.".to_string()
+        })?;
+    let devices = client
+        .list_e2ee_devices_v2()
+        .map_err(|error| error.to_string())?;
+    let record = devices
+        .into_iter()
+        .find(|device| {
+            device.workspace_id == workspace_id
+                && device.member_id == member_id
+                && device.device_id == device_id
+        })
+        .ok_or_else(|| {
+            "This device is not enrolled for the workspace. Use the recovery key.".to_string()
+        })?;
+    if record.revoked_at.is_some() {
+        return Err("This device is no longer trusted. Use the recovery key.".to_string());
+    }
+    let envelope = record
+        .key_envelope
+        .as_ref()
+        .ok_or_else(|| "This device has no key envelope. Use the recovery key.".to_string())?;
+    let content_key = identity.open_content_key(envelope).map_err(|_| {
+        "This trusted device could not unlock the workspace. Use the recovery key.".to_string()
+    })?;
+    store_workspace_key(store, workspace_id, &content_key).map_err(|error| error.to_string())?;
+    Ok(E2eeUnlockedWorkspace {
+        content_key,
+        device_id: Some(device_id),
+    })
 }
 
 /// Decrypt the server's opaque recovery envelope with the user's recovery key

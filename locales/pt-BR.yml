@@ -1,4 +1,9 @@
 pt-BR:
+  ui_unlock_on_this_device: "Desbloquear neste dispositivo"
+  ui_use_recovery_key_instead: "Usar chave de recuperação"
+  ui_workspace_unlocked_on_this_trusted_device: "Workspace desbloqueado neste dispositivo confiável."
+  ui_unlock_this_workspace_on_your_trusted_device_your_recovery_key_is_only_needed_on_a_new_or_revoked_device: "Desbloqueie este workspace no seu dispositivo confiável. A chave de recuperação só é necessária em um dispositivo novo ou revogado."
+  ui_use_your_saved_recovery_key_only_when_no_trusted_device_is_available: "Use sua chave de recuperação salva apenas quando nenhum dispositivo confiável estiver disponível."
   ui_workspace_unlocked_on_this_device: "Workspace desbloqueado neste dispositivo."
   ui_workspace_locked: "Workspace bloqueado."
   ui_recovery_key_hidden: "Chave de recuperação ocultada."

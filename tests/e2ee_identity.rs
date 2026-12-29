@@ -55,6 +55,7 @@ fn device_identity_signs_enrollments_and_hpke_roundtrips() {
         revoked_at: None,
         revoked_by: None,
         revocation_signature: None,
+        key_envelope: None,
     };
     assert_eq!(second.approved_by.as_deref(), Some("device-1"));
     let approval = DeviceEnrollmentInput {
@@ -65,6 +66,7 @@ fn device_identity_signs_enrollments_and_hpke_roundtrips() {
         self_signature: second.self_signature.clone(),
         approved_by: second.approved_by.clone(),
         approval_signature: second.approval_signature.clone(),
+        key_envelope: second.key_envelope.clone(),
     };
     ion_of_notes::model::verify_device_approval(&approval, "workspace-e2ee", "m-alice", &approver)
         .expect("approval verifies");
@@ -311,4 +313,184 @@ fn server_recovery_endpoint_stores_only_an_opaque_envelope() {
     let missing = server.handle(&v2_request(Method::Get, "/api/v2/e2ee/recovery", None));
     assert_eq!(missing.status, 404);
     let _ = EncryptedEnvelope::encrypt("unused", b"x", b"y");
+}
+
+#[test]
+fn trusted_device_envelope_unlocks_across_lock_and_restart() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::client::Client;
+    use ion_of_notes::e2ee::{
+        initialize_e2ee_workspace, load_workspace_key, lock_e2ee_workspace,
+        unlock_e2ee_workspace_with_device,
+    };
+    use ion_of_notes::model::WorkspaceContentMode;
+
+    let mut workspace = Workspace::default();
+    workspace.name = "Restartable E2EE".into();
+    workspace.settings.id = "ws-device-restart".into();
+    let store = MemoryCredentialStore::default();
+    let mut client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(workspace))));
+    let setup = initialize_e2ee_workspace(&mut client, "ws-device-restart", "m-owner", &store)
+        .expect("initialize E2EE workspace");
+    let (workspace_state, collab_state) = {
+        let DesktopApi::Local(server) = client.api_mut() else {
+            panic!("local desktop client");
+        };
+        assert_eq!(
+            server.workspace.settings.content_mode,
+            WorkspaceContentMode::E2ee
+        );
+        let device = server
+            .collab
+            .e2ee_devices
+            .iter()
+            .find(|device| device.device_id == setup.device_id)
+            .expect("enrolled desktop device");
+        assert!(
+            device.key_envelope.is_some(),
+            "trusted device must carry a sealed content-key envelope"
+        );
+        let serialized = serde_json::to_string(device).unwrap();
+        assert!(!serialized.contains(&setup.content_key));
+        assert!(!serialized.contains(&setup.recovery_key));
+        (server.workspace.clone(), server.collab.clone())
+    };
+
+    lock_e2ee_workspace(&store, "ws-device-restart").unwrap();
+    assert!(
+        load_workspace_key(&store, "ws-device-restart")
+            .unwrap()
+            .is_none()
+    );
+    drop(client);
+
+    let mut restarted = WorkspaceServer::new(workspace_state);
+    restarted.collab = collab_state;
+    let mut client = Client::new(DesktopApi::Local(Box::new(restarted)));
+    let unlocked =
+        unlock_e2ee_workspace_with_device(&mut client, "ws-device-restart", "m-owner", &store)
+            .expect("trusted device unlocks without recovery key");
+    assert_eq!(unlocked.content_key, setup.content_key);
+    assert_eq!(
+        unlocked.device_id.as_deref(),
+        Some(setup.device_id.as_str())
+    );
+    assert_eq!(
+        load_workspace_key(&store, "ws-device-restart")
+            .unwrap()
+            .as_deref(),
+        Some(setup.content_key.as_str())
+    );
+
+    lock_e2ee_workspace(&store, "ws-device-restart").unwrap();
+    {
+        let DesktopApi::Local(server) = client.api_mut() else {
+            panic!("local desktop client");
+        };
+        let device = server
+            .collab
+            .e2ee_devices
+            .iter_mut()
+            .find(|device| device.device_id == setup.device_id)
+            .unwrap();
+        let envelope = device.key_envelope.as_mut().unwrap();
+        let mut bytes = BASE64.decode(&envelope.ciphertext).unwrap();
+        bytes[0] ^= 0x40;
+        envelope.ciphertext = BASE64.encode(bytes);
+    }
+    assert!(
+        unlock_e2ee_workspace_with_device(&mut client, "ws-device-restart", "m-owner", &store)
+            .is_err(),
+        "tampered device envelope must fail closed"
+    );
+
+    {
+        let DesktopApi::Local(server) = client.api_mut() else {
+            panic!("local desktop client");
+        };
+        let device = server
+            .collab
+            .e2ee_devices
+            .iter_mut()
+            .find(|device| device.device_id == setup.device_id)
+            .unwrap();
+        device.revoked_at = Some("2026-12-29T00:00:00Z".into());
+    }
+    assert!(
+        unlock_e2ee_workspace_with_device(&mut client, "ws-device-restart", "m-owner", &store)
+            .is_err(),
+        "revoked device must not unwrap the workspace key"
+    );
+    let recovered = ion_of_notes::e2ee::unlock_e2ee_workspace(
+        &mut client,
+        "ws-device-restart",
+        "m-owner",
+        &setup.recovery_key,
+        &store,
+    )
+    .expect("recovery key remains the fallback");
+    assert_eq!(recovered.content_key, setup.content_key);
+}
+
+#[test]
+fn device_content_key_envelope_is_bound_to_the_device() {
+    let content_key = ion_of_notes::model::generate_content_key().unwrap();
+    let alice = DeviceIdentity::generate("ws-device-key", "m-alice", "device-a", "Laptop").unwrap();
+    let bob = DeviceIdentity::generate("ws-device-key", "m-alice", "device-b", "Phone").unwrap();
+    let sealed = alice.seal_content_key(&content_key).unwrap();
+    let serialized = serde_json::to_string(&sealed).unwrap();
+    assert!(!serialized.contains(&content_key));
+    assert_eq!(alice.open_content_key(&sealed).unwrap(), content_key);
+    assert!(bob.open_content_key(&sealed).is_err());
+}
+
+#[test]
+fn server_validates_and_stores_a_device_key_envelope() {
+    use ion_of_notes::model::{HpkeEnvelope, generate_content_key};
+
+    let mut workspace = Workspace::default();
+    workspace.name = "Device envelope".into();
+    workspace.settings.id = "ws-device-envelope".into();
+    let mut server = WorkspaceServer::new(workspace);
+    let identity =
+        DeviceIdentity::generate("ws-device-envelope", "m-owner", "device-1", "Laptop").unwrap();
+    let content_key = generate_content_key().unwrap();
+    let mut enrollment = identity.enrollment(None).unwrap();
+    enrollment.key_envelope = Some(identity.seal_content_key(&content_key).unwrap());
+    let response = server.handle(&v2_request(
+        Method::Post,
+        "/api/v2/e2ee/devices",
+        Some(serde_json::to_string(&enrollment).unwrap()),
+    ));
+    assert_eq!(response.status, 201, "{}", response.body);
+    let stored: DeviceRecord = data(&response);
+    assert_eq!(stored.key_envelope, enrollment.key_envelope);
+    assert!(!response.body.contains(&content_key));
+
+    let mut second_workspace = Workspace::default();
+    second_workspace.name = "Invalid envelope".into();
+    second_workspace.settings.id = "ws-device-envelope-invalid".into();
+    let mut second_server = WorkspaceServer::new(second_workspace);
+    let identity = DeviceIdentity::generate(
+        "ws-device-envelope-invalid",
+        "m-owner",
+        "device-1",
+        "Laptop",
+    )
+    .unwrap();
+    let mut invalid = identity.enrollment(None).unwrap();
+    invalid.key_envelope = Some(HpkeEnvelope {
+        version: 9,
+        kem: "bad".into(),
+        kdf: "bad".into(),
+        aead: "bad".into(),
+        encapsulated_key: "bad".into(),
+        ciphertext: "bad".into(),
+    });
+    let rejected = second_server.handle(&v2_request(
+        Method::Post,
+        "/api/v2/e2ee/devices",
+        Some(serde_json::to_string(&invalid).unwrap()),
+    ));
+    assert_eq!(rejected.status, 400, "{}", rejected.body);
 }

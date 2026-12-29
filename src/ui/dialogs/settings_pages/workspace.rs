@@ -1001,6 +1001,43 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
                             commands.push(Command::LockE2ee);
                         }
                     });
+                } else if view.e2ee.device_id.is_some() && !view.e2ee.recovery_unlock {
+                    setting_row(ui, row.title, row.description, palette, |ui| {
+                        if crate::ui::widgets::action_button(
+                            ui,
+                            &crate::i18n::ui_text("Unlock on this device"),
+                            crate::ui::widgets::ButtonStyle::Primary,
+                            None,
+                            palette,
+                        )
+                        .clicked()
+                        {
+                            commands.push(Command::UnlockE2eeWithDevice);
+                        }
+                    });
+                    ui.label(
+                        egui::RichText::new(crate::i18n::ui_text(
+                            "Unlock this workspace on your trusted device. Your recovery key is only needed on a new or revoked device.",
+                        ))
+                        .size(crate::ui::constants::FONT_CAPTION)
+                        .color(palette.muted),
+                    );
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(crate::i18n::ui_text(
+                                    "Use recovery key instead",
+                                ))
+                                .size(crate::ui::constants::FONT_CAPTION)
+                                .color(palette.accent),
+                            )
+                            .frame(false),
+                        )
+                        .clicked()
+                    {
+                        commands.push(Command::UseE2eeRecoveryKey);
+                    }
+                    ui.add_space(crate::ui::constants::SPACE_10);
                 } else {
                     ui.label(
                         egui::RichText::new(crate::i18n::ui_text(row.title))
@@ -1099,7 +1136,7 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
                     setting_row(ui, row.title, row.description, palette, |ui| {
                         ui.label(
                             egui::RichText::new(crate::i18n::ui_text(
-                                "Use your saved recovery key to unlock after locking this device.",
+                                "Use your saved recovery key only when no trusted device is available.",
                             ))
                             .size(crate::ui::constants::FONT_CAPTION)
                             .color(palette.muted),
