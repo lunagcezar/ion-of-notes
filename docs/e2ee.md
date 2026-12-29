@@ -208,3 +208,5 @@ Explicit recovery detaches a missing or revoked active device. Recovery restores
 Setup stages the identity, content and recovery material in a private CredentialStore entry before publication. If interrupted, reopen Encryption on the same profile and retry Enable E2EE. Setup reconciles the original device and envelope before clearing the pending entry. Never discard a pending profile during recovery.
 
 The initiator tracks pending challenge IDs locally. Replacement and successful refresh reconcile removed challenges. Revocation retires pending challenges involving that device. Failed cleanup is retried at refresh.
+
+While Encryption or Share is visible the desktop refreshes devices and pending challenges every two seconds. The count is scoped to active trusted devices of the current workspace member.

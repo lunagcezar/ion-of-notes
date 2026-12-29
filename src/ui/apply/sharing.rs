@@ -17,7 +17,9 @@ impl IonOfNotesApp {
                 self.sharing.open = true;
                 self.sharing.invite_error = None;
                 self.sharing.invite_status = None;
-                if !self.workspace_is_encrypted() {
+                if self.workspace_is_encrypted() {
+                    self.refresh_e2ee_devices();
+                } else {
                     self.refresh_share();
                 }
             }

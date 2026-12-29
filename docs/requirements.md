@@ -1257,3 +1257,5 @@ versions from the same read transaction.
 - Spec 627 (R18-14). Publish verified media before database restore with a resumable marker.
 
 - Spec 630 (R18-07). Disable conventional sharing in encrypted desktop workspaces until group changes are integrated.
+
+- Spec 631 (R18-11, R18-15). Refresh visible device state and count only trusted devices for this member.

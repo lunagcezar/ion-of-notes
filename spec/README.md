@@ -740,6 +740,7 @@ Where the code goes and why.
 | [626](spec-626-restore-smoke.md) | Initialize disposable Restic repositories and prepare container lock volumes | targeted tests passed |
 | [627](spec-627-recoverable-pg-restore.md) | Publish verified media before database restore with a resumable marker | targeted tests passed |
 | [630](spec-630-encrypted-share-boundary.md) | Encrypted sharing boundary | targeted tests passed |
+| [631](spec-631-device-refresh.md) | Refresh visible device state and count only trusted devices for this member | targeted tests passed |
 
 ## 5. Rules
 

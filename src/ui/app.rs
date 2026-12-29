@@ -1343,7 +1343,21 @@ impl eframe::App for IonOfNotesApp {
         self.poll_account(&ctx);
         self.poll_import(&ctx);
         self.poll_cover(&ctx);
-        self.poll_remote(ctx.input(|i| i.time));
+        let now = ctx.input(|i| i.time);
+        self.poll_remote(now);
+        if self.workspace_is_encrypted()
+            && self.session.available().is_some()
+            && (self.sharing.open || (self.settings.open && self.settings.page == "Encryption"))
+        {
+            if now >= self.e2ee.next_refresh {
+                self.e2ee.next_refresh = now + 2.;
+                self.refresh_e2ee_devices();
+                self.refresh_e2ee_verifications();
+            }
+            ctx.request_repaint_after(std::time::Duration::from_secs(2));
+        } else {
+            self.e2ee.next_refresh = 0.;
+        }
         self.sync_crdt();
         if self.remote.is_remote() {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));

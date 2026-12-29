@@ -205,7 +205,18 @@ impl IonOfNotesApp {
                 e2ee_mode: self.workspace.settings.content_mode
                     == crate::model::WorkspaceContentMode::E2ee,
                 e2ee_unlocked: self.e2ee.unlocked(),
-                e2ee_device_count: self.e2ee.devices.len(),
+                e2ee_device_count: {
+                    let member = self.current_member_id();
+                    self.e2ee
+                        .devices
+                        .iter()
+                        .filter(|d| {
+                            d.is_trusted()
+                                && d.member_id == member
+                                && d.workspace_id == self.workspace.settings.id
+                        })
+                        .count()
+                },
             },
             e2ee: super::view::E2eeView {
                 mode: self.workspace.settings.content_mode,

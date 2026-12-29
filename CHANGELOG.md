@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 631. Refresh visible device state and count only trusted devices for this member.
 - Spec 630. Disable conventional sharing in encrypted desktop workspaces until group changes are integrated.
 - Spec 627. Publish verified media before database restore with a resumable marker.
 - Spec 626. Initialize disposable Restic repositories and prepare container lock volumes.

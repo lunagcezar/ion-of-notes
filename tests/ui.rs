@@ -6943,3 +6943,29 @@ fn revoked_recovery_view() {
         None
     );
 }
+
+#[test]
+fn e2ee_sharing_counts_only_verified_devices() {
+    use ion_of_notes::{app::DesktopApi, client::Client};
+    let f = e2ee_ui_fixture("verified-count");
+    let mut w = Workspace::seed("Encrypted sharing");
+    w.settings = f.workspace.settings;
+    w.settings.landing_page = Some("p-home".into());
+    let mut server = WorkspaceServer::new(w.clone());
+    server.collab = f.collab;
+    let (_, mut render, app) = desktop_test_frame(
+        w,
+        egui::vec2(1320.0, 930.0),
+        None,
+        Client::new(DesktopApi::Local(Box::new(server))),
+        true,
+    );
+    app.borrow_mut().set_e2ee_credential_store(f.first_store);
+    render(vec![]);
+    let frame = render(vec![]);
+    click_preview(
+        &mut render,
+        preview_text(&frame, &ion_of_notes::i18n::t("share")),
+    );
+    preview_text(&render(vec![]), "Trusted devices: 1");
+}
