@@ -141,12 +141,24 @@ pub struct MlsTransition {
     pub changes: Vec<MlsChange>,
 }
 
+/// Confirmed result of one applied page save mutation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MlsSaveReceipt {
+    pub request_id: uuid::Uuid,
+    pub signature: String,
+    pub expected_revision: u64,
+    pub epoch: u64,
+    pub revision: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MlsGroupState {
     pub epoch: u64,
     pub grants: BTreeMap<String, Access>,
     pub devices: BTreeSet<String>,
     pub transitions: Vec<MlsTransition>,
+    #[serde(default)]
+    pub save_receipts: Vec<MlsSaveReceipt>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

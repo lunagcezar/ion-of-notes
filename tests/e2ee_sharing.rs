@@ -699,6 +699,20 @@ fn managed_mls_page_grants_rotates_and_rejects_a_stale_writer() {
         },
     );
     assert_eq!(submit(&mut server, &reader, &edit).status, 200);
+    let replay = submit(&mut server, &reader, &edit);
+    assert_eq!(
+        replay.status, 200,
+        "an already applied save must replay its confirmation: {}",
+        replay.body
+    );
+    let replayed: MlsMutationResult = data(&replay);
+    assert_eq!(replayed.page.unwrap().page.revision, 4);
+    let persisted_after_replay = SqliteStore::open(&database)
+        .unwrap()
+        .load_collab()
+        .unwrap()
+        .unwrap();
+    assert_eq!(persisted_after_replay.e2ee_pages[PAGE].revision, 4);
 
     let backup_device =
         DeviceIdentity::generate(WORKSPACE, "m-editor", "bob-backup", "Backup").unwrap();
@@ -993,6 +1007,115 @@ fn mls_client_recovers_after_restart_and_rotates_shared_content() {
     after_readmit.title = "Edited after readmission".into();
     let saved = reader.save(&after_readmit, 6, 4).unwrap();
     assert_eq!(saved.page.revision, 7);
+}
+
+#[test]
+fn mls_save_reconciles_lost_confirmation_with_the_same_request() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+    use ion_of_notes::e2ee::sharing::{MlsAction, MlsRequest, PermissionChange, SharingSession};
+    use ion_of_notes::e2ee::{
+        initialize_e2ee_workspace, load_active_device_identity, load_mls_device,
+    };
+    use ion_of_notes::server::ApiResponse;
+
+    struct DropFirstSave {
+        server: WorkspaceServer,
+        dropped: bool,
+    }
+
+    impl RequestTransport for DropFirstSave {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let response = self.server.handle(request);
+            if response.status == 200
+                && !self.dropped
+                && request.path == "/api/v2/e2ee/mls/mutations"
+                && request
+                    .body
+                    .as_deref()
+                    .and_then(|body| serde_json::from_str::<MlsRequest>(body).ok())
+                    .is_some_and(|request| matches!(request.action, MlsAction::Save { .. }))
+            {
+                self.dropped = true;
+                return ApiResponse {
+                    status: 503,
+                    body: "save acknowledgement lost".into(),
+                    request_id: None,
+                };
+            }
+            response
+        }
+    }
+
+    const WORKSPACE: &str = "ws-sharing";
+    let mut server = sharing_server();
+    let owner = login(&mut server, "owner@workspace.local");
+    let editor = login(&mut server, "editor@workspace.local");
+    let owner_store = MemoryCredentialStore::default();
+    let editor_store = MemoryCredentialStore::default();
+    let mut client = Client::with_token(server, owner.clone());
+    let setup = initialize_e2ee_workspace(&mut client, WORKSPACE, "m-owner", &owner_store).unwrap();
+    let page = Workspace::seed("Save replay")
+        .page("p-home")
+        .unwrap()
+        .clone();
+    let key = derive_page_key(&setup.content_key, WORKSPACE, &page.id).unwrap();
+    client
+        .put_e2ee_page_v2(
+            &page.id,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &key, WORKSPACE).unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+        .enable()
+        .unwrap();
+    let mut client = Client::with_token(client.into_inner(), editor.clone());
+    SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
+        .enable()
+        .unwrap();
+    let mut client = Client::with_token(client.into_inner(), owner.clone());
+    SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+        .set_permission(
+            &page,
+            1,
+            PermissionChange::Set {
+                member_id: "m-editor".into(),
+                access: Access::Edit,
+            },
+        )
+        .unwrap();
+
+    let wrapped = DropFirstSave {
+        server: client.into_inner(),
+        dropped: false,
+    };
+    let mut client = Client::with_token(wrapped, editor.clone());
+    let mut reader = SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor");
+    let received = reader.refresh().unwrap();
+    let mut edited = received.pages[0].page.clone();
+    edited.title = "Saved despite lost acknowledgement".into();
+    assert!(reader.save(&edited, 2, 1).is_err());
+    let recovered = reader
+        .save(&edited, 2, 1)
+        .expect("retry replays the same signed request");
+    assert_eq!(recovered.page.revision, 3);
+    assert_eq!(recovered.group.save_receipts.len(), 1);
+    assert_eq!(recovered.group.save_receipts[0].expected_revision, 2);
+
+    let identity = load_active_device_identity(&editor_store, WORKSPACE, "m-editor")
+        .unwrap()
+        .unwrap();
+    let device = load_mls_device(&editor_store, identity).unwrap();
+    assert_eq!(
+        device.open_group_page(&recovered.page).unwrap().title,
+        "Saved despite lost acknowledgement"
+    );
+    let mut client = Client::with_token(client.into_inner(), owner);
+    let pages = client.list_mls_pages_v2().unwrap();
+    assert_eq!(pages[0].page.revision, 3);
 }
 
 #[test]

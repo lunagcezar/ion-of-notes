@@ -552,7 +552,7 @@ Managed page groups add `CollabState.mls_pages` and `mls_packages`.
 Each group keeps its epoch, explicit grants, admitted device IDs and the
 ordered commits and Welcomes required for delivery. Owner-side revisions
 and transition receipts are committed with the ciphertext page in
-`CollabState.e2ee_pages`. The catalog compartments include both MLS maps.
+`CollabState.e2ee_pages`. The catalog compartments include both MLS maps. `MlsGroupState` also keeps bounded `save_receipts` (request id, signature, expected revision, epoch, confirmed revision) so repeated signed saves return their confirmation (spec 647).
 
 `WorkspaceSettings.content_mode` is `conventional` by default or `e2ee` when
 the workspace uses client-encrypted content. `CollabState.e2ee_pages` maps a

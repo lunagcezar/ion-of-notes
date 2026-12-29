@@ -1312,3 +1312,6 @@ versions from the same read transaction.
 
 
 - Spec 646 (R19-03). Isolate MLS page refresh failures per page while preserving valid pages and persisting successful device progress.
+
+
+- Spec 647 (R19-04). Repeated MLS save requests with the same signed identity return the confirmed result, while genuine stale revisions remain conflicts; desktop saves reconcile lost acknowledgements.

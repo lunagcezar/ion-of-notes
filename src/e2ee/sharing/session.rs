@@ -48,6 +48,12 @@ struct PendingTransition {
     checkpoint: HpkeEnvelope,
 }
 
+#[derive(Serialize, Deserialize)]
+struct PendingSave {
+    request: MlsRequest,
+    checkpoint: HpkeEnvelope,
+}
+
 /// One desktop account and device's access to the signed MLS transport.
 pub struct SharingSession<'a, A> {
     client: &'a mut Client<A>,
@@ -183,6 +189,17 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
     }
 
     pub fn save(&mut self, page: &Page, revision: u64, epoch: u64) -> SessionResult<MlsSharedPage> {
+        let identity = self.identity()?;
+        let pending_key = self.pending_save_key(&identity, &page.id);
+        if let Some(value) = self.store.get_private_blob(&pending_key)? {
+            let pending: PendingSave = serde_json::from_str(&value)?;
+            if pending_save_matches(&pending.request, &page.id, revision, epoch) {
+                return self
+                    .finish_pending_save(identity, &page.id, pending)
+                    .map(|(_, shared)| shared);
+            }
+            return Err("another MLS page save is awaiting confirmation".into());
+        }
         let device = self.load_device()?;
         if device.page_epoch(&page.id)? != epoch {
             return Err("MLS group changed while editing".into());
@@ -197,9 +214,53 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
                 blob,
             },
         )?;
-        self.client
-            .mutate_mls_v2(&request)?
-            .ok_or_else(|| "MLS page acknowledgement is missing".into())
+        let pending = PendingSave {
+            request,
+            checkpoint: device.seal_checkpoint()?,
+        };
+        self.store
+            .set_private_blob(&pending_key, &serde_json::to_string(&pending)?)?;
+        self.finish_pending_save(identity, &page.id, pending)
+            .map(|(_, shared)| shared)
+    }
+
+    fn finish_pending_save(
+        &mut self,
+        identity: DeviceIdentity,
+        page_id: &str,
+        pending: PendingSave,
+    ) -> SessionResult<(MlsDevice, MlsSharedPage)> {
+        let key = self.pending_save_key(&identity, page_id);
+        let accepted = match self.client.mutate_mls_v2(&pending.request) {
+            Ok(page) => page,
+            Err(error) if rejected(&error) => {
+                let accepted = self
+                    .client
+                    .list_mls_pages_v2()?
+                    .into_iter()
+                    .find(|shared| accepted_save(shared, &pending.request));
+                if accepted.is_none() {
+                    self.store.delete_private_blob(&key)?;
+                    return Err(error.into());
+                }
+                accepted
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let shared = accepted
+            .filter(|shared| accepted_save(shared, &pending.request))
+            .ok_or("MLS save acknowledgement is missing")?;
+        let device = MlsDevice::open_checkpoint(identity, &pending.checkpoint)?;
+        store_mls_device(self.store, &device)?;
+        self.store.delete_private_blob(&key)?;
+        Ok((device, shared))
+    }
+
+    fn pending_save_key(&self, identity: &DeviceIdentity, page_id: &str) -> String {
+        format!(
+            "ion-mls-pending-save-v1:{}:{}:{}:{}",
+            self.workspace, self.member, identity.device_id, page_id
+        )
     }
 
     pub fn set_permission(
@@ -440,6 +501,26 @@ fn accepted_transition(shared: &MlsSharedPage, request: &MlsRequest) -> bool {
     shared.group.transitions.iter().any(|transition| {
         transition.request_id == request.id && transition.signature == request.signature
     })
+}
+
+fn accepted_save(shared: &MlsSharedPage, request: &MlsRequest) -> bool {
+    shared
+        .group
+        .save_receipts
+        .iter()
+        .any(|receipt| receipt.request_id == request.id && receipt.signature == request.signature)
+}
+
+fn pending_save_matches(request: &MlsRequest, page_id: &str, revision: u64, epoch: u64) -> bool {
+    matches!(
+        &request.action,
+        MlsAction::Save {
+            page_id: saved_page,
+            expected_revision,
+            epoch: saved_epoch,
+            ..
+        } if saved_page == page_id && *expected_revision == revision && *saved_epoch == epoch
+    )
 }
 
 fn next_revision(revision: u64) -> SessionResult<u64> {

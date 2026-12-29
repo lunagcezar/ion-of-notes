@@ -7,8 +7,8 @@ use super::super::response::json;
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use crate::collab::{Access, CollabState};
 use crate::e2ee::sharing::{
-    MlsAction, MlsChange, MlsGroupState, MlsMutationResult, MlsPackage, MlsRequest, MlsSharedPage,
-    MlsTransition,
+    MlsAction, MlsChange, MlsGroupState, MlsMutationResult, MlsPackage, MlsRequest, MlsSaveReceipt,
+    MlsSharedPage, MlsTransition,
 };
 use crate::model::{
     DeviceRecord, EncryptedBlob, EncryptedE2eePage, WorkspaceContentMode, now_iso,
@@ -16,6 +16,7 @@ use crate::model::{
 };
 
 const MAX_TRANSITION_CHANGES: usize = 64;
+const MAX_SAVE_RECEIPTS: usize = 64;
 
 impl WorkspaceServer {
     pub(super) fn handle_mls_request(
@@ -115,6 +116,7 @@ impl WorkspaceServer {
                     grants: BTreeMap::new(),
                     devices: BTreeSet::from([request.device_id.clone()]),
                     transitions: Vec::new(),
+                    save_receipts: Vec::new(),
                 });
                 let start_epoch = group.epoch;
                 apply_changes(
@@ -150,16 +152,27 @@ impl WorkspaceServer {
                 epoch,
                 blob,
             } => {
-                let group = self
+                let mut group = self
                     .collab
                     .mls_pages
                     .get(page_id)
+                    .cloned()
                     .ok_or_else(|| HandlerError::not_found("MLS page not found"))?;
-                require_group_access(group, connection, request, page_id, Access::Edit)?;
+                require_group_access(&group, connection, request, page_id, Access::Edit)?;
+                if let Some(receipt) = group
+                    .save_receipts
+                    .iter()
+                    .find(|receipt| receipt.request_id == request.id)
+                {
+                    if receipt.signature == request.signature {
+                        return Ok(shared_page(&self.collab, page_id));
+                    }
+                    return Err(conflict("MLS mutation id was reused with another request"));
+                }
                 if *epoch != group.epoch {
                     return Err(conflict("MLS group epoch changed"));
                 }
-                validate_roster(&candidate, workspace, group)?;
+                validate_roster(&candidate, workspace, &group)?;
                 write_page(
                     &mut candidate,
                     connection,
@@ -167,6 +180,23 @@ impl WorkspaceServer {
                     *expected_revision,
                     blob,
                 )?;
+                let revision = candidate
+                    .e2ee_pages
+                    .get(page_id)
+                    .map(|page| page.revision)
+                    .unwrap_or_default();
+                group.save_receipts.push(MlsSaveReceipt {
+                    request_id: request.id,
+                    signature: request.signature.clone(),
+                    expected_revision: *expected_revision,
+                    epoch: *epoch,
+                    revision,
+                });
+                if group.save_receipts.len() > MAX_SAVE_RECEIPTS {
+                    let excess = group.save_receipts.len() - MAX_SAVE_RECEIPTS;
+                    group.save_receipts.drain(..excess);
+                }
+                candidate.mls_pages.insert(page_id.clone(), group);
                 Some(page_id)
             }
         };

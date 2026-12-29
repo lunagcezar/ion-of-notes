@@ -760,6 +760,7 @@ Where the code goes and why.
 | [0644](spec-0644-preserve-drafts-during-refresh.md) | Preserve encrypted drafts during remote refresh | implemented | Remote snapshot merged with active local draft and edit generation |
 | [0645](spec-0645-mls-readmission.md) | Re-admit removed MLS devices | implemented | Lifecycle-aware OpenMLS Welcome replacement after removal |
 | [0646](spec-0646-isolate-mls-page-failures.md) | Isolate MLS page failures during refresh | implemented | Per-page states, checkpoint rollback and valid-progress persistence |
+| [0647](spec-0647-mls-save-confirmation.md) | Reconcile repeated MLS saves | implemented | Bounded save receipts and durable client retry of the same signed mutation |
 
 ## 5. Rules
 
