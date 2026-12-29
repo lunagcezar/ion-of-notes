@@ -92,6 +92,14 @@ pub(crate) fn render_first_run_setup(
                     {
                         commands.push(Command::Server(ServerCommand::SetServerUrl(url)));
                     }
+                    ui.add_space(metrics::SPACE_6);
+                    ui.label(
+                        egui::RichText::new(i18n::ui_text(
+                            "Add comma-separated URLs for failover. The client tries them in order and remembers the last reachable node.",
+                        ))
+                        .size(metrics::FONT_CAPTION)
+                        .color(palette.muted),
+                    );
                     sign_in_status(ui, server.status.as_deref(), palette);
                     ui.add_space(metrics::SPACE_16);
                     ui.horizontal(|ui| {

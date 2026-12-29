@@ -133,6 +133,7 @@ impl AiState {
 /// Server login state.
 pub(super) struct ServerState {
     pub url: String,
+    pub active_url: Option<String>,
     pub email: String,
     pub register: bool,
     pub credentials: ServerCredentials,
@@ -466,6 +467,7 @@ impl IonOfNotesApp {
     pub fn open_server_login(&mut self, server: String) {
         self.invalidate_connection_request();
         self.server.url = server;
+        self.server.active_url = None;
         self.settings.open = true;
         self.settings.page = "Server".to_string();
         self.server.status = Some(super::server_status::ServerStatus::LoginRequired);
@@ -475,6 +477,7 @@ impl IonOfNotesApp {
     pub fn mark_server_connected(&mut self, server: String) {
         self.invalidate_connection_request();
         self.server.url = server.clone();
+        self.server.active_url = Some(server.clone());
         self.server.connected = true;
         self.server.status = Some(super::server_status::ServerStatus::Connected(server));
     }
@@ -945,6 +948,7 @@ impl IonOfNotesApp {
             video_job: None,
             server: ServerState {
                 url: "http://127.0.0.1:8787".to_string(),
+                active_url: None,
                 email: "owner@workspace.local".to_string(),
                 register: false,
                 credentials: Default::default(),

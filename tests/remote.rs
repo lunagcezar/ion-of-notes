@@ -10,7 +10,7 @@ use ion_of_notes::collab::{Access, ChangeOp, CollabState, MemberDraft, Role, Sha
 use ion_of_notes::model::{PageDraft, Workspace, now_iso};
 use ion_of_notes::remote::{
     PendingAwareness, RemoteApi, RemoteRest, RemoteSession, clear_session_at, load_session_at,
-    login, save_session_at, validate_remote_url,
+    login, login_endpoints, parse_server_endpoints, save_session_at, validate_remote_url,
 };
 use ion_of_notes::server::WorkspaceServer;
 use ion_of_notes::server::realtime::{Awareness, ServerMessage};
@@ -130,6 +130,8 @@ fn remote_session_roundtrip_and_clear() {
         base_url: "http://127.0.0.1:8787".to_string(),
         email: "owner@workspace.local".to_string(),
         token: "sess_test".to_string(),
+        failover_urls: Vec::new(),
+        last_good_url: None,
     };
     save_session_at(&path, &session).expect("save session");
     assert_eq!(
@@ -375,6 +377,8 @@ fn saved_session_is_private_on_windows() {
             base_url: "http://127.0.0.1:8787".to_string(),
             email: "owner@workspace.local".to_string(),
             token: "secret-token".to_string(),
+            failover_urls: Vec::new(),
+            last_good_url: None,
         },
     )
     .expect("save");
@@ -394,6 +398,8 @@ fn saved_session_is_private_on_unix() {
             base_url: "http://127.0.0.1:8787".to_string(),
             email: "owner@workspace.local".to_string(),
             token: "secret-token".to_string(),
+            failover_urls: Vec::new(),
+            last_good_url: None,
         },
     )
     .expect("save");
@@ -420,6 +426,202 @@ fn remote_urls_require_tls_outside_loopback() {
 }
 
 #[test]
+fn server_endpoint_lists_preserve_priority_and_validate_each_entry() {
+    let parsed = parse_server_endpoints(
+        "https://node-a.example, https://node-b.example/\nhttps://node-a.example;http://127.0.0.1:8787",
+    )
+    .expect("valid endpoint list");
+    assert_eq!(
+        parsed,
+        vec![
+            "https://node-a.example",
+            "https://node-b.example",
+            "http://127.0.0.1:8787"
+        ]
+    );
+    assert!(parse_server_endpoints("   ").is_err());
+    assert!(
+        parse_server_endpoints("https://node-a.example, http://plain.example").is_err(),
+        "plaintext non-loopback endpoints must be rejected"
+    );
+}
+
+#[test]
+fn failover_session_roundtrips_and_tries_last_good_endpoint_first() {
+    let path = common::temp_path("remote-session-failover", "json");
+    common::remove(&path);
+    let session = RemoteSession {
+        base_url: "https://node-a.example/".into(),
+        email: "owner@workspace.local".into(),
+        token: "sess_failover".into(),
+        failover_urls: vec![
+            "https://node-b.example".into(),
+            "https://node-c.example".into(),
+        ],
+        last_good_url: Some("https://node-b.example".into()),
+    };
+    assert_eq!(
+        session.attempt_order(),
+        vec![
+            "https://node-b.example",
+            "https://node-a.example",
+            "https://node-c.example"
+        ]
+    );
+    assert_eq!(
+        session.endpoints_text(),
+        "https://node-a.example, https://node-b.example, https://node-c.example"
+    );
+    save_session_at(&path, &session).expect("save failover session");
+    assert_eq!(
+        load_session_at(&path, "https://node-b.example/"),
+        Some(session.clone())
+    );
+    assert_eq!(
+        load_session_at(&path, "https://node-c.example"),
+        Some(session.clone())
+    );
+    assert_eq!(load_session_at(&path, "https://node-d.example"), None);
+    common::remove(&path);
+
+    // Older sessions without the new optional fields still load.
+    let legacy_path = common::temp_path("remote-session-legacy", "json");
+    std::fs::write(
+        &legacy_path,
+        r#"{"base_url":"https://legacy.example","email":"owner@workspace.local","token":"sess_legacy"}"#,
+    )
+    .unwrap();
+    let legacy = load_session_at(&legacy_path, "https://legacy.example").expect("legacy session");
+    assert!(legacy.failover_urls.is_empty());
+    assert_eq!(legacy.last_good_url, None);
+    assert_eq!(legacy.attempt_order(), vec!["https://legacy.example"]);
+    common::remove(&legacy_path);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn login_endpoints_fails_over_from_an_unreachable_node() {
+    let workspace = Workspace::seed("failover-login");
+    let collab = CollabState::new();
+    let owner = collab
+        .members
+        .iter()
+        .find(|member| member.role == Role::Owner)
+        .expect("owner");
+    let auth = MemoryAuthStore::default();
+    auth.upsert_account(&Account {
+        id: "account-owner".to_string(),
+        member_id: owner.id.clone(),
+        email: owner.email.clone(),
+        password_hash: hash_password("secret").expect("hash"),
+        created_at: now_iso(),
+    })
+    .expect("account");
+    let server =
+        WorkspaceServer::with_stores_and_auth(workspace, collab, NoStore, NoCollabStore, auth);
+    let (base, handle) = start_server(server).await;
+    let dead = "http://127.0.0.1:1".to_string();
+    let (session, active) = login_endpoints(
+        &[dead.clone(), base.clone()],
+        "owner@workspace.local",
+        "secret",
+    )
+    .expect("login uses second endpoint");
+    assert!(session.token.starts_with("sess_"));
+    assert_eq!(active, base);
+    let only_dead = login_endpoints(&[dead], "owner@workspace.local", "secret");
+    assert!(only_dead.is_err());
+    handle.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runtime_rest_and_media_transport_fail_over_to_a_live_node() {
+    const VIDEO: &[u8] = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
+    let workspace_a = Workspace::seed("failover-runtime-a");
+    let mut server_b = WorkspaceServer::new(workspace_a.clone());
+    let upload_dir = common::temp_dir("failover-media");
+    server_b.use_uploads_dir(upload_dir.clone());
+    let (base_a, handle_a) = start_server(WorkspaceServer::new(workspace_a.clone())).await;
+    let (base_b, handle_b) = start_server(server_b).await;
+
+    let dead = "http://127.0.0.1:1".to_string();
+    let rest = RemoteRest::connect_endpoints(&[dead, base_b.clone()], "owner-token");
+    let mut client = Client::with_token(rest.clone(), "owner-token");
+    assert_eq!(
+        client.workspace_v2().expect("workspace via failover").name,
+        "failover-runtime-a"
+    );
+    assert_eq!(rest.base_url(), base_b);
+
+    // Start active on A, then abort A and require the next request to switch.
+    let rest = RemoteRest::connect_endpoints(&[base_a.clone(), base_b.clone()], "owner-token");
+    let mut client = Client::with_token(rest.clone(), "owner-token");
+    client.workspace_v2().expect("workspace on A");
+    assert_eq!(rest.base_url(), base_a);
+    handle_a.abort();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let workspace = client.workspace_v2().expect("failover after A stopped");
+    assert_eq!(workspace.name, "failover-runtime-a");
+    assert_eq!(rest.base_url(), base_b);
+
+    // A node answering 503 for the workspace route also fails over.
+    let unavailable =
+        axum::Router::new().fallback(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE });
+    let (base_unavailable, handle_unavailable) = start_router(unavailable).await;
+    let rest =
+        RemoteRest::connect_endpoints(&[base_unavailable.clone(), base_b.clone()], "owner-token");
+    let mut client = Client::with_token(rest.clone(), "owner-token");
+    assert_eq!(
+        client.workspace_v2().expect("503 failover").name,
+        "failover-runtime-a"
+    );
+    assert_eq!(rest.base_url(), base_b);
+
+    let expected_b = base_b.clone();
+    let media = tokio::task::spawn_blocking(move || {
+        let mut uploader =
+            Client::with_token(RemoteRest::connect(&base_b, "owner-token"), "owner-token");
+        let upload = uploader.upload_video_v2(VIDEO, Some("p-home")).unwrap();
+        let rest = RemoteRest::connect_endpoints(&[base_unavailable, base_b], "owner-token");
+        let bytes = Client::with_token(rest.clone(), "owner-token")
+            .download_video(&upload.id)
+            .expect("media failover");
+        assert_eq!(bytes, VIDEO);
+        rest.base_url()
+    })
+    .await
+    .expect("media task");
+    assert_eq!(media, expected_b);
+    handle_unavailable.abort();
+    handle_b.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn websocket_uses_the_shared_failover_endpoint_pool() {
+    let workspace = Workspace::seed("failover-websocket");
+    let (base_b, handle_b) = start_server(WorkspaceServer::new(workspace)).await;
+    let dead = "http://127.0.0.1:1".to_string();
+    let remote = RemoteApi::connect_endpoints(&[dead, base_b.clone()], "owner-token")
+        .expect("multi-endpoint websocket connect");
+    let client = Client::with_token(DesktopApi::Remote(remote.clone()), "owner-token");
+    let mut realtime = client.subscribe_realtime().expect("realtime");
+    let ready = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Ok(ServerMessage::Ready { .. }) = realtime.recv().await {
+                break true;
+            }
+        }
+    })
+    .await
+    .unwrap_or(false);
+    assert!(
+        ready,
+        "websocket did not become ready through the failover pool"
+    );
+    assert_eq!(remote.base_url(), base_b);
+    handle_b.abort();
+}
+
+#[test]
 fn checked_session_restore_distinguishes_absence_from_corruption() {
     use ion_of_notes::remote::read_session_at;
 
@@ -438,8 +640,81 @@ fn remembered_session_debug_redacts_the_credential() {
         base_url: "http://127.0.0.1:8787".into(),
         email: "person@example.com".into(),
         token: "test-value-that-must-not-appear-in-debug".into(),
+        failover_urls: Vec::new(),
+        last_good_url: None,
     };
     assert!(!format!("{session:?}").contains(&session.token));
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_server_settings_show_failover_guidance_and_active_node() {
+    fn visible(output: &egui::FullOutput, label: &str) -> bool {
+        fn shows(shape: &egui::Shape, label: &str) -> bool {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().any(|shape| shows(shape, label)),
+                egui::Shape::Text(text) => text.galley.text() == label,
+                _ => false,
+            }
+        }
+        output.shapes.iter().any(|shape| shows(&shape.shape, label))
+    }
+
+    let workspace = Workspace::seed("failover-settings");
+    let (base, server) = start_server(WorkspaceServer::new(workspace.clone())).await;
+    let dead = "http://127.0.0.1:1".to_string();
+    let endpoints = format!("{dead}, {base}");
+    let expected_active = format!("{}: {base}", ion_of_notes::i18n::ui_text("Active node"));
+    let expected_status =
+        ion_of_notes::i18n::t_arg("server_status_connected_failover", "endpoint", &base)
+            .replace("%{count}", "2");
+    let result = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+            workspace.clone(),
+        ))));
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            client,
+            workspace,
+        );
+        desktop.open_server_login(endpoints.clone());
+        desktop.connect_server_with_token(endpoints, "owner-token".into());
+        let deadline = std::time::Instant::now() + Duration::from_secs(4);
+        while std::time::Instant::now() < deadline {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1120.0, 900.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| eframe::App::ui(&mut desktop, ui, &mut frame),
+            );
+            output.textures_delta.clear();
+            if visible(&output, &expected_active)
+                && visible(&output, "Failover ready: multiple endpoints configured.")
+                && visible(
+                    &output,
+                    "Add comma-separated URLs for failover. The client tries them in order and remembers the last reachable node.",
+                )
+            {
+                return visible(&output, &expected_status);
+            }
+            std::thread::yield_now();
+        }
+        false
+    })
+    .await;
+    server.abort();
+    assert!(
+        result.unwrap_or(false),
+        "server settings did not show active node, failover guidance and status"
+    );
 }
 
 #[cfg(feature = "desktop")]

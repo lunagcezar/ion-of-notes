@@ -904,7 +904,9 @@ printf '%s\n' "$@" >> "$FAKE_RESTIC_LOG"
     fs::write(&password, b"admin-password").unwrap();
     make_private(&password);
     let output = Command::new("bash")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/bash/backup-restic-maintenance.sh"))
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/bash/backup-restic-maintenance.sh"),
+        )
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env(
             "PATH",
@@ -945,7 +947,9 @@ printf '%s\n' "$@" >> "$FAKE_RESTIC_LOG"
 
     fs::remove_file(root.join("restic.log")).unwrap();
     let invalid = Command::new("bash")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/bash/backup-restic-maintenance.sh"))
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/bash/backup-restic-maintenance.sh"),
+        )
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env(
             "PATH",
@@ -968,9 +972,10 @@ printf '%s\n' "$@" >> "$FAKE_RESTIC_LOG"
     assert!(!invalid.status.success());
     assert!(!root.join("restic.log").exists());
 
-    let backup_script =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/bash/backup-restic.sh"))
-            .unwrap();
+    let backup_script = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/bash/backup-restic.sh"),
+    )
+    .unwrap();
     for required in [
         "ION_OF_NOTES_BACKUP_TAG",
         "--tag \"$TAG\"",

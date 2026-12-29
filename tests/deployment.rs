@@ -79,7 +79,9 @@ fn docker_recovery_rehearses_complete_bundles_before_release() {
     let ci = read(".github/workflows/ci.yml");
     assert!(ci.contains("schedule:"));
     assert!(ci.contains("bash scripts/bash/smoke-backup-restore.sh"));
-    assert!(read(".github/workflows/release.yml").contains("bash scripts/bash/smoke-backup-restore.sh"));
+    assert!(
+        read(".github/workflows/release.yml").contains("bash scripts/bash/smoke-backup-restore.sh")
+    );
 }
 
 #[test]

@@ -195,7 +195,15 @@ pub(in crate::ui::dialogs) fn render_preferences(
                 }
             }
             "mobile" | "text_direction" => {
-                let browser = url::Url::parse(&server.url)
+                let primary = server.active_url.as_deref().unwrap_or_else(|| {
+                    server
+                        .url
+                        .split([',', ';', '\n', '\r'])
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                });
+                let browser = url::Url::parse(primary)
                     .ok()
                     .filter(|url| matches!(url.scheme(), "https" | "http"))
                     .and_then(|url| url.join("/account").ok());

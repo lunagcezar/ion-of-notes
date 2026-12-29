@@ -52,6 +52,81 @@ Each node must have its own writable `ION_OF_NOTES_DATA_DIR` for local staging
 and remembered-session files. `ION_OF_NOTES_SHARED_CONTENT_DIR` points at a
 directory mounted from shared storage visible to every node.
 
+## 1.1 Client failover behavior and Android node topology
+
+The native client accepts multiple endpoints in Settings → Server / the
+onboarding Server URL field (comma, semicolon or newline separated). Order is
+priority order; duplicates are removed and every endpoint must satisfy the
+HTTPS/WSS rule (plaintext only on loopback). The field keeps the configured
+list, remembers the last reachable node, and shows the **Active node** plus
+**Failover ready** and a failover-connected status when the active node is not
+the first configured primary.
+
+Connection and restore behavior:
+
+1. Login and remembered-session restore try the last known-good endpoint first,
+   then the configured order, and stop at the first healthy node. Login errors
+   list the attempted endpoints. Older single-URL `remote-session.json` files
+   remain readable; new optional fields `failover_urls` and `last_good_url`
+   store the list and the selected node without moving the credential-store key
+   (`base_url|email`).
+2. A live session fails over automatically on a transport error (connection
+   refused, timeout, DNS failure) or a 502/503/504 response: REST, CRDT, media
+   download and WebSocket reconnect share one endpoint pool, so a node that
+   returns after a restart becomes reachable again without re-login. HTTP 4xx
+   responses (authentication/validation errors) do not fail over.
+3. The WebSocket reconnect loop uses the same pool and resumes from the last
+   cursor (`?since=`). Cluster event history replays changes that happened on
+   the other node; a full resync still occurs when the server reports a history
+   gap.
+4. Account mutations and the browser-settings link target the active endpoint.
+   When node A goes offline, node B keeps serving the shared workspace and the
+   client switches to it; when A returns, the client stays on the last-good
+   node until the user reorders endpoints or reconnects, avoiding flapping.
+5. Nodes are stateless application processes over shared PostgreSQL, Redis and
+   content storage. Shared content must be in the PostgreSQL
+   `cluster_content_objects` table (omit `ION_OF_NOTES_SHARED_CONTENT_DIR`) or
+   on a filesystem mounted by every node.
+
+### Linux + Android server nodes (development topology)
+
+An Android tablet can run the headless server binary built with
+`postgres,redis` (`scripts/bash/package-android.sh` /
+`scripts/powershell/package-android.ps1`). Because Android cannot mount the
+Linux container filesystem, use PostgreSQL content storage and bridge the
+database/Redis ports to the host with ADB for local rehearsals:
+
+```sh
+# Host: start PostgreSQL/Redis on loopback (Docker or local services), e.g.
+#   127.0.0.1:15432 and 127.0.0.1:16379 with database ion_multi
+adb push dist/android-arm64-v8a/ion-of-notes-server /data/local/tmp/
+adb shell chmod 755 /data/local/tmp/ion-of-notes-server
+adb reverse tcp:15432 tcp:15432
+adb reverse tcp:16379 tcp:16379
+adb shell 'ION_OF_NOTES_OWNER_PASSWORD=secret \
+  ION_OF_NOTES_DEPLOYMENT_MODE=multi-node-self-hosted \
+  ION_OF_NOTES_NODE_ID=node-android \
+  ION_OF_NOTES_DATABASE_BACKEND=postgres \
+  ION_OF_NOTES_MEDIA_BACKEND=shared \
+  ION_OF_NOTES_REALTIME_BACKEND=shared \
+  ION_OF_NOTES_WORKER_BACKEND=shared \
+  ION_OF_NOTES_POSTGRES_URL=postgres://postgres:secret@127.0.0.1:15432/ion_multi \
+  ION_OF_NOTES_REDIS_URL=redis://127.0.0.1:16379 \
+  ION_OF_NOTES_DATA_DIR=/data/local/tmp/ion-android-data \
+  /data/local/tmp/ion-of-notes-server --serve 127.0.0.1:8787'
+adb forward tcp:8787 tcp:8787
+```
+
+The Linux node uses the same PostgreSQL/Redis URLs at the host ports and a
+unique `ION_OF_NOTES_NODE_ID=node-linux`. Configure the client with both
+reachable endpoints (for example `https://node-linux.example,
+https://node-android.example` in production, or forwarded loopback URLs in a
+development rehearsal). Stopping either node leaves the other serving
+workspace reads/writes and CRDT; the client failover pool switches to the
+remaining node and the platform rehearsal in `scripts/bash/smoke-android-node.sh`
+records the evidence. Plain ADB tunnels are development-only; production
+Android nodes must be reached over HTTPS/WSS.
+
 ## 2. Coordination contract
 
 `app::serve` attaches `ClusterWiring` to each `WorkspaceServer` in

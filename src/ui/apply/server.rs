@@ -7,39 +7,84 @@ use super::super::app::IonOfNotesApp;
 use super::super::commands::ServerCommand;
 use crate::app::desktop_session::{DesktopSession, DesktopStorageMode};
 use crate::app::{RemoteAccountOperation, RemoteAccountOutcome, spawn_remote_registration};
+use crate::remote::RemoteSession;
 use crate::ui::server_status::ServerStatus;
 use crate::ui::transition::ClientTransition;
 
 impl IonOfNotesApp {
     fn remote_server_url(&self) -> Option<String> {
-        self.session
-            .client()
-            .api()
-            .is_remote()
-            .then(|| self.server.url.trim_end_matches('/').to_string())
+        self.session.client().api().active_remote_url()
     }
+
+    fn connected_status(&self, endpoint: String) -> ServerStatus {
+        let count = crate::remote::parse_server_endpoints(&self.server.url)
+            .map(|endpoints| endpoints.len())
+            .unwrap_or(1);
+        let primary_is_active = crate::remote::parse_server_endpoints(&self.server.url)
+            .ok()
+            .and_then(|endpoints| endpoints.first().cloned())
+            .is_some_and(|primary| primary == endpoint);
+        if count > 1 && !primary_is_active {
+            ServerStatus::ConnectedFailover { endpoint, count }
+        } else {
+            ServerStatus::Connected(endpoint)
+        }
+    }
+
+    fn sync_active_server_endpoint(&mut self) {
+        if !self.server.connected {
+            return;
+        }
+        let Some(active) = self.session.client().api().active_remote_url() else {
+            return;
+        };
+        if self.server.active_url.as_deref() == Some(active.as_str()) {
+            return;
+        }
+        if self.server.active_url.is_some() {
+            self.server.active_url = Some(active.clone());
+            self.server.status = Some(self.connected_status(active));
+        }
+    }
+
     /// Start a background login/connect. The UI keeps rendering while the
     /// network call runs; `poll_server` applies the result on a later frame.
     fn start_server_connect(
         &mut self,
-        url: String,
+        endpoints: Vec<String>,
         email: String,
         password: Option<String>,
         token: Option<String>,
+        remembered: Option<RemoteSession>,
         remembered_warning: Option<std::io::Error>,
     ) {
         if self.server.busy {
             return;
         }
-        if let Err(message) = crate::app::validate_server_url(&url) {
-            self.server.status = Some(ServerStatus::InvalidEndpoint(message));
+        if endpoints.is_empty() {
+            self.server.status = Some(ServerStatus::InvalidEndpoint(
+                "enter at least one server URL".into(),
+            ));
             return;
+        }
+        for url in &endpoints {
+            if let Err(message) = crate::app::validate_server_url(url) {
+                self.server.status = Some(ServerStatus::InvalidEndpoint(message));
+                return;
+            }
         }
         self.server.busy = true;
         self.server.status = Some(ServerStatus::Connecting);
         let slot = Arc::clone(&self.server.slot);
         std::thread::spawn(move || {
-            let result = DesktopSession::connect(url, email, password, token, remembered_warning);
+            let result = DesktopSession::connect(
+                endpoints,
+                email,
+                password,
+                token,
+                remembered,
+                remembered_warning,
+            );
             if let Ok(mut guard) = slot.lock() {
                 *guard = Some(result);
             }
@@ -55,26 +100,42 @@ impl IonOfNotesApp {
 
     /// Connect with an explicit bearer token without blocking startup.
     pub fn connect_server_with_token(&mut self, server: String, token: String) {
+        let endpoints = match crate::remote::parse_server_endpoints(&server) {
+            Ok(endpoints) => endpoints,
+            Err(message) => {
+                self.server.status = Some(ServerStatus::InvalidEndpoint(message));
+                return;
+            }
+        };
         self.invalidate_connection_request();
         self.restore_remote_tabs = true;
-        self.server.url = server.clone();
-        self.start_server_connect(server, self.server.email.clone(), None, Some(token), None);
+        self.server.url = endpoints.join(", ");
+        self.start_server_connect(
+            endpoints,
+            self.server.email.clone(),
+            None,
+            Some(token),
+            None,
+            None,
+        );
     }
 
     /// Restore a remembered session for `server`, or open the login page when
     /// there is none. The actual connection stays off the UI thread.
     pub fn restore_server_session(&mut self, server: String) {
         self.invalidate_connection_request();
-        self.server.url = server.clone();
         match self.desktop_session.read_remembered(&server) {
             Ok(Some(session)) => {
                 self.restore_remote_tabs = true;
-                self.server.email = session.email;
+                self.server.url = session.endpoints_text();
+                self.server.email = session.email.clone();
+                let attempts = session.attempt_order();
                 self.start_server_connect(
-                    server,
+                    attempts,
                     self.server.email.clone(),
                     None,
-                    Some(session.token),
+                    Some(session.token.clone()),
+                    Some(session),
                     None,
                 );
             }
@@ -91,13 +152,15 @@ impl IonOfNotesApp {
             Ok(Some(remembered)) => {
                 self.restore_remote_tabs = true;
                 let session = remembered.session;
-                self.server.url = session.base_url;
-                self.server.email = session.email;
+                self.server.url = session.endpoints_text();
+                self.server.email = session.email.clone();
+                let attempts = session.attempt_order();
                 self.start_server_connect(
-                    self.server.url.clone(),
+                    attempts,
                     self.server.email.clone(),
                     None,
-                    Some(session.token),
+                    Some(session.token.clone()),
+                    Some(session),
                     remembered.migration.into_error(),
                 );
                 if !self.server.busy {
@@ -116,6 +179,7 @@ impl IonOfNotesApp {
     /// Apply a finished background connection.
     pub(crate) fn poll_server(&mut self) {
         self.poll_account_job();
+        self.sync_active_server_endpoint();
         if !self.server.busy {
             return;
         }
@@ -181,16 +245,33 @@ impl IonOfNotesApp {
                 if self.server.account_operations.blocks(self.server.busy) {
                     return;
                 }
-                let url = self.server.url.trim().trim_end_matches('/').to_string();
+                let raw_url = self.server.url.trim().to_string();
                 let email = self.server.email.trim().to_string();
                 let password = std::mem::take(&mut self.server.credentials.password);
-                if url.is_empty() || email.is_empty() || password.is_empty() {
+                if raw_url.is_empty() || email.is_empty() || password.is_empty() {
                     self.server.status = Some(ServerStatus::MissingCredentials);
-                } else if self.server.register {
-                    let invite = std::mem::take(&mut self.server.credentials.invite_token);
-                    let _ = self.request_registration(&url, &email, &password, &invite);
                 } else {
-                    self.start_server_connect(url, email, Some(password), None, None);
+                    let endpoints = match crate::remote::parse_server_endpoints(&raw_url) {
+                        Ok(endpoints) => endpoints,
+                        Err(message) => {
+                            self.server.status = Some(ServerStatus::InvalidEndpoint(message));
+                            return;
+                        }
+                    };
+                    if self.server.register {
+                        let invite = std::mem::take(&mut self.server.credentials.invite_token);
+                        let _ =
+                            self.request_registration(&endpoints[0], &email, &password, &invite);
+                    } else {
+                        self.start_server_connect(
+                            endpoints,
+                            email,
+                            Some(password),
+                            None,
+                            None,
+                            None,
+                        );
+                    }
                 }
             }
             ServerCommand::DisconnectServer => self.request_server_disconnect(),
@@ -200,10 +281,10 @@ impl IonOfNotesApp {
             }
             ServerCommand::ConfirmServerAddress => {
                 use crate::ui::commands::SignInStep;
-                let url = self.server.url.trim().trim_end_matches('/').to_string();
-                match crate::app::validate_server_url(&url) {
-                    Ok(()) => {
-                        self.server.url = url;
+                let raw = self.server.url.trim().to_string();
+                match crate::remote::parse_server_endpoints(&raw) {
+                    Ok(endpoints) => {
+                        self.server.url = endpoints.join(", ");
                         self.server.status = None;
                         self.sign_in_step = SignInStep::Credentials;
                     }
@@ -414,7 +495,9 @@ impl IonOfNotesApp {
                 },
                 RemoteAccountOutcome::PasswordChanged(Ok(_)),
             ) => {
-                self.start_server_connect(url, email, Some(new_password), None, None);
+                let endpoints = crate::remote::parse_server_endpoints(&self.server.url)
+                    .unwrap_or_else(|_| vec![url.trim().trim_end_matches('/').to_string()]);
+                self.start_server_connect(endpoints, email, Some(new_password), None, None, None);
                 if self.server.busy {
                     self.server.status = Some(ServerStatus::PasswordChanged);
                 }
@@ -439,7 +522,9 @@ impl IonOfNotesApp {
                 },
                 RemoteAccountOutcome::Registered(Ok(_)),
             ) => {
-                self.start_server_connect(url, email, Some(password), None, None);
+                let endpoints = crate::remote::parse_server_endpoints(&url)
+                    .unwrap_or_else(|_| vec![url.trim().trim_end_matches('/').to_string()]);
+                self.start_server_connect(endpoints, email, Some(password), None, None, None);
             }
             (AccountJobPurpose::Register { .. }, RemoteAccountOutcome::Registered(Err(error))) => {
                 self.server.status = Some(ServerStatus::RequestFailed(error));
@@ -477,7 +562,9 @@ impl IonOfNotesApp {
                 self.server.connected = true;
                 self.first_run_setup = false;
                 self.sign_in_step = crate::ui::commands::SignInStep::Choice;
-                self.server.status = Some(ServerStatus::Connected(connection.url));
+                self.server.url = connection.configured_urls.join(", ");
+                self.server.active_url = Some(connection.url.clone());
+                self.server.status = Some(self.connected_status(connection.url));
                 if let Some(error) = remembered {
                     self.server.status = Some(ServerStatus::SaveRemembered(error.to_string()));
                     self.settings.open = true;
@@ -511,6 +598,7 @@ impl IonOfNotesApp {
             false,
         );
         self.server.connected = false;
+        self.server.active_url = None;
         self.server.register = false;
         self.server.credentials = Default::default();
         self.server.status = None;
@@ -534,6 +622,7 @@ impl IonOfNotesApp {
         self.install_local_session(local);
         self.server.busy = false;
         self.server.connected = false;
+        self.server.active_url = None;
         self.server.credentials.password.clear();
         self.server.status = Some(match session_error {
             Some(error) => {

@@ -20,7 +20,10 @@ fn markdown_files(dir: &Path, files: &mut Vec<PathBuf>) {
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if matches!(name.as_ref(), "target" | ".git" | "node_modules" | ".cargo" | "dist") {
+        if matches!(
+            name.as_ref(),
+            "target" | ".git" | "node_modules" | ".cargo" | "dist"
+        ) {
             continue;
         }
         if path.is_dir() {
@@ -591,12 +594,14 @@ fn performance_and_fallback_closure_are_documented() {
 
 #[test]
 fn gate_scripts_retain_failed_diagnostics_and_check_committed_whitespace() {
-    let check_tests = fs::read_to_string(root().join("scripts/powershell/check-tests.ps1")).unwrap();
+    let check_tests =
+        fs::read_to_string(root().join("scripts/powershell/check-tests.ps1")).unwrap();
     assert!(check_tests.contains("target/gate-logs"));
     assert!(check_tests.contains("Set-Content"));
     assert!(check_tests.contains("failed with exit code"));
     assert!(check_tests.contains("ErrorActionPreference = \"Continue\""));
-    let whitespace = fs::read_to_string(root().join("scripts/powershell/check-whitespace.ps1")).unwrap();
+    let whitespace =
+        fs::read_to_string(root().join("scripts/powershell/check-whitespace.ps1")).unwrap();
     assert!(whitespace.contains("git diff --check"));
     assert!(whitespace.contains("ION_OF_NOTES_WHITESPACE_BASE"));
     assert!(whitespace.contains("merge-base"));
@@ -662,12 +667,22 @@ fn scripts_are_grouped_by_language_with_bilingual_counterparts() {
         "package-android",
         "package-windows",
     ] {
-        assert!(powershell.contains(required), "missing script pair {required}");
+        assert!(
+            powershell.contains(required),
+            "missing script pair {required}"
+        );
     }
-    assert_eq!(fs::read_dir(&root_dir).unwrap().filter_map(|entry| {
-        let name = entry.unwrap().file_name().to_string_lossy().to_string();
-        (name.ends_with(".ps1") || name.ends_with(".sh")).then_some(name)
-    }).count(), 0, "scripts must live under scripts/powershell or scripts/bash");
+    assert_eq!(
+        fs::read_dir(&root_dir)
+            .unwrap()
+            .filter_map(|entry| {
+                let name = entry.unwrap().file_name().to_string_lossy().to_string();
+                (name.ends_with(".ps1") || name.ends_with(".sh")).then_some(name)
+            })
+            .count(),
+        0,
+        "scripts must live under scripts/powershell or scripts/bash"
+    );
     let bash_android = fs::read_to_string(root_dir.join("bash/build-android.sh")).unwrap();
     assert!(bash_android.contains("aapt2") && bash_android.contains("apksigner"));
     let bash_smoke = fs::read_to_string(root_dir.join("bash/smoke-server.sh")).unwrap();
@@ -677,15 +692,28 @@ fn scripts_are_grouped_by_language_with_bilingual_counterparts() {
     for pair in ["package-linux", "package-android", "package-windows"] {
         for dir in ["bash", "powershell"] {
             let ext = if dir == "bash" { "sh" } else { "ps1" };
-            let text = fs::read_to_string(root_dir.join(dir).join(format!("{pair}.{ext}"))).unwrap();
-            assert!(text.contains("manifest.json") && text.contains("SHA256SUMS"),
-                "{pair}.{ext} must emit manifest and checksums");
-            assert!(text.contains("ion-of-notes-server"), "{pair}.{ext} must include server artifact");
-            assert!(text.contains("ion-of-notes"), "{pair}.{ext} must include client artifact");
+            let text =
+                fs::read_to_string(root_dir.join(dir).join(format!("{pair}.{ext}"))).unwrap();
+            assert!(
+                text.contains("manifest.json") && text.contains("SHA256SUMS"),
+                "{pair}.{ext} must emit manifest and checksums"
+            );
+            assert!(
+                text.contains("ion-of-notes-server"),
+                "{pair}.{ext} must include server artifact"
+            );
+            assert!(
+                text.contains("ion-of-notes"),
+                "{pair}.{ext} must include client artifact"
+            );
         }
     }
     let packaging = fs::read_to_string(root().join("docs/operations/packaging.md")).unwrap();
-    assert!(packaging.contains("package-linux") && packaging.contains("package-android") && packaging.contains("package-windows"));
+    assert!(
+        packaging.contains("package-linux")
+            && packaging.contains("package-android")
+            && packaging.contains("package-windows")
+    );
     let readme = fs::read_to_string(root_dir.join("README.md")).unwrap();
     assert!(readme.contains("scripts/powershell/quality.ps1"));
     assert!(readme.contains("scripts/bash/quality.sh"));

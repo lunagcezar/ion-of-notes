@@ -8,6 +8,7 @@ pub(super) enum ServerStatus {
     MissingCredentials,
     Connecting,
     Connected(String),
+    ConnectedFailover { endpoint: String, count: usize },
     Disconnected,
     InvalidEndpoint(String),
     RequestFailed(String),
@@ -29,6 +30,10 @@ impl ServerStatus {
             Self::MissingCredentials => t("server_status_missing_credentials"),
             Self::Connecting => t("server_status_connecting"),
             Self::Connected(endpoint) => t_arg("server_status_connected_to", "endpoint", endpoint),
+            Self::ConnectedFailover { endpoint, count } => {
+                t_arg("server_status_connected_failover", "endpoint", endpoint)
+                    .replace("%{count}", &count.to_string())
+            }
             Self::Disconnected => t("server_status_disconnected"),
             Self::InvalidEndpoint(detail) => {
                 t_arg("server_status_invalid_endpoint", "detail", detail)

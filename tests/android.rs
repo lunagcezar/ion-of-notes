@@ -10,7 +10,8 @@ use ion_of_notes::app::platform::{
 #[test]
 fn android_smoke_script_requires_emulator_and_captures_evidence() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let script = std::fs::read_to_string(root.join("scripts/powershell/smoke-android.ps1")).unwrap();
+    let script =
+        std::fs::read_to_string(root.join("scripts/powershell/smoke-android.ps1")).unwrap();
     for required in [
         "Android SDK not found",
         "No Android system image is installed",

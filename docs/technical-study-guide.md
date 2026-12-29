@@ -2204,3 +2204,44 @@ measurements.
 **Exercises.** Reproduce the opt-in benchmark and compare incremental 10-page
 decrypt against full 500-page decrypt. Propose a cursor/retention change and
 identify which tests would fail if stale devices were silently dropped.
+
+
+## 26. Client failover across redundant server nodes
+
+**Problem.** A self-hosted deployment can run more than one server node behind
+separate addresses or behind a load balancer. If the active address stops
+answering, the client should continue on another node without losing the
+workspace session or the event cursor.
+
+**Mechanism.** `parse_server_endpoints` validates and deduplicates a
+comma/semicolon/newline-separated list. `RemoteSession` stores optional
+`failover_urls` and `last_good_url` without changing the credential key, so old
+session files load and restore order is last-good first then configured
+priority. `EndpointPool` owns the active index shared by cloned `RemoteRest`
+clients, media downloads and the WebSocket reconnect loop. A transport error or
+502/503/504 rotates to the next candidate; a 4xx response is returned without
+failover. The desktop view shows endpoint guidance, Active node and a
+failover-connected status; `sync_active_server_endpoint` reflects runtime
+switches after a request.
+
+**Where to read.** [`src/remote/session.rs`](../src/remote/session.rs),
+[`src/remote/mod.rs`](../src/remote/mod.rs),
+[`src/remote/realtime.rs`](../src/remote/realtime.rs),
+[`src/app/desktop_session.rs`](../src/app/desktop_session.rs),
+[`src/ui/apply/server.rs`](../src/ui/apply/server.rs),
+[`docs/operations/multi-node.md`](operations/multi-node.md),
+[`tests/remote.rs`](../tests/remote.rs) (`server_endpoint_lists_preserve_priority_and_validate_each_entry`,
+`failover_session_roundtrips_and_tries_last_good_endpoint_first`,
+`login_endpoints_fails_over_from_an_unreachable_node`,
+`runtime_rest_and_media_transport_fail_over_to_a_live_node`,
+`websocket_uses_the_shared_failover_endpoint_pool`).
+
+**Limits.** Failover assumes shared PostgreSQL/Redis/content storage; two
+standalone SQLite nodes are separate workspaces. Runtime failover retries only
+when no response arrives or the node returns 502/503/504; a response already
+accepted by another node is not replayed, and HTTP 4xx errors do not switch
+nodes. The client sticks to the last-good node to avoid flapping.
+
+**Exercises.** Stop node A while a client is connected and predict the new
+`base_url()` and `/ready` sequence. Explain why the credential key stays keyed
+by the primary URL even when `last_good_url` is node B.

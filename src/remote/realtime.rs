@@ -5,7 +5,7 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 pub(super) fn spawn_ws(
-    base: String,
+    pool: EndpointPool,
     token: String,
     workspace_id: String,
     realtime_tx: broadcast::Sender<ServerMessage>,
@@ -23,15 +23,23 @@ pub(super) fn spawn_ws(
             let mut since = 0u64;
             let mut backoff = 1u64;
             loop {
-                let url = format!("{}?since={since}", websocket_url(&base, &workspace_id));
-                let mut request = match url.as_str().into_client_request() {
-                    Ok(request) => request,
-                    Err(_) => return,
-                };
-                if let Ok(value) = HeaderValue::from_str(&format!("Bearer {token}")) {
-                    request.headers_mut().insert("authorization", value);
+                let mut connected = None;
+                for (index, base) in pool.candidates() {
+                    let url = format!("{}?since={since}", websocket_url(&base, &workspace_id));
+                    let mut request = match url.as_str().into_client_request() {
+                        Ok(request) => request,
+                        Err(_) => return,
+                    };
+                    if let Ok(value) = HeaderValue::from_str(&format!("Bearer {token}")) {
+                        request.headers_mut().insert("authorization", value);
+                    }
+                    if let Ok((socket, _)) = tokio_tungstenite::connect_async(request).await {
+                        pool.mark_active(index);
+                        connected = Some(socket);
+                        break;
+                    }
                 }
-                if let Ok((mut socket, _)) = tokio_tungstenite::connect_async(request).await {
+                if let Some(mut socket) = connected {
                     backoff = 1;
                     if !flush_awareness(&mut socket, &pending_awareness).await {
                         continue;

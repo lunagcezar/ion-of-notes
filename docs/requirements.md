@@ -1393,3 +1393,5 @@ versions from the same read transaction.
 
 
 - Spec 673. Provide native or Docker packaging scripts for Linux, Android and Windows producing client and server artifacts with checksums and manifests.
+
+- Spec 674. Client server settings accept multiple endpoints, fail over automatically on unreachable/503 nodes, persist the last-good node and show active/failover status.

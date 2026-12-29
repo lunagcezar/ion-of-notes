@@ -680,3 +680,4 @@ specs are implemented sequentially with one local commit per spec.
 | Documentation update for recent improvements | [0671](../spec/spec-0671-documentation-refresh.md) | Implemented | README/architecture/API refreshed; study guide sections 24–25 for E2EE/crates/portal |
 | Script layout and bilingual counterparts | [0672](../spec/spec-0672-scripts-bilingual-layout.md) | Implemented | scripts/powershell and scripts/bash parity; PowerShell and bash checks verified |
 | Client/server packaging for Linux, Android and Windows | [0673](../spec/spec-0673-client-server-packaging.md) | Implemented | Bilingual packaging scripts; natural Linux/Android builds verified, Docker/cross Windows path provided |
+| Client server-endpoint failover and UX | [0674](../spec/spec-0674-client-failover-ux.md) | Implemented | Multi-endpoint login/restore/runtime failover, remembered last-good node and settings status |

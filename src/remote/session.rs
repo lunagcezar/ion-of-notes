@@ -10,6 +10,68 @@ pub struct RemoteSession {
     pub base_url: String,
     pub email: String,
     pub token: String,
+    /// Additional configured failover endpoints after `base_url` (spec 0674).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failover_urls: Vec<String>,
+    /// Most recent reachable endpoint; tried first when restoring the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_good_url: Option<String>,
+}
+
+impl RemoteSession {
+    /// Configured endpoints in priority order (`base_url`, then failovers).
+    pub fn configured_urls(&self) -> Vec<String> {
+        let mut urls = Vec::new();
+        for raw in std::iter::once(&self.base_url).chain(self.failover_urls.iter()) {
+            let normalized = raw.trim().trim_end_matches('/');
+            if !normalized.is_empty() && !urls.iter().any(|url| url == normalized) {
+                urls.push(normalized.to_string());
+            }
+        }
+        urls
+    }
+
+    /// Endpoints to try when reconnecting: last known-good first, then order.
+    pub fn attempt_order(&self) -> Vec<String> {
+        let configured = self.configured_urls();
+        let mut order = Vec::with_capacity(configured.len());
+        if let Some(last_good) = &self.last_good_url {
+            let normalized = last_good.trim().trim_end_matches('/');
+            if configured.iter().any(|url| url == normalized) {
+                order.push(normalized.to_string());
+            }
+        }
+        for url in configured {
+            if !order.iter().any(|known| known == &url) {
+                order.push(url);
+            }
+        }
+        order
+    }
+
+    /// Human-editable list of configured endpoints.
+    pub fn endpoints_text(&self) -> String {
+        self.configured_urls().join(", ")
+    }
+
+    /// Whether `expected` names any endpoint configured for this session.
+    pub fn matches_endpoint(&self, expected: &str) -> bool {
+        let mut known = self.configured_urls();
+        if let Some(last_good) = &self.last_good_url {
+            let normalized = last_good.trim().trim_end_matches('/');
+            if !normalized.is_empty() {
+                known.push(normalized.to_string());
+            }
+        }
+        let matches_token = |raw: &str| {
+            let token = raw.trim().trim_end_matches('/');
+            !token.is_empty() && known.iter().any(|url| url == token)
+        };
+        if matches_token(expected) {
+            return true;
+        }
+        expected.split([',', ';', '\n', '\r']).any(matches_token)
+    }
 }
 
 impl std::fmt::Debug for RemoteSession {
@@ -43,11 +105,8 @@ pub fn read_session_at(path: &Path, base_url: &str) -> io::Result<Option<RemoteS
 }
 
 fn read_filtered_session(path: &Path, base_url: Option<&str>) -> io::Result<Option<RemoteSession>> {
-    Ok(read_saved_session_at(path)?.filter(|session| {
-        base_url.is_none_or(|expected| {
-            session.base_url.trim_end_matches('/') == expected.trim_end_matches('/')
-        })
-    }))
+    Ok(read_saved_session_at(path)?
+        .filter(|session| base_url.is_none_or(|expected| session.matches_endpoint(expected))))
 }
 
 pub(crate) fn read_saved_session_at(path: &Path) -> io::Result<Option<RemoteSession>> {
@@ -78,6 +137,8 @@ pub fn save_session(base_url: &str, email: &str, token: &str) -> io::Result<()> 
             base_url: base_url.to_string(),
             email: email.to_string(),
             token: token.to_string(),
+            failover_urls: Vec::new(),
+            last_good_url: None,
         },
     )
 }

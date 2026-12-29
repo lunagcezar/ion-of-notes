@@ -65,6 +65,45 @@ fn render_server_settings_inner(
     {
         commands.push(Command::Server(ServerCommand::SetServerUrl(url)));
     }
+    ui.add_space(metrics::SPACE_6);
+    ui.label(
+        egui::RichText::new(crate::i18n::ui_text(
+            "Add comma-separated URLs for failover. The client tries them in order and remembers the last reachable node.",
+        ))
+        .size(metrics::FONT_CAPTION)
+        .color(palette.muted),
+    );
+    if server.connected {
+        if let Some(active) = &server.active_url {
+            ui.add_space(metrics::SPACE_6);
+            let mut active_label = crate::i18n::ui_text("Active node");
+            active_label.push(':');
+            active_label.push(' ');
+            active_label.push_str(active);
+            ui.label(
+                egui::RichText::new(active_label)
+                    .size(metrics::FONT_CAPTION)
+                    .color(palette.accent),
+            );
+        }
+        if server.endpoint_count > 1 {
+            ui.label(
+                egui::RichText::new(crate::i18n::ui_text(
+                    "Failover ready: multiple endpoints configured.",
+                ))
+                .size(metrics::FONT_CAPTION)
+                .color(palette.muted),
+            );
+        }
+    }
+    if let Some(status) = &server.status {
+        ui.add_space(metrics::SPACE_6);
+        ui.label(
+            egui::RichText::new(status)
+                .size(metrics::FONT_CAPTION)
+                .color(palette.muted),
+        );
+    }
     ui.add_space(metrics::SPACE_10);
 
     let mut email = server.email.clone();
@@ -237,15 +276,6 @@ fn render_server_settings_inner(
         {
             commands.push(Command::Server(ServerCommand::ConnectServer));
         }
-    }
-
-    if let Some(status) = &server.status {
-        ui.add_space(metrics::SPACE_10);
-        ui.label(
-            egui::RichText::new(status)
-                .size(metrics::FONT_CAPTION)
-                .color(palette.muted),
-        );
     }
 
     ui.add_space(metrics::SECTION_GAP);

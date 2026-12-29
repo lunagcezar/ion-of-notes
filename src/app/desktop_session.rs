@@ -1,7 +1,7 @@
 //! Local profile and authenticated connection lifecycle for the desktop.
 
 #[cfg(any(feature = "desktop", feature = "android"))]
-use super::build_remote_desktop;
+use super::build_remote_desktop_endpoints;
 use super::{
     Client, DesktopApi, Workspace, build_desktop_catalog_at_paths, build_desktop_catalog_sqlite_at,
     fallback_desktop, io, store,
@@ -520,6 +520,10 @@ pub(crate) struct ServerConnection {
     pub client: Client<DesktopApi>,
     pub workspace: Workspace,
     pub url: String,
+    /// Ordered configured endpoints, active node first when failover applied
+    /// only for `url`; this keeps the user's configured priority list intact
+    /// for display and persistence (spec 0674).
+    pub configured_urls: Vec<String>,
     pub navigation_scope: Option<String>,
     pub remembered_warning: Option<io::Error>,
     remember: Option<RemoteSession>,
@@ -662,37 +666,80 @@ impl DesktopSession {
 
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn connect(
-        url: String,
+        endpoints: Vec<String>,
         email: String,
         password: Option<String>,
         token: Option<String>,
+        remembered: Option<RemoteSession>,
         remembered_warning: Option<io::Error>,
     ) -> Result<ServerConnection, String> {
-        let (token, remember) = match token {
-            Some(token) => (token, false),
+        let (configured, attempts) = match &remembered {
+            Some(session) => {
+                let configured = session.configured_urls();
+                let attempts = if token.is_some() {
+                    session.attempt_order()
+                } else {
+                    endpoints.clone()
+                };
+                (configured, attempts)
+            }
+            None => (endpoints.clone(), endpoints),
+        };
+        if configured.is_empty() || attempts.is_empty() {
+            return Err("enter at least one server URL".to_string());
+        }
+        let (token, remember_template, mut client_attempts) = match token {
+            Some(token) => {
+                let remember = remembered.map(|mut session| {
+                    session.token = token.clone();
+                    session.email = email.clone();
+                    session
+                });
+                (token, remember, attempts)
+            }
             None => {
                 let password = password.unwrap_or_default();
-                (remote::login(&url, &email, &password)?.token, true)
+                let (session, active_url) = remote::login_endpoints(&attempts, &email, &password)?;
+                let mut ordered = vec![active_url.clone()];
+                for endpoint in &attempts {
+                    if endpoint != &active_url {
+                        ordered.push(endpoint.clone());
+                    }
+                }
+                let remember = RemoteSession {
+                    base_url: configured[0].clone(),
+                    email: email.clone(),
+                    token: session.token.clone(),
+                    failover_urls: configured.iter().skip(1).cloned().collect(),
+                    last_good_url: Some(active_url),
+                };
+                (session.token, Some(remember), ordered)
             }
         };
-        let (mut client, workspace) = build_remote_desktop(&url, &token)?;
-        let navigation_scope = url::Url::parse(url.trim()).ok().and_then(|endpoint| {
-            let profile = client.account_profile().ok()?;
-            Some(format!(
-                "remote:{}:{}",
-                endpoint.origin().ascii_serialization(),
-                profile.user_id
-            ))
+        let (mut client, workspace) = build_remote_desktop_endpoints(&client_attempts, &token)?;
+        let active_url = client
+            .api()
+            .active_remote_url()
+            .unwrap_or_else(|| client_attempts.remove(0));
+        let remember = remember_template.map(|mut session| {
+            session.last_good_url = Some(active_url.clone());
+            session
         });
-        let remember = remember.then(|| RemoteSession {
-            base_url: url.clone(),
-            email,
-            token,
-        });
+        let navigation_scope = url::Url::parse(active_url.trim())
+            .ok()
+            .and_then(|endpoint| {
+                let profile = client.account_profile().ok()?;
+                Some(format!(
+                    "remote:{}:{}",
+                    endpoint.origin().ascii_serialization(),
+                    profile.user_id
+                ))
+            });
         Ok(ServerConnection {
             client,
             workspace,
-            url,
+            url: active_url,
+            configured_urls: configured,
             navigation_scope,
             remembered_warning,
             remember,

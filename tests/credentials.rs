@@ -16,6 +16,8 @@ fn legacy_session() -> RemoteSession {
         base_url: "https://migration.example.com/".into(),
         email: "Owner@workspace.local".into(),
         token: "legacy-test-token".into(),
+        failover_urls: Vec::new(),
+        last_good_url: None,
     }
 }
 
@@ -289,6 +291,8 @@ fn credential_store_keeps_tokens_out_of_metadata_file_and_supports_migration() {
         base_url: "https://notes.example.com".into(),
         email: "owner@workspace.local".into(),
         token: "sess_secret_token".into(),
+        failover_urls: Vec::new(),
+        last_good_url: None,
     };
     save_session_with_store(&path, &session, &store).expect("save secure session");
     assert_eq!(
@@ -312,6 +316,8 @@ fn credential_store_keeps_tokens_out_of_metadata_file_and_supports_migration() {
         base_url: "https://legacy.example.com".into(),
         email: "legacy@workspace.local".into(),
         token: "sess_legacy".into(),
+        failover_urls: Vec::new(),
+        last_good_url: None,
     };
     save_session_at(&legacy_path, &legacy).expect("legacy save");
     let migrated =
@@ -344,6 +350,39 @@ fn credential_store_keeps_tokens_out_of_metadata_file_and_supports_migration() {
             .unwrap()
             .is_none()
     );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn failover_metadata_keeps_the_token_under_the_primary_endpoint() {
+    let dir = common::temp_dir("credential-failover");
+    let path = dir.join("remote-session.json");
+    let store = MemoryCredentialStore::default();
+    let session = RemoteSession {
+        base_url: "https://node-a.example".into(),
+        email: "owner@workspace.local".into(),
+        token: "sess_failover_token".into(),
+        failover_urls: vec!["https://node-b.example".into()],
+        last_good_url: Some("https://node-b.example".into()),
+    };
+    save_session_with_store(&path, &session, &store).expect("save failover session");
+    assert_eq!(
+        store
+            .get("https://node-a.example|owner@workspace.local")
+            .unwrap()
+            .as_deref(),
+        Some("sess_failover_token")
+    );
+    let loaded = load_session_with_store(&path, "https://node-b.example", &store)
+        .expect("alternate endpoint resolves remembered session");
+    assert_eq!(loaded.token, "sess_failover_token");
+    assert_eq!(
+        loaded.last_good_url.as_deref(),
+        Some("https://node-b.example")
+    );
+    let metadata = std::fs::read_to_string(&path).unwrap();
+    assert!(metadata.contains("https://node-b.example"));
+    assert!(!metadata.contains("sess_failover_token"));
     let _ = std::fs::remove_dir_all(dir);
 }
 

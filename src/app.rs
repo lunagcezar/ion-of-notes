@@ -87,6 +87,14 @@ impl DesktopApi {
         matches!(self, Self::Remote(_))
     }
 
+    /// The active remote endpoint after any failover (spec 0674).
+    pub fn active_remote_url(&self) -> Option<String> {
+        match self {
+            Self::Remote(remote) => Some(remote.base_url()),
+            Self::Local(_) => None,
+        }
+    }
+
     /// Build a detached remote client for a background worker. The returned
     /// client owns the same endpoint/session without exposing transport types.
     pub fn detached_remote_client(&self) -> Option<Client<DesktopApi>> {
@@ -705,8 +713,21 @@ pub fn build_remote_desktop(
     base_url: &str,
     token: &str,
 ) -> Result<(Client<DesktopApi>, Workspace), String> {
-    crate::remote::validate_remote_url(base_url)?;
-    let remote = RemoteApi::connect(base_url, token)?;
+    build_remote_desktop_endpoints(&[base_url.to_string()], token)
+}
+
+/// Compose a remote desktop client with ordered failover endpoints (spec 0674).
+pub fn build_remote_desktop_endpoints(
+    endpoints: &[String],
+    token: &str,
+) -> Result<(Client<DesktopApi>, Workspace), String> {
+    if endpoints.is_empty() {
+        return Err("enter at least one server URL".to_string());
+    }
+    for endpoint in endpoints {
+        crate::remote::validate_remote_url(endpoint)?;
+    }
+    let remote = RemoteApi::connect_endpoints(endpoints, token)?;
     let mut client = Client::with_token(DesktopApi::Remote(remote), token);
     let workspace = client.workspace().map_err(|error| error.to_string())?;
     Ok((client, workspace))

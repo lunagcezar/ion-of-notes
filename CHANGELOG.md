@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0674. Add multi-endpoint client failover (login/restore/runtime REST/media/WebSocket), remembered last-good endpoint and clearer server-settings failover status.
+
 - Spec 0673. Add bilingual Linux, Android and Windows packaging scripts for the Ion of Notes client and server binaries, manifests, checksums and Docker/cross toolchains.
 
 - Spec 0672. Reorganize scripts into `scripts/powershell` and `scripts/bash`, add missing counterpart scripts and shared Python rehearsal engines, and update all paths and docs.

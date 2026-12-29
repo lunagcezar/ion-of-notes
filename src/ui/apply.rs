@@ -127,6 +127,10 @@ impl IonOfNotesApp {
             remote_cursors: Arc::clone(&self.collaboration.remote_awareness),
             server: ServerView {
                 url: self.server.url.clone(),
+                active_url: self.server.active_url.clone(),
+                endpoint_count: crate::remote::parse_server_endpoints(&self.server.url)
+                    .map(|endpoints| endpoints.len())
+                    .unwrap_or(1),
                 email: self.server.email.clone(),
                 register: self.server.register,
                 status: self

@@ -77,6 +77,99 @@ pub fn validate_remote_url(base_url: &str) -> Result<(), String> {
     }
 }
 
+/// Parse one or more server endpoints separated by commas, semicolons or
+/// newlines. Order is priority order; duplicates are removed (spec 0674).
+pub fn parse_server_endpoints(input: &str) -> Result<Vec<String>, String> {
+    let mut endpoints = Vec::new();
+    for raw in input.split([',', ';', '\n', '\r']) {
+        let endpoint = raw.trim().trim_end_matches('/');
+        if endpoint.is_empty() {
+            continue;
+        }
+        validate_remote_url(endpoint)?;
+        if !endpoints.iter().any(|known| known == endpoint) {
+            endpoints.push(endpoint.to_string());
+        }
+    }
+    if endpoints.is_empty() {
+        return Err("enter at least one server URL".to_string());
+    }
+    Ok(endpoints)
+}
+
+/// Attempt login against each endpoint in order and report the active one.
+pub fn login_endpoints(
+    endpoints: &[String],
+    email: &str,
+    password: &str,
+) -> Result<(SessionResponse, String), String> {
+    if endpoints.is_empty() {
+        return Err("enter at least one server URL".to_string());
+    }
+    let mut failures = Vec::new();
+    for endpoint in endpoints {
+        let normalized = endpoint.trim().trim_end_matches('/');
+        validate_remote_url(normalized)?;
+        match login(normalized, email, password) {
+            Ok(session) => return Ok((session, normalized.to_string())),
+            Err(error) => failures.push(format!("{normalized}: {error}")),
+        }
+    }
+    Err(failures.join("; "))
+}
+
+/// Shared ordered endpoint pool used by REST, media and WebSocket transports.
+/// Clones share the active index so a failover discovered by one request is
+/// reused by later requests and the WebSocket reconnect loop (spec 0674).
+#[derive(Clone)]
+pub(crate) struct EndpointPool {
+    urls: Arc<Vec<String>>,
+    active: Arc<Mutex<usize>>,
+}
+
+impl EndpointPool {
+    fn new(urls: Vec<String>) -> Self {
+        Self {
+            urls: Arc::new(urls),
+            active: Arc::new(Mutex::new(0)),
+        }
+    }
+
+    fn active_index(&self) -> usize {
+        let current = self.active.lock().map(|guard| *guard).unwrap_or(0);
+        current.min(self.urls.len().saturating_sub(1))
+    }
+
+    fn active_url(&self) -> String {
+        self.urls
+            .get(self.active_index())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn mark_active(&self, index: usize) {
+        if index < self.urls.len()
+            && let Ok(mut active) = self.active.lock()
+        {
+            *active = index;
+        }
+    }
+
+    fn candidates(&self) -> Vec<(usize, String)> {
+        let len = self.urls.len();
+        if len == 0 {
+            return Vec::new();
+        }
+        let start = self.active_index();
+        (0..len)
+            .map(|offset| {
+                let index = (start + offset) % len;
+                (index, self.urls[index].clone())
+            })
+            .collect()
+    }
+}
+
 /// Log in to a remote server and return the session token.
 pub fn login(base_url: &str, email: &str, password: &str) -> Result<SessionResponse, String> {
     validate_remote_url(base_url)?;
@@ -154,7 +247,7 @@ pub fn register_account(
 /// (spec-108).
 #[derive(Clone)]
 pub struct RemoteRest {
-    base: String,
+    pool: EndpointPool,
     token: String,
     agent: ureq::Agent,
 }
@@ -162,11 +255,30 @@ pub struct RemoteRest {
 impl RemoteRest {
     /// Build a REST client for an existing base URL and token.
     pub fn connect(base: &str, token: &str) -> Self {
+        Self::connect_endpoints(&[base.to_string()], token)
+    }
+
+    /// Build a REST client with ordered failover endpoints (spec 0674).
+    pub fn connect_endpoints(endpoints: &[String], token: &str) -> Self {
+        let urls = endpoints
+            .iter()
+            .map(|endpoint| endpoint.trim().trim_end_matches('/').to_string())
+            .filter(|endpoint| !endpoint.is_empty())
+            .collect();
         Self {
-            base: base.trim_end_matches('/').to_string(),
+            pool: EndpointPool::new(urls),
             token: token.to_string(),
             agent: agent(),
         }
+    }
+
+    /// The currently active endpoint after any failover.
+    pub fn base_url(&self) -> String {
+        self.pool.active_url()
+    }
+
+    pub(super) fn pool(&self) -> EndpointPool {
+        self.pool.clone()
     }
 
     /// The bearer token this client sends.
@@ -179,6 +291,50 @@ impl RemoteRest {
         Client::new(self.clone())
             .download_video(id)
             .map_err(|error| error.to_string())
+    }
+
+    fn execute_with_failover(
+        &self,
+        method: Method,
+        path: &str,
+        headers: &BTreeMap<String, String>,
+        body: Option<&str>,
+        body_bytes: Option<&[u8]>,
+    ) -> Result<(u16, Option<String>, String), String> {
+        let candidates = self.pool.candidates();
+        let count = candidates.len();
+        let mut last_error = None;
+        let mut last_response = None;
+        for (position, (index, base)) in candidates.into_iter().enumerate() {
+            let url = format!("{base}{path}");
+            match execute(&self.agent, method, &url, headers, body, body_bytes) {
+                Ok((status, request_id, text)) => {
+                    if matches!(status, 502 | 503 | 504) && position + 1 < count {
+                        last_response = Some((status, request_id, text));
+                        continue;
+                    }
+                    self.pool.mark_active(index);
+                    return Ok((status, request_id, text));
+                }
+                Err(error) => {
+                    last_error = Some(error);
+                    continue;
+                }
+            }
+        }
+        if let Some((status, request_id, text)) = last_response {
+            return Ok((status, request_id, text));
+        }
+        Err(last_error.unwrap_or_else(|| "no server endpoint configured".to_string()))
+    }
+
+    fn json_headers(content_type: bool) -> BTreeMap<String, String> {
+        let mut headers = BTreeMap::new();
+        headers.insert(VERSION_HEADER.to_string(), API_VERSION.to_string());
+        if content_type {
+            headers.insert("Content-Type".to_string(), "application/json".to_string());
+        }
+        headers
     }
 
     /// Revoke the current session on the server.
@@ -217,19 +373,10 @@ impl RemoteRest {
         value: &T,
     ) -> Result<R, String> {
         let body = serde_json::to_string(value).map_err(|error| error.to_string())?;
-        let mut response = self
-            .agent
-            .post(format!("{}{}", self.base, path))
-            .header(VERSION_HEADER, API_VERSION)
-            .header(AUTH_HEADER, format!("Bearer {}", self.token))
-            .header("Content-Type", "application/json")
-            .send(&body)
-            .map_err(|error| error.to_string())?;
-        let status = response.status().as_u16();
-        let text = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|error| error.to_string())?;
+        let mut headers = Self::json_headers(true);
+        headers.insert(AUTH_HEADER.to_string(), format!("Bearer {}", self.token));
+        let (status, _, text) =
+            self.execute_with_failover(Method::Post, path, &headers, Some(&body), None)?;
         if !(200..300).contains(&status) {
             return Err(text);
         }
@@ -253,62 +400,79 @@ impl MediaTransport for RemoteRest {
             return Err(ClientError::NotFound(id.to_owned()));
         }
         let bearer = bearer.unwrap_or(&self.token);
-        let mut response = self
-            .agent
-            .get(format!(
-                "{}/api/v2/media/blob/{}",
-                self.base,
-                url_encode(id)
-            ))
-            .header(VERSION_HEADER, API_VERSION)
-            .header(AUTH_HEADER, format!("Bearer {bearer}"))
-            .call()
-            .map_err(|error| ClientError::Http(503, error.to_string()))?;
-        let status = response.status().as_u16();
-        if status == 404 {
-            return Err(ClientError::NotFound(id.to_owned()));
-        }
-        if !(200..300).contains(&status) {
-            let body = response
+        let candidates = self.pool.candidates();
+        let count = candidates.len();
+        let mut last_error = None;
+        for (position, (index, base)) in candidates.into_iter().enumerate() {
+            let mut response = match self
+                .agent
+                .get(format!("{}/api/v2/media/blob/{}", base, url_encode(id)))
+                .header(VERSION_HEADER, API_VERSION)
+                .header(AUTH_HEADER, format!("Bearer {bearer}"))
+                .call()
+            {
+                Ok(response) => response,
+                Err(error) => {
+                    last_error = Some(ClientError::Http(503, error.to_string()));
+                    continue;
+                }
+            };
+            let status = response.status().as_u16();
+            if matches!(status, 502 | 503 | 504) && position + 1 < count {
+                last_error = Some(ClientError::Http(
+                    status,
+                    format!("endpoint {base} unavailable"),
+                ));
+                continue;
+            }
+            self.pool.mark_active(index);
+            if status == 404 {
+                return Err(ClientError::NotFound(id.to_owned()));
+            }
+            if !(200..300).contains(&status) {
+                let body = response
+                    .body_mut()
+                    .with_config()
+                    .limit(64 * 1024)
+                    .read_to_string()
+                    .unwrap_or_else(|error| format!("could not read server error: {error}"));
+                return Err(v2_response_error(status, body));
+            }
+            let mime = response
+                .headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.split(';').next())
+                .map(str::trim);
+            if status != 200
+                || !mime.is_some_and(|mime| {
+                    mime.eq_ignore_ascii_case(crate::media::MP4_MIME)
+                        || mime.eq_ignore_ascii_case(crate::media::WEBM_MIME)
+                })
+            {
+                return Err(ClientError::Decode(
+                    "server did not return a complete MP4 or WebM response".into(),
+                ));
+            }
+            return response
                 .body_mut()
                 .with_config()
-                .limit(64 * 1024)
-                .read_to_string()
-                .unwrap_or_else(|error| format!("could not read server error: {error}"));
-            return Err(v2_response_error(status, body));
+                .limit(crate::media::MAX_VIDEO_BYTES as u64)
+                .read_to_vec()
+                .map_err(|error| ClientError::Decode(error.to_string()));
         }
-        let mime = response
-            .headers()
-            .get("content-type")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.split(';').next())
-            .map(str::trim);
-        if status != 200
-            || !mime.is_some_and(|mime| {
-                mime.eq_ignore_ascii_case(crate::media::MP4_MIME)
-                    || mime.eq_ignore_ascii_case(crate::media::WEBM_MIME)
-            })
-        {
-            return Err(ClientError::Decode(
-                "server did not return a complete MP4 or WebM response".into(),
-            ));
-        }
-        response
-            .body_mut()
-            .with_config()
-            .limit(crate::media::MAX_VIDEO_BYTES as u64)
-            .read_to_vec()
-            .map_err(|error| ClientError::Decode(error.to_string()))
+        Err(last_error.unwrap_or(ClientError::Http(
+            503,
+            "no server endpoint configured".into(),
+        )))
     }
 }
 
 impl RequestTransport for RemoteRest {
     fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
-        let url = format!("{}{}", self.base, request.path);
-        match execute(
-            &self.agent,
+        match self.execute_with_failover(
             request.method,
-            &url,
+            &request.path,
             &request.headers,
             request.body.as_deref(),
             request.body_bytes.as_deref(),
@@ -341,7 +505,19 @@ pub struct RemoteApi {
 impl RemoteApi {
     /// Connect the REST client and start the background WebSocket.
     pub fn connect(base: &str, token: &str) -> Result<Self, String> {
-        let rest = RemoteRest::connect(base, token);
+        Self::connect_endpoints(&[base.to_string()], token)
+    }
+
+    /// Connect with ordered failover endpoints (spec 0674). The REST client
+    /// and WebSocket share the endpoint pool and active-node selection.
+    pub fn connect_endpoints(endpoints: &[String], token: &str) -> Result<Self, String> {
+        if endpoints.is_empty() {
+            return Err("enter at least one server URL".to_string());
+        }
+        for endpoint in endpoints {
+            validate_remote_url(endpoint.trim())?;
+        }
+        let rest = RemoteRest::connect_endpoints(endpoints, token);
         let workspace_id = Client::with_token(rest.clone(), token)
             .workspace()
             .map_err(|error| error.to_string())?
@@ -351,7 +527,7 @@ impl RemoteApi {
         let (ws_tx, ws_rx) = mpsc::channel(64);
         let pending_awareness = Arc::new(PendingAwareness::new());
         spawn_ws(
-            rest.base.clone(),
+            rest.pool(),
             rest.token.clone(),
             workspace_id,
             realtime_tx.clone(),
@@ -364,6 +540,11 @@ impl RemoteApi {
             ws_tx,
             pending_awareness,
         })
+    }
+
+    /// The active endpoint after transport failover.
+    pub fn base_url(&self) -> String {
+        self.rest.base_url()
     }
 
     /// A REST-only clone for the background request worker.

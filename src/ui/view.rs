@@ -111,6 +111,8 @@ impl<'a> From<&'a super::app::AiState> for AiView<'a> {
 #[derive(Clone)]
 pub(super) struct ServerView {
     pub(super) url: String,
+    pub(super) active_url: Option<String>,
+    pub(super) endpoint_count: usize,
     pub(super) email: String,
     pub(super) register: bool,
     pub(super) status: Option<String>,
