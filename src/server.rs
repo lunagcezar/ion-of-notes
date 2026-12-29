@@ -28,7 +28,6 @@ use std::time::Duration;
 
 mod authentication;
 mod authorization;
-mod browser_push;
 mod cluster;
 pub use authorization::ReadView;
 
@@ -318,7 +317,6 @@ pub struct WorkspaceServer {
     webhooks: services::WebhookService,
     notification_emails: Option<std::sync::mpsc::SyncSender<NotificationEmail>>,
     email_tests: BTreeMap<String, std::sync::Arc<email_notifications::EmailTest>>,
-    browser_push: Option<browser_push::BrowserPush>,
     realtime: realtime::RealtimeHub,
     crdt: crdt::CrdtStore,
     /// Published immutable read snapshot; updated by writes (spec-151).
@@ -702,7 +700,6 @@ impl WorkspaceServer {
             webhooks: services::WebhookService::new(),
             notification_emails: None,
             email_tests: BTreeMap::new(),
-            browser_push: None,
             realtime: realtime::RealtimeHub::new(256),
             crdt: crdt::CrdtStore::new(),
             snapshot_cell: Arc::new(std::sync::RwLock::new(None)),

@@ -159,7 +159,7 @@ src/
     response.rs      Envelope/json/error helpers
     persistence.rs   ordered background persistence worker, barriers, reload
     people.rs        workspace invitations, roles and member directory
-    email_notifications.rs, weekly_digest.rs, browser_push.rs
+    email_notifications.rs, weekly_digest.rs
                      optional Resend email/digest and Web Push delivery
     http.rs          loopback listener handoff to the Axum adapter
                      (serve_on / serve_forever)
@@ -167,7 +167,7 @@ src/
       mod.rs         router, state, startup, webhook worker, snapshot cache
       http.rs        HTTP translation, snapshot reads and response helpers
       web_app.rs     administrative portal assets and security headers
-      assets/        portal.html, portal.js, portal.css (legacy manifest/push pending spec 0668)
+      assets/        portal.html, portal.js, portal.css
       operations.rs  health, readiness and metrics
       websocket.rs   WebSocket session, tickets and CRDT messages
     realtime.rs      change-feed hub, protocol messages and presence

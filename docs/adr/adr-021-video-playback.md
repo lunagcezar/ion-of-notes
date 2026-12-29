@@ -1,5 +1,7 @@
 # ADR-021 - Video playback and no-transcoding policy
 
+> Historical note (2026-12-29): browser `/app` video playback was retired with the web editor (spec 0667); native clients play media.
+
 - **Status:** Accepted
 - **Date:** 2026-12-19
 - **Related:** `spec-351`, `spec-352`, `docs/api-contract.md`

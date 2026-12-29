@@ -144,8 +144,6 @@ pub fn router_with_server(server: Arc<Mutex<WorkspaceServer>>) -> Router {
             "/app",
             get(|| async { axum::response::Redirect::temporary("/admin") }),
         )
-        .route("/app.webmanifest", get(web_app::app_manifest))
-        .route("/push-worker.js", get(web_app::push_worker))
         .route("/api/v2/media/blob/{id}", get(http::media_blob))
         .route("/ws/workspace/{id}", get(ws_handler))
         .fallback(handle)
@@ -185,7 +183,6 @@ pub(crate) fn serve_axum_until(
         println!("ion-of-notes API listening on http://{local}");
         let shared = Arc::new(Mutex::new(server));
         super::email_notifications::configure_email(&shared);
-        super::browser_push::configure(&shared);
         spawn_webhook_worker(Arc::clone(&shared));
         let _ = local_admin;
         let app = router_with_server(shared);

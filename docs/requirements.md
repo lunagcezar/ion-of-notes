@@ -1375,3 +1375,6 @@ versions from the same read transaction.
 
 
 - Spec 667 (R19 web retirement). Remove the web document editor, search and content upload assets/routes; `/app` redirects to the administrative portal.
+
+
+- Spec 668 (R19 web residual). Retire PWA manifest, service worker and browser push API/persistence; keep account portal and email notifications.

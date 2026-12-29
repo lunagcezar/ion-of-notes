@@ -202,13 +202,6 @@ pub struct AccountDevice {
     pub current: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct BrowserSubscription {
-    pub member: String,
-    pub session: String,
-    pub subscription: webpush::Subscription,
-}
-
 /// Scopes an integration token may request. Tokens never inherit a session's
 /// implicit permissions and are intersected with the member's role.
 pub const API_TOKEN_SCOPES: &[&str] = &[

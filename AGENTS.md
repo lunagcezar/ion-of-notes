@@ -307,7 +307,6 @@ src/
       websocket.rs   WebSocket session, CRDT lease path and message budget
     authentication.rs   bearer/local authentication seam shared by HTTP adapters
     authorization.rs   owning-page resolution, resource access and projections
-    browser_push.rs
     crdt.rs   Yrs per-page text documents and projection (spec-042)
     email_notifications.rs   optional email notification delivery
     error.rs   HandlerError, HandlerResult and body() for v2 handlers

@@ -329,9 +329,6 @@ pub struct CollabState {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) profile_avatars: std::collections::BTreeMap<String, crate::model::ProfileAvatar>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub(crate) browser_subscriptions:
-        std::collections::BTreeMap<String, crate::auth::BrowserSubscription>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) weekly_digests: std::collections::BTreeMap<String, DigestSchedule>,
     #[serde(default)]
     pub(crate) page_update_digests: std::collections::BTreeMap<String, DigestSchedule>,
@@ -574,7 +571,6 @@ impl CollabState {
             invites: Vec::new(),
             email_notification_members: Default::default(),
             profile_avatars: Default::default(),
-            browser_subscriptions: Default::default(),
             weekly_digests: Default::default(),
             page_update_digests: Default::default(),
             page_follows: Default::default(),

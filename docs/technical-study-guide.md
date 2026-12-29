@@ -370,7 +370,7 @@ clients.
   persistent outbox, background retry worker and dead-letter/requeue.
 - **Email and browser push:** optional authenticated providers
   (`src/server/email_notifications.rs`, `weekly_digest.rs`,
-  `browser_push.rs`); delivery is access-checked and independent of comment
+  `email_notifications.rs`); delivery is access-checked and independent of comment
   creation.
 
 ### Where to read

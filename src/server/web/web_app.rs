@@ -6,8 +6,6 @@
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
-const MANIFEST: &str = include_str!("assets/app.webmanifest");
-const PUSH_WORKER: &str = include_str!("assets/push-worker.js");
 const PORTAL_HTML: &str = include_str!("assets/portal.html");
 const PORTAL_JS: &str = include_str!("assets/portal.js");
 const PORTAL_CSS: &str = include_str!("assets/portal.css");
@@ -25,14 +23,6 @@ pub(super) async fn portal_js() -> Response {
 
 pub(super) async fn portal_css() -> Response {
     asset("text/css; charset=utf-8", PORTAL_CSS)
-}
-
-pub(super) async fn app_manifest() -> Response {
-    asset("application/manifest+json", MANIFEST)
-}
-
-pub(super) async fn push_worker() -> Response {
-    asset("text/javascript; charset=utf-8", PUSH_WORKER)
 }
 
 fn asset(content_type: &'static str, body: &'static str) -> Response {

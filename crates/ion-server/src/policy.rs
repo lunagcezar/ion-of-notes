@@ -340,16 +340,6 @@ pub const ROUTES: &[RoutePolicy] = &[
         page_scoped: false,
     },
     RoutePolicy {
-        methods: &[Method::Get, Method::Post, Method::Delete],
-        path: "/api/v2/auth/push",
-        kind: MatchKind::Exact,
-        suffix: None,
-        capability: Capability::ReadContent,
-        block_limit: BlockLimit::None,
-        owner_only: false,
-        page_scoped: false,
-    },
-    RoutePolicy {
         methods: &[Method::Get, Method::Patch, Method::Delete],
         path: "/api/v2/auth/account",
         kind: MatchKind::Exact,

@@ -332,9 +332,6 @@ impl WorkspaceServer {
         collab.page_update_digests.remove(&member.id);
         collab.page_follows.remove(&member.id);
         collab.profile_avatars.remove(&member.id);
-        collab
-            .browser_subscriptions
-            .retain(|_, subscription| subscription.member != member.id);
         let shared_name = collab
             .members
             .iter()

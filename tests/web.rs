@@ -740,7 +740,13 @@ async fn browser_editor_routes_are_retired_and_app_redirects_to_portal() {
         StatusCode::TEMPORARY_REDIRECT | StatusCode::SEE_OTHER
     ));
     assert_eq!(header(&headers, "location"), "/admin");
-    for path in ["/app.js", "/app.css", "/app.html"] {
+    for path in [
+        "/app.js",
+        "/app.css",
+        "/app.html",
+        "/app.webmanifest",
+        "/push-worker.js",
+    ] {
         let (status, _, _) = send(&app, request("GET", path, None)).await;
         assert!(!status.is_success(), "{path} must be retired");
     }

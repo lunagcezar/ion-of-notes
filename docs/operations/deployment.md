@@ -498,7 +498,7 @@ docker compose logs -f ion-of-notes
   request volume is sensitive.
 - The webhook worker runs every `ION_OF_NOTES_WEBHOOK_INTERVAL_SECS` seconds
   (default 30); the outbox and delivery log are persisted in SQLite.
-- `GET /app` serves the embedded browser UI (login/register, pages, block text,
+- `GET /` and `/admin` serve the minimal administrative portal (login/register, account/admin; the web document editor was retired in spec 0667)
   search, passwords) from the same origin with `default-src 'self'`. It uses
   Bearer tokens in `sessionStorage`; the proxy needs no extra configuration.
   Real-time WebSockets are not wired into the browser UI yet.
@@ -688,7 +688,7 @@ in an owner-readable file and point `ION_OF_NOTES_VAPID_KEY_FILE` at it.
 Set `ION_OF_NOTES_VAPID_SUBJECT` to an operator contact such as
 `mailto:admin@example.com`. Keep the same key across restarts.
 
-On HTTPS, sign in at `/app` and enable browser push under Browser preferences.
+Browser push and PWA installation were retired with the web editor (spec 0668); use native clients for editing and notifications outside email.
 Use Add to Home Screen on iOS or iPadOS and enable notifications from the
 installed web app. The service worker can display workspace alerts while the
 page is closed, subject to the browser and operating system's permissions.
@@ -795,7 +795,7 @@ The operational checklist and its manual/automated status:
 
 ## Native Windows and Linux server
 
-Opening the server address in a browser redirects to the workspace at `/app`.
+Opening the server address in a browser shows the administrative portal; document editing is native-client only.
 
 Build a native server on its target OS with
 `cargo build --locked --release --no-default-features --features native-tray --bin ion-of-notes-server`.

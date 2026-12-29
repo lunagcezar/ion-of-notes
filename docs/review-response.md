@@ -671,3 +671,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19 `/app` coupling for account/auth links | [0665](../spec/spec-0665-separate-auth-account-routes.md) | Fixed | Dedicated portal routes and token email links with web tests |
 | R19 browser admin portal requirement | [0666](../spec/spec-0666-admin-portal.md) | Implemented | Minimal portal home/admin tested for account/invite/status/device metadata and absence of editing/key routes |
 | R19 web editor duplication | [0667](../spec/spec-0667-remove-web-editor.md) | Fixed | Editor assets and routes deleted; `/app` redirects to `/admin`; portal-only tests pass |
+| R19 residual PWA/browser push | [0668](../spec/spec-0668-review-pwa-push.md) | Fixed | Manifest, service worker, push API/persistence and webpush dependency removed |
