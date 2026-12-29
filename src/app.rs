@@ -45,6 +45,16 @@ pub fn validate_server_url(url: &str) -> Result<(), String> {
     crate::remote::validate_remote_url(url)
 }
 
+/// Parse a server URL list for failover (spec 0674) through the app facade so
+/// UI modules do not depend on the remote adapter directly.
+pub fn parse_server_endpoints(input: &str) -> Result<Vec<String>, String> {
+    crate::remote::parse_server_endpoints(input)
+}
+
+/// Remembered remote login metadata exposed to UI controllers through the
+/// application facade.
+pub type RememberedServerSession = crate::remote::RemoteSession;
+
 /// One typed remote account mutation executed off the UI thread.
 pub enum RemoteAccountOperation {
     ChangePassword {

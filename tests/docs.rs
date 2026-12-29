@@ -1251,6 +1251,11 @@ fn recent_e2ee_crate_and_native_portal_docs_are_consolidated() {
     let contract = fs::read_to_string(root().join("docs/api-contract.md")).unwrap();
     assert!(contract.contains("/api/v2/e2ee/catalog"));
     assert!(!contract.contains("browser-push delivery"));
+    assert!(readme.contains("docs/operations/packaging.md"));
+    assert!(readme.contains("smoke-android-node.sh"));
+    assert!(readme.contains("safe area") && readme.contains("emoji picker"));
+    assert!(!readme.contains("Physical\n  devices, IME composition and accessibility still need"));
+    assert!(guide.contains("How does client server-endpoint failover work"));
 }
 
 #[test]

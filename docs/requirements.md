@@ -1401,3 +1401,5 @@ versions from the same read transaction.
 - Spec 676. Render emoji glyphs on Android via bundled egui monochrome emoji fonts instead of relying on host system fonts.
 
 - Spec 677. Exercise Linux + Android multi-node redundancy and document offline node behavior, shared PostgreSQL/Redis requirement and rehearsal evidence.
+
+- Spec 678. Consolidate current documentation and evidence for the scripts, packaging, failover and physical Android validation batch.

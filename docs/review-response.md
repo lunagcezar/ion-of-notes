@@ -684,3 +684,4 @@ specs are implemented sequentially with one local commit per spec.
 | Physical Android validation and system-bar safe area | [0675](../spec/spec-0675-android-physical-validation.md) | Implemented | Physical SM-X230 ADB smoke/evidence; IonActivity WindowInsets bridge keeps chrome/dialogs inside safe area |
 | Android emoji glyphs | [0676](../spec/spec-0676-android-emoji-fonts.md) | Implemented | Bundled NotoEmoji/emoji-icon-font fallback via egui monochrome_emoji_fonts |
 | Linux + Android multi-node redundancy | [0677](../spec/spec-0677-linux-android-multi-node.md) | Implemented | Physical SM-X230 + Linux nodes over PostgreSQL/Redis; cross-node auth/pages/CRDT/media and offline/restart recovery verified |
+| Batch documentation consolidation | [0678](../spec/spec-0678-final-batch-consolidation.md) | Implemented | README/study guide synced; full local gate recorded |

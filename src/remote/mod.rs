@@ -309,7 +309,7 @@ impl RemoteRest {
             let url = format!("{base}{path}");
             match execute(&self.agent, method, &url, headers, body, body_bytes) {
                 Ok((status, request_id, text)) => {
-                    if matches!(status, 502 | 503 | 504) && position + 1 < count {
+                    if matches!(status, 502..=504) && position + 1 < count {
                         last_response = Some((status, request_id, text));
                         continue;
                     }
@@ -418,7 +418,7 @@ impl MediaTransport for RemoteRest {
                 }
             };
             let status = response.status().as_u16();
-            if matches!(status, 502 | 503 | 504) && position + 1 < count {
+            if matches!(status, 502..=504) && position + 1 < count {
                 last_error = Some(ClientError::Http(
                     status,
                     format!("endpoint {base} unavailable"),

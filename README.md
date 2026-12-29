@@ -755,6 +755,9 @@ Architecture decisions and topic guides are listed in the
 | [`docs/architecture.md`](docs/architecture.md)                   | Layers, modules, request/persistence flows               |
 | [`docs/technical-study-guide.md`](docs/technical-study-guide.md) | Didactic study path through architecture, CRDT and egui |
 | [`docs/operations/deployment.md`](docs/operations/deployment.md)                       | Container deployment, TLS, backups, secrets and upgrades |
+| [`docs/operations/packaging.md`](docs/operations/packaging.md)   | Linux, Android and Windows client+server packaging scripts |
+| [`docs/operations/multi-node.md`](docs/operations/multi-node.md) | Multi-node PostgreSQL/Redis, failover and Android node rehearsal |
+| [`docs/operations/android-physical-validation.md`](docs/operations/android-physical-validation.md) | Physical Android ADB smoke and remaining manual checks |
 | [`docs/operations/dogfooding.md`](docs/operations/dogfooding.md)                       | Daily-use trial setup, complete backup/restore drill and conlang workspace |
 | [`docs/contributor-guide.md`](docs/contributor-guide.md)         | SDD/TDD workflow and where code belongs                  |
 | [`docs/ui-guidelines.md`](docs/ui-guidelines.md)                 | Alignment, spacing and design constants                  |
@@ -780,10 +783,13 @@ Architecture decisions and topic guides are listed in the
 - Use **single-node** deployment as the default for hosted workspaces.
   Multi-node deployment is supported with the documented PostgreSQL, Redis,
   shared-content and node-id prerequisites; see
-  [the multi-node guide](docs/operations/multi-node.md). The earlier missing-origin
-  REST/CRDT duplication defect was fixed in spec 461 with immediate, delayed
-  and paused-node replay regressions. PostgreSQL and Redis alone do not enable
-  clustering.
+  [the multi-node guide](docs/operations/multi-node.md). The client accepts
+  ordered failover endpoints (last-good node remembered; automatic switching on
+  unreachable/502/503/504 nodes) and the Linux + Android node rehearsal
+  `scripts/bash/smoke-android-node.sh` records real-tablet evidence (specs
+  0674/0677). The earlier missing-origin REST/CRDT duplication defect was fixed
+  in spec 461 with immediate, delayed and paused-node replay regressions.
+  PostgreSQL and Redis alone do not enable clustering.
 - For SQLite disaster recovery, [back up the full workspace](docs/operations/deployment.md)
   with `--backup-workspace`. A database copy excludes uploaded file bodies.
 - Login, the initial workspace fetch, CRUD, member directories, imports,
@@ -802,8 +808,13 @@ Architecture decisions and topic guides are listed in the
   by spec 0654. See [encrypted desktop sharing](docs/security/e2ee.md#share-encrypted-pages-on-desktop).
 - Registration is invite-first. Email verification and self-service reset
   require configured delivery for account links.
-- Android tablet editing and reconnection have emulator coverage. Physical
-  devices, IME composition and accessibility still need [validation](docs/operations/android-release-readiness.md).
+- Android native clients have emulator editing/reconnection coverage and
+  physical Galaxy Tab A11+ ADB smoke evidence (clean install, first frame,
+  touch/soft-keyboard edit, local persistence, system-bar safe area, color
+  emoji picker and Linux + Android server-node failover; specs 0675–0677).
+  IME preedit, TalkBack, unacknowledged-edit recovery, offline conflict,
+  history restore and export/backup checks still need manual physical
+  [validation](docs/operations/android-release-readiness.md).
 - The minimal administrative portal at `/` and `/admin` covers login/register,
   account/session/password management, invitations, server status and read-only
   device metadata; document editing, search, uploads, E2EE keys and push were

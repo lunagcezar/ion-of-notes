@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0678. Consolidate README/study-guide references for scripts, packaging, failover, Android safe area/emoji and Linux + Android multi-node evidence; run final gate.
+
 - Spec 0677. Add and run the Linux + Android multi-node rehearsal (PostgreSQL/Redis, adb reverse/forward, cross-node models/media, node offline/restart recovery) and document offline operation.
 
 - Spec 0676. Enable bundled egui monochrome emoji fonts so Android renders emoji picker/page icons/reactions without Windows system fonts.

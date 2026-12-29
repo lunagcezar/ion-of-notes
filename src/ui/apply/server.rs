@@ -5,9 +5,9 @@ use std::sync::Arc;
 use super::super::account_operations::{AccountJob, AccountJobPurpose, AccountPoll};
 use super::super::app::IonOfNotesApp;
 use super::super::commands::ServerCommand;
+use crate::app::RememberedServerSession as RemoteSession;
 use crate::app::desktop_session::{DesktopSession, DesktopStorageMode};
 use crate::app::{RemoteAccountOperation, RemoteAccountOutcome, spawn_remote_registration};
-use crate::remote::RemoteSession;
 use crate::ui::server_status::ServerStatus;
 use crate::ui::transition::ClientTransition;
 
@@ -17,10 +17,10 @@ impl IonOfNotesApp {
     }
 
     fn connected_status(&self, endpoint: String) -> ServerStatus {
-        let count = crate::remote::parse_server_endpoints(&self.server.url)
+        let count = crate::app::parse_server_endpoints(&self.server.url)
             .map(|endpoints| endpoints.len())
             .unwrap_or(1);
-        let primary_is_active = crate::remote::parse_server_endpoints(&self.server.url)
+        let primary_is_active = crate::app::parse_server_endpoints(&self.server.url)
             .ok()
             .and_then(|endpoints| endpoints.first().cloned())
             .is_some_and(|primary| primary == endpoint);
@@ -100,7 +100,7 @@ impl IonOfNotesApp {
 
     /// Connect with an explicit bearer token without blocking startup.
     pub fn connect_server_with_token(&mut self, server: String, token: String) {
-        let endpoints = match crate::remote::parse_server_endpoints(&server) {
+        let endpoints = match crate::app::parse_server_endpoints(&server) {
             Ok(endpoints) => endpoints,
             Err(message) => {
                 self.server.status = Some(ServerStatus::InvalidEndpoint(message));
@@ -251,7 +251,7 @@ impl IonOfNotesApp {
                 if raw_url.is_empty() || email.is_empty() || password.is_empty() {
                     self.server.status = Some(ServerStatus::MissingCredentials);
                 } else {
-                    let endpoints = match crate::remote::parse_server_endpoints(&raw_url) {
+                    let endpoints = match crate::app::parse_server_endpoints(&raw_url) {
                         Ok(endpoints) => endpoints,
                         Err(message) => {
                             self.server.status = Some(ServerStatus::InvalidEndpoint(message));
@@ -282,7 +282,7 @@ impl IonOfNotesApp {
             ServerCommand::ConfirmServerAddress => {
                 use crate::ui::commands::SignInStep;
                 let raw = self.server.url.trim().to_string();
-                match crate::remote::parse_server_endpoints(&raw) {
+                match crate::app::parse_server_endpoints(&raw) {
                     Ok(endpoints) => {
                         self.server.url = endpoints.join(", ");
                         self.server.status = None;
@@ -495,7 +495,7 @@ impl IonOfNotesApp {
                 },
                 RemoteAccountOutcome::PasswordChanged(Ok(_)),
             ) => {
-                let endpoints = crate::remote::parse_server_endpoints(&self.server.url)
+                let endpoints = crate::app::parse_server_endpoints(&self.server.url)
                     .unwrap_or_else(|_| vec![url.trim().trim_end_matches('/').to_string()]);
                 self.start_server_connect(endpoints, email, Some(new_password), None, None, None);
                 if self.server.busy {
@@ -522,7 +522,7 @@ impl IonOfNotesApp {
                 },
                 RemoteAccountOutcome::Registered(Ok(_)),
             ) => {
-                let endpoints = crate::remote::parse_server_endpoints(&url)
+                let endpoints = crate::app::parse_server_endpoints(&url)
                     .unwrap_or_else(|_| vec![url.trim().trim_end_matches('/').to_string()]);
                 self.start_server_connect(endpoints, email, Some(password), None, None, None);
             }
