@@ -7,7 +7,10 @@ single place to check whether a finding was fixed, mitigated or planned.
 See [current open findings](#current-open-findings) for the current status. Earlier dated assessments below describe their original checkouts and remain historical evidence.
 
 ## Current open findings
-See the [R18 evidence and remaining release requirements](review-response.md#r18-verification-and-release-decision) for specs 617–636. Desktop titles and text blocks can now be edited through the encrypted API. See [spec 0638](../spec/spec-0638-encrypted-desktop-editor.md). MLS sharing for desktop page snapshots is implemented across [spec 0639](../spec/spec-0639-durable-mls-device-state.md), [spec 0640](../spec/spec-0640-atomic-mls-sharing.md), [spec 0641](../spec/spec-0641-desktop-mls-sharing.md), [spec 0642](../spec/spec-0642-desktop-mls-revocation.md) and [spec 0643](../spec/spec-0643-mls-recipient-pairing.md). Legacy attachment and sync-log migration and production approval remain pending. The R19 findings are tracked in the [R19 disposition](#r19-disposition) below.
+**E2EE production status (spec 0670):** E2EE is supported for production use by
+project decision with the README production disclaimer and no absolute security
+guarantee; independent third-party cryptographic audit and external recovery
+drills remain outstanding verification items. See the [R18 evidence and remaining release requirements](review-response.md#r18-verification-and-release-decision) for specs 617–636. Desktop titles and text blocks can now be edited through the encrypted API. See [spec 0638](../spec/spec-0638-encrypted-desktop-editor.md). MLS sharing for desktop page snapshots is implemented across [spec 0639](../spec/spec-0639-durable-mls-device-state.md), [spec 0640](../spec/spec-0640-atomic-mls-sharing.md), [spec 0641](../spec/spec-0641-desktop-mls-sharing.md), [spec 0642](../spec/spec-0642-desktop-mls-revocation.md) and [spec 0643](../spec/spec-0643-mls-recipient-pairing.md). Legacy attachment and sync-log migration and production approval remain pending. The R19 findings are tracked in the [R19 disposition](#r19-disposition) below.
 
 
 Stable entry point for agents and operators (spec 520). The seventeenth deep
@@ -672,4 +675,5 @@ specs are implemented sequentially with one local commit per spec.
 | R19 browser admin portal requirement | [0666](../spec/spec-0666-admin-portal.md) | Implemented | Minimal portal home/admin tested for account/invite/status/device metadata and absence of editing/key routes |
 | R19 web editor duplication | [0667](../spec/spec-0667-remove-web-editor.md) | Fixed | Editor assets and routes deleted; `/app` redirects to `/admin`; portal-only tests pass |
 | R19 residual PWA/browser push | [0668](../spec/spec-0668-review-pwa-push.md) | Fixed | Manifest, service worker, push API/persistence and webpush dependency removed |
-| R19 client distribution / doc consolidation | [0669](../spec/spec-0669-consolidate-release-evidence.md) | Implemented | Native-first distribution policy and current-doc cleanup; production E2EE remains gated |
+| R19 client distribution / doc consolidation | [0669](../spec/spec-0669-consolidate-release-evidence.md) | Implemented | Native-first distribution policy and current-doc cleanup; production status recorded in spec 0670 |
+| E2EE production decision/disclaimer | [0670](../spec/spec-0670-e2ee-production-disclaimer.md) | Decided | README E2EE production disclaimer; project permits production use without absolute security guarantee |

@@ -43,3 +43,13 @@ This is a self-hosted project under active development. Do not expose the server
 directly to the public internet without TLS termination, a reverse proxy,
 backups and a security review. The development owner password must not be used
 in production; set `ION_OF_NOTES_OWNER_PASSWORD` before the first SQLite run.
+
+
+## E2EE production disclaimer
+
+Following the project decision in spec 0670, end-to-end encrypted workspaces
+may be used in production with the same no-warranty terms above. E2EE has
+**not** undergone an independent third-party cryptographic audit. Operators
+must preserve recovery keys and trusted devices, keep tested offline backups,
+understand that MLS shared pages require a remaining authorized device to
+recover, and validate the threat model for their deployment.

@@ -177,7 +177,9 @@ fn e2ee_release_gate_and_residual_risks_are_documented() {
         "equivocation",
         "plaintext",
         "residual",
-        "not production-ready",
+        "production",
+        "disclaimer",
+        "independent third-party cryptographic audit",
     ] {
         assert!(lower.contains(required), "E2EE docs missing {required}");
     }
@@ -185,6 +187,10 @@ fn e2ee_release_gate_and_residual_risks_are_documented() {
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/index.md"))
             .unwrap();
     assert!(index.contains("docs/security/e2ee.md"));
+    let readme =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md")).unwrap();
+    assert!(readme.contains("E2EE production disclaimer"));
+    assert!(readme.contains("independent third-party cryptographic audit"));
 }
 
 #[cfg(feature = "desktop")]

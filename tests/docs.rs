@@ -1144,14 +1144,31 @@ fn e2ee_status_matrix_is_current_and_non_contradictory() {
         "| Simultaneous encrypted editing | Pending |",
         "| MLS-integrated encrypted attachments | Pending |",
         "| Recovery after all devices lost | Declared loss unless another device has MLS state |",
-        "| Production E2EE | Blocked |",
+        "| Production E2EE | Supported by project decision (disclaimer; independent audit pending) |",
     ] {
         assert!(e2ee.contains(row), "missing E2EE status row: {row}");
     }
-    for evidence in ["spec 0645", "spec 0660", "spec 0661", "spec 0663"] {
+    for evidence in [
+        "spec 0645",
+        "spec 0660",
+        "spec 0661",
+        "spec 0663",
+        "spec 0670",
+    ] {
         assert!(
             e2ee.contains(evidence),
             "missing consolidated evidence {evidence}"
+        );
+    }
+    let readme = fs::read_to_string(root().join("README.md")).unwrap();
+    for required in [
+        "E2EE production disclaimer",
+        "independent third-party cryptographic audit",
+        "recovery key",
+    ] {
+        assert!(
+            readme.contains(required),
+            "README missing E2EE disclaimer text: {required}"
         );
     }
 }

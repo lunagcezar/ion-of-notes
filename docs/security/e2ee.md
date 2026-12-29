@@ -251,22 +251,25 @@ Local implementation evidence includes:
 | Simultaneous encrypted editing | Pending |
 | MLS-integrated encrypted attachments | Pending |
 | Recovery after all devices lost | Declared loss unless another device has MLS state |
-| Production E2EE | Blocked |
+| Production E2EE | Supported by project decision (disclaimer; independent audit pending) |
 
 The R19 specs 0644–0662 added draft-preserving refresh, readmission, per-page
 isolation, save replay reconciliation, conflict resolution, confirmed-revision
 sharing, revocation impact, explicit recovery policy, legacy retirement,
 crate boundaries, incremental encrypted sync, bounded MLS history and the
-catalog/device/history benchmark. Independent cryptographic review and
-operational recovery drills (spec 0611/0636) remain external release gates.
+catalog/device/history benchmark. Spec 0670 records the project decision that
+E2EE may be used in production with the README disclaimer; independent
+third-party cryptographic audit and external recovery drills remain
+recommended/outstanding verification rather than a deployment blocker.
 
-**Release gate checklist (required before any production-ready claim):**
+**Release-gate checklist (retained as verification guidance):**
 
 1. Pin and record versions of OpenMLS (RFC 9420), HPKE (RFC 9180) and the
    crypto provider; review updates and advisories (`cargo audit` plus lockfile
    review).
-2. No custom cryptographic primitives/protocols; cryptographic changes receive
-   **independent cryptographic review** by a qualified external reviewer.
+2. No custom cryptographic primitives/protocols; independent third-party
+   cryptographic review by a qualified external reviewer is recommended and
+   remains outstanding.
 3. Key lifecycle review: device approval/revocation, recovery key custody,
    lost-key paths, MLS epoch rotation, multi-device and permission changes.
 4. Recovery drills: backup/restore plus cryptographic recovery using test keys
@@ -280,10 +283,11 @@ operational recovery drills (spec 0611/0636) remain external release gates.
    endpoints, lost keys, reduced-trust administrative portal, lack of server search/AI)
    and the scope of the desktop-first E2EE mode.
 
-**Current status:** the local verification gate passes, but independent
-cryptographic review and production rollout evidence are still required; E2EE
-is therefore **not production-ready** and the project makes no production-ready
-claim yet.
+**Current status (spec 0670):** local verification passes and the project
+permits production use of E2EE under the README **E2EE production disclaimer**.
+No independent third-party cryptographic audit has been completed; the
+disclaimer, recovery guidance and residual-risk list are the binding
+operational conditions. The project makes no absolute security guarantee.
 
 ### Desktop editing boundary (spec 617)
 
@@ -305,8 +309,9 @@ After target acknowledgement, the initiator confirms the matching code. A
 legacy workspace device delivers the sealed key to the pinned recipient.
 Use **Unlock on this device** on the new desktop. For an MLS-only device, use
 **Enable shared encrypted pages** to publish its KeyPackage. A full-access
-group device can then admit the new device. This flow requires independent
-protocol review before production.
+group device can then admit the new device. Independent
+protocol review remains recommended but is not a blocker under the spec 0670
+production decision and disclaimer.
 
 Spec 634 adds a desktop-client recovery drill to tests/e2ee_security.rs. It uses typed encrypted page and attachment calls, a real catalog, SQLite and the shipped backup and restore binaries. Conventional editing remains gated. This verifies recovery through the client API and does not certify the graphical editor.
 
@@ -326,5 +331,7 @@ recover MLS-evaluated content without device state.
 | Compromised device revocation | Revocation is allowed immediately; remaining full-access devices rotate page keys and remove stale leaves, or the page is recorded as losing administration. | Specs 0642 and 0650. |
 
 The recovery matrix is a release-gate input alongside the independent
-cryptographic review required by spec 0611. E2EE remains not production-ready
-until operational recovery drills and independent review are recorded.
+cryptographic review recommended by spec 0611. Under spec 0670, E2EE is
+supported for production with the README disclaimer; independent third-party
+cryptographic audit and operational recovery drills remain outstanding
+verification items, not silent guarantees.

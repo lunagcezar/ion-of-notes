@@ -1381,3 +1381,6 @@ versions from the same read transaction.
 
 
 - Spec 669 (R19 consolidation). Document native-first client distribution, browser administrative boundaries and final R19 release/recovery evidence.
+
+
+- Spec 670 (production decision). Permit production use of E2EE with an explicit README production disclaimer, no absolute security guarantee and independent audit still outstanding.

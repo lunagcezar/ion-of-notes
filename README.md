@@ -23,6 +23,18 @@ spec-first (`spec/`) and test-first (`cargo test`); the documentation hub is
 > [Provenance and disclaimers](#provenance-and-disclaimers) and the full
 > [`DISCLAIMER.md`](DISCLAIMER.md).
 
+## E2EE production disclaimer
+
+**E2EE production disclaimer:** end-to-end encrypted workspaces are supported
+for production use by project decision (spec 0670). They have **not** undergone
+an independent third-party cryptographic audit, and the project provides no
+absolute security guarantee. Before storing sensitive data: keep tested
+offline backups, protect and test your recovery key and trusted devices, verify
+the recovery matrix in [`docs/security/e2ee.md`](docs/security/e2ee.md), and
+review the source and operational configuration for your threat model. Shared
+MLS pages cannot be recovered from a server backup alone without a remaining
+authorized device.
+
 ## Features
 
 ### Desktop workspace
@@ -484,13 +496,10 @@ For a server started directly with `--serve`, set
 server. See [optional email notifications](docs/operations/deployment.md#13-optional-email-notifications)
 for sender restrictions, digest timing and deployment details.
 
-### Optional browser push
+### Browser push (retired)
 
-Set `ION_OF_NOTES_VAPID_KEY_FILE` to an owner-readable Base64URL VAPID private
-key and `ION_OF_NOTES_VAPID_SUBJECT` to an operator contact (`mailto:...`).
-Browser push was retired with the web editor (spec 0668); native clients own editing and notifications.
-preferences. Subscriptions are tied to the session and page access; revoking a
-session stops future sends. See [browser push](docs/operations/deployment.md#14-optional-browser-push).
+Browser push, service workers and the PWA manifest were retired with the web
+document editor (specs 0667–0668). Use email notifications or native clients.
 
 ## Import and export workspace content
 
@@ -765,14 +774,12 @@ Architecture decisions and topic guides are listed in the
 - CRDT covers page title, block text, block structure, page properties and
   database row registers. Other resources (files, comments, views and webhook
   metadata) remain REST-owned.
-- Experimental encrypted desktop workspaces support editing page titles and
-  text blocks and sharing page snapshots with enrolled devices through MLS.
-  Production approval remains pending. See
-  [encrypted desktop sharing](docs/security/e2ee.md#share-encrypted-pages-on-desktop).
-- The optional E2EE vault (`/api/v2/e2ee/vault`, spec 596) stores opaque
-  client-encrypted workspace/page snapshots without receiving the passphrase;
-  it does not transparently encrypt the collaborative plaintext workspace,
-  server-side search, exports or webhooks.
+- End-to-end encrypted workspaces support private and MLS-shared revisioned
+  page snapshots, trusted-device pairing, explicit readmission/recovery,
+  incremental encrypted sync and conflict resolution. E2EE is supported for
+  production by project decision **with the disclaimer above**; the legacy
+  opaque vault, encrypted attachments and encrypted sync-log API were retired
+  by spec 0654. See [encrypted desktop sharing](docs/security/e2ee.md#share-encrypted-pages-on-desktop).
 - Registration is invite-first. Email verification and self-service reset
   require configured delivery for account links.
 - Android tablet editing and reconnection have emulator coverage. Physical

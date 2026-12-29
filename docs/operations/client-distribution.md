@@ -40,5 +40,6 @@ worker, browser push API and web document editor were removed (specs
    download location and may link it from `/download`.
 3. E2EE recovery requires native trusted devices or the recovery key; server
    backups alone do not recover MLS shared pages (see `docs/security/e2ee.md`).
-4. Production E2EE remains blocked until independent cryptographic review and
-   operational recovery drills (specs 0611/0636) are complete.
+4. Production E2EE is supported by project decision with the README
+   disclaimer; independent third-party cryptographic audit and operational
+   recovery drills remain outstanding verification work (spec 0670).

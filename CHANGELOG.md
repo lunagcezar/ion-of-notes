@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0670. Declare E2EE supported for production with an explicit README production disclaimer and outstanding independent-audit note.
+
 - Spec 0669. Consolidate native-first client distribution policy, administrative portal boundaries and R19 documentation/release evidence.
 
 - Spec 0668. Remove PWA manifest, service worker, browser push API/persistence and `webpush` dependency.
