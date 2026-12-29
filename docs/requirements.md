@@ -411,7 +411,7 @@ capabilities) is implemented; the rest are planned.
 - FR-121: Invited members can register an account with a password, users can
   change their password, and the owner can reset a member's password; every
   change revokes that member's sessions (implemented in `spec-152`).
-- FR-122: The server serves an embedded browser UI at `/app` with login,
+- FR-122: The server serves a minimal administrative portal at `/` and `/admin` with login,
   registration, page list/create/open, block editing, search and password forms
   (implemented in `spec-153`).
 - FR-123: In the desktop editor, `Ctrl+A` first selects the focused block's
@@ -758,7 +758,7 @@ capabilities) is implemented; the rest are planned.
 - Native server tray builds expose loopback administration and manage
   listener restart and shutdown. Headless deployments keep the same CLI.
 - The Axum listener redirects browser visits at the server root to the
-  workspace at `/app`.
+  administrative portal for account and administration; document editing is native-client only.
 
 ## 2. Non-functional requirements
 
@@ -1372,3 +1372,6 @@ versions from the same read transaction.
 
 
 - Spec 666 (R19 admin portal). Provide the minimal administrative web portal without document editing or private-key/decryption capabilities.
+
+
+- Spec 667 (R19 web retirement). Remove the web document editor, search and content upload assets/routes; `/app` redirects to the administrative portal.

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0667. Remove the browser document editor, page blocks/search and media upload UI; redirect `/app` to the administrative portal.
+
 - Spec 0666. Serve the minimal administrative portal at `/` and `/admin` with account, invite, operational status, read-only device metadata and no document/key operations.
 
 - Spec 0665. Move account, verification, password-reset, invite, download and admin links onto dedicated portal routes.

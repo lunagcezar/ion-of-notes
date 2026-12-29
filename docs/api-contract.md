@@ -114,8 +114,9 @@ v2 operational contract adds `409 conflict_error`, `429 rate_limited`,
 | Method | Path | Request body | Success response | Notes |
 | ------ | ---- | ------------ | ---------------- | ----- |
 | `GET` | `/health` | — | `"ok"` | Liveness probe |
-| `GET` | `/app` | — | HTML | Embedded browser UI (spec-153) |
-| `GET` | `/app.js` / `/app.css` | — | script/style | Browser assets, same-origin CSP |
+| `GET` | `/`, `/account`, `/admin`, `/download`, `/auth/verify-email`, `/auth/reset-password`, `/invite` | — | HTML | Minimal administrative portal (specs 0665–0666) |
+| `GET` | `/portal.js` / `/portal.css` | — | script/style | Portal assets, same-origin CSP |
+| `GET` | `/app` | — | redirect | Temporary alias redirecting to `/admin`; web editor retired (spec 0667) |
 | `GET` | `/api/workspace` | — | `Workspace` | Full snapshot |
 | `PUT` | `/api/workspace` | `Workspace` | `Workspace` | Structural/settings replace; records versions for changed pages, then one `Replace` change |
 | `GET` | `/api/pages` | — | `Vec<PageSummary>` | Sidebar/list view |
@@ -1002,7 +1003,7 @@ The first awareness update for a newly joined session sends a full `awareness` s
 
 ## Native server administration
 
-The Axum server redirects browser visits at `/` to the workspace at `/app`.
+The Axum server serves the minimal administrative portal at `/` and `/admin`; `/app` redirects to `/admin`, and the browser document editor is retired (specs 0664–0667).
 
 `GET /admin` is enabled in native tray mode. It serves a local operations
 page linking to the browser workspace, health, readiness and metrics. The

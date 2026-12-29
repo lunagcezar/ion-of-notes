@@ -420,7 +420,7 @@ fn browser_ui_stays_dom_based_and_server_web_is_desktop_free() {
             }
         }
     });
-    for asset in ["app.html", "app.js", "app.css"] {
+    for asset in ["portal.html", "portal.js", "portal.css"] {
         let source = std::fs::read_to_string(root.join("src/server/web/assets").join(asset))
             .unwrap()
             .replace("http://127.0.0.1:8787", "");
@@ -438,9 +438,9 @@ fn browser_ui_stays_dom_based_and_server_web_is_desktop_free() {
             "{asset} injects HTML strings"
         );
     }
-    let html = std::fs::read_to_string(root.join("src/server/web/assets/app.html")).unwrap();
+    let html = std::fs::read_to_string(root.join("src/server/web/assets/portal.html")).unwrap();
     for line in html.lines().filter(|line| line.contains("<script")) {
-        assert!(line.contains("src=\"/"), "inline script in /app: {line}");
+        assert!(line.contains("src=\"/"), "inline script in portal: {line}");
     }
     let adr = std::fs::read_to_string(root.join("docs/adr/adr-020-web-ui-strategy.md")).unwrap();
     assert!(adr.contains("DOM-based client"));

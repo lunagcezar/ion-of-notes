@@ -1153,11 +1153,11 @@ fn e2ee_threat_model_and_protocol_decision_are_documented() {
     let index = fs::read_to_string(root().join("docs/index.md")).unwrap();
     assert!(index.contains("docs/security/e2ee.md"));
     assert!(index.contains("adr-029-e2ee-protocol.md"));
-    let warning = fs::read_to_string(root().join("src/server/web/assets/app.html")).unwrap();
+    let warning = fs::read_to_string(root().join("src/server/web/assets/portal.html")).unwrap();
     assert!(
-        warning.to_lowercase().contains("reduced trust")
-            || warning.to_lowercase().contains("confiança reduzida"),
-        "web UI must show the reduced-trust notice"
+        warning.contains("Administrative portal only")
+            && warning.contains("native desktop or Android client"),
+        "portal must state its administrative and native-client trust boundary"
     );
 }
 

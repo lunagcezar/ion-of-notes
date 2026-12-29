@@ -732,59 +732,22 @@ async fn admin_portal_is_minimal_and_has_no_editing_or_key_operations() {
 }
 
 #[tokio::test]
-async fn browser_app_is_served_with_a_restrictive_csp() {
+async fn browser_editor_routes_are_retired_and_app_redirects_to_portal() {
     let app = router(server());
-    for (path, content_type) in [
-        ("/app", "text/html"),
-        ("/app.js", "text/javascript"),
-        ("/app.css", "text/css"),
-    ] {
-        let (status, headers, body) = send(&app, request("GET", path, None)).await;
-        assert_eq!(status, StatusCode::OK, "{path}");
-        assert!(
-            header(&headers, "content-type").starts_with(content_type),
-            "{path}: {}",
-            header(&headers, "content-type")
-        );
-        let csp = header(&headers, "content-security-policy");
-        assert!(csp.contains("default-src 'self'"), "{path}: {csp}");
-        assert!(csp.contains("frame-ancestors 'none'"), "{path}: {csp}");
-        assert!(
-            !body.contains("https://"),
-            "{path} must not reference an external origin"
-        );
+    let (status, headers, _) = send(&app, request("GET", "/app", None)).await;
+    assert!(matches!(
+        status,
+        StatusCode::TEMPORARY_REDIRECT | StatusCode::SEE_OTHER
+    ));
+    assert_eq!(header(&headers, "location"), "/admin");
+    for path in ["/app.js", "/app.css", "/app.html"] {
+        let (status, _, _) = send(&app, request("GET", path, None)).await;
+        assert!(!status.is_success(), "{path} must be retired");
     }
-    let (_, _, html) = send(&app, request("GET", "/app", None)).await;
-    assert!(html.contains("/app.js"));
-    assert!(html.contains("/app.css"));
-    assert!(html.contains("upload-page-image"));
-    assert!(html.contains("page-image-file"));
-    let (_, _, js) = send(&app, request("GET", "/app.js", None)).await;
-    assert!(js.contains("/api/v2/media"));
-    assert!(js.contains("uploadPageImage"));
-    assert!(js.contains("uploadPageVideo"));
-    assert!(js.contains("stream_url"));
-    assert!(
-        !js.contains("innerHTML"),
-        "browser updates must use DOM APIs"
-    );
-    let (_, _, html) = send(&app, request("GET", "/app", None)).await;
-    assert!(html.contains("video-file"));
-    assert!(html.contains("page-videos"));
-    assert!(html.contains("id=\"presence\""));
-    let (_, _, js) = send(&app, request("GET", "/app.js", None)).await;
-    for marker in [
-        "WebSocket",
-        "/api/v2/realtime/ticket",
-        "presence",
-        "reconnect",
-        "type === \"change\"",
-    ] {
-        assert!(
-            js.contains(marker),
-            "browser realtime client is missing {marker}"
-        );
-    }
+    let (status, _, html) = send(&app, request("GET", "/admin", None)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("/portal.js"));
+    assert!(!html.contains("upload-page-image"));
 }
 
 #[tokio::test]

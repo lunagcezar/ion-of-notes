@@ -166,8 +166,8 @@ src/
     web/             Axum/Tokio HTTP + WebSocket adapter for --serve
       mod.rs         router, state, startup, webhook worker, snapshot cache
       http.rs        HTTP translation, snapshot reads and response helpers
-      web_app.rs     embedded browser UI at /app, mobile preferences, push
-      assets/        app.html, app.js, app.css, app.webmanifest, push-worker.js
+      web_app.rs     administrative portal assets and security headers
+      assets/        portal.html, portal.js, portal.css (legacy manifest/push pending spec 0668)
       operations.rs  health, readiness and metrics
       websocket.rs   WebSocket session, tickets and CRDT messages
     realtime.rs      change-feed hub, protocol messages and presence
@@ -440,13 +440,13 @@ Current state:
   (specs 044/045); it remembers the private session token, connects and runs
   CRUD/member-directory work in the background and restores the session on
   startup (specs 055, 132, 251-252); local mode remains the default;
-- The browser UI at `/app` is a same-origin DOM client over the shared
+- The administrative portal at `/` and `/admin` is a minimal same-origin DOM surface over public account/admin APIs; native clients own document editing/E2EE.
   `/api/v2` contract and core validation modules (ADR-020); egui is not
   compiled to WebAssembly and no WebView wrapper is used.
 - email notifications/digests and browser Web Push run on the
   authenticated server behind explicit configuration (specs 186-208);
 - `GET /api/realtime` returns the realtime contract as data; the embedded
-  browser UI is served at `/app` with mobile preferences and Web Push
+  browser surface is the minimal administrative portal (specs 0664–0668); document editing and E2EE are native-client only
   (specs 153, 189, 190).
 
 ## 8. Design principles in practice

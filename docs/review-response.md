@@ -670,3 +670,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19 web editor / E2EE distribution boundary | [0664](../spec/spec-0664-native-first-clients.md) | Decided | ADR-032 retires web document editing for a minimal administrative portal |
 | R19 `/app` coupling for account/auth links | [0665](../spec/spec-0665-separate-auth-account-routes.md) | Fixed | Dedicated portal routes and token email links with web tests |
 | R19 browser admin portal requirement | [0666](../spec/spec-0666-admin-portal.md) | Implemented | Minimal portal home/admin tested for account/invite/status/device metadata and absence of editing/key routes |
+| R19 web editor duplication | [0667](../spec/spec-0667-remove-web-editor.md) | Fixed | Editor assets and routes deleted; `/app` redirects to `/admin`; portal-only tests pass |
