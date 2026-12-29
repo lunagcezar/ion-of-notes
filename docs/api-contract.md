@@ -517,6 +517,14 @@ v1 routes stay stable.
   In E2EE mode plaintext content routes (`/workspace`, pages, blocks, search,
   export, databases, data sources, views, comments, templates, CRDT/sync,
   uploads, media) return `400 validation_error`.
+- `GET /api/v2/e2ee/attachments` lists opaque encrypted attachment packages
+  (`attachment_id`, optional `page_id`, encrypted chunked package with encrypted
+  metadata, revision, timestamps). `GET/PUT/DELETE
+  /api/v2/e2ee/attachments/{id}` read/replace/delete a package with optional
+  `expected_revision` (`409` stale). `GET
+  /api/v2/e2ee/attachments/{id}/chunks/{index}` returns one encrypted chunk
+  (base64) and count or `404`; no filename/content type/bytes are visible to
+  the server.
 - `GET /api/v2/e2ee/pages` lists client-encrypted page records (`page_id`,
   `blob`, `revision`, `updated_at`, `updated_by`). `GET /api/v2/e2ee/pages/{id}`
   returns one or `404`; `PUT` accepts `{blob, expected_revision?}`, validates
@@ -633,6 +641,9 @@ Implemented v2 routes:
 | `GET` / `PUT` | `/api/v2/e2ee/mode` | read / update workspace E2EE mode (owner for PUT) |
 | `GET` | `/api/v2/e2ee/pages` | read encrypted page records |
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/pages/{id}` | read / update encrypted page blob |
+| `GET` | `/api/v2/e2ee/attachments` | read encrypted attachment records |
+| `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/attachments/{id}` | read / update encrypted attachment package |
+| `GET` | `/api/v2/e2ee/attachments/{id}/chunks/{index}` | read one encrypted attachment chunk |
 | `GET` / `POST` | `/api/v2/pages` | read / insert content |
 | `GET` / `PATCH` / `DELETE` | `/api/v2/pages/{id}` | read / update content |
 | `GET` | `/api/v2/pages/{id}/versions` | read content |

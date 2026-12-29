@@ -10,9 +10,10 @@ use super::super::usecases::{
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use crate::collab::MemberDraft;
 use crate::model::{
-    DeviceEnrollmentInput, DeviceRecord, DeviceRevocationInput, E2eeModeInput, EncryptedE2eePage,
-    EncryptedE2eePageInput, EncryptedRecoveryInput, EncryptedVault, EncryptedVaultInput, Page,
-    PageDraft, Workspace, WorkspaceContentMode, now_iso, recovery_record, verify_device_approval,
+    DeviceEnrollmentInput, DeviceRecord, DeviceRevocationInput, E2eeModeInput,
+    EncryptedAttachmentInput, EncryptedAttachmentRecord, EncryptedE2eePage, EncryptedE2eePageInput,
+    EncryptedRecoveryInput, EncryptedVault, EncryptedVaultInput, Page, PageDraft, Workspace,
+    WorkspaceContentMode, now_iso, recovery_record, verify_device_approval,
     verify_device_revocation, verify_device_self_enrollment,
 };
 
@@ -239,6 +240,156 @@ impl WorkspaceServer {
                     .map_err(|error| HandlerError::internal(error.to_string()))?;
                 ok(json(200, Envelope::ok("deleted".to_string())))
             }
+            (Method::Get, "/api/v2/e2ee/attachments") => {
+                require_e2ee_workspace(self)?;
+                let attachments: Vec<EncryptedAttachmentRecord> = self
+                    .collab
+                    .e2ee_attachments
+                    .values()
+                    .filter(|record| attachment_readable(self, connection, record))
+                    .cloned()
+                    .collect();
+                ok(json(200, Envelope::ok(attachments)))
+            }
+            (method, _) if path.starts_with("/api/v2/e2ee/attachments/") => {
+                let rest = path.trim_start_matches("/api/v2/e2ee/attachments/");
+                if rest.is_empty() {
+                    return Ok(None);
+                }
+                require_e2ee_workspace(self)?;
+                if let Some((attachment_id, index)) = rest.split_once("/chunks/") {
+                    if method != Method::Get || attachment_id.contains('/') || index.contains('/') {
+                        return Ok(None);
+                    }
+                    let Some(record) = self.collab.e2ee_attachments.get(attachment_id) else {
+                        return Err(HandlerError::not_found("encrypted attachment not found"));
+                    };
+                    if !attachment_readable(self, connection, record) {
+                        return Err(HandlerError::restricted(
+                            "read access to this encrypted attachment is not allowed",
+                            record.page_id.as_deref().unwrap_or("*"),
+                            "read",
+                        ));
+                    }
+                    let index: usize = index.parse().map_err(|_| {
+                        HandlerError::validation("attachment chunk index must be an integer")
+                    })?;
+                    let Some(chunk) = record.encrypted.chunks.get(index) else {
+                        return Err(HandlerError::not_found("attachment chunk not found"));
+                    };
+                    return ok(json(
+                        200,
+                        Envelope::ok(serde_json::json!({
+                            "attachment_id": attachment_id,
+                            "index": index,
+                            "chunk": chunk,
+                            "chunk_count": record.encrypted.chunks.len(),
+                        })),
+                    ));
+                }
+                if rest.contains('/') {
+                    return Ok(None);
+                }
+                let attachment_id = rest;
+                match method {
+                    Method::Get => {
+                        let Some(record) = self.collab.e2ee_attachments.get(attachment_id) else {
+                            return Err(HandlerError::not_found("encrypted attachment not found"));
+                        };
+                        if !attachment_readable(self, connection, record) {
+                            return Err(HandlerError::restricted(
+                                "read access to this encrypted attachment is not allowed",
+                                record.page_id.as_deref().unwrap_or("*"),
+                                "read",
+                            ));
+                        }
+                        ok(json(200, Envelope::ok(record.clone())))
+                    }
+                    Method::Put => {
+                        let input: EncryptedAttachmentInput = body(request)?;
+                        if let Some(page_id) = input.page_id.as_deref() {
+                            if !self.can_write_page(connection, page_id) {
+                                return Err(HandlerError::restricted(
+                                    "write access to this encrypted attachment page is not allowed",
+                                    page_id,
+                                    "write",
+                                ));
+                            }
+                        } else if !self.is_owner(connection) {
+                            return Err(HandlerError::restricted(
+                                "workspace-level encrypted attachments require owner access",
+                                "*",
+                                "write",
+                            ));
+                        }
+                        if let Some(existing) = self.collab.e2ee_attachments.get(attachment_id)
+                            && !attachment_writable(self, connection, existing)
+                        {
+                            return Err(HandlerError::restricted(
+                                "write access to the existing encrypted attachment is not allowed",
+                                existing.page_id.as_deref().unwrap_or("*"),
+                                "write",
+                            ));
+                        }
+                        input
+                            .encrypted
+                            .validate_structure()
+                            .map_err(|error| HandlerError::validation(error.to_string()))?;
+                        let current_revision = self
+                            .collab
+                            .e2ee_attachments
+                            .get(attachment_id)
+                            .map(|record| record.revision)
+                            .unwrap_or(0);
+                        if let Some(expected) = input.expected_revision
+                            && expected != current_revision
+                        {
+                            return Err(HandlerError::new(
+                                409,
+                                crate::server::contract::CODE_CONFLICT,
+                                format!(
+                                    "expected attachment revision {expected}, current is {current_revision}"
+                                ),
+                            ));
+                        }
+                        let record = EncryptedAttachmentRecord {
+                            attachment_id: attachment_id.to_string(),
+                            page_id: input.page_id,
+                            encrypted: input.encrypted,
+                            revision: current_revision.saturating_add(1),
+                            updated_at: now_iso(),
+                            updated_by: connection.member_id.clone(),
+                        };
+                        let mut candidate = self.collab.clone();
+                        candidate
+                            .e2ee_attachments
+                            .insert(attachment_id.to_string(), record.clone());
+                        let event = self.access_changed_event("encrypted attachment updated");
+                        self.commit_collab_candidate(candidate, event)
+                            .map_err(|error| HandlerError::internal(error.to_string()))?;
+                        ok(json(200, Envelope::ok(record)))
+                    }
+                    Method::Delete => {
+                        let Some(existing) = self.collab.e2ee_attachments.get(attachment_id) else {
+                            return Err(HandlerError::not_found("encrypted attachment not found"));
+                        };
+                        if !attachment_writable(self, connection, existing) {
+                            return Err(HandlerError::restricted(
+                                "write access to this encrypted attachment is not allowed",
+                                existing.page_id.as_deref().unwrap_or("*"),
+                                "write",
+                            ));
+                        }
+                        let mut candidate = self.collab.clone();
+                        candidate.e2ee_attachments.remove(attachment_id);
+                        let event = self.access_changed_event("encrypted attachment deleted");
+                        self.commit_collab_candidate(candidate, event)
+                            .map_err(|error| HandlerError::internal(error.to_string()))?;
+                        ok(json(200, Envelope::ok("deleted".to_string())))
+                    }
+                    _ => Ok(None),
+                }
+            }
             (Method::Get, "/api/v2/e2ee/mode") => ok(json(
                 200,
                 Envelope::ok(serde_json::json!({
@@ -295,8 +446,13 @@ impl WorkspaceServer {
             }
             (Method::Get, "/api/v2/e2ee/pages") => {
                 require_e2ee_workspace(self)?;
-                let pages: Vec<EncryptedE2eePage> =
-                    self.collab.e2ee_pages.values().cloned().collect();
+                let pages: Vec<EncryptedE2eePage> = self
+                    .collab
+                    .e2ee_pages
+                    .values()
+                    .filter(|page| self.can_read_page(connection, &page.page_id))
+                    .cloned()
+                    .collect();
                 ok(json(200, Envelope::ok(pages)))
             }
             (method, _) if path.starts_with("/api/v2/e2ee/pages/") => {
@@ -307,12 +463,26 @@ impl WorkspaceServer {
                 require_e2ee_workspace(self)?;
                 match method {
                     Method::Get => {
+                        if !self.can_read_page(connection, page_id) {
+                            return Err(HandlerError::restricted(
+                                "read access to this encrypted page is not allowed",
+                                page_id,
+                                "read",
+                            ));
+                        }
                         let Some(page) = self.collab.e2ee_pages.get(page_id).cloned() else {
                             return Err(HandlerError::not_found("encrypted page not found"));
                         };
                         ok(json(200, Envelope::ok(page)))
                     }
                     Method::Put => {
+                        if !self.can_write_page(connection, page_id) {
+                            return Err(HandlerError::restricted(
+                                "write access to this encrypted page is not allowed",
+                                page_id,
+                                "write",
+                            ));
+                        }
                         let input: EncryptedE2eePageInput = body(request)?;
                         input
                             .blob
@@ -352,6 +522,13 @@ impl WorkspaceServer {
                         ok(json(200, Envelope::ok(record)))
                     }
                     Method::Delete => {
+                        if !self.can_write_page(connection, page_id) {
+                            return Err(HandlerError::restricted(
+                                "write access to this encrypted page is not allowed",
+                                page_id,
+                                "write",
+                            ));
+                        }
                         if !self.collab.e2ee_pages.contains_key(page_id) {
                             return Err(HandlerError::not_found("encrypted page not found"));
                         }
@@ -555,4 +732,26 @@ fn require_e2ee_workspace(server: &WorkspaceServer) -> Result<(), HandlerError> 
         return Err(HandlerError::validation("workspace is not in E2EE mode"));
     }
     Ok(())
+}
+
+fn attachment_readable(
+    server: &WorkspaceServer,
+    connection: &Connection,
+    record: &EncryptedAttachmentRecord,
+) -> bool {
+    match record.page_id.as_deref() {
+        Some(page_id) => server.can_read_page(connection, page_id),
+        None => server.is_owner(connection),
+    }
+}
+
+fn attachment_writable(
+    server: &WorkspaceServer,
+    connection: &Connection,
+    record: &EncryptedAttachmentRecord,
+) -> bool {
+    match record.page_id.as_deref() {
+        Some(page_id) => server.can_write_page(connection, page_id),
+        None => server.is_owner(connection),
+    }
 }

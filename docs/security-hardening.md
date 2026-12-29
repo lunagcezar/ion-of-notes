@@ -104,6 +104,17 @@ deleted first. This is the storage/sync boundary for later ML S group key
 distribution, attachments and encrypted CRDT (specs 607-609); metadata and
 traffic patterns remain visible to the server.
 
+### Encrypted attachments (spec 607)
+
+E2EE attachments are client-encrypted in chunks (default 64 KiB) with
+AES-256-GCM; nonces bind a random prefix plus chunk index and AAD binds chunk
+order/count plus caller context. Filename and content type live in encrypted
+metadata, not server records. Server attachment routes validate structure/size
+bounds, enforce revisions and return opaque chunks only; no thumbnails,
+transcoding or server-side media validation happens in E2EE mode. The local
+ciphertext cache stores private attachment JSON without keys or plaintext.
+Range/chunk retrieval cannot reveal plaintext bytes without the client key.
+
 ## 2. Sessions and passwords
 
 - Passwords use Argon2id PHC strings; raw passwords are never stored.

@@ -533,6 +533,13 @@ an AES-256-GCM ciphertext envelope; the client derives per-page keys with
 HKDF-SHA256 from a workspace key and stores device/page ciphertext locally via
 `EncryptedLocalStore` (spec 606).
 
+`CollabState.e2ee_attachments` maps an attachment id to
+`{attachment_id, page_id?, encrypted, revision, updated_at, updated_by}`.
+`encrypted` is a versioned chunked AES-256-GCM package: encrypted metadata
+(filename/content type) plus independently authenticated chunks with nonces
+derived from a random prefix and chunk index; keys derive from the page key via
+HKDF-SHA256 and server responses contain no plaintext metadata (spec 607).
+
 ## Templates and onboarding
 
 The starter template catalog (`src/templates.rs`) is pure data: each

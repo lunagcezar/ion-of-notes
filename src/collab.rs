@@ -357,6 +357,10 @@ pub struct CollabState {
     /// Client-encrypted page records in E2EE mode (spec 606).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub e2ee_pages: std::collections::BTreeMap<String, crate::model::EncryptedE2eePage>,
+    /// Client-encrypted attachment packages in E2EE mode (spec 607).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub e2ee_attachments:
+        std::collections::BTreeMap<String, crate::model::EncryptedAttachmentRecord>,
 }
 
 /// Pending reconciliation between the roster and the auth store.
@@ -454,6 +458,7 @@ impl CollabState {
             e2ee_devices: Vec::new(),
             e2ee_recovery: None,
             e2ee_pages: Default::default(),
+            e2ee_attachments: Default::default(),
         }
     }
 

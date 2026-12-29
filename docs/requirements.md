@@ -654,6 +654,11 @@ capabilities) is implemented; the rest are planned.
   `/api/v2/e2ee/pages`; HKDF-SHA256 derives per-page keys from a workspace key,
   AES-256-GCM binds workspace/page AAD and the local cache stores only private
   ciphertext files (implemented in `spec-606`).
+- FR-179: E2EE attachments use HKDF-SHA256 per-attachment keys and chunked
+  AES-256-GCM with encrypted metadata and index/count-bound AAD; the server
+  stores/retrieves opaque packages/chunks with revision checks and returns no
+  metadata/plaintext, while the local cache stores private ciphertext (implemented
+  in `spec-607`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

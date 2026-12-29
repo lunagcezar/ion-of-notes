@@ -15,6 +15,7 @@ use hpke::{
     kem::{Kem, X25519HkdfSha256},
     single_shot_open, single_shot_seal,
 };
+use openmls::prelude::{BasicCredential, CredentialWithKey};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::{
@@ -27,6 +28,10 @@ use super::crypto::{CryptoError, EncryptedEnvelope};
 use super::now_iso;
 use super::page::Page;
 use super::settings::WorkspaceContentMode;
+
+fn credential_bytes(member_id: &str, device_id: &str) -> Vec<u8> {
+    format!("{member_id}:{device_id}").into_bytes()
+}
 
 const HPKE_VERSION: u8 = 1;
 const HPKE_INFO: &[u8] = b"ion-of-notes:e2ee:hpke:v1";
@@ -247,8 +252,8 @@ impl DeviceIdentity {
 
     /// Build the OpenMLS basic credential bound to this device's signing key.
     pub fn mls_credential(&self) -> Result<openmls::prelude::CredentialWithKey, CryptoError> {
-        let credential = openmls::prelude::BasicCredential::new(self.member_id.as_bytes().to_vec());
-        Ok(openmls::prelude::CredentialWithKey {
+        let credential = BasicCredential::new(credential_bytes(&self.member_id, &self.device_id));
+        Ok(CredentialWithKey {
             credential: credential.into(),
             signature_key: self.signing_key.to_public_vec().into(),
         })
@@ -742,4 +747,269 @@ pub fn decrypt_page_content(
         ));
     }
     Ok(page)
+}
+
+const ATTACHMENT_VERSION: u8 = 1;
+/// Default encrypted attachment chunk size before AEAD overhead.
+pub const ATTACHMENT_CHUNK_BYTES: u32 = 64 * 1024;
+const MAX_ATTACHMENT_CHUNK_BYTES: u32 = 1024 * 1024;
+const MAX_ATTACHMENT_CHUNKS: usize = 100_000;
+const ATTACHMENT_NONCE_PREFIX_BYTES: usize = 8;
+const MAX_ATTACHMENT_FILENAME_LEN: usize = 512;
+const MAX_ATTACHMENT_CONTENT_TYPE_LEN: usize = 255;
+
+/// Client-side metadata encrypted inside an attachment package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentMetadata {
+    pub filename: String,
+    pub content_type: String,
+}
+
+/// Versioned chunked encrypted attachment. The server stores this shape
+/// without being able to read metadata or bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedAttachment {
+    pub version: u8,
+    pub chunk_bytes: u32,
+    pub nonce_prefix: String,
+    pub metadata: EncryptedBlob,
+    pub chunks: Vec<String>,
+}
+
+impl EncryptedAttachment {
+    /// Validate structural limits without keys or plaintext.
+    pub fn validate_structure(&self) -> Result<(), CryptoError> {
+        if self.version != ATTACHMENT_VERSION {
+            return Err(CryptoError::InvalidEnvelope(format!(
+                "unsupported attachment version {}",
+                self.version
+            )));
+        }
+        if self.chunk_bytes == 0 || self.chunk_bytes > MAX_ATTACHMENT_CHUNK_BYTES {
+            return Err(CryptoError::InvalidParameters(
+                "attachment chunk size is outside the supported range".to_string(),
+            ));
+        }
+        if self.chunks.len() > MAX_ATTACHMENT_CHUNKS {
+            return Err(CryptoError::InvalidParameters(
+                "attachment has too many chunks".to_string(),
+            ));
+        }
+        let prefix = BASE64
+            .decode(&self.nonce_prefix)
+            .map_err(|_| CryptoError::InvalidEnvelope("nonce_prefix is not base64".to_string()))?;
+        if prefix.len() != ATTACHMENT_NONCE_PREFIX_BYTES {
+            return Err(CryptoError::InvalidEnvelope(
+                "nonce_prefix has the wrong length".to_string(),
+            ));
+        }
+        self.metadata.validate_structure()?;
+        let max_ciphertext = usize::try_from(self.chunk_bytes)
+            .unwrap_or(usize::MAX)
+            .saturating_add(16);
+        for chunk in &self.chunks {
+            let bytes = BASE64.decode(chunk).map_err(|_| {
+                CryptoError::InvalidEnvelope("attachment chunk is not base64".to_string())
+            })?;
+            if bytes.len() < 16 || bytes.len() > max_ciphertext {
+                return Err(CryptoError::InvalidEnvelope(
+                    "attachment chunk has an invalid length".to_string(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Server-side opaque attachment record with revision metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedAttachmentRecord {
+    pub attachment_id: String,
+    #[serde(default)]
+    pub page_id: Option<String>,
+    pub encrypted: EncryptedAttachment,
+    pub revision: u64,
+    pub updated_at: String,
+    pub updated_by: String,
+}
+
+/// Client upload/update body for an encrypted attachment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptedAttachmentInput {
+    #[serde(default)]
+    pub page_id: Option<String>,
+    pub encrypted: EncryptedAttachment,
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
+}
+
+/// Derive an attachment key from the page key with HKDF-SHA256.
+pub fn derive_attachment_key(
+    page_key: &str,
+    workspace_id: &str,
+    attachment_id: &str,
+) -> Result<String, CryptoError> {
+    let ikm = decode_exact(page_key, KEY_BYTES, "page key")?;
+    let provider = OpenMlsRustCrypto::default();
+    let prk = provider
+        .crypto()
+        .hkdf_extract(
+            openmls_traits::types::HashType::Sha2_256,
+            b"ion-of-notes:e2ee:attachment-key:v1",
+            &ikm,
+        )
+        .map_err(|_| CryptoError::KeyDerivation)?;
+    let info = format!("{workspace_id}\0{attachment_id}");
+    let okm = provider
+        .crypto()
+        .hkdf_expand(
+            openmls_traits::types::HashType::Sha2_256,
+            prk.as_slice(),
+            info.as_bytes(),
+            KEY_BYTES,
+        )
+        .map_err(|_| CryptoError::KeyDerivation)?;
+    Ok(BASE64.encode(okm.as_slice()))
+}
+
+fn attachment_metadata_aad(associated_data: &[u8]) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(associated_data.len() + 9);
+    aad.extend_from_slice(associated_data);
+    aad.extend_from_slice(b"\0metadata");
+    aad
+}
+
+fn attachment_chunk_aad(associated_data: &[u8], index: usize, count: usize) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(associated_data.len() + 32);
+    aad.extend_from_slice(associated_data);
+    aad.extend_from_slice(format!("\0chunk\0{index}\0{count}").as_bytes());
+    aad
+}
+
+fn attachment_nonce(
+    prefix: &[u8; ATTACHMENT_NONCE_PREFIX_BYTES],
+    index: usize,
+) -> [u8; CONTENT_NONCE_BYTES] {
+    let mut nonce = [0u8; CONTENT_NONCE_BYTES];
+    nonce[..ATTACHMENT_NONCE_PREFIX_BYTES].copy_from_slice(prefix);
+    let index = u32::try_from(index).unwrap_or(u32::MAX).to_be_bytes();
+    nonce[ATTACHMENT_NONCE_PREFIX_BYTES..].copy_from_slice(&index);
+    nonce
+}
+
+/// Encrypt attachment metadata and bytes into independently authenticated chunks.
+pub fn encrypt_attachment(
+    attachment_key: &str,
+    metadata: &AttachmentMetadata,
+    plaintext: &[u8],
+    associated_data: &[u8],
+) -> Result<EncryptedAttachment, CryptoError> {
+    let key = decode_exact(attachment_key, KEY_BYTES, "attachment key")?;
+    if metadata.filename.is_empty()
+        || metadata.filename.len() > MAX_ATTACHMENT_FILENAME_LEN
+        || metadata.filename.contains('\0')
+    {
+        return Err(CryptoError::InvalidParameters(
+            "attachment filename is invalid".to_string(),
+        ));
+    }
+    if metadata.content_type.len() > MAX_ATTACHMENT_CONTENT_TYPE_LEN
+        || metadata.content_type.contains('\0')
+    {
+        return Err(CryptoError::InvalidParameters(
+            "attachment content type is invalid".to_string(),
+        ));
+    }
+    let chunk_bytes = ATTACHMENT_CHUNK_BYTES as usize;
+    let chunk_count = if plaintext.is_empty() {
+        0
+    } else {
+        plaintext.len().div_ceil(chunk_bytes)
+    };
+    if chunk_count > MAX_ATTACHMENT_CHUNKS {
+        return Err(CryptoError::InvalidParameters(
+            "attachment exceeds the chunk limit".to_string(),
+        ));
+    }
+    let metadata_json = serde_json::to_vec(metadata)
+        .map_err(|error| CryptoError::Serialization(error.to_string()))?;
+    let metadata_blob = seal_with_content_key(
+        attachment_key,
+        &metadata_json,
+        &attachment_metadata_aad(associated_data),
+    )?;
+    let mut prefix = [0u8; ATTACHMENT_NONCE_PREFIX_BYTES];
+    getrandom::fill(&mut prefix).map_err(|_| CryptoError::Rng)?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| CryptoError::KeyDerivation)?;
+    let mut chunks = Vec::with_capacity(chunk_count);
+    for (index, chunk) in plaintext.chunks(chunk_bytes).enumerate() {
+        let nonce = attachment_nonce(&prefix, index);
+        let aad = attachment_chunk_aad(associated_data, index, chunk_count);
+        let ciphertext = cipher
+            .encrypt(
+                &Array(nonce),
+                Payload {
+                    msg: chunk,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| CryptoError::Encryption)?;
+        chunks.push(BASE64.encode(ciphertext));
+    }
+    Ok(EncryptedAttachment {
+        version: ATTACHMENT_VERSION,
+        chunk_bytes: ATTACHMENT_CHUNK_BYTES,
+        nonce_prefix: BASE64.encode(prefix),
+        metadata: metadata_blob,
+        chunks,
+    })
+}
+
+/// Decrypt and validate an encrypted attachment package.
+pub fn decrypt_attachment(
+    attachment_key: &str,
+    encrypted: &EncryptedAttachment,
+    associated_data: &[u8],
+) -> Result<(AttachmentMetadata, Vec<u8>), CryptoError> {
+    encrypted.validate_structure()?;
+    let key = decode_exact(attachment_key, KEY_BYTES, "attachment key")?;
+    let metadata_json = open_with_content_key(
+        attachment_key,
+        &encrypted.metadata,
+        &attachment_metadata_aad(associated_data),
+    )?;
+    let metadata: AttachmentMetadata = serde_json::from_slice(&metadata_json)
+        .map_err(|error| CryptoError::Deserialization(error.to_string()))?;
+    let prefix_vec = BASE64
+        .decode(&encrypted.nonce_prefix)
+        .map_err(|_| CryptoError::InvalidEnvelope("nonce_prefix is not base64".to_string()))?;
+    let prefix: [u8; ATTACHMENT_NONCE_PREFIX_BYTES] = prefix_vec.try_into().map_err(|_| {
+        CryptoError::InvalidEnvelope("nonce_prefix has the wrong length".to_string())
+    })?;
+    let chunk_count = encrypted.chunks.len();
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| CryptoError::KeyDerivation)?;
+    let mut plaintext = Vec::new();
+    for (index, chunk) in encrypted.chunks.iter().enumerate() {
+        let ciphertext = BASE64.decode(chunk).map_err(|_| {
+            CryptoError::InvalidEnvelope("attachment chunk is not base64".to_string())
+        })?;
+        let nonce = attachment_nonce(&prefix, index);
+        let aad = attachment_chunk_aad(associated_data, index, chunk_count);
+        let decrypted = cipher
+            .decrypt(
+                &Nonce::from(nonce),
+                Payload {
+                    msg: &ciphertext,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| CryptoError::Decryption)?;
+        if decrypted.len() > encrypted.chunk_bytes as usize {
+            return Err(CryptoError::InvalidEnvelope(
+                "decrypted attachment chunk exceeds chunk_bytes".to_string(),
+            ));
+        }
+        plaintext.extend_from_slice(&decrypted);
+    }
+    Ok((metadata, plaintext))
 }

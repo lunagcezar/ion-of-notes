@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::credential_store::{CredentialStore, write_private_file};
-use crate::model::{DeviceIdentity, EncryptedBlob};
+use crate::model::{DeviceIdentity, EncryptedAttachment, EncryptedBlob};
 
 const DEVICE_KEY_PREFIX: &str = "ion-e2ee-device";
 
@@ -77,8 +77,10 @@ impl EncryptedLocalStore {
     pub fn new(root: impl Into<PathBuf>) -> io::Result<Self> {
         let root = root.into();
         fs::create_dir_all(root.join("pages"))?;
+        fs::create_dir_all(root.join("attachments"))?;
         restrict_private_directory(&root)?;
         restrict_private_directory(&root.join("pages"))?;
+        restrict_private_directory(&root.join("attachments"))?;
         Ok(Self { root })
     }
 
@@ -168,6 +170,107 @@ impl EncryptedLocalStore {
             Err(error) => Err(error),
         }
     }
+}
+
+/// One encrypted attachment cached locally.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredEncryptedAttachment {
+    pub workspace_id: String,
+    pub attachment_id: String,
+    pub revision: u64,
+    pub encrypted: EncryptedAttachment,
+}
+
+impl EncryptedLocalStore {
+    fn attachment_path(&self, attachment_id: &str) -> io::Result<PathBuf> {
+        validate_local_id(attachment_id, "attachment")?;
+        Ok(self
+            .root
+            .join("attachments")
+            .join(format!("{attachment_id}.json")))
+    }
+
+    /// Persist one encrypted attachment package in the private local cache.
+    pub fn save_attachment(
+        &self,
+        workspace_id: &str,
+        attachment_id: &str,
+        revision: u64,
+        encrypted: &EncryptedAttachment,
+    ) -> io::Result<StoredEncryptedAttachment> {
+        encrypted
+            .validate_structure()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+        let stored = StoredEncryptedAttachment {
+            workspace_id: workspace_id.to_string(),
+            attachment_id: attachment_id.to_string(),
+            revision,
+            encrypted: encrypted.clone(),
+        };
+        let text = serde_json::to_string(&stored)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        write_private_file(&self.attachment_path(attachment_id)?, &text)?;
+        Ok(stored)
+    }
+
+    pub fn load_attachment(
+        &self,
+        workspace_id: &str,
+        attachment_id: &str,
+    ) -> io::Result<Option<StoredEncryptedAttachment>> {
+        let path = self.attachment_path(attachment_id)?;
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let stored: StoredEncryptedAttachment = serde_json::from_str(&text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if stored.workspace_id != workspace_id || stored.attachment_id != attachment_id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "local encrypted attachment belongs to another workspace",
+            ));
+        }
+        Ok(Some(stored))
+    }
+
+    pub fn delete_attachment(&self, workspace_id: &str, attachment_id: &str) -> io::Result<()> {
+        let path = self.attachment_path(attachment_id)?;
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let stored: StoredEncryptedAttachment = serde_json::from_str(&text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if stored.workspace_id != workspace_id || stored.attachment_id != attachment_id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "local encrypted attachment belongs to another workspace",
+            ));
+        }
+        match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+fn validate_local_id(id: &str, kind: &str) -> io::Result<()> {
+    if id.is_empty()
+        || id.len() > 128
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid encrypted {kind} id"),
+        ));
+    }
+    Ok(())
 }
 
 fn restrict_private_directory(path: &Path) -> io::Result<()> {
