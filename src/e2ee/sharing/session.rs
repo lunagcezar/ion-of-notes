@@ -17,7 +17,10 @@ use crate::model::{
 use crate::server::RequestTransport;
 
 use super::delivery::synchronize;
-use super::{MlsAction, MlsChange, MlsPackage, MlsRequest, MlsSharedPage};
+use super::{
+    EncryptedPageState, MlsAction, MlsChange, MlsPackage, MlsRequest, MlsSharedPage,
+    SharedPageIssue,
+};
 
 pub type SessionResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -34,6 +37,7 @@ pub struct SharedPageDraft {
 
 pub struct SharingCatalog {
     pub pages: Vec<SharedPageDraft>,
+    pub issues: Vec<SharedPageIssue>,
     pub devices: Vec<DeviceRecord>,
     pub members: Vec<Member>,
 }
@@ -115,20 +119,64 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
         let packages = self.client.list_mls_packages_v2()?;
         self.publish_if_needed(&device, record, &packages)?;
         let mut pages = Vec::new();
+        let mut issues = Vec::new();
         let mut changed = false;
         for shared in self.client.list_mls_pages_v2()? {
-            if !shared.group.devices.contains(&device.identity().device_id) {
+            let page_id = shared.page.page_id.clone();
+            if !shared.group.grants.contains_key(self.member) {
+                issues.push(SharedPageIssue {
+                    page_id,
+                    state: EncryptedPageState::AccessRemoved,
+                    message: ui_message("Access to this encrypted page was removed."),
+                });
                 continue;
             }
-            changed |= synchronize(&mut device, self.workspace, &shared, &devices)?;
-            let page = device.open_group_page(&shared.page)?;
-            pages.push(SharedPageDraft { page, shared });
+            if !shared.group.devices.contains(&device.identity().device_id) {
+                issues.push(SharedPageIssue {
+                    page_id,
+                    state: EncryptedPageState::AwaitingEnrollment,
+                    message: ui_message(
+                        "This device needs to be admitted to the encrypted page again.",
+                    ),
+                });
+                continue;
+            }
+            // Synchronize each page transactionally so one bad page cannot
+            // discard valid progress or block other pages.
+            let checkpoint = device
+                .seal_checkpoint()
+                .map_err(|error| error.to_string())?;
+            match synchronize(&mut device, self.workspace, &shared, &devices) {
+                Ok(page_changed) => {
+                    changed |= page_changed;
+                    match device.open_group_page(&shared.page) {
+                        Ok(page) => pages.push(SharedPageDraft { page, shared }),
+                        Err(error) => issues.push(SharedPageIssue {
+                            page_id,
+                            state: EncryptedPageState::Unavailable,
+                            message: error.to_string(),
+                        }),
+                    }
+                }
+                Err(error) => {
+                    let message = error.to_string();
+                    device = device
+                        .restore_checkpoint(&checkpoint)
+                        .map_err(|restore| restore.to_string())?;
+                    issues.push(SharedPageIssue {
+                        page_id,
+                        state: EncryptedPageState::RecoveryRequired,
+                        message,
+                    });
+                }
+            }
         }
         if changed {
             store_mls_device(self.store, &device)?;
         }
         Ok(SharingCatalog {
             pages,
+            issues,
             devices,
             members: self.client.list_members()?,
         })
@@ -409,4 +457,8 @@ fn check_identity(identity: &DeviceIdentity, record: &DeviceRecord) -> SessionRe
         return Err("Shared pages require a trusted device".into());
     }
     Ok(())
+}
+
+fn ui_message(message: &str) -> String {
+    crate::i18n::ui_text(message)
 }

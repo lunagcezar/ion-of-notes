@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0646. Isolate per-page MLS refresh failures, roll back only the failed page and keep valid catalog pages and durable device progress.
+
 - Spec 0645. Re-admit removed MLS devices with lifecycle-aware Welcome replacement and persistent checkpoint ordering.
 
 - Spec 0644. Preserve active encrypted editor drafts across in-flight remote refreshes and record genuine remote conflicts.

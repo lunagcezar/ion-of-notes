@@ -14,6 +14,26 @@ use serde::{Deserialize, Serialize};
 use crate::collab::Access;
 use crate::model::{CryptoError, DeviceIdentity, DeviceRecord, EncryptedBlob, EncryptedE2eePage};
 
+/// Per-page delivery state exposed by a sharing refresh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EncryptedPageState {
+    Available,
+    AwaitingEnrollment,
+    AwaitingRotation,
+    AccessRemoved,
+    RecoveryRequired,
+    Unavailable,
+}
+
+/// One shared page that could not be opened during refresh.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedPageIssue {
+    pub page_id: String,
+    pub state: EncryptedPageState,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MlsPackage {
     pub device_id: String,

@@ -996,6 +996,118 @@ fn mls_client_recovers_after_restart_and_rotates_shared_content() {
 }
 
 #[test]
+fn mls_refresh_isolates_invalid_pages_and_persists_valid_progress() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+    use ion_of_notes::e2ee::sharing::{EncryptedPageState, PermissionChange, SharingSession};
+    use ion_of_notes::e2ee::{
+        initialize_e2ee_workspace, load_active_device_identity, load_mls_device,
+    };
+
+    const WORKSPACE: &str = "ws-sharing";
+    let mut server = sharing_server();
+    let owner = login(&mut server, "owner@workspace.local");
+    let editor = login(&mut server, "editor@workspace.local");
+    let owner_store = MemoryCredentialStore::default();
+    let editor_store = MemoryCredentialStore::default();
+    let mut client = Client::with_token(server, owner.clone());
+    let setup = initialize_e2ee_workspace(&mut client, WORKSPACE, "m-owner", &owner_store).unwrap();
+    let page_a = Workspace::seed("source").page("p-home").unwrap().clone();
+    let mut page_b = ion_of_notes::model::Page::new("page-b", "Valid page B", "");
+    page_b.blocks.push(ion_of_notes::model::Block::new(
+        "block-b",
+        ion_of_notes::model::BlockKind::Paragraph,
+        "Still available while another page recovers.",
+    ));
+    for page in [&page_a, &page_b] {
+        let key = derive_page_key(&setup.content_key, WORKSPACE, &page.id).unwrap();
+        client
+            .put_e2ee_page_v2(
+                &page.id,
+                &EncryptedE2eePageInput {
+                    blob: encrypt_page_content(page, &key, WORKSPACE).unwrap(),
+                    expected_revision: Some(0),
+                },
+            )
+            .unwrap();
+    }
+    SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+        .enable()
+        .unwrap();
+    let mut client = Client::with_token(client.into_inner(), editor.clone());
+    SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
+        .enable()
+        .unwrap();
+    let mut client = Client::with_token(client.into_inner(), owner.clone());
+    SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+        .set_permission(
+            &page_a,
+            1,
+            PermissionChange::Set {
+                member_id: "m-editor".into(),
+                access: Access::Edit,
+            },
+        )
+        .unwrap();
+    let mut client = Client::with_token(client.into_inner(), editor.clone());
+    assert_eq!(
+        SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
+            .refresh()
+            .unwrap()
+            .pages
+            .len(),
+        1
+    );
+    let mut client = Client::with_token(client.into_inner(), owner.clone());
+    SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+        .set_permission(
+            &page_b,
+            1,
+            PermissionChange::Set {
+                member_id: "m-editor".into(),
+                access: Access::Edit,
+            },
+        )
+        .unwrap();
+
+    let mut client = Client::with_token(client.into_inner(), editor.clone());
+    let initial = SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
+        .refresh()
+        .unwrap();
+    assert_eq!(initial.pages.len(), 2);
+    assert!(initial.issues.is_empty());
+
+    let mut client = Client::with_token(client.into_inner(), owner.clone());
+    let rotated_b = SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+        .set_permission(&page_b, 2, PermissionChange::Reconcile)
+        .unwrap();
+    assert_eq!(rotated_b.group.epoch, 2);
+
+    let mut server = client.into_inner();
+    server.collab.mls_pages.get_mut(&page_a.id).unwrap().epoch = 99;
+    let mut client = Client::with_token(server, editor.clone());
+    let isolated = SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
+        .refresh()
+        .expect("one invalid page must not fail the catalog");
+    assert_eq!(isolated.pages.len(), 1);
+    assert_eq!(isolated.pages[0].page.title, "Valid page B");
+    assert_eq!(isolated.pages[0].shared.group.epoch, 2);
+    assert_eq!(isolated.issues.len(), 1);
+    assert_eq!(isolated.issues[0].page_id, page_a.id);
+    assert_eq!(
+        isolated.issues[0].state,
+        EncryptedPageState::RecoveryRequired
+    );
+
+    let identity = load_active_device_identity(&editor_store, WORKSPACE, "m-editor")
+        .unwrap()
+        .unwrap();
+    let persisted = load_mls_device(&editor_store, identity).unwrap();
+    assert_eq!(persisted.page_epoch(&page_b.id).unwrap(), 2);
+    assert_eq!(persisted.page_epoch(&page_a.id).unwrap(), 1);
+}
+
+#[test]
 fn mls_only_reader_pairs_another_trusted_device_without_the_workspace_key() {
     use ion_of_notes::client::Client;
     use ion_of_notes::credential_store::MemoryCredentialStore;

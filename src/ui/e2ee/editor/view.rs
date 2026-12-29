@@ -34,6 +34,9 @@ impl Editor {
                     if let Some(error) = &self.error {
                         ui.label(error.message());
                     }
+                    for issue in &self.issues {
+                        ui.label(format!("{}: {}", issue.page_id, issue.message));
+                    }
                     if !unlocked && !shared_access {
                         ui.label(ui_text("Unlock this workspace to open encrypted pages."));
                         if ui.button(ui_text("Open encryption settings")).clicked() {

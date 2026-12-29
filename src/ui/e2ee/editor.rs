@@ -13,7 +13,9 @@ use crate::app::DesktopApi;
 use crate::client::{Client, ClientError};
 use crate::collab::{Access, Member};
 use crate::credential_store::CredentialStore;
-use crate::e2ee::sharing::{MlsGroupState, MlsSharedPage, PermissionChange, SharingSession};
+use crate::e2ee::sharing::{
+    MlsGroupState, MlsSharedPage, PermissionChange, SharedPageIssue, SharingSession,
+};
 use crate::i18n::ui_text;
 use crate::model::{
     DeviceRecord, EncryptedE2eePageInput, Page, decrypt_workspace_pages, derive_page_key,
@@ -82,6 +84,7 @@ impl Entry {
 enum Outcome {
     Loaded {
         pages: Vec<Entry>,
+        issues: Vec<SharedPageIssue>,
         members: Vec<Member>,
         devices: Vec<DeviceRecord>,
     },
@@ -137,6 +140,7 @@ pub(in crate::ui) struct Editor {
     job: Option<Job>,
     error: Option<Failure>,
     next_refresh: f64,
+    issues: Vec<SharedPageIssue>,
     members: Vec<Member>,
     devices: Vec<DeviceRecord>,
     access_open: bool,
@@ -226,6 +230,7 @@ impl IonOfNotesApp {
         let generation = self.e2ee.editor.edit_generation;
         self.run_editor_job(false, generation, move |client| {
             let mut pages = Vec::new();
+            let mut issues = Vec::new();
             if let Some(key) = key {
                 let records = client.list_e2ee_pages_v2().map_err(Failure::save)?;
                 let decrypted =
@@ -247,6 +252,7 @@ impl IonOfNotesApp {
                         .into_iter()
                         .map(|record| Entry::managed(record.page, record.shared, &input.member)),
                 );
+                issues = sharing.issues;
                 (sharing.members, sharing.devices)
             } else {
                 (Vec::new(), Vec::new())
@@ -256,6 +262,7 @@ impl IonOfNotesApp {
             });
             Ok(Outcome::Loaded {
                 pages,
+                issues,
                 members,
                 devices,
             })
@@ -379,6 +386,7 @@ impl IonOfNotesApp {
         match result {
             Ok(Outcome::Loaded {
                 pages,
+                issues,
                 members,
                 devices,
             }) => {
@@ -433,6 +441,7 @@ impl IonOfNotesApp {
                     editor.access_open = false;
                 }
                 editor.pages = Some(merged);
+                editor.issues = issues;
                 editor.members = members;
                 editor.devices = devices;
                 if conflict {
@@ -463,6 +472,7 @@ impl IonOfNotesApp {
                         self.e2ee.shared_access = true;
                         editor.next_refresh = 0.;
                         editor.pages = None;
+                        editor.issues.clear();
                     }
                     Err(error) => editor.error = Some(error),
                 }

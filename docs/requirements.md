@@ -1309,3 +1309,6 @@ versions from the same read transaction.
 
 
 - Spec 645 (R19-02). Removed MLS devices can rejoin the same page group after fresh access; local lifecycle exposes absent, active and removed states.
+
+
+- Spec 646 (R19-03). Isolate MLS page refresh failures per page while preserving valid pages and persisting successful device progress.

@@ -33,6 +33,11 @@ impl MlsDevice {
         )
     }
 
+    /// Restore this device's in-memory state from a sealed checkpoint.
+    pub fn restore_checkpoint(self, envelope: &HpkeEnvelope) -> Result<Self, CryptoError> {
+        Self::open_checkpoint(self.identity, envelope)
+    }
+
     /// Restore a checkpoint generated for this device identity.
     pub fn open_checkpoint(
         identity: DeviceIdentity,
