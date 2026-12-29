@@ -1271,3 +1271,5 @@ versions from the same read transaction.
 - Spec 634 (R18-17). Exercise desktop encrypted writes through SQLite, backup CLI and clean profile recovery.
 
 - Spec 635 (R18-03, R18-12, R18-13, R18-14). Exercise deployment images, SFTP transport and PostgreSQL restore with disposable resources.
+
+- Spec 636 (R18-17). Record the E2EE release boundary and require independent deployment evidence.

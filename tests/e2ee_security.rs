@@ -381,3 +381,23 @@ fn desktop_catalog_through_cli_restore_and_fresh_credentials() {
     drop(fresh);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn r18_release_evidence_covers_every_finding_and_distinguishes_local_checks() {
+    let model = std::fs::read_to_string("docs/e2ee.md").unwrap();
+    assert!(model.contains("(r18-verification.md)"));
+    let evidence = std::fs::read_to_string("docs/r18-verification.md").unwrap();
+    for number in 1..=17 {
+        let prefix = format!("| R18-{number:02} |");
+        assert_eq!(evidence.matches(&prefix).count(), 1, "{prefix}");
+    }
+    for item in [
+        "Production gate remains blocked",
+        "Independent cryptographic review",
+        "Rollout evidence",
+        "smoke-recovery.sh",
+        "smoke-images.sh",
+    ] {
+        assert!(evidence.contains(item), "{item}");
+    }
+}

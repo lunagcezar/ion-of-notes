@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 636. Record the E2EE release boundary and require independent deployment evidence.
 - Spec 635. Exercise deployment images, SFTP transport and PostgreSQL restore with disposable resources.
 - Spec 634. Exercise desktop encrypted writes through SQLite, backup CLI and clean profile recovery.
 - Spec 629. Deliver an opaque device envelope with a signed final verification.

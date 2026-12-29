@@ -1,11 +1,8 @@
 # End-to-end encryption model and threat model
 
-This document is the security contract for optional end-to-end encrypted (E2EE)
-workspaces described by ADR-029. It separates the existing opaque vault
-(spec 596) from the future transparent encrypted workspace mode and records the
-limits before implementation.
+The [R18 verification record](r18-verification.md) describes the experimental desktop implementation. Device setup, verification and recovery are available. Conventional editing, imports and sharing are disabled for encrypted workspaces. The encrypted APIs and MLS building blocks do not yet provide a transparent graphical editor or automatic sharing.
 
-## Modes
+## Target modes under ADR-029
 
 | Capability | Conventional workspace | E2EE workspace |
 | --- | --- | --- |

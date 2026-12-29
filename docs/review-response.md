@@ -7,6 +7,8 @@ single place to check whether a finding was fixed, mitigated or planned.
 See [current open findings](#current-open-findings) for the current status. Earlier dated assessments below describe their original checkouts and remain historical evidence.
 
 ## Current open findings
+See the [R18 evidence and remaining release requirements](r18-verification.md) for specs 617–636. Encrypted desktop editing and MLS sharing remain unavailable. Production approval is pending.
+
 
 Stable entry point for agents and operators (spec 520). The seventeenth deep
 code review (specs 539-554) fixed the reproduced renewal-compensation,
@@ -621,3 +623,5 @@ items keep their residual limitations visible.
 - R18-17 — [Spec 634](../spec/spec-634-desktop-recovery-drill.md). Exercise desktop encrypted writes through SQLite, backup CLI and clean profile recovery. See verification limits in the spec.
 
 - R18-03, R18-12, R18-13, R18-14 — [Spec 635](../spec/spec-635-deployment-rehearsal.md). Exercise deployment images, SFTP transport and PostgreSQL restore with disposable resources. See verification limits in the spec.
+
+- R18-17 — [Spec 636](../spec/spec-636-release-evidence.md). Record the E2EE release boundary and require independent deployment evidence. See verification limits in the spec.

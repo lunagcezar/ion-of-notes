@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-27)
 
-- **Specs:** `spec-001` .. `spec-635` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-001` .. `spec-636` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr-025-authoritative-collaborative-generations.md)
@@ -260,6 +260,7 @@ flowchart TD
 | `docs/ui-guidelines.md` | UI contributors, agents | Alignment, margins, padding, design constants and how to add new UI tokens |
 | `docs/security-hardening.md` | operators, contributors | Auth boundary, owner password, login limits, sessions, request bounds and webhook egress |
 | `docs/e2ee.md` | operators, contributors | E2EE threat model, modes, MLS/HPKE protocol decision and reduced-trust web warning |
+| [R18 verification](r18-verification.md) | operators, contributors | Finding dispositions, drills and remaining production evidence |
 | `docs/authorization.md` | server contributors | Roles, capabilities, page access resolution and nested-resource gaps |
 | `docs/persistence-integrity.md` | operators, contributors | Atomic snapshots, failure reload, JSON limits and backup/restore |
 | `docs/performance-roadmap.md` | contributors | Deferred performance/scale work and the measurement plan |
