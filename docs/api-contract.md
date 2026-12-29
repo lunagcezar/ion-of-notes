@@ -1033,3 +1033,4 @@ page linking to the browser workspace, health, readiness and metrics. The
 page is limited to loopback clients. Restart and shutdown are native tray
 commands rather than HTTP endpoints.
 
+Legacy page, search, export and import requests reject encrypted mode. Same-workspace replacements cannot change mode (spec 617).

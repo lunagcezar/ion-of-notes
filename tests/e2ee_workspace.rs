@@ -264,3 +264,38 @@ fn switching_to_e2ee_rejects_workspaces_with_plaintext_pages() {
     assert_eq!(mode_json["data"]["mode"], "conventional");
     let _ = WorkspaceContentMode::E2ee;
 }
+
+#[cfg(feature = "desktop")]
+#[test]
+fn encrypted_editor_rejects_conventional_writes_after_sqlite_reopen() {
+    use ion_of_notes::app::{
+        DesktopApi, build_desktop_catalog_sqlite_at, transition_local_workspace,
+    };
+    let root = common::temp_dir("encrypted-editor");
+    let path = root.join("catalog.sqlite3");
+    let (mut client, _, mut catalog) = build_desktop_catalog_sqlite_at(path.clone()).unwrap();
+    let mut next = catalog.clone();
+    let mut w = Workspace::default();
+    w.settings.id = "encrypted".into();
+    w.settings.content_mode = WorkspaceContentMode::E2ee;
+    next.add(w.clone());
+    transition_local_workspace(&mut client, &mut catalog, next, Some(&path)).unwrap();
+    let draft = ion_of_notes::model::PageDraft {
+        title: "private".into(),
+        parent: None,
+        icon: String::new(),
+    };
+    assert!(client.create_page(&draft).is_err());
+    w.pages = Workspace::seed("private").pages;
+    assert!(client.import_pages(&w.pages).is_err());
+    assert!(client.replace_workspace(&w).is_err());
+    let DesktopApi::Local(server) = client.api() else {
+        panic!()
+    };
+    server.flush_persistence().unwrap();
+    drop(client);
+    let (_, opened, _) = build_desktop_catalog_sqlite_at(path).unwrap();
+    assert_eq!(opened.settings.content_mode, WorkspaceContentMode::E2ee);
+    assert!(opened.pages.is_empty());
+    std::fs::remove_dir_all(root).unwrap();
+}

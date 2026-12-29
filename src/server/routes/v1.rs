@@ -32,6 +32,14 @@ impl WorkspaceServer {
             }
         };
         self.set_actor(&connection.member_id);
+        if self.workspace.settings.content_mode == crate::model::WorkspaceContentMode::E2ee
+            && (matches!(
+                path,
+                "/api/pages" | "/api/import" | "/api/search" | "/api/export"
+            ) || path.starts_with("/api/pages/"))
+        {
+            return bad("Conventional editing is unavailable in encrypted workspaces.");
+        }
 
         if matches!(
             (request.method, path),

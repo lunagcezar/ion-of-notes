@@ -198,3 +198,7 @@ Local implementation evidence includes:
 cryptographic review and production rollout evidence are still required; E2EE
 is therefore **not production-ready** and the project makes no production-ready
 claim yet.
+
+### Desktop editing boundary (spec 617)
+
+Encrypted workspaces support setup and opaque APIs. Conventional page editing and imports are unavailable. Existing conventional data needs separate review before use.

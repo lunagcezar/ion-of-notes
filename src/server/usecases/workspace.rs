@@ -6,6 +6,25 @@ use crate::model::{Page, Workspace};
 use super::super::WorkspaceServer;
 use super::UseCaseError;
 
+fn validate_editor_snapshot(current: &Workspace, next: &Workspace) -> Result<(), String> {
+    let encrypted = crate::model::WorkspaceContentMode::E2ee;
+    if current.settings.id == next.settings.id
+        && current.settings.content_mode != next.settings.content_mode
+    {
+        return Err("Change encryption through workspace encryption settings.".into());
+    }
+    if next.settings.content_mode == encrypted
+        && (!next.pages.is_empty()
+            || !next.comments.is_empty()
+            || !next.file_uploads.is_empty()
+            || !next.databases.is_empty()
+            || !next.assets.is_empty())
+    {
+        return Err("Encrypted workspaces cannot store conventional content.".into());
+    }
+    Ok(())
+}
+
 /// Replace the workspace, record changed pages, persist and return the result.
 pub(in crate::server) fn replace_workspace(
     server: &mut WorkspaceServer,
@@ -18,6 +37,7 @@ pub(in crate::server) fn replace_workspace(
             .clone_from(&server.workspace.settings.id);
         workspace.version = server.workspace.version;
     }
+    validate_editor_snapshot(&server.workspace, &workspace).map_err(UseCaseError::Invalid)?;
     let collab_before = server.collab.clone();
     let before = install_workspace(server, workspace);
     if let Err(error) = server.write(ChangeOp::Replace, "__workspace__") {
@@ -37,6 +57,7 @@ impl WorkspaceServer {
     ) -> std::io::Result<Workspace> {
         // The editor sends an in-memory draft for the active workspace.
         // The server owns the revision of the admitted snapshot.
+        validate_editor_snapshot(&self.workspace, &workspace).map_err(std::io::Error::other)?;
         workspace.version = self.workspace.version;
         let collab_before = self.collab.clone();
         let before = install_workspace(self, workspace);

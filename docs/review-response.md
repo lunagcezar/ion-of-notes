@@ -583,3 +583,5 @@ items keep their residual limitations visible.
 | R5-09, collaborative benchmark | Implemented | 287. Loopback WebSocket delivery, resume, SQLite reopen and sampled live allocations across eight cases. | Sustained production load and operating-system memory remain outside the benchmark. |
 | R5-10, visual coverage | Current desktop audited | 299 and 300. Component contracts, interaction tests and seven native screenshots. | Complete reference comparison awaits the missing image sets. |
 | R5-11, documentation | Updated | This ledger, the performance roadmap, the UI guidelines and the reference inventory. | |
+
+- R18-01 — [Spec 617](../spec/spec-617-encrypted-write-boundary.md). Reject conventional editor writes in encrypted workspaces. See verification limits in the spec.

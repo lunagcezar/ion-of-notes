@@ -728,6 +728,7 @@ Where the code goes and why.
 | [614](spec-614-desktop-e2ee-workspace-ui.md) | Desktop E2EE workspace UI and visual sharing | implemented |
 | [615](spec-615-trusted-device-key-access.md) | Trusted-device key access across restarts | implemented |
 | [616](spec-616-trusted-device-verification-codes.md) | Code-confirmed trusted-device verification | implemented |
+| [617](spec-617-encrypted-write-boundary.md) | Reject conventional editor writes in encrypted workspaces | targeted tests passed |
 
 ## 5. Rules
 

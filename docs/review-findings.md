@@ -551,3 +551,5 @@ probe demonstrated a SQLite full-snapshot contract gap.
   Spec 286 reduced snapshot encoding but still enumerates retained keys.
 - The proposed spec 287 expanded WebSocket workload was absent from this
   checkout. Track separately from the completed HTTP benchmark.
+
+- R18-01 — [Spec 617](../spec/spec-617-encrypted-write-boundary.md). Reject conventional editor writes in encrypted workspaces. See verification limits in the spec.

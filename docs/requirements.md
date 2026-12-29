@@ -1233,3 +1233,5 @@ with a duplicate revision key or conflicting content under a retained key fails
 atomically. An identical retry preserves the revision, including its existing
 row identity in SQLite. SQLite loads collaboration metadata and retained
 versions from the same read transaction.
+
+- Spec 617 (R18-01). Reject conventional editor writes in encrypted workspaces.
