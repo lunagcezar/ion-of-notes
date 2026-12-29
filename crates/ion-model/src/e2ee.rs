@@ -413,7 +413,7 @@ pub fn verify_device_revocation(
     signature: &str,
 ) -> Result<(), CryptoError> {
     if target.workspace_id != workspace_id
-        || targets_member(target, member_id) == false
+        || target.member_id != member_id
         || signed_by.workspace_id != workspace_id
         || signed_by.member_id != member_id
         || signed_by.revoked_at.is_some()
@@ -428,10 +428,6 @@ pub fn verify_device_revocation(
         &signed_by.device_id,
     );
     DeviceIdentity::verify_signature(&signed_by.signing_key, &payload, signature)
-}
-
-fn targets_member(record: &DeviceRecord, member_id: &str) -> bool {
-    record.member_id == member_id
 }
 
 /// Seal bytes to an X25519 HPKE public key (base64).

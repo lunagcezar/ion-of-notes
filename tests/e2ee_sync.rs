@@ -79,7 +79,7 @@ fn signed_hash_chain_verifies_and_detects_rollback_equivocation_and_tampering() 
         entry_hash: update0.entry_hash.clone(),
     };
     let resumed = verify_sync_chain(
-        &[update1.clone()],
+        std::slice::from_ref(&update1),
         "ws-sync",
         "p-sync",
         Some(&expected_start),

@@ -503,6 +503,7 @@ fn backup_waits_for_an_exclusive_upload_storage_lock() {
     let path = backup_lock_path(&root);
     let lock = OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(&path)
@@ -573,6 +574,7 @@ fn upload_pruning_waits_for_a_shared_backup_lock() {
     let path = backup_lock_path(&root);
     let lock = OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(&path)

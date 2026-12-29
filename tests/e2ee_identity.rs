@@ -78,16 +78,16 @@ fn device_identity_signs_enrollments_and_hpke_roundtrips() {
     let serialized = serde_json::to_string(&envelope).unwrap();
     assert!(!serialized.contains("workspace root key bytes"));
     let opened =
-        hpke_open(&alice.private_hpke_key(), &envelope, b"ion-of-notes:aad").expect("hpke open");
+        hpke_open(alice.private_hpke_key(), &envelope, b"ion-of-notes:aad").expect("hpke open");
     assert_eq!(opened, b"workspace root key bytes");
     assert!(alice.open_hpke(&envelope, b"ion-of-notes:aad").is_ok());
     assert!(bob.open_hpke(&envelope, b"ion-of-notes:aad").is_err());
-    assert!(hpke_open(&alice.private_hpke_key(), &envelope, b"different aad").is_err());
+    assert!(hpke_open(alice.private_hpke_key(), &envelope, b"different aad").is_err());
     let mut tampered = envelope.clone();
     let mut bytes = BASE64.decode(&tampered.ciphertext).unwrap();
     bytes[0] ^= 1;
     tampered.ciphertext = BASE64.encode(bytes);
-    assert!(hpke_open(&alice.private_hpke_key(), &tampered, b"ion-of-notes:aad").is_err());
+    assert!(hpke_open(alice.private_hpke_key(), &tampered, b"ion-of-notes:aad").is_err());
 }
 
 fn verify_device_enrollment_self(

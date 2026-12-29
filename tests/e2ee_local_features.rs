@@ -34,12 +34,15 @@ fn e2ee_local_decrypt_search_export_history_and_ai_policy() {
     let serialized = serde_json::to_string(&record).unwrap();
     assert!(!serialized.contains("Project Phoenix"));
 
-    let decrypted = decrypt_workspace_pages(&workspace_key, workspace_id, &[record.clone()])
-        .expect("decrypt workspace pages");
+    let decrypted =
+        decrypt_workspace_pages(&workspace_key, workspace_id, std::slice::from_ref(&record))
+            .expect("decrypt workspace pages");
     assert_eq!(decrypted.len(), 1);
     assert_eq!(decrypted[0].title, "Project Phoenix secret notes");
     let wrong_key = generate_content_key().unwrap();
-    assert!(decrypt_workspace_pages(&wrong_key, workspace_id, &[record.clone()]).is_err());
+    assert!(
+        decrypt_workspace_pages(&wrong_key, workspace_id, std::slice::from_ref(&record)).is_err()
+    );
     assert!(
         decrypt_page_content(
             &blob,
@@ -50,8 +53,13 @@ fn e2ee_local_decrypt_search_export_history_and_ai_policy() {
         .is_err()
     );
 
-    let hits = search_e2ee_pages(&workspace_key, workspace_id, &[record.clone()], "phoenix")
-        .expect("local search");
+    let hits = search_e2ee_pages(
+        &workspace_key,
+        workspace_id,
+        std::slice::from_ref(&record),
+        "phoenix",
+    )
+    .expect("local search");
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].page_id, "p-home");
     assert!(hits[0].page_title.contains("Project Phoenix"));
@@ -59,19 +67,27 @@ fn e2ee_local_decrypt_search_export_history_and_ai_policy() {
         search_e2ee_pages(
             &workspace_key,
             workspace_id,
-            &[record.clone()],
+            std::slice::from_ref(&record),
             "not-present"
         )
         .unwrap()
         .is_empty()
     );
-    assert!(search_e2ee_pages(&wrong_key, workspace_id, &[record.clone()], "phoenix").is_err());
+    assert!(
+        search_e2ee_pages(
+            &wrong_key,
+            workspace_id,
+            std::slice::from_ref(&record),
+            "phoenix"
+        )
+        .is_err()
+    );
 
     let exported = export_e2ee_pages(
         "E2EE workspace",
         &workspace_key,
         workspace_id,
-        &[record.clone()],
+        std::slice::from_ref(&record),
         &[],
     )
     .expect("client-side export");
