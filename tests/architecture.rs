@@ -535,3 +535,11 @@ fn account_operation_lifecycle_is_owned_by_one_controller() {
     let transition = std::fs::read_to_string(root.join("src/ui/transition/readiness.rs")).unwrap();
     assert!(transition.contains("account_operations.is_pending()"));
 }
+
+#[test]
+fn device_protocol_has_dedicated_adapters() {
+    let shared = include_str!("../src/server/handlers/shared.rs");
+    assert!(!shared.contains("DeviceVerificationCreateInput"));
+    assert!(!shared.contains("DeviceEnrollmentInput"));
+    assert!(!include_str!("../src/e2ee.rs").contains("pub fn start_device_verification"));
+}

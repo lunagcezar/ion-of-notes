@@ -851,3 +851,5 @@ search filters and assistant state as the main window.
 The server binary can opt into the native tray feature independently of the
 desktop UI. It composes the regular Axum server on a worker thread and uses
 the listener's graceful shutdown signal to stop and rebind on restart.
+
+Device enrollment and verification use server/handlers/devices.rs. The e2ee facade re-exports local challenge operations from e2ee/verification.rs.

@@ -237,6 +237,8 @@ src/
   collab/
     export.rs   Notion-style markdown/CSV export tree
     page_snapshot.rs   page history snapshot encoding/retention
+  e2ee/
+    verification.rs   local verification and pending code reconciliation
   e2ee.rs   local device identity, key-envelope and recovery helpers (ADR-029)
   model.rs   facade re-exporting the ion-model workspace crate
   ops/
@@ -259,6 +261,7 @@ src/
       comments.rs   v2 comments/users/files handlers
       crdt.rs   v2 CRDT sync/update handlers
       databases.rs   v2 databases/data sources/properties handlers
+      devices.rs   E2EE device enrollment, revocation and confirmation
       lists.rs   v2 search/list helpers
       media.rs   shared media upload/video/ticket handlers
       mod.rs   v2 handler module facade

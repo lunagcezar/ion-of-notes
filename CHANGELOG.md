@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 633. Separate enrollment and verification handlers from workspace routing.
 - Spec 632. Run remote encryption operations off the frame thread and bind results to the active session.
 - Spec 631. Refresh visible device state and count only trusted devices for this member.
 - Spec 630. Disable conventional sharing in encrypted desktop workspaces until group changes are integrated.

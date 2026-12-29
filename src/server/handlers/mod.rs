@@ -5,6 +5,7 @@ mod blocks;
 mod comments;
 mod crdt;
 mod databases;
+mod devices;
 mod lists;
 mod media;
 mod shared;

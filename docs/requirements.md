@@ -1261,3 +1261,5 @@ versions from the same read transaction.
 - Spec 631 (R18-11, R18-15). Refresh visible device state and count only trusted devices for this member.
 
 - Spec 632 (R18-16). Run remote encryption operations off the frame thread and bind results to the active session.
+
+- Spec 633 (R18-07, R18-16). Separate enrollment and verification handlers from workspace routing.

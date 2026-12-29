@@ -579,3 +579,5 @@ probe demonstrated a SQLite full-snapshot contract gap.
 - R18-11, R18-15 — [Spec 631](../spec/spec-631-device-refresh.md). Refresh visible device state and count only trusted devices for this member. See verification limits in the spec.
 
 - R18-16 — [Spec 632](../spec/spec-632-remote-encryption-jobs.md). Run remote encryption operations off the frame thread and bind results to the active session. See verification limits in the spec.
+
+- R18-07, R18-16 — [Spec 633](../spec/spec-633-device-module-boundaries.md). Separate enrollment and verification handlers from workspace routing. See verification limits in the spec.
